@@ -60,6 +60,12 @@ sourceSets {
 
 test {
     useJUnitPlatform()
+    inputs.files(
+            rootProject.file("gradle.properties"),
+            rootProject.file("../KasugaLibNext/gradle.properties"),
+            rootProject.fileTree("modules/train-parts/resources/packs") { include "*/pack.json" },
+            rootProject.fileTree("examples/packs") { include "*/pack.json" }
+    ).withPropertyName("packBaselineSources").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
