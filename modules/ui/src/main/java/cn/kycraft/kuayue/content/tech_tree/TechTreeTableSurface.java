@@ -22,7 +22,7 @@ import java.util.Set;
 /**
  * The blueprint table's world-space host.
  *
- * <p>Owns the lifecycle (mount, cull, input layer, RPC) and the {@link BoardView} that draws the tree.
+ * <p>Owns the lifecycle (mount, cull, RPC) and the {@link BoardView} that draws the tree.
  * Geometry lives in {@link BoardMetrics}, a single plate in {@link BoardPlates}, an edge in
  * {@link BoardConnectors} — this class is the wiring between them and the world-UI backend.</p>
  *
@@ -55,8 +55,8 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
      */
     private static final float SURFACE_Y = 1.175f;
 
-    /** How far the plane is pushed toward the table's far edge, in blocks (table-local Z). */
-    private static final float SURFACE_BACK = 0.125f + 1f / 16f;
+    /** Offset from the table center toward its far edge, in blocks. */
+    private static final float SURFACE_BACK = 1f / 16f;
 
     /** How far the plane is lowered, in blocks (1/32). */
     private static final float SURFACE_DROP = 1f / 16f - 1f / 32f;
@@ -67,8 +67,6 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     /** Tables announced by a chunk load, mounted on the next client tick. */
     private static final Set<BlockPos> PENDING_MOUNTS = new LinkedHashSet<>();
 
-    /** Input layer currently owned by this surface, so closing never steals another UI's pointer. */
-    private static Object pointerScreen;
 
     /** The table the player last interacted with; a right click only changes where clicks land. */
     @Nullable
@@ -122,8 +120,9 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
 
         // Cover state must be decided before attach(): attach() paints the board once, and whatever that
         // repaint sees is the first frame. Deciding afterwards showed the tree and never repainted.
-        boolean fresh = coverShown.add(pos);
-        if (fresh && pos.equals(browsed) && BlueprintCoverManager.get().defaultCover() != null) {
+        if (!coverShown.contains(pos) && pos.equals(browsed)
+                && BlueprintCoverManager.get().defaultCover() != null) {
+            coverShown.add(pos);
             coverVisible = true;
             TechTreeSystem.logInfo("Board {} opens on its cover page", pos);
         }
@@ -239,7 +238,6 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         if (!coverShown.contains(pos)) coverVisible = true;
         mount(table);
         Minecraft.getInstance().execute(TechTreeTableSurface::refresh);
-        openPointer();
     }
 
     /**
@@ -289,64 +287,20 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         OPEN.clear();
         browsed = null;
         coverShown.clear();
-        releasePointer();
+        coverVisible = false;
+        lastVisible = false;
+        BODY.leaveCover();
     }
 
     private void attach() {
         if (attached == null) attached = this;
         Constants.UI_BACKEND.addRenderable(attached, tableTransform(table));
         BODY.mountTree(BoardMetrics.WIDTH, BoardMetrics.HEIGHT);
-        BODY.repaint(scrollRow, rowsTotal, rowsVisible);
+        refresh();
     }
 
     private void detach() {
         if (attached != null && Constants.UI_BACKEND != null) Constants.UI_BACKEND.removeRenderable(attached);
-    }
-
-    // --- input layer ---------------------------------------------------------------------------
-
-    /**
-     * Installs the invisible input layer; without it the cursor stays locked to mouse-look.
-     *
-     * <p>Opened explicitly, and closed again when the player leaves (Escape, chat, another screen).</p>
-     */
-    static void openPointer() {
-        if (Constants.UI_BACKEND == null || OPEN.isEmpty()) return;
-        if (Minecraft.getInstance().screen != null) return;
-        try {
-            pointerScreen = Constants.UI_BACKEND.openPointer();
-            TechTreeSystem.logInfo("Board input layer opened");
-        } catch (IllegalStateException alreadyOpenOrNoWorld) {
-            pointerScreen = null;
-            TechTreeSystem.logWarn("Board input layer NOT opened: {}", alreadyOpenOrNoWorld.getMessage());
-        }
-    }
-
-    /**
-     * Closes the input layer once its screen goes away.
-     *
-     * <p>{@code WorldUiInputScreen} cannot call back here, so the check is deferred one tick.</p>
-     */
-    static void schedulePointerClose() {
-        if (pointerScreen == null) return;
-        Minecraft.getInstance().execute(() -> {
-            if (pointerScreen != null && Minecraft.getInstance().screen != pointerScreen) {
-                pointerScreen = null;
-                TechTreeRpc.close().send();
-            }
-        });
-    }
-
-    /** True while the player is holding the cursor over the boards. */
-    static boolean isPointerOpen() {
-        return pointerScreen != null && Minecraft.getInstance().screen == pointerScreen;
-    }
-
-    private static void releasePointer() {
-        if (pointerScreen == null) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.screen == pointerScreen) mc.setScreen(null);
-        pointerScreen = null;
     }
 
     // --- repaint -------------------------------------------------------------------------------
@@ -360,7 +314,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     static void repaintOnApproach() {
         if (OPEN.isEmpty()) return;
         boolean visible = anyInRange();
-        if (visible && !lastVisible) BODY.repaint(scrollRow, rowsTotal, rowsVisible);
+        if (visible && !lastVisible) refresh();
         lastVisible = visible;
     }
 
@@ -375,6 +329,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             }
             coverVisible = false;
         }
+        BODY.leaveCover();
         BODY.repaint(scrollRow, rowsTotal, rowsVisible);
     }
 
@@ -396,8 +351,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     /**
      * Pixel space of the board to its world plane.
      *
-     * <p>Local +X right, local +Y down; the XY plane is laid onto the table's XZ plane and turned 180
-     * degrees so text reads the right way round from the player's side.</p>
+     * <p>Local +X right, local +Y down; the XY plane is laid onto the table's XZ plane.</p>
      */
     static Matrix4f tableTransform(BlueprintTableBlockEntity table) {
         BlockPos pos = table.getBlockPos();
@@ -408,7 +362,6 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         return new Matrix4f()
                 .translate(pos.getX() + 0.5f + dx, pos.getY() + SURFACE_Y - SURFACE_DROP, pos.getZ() + 0.5f + dz)
                 .rotateY((float) yaw)
-                .rotateY((float) Math.toRadians(180.0f))
                 .rotateX((float) Math.toRadians(90.0f))
                 .scale(PIXEL, PIXEL, PIXEL)
                 .translate(-BoardMetrics.WIDTH * 0.5f, -BoardMetrics.HEIGHT * 0.5f, 0f);
@@ -502,8 +455,8 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         boolean handled = manualClick(mouseX, mouseY, button);
         int listeners = Constants.UI_BACKEND == null ? -1 : Constants.UI_BACKEND.listenerSize();
-        TechTreeSystem.logInfo("Board click at ({}, {}) button={} handled={} pointerOpen={} listeners={}",
-                mouseX, mouseY, button, handled, isPointerOpen(), listeners);
+        TechTreeSystem.logInfo("Board click at ({}, {}) button={} handled={} listeners={}",
+                mouseX, mouseY, button, handled, listeners);
         return handled;
     }
 

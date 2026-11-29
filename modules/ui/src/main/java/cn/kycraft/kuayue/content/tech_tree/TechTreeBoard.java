@@ -57,7 +57,6 @@ public final class TechTreeBoard {
 
     private static BoardRenderable board;
     private static ResourceLocation currentGroup;
-    private static boolean pointerOpen;
     /** True while a world board or GUI screen is attached; drives the throttled snapshot refresh. */
     private static volatile boolean uiOpen;
 
@@ -99,8 +98,8 @@ public final class TechTreeBoard {
      * Opens the board on a table.
      *
      * <p>The world-space host used by this class was the first attempt at painting the tree on the table
-     * top; it has been superseded by {@link TechTreeTableSurface}, which owns the pointer screen and the
-     * in-place repaint. This entry point is kept so old call sites keep compiling, and delegates.</p>
+     * top; it has been superseded by {@link TechTreeTableSurface}, which owns the in-place repaint.
+     * This entry point is kept so old call sites keep compiling, and delegates.</p>
      */
     public static void openFor(BlueprintTableBlockEntity table, boolean worldBoard) {
         if (table == null) return;
@@ -183,7 +182,6 @@ public final class TechTreeBoard {
         if (board != null && Constants.UI_BACKEND != null) {
             Constants.UI_BACKEND.removeRenderable(board);
         }
-        pointerOpen = false;
     }
 
     /** Rebuilds the board after a snapshot refresh; called from the client tick while the board is up. */

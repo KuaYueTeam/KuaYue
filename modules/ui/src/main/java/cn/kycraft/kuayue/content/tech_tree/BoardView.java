@@ -119,6 +119,7 @@ final class BoardView {
      */
     void repaint(int scrollRow, int rowsTotal, int rowsVisible) {
         if (!mounted) return;
+        if (coverActive) return;
         recomputeVisible();
 
         NodeLocation focused = TechTreeScreen.getMenuFocus();
@@ -223,11 +224,12 @@ final class BoardView {
         for (Map.Entry<NodeLocation, int[]> entry : drawn) {
             depthTotal = Math.max(depthTotal, entry.getValue()[0] + 1);
         }
-        int depthVisible = Math.max(1, BoardMetrics.WINDOW_H / BoardMetrics.STEP_Y);
+        int depthVisible = BoardMetrics.VISIBLE_ROWS;
+        int firstRow = Math.max(0, Math.min(scrollRow, Math.max(0, depthTotal - depthVisible)));
         TechTreeTableSurface.noteRowCounts(depthTotal, depthVisible);
-        BoardConnectors.rebuild(lines, layout, visible, ClientTreeState.nodes(), scrollRow);
+        BoardConnectors.rebuild(lines, layout, visible, ClientTreeState.nodes(), firstRow);
 
-        int lastRow = scrollRow + depthVisible;
+        int lastRow = firstRow + depthVisible;
         // No cap on the visible set: the window already bounds what is drawn (depths below it are folded
         // away), so a second cap would silently drop the deepest branches of a wide group.
         for (int i = 0; i < drawn.size(); i++) {
@@ -237,13 +239,13 @@ final class BoardView {
             int[] at = BoardMetrics.positionOf(layout, location);
             int depthRow = drawn.get(i).getValue()[0];
             // Depths above the window are folded away; depths below stay folded until the rail moves.
-            if (depthRow < scrollRow || depthRow >= lastRow) continue;
-            plates.addChild(BoardPlates.build(node, at[0], at[1] - scrollRow * BoardMetrics.STEP_Y,
+            if (depthRow < firstRow || depthRow >= lastRow) continue;
+            plates.addChild(BoardPlates.build(node, at[0], at[1] - firstRow * BoardMetrics.STEP_Y,
                     () -> TechTreeTableSurface.focus(node)));
         }
 
-        if (rowsTotal > rowsVisible) {
-            plates.addChild(scrollRail(scrollRow, rowsTotal, rowsVisible));
+        if (depthTotal > depthVisible) {
+            plates.addChild(scrollRail(firstRow, depthTotal, depthVisible));
         }
     }
 

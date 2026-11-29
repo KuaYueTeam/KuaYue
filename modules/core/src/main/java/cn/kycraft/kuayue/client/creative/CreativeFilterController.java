@@ -14,7 +14,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
-import java.lang.reflect.Field;
 import java.util.function.Consumer;
 
 /** Per-screen baseline and selected vehicle filter for the vanilla creative categories. */
@@ -22,7 +21,6 @@ public final class CreativeFilterController {
     private static final Map<CreativeModeInventoryScreen, State> STATES = new WeakHashMap<>();
     private static volatile CreativeFilterCatalog catalog = new CreativeFilterCatalog(Map.of());
     private static volatile boolean tagsReady;
-    private static final Field SELECTED_TAB = selectedTabField();
 
     private CreativeFilterController() {
     }
@@ -143,7 +141,7 @@ public final class CreativeFilterController {
     }
 
     private static void refreshCurrent(CreativeModeInventoryScreen screen) {
-        CreativeModeTab tab = selectedTab();
+        CreativeModeTab tab = CreativeModeInventoryScreenAccessor.kuayue$selectedTab();
         ((CreativeModeInventoryScreenAccessor) screen)
                 .kuayue$refreshCurrentTabContents(tab.getDisplayItems());
         State state = STATES.get(screen);
@@ -153,28 +151,10 @@ public final class CreativeFilterController {
     }
 
     private static ResourceLocation tabId(CreativeModeInventoryScreen screen) {
-        CreativeModeTab tab = selectedTab();
+        CreativeModeTab tab = CreativeModeInventoryScreenAccessor.kuayue$selectedTab();
         return BuiltInRegistries.CREATIVE_MODE_TAB.getResourceKey(tab)
                 .map(ResourceKey::location)
                 .orElse(null);
-    }
-
-    private static Field selectedTabField() {
-        try {
-            Field field = CreativeModeInventoryScreen.class.getDeclaredField("selectedTab");
-            field.setAccessible(true);
-            return field;
-        } catch (ReflectiveOperationException exception) {
-            throw new IllegalStateException("Cannot access creative inventory selected tab", exception);
-        }
-    }
-
-    private static CreativeModeTab selectedTab() {
-        try {
-            return (CreativeModeTab) SELECTED_TAB.get(null);
-        } catch (IllegalAccessException exception) {
-            throw new IllegalStateException("Cannot read creative inventory selected tab", exception);
-        }
     }
 
     private static void scroll(CreativeModeInventoryScreen screen, int direction) {

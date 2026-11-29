@@ -16,8 +16,8 @@ import java.util.Set;
  * parent's edge, along the gutter between two depths, then into the child. The 1x1 line pixel and the four
  * arrowhead sprites are the same ones 1.0 uses.</p>
  *
- * <p>Folding: an edge is drawn when at least one end is inside the scroll window, with the folded end
- * clamped to the window edge. Skipping such edges entirely made every fold look like a broken chain.</p>
+ * <p>Folding: only edges between plates in the current window are painted. An offscreen endpoint
+ * never produces a clipped line or arrow that appears to lead into empty space.</p>
  */
 final class BoardConnectors {
 
@@ -43,7 +43,8 @@ final class BoardConnectors {
 
             int fromX = BoardMetrics.positionOf(layout, from)[0];
             int fromY = entry.getValue()[0] * BoardMetrics.STEP_Y - scrollRow * BoardMetrics.STEP_Y;
-            boolean fromVisible = BoardMetrics.inWindow(fromY);
+            if (!BoardMetrics.indexable(BoardMetrics.positionOf(layout, from))
+                    || !BoardMetrics.inWindow(fromY)) continue;
 
             for (NodeLocation to : node.next()) {
                 if (!visible.contains(to)) continue;
@@ -52,14 +53,9 @@ final class BoardConnectors {
 
                 int toX = BoardMetrics.positionOf(layout, to)[0];
                 int toY = toAt[0] * BoardMetrics.STEP_Y - scrollRow * BoardMetrics.STEP_Y;
-                boolean toVisible = BoardMetrics.inWindow(toY);
-
-                // Both ends folded: nothing of this edge belongs on screen.
-                if (!fromVisible && !toVisible) continue;
-
-                int drawFromY = fromVisible ? fromY : BoardMetrics.clampToWindow(fromY);
-                int drawToY = toVisible ? toY : BoardMetrics.clampToWindow(toY);
-                connect(layer, fromX, drawFromY, toX, drawToY, toVisible);
+                if (!BoardMetrics.indexable(BoardMetrics.positionOf(layout, to))
+                        || !BoardMetrics.inWindow(toY)) continue;
+                connect(layer, fromX, fromY, toX, toY);
             }
         }
     }
@@ -71,7 +67,7 @@ final class BoardConnectors {
      * gutter is eight pixels wide, and skipping the short leg is what previously left a vertical run
      * hanging with no arrow on it.</p>
      */
-    private static void connect(UIElement layer, int fromX, int fromY, int toX, int toY, boolean toVisible) {
+    private static void connect(UIElement layer, int fromX, int fromY, int toX, int toY) {
         int midX = BoardMetrics.CELL_W / 2;
 
         // Same branch: a plain vertical run from the parent's bottom edge to the child's top edge.
@@ -80,7 +76,6 @@ final class BoardConnectors {
             int top = Math.min(fromY, toY) + BoardMetrics.CELL_H;
             int bottom = Math.max(fromY, toY);
             if (bottom > top) vline(layer, lineX, top, bottom - top);
-            if (!toVisible) return;
             if (toY > fromY) {
                 arrow(layer, TechTreeTextures.lineDownArrow(), lineX - 4, toY - 4, 8, 4);
             } else if (toY < fromY) {
@@ -101,7 +96,7 @@ final class BoardConnectors {
         if (right > left) hline(layer, left, gutterY, right - left);
         vline(layer, toX + midX, gutterY, Math.max(1, entryY - gutterY));
 
-        if (toVisible) arrow(layer, TechTreeTextures.lineDownArrow(), toX + midX - 4, entryY - 4, 8, 4);
+        arrow(layer, TechTreeTextures.lineDownArrow(), toX + midX - 4, entryY - 4, 8, 4);
     }
 
     /** Horizontal run of 1x1 line pixels, one GUI pixel tall. */

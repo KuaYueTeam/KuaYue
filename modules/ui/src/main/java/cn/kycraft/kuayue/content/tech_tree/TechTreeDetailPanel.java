@@ -76,7 +76,7 @@ final class TechTreeDetailPanel {
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 0f)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 0f)
                 .setWidth(BoardMetrics.WIDTH).setHeight(BoardMetrics.HEIGHT));
-        sheet.style(s -> s.background(TechTreeTextures.tableSheet()));
+        sheet.style(s -> s.background(TechTreeTextures.detailSheet()));
         pane.addChild(sheet);
 
         pane.addChild(nodeTitle(node));

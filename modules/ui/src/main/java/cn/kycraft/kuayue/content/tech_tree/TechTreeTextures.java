@@ -32,6 +32,9 @@ final class TechTreeTextures {
     private static final ResourceLocation TABLE_SHEET =
             ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/tech_tree/blueprint_table/blueprint_table.png");
 
+    private static final ResourceLocation TABLE_SHEET_NO_INVENTORY =
+            ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/tech_tree/blueprint_table/blueprint_table_no_sub.png");
+
     private TechTreeTextures() {
     }
 
@@ -84,6 +87,10 @@ final class TechTreeTextures {
     }
 
     static IGuiTexture tableSheet() {
+        return new SheetTexture(TABLE_SHEET_NO_INVENTORY, 300, 150, 0, 0, 300, 150);
+    }
+
+    static IGuiTexture detailSheet() {
         return new SheetTexture(TABLE_SHEET, 300, 150, 0, 0, 300, 150);
     }
 

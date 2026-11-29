@@ -64,16 +64,11 @@ final class BoardMetrics {
     /** How many plates fit across the field before the layout would run off the sheet. */
     static final int COLUMNS = 5;
 
-    /**
-     * Top edge of the detail pane's slot row, in board pixels.
-     *
-     * <p>{@link TechTreeDetailPanel} lays its consumption slots at y=105; this is the lowest row the plate
-     * window may reach so the two never overlap.</p>
-     */
-    static final int SLOT_ROW_Y = 105;
+    /** The tree uses the full board height; detail content replaces the tree when focused. */
+    static final int WINDOW_H = HEIGHT - GRID_Y - 4;
 
-    /** Visible plate window inside the grid area: everything above the slot row. */
-    static final int WINDOW_H = SLOT_ROW_Y - GRID_Y - 2;
+    /** Number of complete plate rows that fit in the window. */
+    static final int VISIBLE_ROWS = 1 + (WINDOW_H - CELL_H) / STEP_Y;
 
     // --- group strip ---------------------------------------------------------------------------
 
@@ -122,8 +117,4 @@ final class BoardMetrics {
         return y >= 0 && y + CELL_H <= WINDOW_H;
     }
 
-    /** Snaps a folded plate to the near window edge so its connector stops at the cut. */
-    static int clampToWindow(int y) {
-        return y + CELL_H <= 0 ? 0 : WINDOW_H - CELL_H;
-    }
 }

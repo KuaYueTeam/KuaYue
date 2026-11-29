@@ -86,16 +86,16 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
      *
      * <p>The table cannot be a plain clockwise count from NORTH: the board is anchored on SOUTH, so NORTH is
      * the far side of the cycle. Expressing it against the enum instead of four hard-coded cases keeps the
-     * relationship in one place — {@code clockwise} is 90&deg; each step, {@code getOpposite} is 180&deg;.</p>
+     * relationship in one place. The world transform uses negative yaw for each clockwise step.</p>
      *
      * <p>Consumers: {@code BlueprintTableBlockEntity.yaw()} feeds this straight into a {@code rotateY}, and
-     * {@code TechTreeTableSurface.tableTransform} adds a fixed 180 on top. Change one, check the other.</p>
+     * {@code TechTreeTableSurface.tableTransform} applies this yaw directly.</p>
      */
     public static float yawOf(Direction facing) {
         // Rotate from the reference facing toward the requested one, one quarter turn at a time.
         Direction cursor = REFERENCE_FACING;
         for (int quarter = 0; quarter < 4; quarter++) {
-            if (cursor == facing) return quarter * 90f;
+            if (cursor == facing) return -quarter * 90f;
             cursor = cursor.getClockWise();
         }
         return 0f;
@@ -118,9 +118,7 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
      * Right click opens the tech tree board flat on the table top.
      *
      * <p>Client half only: the board is a view of data the client already holds, so nothing is exchanged
-     * with the server to open it. The handshake is the one the world UI backend expects — the surface is
-     * registered, then the invisible pointer screen takes the cursor so the plates can be hit; Escape
-     * hands the cursor back to mouse-look.</p>
+     * with the server to open it. The surface is registered with the world UI backend.</p>
      *
      * <p>Sneak-right-click still toggles the blueprint model, which is the temporary entry point of
      * {@link CarModelUiDemo}.</p>

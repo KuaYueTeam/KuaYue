@@ -127,10 +127,6 @@ public final class TechTreeClientEvents {
         if (!event.getEntity().level().isClientSide()) return;
         if (event.getEntity() != Minecraft.getInstance().player) return;
 
-        // The pointer screen is a vanilla screen; when it goes away (Escape, F1, a chat screen) the board
-        // has to come down with it, which the surface checks one tick later.
-        TechTreeTableSurface.schedulePointerClose();
-
         if (++tickCounter % MOUNT_TICKS != 0) return;
         CarModelUiDemo.pruneStale();
         TechTreeTableSurface.pruneStale();

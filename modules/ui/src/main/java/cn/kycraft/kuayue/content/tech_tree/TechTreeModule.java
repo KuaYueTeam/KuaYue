@@ -1,6 +1,8 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
+import cn.kycraft.kuayue.parts.bogeys.data.BogeyDataDrivenModule;
+import cn.kycraft.kuayue.parts.tracks.TrackDataDrivenModule;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
@@ -19,6 +21,13 @@ import net.neoforged.neoforge.event.AddReloadListenerEvent;
 @Context
 public class TechTreeModule {
 
+    // Registry attachment can start pack preflight immediately; construct these handlers first.
+    @Inject
+    BogeyDataDrivenModule bogeyDataDrivenModule;
+
+    @Inject
+    TrackDataDrivenModule trackDataDrivenModule;
+
     @Inject
     @Named("modEventBus")
     IEventBus modEventBus;
@@ -28,7 +37,6 @@ public class TechTreeModule {
         TechTreeAttachments.init(modEventBus);
         TechTreeRpc.register(TechTreeSystem.REGISTRY);
         BlueprintTableRegistry.init();
-        TechTreeRegistryRoot.attach(modEventBus);
         NeoForge.EVENT_BUS.addListener(this::onAddReloadListener);
         NeoForge.EVENT_BUS.register(AdvancementProgressListener.class);
         if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
