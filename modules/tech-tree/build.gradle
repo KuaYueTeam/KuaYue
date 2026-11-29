@@ -19,17 +19,6 @@ useModProject(project(":modules:core"))
 useModProject(project(":modules:train-parts"))
 useModProject(project(":modules:ui"))
 
-var find = gradle.getIncludedBuilds()*.any {
-    it.name == "KasugaLibNext"
-}.contains(true)
-
-ext.useBundle = { dependency ->
-    if(find) {
-        dependency.attributes {
-            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.SHADOWED))
-        }
-    }
-}
 
 repositories {
     // Add here additional repositories if required by some of the dependencies below.
@@ -173,13 +162,13 @@ dependencies {
 
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation("lib.kasuga:kasuga_lib:1.0.0") {
+    implementation(kasugaLibraryDependency) {
         useBundle(delegate)
     }
     // kasuga_lib already shades the utils module, while kasuga-inject pulls kasuga-utils in as its own
     // mod jar. Two modules exporting lib.kasuga.utils aborts mod loading with a ResolutionException,
     // so keep it off the runtime classpath (compile still sees the classes through kasuga_lib).
-    implementation "lib.kasuga:inject:1.0.0"
+    implementation "lib.kasuga:inject:${kasugaVersion}"
 
 
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }

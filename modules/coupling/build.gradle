@@ -15,17 +15,6 @@ useModProject(project(":modules:core"))
 useModProject(project(":modules:train-parts"))
 useModProject(project(":modules:ui"))
 
-var find = gradle.getIncludedBuilds()*.any {
-    it.name == "KasugaLibNext"
-}.contains(true)
-
-ext.useBundle = { dependency ->
-    if (find) {
-        dependency.attributes {
-            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.SHADOWED))
-        }
-    }
-}
 
 repositories {
     maven { url = "https://maven.createmod.net" }
@@ -108,7 +97,7 @@ dependencies {
     }
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation("lib.kasuga:kasuga_lib:1.0.0") {
+    implementation(kasugaLibraryDependency) {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
@@ -117,7 +106,7 @@ dependencies {
         exclude group: 'com.tterrag.registrate', module: 'Registrate'
         transitive = false
     }
-    implementation("lib.kasuga:inject:1.0.0") {
+    implementation("lib.kasuga:inject:${kasugaVersion}") {
         transitive = false
     }
 

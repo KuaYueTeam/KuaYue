@@ -1,4 +1,33 @@
 pluginManagement {
+    apply from: file('gradle/kasuga-dependency.gradle')
+    def kasuga = settings.ext.kasugaDependency
+    if (kasuga.useLocal) {
+        includeBuild(new File(kasuga.localDirectory, 'modules/gradle-plugin'))
+    } else {
+        repositories {
+            exclusiveContent {
+                forRepository {
+                    if (kasuga.mavenLocal) {
+                        settings.pluginManagement.repositories.mavenLocal()
+                    } else {
+                        maven {
+                            name = 'KasugaPlugins'
+                            url = kasuga.mavenUrl
+                            allowInsecureProtocol = kasuga.allowInsecure
+                        }
+                    }
+                }
+                filter { includeGroup('kasuga.build') }
+            }
+        }
+        resolutionStrategy {
+            eachPlugin {
+                if (requested.id.id.startsWith('builder.kasuga.')) {
+                    useModule(kasuga.pluginModule)
+                }
+            }
+        }
+    }
     repositories {
         gradlePluginPortal()
     }
@@ -8,20 +37,6 @@ plugins {
     id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
 
-
-Attribute<String> BUNDLING_ATTRIBUTE = Attribute.of("org.gradle.dependency.bundling", String.class);
-
-includeBuild("../KasugaLibNext") {
-    dependencySubstitution {
-        substitute module("lib.kasuga:kasuga_lib") using project(':modules:library')
-        substitute module("lib.kasuga:inject") using project(':modules:inject')
-        substitute module("lib.kasuga:generator") using project(':modules:generator')
-        substitute module("lib.kasuga:resource-compiler") using project(':modules:resource-compiler')
-        substitute module("lib.kasuga:formula") using project(':modules:formula')
-    }
-}
-
-includeBuild '../KasugaLibNext/modules/gradle-plugin'
 
 include ':modules:core'
 include ':modules:coupling'

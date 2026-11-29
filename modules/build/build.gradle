@@ -28,17 +28,6 @@ integratedModules.each { modulePath ->
     useModProject(project(modulePath), true)
 }
 
-var find = gradle.getIncludedBuilds()*.any {
-    it.name == "KasugaLibNext"
-}.contains(true)
-
-ext.useBundle = { dependency ->
-    if (find) {
-        dependency.attributes {
-            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.SHADOWED))
-        }
-    }
-}
 
 repositories {
     maven { url = "https://maven.createmod.net" } // Create, Ponder, Flywheel
@@ -271,7 +260,7 @@ dependencies {
         exclude group: 'org.slf4j', module: 'slf4j-api'
     }
 
-    implementation("lib.kasuga:kasuga_lib:1.0.0") {
+    implementation(kasugaLibraryDependency) {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
@@ -280,10 +269,10 @@ dependencies {
         exclude group: 'com.tterrag.registrate', module: 'Registrate'
         transitive = false
     }
-    implementation("lib.kasuga:inject:1.0.0") {
+    implementation("lib.kasuga:inject:${kasugaVersion}") {
         transitive = false
     }
-    shadowLibrary("lib.kasuga:inject:1.0.0") {
+    shadowLibrary("lib.kasuga:inject:${kasugaVersion}") {
         transitive = false
     }
 
@@ -296,7 +285,7 @@ dependencies {
 
     // jgrapht-core is already bundled inside kasuga_lib; do not shadow it into kuayue.jar.
 
-    publishedJarMods("lib.kasuga:kasuga_lib:1.0.0") {
+    publishedJarMods(kasugaLibraryDependency) {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
