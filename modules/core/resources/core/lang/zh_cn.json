@@ -1,4 +1,7 @@
 {
+  "block.kuayue.axle_counter": "计轴器",
+  "kuayue.axle_counter.totals": "正向 %s 轴，反向 %s 轴",
+  "kuayue.axle_counter.unbound": "计轴器尚未绑定轨道",
   "kuayue.settings.title": "KuaYue 配置菜单",
   "kuayue.settings.packs": "车包管理",
   "kuayue.settings.done": "完成",

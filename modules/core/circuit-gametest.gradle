@@ -1,0 +1,36 @@
+// Only the GameTest server sees these fixtures and the optional train mods.
+def fixtures = sourceSets.create('circuitGameTest') {
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+}
+repositories {
+    maven {
+        url = 'https://cursemaven.com'
+        content { includeGroup 'curse.maven' }
+    }
+    maven {
+        url = 'https://maven.ryanhcode.dev/releases'
+        content { includeGroup 'dev.ryanhcode.sable-companion' }
+        metadataSources { artifact() }
+    }
+}
+dependencies {
+    circuitGameTestCompileOnly('dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0') { transitive = false }
+    circuitGameTestImplementation('curse.maven:create-simurail-1583981:9854929') { transitive = false }
+    circuitGameTestImplementation('curse.maven:createloconautics-1793084:9821427') { transitive = false }
+    circuitGameTestImplementation('curse.maven:create-aeronautics-676721:9711672') { transitive = false }
+    circuitGameTestImplementation('curse.maven:sable-1312371:9043865') { transitive = false }
+}
+def gameTestMod = neoForge.mods.create('kuayueCircuitGameTest') {
+    sourceSet(sourceSets.main)
+    sourceSet(fixtures)
+}
+neoForge.runs.configureEach {
+    if (name == 'gameTestServer') {
+        loadedMods.set([gameTestMod])
+        sourceSet = fixtures
+        gameDirectory = layout.buildDirectory.dir('circuit-game-test')
+    } else {
+        loadedMods.set([neoForge.mods.getByName(project.mod_id)])
+    }
+}

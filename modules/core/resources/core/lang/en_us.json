@@ -1,4 +1,7 @@
 {
+  "block.kuayue.axle_counter": "Axle Counter",
+  "kuayue.axle_counter.totals": "Forward %s axles, reverse %s axles",
+  "kuayue.axle_counter.unbound": "Axle counter has no track connection",
   "kuayue.settings.title": "KuaYue Settings",
   "kuayue.settings.packs": "Pack Management",
   "kuayue.settings.done": "Done",

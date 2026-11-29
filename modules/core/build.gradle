@@ -233,6 +233,18 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
 }
 
+tasks.named('processResources') {
+    from(rootProject.files('LICENSE', 'LICENSE-RESOURCES')) {
+        into 'META-INF/licenses/kuayue'
+    }
+}
+
 tasks.shadowJar {
+    from('src/shadow/licenses') { into 'META-INF/licenses/kuayue/bundled' }
+    configurations = [project.configurations.shadowLibrary]
     zip64 = true
+}
+
+if (providers.gradleProperty('kuayueCircuitGameTests').isPresent()) {
+    apply from: 'circuit-gametest.gradle'
 }

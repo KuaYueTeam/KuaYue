@@ -87,6 +87,18 @@ config="${mod_id}.mixins.json"
     side="BOTH"
 
 [[dependencies.${mod_id}]]
+    modId="create"
+    type="required"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="kasuga_lib"
+    type="required"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
     modId="ldlib2"
     type="required"
     versionRange="[${ldlib2_version},)"

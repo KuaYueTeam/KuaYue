@@ -2,6 +2,8 @@ package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import com.simibubi.create.content.trains.entity.Train;
 import lib.kasuga.create.content.train.signal.CustomTrackSegment;
+import net.minecraft.server.MinecraftServer;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -20,8 +22,29 @@ public class TrackCircuitSegment extends CustomTrackSegment {
 
     protected final Set<UUID> occupyTrainIds = new LinkedHashSet<>();
 
+    private Set<UUID> lastPublished = Set.of();
+
+    private boolean removed;
+
+    @Override
+    public void onRemoved() {
+        removed = true;
+        NeoForge.EVENT_BUS.post(new TrackCircuitRemovedEvent(segmentId));
+    }
+
+    void publishChange(MinecraftServer server) {
+        if (removed || lastPublished.equals(occupyTrainIds)) return;
+        var previous = lastPublished;
+        lastPublished = Set.copyOf(occupyTrainIds);
+        NeoForge.EVENT_BUS.post(new TrackCircuitOccupancyChangedEvent(server, segmentId, previous, lastPublished));
+    }
+
     public TrackCircuitSegment(UUID segmentId) {
         super(segmentId);
+    }
+
+    public UUID id() {
+        return segmentId;
     }
 
     @Override
