@@ -30,4 +30,5 @@ repo
 compiled
 
 # Local planning documents
+/doc/local/
 /plan_detailed*/
