@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import cn.kycraft.kuayue.interlocking.signal.SignalModule;
+import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.TrackNode;
 import com.simibubi.create.content.trains.signal.TrackEdgePoint;
@@ -10,8 +11,13 @@ import lib.kasuga.create.content.train.device.TrainDeviceSystem;
 import lib.kasuga.create.content.train.graph.RailwayData;
 import lib.kasuga.create.content.train.graph.RailwayManager;
 import lib.kasuga.structure.Pair;
+import lib.kasuga.utils.ValueInspectionUtils;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.world.level.Level;
+import org.slf4j.Logger;
+
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * 挂在列车上的轨道电路采集设备：每 tick 把「本车占用了哪些区段」写进区段表。
@@ -25,6 +31,8 @@ import net.minecraft.world.level.Level;
  */
 public class BogeyCircuitConnectorDevice extends TrainDeviceSystem {
 
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private final Set<Object> signalReceived = new HashSet<>();
     private final CircuitOccupancy occupancy = new CircuitOccupancy();
 
     public BogeyCircuitConnectorDevice(TrainDeviceManager manager) {
@@ -63,10 +71,23 @@ public class BogeyCircuitConnectorDevice extends TrainDeviceSystem {
 
         RailwayData data = KasugaLib.getBean(RailwayManager.class).getData();
         Train train = this.manager.getTrain();
+        signalReceived.clear();
         occupancy.apply(
                 segmentId -> data.getSegment(SignalModule.INSULATOR_SEGMENT_ID, segmentId),
-                circuit -> circuit.occupy(train)
+                circuit -> {
+                    circuit.occupy(train);
+                    circuit.receive(signalReceived);
+                }
         );
+    }
+
+    @Override
+    public void tick(Level level) {
+        super.tick(level);
+        if (LOGGER.isDebugEnabled()) {
+            ValueInspectionUtils.INSTANCE.print(getClass().getName() + "::occupiedSegments", occupancy.segments(),
+                    () -> LOGGER.debug("OccupiedSegments changed: {}", occupancy.segments()));
+        }
     }
 
     private void refresh() {

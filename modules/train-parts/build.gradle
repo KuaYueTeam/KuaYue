@@ -30,24 +30,56 @@ repositories {
     // Add here additional repositories if required by some of the dependencies below.
     maven { url = "https://maven.createmod.net" } // Create, Ponder, Flywheel
     maven { url = "https://maven.ithundxr.dev/snapshots" } // Registrate
+    maven { url = "https://maven.firstdark.dev/snapshots" } // LDLib2
 }
 
 base {
     archivesName = mod_id
 }
 
-configurations {}
-
 sourceSets {
-    main {
-        resources {
-            srcDir "src/compiled/resources/"
+    contentTesting {
+        java {
+            srcDir 'src/contentTesting/java'
         }
+        resources {
+            srcDir 'src/contentTesting/resources'
+        }
+
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
     }
 }
 
+configurations {}
+
+apply from: "preset-packs.gradle"
+
+tasks.named("compileResources") {
+    enabled = false
+}
+
+def moduleDir = layout.projectDirectory.asFile
+def testArgs = layout.buildDirectory.file('moddev/junit/contraptionTestArgs.txt').get().asFile
+
 test {
     useJUnitPlatform()
+    doFirst {
+        // FML runs tests as a server; load the exact client selection mixin before Create classes
+        // are transformed, without starting a client or adding test hooks to production metadata.
+        def argsFile = new File(systemProperties['fml.junit.argsfile'])
+        def args = argsFile.readLines('UTF-8')
+        // Keep existing source-resource tests relative to this module while FML writes its runtime
+        // files to the generated game directory configured by ModDevGradle.
+        def gameDirectory = workingDir
+        args[args.indexOf('--gameDir') + 1] = gameDirectory.absolutePath
+        workingDir moduleDir
+        args += ['--mixin', 'kuayue_contraption_selection_test.mixins.json']
+        testArgs.setText(args.join('\n') + '\n', 'UTF-8')
+        systemProperty 'fml.junit.argsfile', testArgs.absolutePath
+    }
 }
 
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
@@ -67,6 +99,22 @@ neoForge {
 
             // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        clientHeadless {
+            client()
+            gameDirectory = file(
+                    providers.gradleProperty('kasugaClientDirectory')
+                            .getOrElse('run/headless-client')
+            )
+            programArguments.addAll '--width', '1280', '--height', '720'
+            systemProperty 'kasuga.headless', providers.gradleProperty('kasugaHeadlessBackend')
+                    .getOrElse('hidden')
+            systemProperty 'kasuga.headless.fps', '60'
+            systemProperty 'java.awt.headless', 'true'
+            systemProperty 'kuayue.testTrainPackShapes',
+                    providers.gradleProperty('kuayueTestTrainPackShapes')
+                            .getOrElse('false')
         }
 
         server {
@@ -90,6 +138,9 @@ neoForge {
             systemProperty 'forge.logging.markers', 'REGISTRIES'
 
             logLevel = org.slf4j.event.Level.DEBUG
+            if (System.getenv("KUAYUE_RUN_DIR")) {
+                gameDirectory = file(System.getenv("KUAYUE_RUN_DIR"))
+            }
         }
     }
 
@@ -97,8 +148,40 @@ neoForge {
         "${mod_id}" {
             // Inlcude the core subproject as a dependency.
             sourceSet(sourceSets.main)
+            sourceSet(sourceSets.contentTesting)
         }
     }
+
+    unitTest {
+        enable()
+        testedMod = mods.named(mod_id)
+    }
+}
+
+tasks.register('prepareHeadlessClient') {
+    def directory = file(
+            providers.gradleProperty('kasugaClientDirectory')
+                    .getOrElse('run/headless-client')
+    )
+    doLast {
+        def config = new File(directory, 'config/fml.toml')
+        config.parentFile.mkdirs()
+        def text = config.exists() ? config.getText('UTF-8') : ''
+        if (text =~ /(?m)^\s*earlyWindowControl\s*=/) {
+            text = text.replaceAll(
+                    /(?m)^\s*earlyWindowControl\s*=.*$/,
+                    'earlyWindowControl = false'
+            )
+        } else {
+            text += '\nearlyWindowControl = false\n'
+        }
+        config.setText(text, 'UTF-8')
+    }
+}
+tasks.matching {
+    it.name == 'runClientHeadless' || it.name == 'prepareClientHeadlessRun'
+}.configureEach {
+    dependsOn 'prepareHeadlessClient'
 }
 
 
@@ -124,7 +207,7 @@ dependencies {
     implementation("lib.kasuga:kasuga_lib:1.0.0") {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
-        exclude group: 'net.createmod.ponder', module: "Ponder-NeoForge-${minecraft_version}"
+        exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
         exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-api-${minecraft_version}"
         exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-${minecraft_version}"
 
@@ -135,8 +218,12 @@ dependencies {
         transitive = false
     }
 
-    implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
-    implementation("net.createmod.ponder:Ponder-NeoForge-${minecraft_version}:${ponder_version}")
+    runtimeOnly("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") {
+        transitive = false
+    }
+
+    implementation("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
+    implementation("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
     compileOnly("dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}")
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
@@ -145,7 +232,11 @@ dependencies {
     testImplementation 'com.google.code.gson:gson:2.10.1'
     testImplementation 'org.joml:joml:1.10.5'
     testImplementation 'com.mojang:datafixerupper:8.0.16'
-    testImplementation 'lib.kasuga:formula:1.0.0'
+    testCompileOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
+    // Formula is already bundled in kasuga_lib; a second module splits its packages in FML tests.
+    testRuntimeOnly('io.micronaut:micronaut-aop:4.9.10') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

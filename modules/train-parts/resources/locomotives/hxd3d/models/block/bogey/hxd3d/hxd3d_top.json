@@ -1,9 +1,0 @@
-{
-    "parent": "block/block",
-    "loader": "neoforge:obj",
-    "flip_v": true,
-    "model": "kuayue:models/block/bogey/hxd3d/hxd3d_top.obj",
-    "textures": {
-        "particle": "kuayue:block/bogey/hxd3d/hxd3d_top"
-    }
-}

@@ -6,7 +6,13 @@
     "mixins": [
         "BogeyStyleMessageMixin",
         "BucketItemMixin",
+        "ConfigurationInitializationMixin",
         "SignalBoundaryMixin"
+    ],
+    "client": [
+        "client.CreativeModeInventoryScreenAccessor",
+        "client.CreativeModeInventoryScreenMixin",
+        "client.WorldOpenPackHistoryMixin"
     ],
     "injectors": {
         "defaultRequire": 1

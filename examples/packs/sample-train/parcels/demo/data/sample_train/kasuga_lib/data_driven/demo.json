@@ -1,0 +1,6 @@
+{
+  "on_register": [
+    "sample_train/blocks.json",
+    "trains/demo.json"
+  ]
+}
