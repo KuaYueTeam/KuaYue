@@ -14,7 +14,7 @@
       "neoforge": ">=21.1.268",
       "kuayue": ">=2.0.0",
       "kasuga_lib": ">=1.0.0",
-      "create": ">=6.0.11"
+      "create": ">=6.0.10"
     },
     "packs": {
       "kuayue-preset-running-gear": ">=2.0.0"
