@@ -10,19 +10,21 @@
   "description_key": "pack.kuayue_preset_meter_gauge.description",
   "dependencies": {
     "mods": {
-      "minecraft": "1.21.1",
-      "neoforge": "21.1.203",
-      "kuayue": "2.0.0",
-      "kasuga_lib": "1.0.0",
-      "create": "6.0.6"
+      "minecraft": ">=1.21.1",
+      "neoforge": ">=21.1.268",
+      "kuayue": ">=2.0.0",
+      "kasuga_lib": ">=1.0.0",
+      "create": ">=6.0.10"
     },
     "packs": {
-      "kuayue-preset-running-gear": "*"
+      "kuayue-preset-running-gear": ">=2.0.0"
     }
   },
   "parcels": [
     "parcels/m1/parcel.json",
     "parcels/jy30/parcel.json",
-    "parcels/dfh21/parcel.json"
+    "parcels/dfh21/parcel.json",
+    "parcels/gc220ii/parcel.json",
+    "parcels/meter_freight/parcel.json"
   ]
 }
