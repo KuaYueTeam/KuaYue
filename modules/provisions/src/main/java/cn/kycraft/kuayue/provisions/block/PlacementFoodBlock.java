@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.provisions.block;
 
+import cn.kycraft.kuayue.provisions.food.DrinkCanItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -8,6 +9,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -132,17 +134,31 @@ public class PlacementFoodBlock extends Block {
     }
 
     protected InteractionResult eat(Level level, BlockPos pos, BlockState state, Player player) {
-        if (!player.canEat(true)) {
+        if (!consumeFood(level, player, foodStack(state))) {
             return InteractionResult.PASS;
         }
-        ItemStack stack = foodStack(state);
+        if (level.isClientSide()) {
+            return InteractionResult.SUCCESS;
+        }
         ItemStack remainder = remainderAfterEating(state);
-        player.eat(level, stack);
         level.gameEvent(player, GameEvent.EAT, pos);
         level.removeBlock(pos, false);
         level.gameEvent(player, GameEvent.BLOCK_DESTROY, pos);
         giveOrDrop(remainder, player);
         return InteractionResult.SUCCESS;
+    }
+
+    static boolean consumeFood(Level level, Player player, ItemStack stack) {
+        FoodProperties food = stack.getItem() instanceof DrinkCanItem drink
+                ? drink.food()
+                : stack.getFoodProperties(player);
+        if (food == null || !player.canEat(true)) {
+            return false;
+        }
+        if (!level.isClientSide()) {
+            player.eat(level, stack, food);
+        }
+        return true;
     }
 
     protected void giveOrDrop(ItemStack stack, Player player) {
