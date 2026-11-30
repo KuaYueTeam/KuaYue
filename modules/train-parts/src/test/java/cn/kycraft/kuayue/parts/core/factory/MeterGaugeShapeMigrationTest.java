@@ -245,9 +245,15 @@ class MeterGaugeShapeMigrationTest {
         for (JsonElement value : definitions) {
             JsonObject definition = value.getAsJsonObject();
             String id = definition.get("id").getAsString();
-            JsonArray box = definition.getAsJsonObject("nodes")
-                    .get(definition.get("output").getAsString())
-                    .getAsJsonArray();
+            JsonElement node = definition.getAsJsonObject("nodes")
+                    .get(definition.get("output").getAsString());
+            // The legacy fixture only maps single-box shapes; multi-box unions are declared by
+            // newer content and cannot be compared to one migrated AABB, so they stay out of this
+            // contract instead of failing the parse.
+            if (!node.isJsonArray()) {
+                continue;
+            }
+            JsonArray box = node.getAsJsonArray();
             assertTrue(result.put(id, box) == null, () -> "Duplicate shape id " + id);
         }
         return result;

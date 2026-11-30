@@ -151,6 +151,7 @@ packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driv
 | `jy_maintenance_door` | KuaYue 专用 JY 工程车车门，使用 `train_panel_proxy_be`；支持左右模型、开关状态和 `door_open` 播放，选中与通行碰撞分开由 `params.shape_bindings` 提供 |
 | `jy_maintenance_panel` | KuaYue 专用 JY 工程车箱板，使用 `train_panel_proxy_be`；通过 `hinge` 选择左右模型，几何由 `params.shape_bindings` 提供 |
 | `jy_maintenance_tail` | KuaYue 专用 JY 工程车尾部，使用 `train_panel_proxy_be`；排除零高度辅助 cube 后的几何由状态化 `params.shape_bindings` 提供 |
+| `train_panel_proxy_clip` | 用作者剪辑代替换模型的开关面板：`params.clip` 指定剪辑名（可选 `clip_id_prefix`），开门正放、关门倒放、中途打断从当前帧继续——方向与打断策略固定实现在 `PanelBooleanClipProxy`，数据只提供剪辑名与 `params.shape_bindings` 的选中/碰撞几何。M1 内端面即用此类型 |
 | `diet_box` | 可选 `food_type`、`has_tooltip`、`remainder` |
 | `drink` | 可选 `food_type`、`drink`、`has_particle`、`remainder` |
 | `placement_food`、`dried_noodles` | 可选 `food_type`、`has_tooltip` |
