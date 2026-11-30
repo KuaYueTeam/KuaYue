@@ -22,6 +22,7 @@ import cn.kycraft.kuayue.parts.core.panel.custom_rendered.DoubleRotateDoorBlock;
 import cn.kycraft.kuayue.parts.core.panel.custom_rendered.MeterCarriageEndFaceBlock;
 import cn.kycraft.kuayue.parts.core.panel.door.TrainDoorBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyBlock;
+import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyClipBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyHingeBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyMirrorDoorBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyOpenableBlock;
@@ -194,6 +195,30 @@ public class BlockFactories {
         }
         return new MeterCarriageEndFaceBlock(p, doorType, outside);
     });
+
+    /**
+     * Panel whose open state plays one authored clip from the mounted model instead of swapping
+     * models. `params.clip` names the clip; the open/close direction and interruption policy live
+     * in {@link cn.kycraft.kuayue.parts.core.panel.proxy.PanelBooleanClipProxy}.
+     */
+    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_CLIP = (id, params) -> {
+        String clip = FactoryParams.getString(params, "clip");
+        if (clip == null || clip.isBlank()) {
+            throw new IllegalArgumentException(
+                    "train_panel_proxy_clip requires params.clip: " + id);
+        }
+        String clipIdPrefix = FactoryParams.getStringOr(params, "clip_id_prefix", id);
+        return blockWithDefaultItem(
+                id,
+                params,
+                properties -> new TrainPanelProxyClipBlock(
+                        properties,
+                        MultiCellFootprint.parse(params),
+                        clip,
+                        clipIdPrefix
+                )
+        );
+    };
 
     public static FactoryRegistry.BlockFactory FULL_SHAPE_DIRECTIONAL = (id, params) ->
             panelWithDefaultItem(id, params, FullShapeDirectionalBlock::new);
@@ -433,6 +458,7 @@ public class BlockFactories {
         FactoryRegistry.register("double_rotate_door", DOUBLE_ROTATE_DOOR, true);
         FactoryRegistry.register("freight_end_face", FREIGHT_END_FACE, true);
         FactoryRegistry.register("meter_carriage_end_face", METER_CARRIAGE_END_FACE, true);
+        FactoryRegistry.register("train_panel_proxy_clip", TRAIN_PANEL_PROXY_CLIP, true);
         FactoryRegistry.register("full_shape_directional", FULL_SHAPE_DIRECTIONAL, true);
         FactoryRegistry.register("hxd3d_cowcatcher", HXD3D_COWCATCHER, true);
         FactoryRegistry.register("single_arm_pantograph", SINGLE_ARM_PANTOGRAPH, true);
