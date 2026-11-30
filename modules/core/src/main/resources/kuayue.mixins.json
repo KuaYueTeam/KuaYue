@@ -6,7 +6,8 @@
     "mixins": [
         "BogeyStyleMessageMixin",
         "BucketItemMixin",
-        "ConfigurationInitializationMixin"
+        "ConfigurationInitializationMixin",
+        "SignalBoundaryMixin"
     ],
     "client": [
         "client.CreativeModeInventoryScreenAccessor",
