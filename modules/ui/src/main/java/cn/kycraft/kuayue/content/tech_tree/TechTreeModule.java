@@ -28,7 +28,6 @@ public class TechTreeModule {
         TechTreeAttachments.init(modEventBus);
         TechTreeRpc.register(TechTreeSystem.REGISTRY);
         BlueprintTableRegistry.init();
-        TechTreeRegistryRoot.attach(modEventBus);
         NeoForge.EVENT_BUS.addListener(this::onAddReloadListener);
         NeoForge.EVENT_BUS.register(AdvancementProgressListener.class);
         if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {

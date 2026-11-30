@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.parts.core.resource;
 
 import cn.kycraft.kuayue.KuaYue;
+import com.google.common.hash.HashCode;
+import com.google.common.hash.Hashing;
+import com.google.common.io.MoreFiles;
 import com.mojang.logging.LogUtils;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
@@ -18,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Map;
 
 /** Copies bundled Create schematics into the client's schematics directory. */
@@ -29,6 +33,9 @@ public final class KuaYueSchematicDistribution {
     private static final ResourceLocation BUNDLED_SCHEMATICS =
             ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "schematic");
     private static final Path OUTPUT_DIRECTORY = Path.of("schematics");
+    private static final Path DF11G_SCHEMATIC = OUTPUT_DIRECTORY.resolve("df11g.nbt");
+    private static final HashCode LEGACY_DF11G = HashCode.fromString(
+            "22ad83cb2ca974eec2b831b30c100bd18f0178cf216fcfa88afda7343658add9");
 
     @Inject
     @Named("modEventBus")
@@ -61,12 +68,20 @@ public final class KuaYueSchematicDistribution {
                     LOGGER.warn("Ignoring invalid bundled schematic path '{}'", entry.getKey());
                     continue;
                 }
-                if (Files.exists(target)) {
-                    skipped++;
-                    continue;
-                }
-                try (InputStream input = entry.getValue().open()) {
-                    Files.copy(input, target);
+                try {
+                    if (Files.exists(target)) {
+                        if (target.equals(DF11G_SCHEMATIC) && Files.isRegularFile(target)
+                                && MoreFiles.asByteSource(target).hash(Hashing.sha256()).equals(LEGACY_DF11G)) {
+                            replaceBundledSchematic(entry.getValue(), target);
+                            distributed++;
+                        } else {
+                            skipped++;
+                        }
+                        continue;
+                    }
+                    try (InputStream input = entry.getValue().open()) {
+                        Files.copy(input, target);
+                    }
                     distributed++;
                 } catch (IOException failure) {
                     failed++;
@@ -85,5 +100,15 @@ public final class KuaYueSchematicDistribution {
                 skipped,
                 failed
         );
+    }
+
+    private static void replaceBundledSchematic(Resource resource, Path target) throws IOException {
+        Path replacement = Files.createTempFile(target.getParent(), ".df11g-", ".nbt.tmp");
+        try (InputStream input = resource.open()) {
+            Files.copy(input, replacement, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(replacement, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(replacement);
+        }
     }
 }

@@ -21,7 +21,7 @@ class StaticLocomotiveDataDrivenDefinitionTest {
     private static final Map<String, Integer> EXPECTED_COUNTS = Map.of(
             "df5", 31,
             "df11", 23,
-            "df11g", 36,
+            "df11g", 38,
             "df21", 14,
             "ss3", 17,
             "ss8", 19,

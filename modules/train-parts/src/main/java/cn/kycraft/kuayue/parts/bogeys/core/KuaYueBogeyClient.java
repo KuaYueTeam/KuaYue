@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.parts.bogeys.core;
 
+import com.simibubi.create.content.trains.bogey.BogeySizes;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
@@ -49,7 +50,13 @@ public final class KuaYueBogeyClient {
     ) {
         renderers.register(
                 binding.handle(),
-                ProxyBogeyVisual.NoopRenderer::new,
+                () -> {
+                    BogeySizes.BogeySize size = binding.size().getEntry();
+                    return BogeyModelRenderer.forContraption(size, (style, wheelAngle) -> {
+                        BogeyModelPlan plan = KuaYueBogeyModels.resolve(style, size.id());
+                        return plan == null ? null : plan.bind(wheelAngle, true);
+                    });
+                },
                 (context, partialTick, inContraption) -> new ProxyBogeyVisual(
                         context,
                         binding.size().getEntry(),
