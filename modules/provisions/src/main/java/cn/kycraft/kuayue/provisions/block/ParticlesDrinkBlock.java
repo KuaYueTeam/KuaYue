@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.provisions.block;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -9,6 +10,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * 饮料罐方块：右键食用，可选持续冒气泡粒子。
@@ -20,7 +22,12 @@ public class ParticlesDrinkBlock extends PlacementFoodBlock {
     private final boolean hasParticle;
 
     public ParticlesDrinkBlock(Properties properties, FoodType foodType, boolean hasParticle) {
-        super(properties, foodType);
+        this(properties, foodType, hasParticle, null);
+    }
+
+    public ParticlesDrinkBlock(Properties properties, FoodType foodType, boolean hasParticle,
+                               @Nullable ResourceLocation remainderId) {
+        super(properties, foodType, remainderId);
         this.hasParticle = hasParticle;
     }
 
