@@ -68,6 +68,25 @@
       "registry_group": "kuayue:df11g_panels"
     },
     {
+      "id": "kuayue:smooth_quartz_panel_2",
+      "type": "train_panel",
+      "params": {
+        "aabb": {
+          "facing=north": [0, 0, 0, 16, 16, 2],
+          "facing=south": [0, 0, 14, 16, 16, 16],
+          "facing=east": [14, 0, 0, 16, 16, 16],
+          "facing=west": [0, 0, 0, 2, 16, 16]
+        }
+      },
+      "registry_group": "kuayue:df11g_panels"
+    },
+    {
+      "id": "kuayue:original_25z_floor_carpet",
+      "type": "train_panel",
+      "params": {"aabb": {"": [0, 0, 0, 16, 1, 16]}},
+      "registry_group": "kuayue:df11g_panels"
+    },
+    {
       "id": "kuayue:df11g_carport",
       "type": "slab_top",
       "registry_group": "kuayue:df11g_panels"

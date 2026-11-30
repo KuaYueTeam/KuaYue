@@ -2,7 +2,7 @@
     "credit": "Made with Blockbench",
     "textures": {
         "1": "kuayue:block/carriage/carriage_25z/original_25z_floor",
-        "particle": "kuayue:block/carriage/cr200j/cr200j_particle"
+        "particle": "kuayue:block/carriage/carriage_25z/original_25z_floor"
     },
     "elements": [
         {
