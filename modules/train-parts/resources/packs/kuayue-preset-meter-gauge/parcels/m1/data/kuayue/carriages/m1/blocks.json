@@ -102,13 +102,183 @@
     },
     {
       "id": "kuayue:end_face_middle_m1",
-      "type": "meter_carriage_end_face",
+      "type": "train_panel_proxy_clip",
+      "registry_group": "kuayue:m1_panels",
       "params": {
-        "door_type": "slide",
-        "left_model": "carriage/carriage_m1/end_face/m1_middle_end_face_door",
-        "frame_model": "carriage/carriage_m1/end_face/m1_middle_end_face_frame"
+        "clip": "animation",
+        "shape_bindings": {
+          "states": [
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/middle_end_face_closed"
+              },
+              "collision": {
+                "from": "shape"
+              },
+              "interaction": {
+                "from": "shape"
+              },
+              "visual": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/middle_end_face_open"
+              },
+              "collision": {
+                "from": "shape"
+              },
+              "interaction": {
+                "from": "shape"
+              },
+              "visual": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/middle_end_face_closed",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              },
+              "interaction": {
+                "from": "shape"
+              },
+              "visual": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/middle_end_face_open",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              },
+              "interaction": {
+                "from": "shape"
+              },
+              "visual": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/middle_end_face_closed",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              },
+              "interaction": {
+                "from": "shape"
+              },
+              "visual": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/middle_end_face_open",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              },
+              "interaction": {
+                "from": "shape"
+              },
+              "visual": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/middle_end_face_closed",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              },
+              "interaction": {
+                "from": "shape"
+              },
+              "visual": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/middle_end_face_open",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              },
+              "interaction": {
+                "from": "shape"
+              },
+              "visual": {
+                "from": "shape"
+              }
+            }
+          ]
+        }
       },
-      "registry_group": "kuayue:m1_panels"
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model": "kuayue:models/block/carriage/carriage_m1/end_face/m1_middle_end_face.bbmodel"
+        }
+      }
     },
     {
       "id": "kuayue:ladder_m1",
@@ -179,8 +349,97 @@
       "type": "air_vent",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/ceiling_fan"}},{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/ceiling_fan"}},{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/ceiling_fan"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/ceiling_fan"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"north"},"cells":[[0,1,0]]},{"when":{"facing":"east"},"cells":[[0,1,0]]},{"when":{"facing":"south"},"cells":[[0,1,0]]},{"when":{"facing":"west"},"cells":[[0,1,0]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/ceiling_fan"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/ceiling_fan"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/ceiling_fan"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/ceiling_fan"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -188,8 +447,97 @@
       "type": "slab_top",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/coupler_floor_facing_north"}},{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/coupler_floor_facing_east"}},{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/coupler_floor_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/coupler_floor_facing_west"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"north"},"cells":[[0,0,-1]]},{"when":{"facing":"east"},"cells":[[0,0,-1]]},{"when":{"facing":"south"},"cells":[[0,0,-1]]},{"when":{"facing":"west"},"cells":[[0,0,-1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/coupler_floor_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/coupler_floor_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/coupler_floor_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/coupler_floor_facing_west"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -200,7 +548,15 @@
         "no_collision": true
       },
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[],"shape":{"ref":"kuayue:m1/shapes/empty_geometry"}}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [],
+          "shape": {
+            "ref": "kuayue:m1/shapes/empty_geometry"
+          }
+        }
       }
     },
     {
@@ -208,8 +564,833 @@
       "type": "train_small_window",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"east","open":"false"},"shape":{"ref":"kuayue:m1/shapes/door_end_face_facing_east"}},{"when":{"facing":"north","open":"false"},"shape":{"ref":"kuayue:m1/shapes/door_end_face_facing_north"}},{"when":{"facing":"south","open":"false"},"shape":{"ref":"kuayue:m1/shapes/door_end_face_facing_south"}},{"when":{"facing":"west","open":"false"},"shape":{"ref":"kuayue:m1/shapes/door_end_face_facing_west"}},{"when":{"facing":"east","open":"true"},"shape":{"ref":"kuayue:m1/shapes/door_end_face_facing_east"}},{"when":{"facing":"north","open":"true"},"shape":{"ref":"kuayue:m1/shapes/door_end_face_facing_north"}},{"when":{"facing":"south","open":"true"},"shape":{"ref":"kuayue:m1/shapes/door_end_face_facing_south"}},{"when":{"facing":"west","open":"true"},"shape":{"ref":"kuayue:m1/shapes/door_end_face_facing_west"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"east","open":"false"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"north","open":"false"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"south","open":"false"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"west","open":"false"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"east","open":"true"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"north","open":"true"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"south","open":"true"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"west","open":"true"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/door_end_face_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/door_end_face_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/door_end_face_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/door_end_face_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/door_end_face_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/door_end_face_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/door_end_face_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/door_end_face_facing_west"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -220,7 +1401,15 @@
         "no_collision": true
       },
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[],"shape":{"ref":"kuayue:m1/shapes/empty_geometry"}}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [],
+          "shape": {
+            "ref": "kuayue:m1/shapes/empty_geometry"
+          }
+        }
       }
     },
     {
@@ -228,8 +1417,177 @@
       "type": "full_shape_directional",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/generator_facing_east"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/generator_facing_north"}},{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/generator_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/generator_facing_west"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"east"},"cells":[[-1,-1,0],[-1,0,0],[0,-1,0],[1,-1,0],[1,0,0]]},{"when":{"facing":"north"},"cells":[[-1,-1,0],[-1,0,0],[0,-1,0],[1,-1,0],[1,0,0]]},{"when":{"facing":"south"},"cells":[[-1,-1,0],[-1,0,0],[0,-1,0],[1,-1,0],[1,0,0]]},{"when":{"facing":"west"},"cells":[[-1,-1,0],[-1,0,0],[0,-1,0],[1,-1,0],[1,0,0]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/generator_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/generator_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/generator_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/generator_facing_west"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -237,8 +1595,297 @@
       "type": "full_shape_directional",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/oil_tank_facing_east"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/oil_tank_facing_north"}},{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/oil_tank_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/oil_tank_facing_west"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"east"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1]]},{"when":{"facing":"north"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1]]},{"when":{"facing":"south"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1]]},{"when":{"facing":"west"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/oil_tank_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/oil_tank_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/oil_tank_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/oil_tank_facing_west"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -250,8 +1897,961 @@
         "begin_y": 0,
         "end_x": 1,
         "end_y": 1,
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south","hinge":"right","open":"false"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_south_closed"}},{"when":{"facing":"west","hinge":"right","open":"false"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_west_closed"}},{"when":{"facing":"north","hinge":"right","open":"false"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_north_closed"}},{"when":{"facing":"east","hinge":"right","open":"false"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_east_closed"}},{"when":{"facing":"south","hinge":"right","open":"true"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_south_hinge_right_open"}},{"when":{"facing":"west","hinge":"right","open":"true"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_west_hinge_right_open"}},{"when":{"facing":"north","hinge":"right","open":"true"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_north_hinge_right_open"}},{"when":{"facing":"east","hinge":"right","open":"true"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_east_hinge_right_open"}},{"when":{"facing":"south","hinge":"left","open":"false"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_south_closed"}},{"when":{"facing":"west","hinge":"left","open":"false"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_west_closed"}},{"when":{"facing":"north","hinge":"left","open":"false"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_north_closed"}},{"when":{"facing":"east","hinge":"left","open":"false"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_east_closed"}},{"when":{"facing":"south","hinge":"left","open":"true"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_south_hinge_left_open"}},{"when":{"facing":"west","hinge":"left","open":"true"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_west_hinge_left_open"}},{"when":{"facing":"north","hinge":"left","open":"true"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_north_hinge_left_open"}},{"when":{"facing":"east","hinge":"left","open":"true"},"shape":{"ref":"kuayue:m1/shapes/partition_door_facing_east_hinge_left_open"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south","hinge":"right","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"west","hinge":"right","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"north","hinge":"right","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"east","hinge":"right","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"south","hinge":"right","open":"true"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,0,-1],[-1,0,0],[-1,1,-1],[-1,1,0],[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"west","hinge":"right","open":"true"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,0,-1],[-1,0,0],[-1,1,-1],[-1,1,0],[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"north","hinge":"right","open":"true"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,0,-1],[-1,0,0],[-1,1,-1],[-1,1,0],[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"east","hinge":"right","open":"true"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,0,-1],[-1,0,0],[-1,1,-1],[-1,1,0],[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"south","hinge":"left","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"west","hinge":"left","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"north","hinge":"left","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"east","hinge":"left","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"south","hinge":"left","open":"true"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0],[1,-1,-1],[1,-1,0],[1,0,-1],[1,0,0],[1,1,-1],[1,1,0]]},{"when":{"facing":"west","hinge":"left","open":"true"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0],[1,-1,-1],[1,-1,0],[1,0,-1],[1,0,0],[1,1,-1],[1,1,0]]},{"when":{"facing":"north","hinge":"left","open":"true"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0],[1,-1,-1],[1,-1,0],[1,0,-1],[1,0,0],[1,1,-1],[1,1,0]]},{"when":{"facing":"east","hinge":"left","open":"true"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0],[1,-1,-1],[1,-1,0],[1,0,-1],[1,0,0],[1,1,-1],[1,1,0]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_south_closed"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_west_closed"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_north_closed"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_east_closed"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_south_hinge_right_open"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_west_hinge_right_open"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_north_hinge_right_open"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_east_hinge_right_open"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_south_closed"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_west_closed"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_north_closed"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_east_closed"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_south_hinge_left_open"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_west_hinge_left_open"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_north_hinge_left_open"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/partition_door_facing_east_hinge_left_open"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  -1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  -1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  -1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  -1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  -1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  -1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  -1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  -1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -259,8 +2859,353 @@
       "type": "train_small_window",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south","open":"false"},"shape":{"ref":"kuayue:m1/shapes/soft_sleeper_equipment_room_facing_south"}},{"when":{"facing":"south","open":"true"},"shape":{"ref":"kuayue:m1/shapes/soft_sleeper_equipment_room_facing_south"}},{"when":{"facing":"west","open":"false"},"shape":{"ref":"kuayue:m1/shapes/soft_sleeper_equipment_room_facing_west"}},{"when":{"facing":"west","open":"true"},"shape":{"ref":"kuayue:m1/shapes/soft_sleeper_equipment_room_facing_west"}},{"when":{"facing":"north","open":"false"},"shape":{"ref":"kuayue:m1/shapes/soft_sleeper_equipment_room_facing_north"}},{"when":{"facing":"north","open":"true"},"shape":{"ref":"kuayue:m1/shapes/soft_sleeper_equipment_room_facing_north"}},{"when":{"facing":"east","open":"false"},"shape":{"ref":"kuayue:m1/shapes/soft_sleeper_equipment_room_facing_east"}},{"when":{"facing":"east","open":"true"},"shape":{"ref":"kuayue:m1/shapes/soft_sleeper_equipment_room_facing_east"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"south","open":"true"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"west","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"west","open":"true"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"north","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"north","open":"true"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"east","open":"false"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]},{"when":{"facing":"east","open":"true"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1],[0,1,-1],[0,1,0]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/soft_sleeper_equipment_room_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/soft_sleeper_equipment_room_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/soft_sleeper_equipment_room_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/soft_sleeper_equipment_room_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/soft_sleeper_equipment_room_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/soft_sleeper_equipment_room_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/soft_sleeper_equipment_room_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/soft_sleeper_equipment_room_facing_east"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -268,8 +3213,97 @@
       "type": "slab_top",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/toilet"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/toilet"}},{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/toilet"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/toilet"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"east"},"cells":[[0,-1,0]]},{"when":{"facing":"north"},"cells":[[0,-1,0]]},{"when":{"facing":"south"},"cells":[[0,-1,0]]},{"when":{"facing":"west"},"cells":[[0,-1,0]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -277,8 +3311,593 @@
       "type": "train_small_window",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south","open":"false"},"shape":{"ref":"kuayue:m1/shapes/toilet_room_facing_south"}},{"when":{"facing":"south","open":"true"},"shape":{"ref":"kuayue:m1/shapes/toilet_room_facing_south"}},{"when":{"facing":"west","open":"false"},"shape":{"ref":"kuayue:m1/shapes/toilet_room_facing_west"}},{"when":{"facing":"west","open":"true"},"shape":{"ref":"kuayue:m1/shapes/toilet_room_facing_west"}},{"when":{"facing":"north","open":"false"},"shape":{"ref":"kuayue:m1/shapes/toilet_room_facing_north"}},{"when":{"facing":"north","open":"true"},"shape":{"ref":"kuayue:m1/shapes/toilet_room_facing_north"}},{"when":{"facing":"east","open":"false"},"shape":{"ref":"kuayue:m1/shapes/toilet_room_facing_east"}},{"when":{"facing":"east","open":"true"},"shape":{"ref":"kuayue:m1/shapes/toilet_room_facing_east"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south","open":"false"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"south","open":"true"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"west","open":"false"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"west","open":"true"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"north","open":"false"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"north","open":"true"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"east","open":"false"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"east","open":"true"},"cells":[[-1,-1,0],[-1,-1,1],[-1,0,0],[-1,0,1],[-1,1,0],[-1,1,1],[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet_room_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet_room_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet_room_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet_room_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet_room_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet_room_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet_room_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/toilet_room_facing_east"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -286,8 +3905,417 @@
       "type": "slab_top",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_2_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_2_facing_west"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_2_facing_north"}},{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_2_facing_east"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"west"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"north"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"east"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_2_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_2_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_2_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_2_facing_east"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -295,8 +4323,217 @@
       "type": "slab_top",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_3_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_3_facing_west"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_3_facing_north"}},{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_3_facing_east"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1]]},{"when":{"facing":"west"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1]]},{"when":{"facing":"north"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1]]},{"when":{"facing":"east"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_3_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_3_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_3_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_3_facing_east"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -304,8 +4541,217 @@
       "type": "slab_top",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_4_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_4_facing_west"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_4_facing_north"}},{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_4_facing_east"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1]]},{"when":{"facing":"west"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1]]},{"when":{"facing":"north"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1]]},{"when":{"facing":"east"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_4_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_4_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_4_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_4_facing_east"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -313,8 +4759,137 @@
       "type": "slab_top",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_5_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_5_facing_west"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_5_facing_north"}},{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/underbody_equipment_5_facing_east"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1]]},{"when":{"facing":"west"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1]]},{"when":{"facing":"north"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1]]},{"when":{"facing":"east"},"cells":[[0,-1,-1],[0,-1,0],[0,0,-1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_5_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_5_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_5_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/underbody_equipment_5_facing_east"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -322,8 +4897,97 @@
       "type": "slab_top",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/washbasin_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/washbasin_facing_west"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/washbasin_facing_north"}},{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/washbasin_facing_east"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south"},"cells":[[0,-1,0]]},{"when":{"facing":"west"},"cells":[[0,-1,0]]},{"when":{"facing":"north"},"cells":[[0,-1,0]]},{"when":{"facing":"east"},"cells":[[0,-1,0]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/washbasin_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/washbasin_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/washbasin_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/washbasin_facing_east"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -331,8 +4995,177 @@
       "type": "full_shape_directional",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"east"},"shape":{"ref":"kuayue:m1/shapes/water_tank_facing_east"}},{"when":{"facing":"north"},"shape":{"ref":"kuayue:m1/shapes/water_tank_facing_north"}},{"when":{"facing":"south"},"shape":{"ref":"kuayue:m1/shapes/water_tank_facing_south"}},{"when":{"facing":"west"},"shape":{"ref":"kuayue:m1/shapes/water_tank_facing_west"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"east"},"cells":[[-1,-1,0],[-1,0,0],[0,-1,0],[1,-1,0],[1,0,0]]},{"when":{"facing":"north"},"cells":[[-1,-1,0],[-1,0,0],[0,-1,0],[1,-1,0],[1,0,0]]},{"when":{"facing":"south"},"cells":[[-1,-1,0],[-1,0,0],[0,-1,0],[1,-1,0],[1,0,0]]},{"when":{"facing":"west"},"cells":[[-1,-1,0],[-1,0,0],[0,-1,0],[1,-1,0],[1,0,0]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/water_tank_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/water_tank_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/water_tank_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/water_tank_facing_west"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "east"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -340,8 +5173,833 @@
       "type": "train_unopenable_window",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"south","hinge":"right"},"shape":{"ref":"kuayue:m1/shapes/meter_carriage_air_condition"}},{"when":{"facing":"south","hinge":"left"},"shape":{"ref":"kuayue:m1/shapes/meter_carriage_air_condition"}},{"when":{"facing":"west","hinge":"right"},"shape":{"ref":"kuayue:m1/shapes/meter_carriage_air_condition"}},{"when":{"facing":"west","hinge":"left"},"shape":{"ref":"kuayue:m1/shapes/meter_carriage_air_condition"}},{"when":{"facing":"north","hinge":"right"},"shape":{"ref":"kuayue:m1/shapes/meter_carriage_air_condition"}},{"when":{"facing":"north","hinge":"left"},"shape":{"ref":"kuayue:m1/shapes/meter_carriage_air_condition"}},{"when":{"facing":"east","hinge":"right"},"shape":{"ref":"kuayue:m1/shapes/meter_carriage_air_condition"}},{"when":{"facing":"east","hinge":"left"},"shape":{"ref":"kuayue:m1/shapes/meter_carriage_air_condition"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"south","hinge":"right"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"south","hinge":"left"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"west","hinge":"right"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"west","hinge":"left"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"north","hinge":"right"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"north","hinge":"left"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"east","hinge":"right"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]},{"when":{"facing":"east","hinge":"left"},"cells":[[-1,-1,-1],[-1,-1,0],[-1,-1,1],[-1,0,-1],[-1,0,0],[-1,0,1],[0,-1,-1],[0,-1,0],[0,-1,1],[0,0,-1],[0,0,1],[1,-1,-1],[1,-1,0],[1,-1,1],[1,0,-1],[1,0,0],[1,0,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_carriage_air_condition"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_carriage_air_condition"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_carriage_air_condition"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_carriage_air_condition"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_carriage_air_condition"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_carriage_air_condition"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_carriage_air_condition"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_carriage_air_condition"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
+              },
+              "cells": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  -1,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  -1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -349,8 +6007,593 @@
       "type": "train_small_window",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"north","open":"false"},"shape":{"ref":"kuayue:m1/shapes/meter_sleeper_compartment_facing_north"}},{"when":{"facing":"north","open":"true"},"shape":{"ref":"kuayue:m1/shapes/meter_sleeper_compartment_facing_north"}},{"when":{"facing":"east","open":"false"},"shape":{"ref":"kuayue:m1/shapes/meter_sleeper_compartment_facing_east"}},{"when":{"facing":"east","open":"true"},"shape":{"ref":"kuayue:m1/shapes/meter_sleeper_compartment_facing_east"}},{"when":{"facing":"south","open":"false"},"shape":{"ref":"kuayue:m1/shapes/meter_sleeper_compartment_facing_south"}},{"when":{"facing":"south","open":"true"},"shape":{"ref":"kuayue:m1/shapes/meter_sleeper_compartment_facing_south"}},{"when":{"facing":"west","open":"false"},"shape":{"ref":"kuayue:m1/shapes/meter_sleeper_compartment_facing_west"}},{"when":{"facing":"west","open":"true"},"shape":{"ref":"kuayue:m1/shapes/meter_sleeper_compartment_facing_west"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"north","open":"false"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"north","open":"true"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"east","open":"false"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"east","open":"true"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"south","open":"false"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"south","open":"true"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"west","open":"false"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]},{"when":{"facing":"west","open":"true"},"cells":[[0,-1,0],[0,-1,1],[0,0,1],[0,1,0],[0,1,1],[1,-1,0],[1,-1,1],[1,0,0],[1,0,1],[1,1,0],[1,1,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_sleeper_compartment_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_sleeper_compartment_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_sleeper_compartment_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_sleeper_compartment_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_sleeper_compartment_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_sleeper_compartment_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_sleeper_compartment_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/meter_sleeper_compartment_facing_west"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  1
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -358,8 +6601,273 @@
       "type": "train_small_window",
       "registry_group": "kuayue:m1_panels",
       "params": {
-        "shape_bindings": {"collision":{"from":"shape"},"states":[{"when":{"facing":"north","open":"false"},"shape":{"ref":"kuayue:m1/shapes/window_single_small_m1_facing_north"}},{"when":{"facing":"east","open":"false"},"shape":{"ref":"kuayue:m1/shapes/window_single_small_m1_facing_east"}},{"when":{"facing":"south","open":"false"},"shape":{"ref":"kuayue:m1/shapes/window_single_small_m1_facing_south"}},{"when":{"facing":"west","open":"false"},"shape":{"ref":"kuayue:m1/shapes/window_single_small_m1_facing_west"}},{"when":{"facing":"north","open":"true"},"shape":{"ref":"kuayue:m1/shapes/window_single_small_m1_facing_north"}},{"when":{"facing":"east","open":"true"},"shape":{"ref":"kuayue:m1/shapes/window_single_small_m1_facing_east"}},{"when":{"facing":"south","open":"true"},"shape":{"ref":"kuayue:m1/shapes/window_single_small_m1_facing_south"}},{"when":{"facing":"west","open":"true"},"shape":{"ref":"kuayue:m1/shapes/window_single_small_m1_facing_west"}}]},
-        "multi_cell": {"state_cells":[{"when":{"facing":"north","open":"false"},"cells":[[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"east","open":"false"},"cells":[[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"south","open":"false"},"cells":[[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"west","open":"false"},"cells":[[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"north","open":"true"},"cells":[[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"east","open":"true"},"cells":[[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"south","open":"true"},"cells":[[0,0,1],[0,1,0],[0,1,1]]},{"when":{"facing":"west","open":"true"},"cells":[[0,0,1],[0,1,0],[0,1,1]]}]}
+        "shape_bindings": {
+          "collision": {
+            "from": "shape"
+          },
+          "states": [
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/window_single_small_m1_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/window_single_small_m1_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/window_single_small_m1_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/window_single_small_m1_facing_west"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/window_single_small_m1_facing_north"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/window_single_small_m1_facing_east"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/window_single_small_m1_facing_south"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:m1/shapes/window_single_small_m1_facing_west"
+              }
+            }
+          ]
+        },
+        "multi_cell": {
+          "state_cells": [
+            {
+              "when": {
+                "facing": "north",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "false"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "north",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "east",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "south",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "when": {
+                "facing": "west",
+                "open": "true"
+              },
+              "cells": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
       }
     }
   ]

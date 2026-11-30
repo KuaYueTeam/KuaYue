@@ -1305,54 +1305,55 @@
         "type": {
           "type": "string",
           "enum": [
-            "train_panel",
-            "train_panel_proxy",
-            "train_panel_proxy_openable",
-            "train_panel_proxy_mirror_door",
-            "train_panel_proxy_hinge",
-            "slab",
-            "slab_top",
-            "height_slab",
-            "ladder",
-            "train_small_window",
-            "train_openable_window",
-            "train_hinge_panel",
             "air_vent",
+            "chimney",
             "custom_rendered_door",
             "custom_rendered_end_face",
-            "train_unopenable_small_window",
-            "train_unopenable_window",
-            "hinge_slab",
-            "skirt",
-            "level_panel",
-            "level_window",
-            "double_rotate_door",
-            "freight_end_face",
-            "meter_carriage_end_face",
-            "full_shape_directional",
-            "hxd3d_cowcatcher",
-            "single_arm_pantograph",
-            "head",
-            "chimney",
             "df5_chimney",
-            "train_door",
-            "jy290_door",
+            "diet_box",
+            "double_rotate_door",
+            "dried_noodles",
+            "drink",
+            "freight_end_face",
+            "full_shape_directional",
+            "head",
+            "height_slab",
+            "hinge_slab",
+            "hxd3d_cowcatcher",
             "jy290_ac",
-            "jy_maintenance_outrigger",
-            "jy_maintenance_floor",
-            "jy_maintenance_head",
+            "jy290_door",
             "jy_maintenance_carport",
             "jy_maintenance_console",
-            "jy_maintenance_endface",
             "jy_maintenance_door",
+            "jy_maintenance_endface",
+            "jy_maintenance_floor",
+            "jy_maintenance_head",
+            "jy_maintenance_outrigger",
             "jy_maintenance_panel",
             "jy_maintenance_tail",
-            "proxy_model",
-            "diet_box",
-            "drink",
+            "ladder",
+            "level_panel",
+            "level_window",
+            "meter_carriage_end_face",
             "placement_food",
-            "dried_noodles",
-            "soaked_noodles"
+            "proxy_model",
+            "single_arm_pantograph",
+            "skirt",
+            "slab",
+            "slab_top",
+            "soaked_noodles",
+            "train_door",
+            "train_hinge_panel",
+            "train_openable_window",
+            "train_panel",
+            "train_panel_proxy",
+            "train_panel_proxy_clip",
+            "train_panel_proxy_hinge",
+            "train_panel_proxy_mirror_door",
+            "train_panel_proxy_openable",
+            "train_small_window",
+            "train_unopenable_small_window",
+            "train_unopenable_window"
           ]
         },
         "registry_group": {
@@ -1960,6 +1961,22 @@
                   }
                 },
                 "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "train_panel_proxy_clip"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/trainPanelProxyClipParams"
               }
             }
           }
@@ -2927,6 +2944,29 @@
           "type": "integer"
         }
       },
+      "additionalProperties": false
+    },
+    "trainPanelProxyClipParams": {
+      "type": "object",
+      "description": "Clip-driven panel: `clip` names the authored animation played while open; the open/close direction, interruption and reversal stay in PanelBooleanClipProxy. `shape_bindings` owns selection and collision.",
+      "properties": {
+        "clip": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clip_id_prefix": {
+          "type": "string"
+        },
+        "shape_bindings": {
+          "$ref": "#/$defs/shapeBindings"
+        },
+        "multi_cell": {
+          "$ref": "#/$defs/multiCellParams"
+        }
+      },
+      "required": [
+        "clip"
+      ],
       "additionalProperties": false
     }
   }
