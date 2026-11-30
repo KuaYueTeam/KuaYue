@@ -34,7 +34,7 @@ final class BoardConnectors {
      * @param scrollRow first row currently shown
      */
     static void rebuild(UIElement layer, Map<NodeLocation, int[]> layout, Set<NodeLocation> visible,
-                        Map<NodeLocation, TreeSnapshot.NodeView> nodes, int scrollRow) {
+                        Map<NodeLocation, TreeSnapshot.NodeView> nodes, int scrollRow, int windowHeight) {
         for (Map.Entry<NodeLocation, int[]> entry : layout.entrySet()) {
             NodeLocation from = entry.getKey();
             if (!visible.contains(from)) continue;
@@ -44,7 +44,7 @@ final class BoardConnectors {
             int fromX = BoardMetrics.positionOf(layout, from)[0];
             int fromY = entry.getValue()[0] * BoardMetrics.STEP_Y - scrollRow * BoardMetrics.STEP_Y;
             if (!BoardMetrics.indexable(BoardMetrics.positionOf(layout, from))
-                    || !BoardMetrics.inWindow(fromY)) continue;
+                    || !BoardMetrics.inWindow(fromY, windowHeight)) continue;
 
             for (NodeLocation to : node.next()) {
                 if (!visible.contains(to)) continue;
@@ -54,7 +54,7 @@ final class BoardConnectors {
                 int toX = BoardMetrics.positionOf(layout, to)[0];
                 int toY = toAt[0] * BoardMetrics.STEP_Y - scrollRow * BoardMetrics.STEP_Y;
                 if (!BoardMetrics.indexable(BoardMetrics.positionOf(layout, to))
-                        || !BoardMetrics.inWindow(toY)) continue;
+                        || !BoardMetrics.inWindow(toY, windowHeight)) continue;
                 connect(layer, fromX, fromY, toX, toY);
             }
         }

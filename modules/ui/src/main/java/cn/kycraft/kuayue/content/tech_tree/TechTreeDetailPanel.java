@@ -76,12 +76,20 @@ final class TechTreeDetailPanel {
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 0f)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 0f)
                 .setWidth(BoardMetrics.WIDTH).setHeight(BoardMetrics.HEIGHT));
-        sheet.style(s -> s.background(TechTreeTextures.detailSheet()));
+        boolean vehicleTree = VehicleSeries.GROUP.equals(node.location().groupId());
+        sheet.style(s -> s.background(vehicleTree
+                ? TechTreeTextures.tableSheet()
+                : TechTreeTextures.detailSheet(unlocked)));
         pane.addChild(sheet);
 
-        pane.addChild(nodeTitle(node));
+        VehicleSeries series = VehicleSeries.of(node.location());
+        if (series != null && series != VehicleSeries.MATERIALS) {
+            pane.addChild(vehicleInfo(node));
+        } else {
+            pane.addChild(nodeTitle(node));
+            pane.addChild(descriptionLabel(node));
+        }
         pane.addChild(backButton());
-        pane.addChild(descriptionLabel(node));
         // Widgets without a listener never reach the router: the world-UI backend only registers an input
         // surface for GuiEventListeners, and a bare UIElement is not one. Every clickable sprite therefore
         // gets an invisible hit area on top of it.
@@ -131,6 +139,48 @@ final class TechTreeDetailPanel {
             event.stopPropagation();
         });
         return area;
+    }
+
+    private static UIElement vehicleInfo(TreeSnapshot.NodeView node) {
+        String model = node.location().name().replaceFirst("^node_(head_|carriage_|freight_)?", "")
+                .replaceFirst("_blueprint$", "");
+        String key = "tech_tree.vehicle." + model;
+        var language = net.minecraft.locale.Language.getInstance();
+
+        UIElement panel = new UIElement();
+        panel.setId("tech_tree_vehicle_info");
+        panel.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 6f)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 24f)
+                .setWidth(115).setHeight(76));
+        panel.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(0xE832435F)));
+
+        Component name = Component.translatableWithFallback(key + ".name", model.toUpperCase(java.util.Locale.ROOT));
+        panel.addChild(infoText(name, 4, 11, 0xFFFFFFFF));
+        int top = 17;
+        for (String field : List.of("power", "year")) {
+            if (!language.has(key + "." + field)) continue;
+            Component value = Component.translatable(key + "." + field);
+            String caption = field.equals("power") ? "Power: %s" : "Year: %s";
+            panel.addChild(infoText(Component.translatableWithFallback("tech_tree.vehicle.field." + field,
+                    caption, value), top, 10, 0xFFE0EDFF));
+            top += 11;
+        }
+        String description = language.has(key + ".description") ? key + ".description" : node.descriptionKey();
+        panel.addChild(infoText(Component.translatable(description), top, 74 - top, 0xFFE0EDFF));
+        return panel;
+    }
+
+    private static Label infoText(Component text, int top, int height, int color) {
+        Label label = new Label();
+        label.setText(text);
+        label.textStyle(t -> t.textColor(color).adaptiveWidth(false).adaptiveHeight(false)
+                .textWrap(com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap.WRAP));
+        label.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 5f)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, (float) top)
+                .setWidth(105).setHeight(height));
+        return label;
     }
 
     private static UIElement nodeTitle(TreeSnapshot.NodeView node) {

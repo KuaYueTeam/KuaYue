@@ -35,63 +35,18 @@ final class TechTreeTextures {
     private static final ResourceLocation TABLE_SHEET_NO_INVENTORY =
             ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/tech_tree/blueprint_table/blueprint_table_no_sub.png");
 
+    private static final ResourceLocation TABLE_SHEET_COMPLETED =
+            ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/tech_tree/blueprint_table/blueprint_table_completed.png");
+
     private TechTreeTextures() {
-    }
-
-    /** The original 300x150 blueprint-table GUI sheet, drawn in the menu host. */
-    /**
-     * Arbitrary UV slice of a cover texture.
-     *
-     * <p>Cover JSON addresses textures as {@code kuayue:gui/tech_tree/blueprint_cover/foo}, i.e. without the
-     * {@code textures/} segment and {@code .png} suffix, so the resource id is built here rather than being
-     * repeated at every call site.</p>
-     */
-    static final class CoverSlice implements IGuiTexture {
-
-        private final ResourceLocation texture;
-        private final float u0;
-        private final float v0;
-        private final float u1;
-        private final float v1;
-
-        CoverSlice(ResourceLocation path, float u0, float v0, float u1, float v1) {
-            this.texture = ResourceLocation.fromNamespaceAndPath(path.getNamespace(),
-                    "textures/" + path.getPath() + ".png");
-            this.u0 = u0;
-            this.v0 = v0;
-            this.u1 = u1;
-            this.v1 = v1;
-        }
-
-        @Override
-        public IGuiTexture copy() {
-            return new CoverSlice(texture, u0, v0, u1, v1);
-        }
-
-        @Override
-        public void draw(com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext context,
-                         float x, float y, float width, float height) {
-            // Reuse the board's own sheet painter: it already writes normalised UVs into a guiTexture buffer
-            // and avoids both the texture-manager size probe and GuiGraphics.blit's integer path.
-            new SheetTexture(texture, 1, 1, 0, 0, 1, 1).drawUv(context.graphics,
-                    x, y, width, height, u0, v0, u1, v1);
-        }
-
-        @Override
-        public void draw(net.minecraft.client.gui.GuiGraphics graphics, float x, float y,
-                         float width, float height, float partialTick, float mouseX, float mouseY) {
-            // Same path as {@link SheetTexture#drawInternal}: the GuiGraphics rectangle is already the target,
-            // so no GUIContext is needed to recover it.
-            new SheetTexture(texture, 1, 1, 0, 0, 1, 1).drawUv(graphics, x, y, width, height, u0, v0, u1, v1);
-        }
     }
 
     static IGuiTexture tableSheet() {
         return new SheetTexture(TABLE_SHEET_NO_INVENTORY, 300, 150, 0, 0, 300, 150);
     }
 
-    static IGuiTexture detailSheet() {
-        return new SheetTexture(TABLE_SHEET, 300, 150, 0, 0, 300, 150);
+    static IGuiTexture detailSheet(boolean unlocked) {
+        return new SheetTexture(unlocked ? TABLE_SHEET_COMPLETED : TABLE_SHEET, 300, 150, 0, 0, 300, 150);
     }
 
     /** Board backdrop: warm parchment over the model, no sheet blit. */

@@ -54,12 +54,33 @@ public final class TechTreeClientEvents {
             TechTreeSystem.logWarn("Tech tree client hooks DISABLED (-Dkuayue.disableTechTree=true)");
             return;
         }
+        cn.kycraft.kuayue.client.ClientCameraPose.setProvider(TechTreeTableSurface::pointerCamera);
         var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
         bus.addListener(TechTreeClientEvents::onScratchTick);
         bus.addListener(TechTreeClientEvents::onScratchLogin);
         bus.addListener(TechTreeClientEvents::onScratchLogout);
         bus.addListener(TechTreeClientEvents::onChunkLoad);
+        bus.addListener(TechTreeClientEvents::onPointerClosing);
+        bus.addListener(TechTreeClientEvents::onPreviewPress);
+        bus.addListener(TechTreeClientEvents::hidePointerCrosshair);
         TechTreeSystem.logInfo("Tech tree client hooks registered on the game bus");
+    }
+
+    private static void onPreviewPress(net.neoforged.neoforge.client.event.ScreenEvent.MouseButtonPressed.Pre event) {
+        if (event.getButton() == 1 && TechTreeTableSurface.beginPreviewDrag(event.getMouseX(), event.getMouseY())) {
+            event.setCanceled(true);
+        }
+    }
+
+    private static void onPointerClosing(net.neoforged.neoforge.client.event.ScreenEvent.Closing event) {
+        TechTreeTableSurface.pointerClosing(event.getScreen());
+    }
+
+    private static void hidePointerCrosshair(net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre event) {
+        if (TechTreeTableSurface.isPointerOpen()
+                && net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR.equals(event.getName())) {
+            event.setCanceled(true);
+        }
     }
 
     /**
@@ -111,7 +132,6 @@ public final class TechTreeClientEvents {
         if (!ENABLED) return;
         TechTreeTableSurface.closeAll();
         TechTreeScreen.clearMenuFocus();
-        CarModelUiDemo.closeAll();
         ClientTreeState.reset();
     }
 
@@ -128,7 +148,6 @@ public final class TechTreeClientEvents {
         if (event.getEntity() != Minecraft.getInstance().player) return;
 
         if (++tickCounter % MOUNT_TICKS != 0) return;
-        CarModelUiDemo.pruneStale();
         TechTreeTableSurface.pruneStale();
         TechTreeTableSurface.mountNearby();
 

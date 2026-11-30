@@ -64,11 +64,12 @@ final class BoardMetrics {
     /** How many plates fit across the field before the layout would run off the sheet. */
     static final int COLUMNS = 5;
 
-    /** The tree uses the full board height; detail content replaces the tree when focused. */
-    static final int WINDOW_H = HEIGHT - GRID_Y - 4;
-
-    /** Number of complete plate rows that fit in the window. */
-    static final int VISIBLE_ROWS = 1 + (WINDOW_H - CELL_H) / STEP_Y;
+    /** Reserve the bottom of the board for vehicle navigation. */
+    static final float UI_SCALE = 1.125f;
+    static final int TAB_H = Math.round(13 / UI_SCALE);
+    static final int SERIES_Y = HEIGHT - TAB_H - 4;
+    static final int WINDOW_H = 113 - GRID_Y - 2;
+    static final int VEHICLE_WINDOW_H = SERIES_Y - GRID_Y - HIT_PAD - 1;
 
     // --- group strip ---------------------------------------------------------------------------
 
@@ -113,8 +114,8 @@ final class BoardMetrics {
     }
 
     /** True when a plate at this window-local y is fully inside the scroll window. */
-    static boolean inWindow(int y) {
-        return y >= 0 && y + CELL_H <= WINDOW_H;
+    static boolean inWindow(int y, int height) {
+        return y >= 0 && y + CELL_H <= height;
     }
 
 }

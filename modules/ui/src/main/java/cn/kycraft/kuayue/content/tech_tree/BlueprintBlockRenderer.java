@@ -1,17 +1,15 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
-import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource;
 import lib.kasuga.scene.SceneModels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import lib.kasuga.rendering.models.mc.scene.BlockDimensions;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 
 /**
  * Shows a blueprint on each blueprint table through Kasuga's world model scene.
@@ -27,7 +25,7 @@ import java.util.Map;
 final class BlueprintBlockRenderer {
 
     /** World size of the fitted model's longest axis, in blocks. */
-    private static final double FIT_EXTENT = 0.6;
+    private static final double FIT_EXTENT = 0.4;
 
     /**
      * Extra lift above the block origin.
@@ -35,13 +33,18 @@ final class BlueprintBlockRenderer {
      * <p>The drawn table top of the model is above the collision box, so anchoring at y+1.01 leaves the
      * structure sunk into the table; this raises it onto the visible surface.</p>
      */
-    private static final float TOP_LIFT = 0.16f;
+    static final float TOP_LIFT = 0.16f;
 
-    private static final Map<BlockPos, SceneModels> SCENES = new HashMap<>();
-    private static final Map<BlockPos, SceneModels.Entry> ENTRIES = new HashMap<>();
+    private static final double DEGREES_PER_PIXEL = 2d;
 
-    private BlueprintBlockRenderer() {
-    }
+    private SceneModels scene;
+    private SceneModels.Entry model;
+    private AABB modelBounds;
+    private Vec3 anchor;
+    private float baseYaw;
+    private float dragYaw;
+    private float scale;
+    private Matrix4f modelToWorld;
 
     /**
      * Mounts the blueprint on one table.
@@ -49,8 +52,8 @@ final class BlueprintBlockRenderer {
      * <p>Decodes a fresh source every time: the previous one was closed together with its scene, and a
      * closed source draws nothing.</p>
      */
-    static void bind(BlockPos table, ResourceLocation blueprint, float yaw) {
-        unbind(table);
+    void bind(BlockPos table, ResourceLocation blueprint, float yaw, Vec3 anchor) {
+        close();
         var level = Minecraft.getInstance().level;
         if (level == null) return;
         var source = BlueprintPreview.freshSource(blueprint);
@@ -58,95 +61,75 @@ final class BlueprintBlockRenderer {
             TechTreeSystem.LOGGER.warn("No model to mount on table {}", table);
             return;
         }
-        BlockPos key = table.immutable();
+        var dimensions = source.dimensions().orElse(null);
+        if (dimensions == null || dimensions.longestAxis() <= 0) {
+            source.close();
+            return;
+        }
+
+        SceneModels opened = null;
+        boolean adopted = false;
         try {
-            // Kasuga reports the tight block extents; they drive both the scale and the half-size centring.
-            var dimensions = source.dimensions().orElse(null);
-            if (dimensions == null) {
-                TechTreeSystem.LOGGER.warn("Blueprint {} has no block dimensions for table {}", blueprint, key);
-                return;
-            }
-            SceneModels scene = SceneModels.open(level);
-            // The scene entry is placed at the world origin; the full chain lives in one matrix so the four
-            // steps run in the required order.
-            var entry = scene.add(source, Vec3.ZERO);
-            entry.transform(transform(seat(table, yaw), yaw, dimensions));
+            opened = SceneModels.open(level);
+            var entry = opened.add(source, Vec3.ZERO);
+            adopted = true;
+            int minX = source.geometryElements().stream().mapToInt(element -> element.x()).min().orElse(0);
+            int minY = source.geometryElements().stream().mapToInt(element -> element.y()).min().orElse(0);
+            int minZ = source.geometryElements().stream().mapToInt(element -> element.z()).min().orElse(0);
+            modelBounds = new AABB(minX, minY, minZ,
+                    minX + dimensions.length(), minY + dimensions.height(), minZ + dimensions.width());
+            this.anchor = anchor;
+            baseYaw = dimensions.width() > dimensions.length() ? yaw + 90f : yaw;
+            scale = (float) (FIT_EXTENT / dimensions.longestAxis());
+            model = entry;
+            updateTransform();
             entry.visible(true);
-            SCENES.put(key, scene);
-            ENTRIES.put(key, entry);
-            TechTreeSystem.LOGGER.info("Blueprint {} mounted on table {}", blueprint, key);
+            scene = opened;
         } catch (RuntimeException failure) {
-            // The scene took ownership of the source, so closing it here would double-free; just report.
-            TechTreeSystem.LOGGER.warn("Blueprint {} could not be mounted on table {}", blueprint, key, failure);
+            if (opened != null) opened.close();
+            if (!adopted) source.close();
+            model = null;
+            modelToWorld = null;
+            TechTreeSystem.LOGGER.warn("Blueprint {} could not be mounted on table {}", blueprint, table, failure);
         }
     }
 
-    /** Removes the model from one table; the scene closes the source it owns. */
-    static void unbind(BlockPos table) {
-        SceneModels scene = SCENES.remove(table);
-        ENTRIES.remove(table);
+    /** Removes the model and releases its source. */
+    void close() {
         if (scene != null) scene.close();
+        scene = null;
+        model = null;
+        modelToWorld = null;
+        dragYaw = 0;
     }
 
-    /** Removes every mounted model. */
-    static void closeAll() {
-        for (BlockPos pos : List.copyOf(SCENES.keySet())) unbind(pos);
+    boolean hit(Vec3 eye, Vec3 boardPoint) {
+        if (modelToWorld == null) return false;
+        Matrix4f inverse = new Matrix4f(modelToWorld).invert();
+        Vec3 start = localPoint(inverse, eye);
+        Vec3 end = localPoint(inverse, boardPoint);
+        return modelBounds.contains(start) || modelBounds.clip(start, end).isPresent();
     }
 
-    static boolean isBound(BlockPos table) {
-        return SCENES.containsKey(table);
+    private static Vec3 localPoint(Matrix4f inverse, Vec3 point) {
+        Vector3f local = inverse.transformPosition((float) point.x, (float) point.y, (float) point.z, new Vector3f());
+        return new Vec3(local.x, local.y, local.z);
     }
 
-    /** Where the structure stands: the middle of the table top, lifted onto the visible surface. */
-    /** How far the model sits toward the table's own left, in blocks. */
-    private static final double SEAT_LEFT = -0.375d;
-    /** How far the model sits toward the table's back edge (away from the player). */
-    private static final double SEAT_BACK = -0.25d;
-
-    /**
-     * Seat the model on the table's left half.
-     *
-     * <p>Offsets along the table's own left vector rather than world X: a fixed X offset moved the model to
-     * the right of the table whenever the table faced east or west.</p>
-     */
-    /** Seat of the model on one table; also used to anchor the overlay so both move together. */
-    static Vec3 seatOf(BlockPos table, float yaw) {
-        return seat(table, yaw);
+    boolean rotate(double dragX) {
+        if (model == null) return false;
+        dragYaw = (float) ((dragYaw + dragX * DEGREES_PER_PIXEL) % 360);
+        updateTransform();
+        return true;
     }
 
-    private static Vec3 seat(BlockPos table, float yaw) {
-        double radians = Math.toRadians(yaw);
-        // Local left of the model at yaw 0 is -X. After rotateY(yaw) a local (lx, 0, lz) maps to
-        // (lx*cos + lz*sin, 0, -lx*sin + lz*cos), so local (-1, 0, 0) becomes (-cos, 0, +sin).
-        // The seat is the table centre; the lateral shift is applied inside the model transform so it rotates
-        // with the model and reads the same from every facing.
-        double dx = 0;
-        double dz = 0;
-        return new Vec3(table.getX() + 0.5d + dx,
-                table.getY() + TechTreeBoard.TOP_Y + TOP_LIFT, table.getZ() + 0.5d + dz);
-    }
-
-    /** Turns the structure with the table and scales it into {@link #FIT_EXTENT} blocks. */
-    /** Extra tilt so the model is presented at an angle instead of square-on. */
-    /** Oblique presentation angle in the table plane; smaller reads as more square-on. */
-    private static final float TILT_YAW = 60f;
-
-    /**
-     * Model transform on the table top, in the prescribed order.
-     *
-     * <p>translate to the anchor, rotate, scale to the carriage size, then shift by half the structure's
-     * length and width so the model sits centred on that anchor instead of hanging off its corner.</p>
-     */
-    private static Matrix4f transform(Vec3 anchor, float yaw, BlockDimensions dimensions) {
-        float scale = (float) (FIT_EXTENT / dimensions.longestAxis());
-        return new Matrix4f()
-                // Seat shift first, in world blocks: applying it after `scale` divided it by the model scale
-                // (about 0.002), which is why the model never appeared to move.
-                .translate((float) anchor.x + (float) -SEAT_LEFT, (float) anchor.y,
-                        (float) anchor.z + (float) SEAT_BACK)
-                .rotateY((float) Math.toRadians(yaw + TILT_YAW))
+    private void updateTransform() {
+        Vec3 center = modelBounds.getCenter();
+        modelToWorld = new Matrix4f()
+                .translate((float) anchor.x, (float) anchor.y, (float) anchor.z)
+                .rotateY((float) Math.toRadians(baseYaw + dragYaw))
                 .scale(scale)
-                // Centre the structure on that point.
-                .translate((float) (-dimensions.length() / 2.0), 0f, (float) (-dimensions.width() / 2.0));
+                .translate((float) -center.x, (float) -modelBounds.minY, (float) -center.z);
+        model.transform(modelToWorld);
     }
 }

@@ -5,6 +5,7 @@ import lib.kasuga.rendering.models.mc.scene.BlockModelSource;
 import lib.kasuga.rendering.models.mc.scene.MinecraftModelSources;
 import lib.kasuga.rendering.models.mc.scene.SchematicModelData;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
@@ -131,34 +132,35 @@ final class BlueprintPreview {
      * its own decode.</p>
      */
     @Nullable
-    static BlockModelSource freshSource(ResourceLocation blueprint) {
-        ResourceLocation id = blueprint == null ? DEFAULT : blueprint;
-        return decode(id);
-    }
-
-    /** Reads and decodes one blueprint file; null when it is missing or rejected. */
-    @Nullable
-    private static BlockModelSource decode(ResourceLocation blueprint) {
+    static BlockModelSource freshSource(ResourceLocation file) {
         var minecraft = net.minecraft.client.Minecraft.getInstance();
         if (minecraft.level == null) return null;
-        Optional<Resource> resource = minecraft.getResourceManager().getResource(blueprintFile(blueprint));
-        if (resource.isEmpty()) {
-            TechTreeSystem.LOGGER.warn("Blueprint {} is missing from {}", blueprint, DIRECTORY);
-            return null;
-        }
-        if (!net.minecraft.core.registries.BuiltInRegistries.BLOCK.containsKey(
-                ResourceLocation.fromNamespaceAndPath("kuayue", "ss8_cowcatcher"))) {
-            TechTreeSystem.LOGGER.warn("Blueprint {} references train-part blocks that are not registered",
-                    blueprint);
-        }
+        Optional<Resource> resource = minecraft.getResourceManager().getResource(file);
+        if (resource.isEmpty()) return null;
         try (InputStream stream = resource.get().open()) {
             CompoundTag root = NbtIo.readCompressed(stream,
                     NbtAccounter.create(SchematicModelData.MAX_NBT_BYTES));
-            var decoded = SchematicModelData.structure(root, minecraft.level.holderLookup(Registries.BLOCK), 0);
-            TechTreeSystem.LOGGER.info("Blueprint {} decoded into {} block infos", blueprint, decoded.size());
+            var palette = root.contains("palettes", net.minecraft.nbt.Tag.TAG_LIST)
+                    ? root.getList("palettes", net.minecraft.nbt.Tag.TAG_LIST).getList(0)
+                    : root.getList("palette", net.minecraft.nbt.Tag.TAG_COMPOUND);
+            var missing = new java.util.LinkedHashSet<String>();
+            for (int i = 0; i < palette.size(); i++) {
+                CompoundTag state = palette.getCompound(i);
+                String name = state.getString("Name");
+                ResourceLocation id = ResourceLocation.tryParse(name);
+                if (id != null && BuiltInRegistries.BLOCK.containsKey(id)) continue;
+                missing.add(name);
+                state.putString("Name", "minecraft:air");
+                state.remove("Properties");
+            }
+            if (!missing.isEmpty()) TechTreeSystem.LOGGER.warn("Blueprint {} skips unavailable blocks {}", file, missing);
+            var decoded = SchematicModelData.structure(root, minecraft.level.holderLookup(Registries.BLOCK), 0)
+                    .stream().filter(block -> !block.state().isAir()).toList();
+            if (decoded.isEmpty()) return null;
+            TechTreeSystem.LOGGER.info("Blueprint {} decoded into {} block infos", file, decoded.size());
             return MinecraftModelSources.blocks(minecraft.level, decoded);
         } catch (Exception error) {
-            TechTreeSystem.LOGGER.warn("Blueprint {} could not be decoded", blueprint, error);
+            TechTreeSystem.LOGGER.warn("Blueprint {} could not be decoded", file, error);
             return null;
         }
     }
@@ -178,6 +180,40 @@ final class BlueprintPreview {
     static ResourceLocation blueprintFile(ResourceLocation blueprint) {
         return ResourceLocation.fromNamespaceAndPath(blueprint.getNamespace(),
                 DIRECTORY + "/" + blueprint.getPath() + ".nbt");
+    }
+
+    /** Matches the blueprint items awarded by the tree to bundled vehicle structures. */
+    @Nullable
+    static ResourceLocation vehicleFile(TreeSnapshot.NodeView node) {
+        NodeLocation location = node.location();
+        if (location.groupId().equals(ResourceLocation.fromNamespaceAndPath("kuayue", "carriage_blueprint_group"))
+                && location.name().startsWith("node_")) {
+            ResourceLocation file = vehicleFile(location.name().substring("node_".length()));
+            if (file != null) return file;
+        }
+        for (var stack : node.blueprints()) {
+            ResourceLocation item = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (!item.getNamespace().equals("kuayue")) continue;
+            ResourceLocation file = vehicleFile(item.getPath());
+            if (file != null) return file;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResourceLocation vehicleFile(String itemPath) {
+        String vehicle = switch (itemPath) {
+            case "head_df5_blueprint" -> "df5";
+            case "head_df11_blueprint" -> "df11";
+            case "head_df11g_blueprint" -> "df11g";
+            case "head_df21_blueprint" -> "df21_modern";
+            case "head_hxd3d_blueprint" -> "hxd3d";
+            case "head_jy290_blueprint" -> "jy290";
+            case "head_ss3_blueprint" -> "ss3";
+            case "head_ss8_blueprint" -> "ss8";
+            default -> null;
+        };
+        return vehicle == null ? null : ResourceLocation.fromNamespaceAndPath("kuayue", "schematic/" + vehicle + ".nbt");
     }
 
     /** Releases every open preview; a world change invalidates all of their GPU resources. */

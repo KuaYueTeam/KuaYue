@@ -1,7 +1,10 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.client.ClientCameraPose;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 import lib.kasuga.rendering.models.mc.Constants;
+import lib.kasuga.rendering.models.mc.backend.ui.WorldUiInputScreen;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
@@ -10,7 +13,9 @@ import net.minecraft.client.gui.layouts.LayoutElement;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -45,7 +50,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     private static final double BACKFACING_DOT = -0.35;
 
     /** World size of one GUI pixel; the same scale the car-model panel used. */
-    private static final float PIXEL = 0.0045f * 0.875f;
+    private static final float PIXEL = 0.0045f * 0.875f * BoardMetrics.UI_SCALE * 0.875f;
 
     /**
      * Height above the block origin where the board plane sits.
@@ -81,9 +86,28 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
 
     private final BlueprintTableBlockEntity table;
     private Renderable attached;
-    private boolean enteredTree;
-    private BlueprintCover displayedCover;
-    private BoardView coverView;
+    private boolean closed = true;
+    private boolean draggingPreview;
+    private double previewMouseX;
+
+    @Nullable
+    private static TechTreeTableSurface pointerTable;
+    @Nullable
+    private static WorldUiInputScreen pointerScreen;
+
+    private static final int CLOSE_WIDTH = 62;
+    private static final int[] CENTER_CLOSE_HIT = {(BoardMetrics.WIDTH - CLOSE_WIDTH) / 2, 2, CLOSE_WIDTH, 13};
+    private static final int[] SIDE_CLOSE_HIT = {236, 2, 61, 13};
+
+    private static int[] closeBounds() {
+        return BODY.isVehicleTree() ? CENTER_CLOSE_HIT : SIDE_CLOSE_HIT;
+    }
+
+    record BoardAction(int[] bounds, Runnable action) {
+    }
+    private final BlueprintBlockRenderer detailPreview = new BlueprintBlockRenderer();
+    @Nullable
+    private ResourceLocation previewFile;
 
     /** Last distance check result; the backend asks every frame, the check only runs on movement. */
     private double lastCullCheck = -1;
@@ -110,14 +134,13 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         BlockPos pos = table.getBlockPos().immutable();
         TechTreeTableSurface surface = OPEN.get(pos);
         if (surface != null && surface.table == table) {
-            if (!Constants.UI_BACKEND.containsRenderable(surface)) surface.attach();
+            if (!surface.closed && !Constants.UI_BACKEND.containsRenderable(surface)) surface.attach();
             return;
         }
         forget(pos);
         surface = new TechTreeTableSurface(table);
         OPEN.put(pos, surface);
-        surface.attach();
-        ensureSnapshot();
+
     }
 
     /** The client entity tick also catches placements missed by the load notifications. */
@@ -226,8 +249,61 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     /** Mounts the board on a table the player right-clicked. */
     static void focusTable(BlueprintTableBlockEntity table) {
         if (table == null) return;
+        var minecraft = Minecraft.getInstance();
+        if (Constants.UI_BACKEND == null || minecraft.player == null || minecraft.screen != null) return;
         mount(table);
-        Minecraft.getInstance().execute(TechTreeTableSurface::refresh);
+        TechTreeTableSurface surface = OPEN.get(table.getBlockPos());
+        if (surface == null || !surface.isCurrentTable()) return;
+
+        TechTreeScreen.clearMenuFocus();
+        ClientTreeState.selectGroup(VehicleSeries.GROUP);
+        BODY.selectMaterials();
+        resetTreeScroll();
+        surface.closed = false;
+        surface.attach();
+        ensureSnapshot();
+        pointerTable = surface;
+        pointerScreen = Constants.UI_BACKEND.openPointer();
+    }
+
+    static boolean isPointerOpen() {
+        return pointerScreen != null && Minecraft.getInstance().screen == pointerScreen;
+    }
+
+    static void pointerClosing(net.minecraft.client.gui.screens.Screen screen) {
+        if (pointerTable == null || screen != pointerScreen) return;
+        TechTreeTableSurface surface = pointerTable;
+        pointerScreen = null;
+        pointerTable = null;
+        surface.closeBoard();
+    }
+
+    private void closePointer() {
+        if (pointerTable != this) return;
+        var minecraft = Minecraft.getInstance();
+        WorldUiInputScreen screen = pointerScreen;
+        pointerScreen = null;
+        pointerTable = null;
+        if (screen != null && minecraft.screen == screen) screen.onClose();
+    }
+
+    @Nullable
+    static ClientCameraPose pointerCamera(Camera camera) {
+        var minecraft = Minecraft.getInstance();
+        if (!isPointerOpen()) return null;
+        if (camera != minecraft.gameRenderer.getMainCamera()
+                || pointerTable == null || !pointerTable.isCurrentTable()) return null;
+
+        BlueprintTableBlockEntity table = pointerTable.table;
+        Vector3f center = tableTransform(table).transformPosition(
+                BoardMetrics.WIDTH * 0.5f, BoardMetrics.HEIGHT * 0.5f, 0, new Vector3f());
+        float yaw = 180f - table.yaw();
+        float pitch = 75f;
+        Vec3 target = new Vec3(center.x, center.y, center.z);
+        Vec3 look = Vec3.directionFromRotation(pitch, yaw);
+        double heightAboveBoard = 1.05d;
+        Vec3 position = target.subtract(look.scale(heightAboveBoard / -look.y));
+        return new ClientCameraPose(position, yaw, pitch);
     }
 
     /**
@@ -283,9 +359,12 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     }
 
     private void detach() {
+        closePointer();
         if (attached != null && Constants.UI_BACKEND != null) Constants.UI_BACKEND.removeRenderable(attached);
         attached = null;
-        releaseCoverView();
+        draggingPreview = false;
+        detailPreview.close();
+        previewFile = null;
     }
 
     // --- repaint -------------------------------------------------------------------------------
@@ -307,23 +386,29 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     static void refresh() {
         if (OPEN.isEmpty()) return;
         BODY.repaint(scrollRow, rowsTotal, rowsVisible);
+        NodeLocation focus = TechTreeScreen.getMenuFocus();
+        TreeSnapshot.NodeView node = focus == null ? null : ClientTreeState.nodes().get(focus);
+        ResourceLocation file = node == null || TechTreeGroupPublishPanel.needsPublish(focus.groupId())
+                ? null : BlueprintPreview.vehicleFile(node);
+        for (TechTreeTableSurface surface : OPEN.values()) {
+            surface.updateDetailPreview(!surface.closed && surface.isCurrentTable() ? file : null);
+        }
     }
 
-    @Nullable
-    private BlueprintCover activeCover() {
-        return enteredTree ? null : BlueprintCoverManager.get().defaultCover();
-    }
-
-    private void enterTree() {
-        enteredTree = true;
-        releaseCoverView();
-        refresh();
-    }
-
-    private void releaseCoverView() {
-        if (coverView != null) coverView.dispose();
-        coverView = null;
-        displayedCover = null;
+    private void updateDetailPreview(@Nullable ResourceLocation file) {
+        if (java.util.Objects.equals(previewFile, file)) return;
+        previewFile = file;
+        draggingPreview = false;
+        if (file == null) {
+            detailPreview.close();
+        } else {
+            Vector3f previewCenter = tableTransform(table).transformPosition(
+                    BoardMetrics.WIDTH * 0.75f, BoardMetrics.HEIGHT * 0.43f, 0, new Vector3f());
+            Vec3 anchor = new Vec3(previewCenter.x,
+                    table.getBlockPos().getY() + TechTreeBoard.TOP_Y + BlueprintBlockRenderer.TOP_LIFT,
+                    previewCenter.z);
+            detailPreview.bind(table.getBlockPos(), file, table.yaw(), anchor);
+        }
     }
 
     /** Re-evaluates which nodes may be drawn (unlock changed, advancement earned, group published). */
@@ -358,20 +443,40 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (!inRange()) return;
-        BlueprintCover cover = activeCover();
-        if (cover == null) {
-            releaseCoverView();
-            BODY.render(graphics, mouseX, mouseY, partialTick);
-            return;
+        updatePreviewDrag();
+        BODY.render(graphics, mouseX, mouseY, partialTick);
+        renderHeader(graphics);
+        BoardAction hovered = actionAt(mouseX, mouseY);
+        if (hovered != null) {
+            int[] rect = hovered.bounds();
+            graphics.fill(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3], 0x406BBFFF);
+            graphics.renderOutline(rect[0], rect[1], rect[2], rect[3], 0xFFD7F1FF);
         }
-        if (coverView == null || displayedCover != cover) {
-            releaseCoverView();
-            coverView = new BoardView();
-            coverView.mountTree(BoardMetrics.WIDTH, BoardMetrics.HEIGHT);
-            coverView.showCover(cover, this::enterTree);
-            displayedCover = cover;
-        }
-        coverView.render(graphics, mouseX, mouseY, partialTick);
+        graphics.flush();
+    }
+
+    private void renderHeader(GuiGraphics graphics) {
+        var minecraft = Minecraft.getInstance();
+        var player = minecraft.player;
+        if (player == null) return;
+        var font = minecraft.font;
+        net.minecraft.client.gui.components.PlayerFaceRenderer.draw(graphics, player.getSkin(), 31, 2, 12);
+        int[] close = closeBounds();
+        int nameWidth = Math.min(88, close[0] - 47 - 4);
+        String name = font.plainSubstrByWidth(player.getGameProfile().getName(), nameWidth);
+        graphics.drawString(font, name, 47, 4, 0xFF263B56, false);
+        graphics.fill(close[0], close[1], close[0] + close[2], close[1] + close[3],
+                0xFF52627C);
+        var caption = net.minecraft.network.chat.Component.translatableWithFallback("tech_tree.board.close", "Close");
+        graphics.drawString(font, caption, close[0] + (close[2] - font.width(caption)) / 2,
+                close[1] + 2, 0xFFFFFFFF, false);
+    }
+
+    private void closeBoard() {
+        closed = true;
+        detach();
+        TechTreeScreen.clearMenuFocus();
+        refresh();
     }
 
     private boolean isCurrentTable() {
@@ -388,7 +493,8 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
      * offscreen pass, but one 200 blocks away costs nothing. Re-evaluated at most every 500 ms.</p>
      */
     private boolean inRange() {
-        if (!isCurrentTable()) return false;
+        if (closed || !isCurrentTable()) return false;
+        if (pointerTable == this && pointerScreen != null && Minecraft.getInstance().screen == pointerScreen) return true;
         var player = Minecraft.getInstance().player;
         if (player == null) return false;
         long now = System.nanoTime();
@@ -467,98 +573,119 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         return handled;
     }
 
-    @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        return false;
+    static boolean beginPreviewDrag(double mouseX, double mouseY) {
+        TechTreeTableSurface surface = pointerTable;
+        if (!isPointerOpen() || surface == null || !surface.isCurrentTable() || Constants.UI_BACKEND == null) {
+            return false;
+        }
+        var router = Constants.UI_BACKEND.getInputRouter();
+        router.move(mouseX, mouseY);
+        var hit = router.positionOn(surface);
+        if (hit == null || inRect(hit.x, hit.y, closeBounds())) return false;
+        Vector3f point = tableTransform(surface.table).transformPosition(hit.x, hit.y, 0, new Vector3f());
+        Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        if (!surface.detailPreview.hit(eye, new Vec3(point.x, point.y, point.z))) return false;
+        surface.draggingPreview = true;
+        surface.previewMouseX = Minecraft.getInstance().mouseHandler.xpos();
+        return true;
     }
 
-    @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        return false;
+    private void updatePreviewDrag() {
+        if (!draggingPreview) return;
+        var minecraft = Minecraft.getInstance();
+        var window = minecraft.getWindow();
+        if (!isPointerOpen() || !minecraft.isWindowActive()
+                || org.lwjgl.glfw.GLFW.glfwGetMouseButton(window.getWindow(), 1) != org.lwjgl.glfw.GLFW.GLFW_PRESS) {
+            draggingPreview = false;
+            return;
+        }
+        double x = minecraft.mouseHandler.xpos();
+        double delta = (x - previewMouseX) * window.getGuiScaledWidth() / window.getScreenWidth();
+        previewMouseX = x;
+        if (delta != 0) detailPreview.rotate(delta);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return isCurrentTable() && activeCover() == null && scrollY != 0 && manualScroll(mouseX, mouseY, scrollY);
+        return isPointerOpen() && pointerTable == this && isCurrentTable()
+                && scrollY != 0 && manualScroll(mouseX, mouseY, scrollY);
     }
 
     // --- hit testing ---------------------------------------------------------------------------
 
     private boolean manualClick(double mouseX, double mouseY, int button) {
-        // Right click only: a left click on a table is "break the block".
-        if (button != 1) return false;
+        if (closed || !isPointerOpen() || pointerTable != this || (button != 0 && button != 1)) {
+            return false;
+        }
+        BoardAction action = actionAt(mouseX, mouseY);
+        if (action == null) return false;
+        action.action().run();
+        return true;
+    }
 
-        // The cover owns the board until its entry button is clicked.
-        BlueprintCover cover = activeCover();
-        if (cover != null) {
-            if (BlueprintCoverPanel.enterContains(cover, mouseX, mouseY)) {
-                enterTree();
+    @Nullable
+    private BoardAction actionAt(double x, double y) {
+        int[] close = closeBounds();
+        if (inRect(x, y, close)) return new BoardAction(close, this::closeBoard);
+        BoardAction vehicle = BODY.vehicleAction(x, y);
+        if (vehicle != null) return vehicle;
+
+        NodeLocation focused = TechTreeScreen.getMenuFocus();
+        if (focused != null && ClientTreeState.nodes().containsKey(focused)
+                && !TechTreeGroupPublishPanel.needsPublish(focused.groupId())) {
+            TreeSnapshot.NodeView node = ClientTreeState.nodes().get(focused);
+            if (node == null) return null;
+            if (inRect(x, y, TechTreeDetailPanel.BACK_HIT)) {
+                return new BoardAction(TechTreeDetailPanel.BACK_HIT, TechTreeTableSurface::backToTree);
             }
-            return true;
+            CheckResult check = node.location().equals(ClientTreeState.checkedNode()) ? ClientTreeState.lastCheck() : null;
+            if (!ClientTreeState.unlocked(focused) && (check == null || check.unlockable())
+                    && inRect(x, y, TechTreeDetailPanel.CONFIRM_HIT)) {
+                return new BoardAction(TechTreeDetailPanel.CONFIRM_HIT, () -> confirm(node));
+            }
+            return null;
         }
 
-        // Group strip first: it sits left of the plate field and is the only way to reach an unpublished
-        // group. The element tree cannot receive these clicks while the world-UI input surface is missing.
-        if (mouseX >= BoardMetrics.GROUP_X && mouseX < BoardMetrics.GROUP_X + BoardMetrics.GROUP_SIZE
-                && mouseY >= BoardMetrics.GROUP_Y) {
-            int row = (int) ((mouseY - BoardMetrics.GROUP_Y) / BoardMetrics.GROUP_STEP);
-            ArrayList<ResourceLocation> ids = new ArrayList<>(ClientTreeState.groups().keySet());
-            if (row >= 0 && row < Math.min(ids.size(), 6)
-                    && mouseY - BoardMetrics.GROUP_Y - row * BoardMetrics.GROUP_STEP < BoardMetrics.GROUP_SIZE) {
-                ClientTreeState.selectGroup(ids.get(row));
-                refresh();
-                return true;
+        int index = 0;
+        for (ResourceLocation id : ClientTreeState.groups().keySet()) {
+            if (index >= 6) break;
+            int[] rect = {BoardMetrics.GROUP_X, BoardMetrics.GROUP_Y + index * BoardMetrics.GROUP_STEP,
+                    BoardMetrics.GROUP_SIZE, BoardMetrics.GROUP_SIZE};
+            if (inRect(x, y, rect)) {
+                return new BoardAction(rect, () -> {
+                    ClientTreeState.selectGroup(id);
+                    resetTreeScroll();
+                    refresh();
+                });
             }
+            index++;
         }
 
         ResourceLocation selected = ClientTreeState.selectedGroup();
-        if (TechTreeGroupPublishPanel.needsPublish(selected)
-                && inRect(mouseX, mouseY, TechTreeGroupPublishPanel.CONFIRM_HIT)) {
-            publish(selected);
-            return true;
+        if (TechTreeGroupPublishPanel.needsPublish(selected)) {
+            return inRect(x, y, TechTreeGroupPublishPanel.CONFIRM_HIT)
+                    ? new BoardAction(TechTreeGroupPublishPanel.CONFIRM_HIT, () -> publish(selected)) : null;
         }
 
-        NodeLocation focused = TechTreeScreen.getMenuFocus();
-        if (focused != null) {
-            TreeSnapshot.NodeView node = ClientTreeState.nodes().get(focused);
-            if (node == null) {
-                TechTreeScreen.clearMenuFocus();
-                return false;
-            }
-            if (inRect(mouseX, mouseY, TechTreeDetailPanel.BACK_HIT)) {
-                backToTree();
-                return true;
-            }
-            boolean unlockable = ClientTreeState.lastCheck() != null && ClientTreeState.lastCheck().unlockable();
-            if (inRect(mouseX, mouseY, TechTreeDetailPanel.CONFIRM_HIT)
-                    && (unlockable || ClientTreeState.checkedNode() == null)) {
-                confirm(node);
-                return true;
-            }
-            return false;
+        int[] rail = {BoardMetrics.SCROLL_X, BODY.gridY(), BoardMetrics.SCROLL_W, BODY.windowHeight()};
+        if (rowsTotal > rowsVisible && inRect(x, y, rail)) {
+            return new BoardAction(rail, () -> clickRail(x, y));
         }
 
-        if (clickRail(mouseX, mouseY)) return true;
-
-        if (selected == null) return false;
-        Map<NodeLocation, int[]> layout = ClientTreeState.layout(selected);
-        for (Map.Entry<NodeLocation, int[]> entry : layout.entrySet()) {
-            NodeLocation location = entry.getKey();
+        if (selected == null || x < 0 || y < 0) return null;
+        Map<NodeLocation, int[]> layout = BODY.displayedLayout();
+        for (NodeLocation location : layout.keySet()) {
             TreeSnapshot.NodeView node = ClientTreeState.nodes().get(location);
-            if (node == null) continue;
+            if (node == null || !BODY.isNodeDrawable(location)) continue;
             int[] at = BoardMetrics.positionOf(layout, location);
             int screenY = at[1] - scrollRow * BoardMetrics.STEP_Y;
-            if (!BoardMetrics.inWindow(screenY)) continue;
-            if (!inRect(mouseX, mouseY, new int[]{
-                    BoardMetrics.GRID_X + at[0] - BoardMetrics.HIT_PAD,
-                    BoardMetrics.GRID_Y + screenY - BoardMetrics.HIT_PAD,
-                    BoardMetrics.CELL_HIT_W, BoardMetrics.CELL_HIT_H})) {
-                continue;
-            }
-            focus(node);
-            return true;
+            if (!BoardMetrics.indexable(at) || !BoardMetrics.inWindow(screenY, BODY.windowHeight())) continue;
+            int[] rect = {BoardMetrics.GRID_X + at[0] - BoardMetrics.HIT_PAD,
+                    BODY.gridY() + screenY - BoardMetrics.HIT_PAD,
+                    BoardMetrics.CELL_HIT_W, BoardMetrics.CELL_HIT_H};
+            if (inRect(x, y, rect)) return new BoardAction(rect, () -> focus(node));
         }
-        return false;
+        return null;
     }
 
     private static boolean inRect(double x, double y, int[] rect) {
@@ -582,6 +709,10 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         return true;
     }
 
+    static void resetTreeScroll() {
+        scrollRow = 0;
+    }
+
     /** Rows the window can still move. */
     static int scrollRange() {
         return Math.max(0, rowsTotal - rowsVisible);
@@ -591,13 +722,13 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     static boolean clickRail(double mouseX, double mouseY) {
         if (rowsTotal <= rowsVisible) return false;
         if (mouseX < BoardMetrics.SCROLL_X || mouseX >= BoardMetrics.SCROLL_X + BoardMetrics.SCROLL_W) return false;
-        if (mouseY < BoardMetrics.GRID_Y || mouseY >= BoardMetrics.GRID_Y + BoardMetrics.WINDOW_H) return false;
+        if (mouseY < BODY.gridY() || mouseY >= BODY.gridY() + BODY.windowHeight()) return false;
 
         int thumbH = Math.max(BoardMetrics.SCROLL_MIN_THUMB,
-                BoardMetrics.WINDOW_H * rowsVisible / Math.max(1, rowsTotal));
-        int travel = BoardMetrics.WINDOW_H - thumbH;
+                BODY.windowHeight() * rowsVisible / Math.max(1, rowsTotal));
+        int travel = BODY.windowHeight() - thumbH;
         int thumbY = travel * scrollRow / Math.max(1, rowsTotal - rowsVisible);
-        double local = mouseY - BoardMetrics.GRID_Y;
+        double local = mouseY - BODY.gridY();
 
         if (local >= thumbY && local <= thumbY + thumbH) {
             int target = travel == 0 ? 0
@@ -617,7 +748,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         if (TechTreeScreen.getMenuFocus() != null) return false;
         if (rowsTotal <= rowsVisible) return false;
         if (mouseX < BoardMetrics.GRID_X || mouseX >= BoardMetrics.WIDTH - 4) return false;
-        if (mouseY < BoardMetrics.GRID_Y || mouseY >= BoardMetrics.GRID_Y + BoardMetrics.WINDOW_H) return false;
+        if (mouseY < BODY.gridY() || mouseY >= BODY.gridY() + BODY.windowHeight()) return false;
         return scrollBy(delta > 0 ? -1 : 1);
     }
 

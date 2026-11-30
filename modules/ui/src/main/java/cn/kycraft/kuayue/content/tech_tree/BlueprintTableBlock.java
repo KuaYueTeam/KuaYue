@@ -24,10 +24,7 @@ import javax.annotation.Nullable;
  * Blueprint table.
  *
  * <p>Horizontal facing matches the reference blockstate ({@code facing=north/east/south/west}) and the
- * world-space blueprint scene is oriented with it. Plain use opens the LDLib2 table GUI, which carries the
- * slots; sneak-use toggles the standalone model scene.</p>
- *
- * <p>Sneak-use is a temporary entry point for the standalone {@link CarModelUi} scene.</p>
+ * world-space blueprint scene is oriented with it.</p>
  */
 public class BlueprintTableBlock extends HorizontalDirectionalBlock implements EntityBlock, TechTreeMenuHost {
 
@@ -101,26 +98,14 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
         }
     }
 
-    /**
-     * Right click opens the tech tree board flat on the table top.
-     *
-     * <p>Client half only: the board is a view of data the client already holds, so nothing is exchanged
-     * with the server to open it. The surface is registered with the world UI backend.</p>
-     *
-     * <p>Sneak-right-click still toggles the blueprint model, which is the temporary entry point of
-     * {@link CarModelUiDemo}.</p>
-     */
+    /** Right click focuses the board on this table. */
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hit) {
+        if (player.isShiftKeyDown()) return InteractionResult.PASS;
         if (level.isClientSide) {
             if (level.getBlockEntity(pos) instanceof BlueprintTableBlockEntity table) {
-                if (player.isShiftKeyDown()) {
-                    // TEMPORARY entry point for the standalone car scene, replaced by the real integration.
-                    CarModelUiDemo.toggle(table);
-                } else {
-                    TechTreeTableSurface.focusTable(table);
-                }
+                TechTreeTableSurface.focusTable(table);
             }
             return InteractionResult.SUCCESS;
         }
@@ -135,10 +120,6 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
         if (newState.is(this)) return;
         if (!level.isClientSide) BlueprintTableRegistry.dropSlots(pos);
         if (level.isClientSide) {
-            // The model and its text column live outside the block entity, so removing the table has to take
-            // them down explicitly; otherwise they stay hanging where the table used to be.
-            CarModelUiDemo.hide(pos.immutable());
-            CarModelUiDemo.hideOverlay(pos.immutable());
             TechTreeTableSurface.pruneNow(pos.immutable());
         }
     }

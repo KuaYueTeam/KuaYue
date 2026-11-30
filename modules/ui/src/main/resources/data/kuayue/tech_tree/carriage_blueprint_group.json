@@ -12,10 +12,7 @@
 
   "nodes": {
     "node_weathering_resistant_steel_ingot": {
-      "next_nodes": [
-        "node_weathering_resistant_steel_board",
-        "node_weathering_resistant_steel_pole"
-      ],
+      "next_nodes": ["node_weathering_resistant_steel_board", "node_weathering_resistant_steel_pole", "node_carriage_22_blueprint", "node_head_dfh21_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.weathering_resistant_steel_ingot.name",
       "description": "tech_tree.kuayue.group.weathering_resistant_steel_ingot.description",
@@ -35,11 +32,7 @@
     },
 
     "node_weathering_resistant_steel_board": {
-      "next_nodes": [
-        "node_carriage_22_blueprint",
-        "node_head_df5_blueprint",
-        "node_head_ss3_blueprint"
-      ],
+      "next_nodes": ["node_carriage_22_blueprint", "node_head_dfh21_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.weathering_resistant_steel_board.name",
       "description": "tech_tree.kuayue.group.weathering_resistant_steel_board.description",
@@ -59,9 +52,7 @@
     },
 
     "node_weathering_resistant_steel_pole": {
-      "next_nodes": [
-        "node_freight_c70_blueprint"
-      ],
+      "next_nodes": ["node_carriage_22_blueprint", "node_head_dfh21_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.weathering_resistant_steel_pole.name",
       "description": "tech_tree.kuayue.group.weathering_resistant_steel_pole.description",
@@ -125,10 +116,7 @@
 
 
     "node_carriage_25b_blueprint": {
-      "next_nodes": [
-        "node_carriage_25g_blueprint",
-        "node_carriage_m1_blueprint"
-      ],
+      "next_nodes": ["node_carriage_25g_blueprint", "node_carriage_marshalled_blueprint", "node_freight_c70_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.carriage_25b_blueprint.name",
       "description": "tech_tree.kuayue.group.carriage_25b_blueprint.description",
@@ -149,13 +137,30 @@
       }
     },
 
-    "node_head_df5_blueprint": {
-      "next_nodes": [
-        "node_head_df11_blueprint",
-        "node_head_df21_blueprint",
-        "node_head_jy290_blueprint"
+    "node_head_dfh21_blueprint": {
+      "next_nodes": ["node_head_df5_blueprint", "node_carriage_m1_blueprint"],
+      "next_groups": [],
+      "name": "tech_tree.kuayue.group.head_dfh21_blueprint.name",
+      "description": "tech_tree.kuayue.group.head_dfh21_blueprint.description",
+      "type": "plain",
+      "logo": "kuayue:dfh21_head",
+      "exp": 0,
+      "level": 0,
+      "item_consume": {
+        "kuayue:weathering_resistant_steel_board": 16,
+        "kuayue:weathering_resistant_steel_pole": 16,
+        "kuayue:research_report": 8,
+        "create:precision_mechanism": 2
+      },
+      "advancements": [],
+      "blueprint": {},
+      "item": {
+        "create:experience_nugget": 64
+      }
+    },
 
-      ],
+    "node_head_df5_blueprint": {
+      "next_nodes": ["node_head_df11_blueprint", "node_head_ss3_blueprint", "node_head_jy290_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.head_df5_blueprint.name",
       "description": "tech_tree.kuayue.group.head_df5_blueprint.description",
@@ -177,9 +182,7 @@
     },
 
     "node_head_jy290_blueprint": {
-      "next_nodes": [
-
-      ],
+      "next_nodes": [],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.head_jy290_blueprint.name",
       "description": "tech_tree.kuayue.group.head_jy290_blueprint.description",
@@ -201,9 +204,7 @@
     },
 
     "node_head_df11_blueprint": {
-      "next_nodes": [
-        "node_head_df11g_blueprint"
-      ],
+      "next_nodes": ["node_head_df21_blueprint", "node_head_ss3_blueprint", "node_head_jy290_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.head_df11_blueprint.name",
       "description": "tech_tree.kuayue.group.head_df11_blueprint.description",
@@ -225,9 +226,7 @@
     },
 
     "node_head_ss3_blueprint": {
-      "next_nodes": [
-        "node_head_ss8_blueprint"
-      ],
+      "next_nodes": ["node_head_ss8_blueprint", "node_head_hxd3d_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.head_ss3_blueprint.name",
       "description": "tech_tree.kuayue.group.head_ss3_blueprint.description",
@@ -249,9 +248,7 @@
     },
 
     "node_carriage_25g_blueprint": {
-      "next_nodes": [
-        "node_carriage_25k_blueprint"
-      ],
+      "next_nodes": ["node_carriage_25z_blueprint", "node_carriage_marshalled_blueprint", "node_freight_c70_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.carriage_25g_blueprint.name",
       "description": "tech_tree.kuayue.group.carriage_25g_blueprint.description",
@@ -273,7 +270,7 @@
     },
 
     "node_head_df21_blueprint": {
-      "next_nodes": [],
+      "next_nodes": ["node_head_df11g_blueprint", "node_head_ss3_blueprint", "node_head_jy290_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.head_df21_blueprint.name",
       "description": "tech_tree.kuayue.group.head_df21_blueprint.description",
@@ -295,9 +292,7 @@
     },
 
     "node_carriage_m1_blueprint": {
-      "next_nodes": [
-        "node_head_df21_blueprint"
-      ],
+      "next_nodes": [],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.carriage_m1_blueprint.name",
       "description": "tech_tree.kuayue.group.carriage_m1_blueprint.description",
@@ -319,9 +314,7 @@
     },
 
     "node_carriage_22_blueprint": {
-      "next_nodes": [
-        "node_carriage_25b_blueprint"
-      ],
+      "next_nodes": ["node_carriage_25b_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.carriage_22_blueprint.name",
       "description": "tech_tree.kuayue.group.carriage_22_blueprint.description",
@@ -343,9 +336,7 @@
     },
 
     "node_head_ss8_blueprint": {
-      "next_nodes": [
-        "node_head_hxd3d_blueprint"
-      ],
+      "next_nodes": ["node_head_hxd3d_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.head_ss8_blueprint.name",
       "description": "tech_tree.kuayue.group.head_ss8_blueprint.description",
@@ -367,9 +358,7 @@
     },
 
     "node_carriage_25z_blueprint": {
-      "next_nodes": [
-        "node_carriage_25t_blueprint"
-      ],
+      "next_nodes": ["node_carriage_25k_blueprint", "node_carriage_marshalled_blueprint", "node_freight_c70_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.carriage_25z_blueprint.name",
       "description": "tech_tree.kuayue.group.carriage_25z_blueprint.description",
@@ -391,9 +380,7 @@
     },
 
     "node_carriage_25k_blueprint": {
-      "next_nodes": [
-        "node_carriage_25z_blueprint"
-      ],
+      "next_nodes": ["node_carriage_25t_blueprint", "node_carriage_marshalled_blueprint", "node_freight_c70_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.carriage_25k_blueprint.name",
       "description": "tech_tree.kuayue.group.carriage_25k_blueprint.description",
@@ -415,9 +402,7 @@
     },
 
     "node_head_df11g_blueprint": {
-      "next_nodes": [
-
-      ],
+      "next_nodes": ["node_head_ss3_blueprint", "node_head_jy290_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.head_df11g_blueprint.name",
       "description": "tech_tree.kuayue.group.head_df11g_blueprint.description",
@@ -439,10 +424,7 @@
     },
 
     "node_carriage_25t_blueprint": {
-      "next_nodes": [
-        "node_carriage_marshalled_blueprint",
-        "node_carriage_cr200j_blueprint"
-      ],
+      "next_nodes": ["node_carriage_marshalled_blueprint", "node_freight_c70_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.carriage_25t_blueprint.name",
       "description": "tech_tree.kuayue.group.carriage_25t_blueprint.description",
@@ -464,7 +446,7 @@
     },
 
     "node_carriage_marshalled_blueprint": {
-      "next_nodes": [],
+      "next_nodes": ["node_carriage_cr200j_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.carriage_marshalled_blueprint.name",
       "description": "tech_tree.kuayue.group.carriage_marshalled_blueprint.description",
@@ -483,9 +465,7 @@
     },
 
     "node_head_hxd3d_blueprint": {
-      "next_nodes": [
-        "node_carriage_cr200j_blueprint"
-      ],
+      "next_nodes": ["node_carriage_cr200j_blueprint"],
       "next_groups": [],
       "name": "tech_tree.kuayue.group.head_hxd3d_blueprint.name",
       "description": "tech_tree.kuayue.group.head_hxd3d_blueprint.description",
