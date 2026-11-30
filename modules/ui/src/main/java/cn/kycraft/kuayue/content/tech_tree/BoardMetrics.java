@@ -62,12 +62,13 @@ final class BoardMetrics {
     static final int STEP_Y = 24;
 
     /** How many plates fit across the field before the layout would run off the sheet. */
-    static final int COLUMNS = 5;
+    static final int COLUMNS = 6;
 
     /** Reserve the bottom of the board for vehicle navigation. */
     static final float UI_SCALE = 1.125f;
     static final int TAB_H = Math.round(13 / UI_SCALE);
-    static final int SERIES_Y = HEIGHT - TAB_H - 4;
+    static final int VEHICLE_Y = HEIGHT - TAB_H - 4;
+    static final int SERIES_Y = VEHICLE_Y - TAB_H - 2;
     static final int WINDOW_H = 113 - GRID_Y - 2;
     static final int VEHICLE_WINDOW_H = SERIES_Y - GRID_Y - HIT_PAD - 1;
 

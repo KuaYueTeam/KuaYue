@@ -52,6 +52,9 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     /** World size of one GUI pixel; the same scale the car-model panel used. */
     private static final float PIXEL = 0.0045f * 0.875f * BoardMetrics.UI_SCALE * 0.875f;
 
+    /** Fraction of the viewport available to the board, leaving a small margin at the edges. */
+    private static final double BOARD_VIEWPORT_FILL = 0.95;
+
     /**
      * Height above the block origin where the board plane sits.
      *
@@ -87,6 +90,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     private final BlueprintTableBlockEntity table;
     private Renderable attached;
     private boolean closed = true;
+    private final ResearchBoardHints researchHints = new ResearchBoardHints();
     private boolean draggingPreview;
     private double previewMouseX;
 
@@ -97,13 +101,19 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
 
     private static final int CLOSE_WIDTH = 62;
     private static final int[] CENTER_CLOSE_HIT = {(BoardMetrics.WIDTH - CLOSE_WIDTH) / 2, 2, CLOSE_WIDTH, 13};
-    private static final int[] SIDE_CLOSE_HIT = {236, 2, 61, 13};
 
     private static int[] closeBounds() {
-        return BODY.isVehicleTree() ? CENTER_CLOSE_HIT : SIDE_CLOSE_HIT;
+        return CENTER_CLOSE_HIT;
     }
 
-    record BoardAction(int[] bounds, Runnable action) {
+    record BoardAction(int[] bounds, Runnable action, @Nullable TreeSnapshot.NodeView node, float hoverScale) {
+        BoardAction(int[] bounds, Runnable action, @Nullable TreeSnapshot.NodeView node) {
+            this(bounds, action, node, 1f);
+        }
+
+        BoardAction(int[] bounds, Runnable action) {
+            this(bounds, action, null);
+        }
     }
     private final BlueprintBlockRenderer detailPreview = new BlueprintBlockRenderer();
     @Nullable
@@ -301,8 +311,18 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         float pitch = 75f;
         Vec3 target = new Vec3(center.x, center.y, center.z);
         Vec3 look = Vec3.directionFromRotation(pitch, yaw);
-        double heightAboveBoard = 1.05d;
-        Vec3 position = target.subtract(look.scale(heightAboveBoard / -look.y));
+        var window = minecraft.getWindow();
+        double aspect = (double) Math.max(1, window.getWidth()) / Math.max(1, window.getHeight());
+        double verticalSlope = Math.tan(Math.toRadians(minecraft.options.fov().get() * 0.5));
+        double pitchRadians = Math.toRadians(pitch);
+        double halfWidth = BoardMetrics.WIDTH * PIXEL * 0.5;
+        double halfHeight = BoardMetrics.HEIGHT * PIXEL * 0.5;
+        double distanceForWidth = halfWidth / (verticalSlope * aspect * BOARD_VIEWPORT_FILL);
+        double distanceForHeight = halfHeight * Math.sin(pitchRadians) / (verticalSlope * BOARD_VIEWPORT_FILL);
+        // The nearer edge projects larger because the camera is tilted.
+        double depthToNearEdge = halfHeight * Math.cos(pitchRadians);
+        double distance = depthToNearEdge + Math.max(distanceForWidth, distanceForHeight);
+        Vec3 position = target.subtract(look.scale(distance));
         return new ClientCameraPose(position, yaw, pitch);
     }
 
@@ -363,6 +383,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         if (attached != null && Constants.UI_BACKEND != null) Constants.UI_BACKEND.removeRenderable(attached);
         attached = null;
         draggingPreview = false;
+        researchHints.reset();
         detailPreview.close();
         previewFile = null;
     }
@@ -449,9 +470,14 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         BoardAction hovered = actionAt(mouseX, mouseY);
         if (hovered != null) {
             int[] rect = hovered.bounds();
-            graphics.fill(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3], 0x406BBFFF);
-            graphics.renderOutline(rect[0], rect[1], rect[2], rect[3], 0xFFD7F1FF);
+            int width = Math.round(rect[2] * hovered.hoverScale());
+            int height = Math.round(rect[3] * hovered.hoverScale());
+            int left = rect[0] + (rect[2] - width) / 2;
+            int top = rect[1] + (rect[3] - height) / 2;
+            graphics.fill(left, top, left + width, top + height, 0x406BBFFF);
+            graphics.renderOutline(left, top, width, height, 0xFFD7F1FF);
         }
+        researchHints.render(graphics, BODY, hovered == null ? null : hovered.node(), mouseX, mouseY, scrollRow);
         graphics.flush();
     }
 
@@ -638,27 +664,17 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             if (inRect(x, y, TechTreeDetailPanel.BACK_HIT)) {
                 return new BoardAction(TechTreeDetailPanel.BACK_HIT, TechTreeTableSurface::backToTree);
             }
+            VehicleSeries prerequisite = ResearchBoardHints.linkAt(node, x, y);
+            if (prerequisite != null) {
+                return new BoardAction(ResearchBoardHints.linkBounds(node, prerequisite),
+                        () -> BODY.selectSeries(prerequisite));
+            }
             CheckResult check = node.location().equals(ClientTreeState.checkedNode()) ? ClientTreeState.lastCheck() : null;
             if (!ClientTreeState.unlocked(focused) && (check == null || check.unlockable())
                     && inRect(x, y, TechTreeDetailPanel.CONFIRM_HIT)) {
                 return new BoardAction(TechTreeDetailPanel.CONFIRM_HIT, () -> confirm(node));
             }
             return null;
-        }
-
-        int index = 0;
-        for (ResourceLocation id : ClientTreeState.groups().keySet()) {
-            if (index >= 6) break;
-            int[] rect = {BoardMetrics.GROUP_X, BoardMetrics.GROUP_Y + index * BoardMetrics.GROUP_STEP,
-                    BoardMetrics.GROUP_SIZE, BoardMetrics.GROUP_SIZE};
-            if (inRect(x, y, rect)) {
-                return new BoardAction(rect, () -> {
-                    ClientTreeState.selectGroup(id);
-                    resetTreeScroll();
-                    refresh();
-                });
-            }
-            index++;
         }
 
         ResourceLocation selected = ClientTreeState.selectedGroup();
@@ -683,7 +699,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             int[] rect = {BoardMetrics.GRID_X + at[0] - BoardMetrics.HIT_PAD,
                     BODY.gridY() + screenY - BoardMetrics.HIT_PAD,
                     BoardMetrics.CELL_HIT_W, BoardMetrics.CELL_HIT_H};
-            if (inRect(x, y, rect)) return new BoardAction(rect, () -> focus(node));
+            if (inRect(x, y, rect)) return new BoardAction(rect, () -> focus(node), node);
         }
         return null;
     }

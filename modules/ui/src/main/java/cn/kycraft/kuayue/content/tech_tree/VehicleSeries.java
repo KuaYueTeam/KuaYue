@@ -37,6 +37,28 @@ enum VehicleSeries {
                 .toList();
     }
 
+    net.minecraft.network.chat.Component caption() {
+        return net.minecraft.network.chat.Component.translatableWithFallback(
+                "tech_tree.vehicle_series." + name().toLowerCase(java.util.Locale.ROOT), fallbackName);
+    }
+
+    String progress() {
+        var entries = nodes();
+        long completed = entries.stream().filter(node -> ClientTreeState.unlocked(node.location())).count();
+        return completed + "/" + entries.size();
+    }
+
+    List<VehicleSeries> missingPrerequisites() {
+        var prerequisites = new java.util.LinkedHashSet<VehicleSeries>();
+        for (var node : nodes()) {
+            for (NodeLocation parent : node.prev()) {
+                VehicleSeries series = of(parent);
+                if (series != null && series != this && !ClientTreeState.unlocked(parent)) prerequisites.add(series);
+            }
+        }
+        return List.copyOf(prerequisites);
+    }
+
     private String nodeName(String vehicle) {
         return "node_" + vehicle + (this == MATERIALS ? "" : "_blueprint");
     }

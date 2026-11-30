@@ -173,5 +173,20 @@
   "tech_tree.vehicle.dfh21.name": "东方红21型",
   "tech_tree.vehicle.dfh21.description": "四方机厂为云南米轨铁路研制的液力传动内燃机车。",
   "tech_tree.vehicle.dfh21.year": "1977（设计制造）",
-  "tech_tree.vehicle.dfh21.power": "809 kW（装车）"
+  "tech_tree.vehicle.dfh21.power": "809 kW（装车）",
+  "tech_tree.hint.complete": "已研发",
+  "tech_tree.hint.ready": "可研发",
+  "tech_tree.hint.series": "需完成%s · %s",
+  "tech_tree.hint.predecessor": "前置：%s",
+  "tech_tree.hint.items": "缺少：%s",
+  "tech_tree.hint.experience": "需要 %s 级 / %s 经验",
+  "tech_tree.category.materials": "材料",
+  "tech_tree.category.overhead": "接触网",
+  "tech_tree.category.electric": "电力机车",
+  "tech_tree.category.diesel": "内燃机车",
+  "tech_tree.category.passenger": "客车",
+  "tech_tree.category.freight": "货运",
+  "tech_tree.category.meter_gauge": "米轨",
+  "tech_tree.category.assembly": "编组",
+  "tech_tree.category.emu": "动车组"
 }

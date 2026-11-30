@@ -4,6 +4,8 @@ import com.lowdragmc.lowdraglib2.gui.texture.ItemStackTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Vertical;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import net.minecraft.client.gui.GuiGraphics;
@@ -32,11 +34,12 @@ final class BoardView {
     private final UIElement root;
     private final UIElement lines;
     private final UIElement plates;
-    private final UIElement groupStrip;
+    private static final float TAB_HOVER_SCALE = 0.75f;
+
     private final Label title;
     private final UIElement detailLayer;
     private final UIElement vehicleNavigation = new UIElement();
-    private VehicleSeries selectedSeries;
+    private ResearchCategory selectedCategory = ResearchCategory.MATERIALS;
     private boolean vehicleTree;
     private Map<NodeLocation, int[]> displayedLayout = Map.of();
     private boolean mounted;
@@ -54,17 +57,9 @@ final class BoardView {
         // Ink, not black: at the board's pixel scale a near-black collapsed into a bar.
         title.textStyle(t -> t.textColor(0xFF3E4E6B).adaptiveWidth(false).adaptiveHeight(true));
         title.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
-                .setPosition(YogaEdge.LEFT, 138f).setPosition(YogaEdge.TOP, 3f)
+                .setPosition(YogaEdge.LEFT, 189f).setPosition(YogaEdge.TOP, 3f)
                 .setWidth(90).setHeight(12));
         root.addChild(title);
-
-        groupStrip = new UIElement();
-        groupStrip.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
-                .setPosition(YogaEdge.LEFT, (float) BoardMetrics.GROUP_X)
-                .setPosition(YogaEdge.TOP, (float) BoardMetrics.GROUP_Y)
-                .setWidth(BoardMetrics.GROUP_SIZE)
-                .setHeight(BoardMetrics.HEIGHT - BoardMetrics.GROUP_Y - 4));
-        root.addChild(groupStrip);
 
         // Connectors sit under the plates, with a little slack so 4px arrowheads are not clipped.
         lines = new UIElement();
@@ -105,7 +100,7 @@ final class BoardView {
     }
 
     void selectMaterials() {
-        selectedSeries = VehicleSeries.MATERIALS;
+        selectedCategory = ResearchCategory.MATERIALS;
     }
 
     boolean isVehicleTree() {
@@ -166,12 +161,12 @@ final class BoardView {
         vehicleTree = VehicleSeries.GROUP.equals(group);
         plates.layout(l -> l.setPosition(YogaEdge.TOP, (float) gridY()));
         lines.layout(l -> l.setPosition(YogaEdge.TOP, (float) (gridY() - BoardMetrics.LINE_ORIGIN)));
-        title.setText(vehicleTree ? Component.empty()
+        title.setText(vehicleTree || ResearchCategory.OVERHEAD.group().equals(group) ? Component.empty()
                 : Component.translatable(view == null ? "tech_tree.board.title" : view.nameKey()));
-        rebuildGroupStrip(group);
         clear(detailLayer);
         clear(vehicleNavigation);
         displayedLayout = Map.of();
+        if (focusedNode == null) rebuildCategoryTabs();
 
         if (group != null && TechTreeGroupPublishPanel.needsPublish(group)) {
             clear(plates);
@@ -186,10 +181,10 @@ final class BoardView {
             return;
         }
 
-        if (vehicleTree) rebuildVehicleNavigation(focusedNode);
         if (focusedNode == null) {
             displayedLayout = vehicleTree ? seriesLayout() : ClientTreeState.layout(group);
             rebuildPlates(displayedLayout, scrollRow, vehicleTree);
+            rebuildVehicleTabs();
         } else {
             clear(plates);
             clear(lines);
@@ -199,30 +194,50 @@ final class BoardView {
 
     // --- pieces --------------------------------------------------------------------------------
 
-    private List<VehicleSeries> availableSeries() {
-        return java.util.Arrays.stream(VehicleSeries.values())
-                .filter(series -> series.nodes().stream().anyMatch(node -> visible.contains(node.location()))).toList();
-    }
-
-    private void rebuildVehicleNavigation(@Nullable TreeSnapshot.NodeView focusedNode) {
-        List<VehicleSeries> series = availableSeries();
-        if (series.isEmpty()) return;
-
-        VehicleSeries focusedSeries = focusedNode == null ? null : VehicleSeries.of(focusedNode.location());
-        if (focusedSeries != null) selectedSeries = focusedSeries;
-        if (!series.contains(selectedSeries)) selectedSeries = series.getFirst();
-
-        if (focusedNode == null) {
-            for (int i = 0; i < series.size(); i++) {
-                VehicleSeries entry = series.get(i);
-                String key = "tech_tree.vehicle_series." + entry.name().toLowerCase(java.util.Locale.ROOT);
-                addVehicleTab(Component.translatableWithFallback(key, entry.fallbackName),
-                        i, series.size(), BoardMetrics.SERIES_Y, entry == selectedSeries);
-            }
+    private void rebuildCategoryTabs() {
+        ResearchCategory[] tabs = ResearchCategory.values();
+        for (int i = 0; i < tabs.length; i++) {
+            ResearchCategory category = tabs[i];
+            addVehicleTab(category.caption(), i, tabs.length, BoardMetrics.SERIES_Y,
+                    category == selectedCategory, category);
         }
     }
 
-    private void addVehicleTab(Component name, int index, int count, int y, boolean selected) {
+    private List<TreeSnapshot.NodeView> vehicleTabs() {
+        if (selectedCategory == ResearchCategory.MATERIALS || selectedCategory == ResearchCategory.OVERHEAD
+                || TechTreeGroupPublishPanel.needsPublish(selectedCategory.group())) return List.of();
+        return selectedCategory.nodes().stream().filter(node -> visible.contains(node.location())).toList();
+    }
+
+    private void rebuildVehicleTabs() {
+        var nodes = vehicleTabs();
+        for (int i = 0; i < nodes.size(); i++) {
+            var node = nodes.get(i);
+            int[] bounds = vehicleTileBounds(i, nodes.size());
+            vehicleNavigation.addChild(BoardPlates.build(node, bounds[0] + 1, bounds[1] + 1,
+                    20, 10, 1, "vehicle_shortcut_", () -> TechTreeTableSurface.focus(node)));
+        }
+    }
+
+    private void addVehicleTab(Component name, int index, int count, int y, boolean selected, ResearchCategory series) {
+        int width = tabWidth(count);
+        boolean locked = TechTreeGroupPublishPanel.needsPublish(series.group()) || !series.missingPrerequisites().isEmpty();
+        addTab(name, index, count, y, selected, locked);
+        var nodes = series.nodes();
+        if (nodes.isEmpty()) return;
+        long complete = nodes.stream().filter(node -> ClientTreeState.unlocked(node.location())).count();
+        if (complete == 0) return;
+        int progressWidth = Math.max(1, (int) ((width - 1) * complete / nodes.size()));
+        UIElement progress = new UIElement();
+        progress.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
+                .setPosition(YogaEdge.LEFT, (float) tabStart(count) + index * width)
+                .setPosition(YogaEdge.TOP, (float) (y + BoardMetrics.TAB_H - 1))
+                .setWidth(progressWidth).setHeight(1));
+        progress.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(0xFF96E9BA)));
+        vehicleNavigation.addChild(progress);
+    }
+
+    private void addTab(Component name, int index, int count, int y, boolean selected, boolean locked) {
         int width = tabWidth(count);
         Label tab = new Label();
         tab.setText(name);
@@ -230,35 +245,61 @@ final class BoardView {
                 .setPosition(YogaEdge.LEFT, (float) tabStart(count) + index * width)
                 .setPosition(YogaEdge.TOP, (float) y).setWidth(width - 1).setHeight(BoardMetrics.TAB_H));
         tab.textStyle(t -> t.textColor(selected ? 0xFFFFFFFF : 0xFFDAE4FF)
-                .fontSize(t.fontSize() / BoardMetrics.UI_SCALE)
+                .fontSize(t.fontSize() * 0.75f / BoardMetrics.UI_SCALE)
+                .textAlignHorizontal(Horizontal.CENTER)
+                .textAlignVertical(Vertical.CENTER)
                 .adaptiveWidth(false).adaptiveHeight(false));
         tab.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(
-                selected ? 0xFF364F78 : 0xFF52627C)));
+                selected ? 0xFF364F78 : locked ? 0xFF333D50 : 0xFF52627C)));
         vehicleNavigation.addChild(tab);
     }
 
-    TechTreeTableSurface.BoardAction vehicleAction(double x, double y) {
-        NodeLocation focus = TechTreeScreen.getMenuFocus();
-        ResourceLocation group = focus == null ? ClientTreeState.selectedGroup() : focus.groupId();
-        if (!VehicleSeries.GROUP.equals(group) || TechTreeGroupPublishPanel.needsPublish(group)) return null;
+    ResearchCategory categoryAt(double x, double y) {
+        if (TechTreeScreen.getMenuFocus() != null || !inTabRow(y, BoardMetrics.SERIES_Y)) return null;
+        ResearchCategory[] tabs = ResearchCategory.values();
+        int index = tabAt(x, tabs.length);
+        return index < 0 ? null : tabs[index];
+    }
 
-        if (focus == null && inTabRow(y, BoardMetrics.SERIES_Y)) {
-            List<VehicleSeries> series = availableSeries();
-            int index = tabAt(x, series.size());
-            if (index < 0) return null;
-            return tabAction(index, series.size(), BoardMetrics.SERIES_Y, () -> {
-                selectedSeries = series.get(index);
-                TechTreeTableSurface.resetTreeScroll();
-                TechTreeTableSurface.refresh();
-            });
+    void selectSeries(VehicleSeries series) {
+        selectCategory(ResearchCategory.of(series));
+    }
+
+    private void selectCategory(ResearchCategory category) {
+        TechTreeScreen.clearMenuFocus();
+        selectedCategory = category;
+        ClientTreeState.selectGroup(category.group());
+        TechTreeTableSurface.resetTreeScroll();
+        TechTreeTableSurface.refresh();
+    }
+
+    TechTreeTableSurface.BoardAction vehicleAction(double x, double y) {
+        ResearchCategory category = categoryAt(x, y);
+        if (category != null) {
+            return tabAction(category.ordinal(), ResearchCategory.values().length, BoardMetrics.SERIES_Y,
+                    () -> selectCategory(category));
+        }
+        if (TechTreeScreen.getMenuFocus() != null) return null;
+        var nodes = vehicleTabs();
+        for (int index = 0; index < nodes.size(); index++) {
+            int[] bounds = vehicleTileBounds(index, nodes.size());
+            if (x < bounds[0] || x >= bounds[0] + bounds[2] || y < bounds[1] || y >= bounds[1] + bounds[3]) continue;
+            var node = nodes.get(index);
+            return new TechTreeTableSurface.BoardAction(bounds, () -> TechTreeTableSurface.focus(node), node, TAB_HOVER_SCALE);
         }
         return null;
+    }
+
+    private static int[] vehicleTileBounds(int index, int count) {
+        int step = 25;
+        return new int[]{(BoardMetrics.WIDTH - (count - 1) * step - 22) / 2 + index * step,
+                BoardMetrics.VEHICLE_Y, 22, 12};
     }
 
     private static TechTreeTableSurface.BoardAction tabAction(int index, int count, int y, Runnable action) {
         int width = tabWidth(count);
         return new TechTreeTableSurface.BoardAction(
-                new int[]{tabStart(count) + index * width, y, width - 1, BoardMetrics.TAB_H}, action);
+                new int[]{tabStart(count) + index * width, y, width - 1, BoardMetrics.TAB_H}, action, null, TAB_HOVER_SCALE);
     }
 
     private static boolean inTabRow(double y, int top) {
@@ -281,46 +322,20 @@ final class BoardView {
         return (int) (local / width);
     }
 
-    private void rebuildGroupStrip(@Nullable ResourceLocation selected) {
-        clear(groupStrip);
-        int index = 0;
-        for (ResourceLocation id : ClientTreeState.groups().keySet()) {
-            if (index++ >= 6) break;
-            TreeSnapshot.GroupView view = ClientTreeState.groups().get(id);
-            final int row = index - 1;
-            final boolean published = !TechTreeGroupPublishPanel.needsPublish(id);
-            UIElement button = new UIElement();
-            button.setId("group_" + id);
-            button.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
-                    .setPosition(YogaEdge.LEFT, 0f)
-                    .setPosition(YogaEdge.TOP, (float) (row * BoardMetrics.GROUP_STEP))
-                    .setWidth(BoardMetrics.GROUP_SIZE).setHeight(BoardMetrics.GROUP_SIZE));
-            button.style(s -> s.background(published
-                            ? TechTreeTextures.groupButton()
-                            : TechTreeTextures.nodePlateDark(false))
-                    .overlay(view.icon().isEmpty() ? null : new ItemStackTexture(view.icon())));
-            button.addEventListener(UIEvents.CLICK, event -> {
-                ClientTreeState.selectGroup(id);
-                TechTreeTableSurface.refresh();
-                event.stopPropagation();
-            });
-            groupStrip.addChild(button);
-        }
-    }
-
-    private List<TreeSnapshot.NodeView> visibleSeriesNodes() {
-        if (selectedSeries == null) return List.of();
-        return selectedSeries.nodes().stream().filter(node -> visible.contains(node.location())).toList();
-    }
-
     private Map<NodeLocation, int[]> seriesLayout() {
         Map<NodeLocation, int[]> original = ClientTreeState.layout(VehicleSeries.GROUP);
         Map<NodeLocation, int[]> queue = new java.util.LinkedHashMap<>();
-        List<TreeSnapshot.NodeView> nodes = visibleSeriesNodes().stream()
-                .sorted(java.util.Comparator.comparingInt(node -> original.getOrDefault(node.location(), new int[2])[0]))
-                .toList();
-        for (int row = 0; row < nodes.size(); row++) {
-            queue.put(nodes.get(row).location(), new int[]{row, 2});
+        int column = (BoardMetrics.COLUMNS - selectedCategory.series.size()) / 2;
+        for (VehicleSeries series : selectedCategory.series) {
+            List<TreeSnapshot.NodeView> nodes = series.nodes().stream()
+                    .filter(node -> visible.contains(node.location()))
+                    .sorted(java.util.Comparator.comparingInt(node ->
+                            original.getOrDefault(node.location(), new int[2])[0]))
+                    .toList();
+            for (int row = 0; row < nodes.size(); row++) {
+                queue.put(nodes.get(row).location(), new int[]{row, column});
+            }
+            column++;
         }
         return queue;
     }
@@ -354,6 +369,7 @@ final class BoardView {
         int lastRow = firstRow + depthVisible;
         // No cap on the visible set: the window already bounds what is drawn (depths below it are folded
         // away), so a second cap would silently drop the deepest branches of a wide group.
+        int lastRank = -1;
         for (int i = 0; i < drawn.size(); i++) {
             NodeLocation location = drawn.get(i).getKey();
             TreeSnapshot.NodeView node = ClientTreeState.nodes().get(location);
@@ -363,7 +379,10 @@ final class BoardView {
             // Depths above the window are folded away; depths below stay folded until the rail moves.
             if (depthRow < firstRow || depthRow >= lastRow) continue;
             int y = at[1] - firstRow * BoardMetrics.STEP_Y;
-            if (showRanks) addRank(depthRow + 1, y);
+            if (showRanks && depthRow != lastRank) {
+                addRank(depthRow + 1, y);
+                lastRank = depthRow;
+            }
             plates.addChild(BoardPlates.build(node, at[0], y,
                     () -> TechTreeTableSurface.focus(node)));
         }
@@ -379,7 +398,7 @@ final class BoardView {
         label.setText(Component.literal(rank <= numerals.length ? numerals[rank - 1] : Integer.toString(rank)));
         label.textStyle(t -> t.textColor(0xFF3E4E6B).adaptiveWidth(false).adaptiveHeight(false));
         label.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
-                .setPosition(YogaEdge.LEFT, 14f).setPosition(YogaEdge.TOP, y + 3f)
+                .setPosition(YogaEdge.LEFT, -15f).setPosition(YogaEdge.TOP, y + 3f)
                 .setWidth(24).setHeight(10));
         plates.addChild(label);
     }

@@ -5,6 +5,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 
@@ -63,6 +64,7 @@ public final class TechTreeClientEvents {
         bus.addListener(TechTreeClientEvents::onPointerClosing);
         bus.addListener(TechTreeClientEvents::onPreviewPress);
         bus.addListener(TechTreeClientEvents::hidePointerCrosshair);
+        bus.addListener(TechTreeClientEvents::hidePointerHands);
         TechTreeSystem.logInfo("Tech tree client hooks registered on the game bus");
     }
 
@@ -74,6 +76,10 @@ public final class TechTreeClientEvents {
 
     private static void onPointerClosing(net.neoforged.neoforge.client.event.ScreenEvent.Closing event) {
         TechTreeTableSurface.pointerClosing(event.getScreen());
+    }
+
+    private static void hidePointerHands(RenderHandEvent event) {
+        if (TechTreeTableSurface.isPointerOpen()) event.setCanceled(true);
     }
 
     private static void hidePointerCrosshair(net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre event) {
