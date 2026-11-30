@@ -6,6 +6,8 @@ import lib.kasuga.rendering.models.uml.math.Transform;
  * Host-frame conversions shared by the placed and train bogey proxies.
  */
 final class BogeyHostAlignment {
+    static final float PLACED_YAW = 180f;
+
     private BogeyHostAlignment() {
     }
 
@@ -20,6 +22,6 @@ final class BogeyHostAlignment {
      * @return an aligned copy
      */
     static Transform placedRoot(Transform blockRoot) {
-        return blockRoot.copy().rotate(0f, 180f, 0f, true);
+        return blockRoot.copy().rotate(0f, PLACED_YAW, 0f, true);
     }
 }
