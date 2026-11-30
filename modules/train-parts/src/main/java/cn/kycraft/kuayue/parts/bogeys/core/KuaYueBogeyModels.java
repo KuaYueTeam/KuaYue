@@ -37,7 +37,8 @@ public final class KuaYueBogeyModels {
         Objects.requireNonNull(style, "style");
         Objects.requireNonNull(size, "size");
         Objects.requireNonNull(plan, "plan");
-        BogeyModels.register(style.id, size, plan.staticParts(), plan.yOffset());
+        BogeyModels.register(style.id, size,
+                new BogeyModels.Placement(plan.staticParts(), plan.yOffset(), BogeyHostAlignment.PLACED_YAW));
         PLANS.put(new Key(style.id, size.id()), plan);
     }
 
