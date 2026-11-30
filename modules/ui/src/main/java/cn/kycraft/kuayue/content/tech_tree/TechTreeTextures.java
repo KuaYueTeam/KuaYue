@@ -195,20 +195,14 @@ final class TechTreeTextures {
         return enough ? slice(48, 96, 57, 107) : slice(48, 112, 57, 123);
     }
 
-    /**
-     * Confirm button, top 16x16 of the 1.0 {@code confirmBtnLight} cell.
-     *
-     * <p>1.0 draws that cell at 16x32 on a screen; the board is a 300x150 sheet painted on a table, and a
-     * 16x32 sprite there stretched its inner art badly. Only the upper square is taken, which is the frame
-     * the tick sits in, and the button is laid out square at 16x16.</p>
-     */
+    /** Light check mark in the button atlas. */
     static IGuiTexture confirm() {
-        return slice(80, 64, 96, 80);
+        return slice(48, 64, 64, 80);
     }
 
-    /** Confirm button, hover frame: same square from {@code confirmBtnDark}. */
+    /** Dark check mark shown on hover. */
     static IGuiTexture confirmHover() {
-        return slice(96, 64, 112, 80);
+        return slice(64, 64, 80, 80);
     }
 
     /** Back arrow used by the detail pane. */

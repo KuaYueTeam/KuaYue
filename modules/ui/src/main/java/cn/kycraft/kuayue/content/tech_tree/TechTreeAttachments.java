@@ -18,6 +18,7 @@ public final class TechTreeAttachments {
             ATTACHMENTS.register("tech_tree",
                     () -> AttachmentType.builder(UnlockState::new)
                             .serialize(new AttachmentSerializer())
+                            .copyOnDeath()
                             .build());
 
     private static boolean initialized;

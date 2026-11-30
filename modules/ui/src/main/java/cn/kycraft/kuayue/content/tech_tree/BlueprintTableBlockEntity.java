@@ -22,6 +22,14 @@ public class BlueprintTableBlockEntity extends BlockEntity {
         super(BlueprintTableRegistry.BLOCK_ENTITY.getEntry(), pos, state);
     }
 
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level != null && level.isClientSide) {
+            TechTreeTableSurface.announce(worldPosition);
+        }
+    }
+
     public String selectedGroup() {
         return selectedGroup;
     }

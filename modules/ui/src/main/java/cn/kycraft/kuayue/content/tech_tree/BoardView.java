@@ -156,7 +156,7 @@ final class BoardView {
     }
 
     /** Paints a cover page instead of the tree, and returns the entry-button action to the caller. */
-    void showCover(BlueprintCover cover) {
+    void showCover(BlueprintCover cover, Runnable onEnter) {
         // The cover is the only thing on the board until its entry button is clicked: the strip, the title
         // and the connector layer would otherwise show through or around the cover sheet.
         clear(plates);
@@ -164,13 +164,11 @@ final class BoardView {
         clear(groupStrip);
         clear(detailLayer);
         coverActive = true;
-        detailLayer.addChild(BlueprintCoverPanel.build(cover, TechTreeTableSurface::enterTree));
+        detailLayer.addChild(BlueprintCoverPanel.build(cover, onEnter));
     }
 
-    /** Returns the board to the tree; the cover's entry button is the only caller. */
-    void leaveCover() {
-        if (!coverActive) return;
-        coverActive = false;
+    void dispose() {
+        if (mounted) ui.onRemoved();
     }
 
     // --- pieces --------------------------------------------------------------------------------

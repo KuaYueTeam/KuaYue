@@ -56,7 +56,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     private static final float SURFACE_Y = 1.175f;
 
     /** Offset from the table center toward its far edge, in blocks. */
-    private static final float SURFACE_BACK = 1f / 16f;
+    private static final float SURFACE_BACK = 1f / 16f - 1f / 4f;
 
     /** How far the plane is lowered, in blocks (1/32). */
     private static final float SURFACE_DROP = 1f / 16f - 1f / 32f;
@@ -68,10 +68,6 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     private static final Set<BlockPos> PENDING_MOUNTS = new LinkedHashSet<>();
 
 
-    /** The table the player last interacted with; a right click only changes where clicks land. */
-    @Nullable
-    private static BlockPos browsed;
-
     /** Whether any board was in range on the previous check; drives the single approach repaint. */
     private static boolean lastVisible;
 
@@ -80,24 +76,20 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     private static int rowsTotal;
     private static int rowsVisible;
 
-    /** Cover page state: shown until the entry button is clicked. */
-    private static boolean coverVisible;
-
-    /** Positions whose cover page has already been shown. */
-    private static final Set<BlockPos> coverShown = new java.util.HashSet<>();
-
     /** The board element tree, shared by every mounted table. */
     private static final BoardView BODY = new BoardView();
 
-    @Nullable
-    private BlueprintTableBlockEntity table;
+    private final BlueprintTableBlockEntity table;
     private Renderable attached;
+    private boolean enteredTree;
+    private BlueprintCover displayedCover;
+    private BoardView coverView;
 
     /** Last distance check result; the backend asks every frame, the check only runs on movement. */
     private double lastCullCheck = -1;
     private boolean visibleInRange;
 
-    private TechTreeTableSurface(@Nullable BlueprintTableBlockEntity table) {
+    private TechTreeTableSurface(BlueprintTableBlockEntity table) {
         this.table = table;
     }
 
@@ -116,21 +108,21 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             return;
         }
         BlockPos pos = table.getBlockPos().immutable();
-        if (browsed == null) browsed = pos;
-
-        // Cover state must be decided before attach(): attach() paints the board once, and whatever that
-        // repaint sees is the first frame. Deciding afterwards showed the tree and never repainted.
-        if (!coverShown.contains(pos) && pos.equals(browsed)
-                && BlueprintCoverManager.get().defaultCover() != null) {
-            coverShown.add(pos);
-            coverVisible = true;
-            TechTreeSystem.logInfo("Board {} opens on its cover page", pos);
+        TechTreeTableSurface surface = OPEN.get(pos);
+        if (surface != null && surface.table == table) {
+            if (!Constants.UI_BACKEND.containsRenderable(surface)) surface.attach();
+            return;
         }
-
-        TechTreeTableSurface surface = OPEN.computeIfAbsent(pos, key -> new TechTreeTableSurface(null));
-        surface.table = table;
+        forget(pos);
+        surface = new TechTreeTableSurface(table);
+        OPEN.put(pos, surface);
         surface.attach();
         ensureSnapshot();
+    }
+
+    /** The client entity tick also catches placements missed by the load notifications. */
+    static void ensureMounted(BlueprintTableBlockEntity table) {
+        if (Constants.UI_BACKEND != null && Minecraft.getInstance().player != null) mount(table);
     }
 
     /** Fetches the tree once per session; every table paints the same tree. */
@@ -208,13 +200,14 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     static void mountNearby() {
         var mc = Minecraft.getInstance();
         var level = mc.level;
-        if (level == null || mc.player == null || Constants.UI_BACKEND == null) {
+        if (level == null) {
             PENDING_MOUNTS.clear();
             return;
         }
+        if (mc.player == null || Constants.UI_BACKEND == null) return;
         drainPendingMounts();
         for (BlockPos pos : new ArrayList<>(OPEN.keySet())) {
-            if (!(level.getBlockEntity(pos) instanceof BlueprintTableBlockEntity)) forget(pos);
+            if (!OPEN.get(pos).isCurrentTable()) forget(pos);
         }
     }
 
@@ -233,9 +226,6 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     /** Mounts the board on a table the player right-clicked. */
     static void focusTable(BlueprintTableBlockEntity table) {
         if (table == null) return;
-        BlockPos pos = table.getBlockPos().immutable();
-        browsed = pos;
-        if (!coverShown.contains(pos)) coverVisible = true;
         mount(table);
         Minecraft.getInstance().execute(TechTreeTableSurface::refresh);
     }
@@ -248,6 +238,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
      */
     static void pruneNow(BlockPos pos) {
         if (pos == null) return;
+        PENDING_MOUNTS.remove(pos);
         forget(pos.immutable());
         refresh();
     }
@@ -256,7 +247,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
      * Drops boards whose table no longer exists.
      *
      * <p>{@code onRemove} cannot be relied on (chunk unload, datapack changes), so mounts are validated
-     * against the level on a slow tick as well — the table under the player first.</p>
+     * against the level on a slow tick as well.</p>
      */
     static void pruneStale() {
         var level = Minecraft.getInstance().level;
@@ -264,11 +255,8 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             closeAll();
             return;
         }
-        if (browsed != null && !(level.getBlockEntity(browsed) instanceof BlueprintTableBlockEntity)) {
-            pruneNow(browsed);
-        }
         for (BlockPos pos : new ArrayList<>(OPEN.keySet())) {
-            if (!(level.getBlockEntity(pos) instanceof BlueprintTableBlockEntity)) forget(pos);
+            if (!OPEN.get(pos).isCurrentTable()) forget(pos);
         }
     }
 
@@ -277,19 +265,14 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         if (pos == null) return;
         TechTreeTableSurface surface = OPEN.remove(pos);
         if (surface != null) surface.detach();
-        if (browsed != null && browsed.equals(pos)) browsed = null;
-        coverShown.remove(pos);
     }
 
     /** Unmounts every board on the client, e.g. on logout. */
     static void closeAll() {
         for (TechTreeTableSurface surface : OPEN.values()) surface.detach();
         OPEN.clear();
-        browsed = null;
-        coverShown.clear();
-        coverVisible = false;
+        PENDING_MOUNTS.clear();
         lastVisible = false;
-        BODY.leaveCover();
     }
 
     private void attach() {
@@ -301,6 +284,8 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
 
     private void detach() {
         if (attached != null && Constants.UI_BACKEND != null) Constants.UI_BACKEND.removeRenderable(attached);
+        attached = null;
+        releaseCoverView();
     }
 
     // --- repaint -------------------------------------------------------------------------------
@@ -321,24 +306,24 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     /** Repaints every mounted board from the current client state. */
     static void refresh() {
         if (OPEN.isEmpty()) return;
-        if (coverVisible) {
-            BlueprintCover cover = BlueprintCoverManager.get().defaultCover();
-            if (cover != null) {
-                BODY.showCover(cover);
-                return;
-            }
-            coverVisible = false;
-        }
-        BODY.leaveCover();
         BODY.repaint(scrollRow, rowsTotal, rowsVisible);
     }
 
-    /** Leaves the cover page and shows the tree; the cover's entry button is the only caller. */
-    static void enterTree() {
-        if (!coverVisible) return;
-        BODY.leaveCover();
-        coverVisible = false;
+    @Nullable
+    private BlueprintCover activeCover() {
+        return enteredTree ? null : BlueprintCoverManager.get().defaultCover();
+    }
+
+    private void enterTree() {
+        enteredTree = true;
+        releaseCoverView();
         refresh();
+    }
+
+    private void releaseCoverView() {
+        if (coverView != null) coverView.dispose();
+        coverView = null;
+        displayedCover = null;
     }
 
     /** Re-evaluates which nodes may be drawn (unlock changed, advancement earned, group published). */
@@ -357,8 +342,9 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         BlockPos pos = table.getBlockPos();
         double yaw = Math.toRadians(table.yaw());
         // The shift is applied in the table's own frame, so it stays "toward the far edge" at any facing.
-        float dx = (float) (Math.sin(yaw) * SURFACE_BACK);
-        float dz = (float) (-Math.cos(yaw) * SURFACE_BACK);
+        var facing = table.getBlockState().getValue(BlueprintTableBlock.FACING);
+        float dx = -facing.getStepX() * SURFACE_BACK;
+        float dz = -facing.getStepZ() * SURFACE_BACK;
         return new Matrix4f()
                 .translate(pos.getX() + 0.5f + dx, pos.getY() + SURFACE_Y - SURFACE_DROP, pos.getZ() + 0.5f + dz)
                 .rotateY((float) yaw)
@@ -372,7 +358,27 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (!inRange()) return;
-        BODY.render(graphics, mouseX, mouseY, partialTick);
+        BlueprintCover cover = activeCover();
+        if (cover == null) {
+            releaseCoverView();
+            BODY.render(graphics, mouseX, mouseY, partialTick);
+            return;
+        }
+        if (coverView == null || displayedCover != cover) {
+            releaseCoverView();
+            coverView = new BoardView();
+            coverView.mountTree(BoardMetrics.WIDTH, BoardMetrics.HEIGHT);
+            coverView.showCover(cover, this::enterTree);
+            displayedCover = cover;
+        }
+        coverView.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private boolean isCurrentTable() {
+        var level = Minecraft.getInstance().level;
+        return level != null && !table.isRemoved()
+                && level.getBlockState(table.getBlockPos()).getBlock() instanceof BlueprintTableBlock
+                && level.getBlockEntity(table.getBlockPos()) == table;
     }
 
     /**
@@ -382,8 +388,9 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
      * offscreen pass, but one 200 blocks away costs nothing. Re-evaluated at most every 500 ms.</p>
      */
     private boolean inRange() {
+        if (!isCurrentTable()) return false;
         var player = Minecraft.getInstance().player;
-        if (player == null || table == null) return false;
+        if (player == null) return false;
         long now = System.nanoTime();
         if (lastCullCheck >= 0 && now - (long) lastCullCheck < 500_000_000L) return visibleInRange;
         lastCullCheck = now;
@@ -453,7 +460,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        boolean handled = manualClick(mouseX, mouseY, button);
+        boolean handled = isCurrentTable() && manualClick(mouseX, mouseY, button);
         int listeners = Constants.UI_BACKEND == null ? -1 : Constants.UI_BACKEND.listenerSize();
         TechTreeSystem.logInfo("Board click at ({}, {}) button={} handled={} listeners={}",
                 mouseX, mouseY, button, handled, listeners);
@@ -472,18 +479,19 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return scrollY != 0 && manualScroll(mouseX, mouseY, scrollY);
+        return isCurrentTable() && activeCover() == null && scrollY != 0 && manualScroll(mouseX, mouseY, scrollY);
     }
 
     // --- hit testing ---------------------------------------------------------------------------
 
-    private static boolean manualClick(double mouseX, double mouseY, int button) {
+    private boolean manualClick(double mouseX, double mouseY, int button) {
         // Right click only: a left click on a table is "break the block".
         if (button != 1) return false;
 
         // The cover owns the board until its entry button is clicked.
-        if (coverVisible) {
-            if (BlueprintCoverPanel.enterContains(BlueprintCoverManager.get().defaultCover(), mouseX, mouseY)) {
+        BlueprintCover cover = activeCover();
+        if (cover != null) {
+            if (BlueprintCoverPanel.enterContains(cover, mouseX, mouseY)) {
                 enterTree();
             }
             return true;

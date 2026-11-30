@@ -3,9 +3,7 @@ package cn.kycraft.kuayue.content.tech_tree;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -14,6 +12,8 @@ import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.RenderShape;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.phys.BlockHitResult;
@@ -54,32 +54,6 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
     }
 
-    @Override
-    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer,
-                            ItemStack stack) {
-        super.setPlacedBy(level, pos, state, placer, stack);
-        // No yaw to store: the block state carries the facing, and BlueprintTableBlockEntity.yaw() derives
-        // the board rotation from it on both sides.
-        if (level.isClientSide) {
-            // The board is permanent furniture: mount it as soon as the table exists instead of waiting for
-            // an interaction.
-            mountBoard(level, pos);
-        }
-    }
-
-    /**
-     * Mounts the board on a table that was just loaded rather than placed.
-     *
-     * <p>{@code setPlacedBy} only runs for a player placement; a table in a saved chunk needs the same
-     * mount, which the client tick does once the block entity is actually in the level.</p>
-     */
-    static void mountBoard(Level level, BlockPos pos) {
-        if (!level.isClientSide) return;
-        if (level.getBlockEntity(pos) instanceof BlueprintTableBlockEntity table) {
-            TechTreeTableSurface.mount(table);
-        }
-    }
-
     /** Degrees used by the board transform for each facing. */
     /**
      * Board rotation for a facing, in degrees, where SOUTH is the orientation that reads upright.
@@ -114,6 +88,19 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
         return new BlueprintTableBlockEntity(pos, state);
     }
 
+    @Override
+    public <T extends BlockEntity> @Nullable BlockEntityTicker<T> getTicker(
+            Level level, BlockState state, BlockEntityType<T> type) {
+        if (!level.isClientSide || type != BlueprintTableRegistry.BLOCK_ENTITY.getEntry()) return null;
+        return BlueprintTableBlock::tickBoard;
+    }
+
+    private static void tickBoard(Level level, BlockPos pos, BlockState state, BlockEntity entity) {
+        if (entity instanceof BlueprintTableBlockEntity table) {
+            TechTreeTableSurface.ensureMounted(table);
+        }
+    }
+
     /**
      * Right click opens the tech tree board flat on the table top.
      *
@@ -145,6 +132,7 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
         super.onRemove(state, level, pos, newState, movedByPiston);
+        if (newState.is(this)) return;
         if (!level.isClientSide) BlueprintTableRegistry.dropSlots(pos);
         if (level.isClientSide) {
             // The model and its text column live outside the block entity, so removing the table has to take
