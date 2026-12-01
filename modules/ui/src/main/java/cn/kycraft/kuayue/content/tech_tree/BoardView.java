@@ -51,11 +51,10 @@ final class BoardView {
         root = new UIElement();
         root.setId("tech_tree_table_surface");
         root.layout(l -> l.setWidth(BoardMetrics.WIDTH).setHeight(BoardMetrics.HEIGHT));
-        root.style(s -> s.background(TechTreeTextures.tableSheet()));
+        root.style(s -> s.background(WarThunderTheme.canvasFrame()));
 
         title = new Label();
-        // Ink, not black: at the board's pixel scale a near-black collapsed into a bar.
-        title.textStyle(t -> t.textColor(0xFF3E4E6B).adaptiveWidth(false).adaptiveHeight(true));
+        title.textStyle(t -> t.textColor(WarThunderTheme.TEXT_GOLD).adaptiveWidth(false).adaptiveHeight(true));
         title.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
                 .setPosition(YogaEdge.LEFT, 189f).setPosition(YogaEdge.TOP, 3f)
                 .setWidth(90).setHeight(12));
@@ -227,13 +226,16 @@ final class BoardView {
         if (nodes.isEmpty()) return;
         long complete = nodes.stream().filter(node -> ClientTreeState.unlocked(node.location())).count();
         if (complete == 0) return;
-        int progressWidth = Math.max(1, (int) ((width - 1) * complete / nodes.size()));
+        int progressWidth = Math.max(1, (int) ((width - 3) * complete / nodes.size()));
         UIElement progress = new UIElement();
         progress.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
-                .setPosition(YogaEdge.LEFT, (float) tabStart(count) + index * width)
-                .setPosition(YogaEdge.TOP, (float) (y + BoardMetrics.TAB_H - 1))
+                .setPosition(YogaEdge.LEFT, (float) tabStart(count) + index * width + 1)
+                .setPosition(YogaEdge.TOP, (float) (y + BoardMetrics.TAB_H - 2))
                 .setWidth(progressWidth).setHeight(1));
-        progress.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(0xFF96E9BA)));
+        int barColor = complete == nodes.size()
+                ? WarThunderTheme.TAB_PROGRESS_COMPLETE
+                : WarThunderTheme.TAB_PROGRESS;
+        progress.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(barColor)));
         vehicleNavigation.addChild(progress);
     }
 
@@ -244,13 +246,13 @@ final class BoardView {
         tab.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
                 .setPosition(YogaEdge.LEFT, (float) tabStart(count) + index * width)
                 .setPosition(YogaEdge.TOP, (float) y).setWidth(width - 1).setHeight(BoardMetrics.TAB_H));
-        tab.textStyle(t -> t.textColor(selected ? 0xFFFFFFFF : 0xFFDAE4FF)
+        tab.textStyle(t -> t.textColor(selected ? WarThunderTheme.TEXT_GOLD
+                        : locked ? WarThunderTheme.TEXT_SECONDARY : WarThunderTheme.TEXT_PRIMARY)
                 .fontSize(t.fontSize() * 0.75f / BoardMetrics.UI_SCALE)
                 .textAlignHorizontal(Horizontal.CENTER)
                 .textAlignVertical(Vertical.CENTER)
                 .adaptiveWidth(false).adaptiveHeight(false));
-        tab.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(
-                selected ? 0xFF364F78 : locked ? 0xFF333D50 : 0xFF52627C)));
+        tab.style(s -> s.background(WarThunderTheme.tab(selected, locked)));
         vehicleNavigation.addChild(tab);
     }
 
@@ -393,13 +395,33 @@ final class BoardView {
     }
 
     private void addRank(int rank, int y) {
+        // War Thunder horizontal rank band & subtle divider line across the tree.
+        UIElement band = new UIElement();
+        band.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
+                .setPosition(YogaEdge.LEFT, (float) (-BoardMetrics.GRID_X + 2))
+                .setPosition(YogaEdge.TOP, (float) (y - 3))
+                .setWidth(BoardMetrics.WIDTH - 4).setHeight(BoardMetrics.STEP_Y - 1));
+        band.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(
+                rank % 2 == 0 ? WarThunderTheme.BG_RANK_BAND_EVEN : WarThunderTheme.BG_RANK_BAND_ODD)));
+        lines.addChild(band);
+
+        UIElement divider = new UIElement();
+        divider.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
+                .setPosition(YogaEdge.LEFT, (float) (-BoardMetrics.GRID_X + 2 + BoardMetrics.LINE_ORIGIN))
+                .setPosition(YogaEdge.TOP, (float) (y + BoardMetrics.STEP_Y - 4 + BoardMetrics.LINE_ORIGIN))
+                .setWidth(BoardMetrics.WIDTH - 4).setHeight(1));
+        divider.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(0x553A4552)));
+        lines.addChild(divider);
+
         Label label = new Label();
         String[] numerals = {"I", "II", "III", "IV", "V", "VI"};
         label.setText(Component.literal(rank <= numerals.length ? numerals[rank - 1] : Integer.toString(rank)));
-        label.textStyle(t -> t.textColor(0xFF3E4E6B).adaptiveWidth(false).adaptiveHeight(false));
+        label.textStyle(t -> t.textColor(WarThunderTheme.TEXT_GOLD)
+                .textAlignHorizontal(Horizontal.CENTER)
+                .adaptiveWidth(false).adaptiveHeight(false));
         label.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
-                .setPosition(YogaEdge.LEFT, -15f).setPosition(YogaEdge.TOP, y + 3f)
-                .setWidth(24).setHeight(10));
+                .setPosition(YogaEdge.LEFT, -22f).setPosition(YogaEdge.TOP, y + 3f)
+                .setWidth(18).setHeight(10));
         plates.addChild(label);
     }
 

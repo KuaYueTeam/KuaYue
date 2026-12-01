@@ -62,6 +62,7 @@ public final class TechTreeClientEvents {
         bus.addListener(TechTreeClientEvents::onScratchLogout);
         bus.addListener(TechTreeClientEvents::onChunkLoad);
         bus.addListener(TechTreeClientEvents::onPointerClosing);
+        bus.addListener(TechTreeClientEvents::onPointerKeyPressed);
         bus.addListener(TechTreeClientEvents::onPreviewPress);
         bus.addListener(TechTreeClientEvents::hidePointerCrosshair);
         bus.addListener(TechTreeClientEvents::hidePointerHands);
@@ -76,6 +77,15 @@ public final class TechTreeClientEvents {
 
     private static void onPointerClosing(net.neoforged.neoforge.client.event.ScreenEvent.Closing event) {
         TechTreeTableSurface.pointerClosing(event.getScreen());
+    }
+
+    private static void onPointerKeyPressed(net.neoforged.neoforge.client.event.ScreenEvent.KeyPressed.Pre event) {
+        if (event.getKeyCode() == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE
+                && TechTreeTableSurface.isPointerOpen()
+                && TechTreeScreen.getMenuFocus() != null) {
+            TechTreeTableSurface.backToTree();
+            event.setCanceled(true);
+        }
     }
 
     private static void hidePointerHands(RenderHandEvent event) {

@@ -216,6 +216,43 @@ final class BlueprintPreview {
         return vehicle == null ? null : ResourceLocation.fromNamespaceAndPath("kuayue", "schematic/" + vehicle + ".nbt");
     }
 
+    /** Decodes a schematic file into its non-air structure blocks, cached by file id. */
+    static List<net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo>
+    decodeBlocks(ResourceLocation file) {
+        if (file == null) return List.of();
+        List<net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo> cached = BLOCKS.get(file);
+        if (cached != null) return cached;
+        var minecraft = net.minecraft.client.Minecraft.getInstance();
+        if (minecraft.level == null) return List.of();
+        Optional<Resource> resource = minecraft.getResourceManager().getResource(file);
+        if (resource.isEmpty()) {
+            BLOCKS.put(file, List.of());
+            return List.of();
+        }
+        try (InputStream stream = resource.get().open()) {
+            CompoundTag root = NbtIo.readCompressed(stream,
+                    NbtAccounter.create(SchematicModelData.MAX_NBT_BYTES));
+            var palette = root.contains("palettes", net.minecraft.nbt.Tag.TAG_LIST)
+                    ? root.getList("palettes", net.minecraft.nbt.Tag.TAG_LIST).getList(0)
+                    : root.getList("palette", net.minecraft.nbt.Tag.TAG_COMPOUND);
+            for (int i = 0; i < palette.size(); i++) {
+                CompoundTag state = palette.getCompound(i);
+                ResourceLocation id = ResourceLocation.tryParse(state.getString("Name"));
+                if (id != null && BuiltInRegistries.BLOCK.containsKey(id)) continue;
+                state.putString("Name", "minecraft:air");
+                state.remove("Properties");
+            }
+            var decoded = SchematicModelData.structure(root, minecraft.level.holderLookup(Registries.BLOCK), 0)
+                    .stream().filter(block -> !block.state().isAir()).toList();
+            BLOCKS.put(file, decoded);
+            return decoded;
+        } catch (Exception error) {
+            TechTreeSystem.LOGGER.warn("Blueprint {} could not be decoded for 2D preview", file, error);
+            BLOCKS.put(file, List.of());
+            return List.of();
+        }
+    }
+
     /** Releases every open preview; a world change invalidates all of their GPU resources. */
     static void closeAll() {
         for (GuiModelPreview preview : OPEN.values()) {
@@ -224,5 +261,6 @@ final class BlueprintPreview {
         OPEN.clear();
         BLOCKS.clear();
         SOURCES.clear();
+        Blueprint2DPreview.clear();
     }
 }

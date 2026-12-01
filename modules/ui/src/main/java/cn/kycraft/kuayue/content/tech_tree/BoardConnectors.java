@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import org.appliedenergistics.yoga.YogaEdge;
@@ -55,19 +56,26 @@ final class BoardConnectors {
                 int toY = toAt[0] * BoardMetrics.STEP_Y - scrollRow * BoardMetrics.STEP_Y;
                 if (!BoardMetrics.indexable(BoardMetrics.positionOf(layout, to))
                         || !BoardMetrics.inWindow(toY, windowHeight)) continue;
-                connect(layer, fromX, fromY, toX, toY);
+                int lineColor = edgeColor(from, to);
+                connect(layer, fromX, fromY, toX, toY, lineColor);
             }
         }
     }
 
+    private static int edgeColor(NodeLocation from, NodeLocation to) {
+        if (ClientTreeState.unlocked(from) && ClientTreeState.unlocked(to)) {
+            return WarThunderTheme.LINE_UNLOCKED;
+        }
+        if (ClientTreeState.unlocked(from)) {
+            return WarThunderTheme.LINE_AVAILABLE;
+        }
+        return WarThunderTheme.LINE_LOCKED;
+    }
+
     /**
      * One elbow between two plates, in window-local pixels.
-     *
-     * <p>Both stubs are always drawn, however short. With {@code STEP_X = 40} and {@code CELL_W = 32} the
-     * gutter is eight pixels wide, and skipping the short leg is what previously left a vertical run
-     * hanging with no arrow on it.</p>
      */
-    private static void connect(UIElement layer, int fromX, int fromY, int toX, int toY) {
+    private static void connect(UIElement layer, int fromX, int fromY, int toX, int toY, int color) {
         int midX = BoardMetrics.CELL_W / 2;
 
         // Same branch: a plain vertical run from the parent's bottom edge to the child's top edge.
@@ -75,62 +83,64 @@ final class BoardConnectors {
             int lineX = fromX + midX;
             int top = Math.min(fromY, toY) + BoardMetrics.CELL_H;
             int bottom = Math.max(fromY, toY);
-            if (bottom > top) vline(layer, lineX, top, bottom - top);
+            if (bottom > top) vline(layer, lineX, top, bottom - top, color);
             if (toY > fromY) {
-                arrow(layer, TechTreeTextures.lineDownArrow(), lineX - 4, toY - 4, 8, 4);
+                downArrow(layer, lineX, toY - 3, color);
             } else if (toY < fromY) {
-                arrow(layer, TechTreeTextures.lineUpArrow(), lineX - 4, toY + BoardMetrics.CELL_H - 3, 8, 4);
+                upArrow(layer, lineX, toY + BoardMetrics.CELL_H, color);
             }
             return;
         }
 
-        // Different branch: down out of the parent, across, then in from the side of the child.
+        // Different branch: down out of the parent, across, then into the child's top edge.
         int exitY = fromY + BoardMetrics.CELL_H;
-        // Enter at the child's top edge: the gutter run comes down and stops there, with the arrow on it.
         int entryY = toY;
         int gutterY = Math.max(exitY + 1, (exitY + entryY) / 2);
 
-        vline(layer, fromX + midX, exitY, Math.max(1, gutterY - exitY));
+        vline(layer, fromX + midX, exitY, Math.max(1, gutterY - exitY), color);
         int left = Math.min(fromX + midX, toX + midX);
         int right = Math.max(fromX + midX, toX + midX);
-        if (right > left) hline(layer, left, gutterY, right - left);
-        vline(layer, toX + midX, gutterY, Math.max(1, entryY - gutterY));
+        if (right > left) hline(layer, left, gutterY, right - left + 1, color);
+        vline(layer, toX + midX, gutterY, Math.max(1, entryY - gutterY), color);
 
-        arrow(layer, TechTreeTextures.lineDownArrow(), toX + midX - 4, entryY - 4, 8, 4);
+        downArrow(layer, toX + midX, entryY - 3, color);
     }
 
-    /** Horizontal run of 1x1 line pixels, one GUI pixel tall. */
-    private static void hline(UIElement layer, int x, int y, int length) {
+    /** Horizontal run of 1px colored line. */
+    private static void hline(UIElement layer, int x, int y, int length, int color) {
         if (length <= 0) return;
         UIElement bar = new UIElement();
         bar.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
                 .setPosition(YogaEdge.LEFT, (float) (x + BoardMetrics.LINE_ORIGIN))
                 .setPosition(YogaEdge.TOP, (float) (y + BoardMetrics.LINE_ORIGIN))
                 .setWidth(length).setHeight(1));
-        bar.style(s -> s.background(TechTreeTextures.linePixel()));
+        bar.style(s -> s.background(new ColorRectTexture(color)));
         layer.addChild(bar);
     }
 
-    /** Vertical run of 1x1 line pixels, one GUI pixel wide. */
-    private static void vline(UIElement layer, int x, int y, int length) {
+    /** Vertical run of 1px colored line. */
+    private static void vline(UIElement layer, int x, int y, int length, int color) {
         if (length <= 0) return;
         UIElement bar = new UIElement();
         bar.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
                 .setPosition(YogaEdge.LEFT, (float) (x + BoardMetrics.LINE_ORIGIN))
                 .setPosition(YogaEdge.TOP, (float) (y + BoardMetrics.LINE_ORIGIN))
                 .setWidth(1).setHeight(length));
-        bar.style(s -> s.background(TechTreeTextures.linePixel()));
+        bar.style(s -> s.background(new ColorRectTexture(color)));
         layer.addChild(bar);
     }
 
-    /** One arrowhead sprite, 8x4 or 4x8; 1.0 centres these on the run's end pixel. */
-    private static void arrow(UIElement layer, IGuiTexture texture, int x, int y, int width, int height) {
-        UIElement head = new UIElement();
-        head.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
-                .setPosition(YogaEdge.LEFT, (float) (x + BoardMetrics.LINE_ORIGIN))
-                .setPosition(YogaEdge.TOP, (float) (y + BoardMetrics.LINE_ORIGIN))
-                .setWidth(width).setHeight(height));
-        head.style(s -> s.background(texture));
-        layer.addChild(head);
+    /** Crisp 5x3 downward arrowhead pointing into the child card. */
+    private static void downArrow(UIElement layer, int centerX, int topY, int color) {
+        hline(layer, centerX - 2, topY, 5, color);
+        hline(layer, centerX - 1, topY + 1, 3, color);
+        hline(layer, centerX, topY + 2, 1, color);
+    }
+
+    /** Crisp 5x3 upward arrowhead. */
+    private static void upArrow(UIElement layer, int centerX, int topY, int color) {
+        hline(layer, centerX, topY, 1, color);
+        hline(layer, centerX - 1, topY + 1, 3, color);
+        hline(layer, centerX - 2, topY + 2, 5, color);
     }
 }

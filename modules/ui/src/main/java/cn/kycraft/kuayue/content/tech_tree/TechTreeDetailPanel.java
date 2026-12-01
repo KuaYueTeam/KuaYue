@@ -67,7 +67,7 @@ final class TechTreeDetailPanel {
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 0f)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 0f)
                 .setWidth(BoardMetrics.WIDTH).setHeight(BoardMetrics.HEIGHT));
-        backdrop.style(s -> s.background(TechTreeTextures.boardPaper()));
+        backdrop.style(s -> s.background(WarThunderTheme.canvasFrame()));
         pane.addChild(backdrop);
 
         UIElement sheet = new UIElement();
@@ -78,7 +78,7 @@ final class TechTreeDetailPanel {
                 .setWidth(BoardMetrics.WIDTH).setHeight(BoardMetrics.HEIGHT));
         boolean vehicleTree = VehicleSeries.GROUP.equals(node.location().groupId());
         sheet.style(s -> s.background(vehicleTree
-                ? TechTreeTextures.tableSheet()
+                ? WarThunderTheme.canvasFrame()
                 : TechTreeTextures.detailSheet(unlocked)));
         pane.addChild(sheet);
 
@@ -153,21 +153,40 @@ final class TechTreeDetailPanel {
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 6f)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 24f)
                 .setWidth(115).setHeight(76));
-        panel.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(0xE832435F)));
+        panel.style(s -> s.background(WarThunderTheme.statCard()));
+
+        // War Thunder stat-card gold accent header bar.
+        UIElement header = new UIElement();
+        header.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 1f)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 1f)
+                .setWidth(113).setHeight(14));
+        header.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(
+                WarThunderTheme.STAT_HEADER_BG)));
+        panel.addChild(header);
+
+        UIElement accent = new UIElement();
+        accent.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 1f)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 15f)
+                .setWidth(113).setHeight(1));
+        accent.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(
+                WarThunderTheme.TEXT_GOLD)));
+        panel.addChild(accent);
 
         Component name = Component.translatableWithFallback(key + ".name", model.toUpperCase(java.util.Locale.ROOT));
-        panel.addChild(infoText(name, 4, 11, 0xFFFFFFFF));
-        int top = 17;
+        panel.addChild(infoText(name, 3, 11, WarThunderTheme.TEXT_GOLD));
+        int top = 19;
         for (String field : List.of("power", "year")) {
             if (!language.has(key + "." + field)) continue;
             Component value = Component.translatable(key + "." + field);
             String caption = field.equals("power") ? "Power: %s" : "Year: %s";
             panel.addChild(infoText(Component.translatableWithFallback("tech_tree.vehicle.field." + field,
-                    caption, value), top, 10, 0xFFE0EDFF));
+                    caption, value), top, 10, WarThunderTheme.TEXT_PRIMARY));
             top += 11;
         }
         String description = language.has(key + ".description") ? key + ".description" : node.descriptionKey();
-        panel.addChild(infoText(Component.translatable(description), top, 74 - top, 0xFFE0EDFF));
+        panel.addChild(infoText(Component.translatable(description), top, 74 - top, WarThunderTheme.TEXT_SECONDARY));
         return panel;
     }
 

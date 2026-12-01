@@ -474,10 +474,10 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             int height = Math.round(rect[3] * hovered.hoverScale());
             int left = rect[0] + (rect[2] - width) / 2;
             int top = rect[1] + (rect[3] - height) / 2;
-            graphics.fill(left, top, left + width, top + height, 0x406BBFFF);
-            graphics.renderOutline(left, top, width, height, 0xFFD7F1FF);
+            graphics.fill(left, top, left + width, top + height, WarThunderTheme.HOVER_FILL);
+            graphics.renderOutline(left, top, width, height, WarThunderTheme.HOVER_OUTLINE);
         }
-        researchHints.render(graphics, BODY, hovered == null ? null : hovered.node(), mouseX, mouseY, scrollRow);
+        researchHints.render(graphics, BODY, hovered == null ? null : hovered.node(), mouseX, mouseY, scrollRow, partialTick);
         graphics.flush();
     }
 
@@ -486,16 +486,22 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         var player = minecraft.player;
         if (player == null) return;
         var font = minecraft.font;
+        // War Thunder dark top header bar with metallic bottom divider.
+        graphics.fill(1, 1, BoardMetrics.WIDTH - 1, 16, WarThunderTheme.BG_HEADER);
+        graphics.fill(1, 16, BoardMetrics.WIDTH - 1, 17, WarThunderTheme.BORDER_SUBTLE);
+
+        graphics.renderOutline(30, 1, 14, 14, WarThunderTheme.BORDER_BRIGHT);
         net.minecraft.client.gui.components.PlayerFaceRenderer.draw(graphics, player.getSkin(), 31, 2, 12);
         int[] close = closeBounds();
         int nameWidth = Math.min(88, close[0] - 47 - 4);
         String name = font.plainSubstrByWidth(player.getGameProfile().getName(), nameWidth);
-        graphics.drawString(font, name, 47, 4, 0xFF263B56, false);
+        graphics.drawString(font, name, 47, 4, WarThunderTheme.TEXT_PRIMARY, false);
         graphics.fill(close[0], close[1], close[0] + close[2], close[1] + close[3],
-                0xFF52627C);
+                WarThunderTheme.CLOSE_BG);
+        graphics.renderOutline(close[0], close[1], close[2], close[3], WarThunderTheme.CLOSE_BORDER);
         var caption = net.minecraft.network.chat.Component.translatableWithFallback("tech_tree.board.close", "Close");
         graphics.drawString(font, caption, close[0] + (close[2] - font.width(caption)) / 2,
-                close[1] + 2, 0xFFFFFFFF, false);
+                close[1] + 2, WarThunderTheme.TEXT_PRIMARY, false);
     }
 
     private void closeBoard() {

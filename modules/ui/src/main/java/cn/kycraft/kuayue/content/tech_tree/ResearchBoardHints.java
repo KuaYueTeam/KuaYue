@@ -24,7 +24,7 @@ final class ResearchBoardHints {
     }
 
     void render(GuiGraphics graphics, BoardView board, @Nullable TreeSnapshot.NodeView hovered,
-                int mouseX, int mouseY, int scrollRow) {
+                int mouseX, int mouseY, int scrollRow, float partialTick) {
         NodeLocation focus = TechTreeScreen.getMenuFocus();
         if (focus != null) {
             var node = ClientTreeState.nodes().get(focus);
@@ -59,7 +59,7 @@ final class ResearchBoardHints {
         if (hovered != null) {
             highlight(graphics, board, hovered, hovered.prev(), scrollRow, 0xFFFFCF76, true);
             highlight(graphics, board, hovered, hovered.next(), scrollRow, 0xFF8CE8FF, false);
-            tooltip(graphics, nodeSummary(hovered), mouseX, mouseY);
+            tooltip(graphics, nodeSummary(hovered), BlueprintPreview.vehicleFile(hovered), mouseX, mouseY, partialTick);
         } else {
             ResearchCategory series = board.categoryAt(mouseX, mouseY);
             if (series == null) return;
@@ -68,7 +68,7 @@ final class ResearchBoardHints {
             long completed = nodes.stream().filter(node -> ClientTreeState.unlocked(node.location())).count();
             lines.add(Component.literal(series.caption().getString() + "  " + completed + "/" + nodes.size()));
             for (VehicleSeries prerequisite : series.missingPrerequisites()) lines.add(requirement(prerequisite));
-            tooltip(graphics, lines, mouseX, mouseY);
+            tooltip(graphics, lines, null, mouseX, mouseY, partialTick);
         }
     }
 
@@ -197,16 +197,28 @@ final class ResearchBoardHints {
         }
     }
 
-    private static void tooltip(GuiGraphics graphics, List<Component> lines, int mouseX, int mouseY) {
+    private static void tooltip(GuiGraphics graphics, List<Component> lines,
+                                @Nullable net.minecraft.resources.ResourceLocation previewFile,
+                                int mouseX, int mouseY, float partialTick) {
         var font = Minecraft.getInstance().font;
-        int width = Math.min(144, lines.stream().mapToInt(font::width).max().orElse(0) + 8);
-        int height = lines.size() * 10 + 6;
+        boolean hasPreview = Blueprint2DPreview.hasPreview(previewFile);
+        int textWidth = lines.stream().mapToInt(font::width).max().orElse(0) + 8;
+        int width = Math.min(144, Math.max(textWidth, hasPreview ? Blueprint2DPreview.BOX_W + 8 : 0));
+        int previewBlockH = hasPreview ? Blueprint2DPreview.BOX_H + 4 : 0;
+        int height = lines.size() * 10 + 6 + previewBlockH;
         int x = Math.min(BoardMetrics.WIDTH - width - 3, mouseX + 9);
         int y = Math.max(2, Math.min(mouseY - height - 4, BoardMetrics.HEIGHT - height - 3));
         graphics.fill(x, y, x + width, y + height, 0xF021314A);
         graphics.renderOutline(x, y, width, height, 0xFF6E91BB);
+        int textTop = y + 3;
+        if (hasPreview && previewFile != null) {
+            int previewW = Math.min(Blueprint2DPreview.BOX_W, width - 8);
+            int previewX = x + (width - previewW) / 2;
+            Blueprint2DPreview.render(graphics, previewFile, previewX, y + 3, previewW, Blueprint2DPreview.BOX_H, partialTick);
+            textTop = y + 3 + Blueprint2DPreview.BOX_H + 3;
+        }
         for (int i = 0; i < lines.size(); i++) {
-            drawLine(graphics, lines.get(i), x + 4, y + 3 + i * 10, width - 8, 0xFFFFFFFF);
+            drawLine(graphics, lines.get(i), x + 4, textTop + i * 10, width - 8, 0xFFFFFFFF);
         }
     }
 
