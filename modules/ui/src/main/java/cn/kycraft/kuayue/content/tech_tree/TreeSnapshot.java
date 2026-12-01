@@ -101,7 +101,8 @@ public final class TreeSnapshot {
             group.nodes().forEach((location, node) -> snapshot.nodes.put(location, new NodeView(
                     location, node.type(), node.data.nameKey, node.data.descriptionKey,
                     node.data.unlockDescriptionKey, node.exp(), node.level(), node.logo.copy(),
-                    new ArrayList<>(node.consume().keySet()),
+                    node.consume().entrySet().stream()
+                            .map(entry -> entry.getKey().copyWithCount(entry.getValue())).toList(),
                     new ArrayList<>(node.blueprints().keySet()),
                     new ArrayList<>(node.rewards().keySet()),
                     new ArrayList<>(node.data.nextNodes), new ArrayList<>(node.data.prevNodes),

@@ -111,7 +111,7 @@ final class ResearchBoardHints {
             }
             if (!result.missingItems().isEmpty()) {
                 String items = String.join(", ", result.missingItems().stream()
-                        .map(stack -> stack.getHoverName().getString()).toList());
+                        .map(stack -> stack.getHoverName().getString() + " ×" + stack.getCount()).toList());
                 lines.add(Component.translatableWithFallback("tech_tree.hint.items", "Missing: %s", items));
             }
             if (!result.enoughLevel()) lines.add(Component.translatableWithFallback(
