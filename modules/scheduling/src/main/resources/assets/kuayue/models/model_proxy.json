@@ -1,0 +1,6 @@
+{
+  "kuayue": [
+    "models/semaphore/semaphore_*.bbmodel",
+    "models/semaphore/bulb/semaphore_*.bbmodel"
+  ]
+}
