@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.KuaYue;
 import lib.kasuga.registration.Registry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,8 +14,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class TechTreeSystem {
 
-    /** Own registry root: the scheduling module has no shared KuaYue registry object on its classpath. */
-    public static final Registry REGISTRY = new Registry("kuayue");
+    public static final Registry REGISTRY = KuaYue.REGISTRY;
 
     public static final Logger LOGGER = LoggerFactory.getLogger("KuaYue/TechTree");
 
