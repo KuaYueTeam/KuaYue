@@ -71,7 +71,7 @@ public final class TechTreeBoard {
         private BoardRenderable() {
             root = new UIElement();
             root.layout(l -> l.setWidth(WIDTH).setHeight(HEIGHT));
-            root.style(s -> s.background(TechTreeTextures.boardPaper()));
+            root.style(s -> s.background(WarThunderTheme.canvasFrame()));
 
             this.canvas = new UIElement();
             canvas.layout(l -> l.setWidth(WIDTH).setHeight(HEIGHT)

@@ -182,7 +182,7 @@ final class BoardView {
 
         if (focusedNode == null) {
             displayedLayout = vehicleTree ? seriesLayout() : ClientTreeState.layout(group);
-            rebuildPlates(displayedLayout, scrollRow, vehicleTree);
+            rebuildPlates(displayedLayout, scrollRow, true);
             rebuildVehicleTabs();
         } else {
             clear(plates);

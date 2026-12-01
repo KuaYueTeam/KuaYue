@@ -78,17 +78,17 @@ final class TechTreeGroupPublishPanel {
                 .setPosition(YogaEdge.LEFT, (float) PANEL_X)
                 .setPosition(YogaEdge.TOP, (float) PANEL_Y)
                 .setWidth(WIDTH).setHeight(HEIGHT));
-        panel.style(s -> s.background(TechTreeTextures.unlockGroupBoard()));
+        panel.style(s -> s.background(WarThunderTheme.statCard()));
 
         if (view == null) return panel;
 
         // Title strip: which group is being published.
         Label title = new Label();
         title.setText(Component.translatable(view.nameKey()));
-        title.textStyle(t -> t.textColor(0xFF2A2018).adaptiveWidth(false).adaptiveHeight(true));
+        title.textStyle(t -> t.textColor(WarThunderTheme.TEXT_GOLD).adaptiveWidth(false).adaptiveHeight(true));
         title.layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
                 .setPosition(YogaEdge.LEFT, (float) GRID_X)
-                .setPosition(YogaEdge.TOP, 0f)
+                .setPosition(YogaEdge.TOP, 3f)
                 .setWidth(WIDTH - GRID_X - 4).setHeight(10));
         panel.addChild(title);
 
@@ -122,10 +122,10 @@ final class TechTreeGroupPublishPanel {
                 .setWidth(CELL).setHeight(CELL));
         TreeSnapshot.NodeView node = ClientTreeState.nodes().get(location);
         if (node == null) {
-            element.style(s -> s.background(TechTreeTextures.nodePlateDark(false)));
+            element.style(s -> s.background(WarThunderTheme.card(false, true, false)));
             return element;
         }
-        element.style(s -> s.background(TechTreeTextures.nodePlate(node.type() == NodeType.EPIC, false))
+        element.style(s -> s.background(WarThunderTheme.card(false, false, false))
                 .overlay(node.logo().isEmpty() ? null : new ItemStackTexture(node.logo())));
         return element;
     }

@@ -112,7 +112,7 @@ public final class TechTreeScreen extends ModularUIScreen {
         // during super.init(). The root must therefore already have its final size here.
         UIElement root = this.modularUI.ui.rootElement;
         root.layout(l -> l.setWidth(BOARD_W).setHeight(BOARD_H));
-        root.style(s -> s.background(TechTreeTextures.tableSheet()));
+        root.style(s -> s.background(WarThunderTheme.canvasFrame()));
 
         super.init();
         this.modularUI.setScreenAndInit(this);
