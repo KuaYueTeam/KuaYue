@@ -61,7 +61,23 @@ public final class SemaphorePreview {
         display.getLight(2, true).setType(LightType.BLUE);
         display.getLight(0, false).setType(LightType.WHITE);
         display.getLight(1, false).setType(LightType.OFF);
+//        randomFlash(display);
         return display;
+    }
+
+    /** Randomly enables flashing (20-tick cycle) on the generated showcase. */
+    private static void randomFlash(LowerSemaphoreDisplayModel display) {
+        for (int i = 0; i < display.getLeftCount(); i++) maybeFlash(display.getLight(i, true));
+        if (display.isDual()) {
+            for (int i = 0; i < display.getRightCount(); i++) maybeFlash(display.getLight(i, false));
+        }
+    }
+
+    private static void maybeFlash(LightDisplayModel light) {
+        if (light != null && Math.random() < 0.5) {
+            light.setFlashing(true);
+            light.setCycleTime(20);
+        }
     }
 
     /** The mounted showcase, or null when none is mounted. */
@@ -107,10 +123,10 @@ public final class SemaphorePreview {
             return;
         }
         active.tick();
-        if (++cycleTicks >= 100) {
-            cycleTicks = 0;
-            cycleLightColors();
-        }
+//        if (++cycleTicks >= 100) {
+//            cycleTicks = 0;
+//            cycleLightColors();
+//        }
     }
 
     /** Advances every mounted light to the next colour state, cycling every 5 seconds. */
@@ -168,6 +184,7 @@ public final class SemaphorePreview {
                 ? LowerSemaphoreDisplayModel.dual(MAX_LIGHTS, left, right)
                 : LowerSemaphoreDisplayModel.single(MAX_LIGHTS, left);
         paint(display);
+//        randomFlash(display);
         ensureActive(minecraft.level).update(display);
         openScreen(minecraft);
         source.sendSuccess(() -> dual

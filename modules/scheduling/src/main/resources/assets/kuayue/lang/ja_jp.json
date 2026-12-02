@@ -141,5 +141,15 @@
   "semaphore_preview.kuayue.remove": "プレビューを削除",
   "semaphore_preview.kuayue.opened": "信号機プレビューUIを開きました",
   "semaphore_preview.kuayue.state_dual": "信号機プレビュー：複柱=%s、左柱=%s、右柱=%s",
-  "semaphore_preview.kuayue.state_single": "信号機プレビュー：複柱=%s、左柱=%s"
+  "semaphore_preview.kuayue.state_single": "信号機プレビュー：複柱=%s、左柱=%s",
+  "semaphore_preview.kuayue.align_head": "上端揃え",
+  "semaphore_preview.kuayue.y_offset": "Yオフセット",
+  "semaphore_preview.kuayue.flash": "点滅",
+  "semaphore_preview.kuayue.cycle": "周期",
+  "semaphore_preview.kuayue.light": "灯%s",
+  "semaphore_preview.kuayue.light_left": "左灯%s",
+  "semaphore_preview.kuayue.light_right": "右灯%s",
+  "semaphore_preview.kuayue.page_lights": "灯火制御",
+  "semaphore_preview.kuayue.page_overview": "概要",
+  "semaphore_preview.kuayue.sign": "標識"
 }

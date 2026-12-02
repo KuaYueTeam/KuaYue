@@ -3,8 +3,12 @@ package cn.kycraft.kuayue.content.scheduling.semaphore;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +23,10 @@ public class LowerSemaphoreDisplayModel {
     /** Vanilla NBT/JSON codec; pole lists carry only the mounted heads, counts derive from them. */
     public static final Codec<LowerSemaphoreDisplayModel> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.BOOL.fieldOf("dual").forGetter(LowerSemaphoreDisplayModel::isDual),
+            Codec.BOOL.fieldOf("align_head").forGetter(LowerSemaphoreDisplayModel::isAlignHead),
+            Codec.INT.fieldOf("y_offset").forGetter(LowerSemaphoreDisplayModel::getYOffset),
             Codec.INT.fieldOf("max_light_count").forGetter(LowerSemaphoreDisplayModel::getMaxLightCount),
+            Codec.STRING.fieldOf("sign_text").forGetter(LowerSemaphoreDisplayModel::getSignText),
             LightDisplayModel.CODEC.listOf().fieldOf("left_pole").forGetter(model -> poleList(model, true)),
             LightDisplayModel.CODEC.listOf().fieldOf("right_pole").forGetter(model -> poleList(model, false)),
             Codec.INT.fieldOf("yaw").forGetter(LowerSemaphoreDisplayModel::getYaw)
@@ -33,13 +40,22 @@ public class LowerSemaphoreDisplayModel {
     private boolean dual;
 
     @Getter
+    @Setter
+    private boolean alignHead;
+
+    @Getter
     private final int maxLightCount;
+
+    @Getter
+    @Setter
+    @NotNull
+    private String signText = "";
 
     private final LightDisplayModel[] leftPole;
     private final LightDisplayModel[] rightPole;
 
     @Getter
-    private int leftCount;
+    private int leftCount, yOffset;
     private int rightCount;
 
     /** Yaw of the whole semaphore (base, poles, heads and control boxes), degrees 0-359; 0 = facing +Z. */
@@ -67,13 +83,23 @@ public class LowerSemaphoreDisplayModel {
         leftCount = 0;
         rightCount = 0;
         yaw = 0;
+        yOffset = 0;
+        alignHead = false;
     }
 
     /** Codec-facing constructor: rebuilds the poles from the serialized head lists. */
-    public LowerSemaphoreDisplayModel(boolean dual, int maxLightCount,
-                                      List<LightDisplayModel> leftPole, List<LightDisplayModel> rightPole,
+    public LowerSemaphoreDisplayModel(boolean dual,
+                                      boolean alignHead,
+                                      int maxLightCount,
+                                      int yOffset,
+                                      String signText,
+                                      List<LightDisplayModel> leftPole,
+                                      List<LightDisplayModel> rightPole,
                                       int yaw) {
         this(dual, maxLightCount);
+        this.alignHead = alignHead;
+        this.yOffset = yOffset;
+        this.signText = signText;
         setLeftLightCount(leftPole.size());
         if (dual) setRightLightCount(rightPole.size());
         for (int i = 0; i < leftPole.size(); i++) {
@@ -143,6 +169,11 @@ public class LowerSemaphoreDisplayModel {
         this.yaw = Math.floorMod(yaw, 360);
     }
 
+    /** Extra lift of the poles and lights, in pixels; negative values are clamped to 0. */
+    public void setYOffset(int yOffset) {
+        this.yOffset = Math.max(0, yOffset);
+    }
+
     public int getRightCount() {
         if (!dual) return leftCount;
         return rightCount;
@@ -154,5 +185,77 @@ public class LowerSemaphoreDisplayModel {
         LightDisplayModel[] pole = leftOrRight ? leftPole : rightPole;
         int count = leftOrRight ? leftCount : rightCount;
         return index >= 0 && index < count ? pole[index] : null;
+    }
+
+    /**
+     * Global number of a head, 0-based bottom-up: the left pole counts 0..leftCount-1 and the
+     * right pole continues at {@code leftCount}. A single pole is the left slot, so it starts at 0.
+     */
+    public int lightNumber(int index, boolean leftOrRight) {
+        return leftOrRight ? index : leftCount + index;
+    }
+
+    public void tick() {
+        for (int i = 0; i < leftCount; i++) {
+            if (leftPole[i] != null) {
+                leftPole[i].tick();
+            }
+        }
+        if (!dual) return;
+        for (int i = 0; i < rightCount; i++) {
+            if (rightPole[i] != null) {
+                rightPole[i].tick();
+            }
+        }
+    }
+
+    public void resetAllLights() {
+        for (int i = 0; i < leftCount; i++) {
+            if (leftPole[i] != null) {
+                leftPole[i].resetTick();
+            }
+        }
+        if (!dual) return;
+        for (int i = 0; i < rightCount; i++) {
+            if (rightPole[i] != null) {
+                rightPole[i].resetTick();
+            }
+        }
+    }
+
+    public LightDisplayModel[] getLights() {
+        LightDisplayModel[] result = new LightDisplayModel[leftCount + (dual ? rightCount : 0)];
+        for (int i = 0; i < leftCount; i++) {
+            if (leftPole[i] != null) {
+                result[i] = leftPole[i];
+            }
+        }
+        if (!dual) return result;
+        for (int i = 0; i < rightCount; i++) {
+            if (rightPole[i] != null) {
+                result[i + leftCount] = rightPole[i];
+            }
+        }
+        return result;
+    }
+
+    public void collectDirty(List<LightDisplayModel> models) {
+        if (!models.isEmpty()) models.clear();
+        for (int i = 0; i < leftCount; i++) {
+            if (leftPole[i] != null) {
+                models.add(leftPole[i]);
+            }
+        }
+        if (!dual) return;
+        for (int i = 0; i < rightCount; i++) {
+            if (rightPole[i] != null) {
+                models.add(rightPole[i]);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void tick(LevelTickEvent event) {
+        tick();
     }
 }

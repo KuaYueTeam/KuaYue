@@ -36,9 +36,9 @@ public final class LowerSemaphoreBoundingBox {
     public static LowerSemaphoreBoundingBox of(LowerSemaphoreDisplayModel display) {
         float halfW = (display.isDual() ? HALF_W_DUAL_PX : HALF_W_SINGLE_PX) / 16f;
         float minZ = Z_MIN_PX / 16f, maxZ = Z_MAX_PX / 16f;
-        // The pole tops out at 12.5 + 7 * count px; a count of zero keeps the unstretched pole.
+        // The pole tops out at 12.5 + yOffset + 7 * count px; a count of zero keeps the unstretched pole.
         int count = Math.max(1, Math.max(display.getLeftCount(), display.getRightCount()));
-        float height = (FIRST_LIGHT_Y_PX + LIGHT_PITCH_PX * count) / 16f;
+        float height = (FIRST_LIGHT_Y_PX + display.getYOffset() + LIGHT_PITCH_PX * count) / 16f;
         return new LowerSemaphoreBoundingBox(box(halfW, minZ, maxZ, height, display.getYaw()));
     }
 

@@ -145,5 +145,15 @@
   "semaphore_preview.kuayue.remove": "移除预览",
   "semaphore_preview.kuayue.opened": "已打开信号机预览界面",
   "semaphore_preview.kuayue.state_dual": "信号机预览：双柱=%s，左柱=%s，右柱=%s",
-  "semaphore_preview.kuayue.state_single": "信号机预览：双柱=%s，左柱=%s"
+  "semaphore_preview.kuayue.state_single": "信号机预览：双柱=%s，左柱=%s",
+  "semaphore_preview.kuayue.align_head": "顶端对齐",
+  "semaphore_preview.kuayue.y_offset": "y位移",
+  "semaphore_preview.kuayue.flash": "闪烁",
+  "semaphore_preview.kuayue.cycle": "周期",
+  "semaphore_preview.kuayue.light": "灯%s",
+  "semaphore_preview.kuayue.light_left": "左灯%s",
+  "semaphore_preview.kuayue.light_right": "右灯%s",
+  "semaphore_preview.kuayue.page_lights": "灯控页",
+  "semaphore_preview.kuayue.page_overview": "总览页",
+  "semaphore_preview.kuayue.sign": "标牌"
 }

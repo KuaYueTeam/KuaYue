@@ -1,24 +1,35 @@
 package cn.kycraft.kuayue.content.scheduling.semaphore;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import lib.kasuga.rendering.lighting.LightColor;
 import lib.kasuga.rendering.models.mc.backend.UmlPreviewSource;
 import lib.kasuga.rendering.models.mc.component.ModelComponents;
 import lib.kasuga.rendering.models.mc.component.ModelComponentsData;
 import lib.kasuga.rendering.models.mc.registry.PipelineRegistry;
+import lib.kasuga.rendering.models.mc.scene.LayerLayout;
+import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource;
+import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource.Part;
+import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource.Snapshot;
+import lib.kasuga.rendering.models.mc.scene.ModelBounds;
 import lib.kasuga.rendering.models.mc.scene.display.ModelDisplayTarget;
 import lib.kasuga.rendering.models.mc.scene.display.WorldDisplayScene;
+import lib.kasuga.rendering.models.mc.scene.display.WorldDisplayTarget;
 import lib.kasuga.rendering.models.mc.scene.display.WorldLightTarget;
 import lib.kasuga.rendering.models.uml.dynamic.ModelInstance;
 import lib.kasuga.rendering.models.uml.math.QuaternionHelper;
 import lib.kasuga.rendering.models.uml.math.Transform;
 import lib.kasuga.rendering.models.uml.structure.Model;
 import lib.kasuga.scene.SceneModels;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
@@ -56,6 +67,7 @@ public final class SemaphoreModel implements AutoCloseable {
     private static final ResourceLocation CTRL_BOX_2 = model("semaphore_ctrl_box2");
     private static final ResourceLocation CTRL_BOX_3 = model("semaphore_ctrl_box3");
     private static final ResourceLocation LIGHT = model("semaphore_light");
+    private static final ResourceLocation SIGN = model("semaphore_sign");
 
     /** Bulb variant for each light state; geometry is a 4x4x2 px box around the head's bulb socket. */
     private static final Map<LightType, ResourceLocation> BULBS = Map.of(
@@ -87,6 +99,11 @@ public final class SemaphoreModel implements AutoCloseable {
     private static final Vec3 CTRL_BOX_ORIGIN = new Vec3(0d, 0d, 1d);
     /** The bulb socket inside the head: the bulb model's local centre is (0, ~0, -0.083). */
     private static final Matrix4f BULB_PLACEMENT = new Matrix4f().translation(0f, 3f / 16f, -5f / 16f);
+    /** The sign plate (22x6 px, front face at local z = 0) sits 2 px in front of the base, lifted 4 px. */
+    private static final Matrix4f SIGN_PLACEMENT = new Matrix4f().translation(0f, 6f / 16f, -5f / 16f);
+    /** UI head-number label: beside the head and slightly in front of its front face (pixels). */
+    static final float HEAD_LABEL_SIDE_PX = 4.8f;
+    static final float HEAD_LABEL_Z_PX = -10.08333f - 0.96f;
 
     private static ResourceLocation model(String name) {
         return ResourceLocation.fromNamespaceAndPath("kuayue", "models/semaphore/" + name + ".bbmodel");
@@ -96,11 +113,16 @@ public final class SemaphoreModel implements AutoCloseable {
         return ResourceLocation.fromNamespaceAndPath("kuayue", "models/semaphore/bulb/" + name + ".bbmodel");
     }
 
-    /** Stretch factor of a pole carrying {@code count} heads, about its base. */
-    private static float poleScale(int count) {
+    /** Stretch factor of a pole carrying {@code count} heads lifted by {@code yOffsetPx}, about its base. */
+    private static float poleScale(int count, float yOffsetPx) {
         if (count <= 0) return 1f;
-        float top = FIRST_LIGHT_Y_PX + LIGHT_PITCH_PX * count;
+        float top = FIRST_LIGHT_Y_PX + yOffsetPx + LIGHT_PITCH_PX * count;
         return 1f + (top - POLE_TOP_PX) / (POLE_TOP_PX - POLE_BASE_PX);
+    }
+
+    /** The type a head currently shows: flickering heads use their live toggled state. */
+    private static LightType effectiveType(LightDisplayModel light) {
+        return light.isFlashing() ? light.getCurrentLightType() : light.getType();
     }
 
     private final ClientLevel level;
@@ -138,6 +160,10 @@ public final class SemaphoreModel implements AutoCloseable {
         this.ctrlBox = staticPart(UmlPreviewSource.forWorld(() -> pipelineModel(CTRL_BOX)), new Matrix4f());
         this.smallCtrlBox = staticPart(UmlPreviewSource.forWorld(() -> pipelineModel(CTRL_BOX_2)), new Matrix4f());
         this.ctrlBox3 = staticPart(UmlPreviewSource.forWorld(() -> pipelineModel(CTRL_BOX_3)), new Matrix4f());
+        SignTarget sign = new SignTarget(display::getSignText,
+                UmlPreviewSource.forWorld(() -> pipelineModel(SIGN)));
+        sign.transform(SIGN_PLACEMENT);
+        root.add(sign);
         applyBoxes();
     }
 
@@ -173,7 +199,21 @@ public final class SemaphoreModel implements AutoCloseable {
                     display.isDual(), display.getLeftCount(), display.getRightCount());
         }
         applyPoles();
+        applyFlicker();
         return true;
+    }
+
+    /** Advances the flicker clocks and rebuilds the heads when any light toggled. */
+    private void applyFlicker() {
+        display.tick();
+        boolean dirty = false;
+        for (LightDisplayModel light : display.getLights()) {
+            if (light != null && light.isDirty()) {
+                dirty = true;
+                break;
+            }
+        }
+        if (dirty) applyDisplay();
     }
 
     /** Replaces the pole layout and light states; safe to call before the models are published. */
@@ -257,20 +297,44 @@ public final class SemaphoreModel implements AutoCloseable {
     }
 
     private void addPole(float x, int count, boolean leftOrRight) {
+        float yOffsetPx = display.getYOffset();
+        float liftPx = 0f;
+        if (display.isDual() && display.isAlignHead()) {
+            // Top alignment: the shorter pole's heads shift up so its top head meets the taller
+            // pole's top head. Head order stays bottom-up.
+            int tallCount = Math.max(display.getLeftCount(), display.getRightCount());
+            liftPx = (tallCount - count) * LIGHT_PITCH_PX;
+        }
         for (int index = 0; index < count; index++) {
             LightDisplayModel light = display.getLight(index, leftOrRight);
             if (light == null) continue;
+            LightType type = effectiveType(light);
             WorldDisplayScene head = new WorldDisplayScene();
-            head.transform(new Matrix4f().translation(x, (FIRST_LIGHT_Y_PX + index * LIGHT_PITCH_PX) / 16f, 0f));
+            head.transform(new Matrix4f().translation(x,
+                    (FIRST_LIGHT_Y_PX + yOffsetPx + liftPx + index * LIGHT_PITCH_PX) / 16f, 0f));
             head.add(new ModelDisplayTarget(UmlPreviewSource.forWorld(() -> pipelineModel(LIGHT))));
             ModelDisplayTarget bulb = new ModelDisplayTarget(
-                    UmlPreviewSource.forWorld(() -> pipelineModel(BULBS.get(light.getType()))));
+                    UmlPreviewSource.forWorld(() -> pipelineModel(BULBS.get(type))));
             bulb.transform(BULB_PLACEMENT);
             head.add(bulb);
-            addLight(head, light.getType());
+            addLight(head, type);
             lightHeads.add(head);
             root.add(head);
         }
+    }
+
+    /** Root-space centre of one head, matching the placement in {@link #addPole}; used by UI labels. */
+    static Vec3 headCenter(LowerSemaphoreDisplayModel display, int index, boolean leftOrRight) {
+        float x = display.isDual() ? (leftOrRight ? -DUAL_POLE_X_PX : DUAL_POLE_X_PX) / 16f : 0f;
+        float liftPx = 0f;
+        if (display.isDual() && display.isAlignHead()) {
+            int tallCount = Math.max(display.getLeftCount(), display.getRightCount());
+            int count = leftOrRight ? display.getLeftCount() : display.getRightCount();
+            liftPx = (tallCount - count) * LIGHT_PITCH_PX;
+        }
+        // Heads are 6 px tall, so the centre sits 3 px above the head's bottom edge.
+        float y = (FIRST_LIGHT_Y_PX + display.getYOffset() + liftPx + index * LIGHT_PITCH_PX + 3f) / 16f;
+        return new Vec3(x, y, 0d);
     }
 
     /**
@@ -279,27 +343,33 @@ public final class SemaphoreModel implements AutoCloseable {
      * {@code translate(0, base * (1 - k), 0) * scale(1, k, 1)}.
      */
     private void applyPoles() {
+        float yOffsetPx = display.getYOffset();
         if (display.isDual()) {
             ModelInstance wide = basisWideSource.instance();
             if (wide == null) return;
             boolean changed = wide != lastWideInstance;
+            // Top alignment stretches both poles to the taller pole's height.
+            int tallCount = display.isAlignHead()
+                    ? Math.max(display.getLeftCount(), display.getRightCount()) : 0;
+            int leftCount = display.isAlignHead() ? tallCount : display.getLeftCount();
+            int rightCount = display.isAlignHead() ? tallCount : display.getRightCount();
             // Display poles map to model bones by x: left (-4 px) is pole_r, right (+4 px) is pole_l.
-            lastLeftK = stretch(wide, "pole_r", display.getLeftCount(), lastLeftK, changed);
-            lastRightK = stretch(wide, "pole_l", display.getRightCount(), lastRightK, changed);
+            lastLeftK = stretch(wide, "pole_r", leftCount, yOffsetPx, lastLeftK, changed);
+            lastRightK = stretch(wide, "pole_l", rightCount, yOffsetPx, lastRightK, changed);
             lastWideInstance = wide;
         } else {
             ModelInstance single = basisSource.instance();
             if (single == null) return;
-            lastSingleK = stretch(single, "pole", display.getLeftCount(), lastSingleK,
+            lastSingleK = stretch(single, "pole", display.getLeftCount(), yOffsetPx, lastSingleK,
                     single != lastSingleInstance);
             lastSingleInstance = single;
         }
     }
 
     /** Applies the bone stretch unless nothing changed; returns the factor that is now applied. */
-    private static float stretch(ModelInstance instance, String bone, int count,
+    private static float stretch(ModelInstance instance, String bone, int count, float yOffsetPx,
                                  float lastK, boolean instanceChanged) {
-        float k = poleScale(count);
+        float k = poleScale(count, yOffsetPx);
         if (k == lastK && !instanceChanged) return lastK;
         Matrix4f matrix = k == 1f ? new Matrix4f() : new Matrix4f()
                 .translate(0f, POLE_BASE_PX / 16f * (1f - k), 0f)
@@ -345,5 +415,71 @@ public final class SemaphoreModel implements AutoCloseable {
         if (!PipelineRegistry.isInitialized()) return null;
         var pipeline = PipelineRegistry.resolve(key);
         return pipeline == null ? null : pipeline.getModel(key);
+    }
+
+    /** The sign plate plus a text part that paints {@code signText} on its front face. */
+    private static final class SignTarget extends WorldDisplayTarget {
+        private final MinecraftModelSource source;
+        private final java.util.function.Supplier<String> text;
+
+        private SignTarget(java.util.function.Supplier<String> text, MinecraftModelSource source) {
+            this.source = source;
+            this.text = text;
+        }
+
+        @Override
+        protected Snapshot contentSnapshot(LayerLayout layout, float partialTick) {
+            Snapshot snapshot = source.snapshot(layout, partialTick);
+            if (snapshot == null) return null;
+            String value = text.get();
+            if (value.isEmpty()) return snapshot;
+            List<Part> parts = new ArrayList<>(snapshot.parts());
+            parts.add(signTextPart(value));
+            return new Snapshot(snapshot.bounds(), parts);
+        }
+
+        /** Plate-centred text on the plate's front face (local z = 0), readable from the front. */
+        private Part signTextPart(String value) {
+            Matrix4f placement = new Matrix4f().translate(0f, 0f, -0.02f);
+            ModelBounds bounds = new ModelBounds(-11d / 16d, -3d / 16d, -0.03d, 11d / 16d, 3d / 16d, -0.01d);
+            return new Part("sign_text", 0, bounds, context -> {
+                context.pose().pushPose();
+                try {
+                    context.pose().mulPose(placement);
+                    // 4 px glyphs (<= 6 px plate height) with 1 px side margins on the 22 px plate.
+                    drawText(context, value, 20f / 16f, 4f / 16f, 0xFF10151C);
+                } finally {
+                    context.pose().popPose();
+                }
+            });
+        }
+
+        @Override
+        protected void closeContent() {
+            source.close();
+        }
+    }
+
+    /**
+     * Paints {@code text} centred on the current pose origin, facing the local -z side and readable
+     * from there: the mirror matches a face painted on the plate's front (the front viewer's left is
+     * +x). A 9 px glyph is scaled so the text fits within {@code maxWidthBlocks} x
+     * {@code maxHeightBlocks} blocks.
+     */
+    static void drawText(MinecraftModelSource.Context context, String text, float maxWidthBlocks,
+                         float maxHeightBlocks, int color) {
+        Font font = Minecraft.getInstance().font;
+        float scale = Math.min(maxHeightBlocks / 9f, maxWidthBlocks / Math.max(1f, font.width(text)));
+        boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        RenderSystem.disableCull();
+        try {
+            GuiGraphics gui = new GuiGraphics(Minecraft.getInstance(), Minecraft.getInstance().renderBuffers().bufferSource());
+            gui.pose().mulPose(context.pose().last().pose());
+            gui.pose().scale(-scale, -scale, -scale);
+            gui.drawString(font, text, -font.width(text) / 2f, -4.5f, color, false);
+            gui.flush();
+        } finally {
+            if (cull) RenderSystem.enableCull();
+        }
     }
 }

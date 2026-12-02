@@ -145,5 +145,15 @@
   "semaphore_preview.kuayue.remove": "Remove preview",
   "semaphore_preview.kuayue.opened": "Opened semaphore preview UI",
   "semaphore_preview.kuayue.state_dual": "Semaphore preview: dual=%s, left=%s, right=%s",
-  "semaphore_preview.kuayue.state_single": "Semaphore preview: dual=%s, left=%s"
+  "semaphore_preview.kuayue.state_single": "Semaphore preview: dual=%s, left=%s",
+  "semaphore_preview.kuayue.align_head": "Top-aligned",
+  "semaphore_preview.kuayue.y_offset": "Y offset",
+  "semaphore_preview.kuayue.flash": "Flash",
+  "semaphore_preview.kuayue.cycle": "Cycle",
+  "semaphore_preview.kuayue.light": "Light %s",
+  "semaphore_preview.kuayue.light_left": "Left %s",
+  "semaphore_preview.kuayue.light_right": "Right %s",
+  "semaphore_preview.kuayue.page_lights": "Light controls",
+  "semaphore_preview.kuayue.page_overview": "Overview",
+  "semaphore_preview.kuayue.sign": "Sign"
 }

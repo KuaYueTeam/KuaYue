@@ -16,6 +16,10 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import lib.kasuga.rendering.models.mc.backend.GuiModelPreview;
+import lib.kasuga.rendering.models.mc.scene.LayerLayout;
+import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource;
+import lib.kasuga.rendering.models.mc.scene.MinecraftModelSources;
+import lib.kasuga.rendering.models.mc.scene.ModelBounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -24,8 +28,10 @@ import org.appliedenergistics.yoga.YogaEdge;
 import org.appliedenergistics.yoga.YogaFlexDirection;
 import org.appliedenergistics.yoga.YogaJustify;
 import org.appliedenergistics.yoga.YogaPositionType;
+import org.joml.Matrix4f;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
@@ -57,6 +63,9 @@ public final class SemaphorePreviewScreen extends ModularUIScreen {
     private CtrlboxDisplayModel boxes;
 
     private ModelPreview modelView;
+    private UIElement lightsSection;
+    /** False = the overview page (default), true = the per-light controls page. */
+    private boolean lightsPage;
 
     public SemaphorePreviewScreen(SemaphoreModel model, Runnable onRemove) {
         super(ModularUI.of(UI.of(new UIElement())), Component.translatable(KEY + "title"));
@@ -113,30 +122,59 @@ public final class SemaphorePreviewScreen extends ModularUIScreen {
                 .setPosition(YogaEdge.LEFT, PANEL_X).setPosition(YogaEdge.TOP, PANEL_Y));
 
         ScrollerView scroller = new ScrollerView();
+        // Fixed viewport: without a size the scroller grows with its content and never scrolls.
+        scroller.layout(l -> l.setWidth(PANEL_W).setHeight(PANEL_H));
         scroller.scrollerStyle(st -> st
                 .mode(ScrollerMode.VERTICAL)
                 .horizontalScrollDisplay(ScrollDisplay.NEVER)
-                .verticalScrollDisplay(ScrollDisplay.NEVER));
+                .verticalScrollDisplay(ScrollDisplay.AUTO));
 
         UIElement column = new UIElement();
         column.layout(l -> l.setWidth(PANEL_W - 18)
                 .setFlexDirection(YogaFlexDirection.COLUMN)
                 .setJustifyContent(YogaJustify.FLEX_START));
-        column.addChildren(yawRow(), row().addChildren(label(KEY + "dual", 44), dualSwitch()));
-        if (display.isDual()) {
-            column.addChild(countRow(KEY + "left_count", () -> display.getLeftCount(), n -> display.setLeftLightCount(n)));
-            column.addChild(countRow(KEY + "right_count", () -> display.getRightCount(), n -> display.setRightLightCount(n)));
+        column.addChild(pageButton());
+        if (lightsPage) {
+            lightsSection = new UIElement();
+            lightsSection.layout(l -> l.setWidth(PANEL_W - 18)
+                    .setFlexDirection(YogaFlexDirection.COLUMN)
+                    .setJustifyContent(YogaJustify.FLEX_START)
+                    .setMargin(YogaEdge.BOTTOM, 6f));
+            rebuildLights();
+            column.addChild(lightsSection);
         } else {
-            column.addChild(countRow(KEY + "count", () -> display.getLeftCount(), n -> display.setLeftLightCount(n)));
+            column.addChildren(yawRow(), row().addChildren(label(KEY + "dual", 44), dualSwitch()),
+                    yOffsetRow(), signRow());
+            if (display.isDual()) {
+                column.addChild(row().addChildren(label(KEY + "align_head", 56), alignHeadSwitch()));
+                column.addChild(countRow(KEY + "left_count", () -> display.getLeftCount(), n -> display.setLeftLightCount(n)));
+                column.addChild(countRow(KEY + "right_count", () -> display.getRightCount(), n -> display.setRightLightCount(n)));
+            } else {
+                column.addChild(countRow(KEY + "count", () -> display.getLeftCount(), n -> display.setLeftLightCount(n)));
+            }
+            column.addChildren(
+                    boxSection(KEY + "box_large", boxes.getCtrlBox()),
+                    boxSection(KEY + "box_small", boxes.getSmallCtrlBox()),
+                    boxSection(KEY + "box_relay", boxes.getCtrlBox3()),
+                    removeButton());
         }
-        column.addChildren(
-                boxSection(KEY + "box_large", boxes.getCtrlBox()),
-                boxSection(KEY + "box_small", boxes.getSmallCtrlBox()),
-                boxSection(KEY + "box_relay", boxes.getCtrlBox3()),
-                removeButton());
-        scroller.addChild(column);
+        // Scroll-view children must be added through the scroller so they live in its view container;
+        // plain addChild leaves the view empty and nothing can scroll.
+        scroller.addScrollViewChild(column);
         panel.addChild(scroller);
         return panel;
+    }
+
+    /** Switches between the overview page and the per-light controls page. */
+    private Button pageButton() {
+        Button button = new Button();
+        button.setText(Component.translatable(lightsPage ? KEY + "page_overview" : KEY + "page_lights"));
+        button.layout(l -> l.setWidth(88).setHeight(16).setMargin(YogaEdge.BOTTOM, 6f));
+        button.setOnClick(event -> {
+            lightsPage = !lightsPage;
+            init();
+        });
+        return button;
     }
 
     private UIElement row() {
@@ -154,6 +192,113 @@ public final class SemaphorePreviewScreen extends ModularUIScreen {
         label.textStyle(t -> t.textColor(0xE6EDF7).adaptiveHeight(true));
         label.layout(l -> l.setWidth(width).setHeight(14).setMargin(YogaEdge.RIGHT, 4f));
         return label;
+    }
+
+    private Label labelArg(String key, int arg, float width) {
+        Label label = new Label();
+        label.setText(Component.translatable(key, arg));
+        label.textStyle(t -> t.textColor(0xE6EDF7).adaptiveHeight(true));
+        label.layout(l -> l.setWidth(width).setHeight(14).setMargin(YogaEdge.RIGHT, 4f));
+        return label;
+    }
+
+    /** Y offset of poles and lights, 0-64 px; only the rounded step change mutates the model. */
+    private UIElement yOffsetRow() {
+        Label value = countValueLabel(display.getYOffset());
+        Scroller.Horizontal slider = new Scroller.Horizontal();
+        slider.layout(l -> l.setWidth(118).setHeight(14).setMargin(YogaEdge.RIGHT, 4f));
+        slider.setValue(display.getYOffset() / 64f);
+        slider.setOnValueChanged(v -> {
+            int next = Math.round(v * 64);
+            if (next != display.getYOffset()) {
+                display.setYOffset(next);
+                value.setText(Component.literal(String.valueOf(next)));
+                model.update(display);
+            }
+        });
+        return row().addChildren(label(KEY + "y_offset", 44), slider, value);
+    }
+
+    /** Edits the text painted on the sign plate's front; applies on every keystroke. */
+    private UIElement signRow() {
+        TextField field = new TextField();
+        field.layout(l -> l.setWidth(150).setHeight(14).setMargin(YogaEdge.RIGHT, 4f));
+        field.setText(display.getSignText());
+        field.setTextResponder(value -> {
+            if (!value.equals(display.getSignText())) {
+                display.setSignText(value);
+                model.update(display);
+            }
+        });
+        return row().addChildren(label(KEY + "sign", 44), field);
+    }
+
+    private Switch alignHeadSwitch() {
+        Switch toggle = new Switch();
+        toggle.layout(l -> l.setWidth(26).setHeight(14).setMargin(YogaEdge.RIGHT, 4f));
+        toggle.setOn(display.isAlignHead());
+        toggle.registerValueListener(on -> {
+            display.setAlignHead(on);
+            model.update(display);
+        });
+        return toggle;
+    }
+
+    /** One row per head: its number, a flash toggle and the flash cycle time in ticks. */
+    private void rebuildLights() {
+        if (lightsSection == null) return;
+        for (UIElement child : new ArrayList<>(lightsSection.getChildren())) lightsSection.removeChild(child);
+        lightsSection.addChild(lightPoleRows(true, display.getLeftCount()));
+        if (display.isDual()) lightsSection.addChild(lightPoleRows(false, display.getRightCount()));
+    }
+
+    private UIElement lightPoleRows(boolean leftOrRight, int count) {
+        UIElement pole = new UIElement();
+        pole.layout(l -> l.setWidth(PANEL_W - 18)
+                .setFlexDirection(YogaFlexDirection.COLUMN)
+                .setJustifyContent(YogaJustify.FLEX_START));
+        for (int i = 0; i < count; i++) {
+            LightDisplayModel light = display.getLight(i, leftOrRight);
+            if (light == null) continue;
+            String key = display.isDual() ? (leftOrRight ? KEY + "light_left" : KEY + "light_right") : KEY + "light";
+            pole.addChild(row().addChildren(
+                    labelArg(key, display.lightNumber(i, leftOrRight), 44),
+                    flashSwitch(light),
+                    label(KEY + "cycle", 28),
+                    cycleField(light)));
+        }
+        return pole;
+    }
+
+    private Switch flashSwitch(LightDisplayModel light) {
+        Switch toggle = new Switch();
+        toggle.layout(l -> l.setWidth(26).setHeight(14).setMargin(YogaEdge.RIGHT, 4f));
+        toggle.setOn(light.isFlashing());
+        toggle.registerValueListener(on -> {
+            light.setFlashing(on);
+            // Rebuild so the head shows the toggled state immediately.
+            model.update(display);
+        });
+        return toggle;
+    }
+
+    /** Flash cycle time in ticks, 1-600; invalid input is ignored. */
+    private TextField cycleField(LightDisplayModel light) {
+        TextField field = new TextField();
+        field.layout(l -> l.setWidth(44).setHeight(14).setMargin(YogaEdge.RIGHT, 8f));
+        field.setText(String.valueOf(light.getCycleTime()));
+        field.setTextResponder(value -> {
+            try {
+                int cycle = Math.max(1, Math.min(600, Integer.parseInt(value.trim())));
+                if (cycle != light.getCycleTime()) {
+                    light.setCycleTime(cycle);
+                    model.update(display);
+                }
+            } catch (NumberFormatException ignored) {
+                // Keep the previous cycle while the field holds a partial value.
+            }
+        });
+        return field;
     }
 
     /** Yaw of the whole assembly, 0-359 degrees; only the rounded step change mutates the model. */
@@ -198,6 +343,7 @@ public final class SemaphorePreviewScreen extends ModularUIScreen {
                 setter.accept(next);
                 value.setText(Component.literal(String.valueOf(next)));
                 model.update(display);
+                // The per-light rows live on the other page and are rebuilt when it opens.
             }
         });
         return row().addChildren(label(title, 56), slider, value);
@@ -307,7 +453,11 @@ public final class SemaphorePreviewScreen extends ModularUIScreen {
         private boolean dragging;
 
         private ModelPreview() {
-            preview = new GuiModelPreview(model.borrowedSource());
+            // Borrowed model plus 3D head-number labels; the labels are UI-only and never mounted
+            // in the world. compose() owns the wrapper, but closing a borrowed source is a no-op.
+            preview = new GuiModelPreview(MinecraftModelSources.compose(
+                    new MinecraftModelSources.Placement(model.borrowedSource(), new Matrix4f()),
+                    new MinecraftModelSources.Placement(new HeadNumbersSource(model), new Matrix4f())));
             preview.setView(yaw, pitch, zoom);
             layout(l -> l.setPositionType(YogaPositionType.ABSOLUTE)
                     .setWidth(PREVIEW_W).setHeight(PREVIEW_H)
@@ -377,6 +527,58 @@ public final class SemaphorePreviewScreen extends ModularUIScreen {
             zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * (float) Math.exp(event.deltaY * 0.15f)));
             preview.setView(yaw, pitch, zoom);
             event.stopPropagation();
+        }
+    }
+
+    /** 3D head numbers rendered in the UI preview only: one text part per mounted head. */
+    private static final class HeadNumbersSource implements MinecraftModelSource {
+
+        private final SemaphoreModel model;
+
+        private HeadNumbersSource(SemaphoreModel model) {
+            this.model = model;
+        }
+
+        @Override
+        public MinecraftModelSource.Snapshot snapshot(LayerLayout layout, float partialTick) {
+            LowerSemaphoreDisplayModel state = model.display();
+            Matrix4f yaw = new Matrix4f().rotateY((float) Math.toRadians(-state.getYaw()));
+            List<MinecraftModelSource.Part> parts = new ArrayList<>();
+            ModelBounds bounds = null;
+            for (boolean leftOrRight : new boolean[] {true, false}) {
+                if (!leftOrRight && !state.isDual()) break;
+                int count = leftOrRight ? state.getLeftCount() : state.getRightCount();
+                for (int i = 0; i < count; i++) {
+                    Vec3 center = SemaphoreModel.headCenter(state, i, leftOrRight);
+                    float side = (leftOrRight ? -1f : 1f) * SemaphoreModel.HEAD_LABEL_SIDE_PX / 16f;
+                    Vec3 position = new Vec3(center.x + side, center.y, SemaphoreModel.HEAD_LABEL_Z_PX / 16f);
+                    ModelBounds box = numberBounds(position, yaw);
+                    bounds = bounds == null ? box : bounds.union(box);
+                    parts.add(numberPart(state.lightNumber(i, leftOrRight), position, yaw, box));
+                }
+            }
+            return bounds == null ? null : new MinecraftModelSource.Snapshot(bounds, parts);
+        }
+
+        /** Text centred on {@code position}, yawed with the assembly and readable from its front. */
+        private MinecraftModelSource.Part numberPart(int number, Vec3 position, Matrix4f yaw, ModelBounds bounds) {
+            String text = String.valueOf(number);
+            return new MinecraftModelSource.Part("head_number/" + text, 0, bounds, context -> {
+                context.pose().pushPose();
+                try {
+                    context.pose().mulPose(yaw);
+                    context.pose().translate((float) position.x, (float) position.y, (float) position.z);
+                    SemaphoreModel.drawText(context, text, 0.35f, 4f / 16f, 0xFFFFFFFF);
+                } finally {
+                    context.pose().popPose();
+                }
+            });
+        }
+
+        private static ModelBounds numberBounds(Vec3 position, Matrix4f yaw) {
+            double h = 0.005d;
+            return new ModelBounds(position.x - h, position.y - h, position.z - h,
+                    position.x + h, position.y + h, position.z + h).transform(yaw);
         }
     }
 }
