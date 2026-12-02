@@ -1,0 +1,105 @@
+package cn.kycraft.kuayue.overhead_line.render;
+
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class WireMeshGenerator {
+    static final double CUBE_SIZE = 0.005;
+    static final double HALF_CUBE = CUBE_SIZE / 2.0;
+    private static final double DIRECTION_EPSILON_SQUARED = 1.0e-24;
+    private static final double POSITION_EPSILON = 1.0e-8;
+    private static final double POSITION_EPSILON_SQUARED = POSITION_EPSILON * POSITION_EPSILON;
+
+    private WireMeshGenerator() {}
+
+    /**
+     * Places tangent-aligned cubes on an arc-length grid starting half a cube from the first node.
+     * Every point lies within half a side length of a sample along the arc, including at bends
+     * and on a short tail. A span shorter than a cube gets one cube at its arc-length midpoint.
+     * Contiguous cubes on a straight line share one exterior shell.
+     */
+    public static RenderCurve generate(List<Vec3> centerline, int color) {
+        Vec3 origin = centerline.isEmpty() ? Vec3.ZERO : centerline.getFirst();
+        if (!isFinite(origin)) return new RenderCurve(List.of(), Vec3.ZERO, color);
+
+        double length = 0.0;
+        Vec3 previous = origin;
+        for (Vec3 point : centerline) {
+            if (!isFinite(point)) return new RenderCurve(List.of(), origin, color);
+            length += previous.distanceTo(point);
+            previous = point;
+        }
+        if (!(length > 0.0) || !Double.isFinite(length)) {
+            return new RenderCurve(List.of(), origin, color);
+        }
+
+        List<RenderCurve.WireRun> runs = new ArrayList<>();
+        double firstCenter = Math.min(HALF_CUBE, length / 2.0);
+        double endCenter = length - firstCenter;
+        double arcStart = 0.0;
+        double nextIndex = 0.0;
+        previous = origin;
+        for (Vec3 point : centerline) {
+            Vec3 start = previous;
+            previous = point;
+            double edgeLength = start.distanceTo(point);
+            if (edgeLength == 0.0) continue;
+            double arcEnd = arcStart + edgeLength;
+
+            // Solve for the first and last cube on this edge without visiting its individual cubes.
+            double limit = Math.min(arcEnd, endCenter);
+            double lastIndex = Math.floor((limit - firstCenter) / CUBE_SIZE);
+            boolean finalSample = endCenter <= arcEnd;
+            if (lastIndex >= nextIndex || finalSample) {
+                double first = Math.min(Math.fma(nextIndex, CUBE_SIZE, firstCenter), limit);
+                // The residual cube may overlap the preceding sample. Its side length stays fixed.
+                double last = finalSample ? endCenter : Math.fma(lastIndex, CUBE_SIZE, firstCenter);
+                Vec3 tangent = new Vec3((point.x - start.x) / edgeLength, (point.y - start.y) / edgeLength,
+                        (point.z - start.z) / edgeLength);
+                double from = Math.clamp(first - arcStart, 0.0, edgeLength) - HALF_CUBE;
+                double to = Math.clamp(Math.min(last, limit) - arcStart, 0.0, edgeLength) + HALF_CUBE;
+                appendRun(runs, pointOnLine(start, tangent, from), pointOnLine(start, tangent, to), tangent);
+            }
+            if (finalSample) break;
+            nextIndex = Math.max(nextIndex, lastIndex + 1.0);
+            arcStart = arcEnd;
+        }
+        return new RenderCurve(runs, origin, color);
+    }
+
+    private static Vec3 pointOnLine(Vec3 start, Vec3 tangent, double distance) {
+        return new Vec3(Math.fma(tangent.x, distance, start.x), Math.fma(tangent.y, distance, start.y),
+                Math.fma(tangent.z, distance, start.z));
+    }
+
+    private static void appendRun(List<RenderCurve.WireRun> runs, Vec3 from, Vec3 to, Vec3 tangent) {
+        if (!runs.isEmpty()) {
+            var preceding = runs.getLast();
+            if (isNearlyVertical(tangent) == isNearlyVertical(preceding.tangent())
+                    && tangent.distanceToSqr(preceding.tangent()) <= DIRECTION_EPSILON_SQUARED) {
+                Vec3 gap = from.subtract(preceding.to());
+                double along = gap.dot(tangent);
+                if (along <= POSITION_EPSILON && along >= -CUBE_SIZE
+                        && gap.cross(tangent).lengthSqr() <= POSITION_EPSILON_SQUARED) {
+                    runs.set(runs.size() - 1, new RenderCurve.WireRun(
+                            preceding.from(), to, preceding.tangent(), preceding.right(), preceding.up()));
+                    return;
+                }
+            }
+        }
+        Vec3 right = (isNearlyVertical(tangent)
+                ? new Vec3(-tangent.y, tangent.x, 0.0)
+                : new Vec3(tangent.z, 0.0, -tangent.x)).normalize();
+        runs.add(new RenderCurve.WireRun(from, to, tangent, right, tangent.cross(right)));
+    }
+
+    private static boolean isNearlyVertical(Vec3 tangent) {
+        return Math.abs(tangent.y) > 0.9999;
+    }
+
+    private static boolean isFinite(Vec3 point) {
+        return point != null && Double.isFinite(point.x) && Double.isFinite(point.y) && Double.isFinite(point.z);
+    }
+}
