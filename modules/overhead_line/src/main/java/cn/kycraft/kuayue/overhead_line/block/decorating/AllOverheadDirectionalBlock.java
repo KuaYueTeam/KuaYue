@@ -31,16 +31,28 @@ public final class AllOverheadDirectionalBlock {
     }
 
     private static BlockReg<NormalOverheadSupportBlock> createRegistration(String id, @Nullable JsonObject params, TrussShape shape , List<Vec3> connectionsPoints) {
-        ResourceLocation model = params == null || !params.has("model") || params.get("model").isJsonNull() ? null : ResourceLocation.parse(params.get("model").getAsString());
+        ResourceLocation model = readModel(params, "model", null);
+        ResourceLocation itemModel = readModel(params, "item_model", model);
         int yaw = readInt(params, "model_yaw", 0);
-        int yawStep = readInt(params, "model_yaw_step", 90);
+        int yawStep = readModelYawStep(params);
         Vec3 modelOffset = readModelOffset(id, params);
         int connectionMax = readConnectionMax(id, params);
         BlockReg<NormalOverheadSupportBlock> registration = BlockReg.of(id, properties ->
                 model == null ? new NormalOverheadSupportBlock(properties, shape, connectionsPoints, connectionMax)
-                        : new ModelledOverheadSupportBlock(properties, shape, model, yaw, yawStep, modelOffset, connectionsPoints, connectionMax));
+                        : new ModelledOverheadSupportBlock(properties, shape, model, itemModel, yaw, yawStep,
+                                modelOffset, connectionsPoints, connectionMax));
         registration.withBlockItem(id, () -> BlockItem::new);
         return registration;
+    }
+
+    private static ResourceLocation readModel(@Nullable JsonObject params, String key, @Nullable ResourceLocation fallback) {
+        return params == null || !params.has(key) || params.get(key).isJsonNull()
+                ? fallback : ResourceLocation.parse(params.get(key).getAsString());
+    }
+
+    static int readModelYawStep(@Nullable JsonObject params) {
+        // Degrees per placement step: +/-90 keeps four directions; +/-45 enables eight.
+        return readInt(params, "model_yaw_step", 90);
     }
 
     static int readConnectionMax(String id, @Nullable JsonObject params) {
@@ -50,9 +62,7 @@ public final class AllOverheadDirectionalBlock {
             try {
                 int max = value.getAsBigDecimal().intValueExact();
                 if (max >= 0) return max;
-            } catch (NumberFormatException | ArithmeticException ignored) {
-                // Reject fractional values and integers outside the supported range.
-            }
+            } catch (NumberFormatException | ArithmeticException ignored) {}
         }
         throw new IllegalArgumentException(id + ": connection_max must be a non-negative integer");
     }
@@ -76,14 +86,16 @@ public final class AllOverheadDirectionalBlock {
     }
 
     private static List<Vec3> readConnectionsPoints(String id, @Nullable JsonObject params){
-        if (params == null || !params.has("connection_points")){return List.of();}
-        JsonElement value = params.get("connection_points");
-        if (!value.isJsonArray()){throw new IllegalArgumentException(id + "的connection_points必须是挂点数组哦");}
+        if (params == null) return List.of();
+        String key = params.has("legacy_connection_points") ? "legacy_connection_points" : "connection_points";
+        if (!params.has(key)) return List.of();
+        JsonElement value = params.get(key);
+        if (!value.isJsonArray()){throw new IllegalArgumentException(id + "的" + key + "必须是挂点数组哦");}
         JsonArray array = value.getAsJsonArray();
         List<Vec3> points = new ArrayList<>(array.size());
         for (int i = 0 ; i < array.size() ; i++){
             JsonElement entry = array.get(i);
-            String path = id + "的connection_points[" + i + "]";
+            String path = id + "的" + key + "[" + i + "]";
             if (!entry.isJsonArray() || entry.getAsJsonArray().size() != 3){throw new IllegalArgumentException(path + "必须是包含三个坐标的数组[x,y,z]哦");}
             JsonArray point = entry.getAsJsonArray();
             double x = readFiniteCoordinate(point.get(0), path + ".x");

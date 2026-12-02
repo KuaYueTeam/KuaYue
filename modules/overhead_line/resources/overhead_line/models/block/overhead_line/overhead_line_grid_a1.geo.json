@@ -13,6 +13,7 @@
 				"visible_bounds_height": 2.5,
 				"visible_bounds_offset": [0, 0.75, 0]
 			},
+			"kasuga_lib": {"version": 1},
 			"bones": [
 				{
 					"name": "all_grid",
@@ -412,7 +413,7 @@
 				{
 					"name": "insulator2",
 					"parent": "grid",
-					"pivot": [25, 3.25, -8],
+					"pivot": [24, 3.25, -8],
 					"cubes": [
 						{
 							"origin": [-6, 16.75, -0.5],
@@ -474,6 +475,21 @@
 							}
 						}
 					]
+				},
+				{
+					"name": "overheadlinewirepoint",
+					"parent": "poles",
+					"pivot": [-7.15, 17.25, 0]
+				},
+				{
+					"name": "contactwirepoint",
+					"parent": "poles",
+					"pivot": [-7.15, 1.25, 0]
+				},
+				{
+					"name": "electronicwire",
+					"parent": "poles",
+					"pivot": [-0.15, 17.25, 0]
 				}
 			],
 			"item_display_transforms": {

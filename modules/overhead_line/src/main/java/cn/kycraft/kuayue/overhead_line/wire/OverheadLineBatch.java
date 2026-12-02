@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 record OverheadLineBatch(Action action, List<OverheadLineConnection> links) implements CustomPacketPayload {
-    static final int MAX_LINKS = 512;
+    static final int MAX_LINKS = 128;
     static final Type<OverheadLineBatch> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "overhead_line_batch"));
 
     enum Action { RESET, APPEND, REMOVE }

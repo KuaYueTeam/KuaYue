@@ -33,12 +33,12 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
                              MultiBufferSource buffers, int light, int overlay) {
         if (!(stack.getItem() instanceof BlockItem item)
                 || !(item.getBlock() instanceof ModelledOverheadSupportBlock block)
-                || !block.model().getPath().endsWith(".obj") || !PipelineRegistry.isInitialized()) {
+                || !block.itemModel().getPath().endsWith(".obj") || !PipelineRegistry.isInitialized()) {
             return;
         }
 
-        var pipeline = PipelineRegistry.resolve(block.model());
-        Model model = pipeline == null ? null : pipeline.getModel(block.model());
+        var pipeline = PipelineRegistry.resolve(block.itemModel());
+        Model model = pipeline == null ? null : pipeline.getModel(block.itemModel());
         if (model == null) return;
 
         PoseStack.Pose pose = poses.last();

@@ -41,7 +41,7 @@ public class OverheadLineSync {
 
     @SubscribeEvent
     public static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("2")
+        event.registrar("3")
                 .playToClient(OverheadLineConnection.TYPE, OverheadLineConnection.STREAM_CODEC,
                         (link, context) -> upsertClient(link))
                 .playToClient(OverheadLineBatch.TYPE, OverheadLineBatch.STREAM_CODEC,

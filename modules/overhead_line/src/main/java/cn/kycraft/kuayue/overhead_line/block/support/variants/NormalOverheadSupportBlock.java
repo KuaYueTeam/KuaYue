@@ -65,6 +65,10 @@ public class NormalOverheadSupportBlock extends Block {
         return connectionMax;
     }
 
+    protected TrussShape getTrussShape() {
+        return trussShape;
+    }
+
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         Direction direction = context.getHorizontalDirection();
@@ -105,7 +109,7 @@ public class NormalOverheadSupportBlock extends Block {
         return trussShape == TrussShape.FULL_BLOCK ? super.getCollisionShape(state, level, pos, context) : shapeOf(trussShape, state.getValue(FACING));
     }
 
-    private static VoxelShape shapeOf(TrussShape trussShape, Direction facing) {
+    protected static VoxelShape shapeOf(TrussShape trussShape, Direction facing) {
         boolean westEast = facing == Direction.EAST || facing == Direction.WEST;
         return switch (trussShape) {
             case FULL_BLOCK -> Shapes.block();

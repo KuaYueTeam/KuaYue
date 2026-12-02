@@ -29,6 +29,10 @@ ext.useBundle = { dependency ->
 repositories {
     maven { url = "https://maven.createmod.net" }
     maven { url = "https://maven.ithundxr.dev/snapshots" }
+    maven {
+        url = "https://maven.firstdark.dev/snapshots"
+        content { includeGroup "com.lowdragmc.ldlib2" }
+    }
 }
 
 base {
@@ -85,6 +89,11 @@ neoForge {
             sourceSet(sourceSets.main)
         }
     }
+
+    unitTest {
+        enable()
+        testedMod = mods.named(mod_id)
+    }
 }
 
 configurations {
@@ -124,6 +133,15 @@ dependencies {
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
 
+    // LDLib2 is only needed by the development GUI example.
+    def ldlibDemo = "com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all"
+    compileOnly(ldlibDemo) { transitive = false }
+    localRuntime(ldlibDemo) { transitive = false }
+
+    // The NeoForge JUnit launcher loads the module's Micronaut-generated bean definitions.
+    testRuntimeOnly('io.micronaut:micronaut-aop:4.9.10') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
     testImplementation 'org.junit.jupiter:junit-jupiter:5.7.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

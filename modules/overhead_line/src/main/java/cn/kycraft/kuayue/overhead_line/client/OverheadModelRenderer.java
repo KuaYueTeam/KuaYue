@@ -1,15 +1,16 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
-import cn.kycraft.kuayue.overhead_line.block.support.OverheadLineAnchorTransform;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import com.mojang.blaze3d.vertex.PoseStack;
 import lib.kasuga.rendering.models.mc.api.McModelHandle;
+import lib.kasuga.rendering.models.uml.math.Transform;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3d;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -34,20 +35,20 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
             });
             return new Instance(handle);
         });
-        int yaw = block.modelYaw(state);
-        if (yaw != instance.yaw) {
-            Vec3 center = OverheadLineAnchorTransform.PIVOT;
-            float yawRadians = (float) Math.toRadians(-yaw);
-            Vec3 rotatedCenter = center.yRot(yawRadians);
-            Vec3 modelOffset = block.modelOffset();
-            Vec3 localOffset = new Vec3(modelOffset.x, modelOffset.z, -modelOffset.y);
-            Vec3 rotatedOffset = localOffset.yRot(yawRadians);
-            instance.handle.setPos(Vec3.atLowerCornerOf(entity.getBlockPos())
-                    .add(center.subtract(rotatedCenter)).add(rotatedOffset));
-            instance.handle.setRotationDegrees(0, -yaw, 0);
-            instance.yaw = yaw;
+        if (!instance.handle.mount()) return;
+        var skeleton = instance.handle.instance().getSkeletonInstance();
+        if (!skeleton.isFloatingOriginEnabled()) {
+            var pos = entity.getBlockPos();
+            // Keep large world positions out of the float model matrix, just as anchor lookup does.
+            skeleton.enableFloatingOrigin(new Vector3d(pos.getX(), pos.getY(), pos.getZ()));
+            instance.pose = null;
         }
-        if (instance.handle.mount()) instance.handle.markRenderedThisFrame();
+        OverheadModelPose pose = block.modelPose(state, entity.modelAdjustment());
+        if (!pose.equals(instance.pose)) {
+            instance.handle.setPose(new Transform().set(pose.localTransform()));
+            instance.pose = pose;
+        }
+        instance.handle.markRenderedThisFrame();
     }
 
     @Override
@@ -58,7 +59,7 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
 
     private static final class Instance {
         final McModelHandle handle;
-        int yaw = -1;
+        OverheadModelPose pose;
 
         Instance(McModelHandle handle) {
             this.handle = handle;

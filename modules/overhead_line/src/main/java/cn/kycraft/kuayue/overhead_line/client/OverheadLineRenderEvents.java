@@ -2,98 +2,105 @@ package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
-import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
+import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.render.CachedCurveRenderer;
 import cn.kycraft.kuayue.overhead_line.render.OverheadLineCurveGenerator;
 import cn.kycraft.kuayue.overhead_line.render.RenderCurve;
-import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
+import cn.kycraft.kuayue.overhead_line.render.WireMeshGenerator;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync;
-import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @EventBusSubscriber(modid = KuaYue.MODID, value = Dist.CLIENT)
 public final class OverheadLineRenderEvents {
-    private static final Map<OverheadLineConnection, CachedWire> CURVES = new HashMap<>();
+    private static final Map<OverheadLineConnection, RenderedWire> WIRES = new HashMap<>();
     private static ClientLevel renderedLevel;
 
     private OverheadLineRenderEvents() {}
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        var minecraft = Minecraft.getInstance();
+        var level = minecraft.level;
+        if (renderedLevel != level) {
+            clearGeometry();
+            renderedLevel = level;
+        }
+        if (level == null || minecraft.isPaused() || !level.tickRateManager().runsNormally()) return;
+
+        var connections = OverheadLineSync.clientConnections();
+        WIRES.keySet().retainAll(connections);
+        for (var link : connections) {
+            var from = OverheadLineAnchors.resolveLoaded(level, link.from(), link.kind());
+            var to = OverheadLineAnchors.resolveLoaded(level, link.to(), link.kind());
+            if (from == null || to == null) {
+                WIRES.remove(link);
+                continue;
+            }
+            if (link.installation() == null) {
+                if (!(WIRES.get(link) instanceof LegacyWire old)
+                        || !old.from.equals(from.primary()) || !old.to.equals(to.primary())) {
+                    var curve = OverheadLineCurveGenerator.generate(from.primary(), to.primary(), link.kind());
+                    WIRES.put(link, new LegacyWire(from.primary(), to.primary(), List.of(curve)));
+                }
+                continue;
+            }
+            try {
+                var pins = new WireSpanSimulation.Endpoints(from.primary(), to.primary(), from.contact(), to.contact());
+                if (WIRES.get(link) instanceof InstalledWire installed) {
+                    installed.span.tick(pins);
+                } else {
+                    var span = new WireSpanSimulation(pins, link.installation(), link.material(), link.straight());
+                    WIRES.put(link, new InstalledWire(span));
+                }
+            } catch (IllegalArgumentException invalidPose) {
+                // The installation is retained. Resume drawing when both poses resolve to valid pins.
+                WIRES.remove(link);
+            }
+        }
+    }
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
         var minecraft = Minecraft.getInstance();
         var level = minecraft.level;
-        if (renderedLevel != level) clearGeometry();
-        renderedLevel = level;
-        if (level == null) return;
+        if (level == null || level != renderedLevel || WIRES.isEmpty()) return;
 
-        var connections = OverheadLineSync.clientConnections();
-        CURVES.keySet().retainAll(connections);
+        double partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var buffers = minecraft.renderBuffers().bufferSource();
         var type = CachedCurveRenderer.renderType();
         var pose = event.getPoseStack().last();
         var camera = event.getCamera().getPosition();
+        var frustum = event.getFrustum();
         boolean drew = false;
         try {
-            for (var connection : connections) {
-                if (!level.dimension().equals(connection.from().dimension())) continue;
-                var curve = refresh(level, connection);
-                if (curve == null || !event.getFrustum().isVisible(curve.bounds())) continue;
-                var out = buffers.getBuffer(type);
-                drew = true;
-                CachedCurveRenderer.render(curve, pose, out, camera, level);
+            for (var entry : WIRES.entrySet()) {
+                for (var curve : entry.getValue().meshes(entry.getKey(), partialTick)) {
+                    if (!frustum.isVisible(curve.bounds())) continue;
+                    var out = buffers.getBuffer(type);
+                    drew = true;
+                    CachedCurveRenderer.render(curve, pose, out, camera, level);
+                }
             }
         } finally {
             if (drew) buffers.endBatch(type);
         }
-    }
-
-    private static RenderCurve refresh(ClientLevel level, OverheadLineConnection connection) {
-        var fromState = loadedState(level, connection.from());
-        var toState = loadedState(level, connection.to());
-        if (fromState == null || toState == null) {
-            CURVES.remove(connection);
-            return null;
-        }
-        var previous = CURVES.get(connection);
-        if (previous != null && previous.fromState == fromState && previous.toState == toState) {
-            return previous.curve;
-        }
-        var from = resolve(fromState, connection.from(), connection.kind());
-        var to = resolve(toState, connection.to(), connection.kind());
-        if (from == null || to == null) {
-            CURVES.remove(connection);
-            return null;
-        }
-        RenderCurve curve = previous != null && from.equals(previous.from) && to.equals(previous.to)
-                ? previous.curve : OverheadLineCurveGenerator.generate(from, to, connection.kind());
-        CURVES.put(connection, new CachedWire(fromState, toState, from, to, curve));
-        return curve;
-    }
-
-    private static BlockState loadedState(ClientLevel level, OverheadLineEndpoint endpoint) {
-        var pos = endpoint.blockPos();
-        var chunk = new ChunkPos(pos);
-        var loaded = level.getChunkSource().getChunk(chunk.x, chunk.z, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false);
-        return loaded == null ? null : loaded.getBlockState(pos);
-    }
-
-    private static Vec3 resolve(BlockState state, OverheadLineEndpoint endpoint, OverheadLineWireKind kind) {
-        if (!(state.getBlock() instanceof NormalOverheadSupportBlock support)) return null;
-        return support.resolveAnchor(endpoint.blockPos(), state, endpoint.pointIndex(), kind).orElse(null);
     }
 
     @SubscribeEvent
@@ -108,9 +115,70 @@ public final class OverheadLineRenderEvents {
     }
 
     private static void clearGeometry() {
-        CURVES.clear();
+        WIRES.clear();
         renderedLevel = null;
     }
 
-    private record CachedWire(BlockState fromState, BlockState toState, Vec3 from, Vec3 to, RenderCurve curve) {}
+    private interface RenderedWire {
+        List<RenderCurve> meshes(OverheadLineConnection link, double partialTick);
+    }
+
+    private record LegacyWire(Vec3 from, Vec3 to, List<RenderCurve> curves) implements RenderedWire {
+        @Override
+        public List<RenderCurve> meshes(OverheadLineConnection link, double partialTick) {
+            return curves;
+        }
+    }
+
+    private static final class InstalledWire implements RenderedWire {
+        private final WireSpanSimulation span;
+        private WireSpanSimulation.Geometry meshedGeometry;
+        private List<RenderCurve> curves;
+
+        private InstalledWire(WireSpanSimulation span) {
+            this.span = span;
+        }
+
+        @Override
+        public List<RenderCurve> meshes(OverheadLineConnection link, double partialTick) {
+            var geometry = span.interpolate(partialTick);
+            if (geometry != meshedGeometry) {
+                var meshes = new ArrayList<RenderCurve>(2 + geometry.droppers().size());
+                meshes.add(WireMeshGenerator.generate(geometry.primary(), link.material().color()));
+                if (!geometry.contact().isEmpty()) {
+                    meshes.add(WireMeshGenerator.generate(geometry.contact(), OverheadLineMaterial.CONTACT.color()));
+                    var droppers = link.installation().droppers();
+                    for (int i = 0; i < geometry.droppers().size(); i++) {
+                        meshes.add(WireMeshGenerator.generate(dropperPath(geometry.droppers().get(i), droppers.get(i)),
+                                OverheadLineMaterial.DROPPER.color()));
+                    }
+                }
+                curves = meshes;
+                meshedGeometry = geometry;
+            }
+            return curves;
+        }
+    }
+
+    private static List<Vec3> dropperPath(WireSpanSimulation.Segment segment, WireSpanSimulation.Dropper installed) {
+        Vec3 from = segment.from();
+        Vec3 to = segment.to();
+        Vec3 delta = to.subtract(from);
+        double distance = delta.length();
+        double slack = installed.length() - distance;
+        if (slack < 1.0e-4) return List.of(from, to);
+
+        // Give a slack dropper a fold with its two legs adding up to the stored length.
+        Vec3 bend = new Vec3(1, 0, 0);
+        if (distance > 1.0e-8) {
+            Vec3 tangent = delta.scale(1 / distance);
+            if (Math.abs(tangent.y) < 0.9999) {
+                bend = new Vec3(0, -1, 0).add(tangent.scale(tangent.y)).normalize();
+            } else {
+                bend = bend.subtract(tangent.scale(tangent.x)).normalize();
+            }
+        }
+        double height = 0.5 * Math.sqrt(slack * (installed.length() + distance));
+        return List.of(from, from.lerp(to, 0.5).add(bend.scale(height)), to);
+    }
 }
