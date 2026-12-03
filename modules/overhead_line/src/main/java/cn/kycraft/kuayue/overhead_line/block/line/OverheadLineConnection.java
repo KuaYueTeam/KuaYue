@@ -7,6 +7,7 @@ import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Installation;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
+import cn.kycraft.kuayue.overhead_line.wire.WireDiameter;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -20,7 +21,7 @@ import java.util.ArrayList;
 import java.util.Objects;
 
 public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndpoint to, OverheadLineWireKind kind,
-                                     OverheadLineMaterial material, boolean straight,
+                                     OverheadLineMaterial material, boolean straight, double wireDia,
                                      @Nullable Installation installation) implements CustomPacketPayload {
     public static final Type<OverheadLineConnection> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "overhead_line_add"));
@@ -28,6 +29,7 @@ public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndp
     public OverheadLineConnection {
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(material, "material");
+        WireDiameter.requireValid(wireDia);
         if (!from.dimension().equals(to.dimension())) throw new IllegalArgumentException("Wire endpoints must share a dimension");
         boolean railway = kind == OverheadLineWireKind.OVERHEAD_LINE_WIRE;
         boolean installed = installation != null;
@@ -37,6 +39,9 @@ public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndp
         if (straight && (railway || !installed)) throw new IllegalArgumentException("Invalid straight wire mode");
         if (!installed && material != kind.primaryMaterial()) {
             throw new IllegalArgumentException("Invalid legacy wire material");
+        }
+        if (!installed && wireDia != WireDiameter.DEFAULT) {
+            throw new IllegalArgumentException("Invalid legacy wire diameter");
         }
         if (installed && ((from.contactBone() != null) != railway || (to.contactBone() != null) != railway
                 || (installation.contactLength() > 0) != railway)) {
@@ -59,6 +64,11 @@ public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndp
         }
     }
 
+    public OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndpoint to, OverheadLineWireKind kind,
+                                  OverheadLineMaterial material, boolean straight, @Nullable Installation installation) {
+        this(from, to, kind, material, straight, WireDiameter.DEFAULT, installation);
+    }
+
     /** Stored pre-simulation connections retain their original index anchors and geometry. */
     public OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndpoint to, OverheadLineWireKind kind) {
         this(from, to, kind, kind.primaryMaterial(), false, null);
@@ -66,7 +76,7 @@ public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndp
 
     public OverheadLineConnection inDimension(ResourceKey<Level> dimension) {
         return new OverheadLineConnection(from.inDimension(dimension), to.inDimension(dimension), kind,
-                material, straight, installation);
+                material, straight, wireDia, installation);
     }
 
     public static final StreamCodec<RegistryFriendlyByteBuf, OverheadLineConnection> STREAM_CODEC = new StreamCodec<>() {
@@ -84,6 +94,7 @@ public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndp
             var to = readNamedEndpoint(buf, dimension);
             var material = OverheadLineMaterial.byId(buf.readUtf(32));
             boolean straight = buf.readBoolean();
+            double wireDia = WireDiameter.requireValid(buf.readDouble());
             double primaryLength = buf.readDouble();
             double contactLength = buf.readDouble();
             int count = buf.readVarInt();
@@ -92,7 +103,7 @@ public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndp
             }
             var droppers = new ArrayList<Dropper>(count);
             for (int i = 0; i < count; i++) droppers.add(new Dropper(buf.readDouble(), buf.readDouble()));
-            return new OverheadLineConnection(from, to, kind, material, straight,
+            return new OverheadLineConnection(from, to, kind, material, straight, wireDia,
                     new Installation(primaryLength, contactLength, droppers));
         }
 
@@ -113,6 +124,7 @@ public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndp
             writeNamedEndpoint(buf, link.to);
             buf.writeUtf(link.material.id(), 32);
             buf.writeBoolean(link.straight);
+            buf.writeDouble(link.wireDia);
             buf.writeDouble(link.installation.primaryLength());
             buf.writeDouble(link.installation.contactLength());
             buf.writeVarInt(link.installation.droppers().size());

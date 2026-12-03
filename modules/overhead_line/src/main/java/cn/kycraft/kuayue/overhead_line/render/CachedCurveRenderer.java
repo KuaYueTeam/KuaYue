@@ -50,6 +50,7 @@ public final class CachedCurveRenderer {
         var scratch = new Vector3f();
         var corners = new float[24];
         int color = curve.wireColor();
+        double half = curve.wireHalfWidth();
         for (RenderCurve.WireRun run : curve.wireRuns()) {
             Vec3 from = run.from();
             Vec3 to = run.to();
@@ -59,12 +60,12 @@ public final class CachedCurveRenderer {
             double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
             double x = from.x - camera.x, y = from.y - camera.y, z = from.z - camera.z;
             int strips = curve.lightStrips(run);
-            setRing(corners, 0, pose.pose(), scratch, right, up, x, y, z);
+            setRing(corners, 0, pose.pose(), scratch, right, up, x, y, z, half);
             for (int i = 1; i <= strips; i++) {
                 double t = (double) i / strips;
                 double mid = (i - 0.5) / strips;
                 int light = lightAt.applyAsInt(lightPos.set(from.x + mid * dx, from.y + mid * dy, from.z + mid * dz));
-                setRing(corners, 4, pose.pose(), scratch, right, up, x + t * dx, y + t * dy, z + t * dz);
+                setRing(corners, 4, pose.pose(), scratch, right, up, x + t * dx, y + t * dy, z + t * dz, half);
                 wireQuad(out, pose, scratch, corners, color, light, up, -1, 0, 1, 5, 4);
                 wireQuad(out, pose, scratch, corners, color, light, right, 1, 1, 2, 6, 5);
                 wireQuad(out, pose, scratch, corners, color, light, up, 1, 2, 3, 7, 6);
@@ -77,8 +78,7 @@ public final class CachedCurveRenderer {
     }
 
     private static void setRing(float[] corners, int start, Matrix4f pose, Vector3f scratch,
-                                Vec3 right, Vec3 up, double x, double y, double z) {
-        double half = WireMeshGenerator.HALF_CUBE;
+                                Vec3 right, Vec3 up, double x, double y, double z, double half) {
         for (int i = 0; i < 4; i++) {
             double side = i == 1 || i == 2 ? half : -half;
             double top = i >= 2 ? half : -half;

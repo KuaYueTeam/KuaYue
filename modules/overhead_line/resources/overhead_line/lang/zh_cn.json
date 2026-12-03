@@ -66,5 +66,6 @@
     "tech_tree.kuayue.group.overhead_line_blueprint.overhead_square_pillar_concrete_punching.name": "矩形横腹板支柱",
     "tech_tree.kuayue.group.overhead_line_blueprint.overhead_square_pillar_steel.description": "使用辊压机加工钢板得到H型钢柱",
     "tech_tree.kuayue.group.overhead_line_blueprint.overhead_square_pillar_steel.name": "H型钢柱",
-    "tech_tree.kuayue.group.overhead_line_blueprint.unlock": "解锁接触网蓝图组"
+    "tech_tree.kuayue.group.overhead_line_blueprint.unlock": "解锁接触网蓝图组",
+    "kuayue.overhead_line.wrench.connections_unreadable": "连接数据无法读取，已保留挂架。"
 }

@@ -7,6 +7,7 @@ import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSu
 import cn.kycraft.kuayue.overhead_line.client.OverheadModelRenderer;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineElectricRailwayWire;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEltricWire;
+import cn.kycraft.kuayue.overhead_line.wire.WireDiameter;
 import lib.kasuga.registration.Reg;
 import lib.kasuga.registration.factory.FactoryRegistry;
 import lib.kasuga.registration.minecraft.block.BlockReg;
@@ -40,12 +41,18 @@ public class OverheadLineFactoies {
     private static boolean registered;
     public static synchronized final void register(){
         if (registered){return;}
-        FactoryRegistry.registerItem(OVERHEAD_LINE_WIRE, (id, params) ->
-                (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
-                        (Function<Item.Properties, OverheadLineElectricRailwayWire>) OverheadLineElectricRailwayWire::new));
-        FactoryRegistry.registerItem(ELECTRONIC_WIRE, (id, params) ->
-                (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
-                        (Function<Item.Properties, OverheadLineEltricWire>) OverheadLineEltricWire::new));
+        FactoryRegistry.registerItem(OVERHEAD_LINE_WIRE, (id, params) -> {
+            double wireDia = WireDiameter.fromParams(params);
+            return (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
+                    (Function<Item.Properties, OverheadLineElectricRailwayWire>)
+                            properties -> new OverheadLineElectricRailwayWire(properties, wireDia));
+        });
+        FactoryRegistry.registerItem(ELECTRONIC_WIRE, (id, params) -> {
+            double wireDia = WireDiameter.fromParams(params);
+            return (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
+                    (Function<Item.Properties, OverheadLineEltricWire>)
+                            properties -> new OverheadLineEltricWire(properties, wireDia));
+        });
 
         FactoryRegistry.register(SUPPORT, (id,params) -> (Reg<BlockReg<?>, Block>) (Reg<?, ?>) AllOverheadDirectionalBlock.createSupportRegistration(id, params));
 

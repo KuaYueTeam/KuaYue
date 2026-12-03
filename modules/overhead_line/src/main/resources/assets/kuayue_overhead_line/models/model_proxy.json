@@ -1,7 +1,6 @@
 {
     "kuayue": [
-        "models/block/overhead_line/overhead_line_grid_a1.geo.json",
-        "models/block/overhead_line/overhead_line_grid_a1.obj",
+        "models/block/overhead_line/overhead_line_grid_a1.geo.obj",
         "models/block/overhead_line/overhead_truss_double.obj",
         "models/block/overhead_line/overhead_truss_double_ad.obj",
         "models/block/overhead_line/overhead_truss_single_a.json",

@@ -21,11 +21,13 @@ import java.util.WeakHashMap;
 /** Shared two-click installation flow for railway and ordinary wires. */
 public abstract class Allwires extends Item {
     private final OverheadLineWireKind kind;
+    private final double wireDia;
     private final Map<ServerPlayer, OverheadLineEndpoint> firstSelections = new WeakHashMap<>();
 
-    protected Allwires(Properties properties, OverheadLineWireKind kind) {
+    protected Allwires(Properties properties, OverheadLineWireKind kind, double wireDia) {
         super(properties);
         this.kind = kind;
+        this.wireDia = WireDiameter.requireValid(wireDia);
     }
 
     protected boolean canInstall(ItemStack stack) {
@@ -44,7 +46,8 @@ public abstract class Allwires extends Item {
         if (context.getPlayer() == null || !(state.getBlock() instanceof NormalOverheadSupportBlock)) {
             return InteractionResult.PASS;
         }
-        if (!canInstall(context.getItemInHand())) return InteractionResult.FAIL;
+        ItemStack used = context.getItemInHand();
+        if (!canInstall(used)) return InteractionResult.FAIL;
 
         var endpoint = OverheadLineAnchors.forInstallation(level, pos, kind);
         if (level instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player) {
@@ -53,13 +56,13 @@ public abstract class Allwires extends Item {
                 player.sendSystemMessage(Component.literal("这个支架缺少该线材需要的挂点骨骼"));
                 return InteractionResult.FAIL;
             }
-            selectEndpoint(serverLevel, player, endpoint, support, straight(context.getItemInHand()));
+            selectEndpoint(serverLevel, player, endpoint, support, straight(used), used);
         }
         return InteractionResult.sidedSuccess(level.isClientSide());
     }
 
     private void selectEndpoint(ServerLevel level, ServerPlayer player, OverheadLineEndpoint current,
-                                OverheadLineAnchors.Resolved currentSupport, boolean straight) {
+                                OverheadLineAnchors.Resolved currentSupport, boolean straight, ItemStack used) {
         OverheadLineEndpoint first = firstSelections.get(player);
         if (first == null || !first.dimension().equals(current.dimension())) {
             firstSelections.put(player, current);
@@ -91,19 +94,27 @@ public abstract class Allwires extends Item {
             var pins = new WireSpanSimulation.Endpoints(fromSupport.primary(), toSupport.primary(),
                     fromSupport.contact(), toSupport.contact());
             var installation = WireSpanSimulation.install(pins, material);
-            connection = new OverheadLineConnection(from, to, kind, material, straight, installation);
+            connection = new OverheadLineConnection(from, to, kind, material, straight, wireDia, installation);
         } catch (IllegalArgumentException error) {
             player.sendSystemMessage(Component.literal("挂点几何无效或线长超出范围，请另选支架（最大 512 格）"));
             return;
         }
 
-        var result = OverheadLineSync.add(level, connection, fromSupport.connectionMax(), toSupport.connectionMax());
+        // Snapshot what this installation actually uses before the connection is stored. Creative
+        // installs consume nothing, so they store an empty refund instead of an item.
+        boolean infiniteMaterials = player.hasInfiniteMaterials();
+        var refund = installRefund(used, infiniteMaterials);
+        var result = OverheadLineSync.add(level, connection, refund,
+                fromSupport.connectionMax(), toSupport.connectionMax());
+        settleInstall(result, used, infiniteMaterials);
         switch (result) {
             case STORAGE_UNAVAILABLE -> {
                 firstSelections.remove(player);
                 player.sendSystemMessage(Component.literal("此维度的接触网存档无法读取，暂时不能接线"));
             }
             case ADDED -> {
+                // Only a connection that was actually stored costs an item; every failure above
+                // leaves the held stack untouched.
                 firstSelections.remove(player);
                 player.sendSystemMessage(Component.literal("已建立连接：" + first.blockPos() + " → " + current.blockPos()));
             }
@@ -125,5 +136,32 @@ public abstract class Allwires extends Item {
                         + (firstIsFull ? "请重新选点" : "请另选第二个支架")));
             }
         }
+    }
+
+    /**
+     * Snapshot of the stack an installation actually uses. The count is fixed to one so a stored
+     * span always returns a single wire item, and the data components are preserved. Creative
+     * installs consume nothing, so they store {@link ItemStack#EMPTY} instead.
+     */
+    static ItemStack installRefund(ItemStack used, boolean infiniteMaterials) {
+        return infiniteMaterials || used.isEmpty() ? ItemStack.EMPTY : used.copyWithCount(1);
+    }
+
+    /**
+     * Charges one item from the stack that was actually used, but only when the connection was
+     * actually added. Every other outcome (duplicate, capacity, invalid support, unreadable storage)
+     * leaves the held stack untouched, and creative mode never pays.
+     */
+    static void settleInstall(AddResult result, ItemStack used, boolean infiniteMaterials) {
+        if (result == AddResult.ADDED) chargeInstall(used, infiniteMaterials);
+    }
+
+    /**
+     * Charges one item from the stack that was actually used. Passing a {@code null} entity to
+     * {@link ItemStack#consume(int, net.minecraft.world.entity.LivingEntity)} shrinks the stack,
+     * which is the same creative-safe behaviour used by the player overload.
+     */
+    private static void chargeInstall(ItemStack used, boolean infiniteMaterials) {
+        if (!infiniteMaterials) used.consume(1, null);
     }
 }

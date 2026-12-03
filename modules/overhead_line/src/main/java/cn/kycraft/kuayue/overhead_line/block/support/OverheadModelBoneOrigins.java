@@ -11,6 +11,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
@@ -25,7 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Bind-pose origins of native bones in the same packaged Bedrock source Next renders. */
+/** Bind-pose origins from Bedrock models or OBJ anchor files using the same pivot convention. */
 public final class OverheadModelBoneOrigins {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int MAX_MODEL_BYTES = 4 * 1024 * 1024;
@@ -37,20 +38,27 @@ public final class OverheadModelBoneOrigins {
     private OverheadModelBoneOrigins() {}
 
     public static Optional<Vec3> origin(ResourceLocation model, String name) {
-        if (!model.getPath().endsWith(".geo.json") || !validName(name)) return Optional.empty();
+        String path = model.getPath();
+        if (!validName(name) || !(path.endsWith(".geo.json") || path.endsWith(".obj"))) return Optional.empty();
         return Optional.ofNullable(CACHE.computeIfAbsent(model, OverheadModelBoneOrigins::load).get(name));
     }
 
     private static Map<String, Vec3> load(ResourceLocation model) {
-        try (InputStream stream = openPackagedAsset(model)) {
-            return parse(stream);
+        boolean obj = model.getPath().endsWith(".obj");
+        ResourceLocation source = obj ? model.withSuffix(".anchors.json") : model;
+        try (InputStream stream = openPackagedAsset(source)) {
+            if (stream == null) {
+                if (obj) return Map.of();
+                throw new IOException("packaged asset not found");
+            }
+            return parse(stream, obj);
         } catch (IOException | JsonParseException | IllegalArgumentException exception) {
-            LOGGER.warn("Cannot read overhead wire bone anchors from {}: {}", model, exception.getMessage());
+            LOGGER.warn("Cannot read overhead wire bone anchors from {}: {}", source, exception.getMessage());
             return Map.of();
         }
     }
 
-    private static InputStream openPackagedAsset(ResourceLocation model) throws IOException {
+    private static @Nullable InputStream openPackagedAsset(ResourceLocation model) throws IOException {
         String path = model.getPath();
         for (String segment : path.split("/", -1)) {
             if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
@@ -64,31 +72,37 @@ public final class OverheadModelBoneOrigins {
             if (Files.isRegularFile(file)) return Files.newInputStream(file);
         }
         // Also allow assets supplied on the common classpath, e.g. split development outputs.
-        InputStream stream = OverheadModelBoneOrigins.class.getResourceAsStream("/assets/" + model.getNamespace() + '/' + path);
-        if (stream == null) throw new IOException("packaged asset not found");
-        return stream;
+        return OverheadModelBoneOrigins.class.getResourceAsStream("/assets/" + model.getNamespace() + '/' + path);
     }
 
     static Map<String, Vec3> parse(InputStream stream) throws IOException {
+        return parse(stream, false);
+    }
+
+    private static Map<String, Vec3> parse(InputStream stream, boolean objAnchors) throws IOException {
         byte[] bytes = stream.readNBytes(MAX_MODEL_BYTES + 1);
         if (bytes.length > MAX_MODEL_BYTES) throw invalid("file is too large");
-        JsonObject geometry;
+        JsonObject model;
         try (JsonReader reader = new JsonReader(new StringReader(new String(bytes, StandardCharsets.UTF_8)))) {
-            JsonObject root = object(JsonParser.parseReader(reader), "model");
+            model = object(JsonParser.parseReader(reader), "model");
             if (reader.peek() != JsonToken.END_DOCUMENT) throw invalid("trailing JSON content");
-            if (root.has("minecraft:geometry")) {
-                JsonArray geometries = array(root.get("minecraft:geometry"), "minecraft:geometry");
-                if (geometries.size() != 1) throw invalid("expected one minecraft:geometry entry");
-                geometry = object(geometries.get(0), "minecraft:geometry[0]");
-            } else {
-                geometry = object(root.get("geometry.model"), "geometry.model");
-            }
+        }
+        JsonObject geometry;
+        if (objAnchors) {
+            geometry = model;
+        } else if (model.has("minecraft:geometry")) {
+            JsonArray geometries = array(model.get("minecraft:geometry"), "minecraft:geometry");
+            if (geometries.size() != 1) throw invalid("expected one minecraft:geometry entry");
+            geometry = object(geometries.get(0), "minecraft:geometry[0]");
+        } else {
+            geometry = object(model.get("geometry.model"), "geometry.model");
         }
         JsonArray bones = array(geometry.get("bones"), "bones");
         if (bones.size() == 0 || bones.size() > MAX_BONES) throw invalid("invalid bone count");
         Map<String, Bone> hierarchy = new HashMap<>();
         Map<String, Vec3> origins = new HashMap<>();
-        boolean componentRoot = geometry.has("kasuga_lib") && !geometry.get("kasuga_lib").isJsonNull();
+        boolean allowMultipleRoots = objAnchors
+                || (geometry.has("kasuga_lib") && !geometry.get("kasuga_lib").isJsonNull());
         int rootCount = 0;
         for (JsonElement element : bones) {
             JsonObject bone = object(element, "bone");
@@ -100,7 +114,7 @@ public final class OverheadModelBoneOrigins {
                 String parentName = name(parentElement, "bone.parent");
                 parent = hierarchy.get(parentName);
                 if (parent == null) throw invalid("parent " + parentName + " must precede bone " + name);
-            } else if (++rootCount > 1 && !componentRoot) {
+            } else if (++rootCount > 1 && !allowMultipleRoots) {
                 throw invalid("multiple root bones require a Next component root");
             }
             Vector3f pivot = vector(bone.get("pivot"), "pivot of " + name)
@@ -115,6 +129,19 @@ public final class OverheadModelBoneOrigins {
                     .rotateZ(radians(angles.z)).rotateY(radians(-angles.y)).rotateX(radians(-angles.x));
             hierarchy.put(name, new Bone(pivot, absolute));
             origins.put(name, new Vec3(absolute.m30(), absolute.m31(), absolute.m32()));
+        }
+        if (objAnchors && geometry.has("aliases")) {
+            JsonObject aliases = object(geometry.get("aliases"), "aliases");
+            if (aliases.size() > MAX_BONES - bones.size()) throw invalid("too many anchor names");
+            for (var entry : aliases.entrySet()) {
+                String alias = entry.getKey();
+                if (!validName(alias) || origins.containsKey(alias)) {
+                    throw invalid("invalid or duplicate anchor alias " + alias);
+                }
+                String target = name(entry.getValue(), "target of " + alias);
+                if (!hierarchy.containsKey(target)) throw invalid("unknown bone " + target + " for alias " + alias);
+                origins.put(alias, origins.get(target));
+            }
         }
         return Map.copyOf(origins);
     }

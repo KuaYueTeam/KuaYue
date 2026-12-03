@@ -3,10 +3,12 @@ package cn.kycraft.kuayue.overhead_line.wire;
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult;
+import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.RemovedConnection;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineBatch.Action;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -20,6 +22,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -41,7 +44,7 @@ public class OverheadLineSync {
 
     @SubscribeEvent
     public static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("3")
+        event.registrar("4") // Installed wire packets include the wire diameter.
                 .playToClient(OverheadLineConnection.TYPE, OverheadLineConnection.STREAM_CODEC,
                         (link, context) -> upsertClient(link))
                 .playToClient(OverheadLineBatch.TYPE, OverheadLineBatch.STREAM_CODEC,
@@ -71,14 +74,38 @@ public class OverheadLineSync {
     }
 
     public static AddResult add(ServerLevel level, OverheadLineConnection link, int fromMax, int toMax) {
-        var result = STORAGE.get(level.dimension()).add(link, fromMax, toMax);
+        return add(level, link, ItemStack.EMPTY, fromMax, toMax);
+    }
+
+    /**
+     * Stores {@code link} with the exact item stack that installed it. The refund snapshot stays
+     * server-side; it is never part of the client connection payload.
+     */
+    public static AddResult add(ServerLevel level, OverheadLineConnection link, ItemStack refundStack,
+                                int fromMax, int toMax) {
+        var result = STORAGE.get(level.dimension()).add(link, refundStack, fromMax, toMax);
         if (result == AddResult.ADDED) PacketDistributor.sendToPlayersInDimension(level, link);
         return result;
     }
 
+    /**
+     * Server-authoritative removal of every connection attached to {@code pos}. Used when a support
+     * is destroyed or replaced; it never returns items.
+     */
     public static void removeAt(ServerLevel level, BlockPos pos) {
         var removed = STORAGE.get(level.dimension()).removeAt(level.dimension(), pos);
         sendBatches(Action.REMOVE, removed.iterator(), packet -> PacketDistributor.sendToPlayersInDimension(level, packet));
+    }
+
+    /**
+     * Server-authoritative removal of the oldest single connection attached to {@code pos}. Only the
+     * record that was actually removed is broadcast, so a client can never drop an unrelated span.
+     */
+    public static Optional<RemovedConnection> removeOldestAt(ServerLevel level, BlockPos pos) {
+        var removed = STORAGE.get(level.dimension()).removeOldestAt(level.dimension(), pos);
+        removed.ifPresent(connection -> PacketDistributor.sendToPlayersInDimension(level,
+                new OverheadLineBatch(Action.REMOVE, List.of(connection.connection()))));
+        return removed;
     }
 
     private static void sendBatches(Action action, Iterator<OverheadLineConnection> links,

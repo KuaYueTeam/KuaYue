@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.overhead_line.block.support;
 
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
@@ -31,14 +32,15 @@ class OverheadModelBoneOriginsTest {
     }
 
     @Test
-    void packagedA1HasThreeIndependentUsableMarkers() throws Exception {
-        var model = ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/overhead_line/overhead_line_grid_a1.geo.json");
-        var messenger = OverheadModelBoneOrigins.origin(model, "overheadlinewirepoint").orElseThrow();
-        var contact = OverheadModelBoneOrigins.origin(model, "contactwirepoint").orElseThrow();
-        var electronic = OverheadModelBoneOrigins.origin(model, "electronicwire").orElseThrow();
-        assertVector(new Vec3(7.15 / 16, 17.25 / 16, 0), messenger);
-        assertVector(new Vec3(7.15 / 16, 1.25 / 16, 0), contact);
-        assertVector(new Vec3(0.15 / 16, 17.25 / 16, 0), electronic);
+    void packagedA1ObjSharesLowerMarkerBetweenContactAndElectronicWire() {
+        var model = ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/overhead_line/overhead_line_grid_a1.geo.obj");
+        var messenger = OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.MESSENGER_BONE).orElseThrow();
+        var contact = OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.CONTACT_BONE).orElseThrow();
+        var electronic = OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.ELECTRONIC_BONE).orElseThrow();
+        assertVector(new Vec3(-1.659375, 0.9375, 0), messenger);
+        assertVector(new Vec3(-1.25, 0.0625, 0), electronic);
+        assertEquals(electronic, contact);
+        assertTrue(OverheadModelBoneOrigins.origin(model, "root").isEmpty());
     }
 
     private static void assertVector(Vec3 expected, Vec3 actual) {
