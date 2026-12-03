@@ -63,10 +63,39 @@ public final class TechTreeClientEvents {
         bus.addListener(TechTreeClientEvents::onChunkLoad);
         bus.addListener(TechTreeClientEvents::onPointerClosing);
         bus.addListener(TechTreeClientEvents::onPointerKeyPressed);
+        bus.addListener(TechTreeClientEvents::onInspectBackdrop);
         bus.addListener(TechTreeClientEvents::onPreviewPress);
         bus.addListener(TechTreeClientEvents::hidePointerCrosshair);
         bus.addListener(TechTreeClientEvents::hidePointerHands);
         TechTreeSystem.logInfo("Tech tree client hooks registered on the game bus");
+    }
+
+    private static void onInspectBackdrop(net.neoforged.neoforge.client.event.ScreenEvent.Render.Pre event) {
+        if (!TechTreeTableSurface.isPointerOpen()) return;
+        float t = TechTreeTableSurface.inspectBlend();
+        if (t <= 0.001f) return;
+
+        var graphics = event.getGuiGraphics();
+        int w = graphics.guiWidth();
+        int h = graphics.guiHeight();
+        // Smooth uniform dark scrim with subtle full-width top/bottom gradient (no seams).
+        int edge = (Math.round(t * 145f) << 24) | 0x060B14;
+        int center = (Math.round(t * 75f) << 24) | 0x070E1A;
+        int halfH = Math.max(1, h / 2);
+        graphics.fillGradient(0, 0, w, halfH, edge, center);
+        graphics.fillGradient(0, halfH, w, h, center, edge);
+
+        if (TechTreeTableSurface.isInspectingModel()) {
+            var font = Minecraft.getInstance().font;
+            var hint = TechTreeKeyMappings.hintText();
+            int boxW = font.width(hint) + 14;
+            int boxH = 16;
+            int x = (w - boxW) / 2;
+            int y = h - boxH - 12;
+            graphics.fill(x, y, x + boxW, y + boxH, 0xCC132033);
+            graphics.renderOutline(x, y, boxW, boxH, WarThunderTheme.BORDER_BRIGHT);
+            graphics.drawString(font, hint, x + 7, y + 4, WarThunderTheme.TEXT_PRIMARY, false);
+        }
     }
 
     private static void onPreviewPress(net.neoforged.neoforge.client.event.ScreenEvent.MouseButtonPressed.Pre event) {
@@ -96,22 +125,12 @@ public final class TechTreeClientEvents {
             }
             return;
         }
-        if (TechTreeTableSurface.isInspectingModel() && isInspectKey(key)) {
+        if (TechTreeTableSurface.isInspectingModel()
+                && (TechTreeKeyMappings.matches(key, event.getScanCode())
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3)) {
             event.setCanceled(true);
         }
-    }
-
-    private static boolean isInspectKey(int key) {
-        return key == org.lwjgl.glfw.GLFW.GLFW_KEY_W
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_A
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_S
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_D
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_Q
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_E
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3;
     }
 
     private static void hidePointerHands(RenderHandEvent event) {

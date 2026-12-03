@@ -188,5 +188,13 @@
   "tech_tree.category.freight": "货运",
   "tech_tree.category.meter_gauge": "米轨",
   "tech_tree.category.assembly": "编组",
-  "tech_tree.category.emu": "动车组"
+  "tech_tree.category.emu": "动车组",
+  "key.categories.kuayue.tech_tree": "跨越 - 蓝图检视",
+  "key.kuayue.inspect_pitch_up": "模型俯仰（上）",
+  "key.kuayue.inspect_pitch_down": "模型俯仰（下）",
+  "key.kuayue.inspect_yaw_left": "模型偏航（左）",
+  "key.kuayue.inspect_yaw_right": "模型偏航（右）",
+  "key.kuayue.inspect_roll_left": "模型滚转（左）",
+  "key.kuayue.inspect_roll_right": "模型滚转（右）",
+  "tech_tree.inspect.hint": "%s/%s 俯仰 · %s/%s 偏航 · %s/%s 滚转 · ESC 返回"
 }

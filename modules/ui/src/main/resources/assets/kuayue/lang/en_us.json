@@ -157,5 +157,13 @@
   "tech_tree.vehicle.dfh21.name": "Dongfanghong 21",
   "tech_tree.vehicle.dfh21.description": "Diesel-hydraulic locomotive built by Sifang for Yunnan metre-gauge railways.",
   "tech_tree.vehicle.dfh21.year": "1977 (built)",
-  "tech_tree.vehicle.dfh21.power": "809 kW (installed)"
+  "tech_tree.vehicle.dfh21.power": "809 kW (installed)",
+  "key.categories.kuayue.tech_tree": "KuaYue - Blueprint Inspection",
+  "key.kuayue.inspect_pitch_up": "Inspect Pitch Up",
+  "key.kuayue.inspect_pitch_down": "Inspect Pitch Down",
+  "key.kuayue.inspect_yaw_left": "Inspect Yaw Left",
+  "key.kuayue.inspect_yaw_right": "Inspect Yaw Right",
+  "key.kuayue.inspect_roll_left": "Inspect Roll Left",
+  "key.kuayue.inspect_roll_right": "Inspect Roll Right",
+  "tech_tree.inspect.hint": "%s/%s Pitch · %s/%s Yaw · %s/%s Roll · ESC Back"
 }

@@ -329,7 +329,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             Vec3 modelCenter = pointerTable.detailPreview.inspectFocusPoint();
             float inspectPitch = 0f;
             Vec3 levelLook = Vec3.directionFromRotation(inspectPitch, yaw);
-            Vec3 inspectCamPos = modelCenter.subtract(levelLook.scale(0.85));
+            Vec3 inspectCamPos = modelCenter.subtract(levelLook.scale(0.55));
             position = position.lerp(inspectCamPos, inspectT);
             pitch = pitch + (inspectPitch - pitch) * inspectT;
         }
@@ -489,8 +489,13 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             graphics.renderOutline(left, top, width, height, WarThunderTheme.HOVER_OUTLINE);
         }
         researchHints.render(graphics, BODY, hovered == null ? null : hovered.node(), mouseX, mouseY, scrollRow, partialTick);
-        if (detailPreview.isInspecting()) {
-            renderInspectHint(graphics);
+        float inspectT = detailPreview.inspectBlend();
+        if (inspectT > 0f) {
+            int dimAlpha = Math.round(inspectT * 185f);
+            graphics.fill(0, 0, BoardMetrics.WIDTH, BoardMetrics.HEIGHT, (dimAlpha << 24) | 0x070D17);
+            if (detailPreview.isInspecting()) {
+                renderInspectHint(graphics);
+            }
         }
         graphics.flush();
     }
@@ -499,17 +504,15 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         var minecraft = Minecraft.getInstance();
         long window = minecraft.getWindow().getWindow();
         boolean active = isPointerOpen() && minecraft.isWindowActive() && detailPreview.isInspecting();
-        boolean rollLeft = active && (org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP) == org.lwjgl.glfw.GLFW.GLFW_PRESS
-                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9) == org.lwjgl.glfw.GLFW.GLFW_PRESS
-                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_Q) == org.lwjgl.glfw.GLFW.GLFW_PRESS);
-        boolean rollRight = active && (org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN) == org.lwjgl.glfw.GLFW.GLFW_PRESS
-                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3) == org.lwjgl.glfw.GLFW.GLFW_PRESS
-                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_E) == org.lwjgl.glfw.GLFW.GLFW_PRESS);
+        boolean rollLeft = active && (TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.ROLL_LEFT)
+                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9) == org.lwjgl.glfw.GLFW.GLFW_PRESS);
+        boolean rollRight = active && (TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.ROLL_RIGHT)
+                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3) == org.lwjgl.glfw.GLFW.GLFW_PRESS);
         detailPreview.tickInspect(
-                active && org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_W) == org.lwjgl.glfw.GLFW.GLFW_PRESS,
-                active && org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_S) == org.lwjgl.glfw.GLFW.GLFW_PRESS,
-                active && org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_A) == org.lwjgl.glfw.GLFW.GLFW_PRESS,
-                active && org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_D) == org.lwjgl.glfw.GLFW.GLFW_PRESS,
+                active && TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.PITCH_UP),
+                active && TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.PITCH_DOWN),
+                active && TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.YAW_LEFT),
+                active && TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.YAW_RIGHT),
                 rollLeft,
                 rollRight
         );
@@ -652,6 +655,10 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
 
     static boolean isInspectingModel() {
         return pointerTable != null && pointerTable.detailPreview.isInspecting();
+    }
+
+    static float inspectBlend() {
+        return pointerTable == null ? 0f : pointerTable.detailPreview.inspectBlend();
     }
 
     static void stopInspectingModel() {
