@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.content.tech_tree.net.TreeSnapshot;
+
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;

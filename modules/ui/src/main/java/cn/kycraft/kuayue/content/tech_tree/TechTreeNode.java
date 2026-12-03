@@ -24,7 +24,7 @@ public final class TechTreeNode {
     private final Map<ItemStack, Integer> rewards = new LinkedHashMap<>();
     public final ItemStack logo;
 
-    TechTreeNode(TechTreeGroup group, NodeData data) {
+    public TechTreeNode(TechTreeGroup group, NodeData data) {
         this.data = data;
         this.group = group;
         this.location = data.location();
@@ -34,7 +34,7 @@ public final class TechTreeNode {
         ItemStacks.collect(data.rewards, rewards);
     }
 
-    void bind() {
+    public void bind() {
         for (ResourceLocation nextGroup : data.nextGroups) {
             TechTreeGroup target = TechTreeManager.get().getGroup(nextGroup);
             if (target != null) {
@@ -76,7 +76,7 @@ public final class TechTreeNode {
     }
 
     /** Column index used by the world-space layout: longest path from a root, capped at 64. */
-    int column() {
+    public int column() {
         int depth = 0;
         TechTreeNode cursor = this;
         java.util.Set<TechTreeNode> seen = new java.util.HashSet<>();

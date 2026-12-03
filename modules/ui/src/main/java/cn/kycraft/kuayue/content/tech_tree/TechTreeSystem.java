@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
+
 import cn.kycraft.kuayue.KuaYue;
 import lib.kasuga.registration.Registry;
 import org.slf4j.Logger;
@@ -14,6 +16,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class TechTreeSystem {
 
+    /** Share the mod registry so the same registration event is dispatched only once. */
     public static final Registry REGISTRY = KuaYue.REGISTRY;
 
     public static final Logger LOGGER = LoggerFactory.getLogger("KuaYue/TechTree");
@@ -21,15 +24,15 @@ public final class TechTreeSystem {
     private TechTreeSystem() {
     }
 
-    static void logInfo(String message, Object... args) {
+    public static void logInfo(String message, Object... args) {
         LOGGER.info(message, args);
     }
 
-    static void logWarn(String message, Object... args) {
+    public static void logWarn(String message, Object... args) {
         LOGGER.warn(message, args);
     }
 
-    static void logError(String message, Throwable error) {
+    public static void logError(String message, Throwable error) {
         LOGGER.error(message, error);
     }
 }

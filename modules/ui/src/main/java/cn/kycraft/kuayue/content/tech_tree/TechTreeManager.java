@@ -1,33 +1,26 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
-import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
-import org.jetbrains.annotations.NotNull;
 
 import javax.annotation.Nullable;
-import java.io.Reader;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Loads every {@code data/<namespace>/tech_tree/*.json} file and keeps the linked graph.
- *
- * <p>Reload behaviour mirrors the reference implementation: a full rebuild on each resource reload, so
- * datapack overrides behave exactly like the original.</p>
+ * Holds the linked tech tree graph populated by {@link cn.kycraft.kuayue.content.tech_tree.data.TechTreeReloadHandler}
+ * during KasugaLibNext's data-driven reload cycle.
  */
-public final class TechTreeManager implements ResourceManagerReloadListener {
+public final class TechTreeManager {
 
     public static final String DIRECTORY = "tech_tree";
     public static final String FORMAT_VERSION = "1.0.0";
 
     private static final TechTreeManager INSTANCE = new TechTreeManager();
 
+    private final Map<String, GroupData> staged = new LinkedHashMap<>();
+    private final AtomicLong generation = new AtomicLong();
     private volatile Map<String, TechTreeGroup> groups = Map.of();
     private volatile Map<NodeLocation, TechTreeNode> nodes = Map.of();
 
@@ -56,34 +49,28 @@ public final class TechTreeManager implements ResourceManagerReloadListener {
         return nodes.get(location);
     }
 
-    /** Rebuilds the graph from the resource manager. Safe to call on every datapack reload. */
-    public void reload(ResourceManager manager) {
-        Map<String, GroupData> parsed = new LinkedHashMap<>();
-        Map<ResourceLocation, Resource> resources = manager.listResources(DIRECTORY,
-                rl -> rl.getPath().endsWith(".json"));
+    /** Monotonically increasing generation number bumped on every datapack reload rebuild. */
+    public long generation() {
+        return generation.get();
+    }
 
-        for (Map.Entry<ResourceLocation, Resource> entry : resources.entrySet()) {
-            ResourceLocation file = entry.getKey();
-            try (Reader reader = entry.getValue().openAsReader()) {
-                JsonElement element = JsonParser.parseReader(reader);
-                if (!element.isJsonObject()) continue;
-                JsonObject json = element.getAsJsonObject();
-                String version = TechTreeJson.version(json);
-                if (!FORMAT_VERSION.equals(version)) {
-                    TechTreeSystem.logWarn("Skipping {}: expected version {}, found {}",
-                            file, FORMAT_VERSION, version);
-                    continue;
-                }
-                GroupData data = new GroupData(file.getNamespace(), json);
-                parsed.put(data.id.toString(), data);
-            } catch (Exception e) {
-                TechTreeSystem.logError("Failed to read tech tree file " + file, e);
-            }
-        }
+    /** Clears staged and live buckets at the start of a data-driven reload cycle. */
+    public synchronized void clear() {
+        staged.clear();
+        this.groups = Map.of();
+        this.nodes = Map.of();
+    }
 
+    /** Registers one surviving group definition during the reload register phase. */
+    public synchronized void registerGroup(GroupData data) {
+        staged.put(data.id.toString(), data);
+    }
+
+    /** Links all registered groups and binds node references after the reload register phase completes. */
+    public synchronized void rebuildGraph() {
         Map<String, TechTreeGroup> builtGroups = new LinkedHashMap<>();
         Map<NodeLocation, TechTreeNode> builtNodes = new LinkedHashMap<>();
-        parsed.values().forEach(data -> {
+        staged.values().forEach(data -> {
             TechTreeGroup group = new TechTreeGroup(data);
             data.nodes.values().forEach(nodeData -> group.addNode(new TechTreeNode(group, nodeData)));
             builtGroups.put(data.id.toString(), group);
@@ -95,12 +82,9 @@ public final class TechTreeManager implements ResourceManagerReloadListener {
 
         builtGroups.values().forEach(TechTreeGroup::link);
         builtNodes.values().forEach(TechTreeNode::bind);
+        generation.incrementAndGet();
 
-        TechTreeSystem.logInfo("Loaded {} tech tree groups, {} nodes", builtGroups.size(), builtNodes.size());
-    }
-
-    @Override
-    public void onResourceManagerReload(@NotNull ResourceManager resourceManager) {
-        reload(resourceManager);
+        TechTreeSystem.logInfo("Loaded {} tech tree groups, {} nodes (generation {})",
+                builtGroups.size(), builtNodes.size(), generation.get());
     }
 }

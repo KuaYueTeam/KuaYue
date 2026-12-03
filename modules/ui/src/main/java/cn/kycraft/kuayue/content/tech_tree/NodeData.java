@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
-import com.google.gson.JsonObject;
+import cn.kycraft.kuayue.content.tech_tree.data.TechTreeSchema;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -29,31 +29,36 @@ public final class NodeData {
     public final List<NodeLocation> prevNodes = new ArrayList<>();
     public final List<ResourceLocation> nextGroups = new ArrayList<>();
 
-    NodeData(GroupData group, String identifier, JsonObject json) {
+    public NodeData(GroupData group, String identifier, TechTreeSchema.NodeSchema schema) {
         this.group = group;
         this.identifier = identifier;
-        this.nameKey = TechTreeJson.str(json, "name", identifier);
-        this.descriptionKey = TechTreeJson.str(json, "description", "");
-        this.unlockDescriptionKey = TechTreeJson.str(json, "on_unlock_description", "");
-        this.type = NodeType.byName(TechTreeJson.str(json, "type", "plain"));
-        this.logo = TechTreeJson.str(json, "logo", "minecraft:barrier");
-        this.exp = TechTreeJson.integer(json, "exp", 0);
-        this.level = TechTreeJson.integer(json, "level", 0);
-        this.hidden = json.has("hide") && json.get("hide").isJsonObject();
-        this.hide = hidden ? HideRules.parse(TechTreeJson.object(json, "hide"), group) : HideRules.NONE;
+        this.nameKey = schema.name != null ? schema.name : identifier;
+        this.descriptionKey = schema.description != null ? schema.description : "";
+        this.unlockDescriptionKey = schema.onUnlockDescription != null ? schema.onUnlockDescription : "";
+        this.type = NodeType.byName(schema.type != null ? schema.type : "plain");
+        this.logo = schema.logo != null && !schema.logo.isEmpty() ? schema.logo : "minecraft:barrier";
+        this.exp = schema.exp;
+        this.level = schema.level;
+        this.hidden = schema.hide != null;
+        this.hide = hidden ? HideRules.fromSchema(schema.hide, group) : HideRules.NONE;
 
-        consume.putAll(TechTreeJson.itemCounts(json, "item_consume"));
-        blueprints.putAll(TechTreeJson.itemCounts(json, "blueprint"));
+        consume.putAll(TechTreeSchema.sanitizeCounts(schema.itemConsume));
+        blueprints.putAll(TechTreeSchema.sanitizeCounts(schema.blueprint));
 
-        // The reference format declares rewards in the "item" block and its effect in "on_unlock".
-        rewards.putAll(TechTreeJson.itemCounts(json, "item"));
-        rewards.putAll(TechTreeJson.itemCounts(TechTreeJson.object(json, "on_unlock"), "item"));
-
-        for (String next : TechTreeJson.strings(json, "next_nodes")) {
-            nextNodes.add(NodeLocation.parse(group.namespace, group.identifier, next));
+        rewards.putAll(TechTreeSchema.sanitizeCounts(schema.item));
+        if (schema.onUnlock != null) {
+            rewards.putAll(TechTreeSchema.sanitizeCounts(schema.onUnlock.item));
         }
-        for (String next : TechTreeJson.strings(json, "next_groups")) {
-            nextGroups.add(ResourceLocation.parse(next));
+
+        if (schema.nextNodes != null) {
+            for (String next : schema.nextNodes) {
+                nextNodes.add(NodeLocation.parse(group.namespace, group.identifier, next));
+            }
+        }
+        if (schema.nextGroups != null) {
+            for (String next : schema.nextGroups) {
+                nextGroups.add(ResourceLocation.parse(next));
+            }
         }
     }
 

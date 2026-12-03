@@ -6,6 +6,7 @@ plugins {
     id 'idea'
     id 'builder.kasuga.generator'
     id 'builder.kasuga.monorepo'
+    id 'builder.kasuga.resource-compiler'
 }
 
 version = mod_version
@@ -39,6 +40,14 @@ repositories {
 
 base {
     archivesName = mod_id
+}
+
+sourceSets {
+    main {
+        resources {
+            srcDir "src/compiled/resources/"
+        }
+    }
 }
 
 /** Jar files unpacked from LDLib2's jarjar payloads. Resolved lazily: empty before extraction runs. */

@@ -50,7 +50,8 @@ public final class ServerCheck {
 
         List<ItemStack> missingItems = new ArrayList<>();
         for (Map.Entry<ItemStack, Integer> entry : node.consume().entrySet()) {
-            if (count(player, entry.getKey()) < entry.getValue()) missingItems.add(entry.getKey());
+            int deficit = entry.getValue() - count(player, entry.getKey());
+            if (deficit > 0) missingItems.add(entry.getKey().copyWithCount(deficit));
         }
 
         boolean unlockable = seen && groupUnlocked && enoughLevel && missingNodes.isEmpty() && missingItems.isEmpty();

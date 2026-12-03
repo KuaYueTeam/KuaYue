@@ -1,10 +1,16 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.content.tech_tree.block.BlueprintTableBlockEntity;
+import cn.kycraft.kuayue.content.tech_tree.screen.TechTreeScreen;
+import cn.kycraft.kuayue.content.tech_tree.screen.TechTreeTableSurface;
+import cn.kycraft.kuayue.content.tech_tree.screen.WarThunderTheme;
+
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 
@@ -54,12 +60,93 @@ public final class TechTreeClientEvents {
             TechTreeSystem.logWarn("Tech tree client hooks DISABLED (-Dkuayue.disableTechTree=true)");
             return;
         }
+        cn.kycraft.kuayue.client.ClientCameraPose.setProvider(TechTreeTableSurface::pointerCamera);
         var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
         bus.addListener(TechTreeClientEvents::onScratchTick);
         bus.addListener(TechTreeClientEvents::onScratchLogin);
         bus.addListener(TechTreeClientEvents::onScratchLogout);
         bus.addListener(TechTreeClientEvents::onChunkLoad);
+        bus.addListener(TechTreeClientEvents::onPointerClosing);
+        bus.addListener(TechTreeClientEvents::onPointerKeyPressed);
+        bus.addListener(TechTreeClientEvents::onInspectBackdrop);
+        bus.addListener(TechTreeClientEvents::onPreviewPress);
+        bus.addListener(TechTreeClientEvents::hidePointerCrosshair);
+        bus.addListener(TechTreeClientEvents::hidePointerHands);
         TechTreeSystem.logInfo("Tech tree client hooks registered on the game bus");
+    }
+
+    private static void onInspectBackdrop(net.neoforged.neoforge.client.event.ScreenEvent.Render.Pre event) {
+        if (!TechTreeTableSurface.isPointerOpen()) return;
+        float t = TechTreeTableSurface.inspectBlend();
+        if (t <= 0.001f) return;
+
+        var graphics = event.getGuiGraphics();
+        int w = graphics.guiWidth();
+        int h = graphics.guiHeight();
+        // Smooth uniform dark scrim with subtle full-width top/bottom gradient (no seams).
+        int edge = (Math.round(t * 145f) << 24) | 0x060B14;
+        int center = (Math.round(t * 75f) << 24) | 0x070E1A;
+        int halfH = Math.max(1, h / 2);
+        graphics.fillGradient(0, 0, w, halfH, edge, center);
+        graphics.fillGradient(0, halfH, w, h, center, edge);
+
+        if (TechTreeTableSurface.isInspectingModel()) {
+            var font = Minecraft.getInstance().font;
+            var hint = TechTreeKeyMappings.hintText();
+            int boxW = font.width(hint) + 14;
+            int boxH = 16;
+            int x = (w - boxW) / 2;
+            int y = h - boxH - 12;
+            graphics.fill(x, y, x + boxW, y + boxH, 0xCC132033);
+            graphics.renderOutline(x, y, boxW, boxH, WarThunderTheme.BORDER_BRIGHT);
+            graphics.drawString(font, hint, x + 7, y + 4, WarThunderTheme.TEXT_PRIMARY, false);
+        }
+    }
+
+    private static void onPreviewPress(net.neoforged.neoforge.client.event.ScreenEvent.MouseButtonPressed.Pre event) {
+        if (event.getButton() == 0 && TechTreeTableSurface.tryToggleModelInspect(event.getMouseX(), event.getMouseY())) {
+            event.setCanceled(true);
+            return;
+        }
+        if (event.getButton() == 1 && TechTreeTableSurface.beginPreviewDrag(event.getMouseX(), event.getMouseY())) {
+            event.setCanceled(true);
+        }
+    }
+
+    private static void onPointerClosing(net.neoforged.neoforge.client.event.ScreenEvent.Closing event) {
+        TechTreeTableSurface.pointerClosing(event.getScreen());
+    }
+
+    private static void onPointerKeyPressed(net.neoforged.neoforge.client.event.ScreenEvent.KeyPressed.Pre event) {
+        if (!TechTreeTableSurface.isPointerOpen()) return;
+        int key = event.getKeyCode();
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            if (TechTreeTableSurface.isInspectingModel()) {
+                TechTreeTableSurface.stopInspectingModel();
+                event.setCanceled(true);
+            } else if (TechTreeScreen.getMenuFocus() != null) {
+                TechTreeTableSurface.backToTree();
+                event.setCanceled(true);
+            }
+            return;
+        }
+        if (TechTreeTableSurface.isInspectingModel()
+                && (TechTreeKeyMappings.matches(key, event.getScanCode())
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3)) {
+            event.setCanceled(true);
+        }
+    }
+
+    private static void hidePointerHands(RenderHandEvent event) {
+        if (TechTreeTableSurface.isPointerOpen()) event.setCanceled(true);
+    }
+
+    private static void hidePointerCrosshair(net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre event) {
+        if (TechTreeTableSurface.isPointerOpen()
+                && net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR.equals(event.getName())) {
+            event.setCanceled(true);
+        }
     }
 
     /**
@@ -111,7 +198,6 @@ public final class TechTreeClientEvents {
         if (!ENABLED) return;
         TechTreeTableSurface.closeAll();
         TechTreeScreen.clearMenuFocus();
-        CarModelUiDemo.closeAll();
         ClientTreeState.reset();
     }
 
@@ -127,12 +213,7 @@ public final class TechTreeClientEvents {
         if (!event.getEntity().level().isClientSide()) return;
         if (event.getEntity() != Minecraft.getInstance().player) return;
 
-        // The pointer screen is a vanilla screen; when it goes away (Escape, F1, a chat screen) the board
-        // has to come down with it, which the surface checks one tick later.
-        TechTreeTableSurface.schedulePointerClose();
-
         if (++tickCounter % MOUNT_TICKS != 0) return;
-        CarModelUiDemo.pruneStale();
         TechTreeTableSurface.pruneStale();
         TechTreeTableSurface.mountNearby();
 
