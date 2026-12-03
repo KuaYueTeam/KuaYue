@@ -55,7 +55,6 @@ public class BlueprintTableBlockEntity extends BlockEntity {
         }
         lampState = LampState.IGNITING;
         lampTicks = 0;
-        applyLampLit(true);
         return true;
     }
 
@@ -75,10 +74,13 @@ public class BlueprintTableBlockEntity extends BlockEntity {
             case ON -> applyLampLit(true);
             case IGNITING -> {
                 lampTicks++;
-                // Flash 1: ticks 0..2 ON, 3..5 OFF; Flash 2: ticks 6..8 ON, 9..11 OFF; 12+ steady ON.
-                boolean lit = lampTicks < 3 || (lampTicks >= 6 && lampTicks < 9) || lampTicks >= 12;
+                // Start at tick 2 (after server's right-click block sync):
+                // Flash 1: ticks 2..4 ON, 5..8 OFF; Flash 2: ticks 9..11 ON, 12..14 OFF; 15+ steady ON.
+                boolean lit = (lampTicks >= 2 && lampTicks <= 4)
+                        || (lampTicks >= 9 && lampTicks <= 11)
+                        || lampTicks >= 15;
                 applyLampLit(lit);
-                if (lampTicks >= 12) {
+                if (lampTicks >= 15) {
                     lampState = LampState.ON;
                 }
             }

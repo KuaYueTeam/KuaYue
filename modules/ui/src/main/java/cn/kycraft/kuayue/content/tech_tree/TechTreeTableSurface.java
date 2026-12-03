@@ -100,7 +100,7 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     private static WorldUiInputScreen pointerScreen;
 
     /** Smooth camera lift-up / return transitions when entering and leaving the blueprint table UI. */
-    private static final long OPEN_CAM_DELAY_NS = 650_000_000L;
+    private static final long OPEN_CAM_DELAY_NS = 800_000_000L;
     private static final long OPEN_CAM_DURATION_NS = 1_100_000_000L;
     private static final long CLOSE_CAM_DURATION_NS = 850_000_000L;
     private static long openCamStartNanos;
