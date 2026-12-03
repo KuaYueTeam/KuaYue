@@ -35,7 +35,7 @@ final class BlueprintBlockRenderer {
     private static final float INSPECT_SCALE_MULT = 1.65f;
     /** Angular speed in radians per second for WASD / PgUp / PgDn. */
     private static final float INSPECT_ROTATE_SPEED = 2.0f;
-    private static final float INSPECT_BLEND_SPEED = 8.0f;
+    private static final float INSPECT_BLEND_SPEED = 4.5f;
 
     private SceneModels scene;
     private SceneModels.Entry model;

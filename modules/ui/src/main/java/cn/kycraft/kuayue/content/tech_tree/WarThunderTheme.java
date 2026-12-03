@@ -131,6 +131,22 @@ final class WarThunderTheme {
         );
     }
 
+    /** Outer frame for the right-hand output/reward 2x3 tray (teal-emerald accent). */
+    static IGuiTexture resultTrayFrame() {
+        return new GuiTextureGroup(
+                new ColorRectTexture(0xCC152D2B),
+                new ColorBorderTexture(1, 0xFF56C99E)
+        );
+    }
+
+    /** Individual recessed output/reward slot box (teal-emerald tint). */
+    static IGuiTexture resultSlotBox() {
+        return new GuiTextureGroup(
+                new ColorRectTexture(0xFF102321),
+                new ColorBorderTexture(1, 0xFF3A7D66)
+        );
+    }
+
     static IGuiTexture tab(boolean selected, boolean locked) {
         int bg = selected ? TAB_ACTIVE_BG : locked ? TAB_LOCKED_BG : TAB_IDLE_BG;
         int border = selected ? TEXT_GOLD : BORDER_SUBTLE;

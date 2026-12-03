@@ -256,9 +256,18 @@ final class TechTreeDetailPanel {
         return tray;
     }
 
-    /** Result stacks laid out in a matching framed 2x3 slot grid. */
+    /** Result stacks laid out in a distinct teal-emerald framed 2x3 output grid. */
     private static UIElement resultSlots(TreeSnapshot.NodeView node, CheckResult check) {
-        UIElement tray = slotTray("tech_tree_result_tray", RESULT_TRAY_X, TRAY_Y);
+        UIElement tray = slotTray("tech_tree_result_tray", RESULT_TRAY_X, TRAY_Y, WarThunderTheme.resultTrayFrame());
+        UIElement topAccent = new UIElement();
+        topAccent.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 1f)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 1f)
+                .setWidth(TRAY_W - 2).setHeight(1));
+        topAccent.style(s -> s.background(new com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture(
+                WarThunderTheme.TEXT_GREEN)));
+        tray.addChild(topAccent);
+
         List<ItemStack> results = check != null && !check.rewards().isEmpty()
                 ? check.rewards() : node.rewards();
         int total = TRAY_ROWS * TRAY_COLS;
@@ -268,38 +277,51 @@ final class TechTreeDetailPanel {
             int x = TRAY_PAD + col * (SLOT + SLOT_GAP);
             int y = TRAY_PAD + row * (SLOT + SLOT_GAP);
             ItemStack shown = i < results.size() ? results.get(i) : ItemStack.EMPTY;
-            tray.addChild(stack(shown, x, y, false));
+            tray.addChild(stack(shown, x, y, false, WarThunderTheme.resultSlotBox(), false));
         }
         return tray;
     }
 
     private static UIElement slotTray(String id, int x, int y) {
+        return slotTray(id, x, y, WarThunderTheme.trayFrame());
+    }
+
+    private static UIElement slotTray(String id, int x, int y,
+                                      com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture background) {
         UIElement tray = new UIElement();
         tray.setId(id);
         tray.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, (float) x)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, (float) y)
                 .setWidth(TRAY_W).setHeight(TRAY_H));
-        tray.style(s -> s.background(WarThunderTheme.trayFrame()));
+        tray.style(s -> s.background(background));
         return tray;
     }
 
     /**
-     * One LDLib2 {@link ItemSlot} inside a recessed blueprint-blue slot box.
+     * One LDLib2 {@link ItemSlot} inside a recessed slot box.
      */
     private static UIElement stack(ItemStack stack, int x, int y, boolean satisfied) {
+        return stack(stack, x, y, satisfied, WarThunderTheme.slotBox(), true);
+    }
+
+    private static UIElement stack(ItemStack stack, int x, int y, boolean satisfied,
+                                   com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture slotBackground,
+                                   boolean showStatusMark) {
         ItemSlot slot = new ItemSlot();
         slot.setId("stack_" + x + "_" + y);
         slot.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
                 .setWidth(SLOT).setHeight(SLOT)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, (float) x)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, (float) y));
-        slot.style(s -> s.background(WarThunderTheme.slotBox()));
+        slot.style(s -> s.background(slotBackground));
         if (stack != null && !stack.isEmpty()) {
             slot.setItem(stack.copy());
             String count = stack.getCount() > 1 ? " x" + stack.getCount() : "";
-            slot.style(s -> s.overlay(TechTreeTextures.slotMark(satisfied))
-                    .tooltips(Component.translatable("%s%s", stack.getHoverName(), count)));
+            slot.style(s -> {
+                if (showStatusMark) s.overlay(TechTreeTextures.slotMark(satisfied));
+                s.tooltips(Component.translatable("%s%s", stack.getHoverName(), count));
+            });
         } else {
             slot.setItem(ItemStack.EMPTY);
         }
