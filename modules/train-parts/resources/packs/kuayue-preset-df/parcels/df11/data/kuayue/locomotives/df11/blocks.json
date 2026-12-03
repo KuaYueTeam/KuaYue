@@ -60,22 +60,60 @@
     },
     {
       "id": "kuayue:df11_door",
-      "type": "custom_rendered_door",
+      "type": "train_panel_clip_door",
       "params": {
-        "left_models": [
-          "kuayue:df11/door/df11_door_bottom_left",
-          "kuayue:df11/door/df11_door_upper_left"
-        ],
-        "right_models": [
-          "kuayue:df11/door/df11_door_bottom_right",
-          "kuayue:df11/door/df11_door_upper_right"
-        ],
-        "offset": [0, 0, 0],
-        "open_offset": [0, 0, 0],
         "render_shape": "entityblock_animated",
         "is_slide_door": false
       },
-      "registry_group": "kuayue:df11_panels"
+      "registry_group": "kuayue:df11_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/df11/door/df11_door_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/df11/door/df11_door_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:df11_panel_air_intake",

@@ -8,6 +8,7 @@ import lib.kasuga.rendering.models.uml.dynamic.proxy.ProxyComposition;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 /** KuaYue-owned proxy-model BE for TrainPanel-compatible block behavior. */
 public final class TrainPanelProxyBlockEntity extends ProxyModelBlockEntity {
@@ -30,6 +31,9 @@ public final class TrainPanelProxyBlockEntity extends ProxyModelBlockEntity {
 
     public ProxyComposition<TrainPanelProxyBlockEntity, ProxyModelInput, Void, Void, Void>
     createComposition() {
+        if (getBlockState().getBlock() instanceof TrainPanelClipHost) {
+            return PanelBooleanClipProxy.create(this, BlockStateProperties.OPEN, "open", "train_door_model");
+        }
         if (getBlockState().getBlock() instanceof TrainPanelProxyBlock block) {
             return block.createProxyComposition(this);
         }

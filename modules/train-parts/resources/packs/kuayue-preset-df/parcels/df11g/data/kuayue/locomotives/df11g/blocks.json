@@ -2,41 +2,117 @@
   "blocks": [
     {
       "id": "kuayue:door_cabin_df11g",
-      "type": "custom_rendered_door",
+      "type": "train_panel_clip_door",
       "params": {
-        "left_models": [
-          "kuayue:df11g/door/door_cabin_bottom_df11g_right",
-          "kuayue:df11g/door/door_cabin_upper_df11g_right"
-        ],
-        "right_models": [
-          "kuayue:df11g/door/door_cabin_bottom_df11g_left",
-          "kuayue:df11g/door/door_cabin_upper_df11g_left"
-        ],
-        "offset": [0, 0, 0],
-        "open_offset": [0, 0, 0],
         "render_shape": "entityblock_animated",
         "is_slide_door": false
       },
-      "registry_group": "kuayue:df11g_panels"
+      "registry_group": "kuayue:df11g_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/df11g/door/door_cabin_df11g_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/df11g/door/door_cabin_df11g_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:door_equip_room_df11g",
-      "type": "custom_rendered_door",
+      "type": "train_panel_clip_door",
       "params": {
-        "left_models": [
-          "kuayue:df11g/door/door_equip_room_bottom_df11g_right",
-          "kuayue:df11g/door/door_equip_room_upper_df11g_right"
-        ],
-        "right_models": [
-          "kuayue:df11g/door/door_equip_room_bottom_df11g_left",
-          "kuayue:df11g/door/door_equip_room_upper_df11g_left"
-        ],
-        "offset": [-0.1875, 0, 0],
-        "open_offset": [0, 0, 0],
         "render_shape": "model",
         "is_slide_door": false
       },
-      "registry_group": "kuayue:df11g_panels"
+      "registry_group": "kuayue:df11g_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/df11g/door/door_equip_room_df11g_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.6875,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/df11g/door/door_equip_room_df11g_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.3125,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:end_face_df11g",

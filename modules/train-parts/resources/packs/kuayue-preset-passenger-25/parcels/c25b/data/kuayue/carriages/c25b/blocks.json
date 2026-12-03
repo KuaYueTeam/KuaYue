@@ -58,53 +58,237 @@
     },
     {
       "id": "kuayue:door_25b",
-      "type": "custom_rendered_door",
-      "params": {
-        "left_models": [
-          "kuayue:door/original_25b_door_bottom_hinge",
-          "kuayue:door/original_25b_door_top_hinge"
-        ],
-        "right_models": [
-          "kuayue:door/original_25b_door_bottom",
-          "kuayue:door/original_25b_door_top"
-        ],
-        "open_offset": [
-          0.0,
-          0.0,
-          -0.124
-        ]
-      },
-      "registry_group": "kuayue:c25b_panels"
+      "type": "train_panel_clip_door",
+      "params": {},
+      "registry_group": "kuayue:c25b_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/door/door_25b_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/door/door_25b_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:end_face_25b_1",
-      "type": "custom_rendered_end_face",
+      "type": "train_panel_clip_end_face",
       "params": {
-        "door_type": "rotate_single_sided",
-        "left_model": "carriage/carriage25b/end_face/end_face_door_original_25b",
-        "frame_model": "carriage/carriage25b/end_face/end_face_original_25b_1"
+        "door_type": "rotate_single_sided"
       },
-      "registry_group": "kuayue:c25b_panels"
+      "registry_group": "kuayue:c25b_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "default": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage25b/end_face/end_face_25b_1.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        0,
+                        0,
+                        0.55
+                      ]
+                    },
+                    {
+                      "rotate": [
+                        0,
+                        90,
+                        0
+                      ]
+                    },
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame",
+                  "model": "kuayue:models/block/carriage/carriage25b/end_face/end_face_original_25b_1.obj",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        1,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "default_model": "default"
+        }
+      }
     },
     {
       "id": "kuayue:end_face_25b_2",
-      "type": "custom_rendered_end_face",
+      "type": "train_panel_clip_end_face",
       "params": {
-        "door_type": "rotate_single_sided",
-        "left_model": "carriage/carriage25b/end_face/end_face_door_original_25b",
-        "frame_model": "carriage/carriage25b/end_face/end_face_original_25b_2"
+        "door_type": "rotate_single_sided"
       },
-      "registry_group": "kuayue:c25b_panels"
+      "registry_group": "kuayue:c25b_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "default": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage25b/end_face/end_face_25b_2.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        0,
+                        0,
+                        0.55
+                      ]
+                    },
+                    {
+                      "rotate": [
+                        0,
+                        90,
+                        0
+                      ]
+                    },
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame",
+                  "model": "kuayue:models/block/carriage/carriage25b/end_face/end_face_original_25b_2.obj",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        1,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "default_model": "default"
+        }
+      }
     },
     {
       "id": "kuayue:end_face_25b_3",
-      "type": "custom_rendered_end_face",
+      "type": "train_panel_clip_end_face",
       "params": {
-        "door_type": "rotate_single_sided",
-        "left_model": "carriage/carriage25b/end_face/end_face_door_original_25b",
-        "frame_model": "carriage/carriage25b/end_face/end_face_original_25b_3"
+        "door_type": "rotate_single_sided"
       },
-      "registry_group": "kuayue:c25b_panels"
+      "registry_group": "kuayue:c25b_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "default": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage25b/end_face/end_face_25b_3.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        0,
+                        0,
+                        0.55
+                      ]
+                    },
+                    {
+                      "rotate": [
+                        0,
+                        90,
+                        0
+                      ]
+                    },
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame",
+                  "model": "kuayue:models/block/carriage/carriage25b/end_face/end_face_original_25b_3.obj",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        1,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "default_model": "default"
+        }
+      }
     },
     {
       "id": "kuayue:floor_25b",

@@ -95,22 +95,60 @@
     },
     {
       "id": "kuayue:ss8_door",
-      "type": "custom_rendered_door",
+      "type": "train_panel_clip_door",
       "params": {
-        "left_models": [
-          "kuayue:ss8/ss8_door_bottom_lh",
-          "kuayue:ss8/ss8_door_upper_lh"
-        ],
-        "right_models": [
-          "kuayue:ss8/ss8_door_bottom",
-          "kuayue:ss8/ss8_door_upper"
-        ],
-        "offset": [0, 0, 0],
-        "open_offset": [0, 0, 0],
         "render_shape": "entityblock_animated",
         "is_slide_door": false
       },
-      "registry_group": "kuayue:ss8_panels"
+      "registry_group": "kuayue:ss8_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/ss8/ss8_door_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/ss8/ss8_door_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:240km_monument",
