@@ -40,10 +40,11 @@ final class Blueprint2DPreview {
     static final int BOX_W = 76;
     static final int BOX_H = 32;
 
-    /** War Thunder-style 3/4 side angle, zoomed in so the vehicle fills the frame. */
+    /** War Thunder-style 3/4 side angle; zoom scales with actual vehicle length for unified proportions. */
     private static final float PREVIEW_YAW = -0.65f;
     private static final float PREVIEW_PITCH = 0.22f;
-    private static final float PREVIEW_ZOOM = 1.75f;
+    private static final float BASE_ZOOM = 1.75f;
+    private static final double REFERENCE_LENGTH = 20.0;
 
     private static final Map<ResourceLocation, GuiModelPreview> CACHE = new HashMap<>();
     private static final Map<ResourceLocation, List<StructureTemplate.StructureBlockInfo>> DECODED = new ConcurrentHashMap<>();
@@ -151,8 +152,11 @@ final class Blueprint2DPreview {
             MISSING.add(file);
             return null;
         }
-        GuiModelPreview preview = new GuiModelPreview(MinecraftModelSources.blocks(level, blocks));
-        preview.setView(PREVIEW_YAW, PREVIEW_PITCH, PREVIEW_ZOOM);
+        var source = MinecraftModelSources.blocks(level, blocks);
+        double longest = source.dimensions().map(d -> (double) d.longestAxis()).orElse(REFERENCE_LENGTH);
+        float unifiedZoom = Math.max(0.65f, Math.min(2.2f, (float) (BASE_ZOOM * (longest / REFERENCE_LENGTH))));
+        GuiModelPreview preview = new GuiModelPreview(source);
+        preview.setView(PREVIEW_YAW, PREVIEW_PITCH, unifiedZoom);
         CACHE.put(file, preview);
         return preview;
     }

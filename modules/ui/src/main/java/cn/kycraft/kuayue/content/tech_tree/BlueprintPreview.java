@@ -154,8 +154,8 @@ final class BlueprintPreview {
                 state.remove("Properties");
             }
             if (!missing.isEmpty()) TechTreeSystem.LOGGER.warn("Blueprint {} skips unavailable blocks {}", file, missing);
-            var decoded = SchematicModelData.structure(root, minecraft.level.holderLookup(Registries.BLOCK), 0)
-                    .stream().filter(block -> !block.state().isAir()).toList();
+            var decoded = sliceIfNeeded(file, SchematicModelData.structure(root, minecraft.level.holderLookup(Registries.BLOCK), 0)
+                    .stream().filter(block -> !block.state().isAir()).toList());
             if (decoded.isEmpty()) return null;
             TechTreeSystem.LOGGER.info("Blueprint {} decoded into {} block infos", file, decoded.size());
             return MinecraftModelSources.blocks(minecraft.level, decoded);
@@ -242,8 +242,8 @@ final class BlueprintPreview {
                 state.putString("Name", "minecraft:air");
                 state.remove("Properties");
             }
-            var decoded = SchematicModelData.structure(root, minecraft.level.holderLookup(Registries.BLOCK), 0)
-                    .stream().filter(block -> !block.state().isAir()).toList();
+            var decoded = sliceIfNeeded(file, SchematicModelData.structure(root, minecraft.level.holderLookup(Registries.BLOCK), 0)
+                    .stream().filter(block -> !block.state().isAir()).toList());
             BLOCKS.put(file, decoded);
             return decoded;
         } catch (Exception error) {
@@ -251,6 +251,31 @@ final class BlueprintPreview {
             BLOCKS.put(file, List.of());
             return List.of();
         }
+    }
+
+    /**
+     * DF11G is a twin-section locomotive: longitudinally slice it in half along its longest
+     * horizontal axis so previews display a single section.
+     */
+    private static List<net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo>
+    sliceIfNeeded(ResourceLocation file,
+                  List<net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo> blocks) {
+        if (file == null || blocks.isEmpty() || !file.getPath().contains("df11g")) return blocks;
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        for (var b : blocks) {
+            int x = b.pos().getX();
+            int z = b.pos().getZ();
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (z < minZ) minZ = z;
+            if (z > maxZ) maxZ = z;
+        }
+        boolean sliceX = (maxX - minX) >= (maxZ - minZ);
+        int mid = sliceX ? (minX + maxX) / 2 : (minZ + maxZ) / 2;
+        return blocks.stream()
+                .filter(b -> sliceX ? b.pos().getX() <= mid : b.pos().getZ() <= mid)
+                .toList();
     }
 
     /** Releases every open preview; a world change invalidates all of their GPU resources. */

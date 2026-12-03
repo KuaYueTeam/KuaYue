@@ -70,6 +70,10 @@ public final class TechTreeClientEvents {
     }
 
     private static void onPreviewPress(net.neoforged.neoforge.client.event.ScreenEvent.MouseButtonPressed.Pre event) {
+        if (event.getButton() == 0 && TechTreeTableSurface.tryToggleModelInspect(event.getMouseX(), event.getMouseY())) {
+            event.setCanceled(true);
+            return;
+        }
         if (event.getButton() == 1 && TechTreeTableSurface.beginPreviewDrag(event.getMouseX(), event.getMouseY())) {
             event.setCanceled(true);
         }
@@ -80,12 +84,34 @@ public final class TechTreeClientEvents {
     }
 
     private static void onPointerKeyPressed(net.neoforged.neoforge.client.event.ScreenEvent.KeyPressed.Pre event) {
-        if (event.getKeyCode() == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE
-                && TechTreeTableSurface.isPointerOpen()
-                && TechTreeScreen.getMenuFocus() != null) {
-            TechTreeTableSurface.backToTree();
+        if (!TechTreeTableSurface.isPointerOpen()) return;
+        int key = event.getKeyCode();
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            if (TechTreeTableSurface.isInspectingModel()) {
+                TechTreeTableSurface.stopInspectingModel();
+                event.setCanceled(true);
+            } else if (TechTreeScreen.getMenuFocus() != null) {
+                TechTreeTableSurface.backToTree();
+                event.setCanceled(true);
+            }
+            return;
+        }
+        if (TechTreeTableSurface.isInspectingModel() && isInspectKey(key)) {
             event.setCanceled(true);
         }
+    }
+
+    private static boolean isInspectKey(int key) {
+        return key == org.lwjgl.glfw.GLFW.GLFW_KEY_W
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_A
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_S
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_D
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_Q
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_E
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9
+                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3;
     }
 
     private static void hidePointerHands(RenderHandEvent event) {

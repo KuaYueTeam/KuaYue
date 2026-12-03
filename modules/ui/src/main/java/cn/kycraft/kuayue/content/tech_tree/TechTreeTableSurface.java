@@ -323,6 +323,16 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         double depthToNearEdge = halfHeight * Math.cos(pitchRadians);
         double distance = depthToNearEdge + Math.max(distanceForWidth, distanceForHeight);
         Vec3 position = target.subtract(look.scale(distance));
+
+        float inspectT = pointerTable.detailPreview.inspectBlend();
+        if (inspectT > 0f) {
+            Vec3 modelCenter = pointerTable.detailPreview.inspectFocusPoint();
+            float inspectPitch = 0f;
+            Vec3 levelLook = Vec3.directionFromRotation(inspectPitch, yaw);
+            Vec3 inspectCamPos = modelCenter.subtract(levelLook.scale(0.85));
+            position = position.lerp(inspectCamPos, inspectT);
+            pitch = pitch + (inspectPitch - pitch) * inspectT;
+        }
         return new ClientCameraPose(position, yaw, pitch);
     }
 
@@ -465,9 +475,10 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (!inRange()) return;
         updatePreviewDrag();
+        updateInspectControls();
         BODY.render(graphics, mouseX, mouseY, partialTick);
         renderHeader(graphics);
-        BoardAction hovered = actionAt(mouseX, mouseY);
+        BoardAction hovered = detailPreview.isInspecting() ? null : actionAt(mouseX, mouseY);
         if (hovered != null) {
             int[] rect = hovered.bounds();
             int width = Math.round(rect[2] * hovered.hoverScale());
@@ -478,7 +489,41 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             graphics.renderOutline(left, top, width, height, WarThunderTheme.HOVER_OUTLINE);
         }
         researchHints.render(graphics, BODY, hovered == null ? null : hovered.node(), mouseX, mouseY, scrollRow, partialTick);
+        if (detailPreview.isInspecting()) {
+            renderInspectHint(graphics);
+        }
         graphics.flush();
+    }
+
+    private void updateInspectControls() {
+        var minecraft = Minecraft.getInstance();
+        long window = minecraft.getWindow().getWindow();
+        boolean active = isPointerOpen() && minecraft.isWindowActive() && detailPreview.isInspecting();
+        boolean rollLeft = active && (org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP) == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9) == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_Q) == org.lwjgl.glfw.GLFW.GLFW_PRESS);
+        boolean rollRight = active && (org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN) == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3) == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_E) == org.lwjgl.glfw.GLFW.GLFW_PRESS);
+        detailPreview.tickInspect(
+                active && org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_W) == org.lwjgl.glfw.GLFW.GLFW_PRESS,
+                active && org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_S) == org.lwjgl.glfw.GLFW.GLFW_PRESS,
+                active && org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_A) == org.lwjgl.glfw.GLFW.GLFW_PRESS,
+                active && org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_D) == org.lwjgl.glfw.GLFW.GLFW_PRESS,
+                rollLeft,
+                rollRight
+        );
+    }
+
+    private void renderInspectHint(GuiGraphics graphics) {
+        var font = Minecraft.getInstance().font;
+        String text = "WASD / PgUp / PgDn 旋转 · ESC 放下";
+        int w = font.width(text) + 10;
+        int x = (BoardMetrics.WIDTH - w) / 2;
+        int y = BoardMetrics.HEIGHT - 16;
+        graphics.fill(x, y, x + w, y + 13, 0xE618263C);
+        graphics.renderOutline(x, y, w, 13, WarThunderTheme.BORDER_BRIGHT);
+        graphics.drawString(font, text, x + 5, y + 3, WarThunderTheme.TEXT_PRIMARY, false);
     }
 
     private void renderHeader(GuiGraphics graphics) {
@@ -605,9 +650,41 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         return handled;
     }
 
-    static boolean beginPreviewDrag(double mouseX, double mouseY) {
+    static boolean isInspectingModel() {
+        return pointerTable != null && pointerTable.detailPreview.isInspecting();
+    }
+
+    static void stopInspectingModel() {
+        if (pointerTable != null) {
+            pointerTable.detailPreview.setInspecting(false);
+        }
+    }
+
+    static boolean tryToggleModelInspect(double mouseX, double mouseY) {
         TechTreeTableSurface surface = pointerTable;
         if (!isPointerOpen() || surface == null || !surface.isCurrentTable() || Constants.UI_BACKEND == null) {
+            return false;
+        }
+        if (surface.detailPreview.isInspecting()) {
+            surface.detailPreview.setInspecting(false);
+            return true;
+        }
+        var router = Constants.UI_BACKEND.getInputRouter();
+        router.move(mouseX, mouseY);
+        var hit = router.positionOn(surface);
+        if (hit == null || inRect(hit.x, hit.y, closeBounds())) return false;
+        Vector3f point = tableTransform(surface.table).transformPosition(hit.x, hit.y, 0, new Vector3f());
+        Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        if (!surface.detailPreview.hit(eye, new Vec3(point.x, point.y, point.z))) return false;
+        surface.draggingPreview = false;
+        surface.detailPreview.setInspecting(true);
+        return true;
+    }
+
+    static boolean beginPreviewDrag(double mouseX, double mouseY) {
+        TechTreeTableSurface surface = pointerTable;
+        if (!isPointerOpen() || surface == null || !surface.isCurrentTable()
+                || surface.detailPreview.isInspecting() || Constants.UI_BACKEND == null) {
             return false;
         }
         var router = Constants.UI_BACKEND.getInputRouter();

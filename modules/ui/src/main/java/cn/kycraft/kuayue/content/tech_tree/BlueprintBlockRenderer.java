@@ -4,38 +4,38 @@ import lib.kasuga.scene.SceneModels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import lib.kasuga.rendering.models.mc.scene.BlockDimensions;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
-
 
 /**
  * Shows a blueprint on each blueprint table through Kasuga's world model scene.
  *
- * <p>Kasuga's {@code SceneModels} is a world-space display: it registers a render pipeline phase, allocates
- * the preview buffers, subtracts the camera position and hands the source a context it can actually draw
- * with. Drawing a source directly with the caller's buffer source produces no geometry at all.</p>
- *
- * <p>One scene per table, because a scene owns the model source it is given and closes it on
- * {@code close()}. A single shared scene made hiding one table destroy the models on every other table, and
- * made a re-show mount an already-closed source.</p>
+ * <p>All vehicles share a unified world-space scale so small vehicles (e.g. JY290) stay
+ * proportionally small while full-size locomotives keep their true relative size. Left-clicking
+ * the model lifts it toward the camera for FPS-style inspection controlled via WASD + PgUp/PgDn
+ * using quaternion orientation.</p>
  */
 final class BlueprintBlockRenderer {
 
-    /** World size of the fitted model's longest axis, in blocks. */
-    private static final double FIT_EXTENT = 0.4;
+    /** Unified world-space scale (1 schematic block = 0.025 world blocks). */
+    private static final float UNIFIED_SCALE = 0.025f;
+    /** Safety cap on the longest axis in world blocks so oversized structures stay on the table. */
+    private static final double MAX_EXTENT = 0.72;
 
-    /**
-     * Extra lift above the block origin.
-     *
-     * <p>The drawn table top of the model is above the collision box, so anchoring at y+1.01 leaves the
-     * structure sunk into the table; this raises it onto the visible surface.</p>
-     */
+    /** Extra lift above the block origin. */
     static final float TOP_LIFT = 0.16f;
 
     private static final double DEGREES_PER_PIXEL = 2d;
+
+    /** Height above the table anchor where the model floats during level-camera inspection. */
+    private static final double INSPECT_LIFT_Y = 0.55;
+    private static final float INSPECT_SCALE_MULT = 1.65f;
+    /** Angular speed in radians per second for WASD / PgUp / PgDn. */
+    private static final float INSPECT_ROTATE_SPEED = 2.0f;
+    private static final float INSPECT_BLEND_SPEED = 8.0f;
 
     private SceneModels scene;
     private SceneModels.Entry model;
@@ -46,12 +46,12 @@ final class BlueprintBlockRenderer {
     private float scale;
     private Matrix4f modelToWorld;
 
-    /**
-     * Mounts the blueprint on one table.
-     *
-     * <p>Decodes a fresh source every time: the previous one was closed together with its scene, and a
-     * closed source draws nothing.</p>
-     */
+    /** FPS-style inspect state using pure quaternion orientation. */
+    private boolean inspecting;
+    private float inspectBlend;
+    private final Quaternionf inspectRotation = new Quaternionf();
+    private long lastTickNanos;
+
     void bind(BlockPos table, ResourceLocation blueprint, float yaw, Vec3 anchor) {
         close();
         var level = Minecraft.getInstance().level;
@@ -80,7 +80,8 @@ final class BlueprintBlockRenderer {
                     minX + dimensions.length(), minY + dimensions.height(), minZ + dimensions.width());
             this.anchor = anchor;
             baseYaw = dimensions.width() > dimensions.length() ? yaw + 90f : yaw;
-            scale = (float) (FIT_EXTENT / dimensions.longestAxis());
+            double longest = Math.max(1.0, dimensions.longestAxis());
+            scale = (float) Math.min(UNIFIED_SCALE, MAX_EXTENT / longest);
             model = entry;
             updateTransform();
             entry.visible(true);
@@ -101,6 +102,36 @@ final class BlueprintBlockRenderer {
         model = null;
         modelToWorld = null;
         dragYaw = 0;
+        inspecting = false;
+        inspectBlend = 0f;
+        inspectRotation.identity();
+        lastTickNanos = 0L;
+    }
+
+    boolean isInspecting() {
+        return inspecting && model != null;
+    }
+
+    float inspectBlend() {
+        return smoothStep(inspectBlend);
+    }
+
+    Vec3 inspectFocusPoint() {
+        return anchor == null ? Vec3.ZERO : anchor.add(0.0, INSPECT_LIFT_Y, 0.0);
+    }
+
+    void setInspecting(boolean active) {
+        if (model == null) {
+            inspecting = false;
+            return;
+        }
+        if (inspecting == active) return;
+        inspecting = active;
+        if (active) {
+            inspectRotation.identity();
+        }
+        lastTickNanos = System.nanoTime();
+        updateTransform();
     }
 
     boolean hit(Vec3 eye, Vec3 boardPoint) {
@@ -117,19 +148,72 @@ final class BlueprintBlockRenderer {
     }
 
     boolean rotate(double dragX) {
-        if (model == null) return false;
+        if (model == null || inspecting) return false;
         dragYaw = (float) ((dragYaw + dragX * DEGREES_PER_PIXEL) % 360);
         updateTransform();
         return true;
     }
 
+    /**
+     * Advances the FPS-style pick-up animation and applies WASD + PgUp/PgDn rotations
+     * via quaternion multiplication (no Euler gimbal lock).
+     */
+    void tickInspect(boolean pitchUp, boolean pitchDown, boolean yawLeft, boolean yawRight,
+                     boolean rollLeft, boolean rollRight) {
+        if (model == null) return;
+        if (!inspecting && inspectBlend <= 0f) {
+            lastTickNanos = 0L;
+            return;
+        }
+        long now = System.nanoTime();
+        float dt = lastTickNanos == 0L ? 0.016f : Math.min(0.05f, (now - lastTickNanos) * 1e-9f);
+        lastTickNanos = now;
+
+        float target = inspecting ? 1f : 0f;
+        if (inspectBlend < target) {
+            inspectBlend = Math.min(target, inspectBlend + INSPECT_BLEND_SPEED * dt);
+        } else if (inspectBlend > target) {
+            inspectBlend = Math.max(target, inspectBlend - INSPECT_BLEND_SPEED * dt);
+        }
+
+        if (inspecting) {
+            float dPitch = ((pitchUp ? 1f : 0f) - (pitchDown ? 1f : 0f)) * INSPECT_ROTATE_SPEED * dt;
+            float dYaw = ((yawRight ? 1f : 0f) - (yawLeft ? 1f : 0f)) * INSPECT_ROTATE_SPEED * dt;
+            float dRoll = ((rollLeft ? 1f : 0f) - (rollRight ? 1f : 0f)) * INSPECT_ROTATE_SPEED * dt;
+            if (dPitch != 0f || dYaw != 0f || dRoll != 0f) {
+                Quaternionf delta = new Quaternionf().rotateY(dYaw).rotateX(dPitch).rotateZ(dRoll);
+                inspectRotation.mul(delta).normalize();
+            }
+        } else if (inspectBlend <= 0f) {
+            inspectRotation.identity();
+        }
+        updateTransform();
+    }
+
     private void updateTransform() {
         Vec3 center = modelBounds.getCenter();
+        float t = smoothStep(inspectBlend);
+
+        Vec3 targetPos = t > 0f ? anchor.lerp(inspectFocusPoint(), t) : anchor;
+
+        float currentScale = scale * (1f + (INSPECT_SCALE_MULT - 1f) * t);
+        Quaternionf baseQ = new Quaternionf().rotateY((float) Math.toRadians(baseYaw + dragYaw));
+        Quaternionf inspectQ = new Quaternionf().slerp(inspectRotation, t);
+        Quaternionf finalQ = new Quaternionf(inspectQ).mul(baseQ).normalize();
+
+        // On the table, pivot at the bottom center; when lifted for inspection, pivot at the 3D center.
+        double pivotY = modelBounds.minY + (center.y - modelBounds.minY) * t;
+
         modelToWorld = new Matrix4f()
-                .translate((float) anchor.x, (float) anchor.y, (float) anchor.z)
-                .rotateY((float) Math.toRadians(baseYaw + dragYaw))
-                .scale(scale)
-                .translate((float) -center.x, (float) -modelBounds.minY, (float) -center.z);
+                .translate((float) targetPos.x, (float) targetPos.y, (float) targetPos.z)
+                .rotate(finalQ)
+                .scale(currentScale)
+                .translate((float) -center.x, (float) -pivotY, (float) -center.z);
         model.transform(modelToWorld);
+    }
+
+    private static float smoothStep(float x) {
+        float clamped = Math.max(0f, Math.min(1f, x));
+        return clamped * clamped * (3f - 2f * clamped);
     }
 }
