@@ -34,7 +34,7 @@ final class BoardView {
     private final UIElement root;
     private final UIElement lines;
     private final UIElement plates;
-    private static final float TAB_HOVER_SCALE = 0.75f;
+    private static final float TAB_HOVER_SCALE = 1.0f;
 
     private final Label title;
     private final UIElement detailLayer;
