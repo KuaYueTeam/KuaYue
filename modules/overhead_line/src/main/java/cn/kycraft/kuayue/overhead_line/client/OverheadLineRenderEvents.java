@@ -4,7 +4,7 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.render.CachedCurveRenderer;
-import cn.kycraft.kuayue.overhead_line.render.OverheadLineCurveGenerator;
+// import cn.kycraft.kuayue.overhead_line.render.OverheadLineCurveGenerator;
 import cn.kycraft.kuayue.overhead_line.render.RenderCurve;
 import cn.kycraft.kuayue.overhead_line.render.WireMeshGenerator;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
@@ -46,26 +46,32 @@ public final class OverheadLineRenderEvents {
         var connections = OverheadLineSync.clientConnections();
         WIRES.keySet().retainAll(connections);
         for (var link : connections) {
+            var installation = link.installation();
+            if (installation == null) {
+                WIRES.remove(link);
+                continue;
+            }
             var from = OverheadLineAnchors.resolveLoaded(level, link.from(), link.kind());
             var to = OverheadLineAnchors.resolveLoaded(level, link.to(), link.kind());
             if (from == null || to == null) {
                 WIRES.remove(link);
                 continue;
             }
-            if (link.installation() == null) {
-                if (!(WIRES.get(link) instanceof LegacyWire old)
-                        || !old.from.equals(from.primary()) || !old.to.equals(to.primary())) {
-                    var curve = OverheadLineCurveGenerator.generate(from.primary(), to.primary(), link.kind());
-                    WIRES.put(link, new LegacyWire(from.primary(), to.primary(), List.of(curve)));
-                }
-                continue;
-            }
+            // Legacy static curves are temporarily disabled.
+            // if (link.installation() == null) {
+            //     if (!(WIRES.get(link) instanceof LegacyWire old)
+            //             || !old.from.equals(from.primary()) || !old.to.equals(to.primary())) {
+            //         var curve = OverheadLineCurveGenerator.generate(from.primary(), to.primary(), link.kind());
+            //         WIRES.put(link, new LegacyWire(from.primary(), to.primary(), List.of(curve)));
+            //     }
+            //     continue;
+            // }
             try {
                 var pins = new WireSpanSimulation.Endpoints(from.primary(), to.primary(), from.contact(), to.contact());
                 if (WIRES.get(link) instanceof InstalledWire installed) {
                     installed.span.tick(pins);
                 } else {
-                    var span = new WireSpanSimulation(pins, link.installation(), link.material(), link.straight());
+                    var span = new WireSpanSimulation(pins, installation, link.material(), link.straight());
                     WIRES.put(link, new InstalledWire(span));
                 }
             } catch (IllegalArgumentException invalidPose) {
@@ -123,12 +129,12 @@ public final class OverheadLineRenderEvents {
         List<RenderCurve> meshes(OverheadLineConnection link, double partialTick);
     }
 
-    private record LegacyWire(Vec3 from, Vec3 to, List<RenderCurve> curves) implements RenderedWire {
-        @Override
-        public List<RenderCurve> meshes(OverheadLineConnection link, double partialTick) {
-            return curves;
-        }
-    }
+    // private record LegacyWire(Vec3 from, Vec3 to, List<RenderCurve> curves) implements RenderedWire {
+    //     @Override
+    //     public List<RenderCurve> meshes(OverheadLineConnection link, double partialTick) {
+    //         return curves;
+    //     }
+    // }
 
     private static final class InstalledWire implements RenderedWire {
         private final WireSpanSimulation span;
@@ -144,13 +150,14 @@ public final class OverheadLineRenderEvents {
             var geometry = span.interpolate(partialTick);
             if (geometry != meshedGeometry) {
                 var meshes = new ArrayList<RenderCurve>(2 + geometry.droppers().size());
-                meshes.add(WireMeshGenerator.generate(geometry.primary(), link.material().color()));
+                double wireDia = link.wireDia();
+                meshes.add(WireMeshGenerator.generate(geometry.primary(), link.material().color(), wireDia));
                 if (!geometry.contact().isEmpty()) {
-                    meshes.add(WireMeshGenerator.generate(geometry.contact(), OverheadLineMaterial.CONTACT.color()));
+                    meshes.add(WireMeshGenerator.generate(geometry.contact(), OverheadLineMaterial.CONTACT.color(), wireDia));
                     var droppers = link.installation().droppers();
                     for (int i = 0; i < geometry.droppers().size(); i++) {
                         meshes.add(WireMeshGenerator.generate(dropperPath(geometry.droppers().get(i), droppers.get(i)),
-                                OverheadLineMaterial.DROPPER.color()));
+                                OverheadLineMaterial.DROPPER.color(), wireDia));
                     }
                 }
                 curves = meshes;

@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-/** Resolves both legacy index anchors and installed bone anchors without loading chunks. */
+/** Resolves named model anchors without loading chunks. */
 public final class OverheadLineAnchors {
     public static final String MESSENGER_BONE = "overheadlinewirepoint";
     public static final String CONTACT_BONE = "contactwirepoint";
@@ -34,9 +34,11 @@ public final class OverheadLineAnchors {
                                              OverheadLineWireKind kind) {
         if (!(state.getBlock() instanceof NormalOverheadSupportBlock support)) return null;
         BlockPos pos = endpoint.blockPos();
-        if (endpoint.bone() == null) {
-            Vec3 primary = support.resolveAnchor(pos, state, endpoint.pointIndex(), kind).orElse(null);
-            return primary == null ? null : new Resolved(primary, null, support.getConnectionMax());
+        if (!endpoint.named()) {
+            // Legacy indexed anchors are temporarily disabled.
+            // Vec3 primary = support.resolveAnchor(pos, state, endpoint.pointIndex(), kind).orElse(null);
+            // return primary == null ? null : new Resolved(primary, null, support.getConnectionMax());
+            return null;
         }
         if (!(support instanceof ModelledOverheadSupportBlock model)) return null;
         Vec3 primary = model.resolveBoneAnchor(level, pos, state, endpoint.bone()).orElse(null);

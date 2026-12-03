@@ -1,0 +1,11 @@
+{
+  "bones": [
+    {"name": "poles16", "pivot": [22.24959832, 13.20827621, 0]},
+    {"name": "poles21", "pivot": [27.02688827, 2.72430326, 0]},
+    {"name": "overheadlinewirepoint", "parent": "poles16", "pivot": [26.55, 15, 0]},
+    {"name": "electronicwire", "parent": "poles21", "pivot": [20, 1, 0]}
+  ],
+  "aliases": {
+    "contactwirepoint": "electronicwire"
+  }
+}

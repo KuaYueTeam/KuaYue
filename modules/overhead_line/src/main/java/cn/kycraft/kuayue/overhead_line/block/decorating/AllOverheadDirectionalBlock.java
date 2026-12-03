@@ -22,15 +22,19 @@ public final class AllOverheadDirectionalBlock {
     private AllOverheadDirectionalBlock() {}
 
     public static BlockReg<NormalOverheadSupportBlock> createRegistration(String id, @Nullable JsonObject params) {
-        return createRegistration(id, params, readShape(params),List.of());
+        // Decorative directional blocks never take part in wire removal.
+        return createRegistration(id, params, readShape(params), List.of(), false);
     }
 
     public static BlockReg<NormalOverheadSupportBlock> createSupportRegistration(String id, @Nullable JsonObject params) {
         List<Vec3> connectionsPoints = readConnectionsPoints(id,params);
-        return createRegistration(id, params, TrussShape.FULL_BLOCK, connectionsPoints);
+        // Only wire-carrying supports opt into sneak-wrench wire/support removal.
+        return createRegistration(id, params, TrussShape.FULL_BLOCK, connectionsPoints, true);
     }
 
-    private static BlockReg<NormalOverheadSupportBlock> createRegistration(String id, @Nullable JsonObject params, TrussShape shape , List<Vec3> connectionsPoints) {
+    private static BlockReg<NormalOverheadSupportBlock> createRegistration(String id, @Nullable JsonObject params,
+                                                                           TrussShape shape, List<Vec3> connectionsPoints,
+                                                                           boolean wrenchRemovalEnabled) {
         ResourceLocation model = readModel(params, "model", null);
         ResourceLocation itemModel = readModel(params, "item_model", model);
         int yaw = readInt(params, "model_yaw", 0);
@@ -38,9 +42,11 @@ public final class AllOverheadDirectionalBlock {
         Vec3 modelOffset = readModelOffset(id, params);
         int connectionMax = readConnectionMax(id, params);
         BlockReg<NormalOverheadSupportBlock> registration = BlockReg.of(id, properties ->
-                model == null ? new NormalOverheadSupportBlock(properties, shape, connectionsPoints, connectionMax)
+                model == null
+                        ? new NormalOverheadSupportBlock(properties, shape, connectionsPoints, connectionMax,
+                                wrenchRemovalEnabled)
                         : new ModelledOverheadSupportBlock(properties, shape, model, itemModel, yaw, yawStep,
-                                modelOffset, connectionsPoints, connectionMax));
+                                modelOffset, connectionsPoints, connectionMax, wrenchRemovalEnabled));
         registration.withBlockItem(id, () -> BlockItem::new);
         return registration;
     }
@@ -87,7 +93,7 @@ public final class AllOverheadDirectionalBlock {
 
     private static List<Vec3> readConnectionsPoints(String id, @Nullable JsonObject params){
         if (params == null) return List.of();
-        String key = params.has("legacy_connection_points") ? "legacy_connection_points" : "connection_points";
+        String key = "connection_points";
         if (!params.has(key)) return List.of();
         JsonElement value = params.get(key);
         if (!value.isJsonArray()){throw new IllegalArgumentException(id + "的" + key + "必须是挂点数组哦");}

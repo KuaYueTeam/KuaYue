@@ -66,5 +66,6 @@
     "tech_tree.kuayue.group.overhead_line_blueprint.overhead_square_pillar_concrete_punching.name": "Rectangular Transverse Web Concrete Pillar",
     "tech_tree.kuayue.group.overhead_line_blueprint.overhead_square_pillar_steel.description": "Use rolling mill to process steel plates to obtain H-shaped Steel Column",
     "tech_tree.kuayue.group.overhead_line_blueprint.overhead_square_pillar_steel.name": "H-shaped Steel Column",
-    "tech_tree.kuayue.group.overhead_line_blueprint.unlock": "Unlock Overhead Line Blueprint Group"
+    "tech_tree.kuayue.group.overhead_line_blueprint.unlock": "Unlock Overhead Line Blueprint Group",
+    "kuayue.overhead_line.wrench.connections_unreadable": "Connection data could not be read; the support was kept intact."
 }

@@ -18,20 +18,20 @@ class WireMeshGeneratorTest {
 
     @Test
     void arcLengthGridCarriesThroughAnUnevenBendAndKeepsTheShortTail() {
-        var input = List.of(Vec3.ZERO, new Vec3(0.004, 0, 0), new Vec3(0.004, 0.010, 0));
+        var input = List.of(Vec3.ZERO, new Vec3(0.008, 0, 0), new Vec3(0.008, 0.020, 0));
         var curve = WireMeshGenerator.generate(input, COLOR);
         assertEquals(curve.wireRuns(), WireMeshGenerator.generate(input, COLOR).wireRuns());
         assertEquals(2, curve.wireRuns().size());
         var first = curve.wireRuns().getFirst();
         var second = curve.wireRuns().getLast();
         assertPoint(Vec3.ZERO, first.from());
-        assertPoint(new Vec3(0.005, 0, 0), first.to());
-        assertPoint(new Vec3(0.004, 0.001, 0), second.from());
+        assertPoint(new Vec3(0.010, 0, 0), first.to());
+        assertPoint(new Vec3(0.008, 0.002, 0), second.from());
         assertPoint(input.getLast(), second.to());
-        assertEquals(-0.0025, curve.bounds().minY, EPSILON);
-        assertEquals(0.010, curve.bounds().maxY, EPSILON);
-        assertEquals(-0.0025, curve.bounds().minZ, EPSILON);
-        assertEquals(0.0025, curve.bounds().maxZ, EPSILON);
+        assertEquals(-0.005, curve.bounds().minY, EPSILON);
+        assertEquals(0.020, curve.bounds().maxY, EPSILON);
+        assertEquals(-0.005, curve.bounds().minZ, EPSILON);
+        assertEquals(0.005, curve.bounds().maxZ, EPSILON);
     }
 
     @Test
@@ -63,8 +63,8 @@ class WireMeshGeneratorTest {
             var d = vertices.get(i + 3);
             Vec3 ab = b.position.subtract(a.position);
             Vec3 ad = d.position.subtract(a.position);
-            assertEquals(0.005, ab.length(), EPSILON);
-            assertEquals(0.005, ad.length(), EPSILON);
+            assertEquals(0.010, ab.length(), EPSILON);
+            assertEquals(0.010, ad.length(), EPSILON);
             assertEquals(1.0, a.normal.length(), EPSILON);
             assertTrue(ab.cross(ad).dot(a.normal) > 0);
             assertTrue(a.position.dot(a.normal) > 0);
@@ -72,10 +72,20 @@ class WireMeshGeneratorTest {
         for (var vertex : vertices) {
             assertEquals(COLOR, vertex.color);
             assertEquals(457, vertex.light);
-            assertEquals(0.0025, Math.abs(vertex.position.x), EPSILON);
-            assertEquals(0.0025, Math.abs(vertex.position.y), EPSILON);
-            assertEquals(0.0025, Math.abs(vertex.position.z), EPSILON);
+            assertEquals(0.005, Math.abs(vertex.position.x), EPSILON);
+            assertEquals(0.005, Math.abs(vertex.position.y), EPSILON);
+            assertEquals(0.005, Math.abs(vertex.position.z), EPSILON);
         }
+    }
+
+    @Test
+    void twoMeshesKeepTheirOwnWireDiametersInBoundsAndVertices() {
+        var input = List.of(new Vec3(-0.001, 0, 0), new Vec3(0.001, 0, 0));
+        var thin = WireMeshGenerator.generate(input, COLOR, 0.005);
+        var thick = WireMeshGenerator.generate(input, COLOR, 0.02);
+
+        assertWireDiameter(thin, 0.005);
+        assertWireDiameter(thick, 0.02);
     }
 
     @Test
@@ -86,6 +96,20 @@ class WireMeshGeneratorTest {
             var curve = WireMeshGenerator.generate(input, COLOR);
             assertTrue(curve.wireRuns().isEmpty());
             assertFalse(curve.bounds().hasNaN());
+        }
+    }
+
+    private static void assertWireDiameter(RenderCurve curve, double size) {
+        var bounds = curve.bounds();
+        assertEquals(size, bounds.maxX - bounds.minX, EPSILON);
+        assertEquals(size, bounds.maxY - bounds.minY, EPSILON);
+        assertEquals(size, bounds.maxZ - bounds.minZ, EPSILON);
+        var vertices = render(curve, Vec3.ZERO, 457);
+        assertEquals(24, vertices.size());
+        for (var vertex : vertices) {
+            assertEquals(size / 2, Math.abs(vertex.position.x), EPSILON);
+            assertEquals(size / 2, Math.abs(vertex.position.y), EPSILON);
+            assertEquals(size / 2, Math.abs(vertex.position.z), EPSILON);
         }
     }
 

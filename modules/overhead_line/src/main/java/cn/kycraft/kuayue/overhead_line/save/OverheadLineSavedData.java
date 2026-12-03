@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.overhead_line.save;
 
+import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Dropper;
@@ -7,14 +8,21 @@ import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Installation;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
+import cn.kycraft.kuayue.overhead_line.wire.WireDiameter;
 import com.mojang.logging.LogUtils;
+import com.mojang.serialization.DataResult;
 import lib.kasuga.inject.auto_configure.Saved;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.slf4j.Logger;
@@ -23,12 +31,19 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 public final class OverheadLineSavedData extends SavedData {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int LEGACY_VERSION = 1;
-    private static final int SCHEMA_VERSION = 2;
+    private static final int INSTALLED_VERSION = 2;
+    private static final int WIRE_DIA_VERSION = 4;
+    // Schema 3 briefly stored "cube_size"; schema 4 stores only "wire_dia"; schema 5 additionally
+    // stores the exact single ItemStack each connection was installed with under "refund_stack".
+    private static final int REFUND_VERSION = 5;
+    private static final int SCHEMA_VERSION = REFUND_VERSION;
     public static final Saved.Impl<OverheadLineSavedData> STORAGE = new Saved.Impl<>(
             "kuayue_overhead_line", new Factory<>(OverheadLineSavedData::new, OverheadLineSavedData::load));
 
@@ -36,8 +51,40 @@ public final class OverheadLineSavedData extends SavedData {
         ADDED, DUPLICATE, SAME_SUPPORT, FROM_FULL, TO_FULL, BOTH_FULL, STORAGE_UNAVAILABLE
     }
 
+    /**
+     * One stored connection plus the exact item that is returned when the connection is removed.
+     * The refund is a server-side concern only: client-side connection objects stay free of mutable
+     * item state so their equality and set behaviour remain stable.
+     */
+    public record StoredConnection(OverheadLineConnection connection, ItemStack refundStack) {
+        public StoredConnection {
+            connection = Objects.requireNonNull(connection, "connection");
+            refundStack = normalizeRefund(refundStack);
+        }
+
+        /** Defensive copy so callers can never mutate the stored snapshot. */
+        @Override
+        public ItemStack refundStack() {
+            return refundStack.copy();
+        }
+    }
+
+    /** A connection removed from the FIFO head, together with the item to give back. */
+    public record RemovedConnection(OverheadLineConnection connection, ItemStack refundStack) {
+        public RemovedConnection {
+            connection = Objects.requireNonNull(connection, "connection");
+            refundStack = normalizeRefund(refundStack);
+        }
+
+        @Override
+        public ItemStack refundStack() {
+            return refundStack.copy();
+        }
+    }
+
     // This data is stored per dimension. Use a placeholder dimension until the caller restores it.
-    private final Map<ConnectionKey, OverheadLineConnection> connections = new LinkedHashMap<>();
+    // A LinkedHashMap keeps FIFO order: the first inserted connection is the first one removed.
+    private final Map<ConnectionKey, StoredConnection> connections = new LinkedHashMap<>();
     private CompoundTag unreadableData;
 
     @Override
@@ -45,12 +92,15 @@ public final class OverheadLineSavedData extends SavedData {
         if (unreadableData != null) return unreadableData.copy();
         tag.putInt("schema_version", SCHEMA_VERSION);
         var list = new ListTag();
-        for (var link : connections.values()) list.add(writeConnection(link));
+        for (var stored : connections.values()) {
+            list.add(writeConnection(stored.connection(), stored.refundStack(), registries));
+        }
         tag.put("connections", list);
         return tag;
     }
 
-    private static CompoundTag writeConnection(OverheadLineConnection link) {
+    private static CompoundTag writeConnection(OverheadLineConnection link, ItemStack refundStack,
+                                               HolderLookup.Provider registries) {
         var entry = new CompoundTag();
         entry.putString("wire", link.kind().id());
         var installation = link.installation();
@@ -60,6 +110,7 @@ public final class OverheadLineSavedData extends SavedData {
         if (installation != null) {
             entry.putString("material", link.material().id());
             entry.putBoolean("straight", link.straight());
+            entry.putDouble("wire_dia", link.wireDia());
             entry.putDouble("primary_length", installation.primaryLength());
             entry.putDouble("contact_length", installation.contactLength());
             var droppers = new ListTag();
@@ -71,7 +122,23 @@ public final class OverheadLineSavedData extends SavedData {
             }
             entry.put("droppers", droppers);
         }
+        entry.put("refund_stack", writeRefund(refundStack, registries));
         return entry;
+    }
+
+    /**
+     * Writes the refund snapshot with the standard ItemStack format so data components survive a
+     * round trip. An explicitly installed-with-nothing connection (creative mode) stores an empty
+     * compound, which stays distinguishable from a schema 4 record that has no field at all.
+     */
+    private static CompoundTag writeRefund(ItemStack refundStack, HolderLookup.Provider registries) {
+        if (refundStack.isEmpty()) return new CompoundTag();
+        try {
+            return (CompoundTag) refundStack.save(provider(registries), new CompoundTag());
+        } catch (RuntimeException error) {
+            LOGGER.error("Unable to encode the refund item for an overhead line connection.", error);
+            return new CompoundTag();
+        }
     }
 
     private static void writeEndpoint(CompoundTag entry, String prefix, OverheadLineEndpoint endpoint) {
@@ -89,7 +156,7 @@ public final class OverheadLineSavedData extends SavedData {
         try {
             requireType(tag, "schema_version", Tag.TAG_INT);
             int version = tag.getInt("schema_version");
-            if (version != LEGACY_VERSION && version != SCHEMA_VERSION) {
+            if (version < LEGACY_VERSION || version > SCHEMA_VERSION) {
                 throw new IllegalArgumentException("unsupported schema_version: " + version);
             }
             if (!(tag.get("connections") instanceof ListTag list)) {
@@ -97,8 +164,8 @@ public final class OverheadLineSavedData extends SavedData {
             }
             for (Tag item : list) {
                 if (!(item instanceof CompoundTag entry)) throw new IllegalArgumentException("invalid connection record");
-                var link = readConnection(entry, version);
-                data.connections.putIfAbsent(ConnectionKey.of(link), link);
+                var stored = readStoredConnection(entry, version, registries);
+                data.connections.putIfAbsent(ConnectionKey.of(stored.connection()), stored);
             }
         } catch (IllegalArgumentException error) {
             LOGGER.error("Unable to load overhead line data. Editing this dimension's connections is disabled.", error);
@@ -108,10 +175,63 @@ public final class OverheadLineSavedData extends SavedData {
         return data;
     }
 
+    /**
+     * Reads one record. Versions before {@link #REFUND_VERSION} predate the refund snapshot, so
+     * they fall back to a kind-based base item; from schema 5 on, the item field is mandatory and a
+     * missing or malformed field makes the whole dimension's data unreadable instead of guessing.
+     */
+    private static StoredConnection readStoredConnection(CompoundTag entry, int version,
+                                                         HolderLookup.Provider registries) {
+        var link = readConnection(entry, version);
+        var refund = version >= REFUND_VERSION ? readRefund(entry, registries) : legacyRefund(link.kind());
+        return new StoredConnection(link, refund);
+    }
+
+    private static ItemStack readRefund(CompoundTag entry, HolderLookup.Provider registries) {
+        requireType(entry, "refund_stack", Tag.TAG_COMPOUND);
+        var refundTag = entry.getCompound("refund_stack");
+        if (refundTag.isEmpty()) return ItemStack.EMPTY;
+        var parsed = ItemStack.CODEC.parse(provider(registries).createSerializationContext(NbtOps.INSTANCE), refundTag);
+        var stack = parsed.result().orElse(null);
+        if (stack == null) {
+            throw new IllegalArgumentException("invalid refund_stack: "
+                    + parsed.error().map(DataResult.Error::message).orElse("unknown"));
+        }
+        return stack;
+    }
+
+    /**
+     * Compatibility refund for connections saved before the installation item was tracked. Those
+     * records only carry a kind, so only the base wire item can be restored; new connections always
+     * use the actual installation snapshot. Unresolvable ids refund nothing rather than a wrong item.
+     */
+    private static ItemStack legacyRefund(OverheadLineWireKind kind) {
+        ResourceLocation id = switch (kind) {
+            case OVERHEAD_LINE_WIRE -> ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "overhead_line_wire");
+            case ELECTRONIC_WIRE -> ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "electronic_wire");
+        };
+        var item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        if (item == null) {
+            LOGGER.warn("Cannot resolve legacy refund item {} for an existing {} connection; "
+                    + "removing it will not return an item.", id, kind.id());
+            return ItemStack.EMPTY;
+        }
+        return new ItemStack(item);
+    }
+
+    private static ItemStack normalizeRefund(ItemStack refundStack) {
+        if (refundStack == null || refundStack.isEmpty()) return ItemStack.EMPTY;
+        return refundStack.copyWithCount(1);
+    }
+
+    private static HolderLookup.Provider provider(HolderLookup.Provider registries) {
+        return registries != null ? registries : RegistryAccess.EMPTY;
+    }
+
     private static OverheadLineConnection readConnection(CompoundTag entry, int version) {
         var kind = OverheadLineWireKind.byId(entry.getString("wire"));
         boolean installed = false;
-        if (version == SCHEMA_VERSION) {
+        if (version >= INSTALLED_VERSION) {
             requireType(entry, "installed", Tag.TAG_BYTE);
             installed = entry.getBoolean("installed");
         }
@@ -122,6 +242,12 @@ public final class OverheadLineSavedData extends SavedData {
 
         var material = OverheadLineMaterial.byId(entry.getString("material"));
         requireType(entry, "straight", Tag.TAG_BYTE);
+        double wireDia = WireDiameter.DEFAULT;
+        if (version >= WIRE_DIA_VERSION) {
+            // The transitional schema 3 "cube_size" field is intentionally not read.
+            requireType(entry, "wire_dia", Tag.TAG_DOUBLE);
+            wireDia = entry.getDouble("wire_dia");
+        }
         requireType(entry, "primary_length", Tag.TAG_DOUBLE);
         requireType(entry, "contact_length", Tag.TAG_DOUBLE);
         if (!(entry.get("droppers") instanceof ListTag list) || list.size() > WireSpanSimulation.MAX_DROPPERS) {
@@ -134,7 +260,7 @@ public final class OverheadLineSavedData extends SavedData {
             requireType(dropper, "length", Tag.TAG_DOUBLE);
             droppers.add(new Dropper(dropper.getDouble("station"), dropper.getDouble("length")));
         }
-        return new OverheadLineConnection(from, to, kind, material, entry.getBoolean("straight"),
+        return new OverheadLineConnection(from, to, kind, material, entry.getBoolean("straight"), wireDia,
                 new Installation(entry.getDouble("primary_length"), entry.getDouble("contact_length"), droppers));
     }
 
@@ -160,6 +286,14 @@ public final class OverheadLineSavedData extends SavedData {
     }
 
     public AddResult add(OverheadLineConnection link, int fromMax, int toMax) {
+        return add(link, ItemStack.EMPTY, fromMax, toMax);
+    }
+
+    /**
+     * Stores one connection together with the exact stack a player used to install it. The stack is
+     * snapshotted with a count of one; empty means removing the connection returns no item.
+     */
+    public AddResult add(OverheadLineConnection link, ItemStack refundStack, int fromMax, int toMax) {
         if (unreadableData != null) return AddResult.STORAGE_UNAVAILABLE;
         var stored = link.inDimension(Level.OVERWORLD);
         var key = ConnectionKey.of(stored);
@@ -177,18 +311,39 @@ public final class OverheadLineSavedData extends SavedData {
         if (fromCount >= fromMax && toCount >= toMax) return AddResult.BOTH_FULL;
         if (fromCount >= fromMax) return AddResult.FROM_FULL;
         if (toCount >= toMax) return AddResult.TO_FULL;
-        connections.put(key, stored);
+        connections.put(key, new StoredConnection(stored, refundStack));
         setDirty();
         return AddResult.ADDED;
     }
 
+    /** False when the stored NBT could not be parsed; editing is disabled in that state. */
+    public boolean isReadable() {
+        return unreadableData == null;
+    }
+
+    /**
+     * Whether any stored connection has an endpoint at {@code pos}.
+     * Returns false while the data is unreadable, so callers must check {@link #isReadable()} first.
+     */
+    public boolean hasConnectionsAt(BlockPos pos) {
+        if (unreadableData != null) return false;
+        for (var key : connections.keySet()) {
+            if (key.touches(pos)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Removes every stored connection that touches {@code pos}. Used when a support is genuinely
+     * destroyed or replaced, so no connection is left dangling.
+     */
     public List<OverheadLineConnection> removeAt(ResourceKey<Level> dimension, BlockPos pos) {
         if (unreadableData != null) return List.of();
         var removed = new ArrayList<OverheadLineConnection>();
         for (var iterator = connections.entrySet().iterator(); iterator.hasNext(); ) {
             var entry = iterator.next();
             if (entry.getKey().touches(pos)) {
-                removed.add(entry.getValue().inDimension(dimension));
+                removed.add(entry.getValue().connection().inDimension(dimension));
                 iterator.remove();
             }
         }
@@ -196,8 +351,26 @@ public final class OverheadLineSavedData extends SavedData {
         return removed;
     }
 
+    /**
+     * Removes only the oldest (first-inserted) stored connection that touches {@code pos}, following
+     * the insertion order preserved by the {@link LinkedHashMap}. Returns empty when the data is
+     * unreadable or nothing touches {@code pos}; callers must check {@link #isReadable()} first.
+     */
+    public Optional<RemovedConnection> removeOldestAt(ResourceKey<Level> dimension, BlockPos pos) {
+        if (unreadableData != null) return Optional.empty();
+        for (var iterator = connections.entrySet().iterator(); iterator.hasNext(); ) {
+            var entry = iterator.next();
+            if (!entry.getKey().touches(pos)) continue;
+            var stored = entry.getValue();
+            iterator.remove();
+            setDirty();
+            return Optional.of(new RemovedConnection(stored.connection().inDimension(dimension), stored.refundStack()));
+        }
+        return Optional.empty();
+    }
+
     public Stream<OverheadLineConnection> connections(ResourceKey<Level> dimension) {
-        return connections.values().stream().map(connection -> connection.inDimension(dimension));
+        return connections.values().stream().map(stored -> stored.connection().inDimension(dimension));
     }
 
     private record ConnectionKey(OverheadLineEndpoint from, OverheadLineEndpoint to, OverheadLineWireKind kind) {

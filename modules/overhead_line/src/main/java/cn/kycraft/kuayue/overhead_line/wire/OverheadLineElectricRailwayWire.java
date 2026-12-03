@@ -11,7 +11,11 @@ public final class OverheadLineElectricRailwayWire extends Allwires {
             ResourceLocation.fromNamespaceAndPath("kuayue", "overheadlinewire"));
 
     public OverheadLineElectricRailwayWire(Properties properties) {
-        super(properties, OverheadLineWireKind.OVERHEAD_LINE_WIRE);
+        this(properties, WireDiameter.DEFAULT);
+    }
+
+    public OverheadLineElectricRailwayWire(Properties properties, double wireDia) {
+        super(properties, OverheadLineWireKind.OVERHEAD_LINE_WIRE, wireDia);
     }
 
     @Override

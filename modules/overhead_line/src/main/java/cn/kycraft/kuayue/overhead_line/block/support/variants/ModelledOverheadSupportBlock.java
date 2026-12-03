@@ -61,7 +61,15 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     public ModelledOverheadSupportBlock(Properties properties, TrussShape shape,
                                         ResourceLocation model, ResourceLocation itemModel, int modelYaw,
                                         int modelYawStep, Vec3 modelOffset, List<Vec3> connectionsPoints, int connectionMax) {
-        super(properties, shape, connectionsPoints, connectionMax);
+        this(properties, shape, model, itemModel, modelYaw, modelYawStep, modelOffset, connectionsPoints,
+                connectionMax, false);
+    }
+
+    public ModelledOverheadSupportBlock(Properties properties, TrussShape shape,
+                                        ResourceLocation model, ResourceLocation itemModel, int modelYaw,
+                                        int modelYawStep, Vec3 modelOffset, List<Vec3> connectionsPoints,
+                                        int connectionMax, boolean wrenchRemovalEnabled) {
+        super(properties, shape, connectionsPoints, connectionMax, wrenchRemovalEnabled);
         this.model = model;
         this.itemModel = itemModel;
         this.modelYaw = modelYaw;

@@ -13,6 +13,7 @@ public final class RenderCurve {
     private final List<Segment> segments;
     private final List<WireRun> wireRuns;
     private final int wireColor;
+    private final double wireHalfWidth;
     private final double wireLightSpacing;
     private final AABB bounds;
 
@@ -20,6 +21,7 @@ public final class RenderCurve {
         this.segments = List.copyOf(segments);
         this.wireRuns = List.of();
         this.wireColor = 0;
+        this.wireHalfWidth = 0.0;
         this.wireLightSpacing = MIN_LIGHT_SPACING;
         AABB box = new AABB(origin, origin);
         for (Segment segment : segments) {
@@ -31,17 +33,17 @@ public final class RenderCurve {
         this.bounds = box;
     }
 
-    RenderCurve(List<WireRun> wireRuns, Vec3 origin, int color) {
+    RenderCurve(List<WireRun> wireRuns, Vec3 origin, int color, double halfWidth) {
         this.segments = List.of();
         this.wireRuns = List.copyOf(wireRuns);
         this.wireColor = color;
+        this.wireHalfWidth = halfWidth;
         double totalLength = 0.0;
         double minX = origin.x, minY = origin.y, minZ = origin.z;
         double maxX = origin.x, maxY = origin.y, maxZ = origin.z;
         for (WireRun run : wireRuns) {
             Vec3 from = run.from();
             Vec3 to = run.to();
-            double halfWidth = WireMeshGenerator.HALF_CUBE;
             double x = halfWidth * (Math.abs(run.right().x) + Math.abs(run.up().x));
             double y = halfWidth * (Math.abs(run.right().y) + Math.abs(run.up().y));
             double z = halfWidth * (Math.abs(run.right().z) + Math.abs(run.up().z));
@@ -72,6 +74,10 @@ public final class RenderCurve {
 
     int wireColor() {
         return wireColor;
+    }
+
+    double wireHalfWidth() {
+        return wireHalfWidth;
     }
 
     int lightStrips(WireRun run) {
