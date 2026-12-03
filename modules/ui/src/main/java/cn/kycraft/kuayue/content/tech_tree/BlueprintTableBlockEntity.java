@@ -96,7 +96,10 @@ public class BlueprintTableBlockEntity extends BlockEntity {
 
     private void applyLampLit(boolean lit) {
         if (level == null || !level.isClientSide) return;
-        updateDynamicLight(lit);
+        if (WorldLights.ready()) {
+            updateDynamicLight(lit);
+            return;
+        }
         BlockState state = getBlockState();
         if (!state.hasProperty(BlueprintTableBlock.LIT)) return;
         if (state.getValue(BlueprintTableBlock.LIT) == lit) return;
