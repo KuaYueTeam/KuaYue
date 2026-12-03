@@ -38,8 +38,14 @@ public class BlueprintTableBlockEntity extends BlockEntity {
         super(BlueprintTableRegistry.BLOCK_ENTITY.getEntry(), pos, state);
     }
 
-    /** Starts the double-flicker ignition sequence when the player opens the blueprint UI. */
+    /** Starts the double-flicker ignition sequence when the player opens the blueprint UI from off. */
     void onUiOpened() {
+        if (lampState == LampState.ON || lampState == LampState.COOLING) {
+            lampState = LampState.ON;
+            lampTicks = 0;
+            applyLampLit(true);
+            return;
+        }
         lampState = LampState.IGNITING;
         lampTicks = 0;
         applyLampLit(true);
