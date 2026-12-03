@@ -38,17 +38,25 @@ public class BlueprintTableBlockEntity extends BlockEntity {
         super(BlueprintTableRegistry.BLOCK_ENTITY.getEntry(), pos, state);
     }
 
-    /** Starts the double-flicker ignition sequence when the player opens the blueprint UI from off. */
-    void onUiOpened() {
-        if (lampState == LampState.ON || lampState == LampState.COOLING) {
+    /**
+     * Starts the double-flicker ignition sequence when the lamp is currently off.
+     *
+     * @return {@code true} if the lamp started flickering from off, {@code false} if already lit
+     */
+    boolean onUiOpened() {
+        boolean alreadyLit = lampState != LampState.OFF
+                || (getBlockState().hasProperty(BlueprintTableBlock.LIT)
+                && getBlockState().getValue(BlueprintTableBlock.LIT));
+        if (alreadyLit) {
             lampState = LampState.ON;
             lampTicks = 0;
             applyLampLit(true);
-            return;
+            return false;
         }
         lampState = LampState.IGNITING;
         lampTicks = 0;
         applyLampLit(true);
+        return true;
     }
 
     /** Keeps the lamp lit briefly after leaving the UI, then turns it off. */
@@ -63,7 +71,8 @@ public class BlueprintTableBlockEntity extends BlockEntity {
     void tickLamp() {
         if (level == null || !level.isClientSide) return;
         switch (lampState) {
-            case OFF, ON -> { }
+            case OFF -> { }
+            case ON -> applyLampLit(true);
             case IGNITING -> {
                 lampTicks++;
                 // Flash 1: ticks 0..2 ON, 3..5 OFF; Flash 2: ticks 6..8 ON, 9..11 OFF; 12+ steady ON.
