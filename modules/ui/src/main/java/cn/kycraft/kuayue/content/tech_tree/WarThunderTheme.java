@@ -115,6 +115,22 @@ final class WarThunderTheme {
         );
     }
 
+    /** Outer frame for the 2x3 item slot trays on the detail panel. */
+    static IGuiTexture trayFrame() {
+        return new GuiTextureGroup(
+                new ColorRectTexture(0xCC1A2A42),
+                new ColorBorderTexture(1, BORDER_BRIGHT)
+        );
+    }
+
+    /** Individual recessed item / experience slot box. */
+    static IGuiTexture slotBox() {
+        return new GuiTextureGroup(
+                new ColorRectTexture(0xFF132033),
+                new ColorBorderTexture(1, BORDER_SUBTLE)
+        );
+    }
+
     static IGuiTexture tab(boolean selected, boolean locked) {
         int bg = selected ? TAB_ACTIVE_BG : locked ? TAB_LOCKED_BG : TAB_IDLE_BG;
         int border = selected ? TEXT_GOLD : BORDER_SUBTLE;

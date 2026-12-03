@@ -1,11 +1,12 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
-import com.lowdragmc.lowdraglib2.gui.texture.ItemStackTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ItemSlot;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.List;
 
@@ -40,10 +41,15 @@ final class TechTreeDetailPanel {
     /** Confirm sprite is a 16x16 square; the hit rect is padded around it. */
     static final int[] CONFIRM_HIT = {165, 113, 22, 22};
 
-    private static final int CONSUME_CENTER_X = 71;
-    private static final int CONSUME_CENTER_Y = 105;
-    private static final int RESULT_CENTER_X = 231;
-    private static final int RESULT_CENTER_Y = 105;
+    private static final int SLOT_GAP = 2;
+    private static final int TRAY_PAD = 3;
+    private static final int TRAY_COLS = 3;
+    private static final int TRAY_ROWS = 2;
+    private static final int TRAY_W = TRAY_PAD * 2 + TRAY_COLS * SLOT + (TRAY_COLS - 1) * SLOT_GAP;
+    private static final int TRAY_H = TRAY_PAD * 2 + TRAY_ROWS * SLOT + (TRAY_ROWS - 1) * SLOT_GAP;
+    private static final int CONSUME_TRAY_X = 46;
+    private static final int RESULT_TRAY_X = 198;
+    private static final int TRAY_Y = 104;
 
     private TechTreeDetailPanel() {
     }
@@ -231,76 +237,71 @@ final class TechTreeDetailPanel {
     }
 
     /**
-     * Consumption stacks, laid out like the reference screen: one centre stack, a 3x2 block and a
-     * closing stack. Each stack is painted with a green/red mark from the last pre-check answer.
+     * Consumption stacks laid out in a framed 2x3 slot grid.
+     * Each populated stack carries a green/red mark from the last pre-check answer.
      */
     private static UIElement consumptionSlots(TreeSnapshot.NodeView node, CheckResult check) {
-        UIElement group = new UIElement();
-        group.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
-                .setWidth(BoardMetrics.WIDTH).setHeight(BoardMetrics.HEIGHT));
+        UIElement tray = slotTray("tech_tree_consume_tray", CONSUME_TRAY_X, TRAY_Y);
         List<ItemStack> consume = node.consume();
-        for (int i = 0; i < 8; i++) {
-            int x;
-            int y;
-            if (i == 0) {
-                x = 55;
-                y = 113;
-            } else if (i == 7) {
-                x = 119;
-                y = 113;
-            } else {
-                x = CONSUME_CENTER_X + ((i - 1) / 2) * SLOT;
-                y = CONSUME_CENTER_Y + ((i - 1) % 2) * SLOT;
-            }
+        int total = TRAY_ROWS * TRAY_COLS;
+        for (int i = 0; i < total; i++) {
+            int col = i % TRAY_COLS;
+            int row = i / TRAY_COLS;
+            int x = TRAY_PAD + col * (SLOT + SLOT_GAP);
+            int y = TRAY_PAD + row * (SLOT + SLOT_GAP);
             ItemStack shown = i < consume.size() ? consume.get(i) : ItemStack.EMPTY;
             boolean satisfied = check != null && !missingItem(check, shown);
-            group.addChild(stack(shown, x, y, satisfied));
+            tray.addChild(stack(shown, x, y, satisfied));
         }
-        return group;
+        return tray;
     }
 
+    /** Result stacks laid out in a matching framed 2x3 slot grid. */
     private static UIElement resultSlots(TreeSnapshot.NodeView node, CheckResult check) {
-        UIElement group = new UIElement();
-        group.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
-                .setWidth(BoardMetrics.WIDTH).setHeight(BoardMetrics.HEIGHT));
+        UIElement tray = slotTray("tech_tree_result_tray", RESULT_TRAY_X, TRAY_Y);
         List<ItemStack> results = check != null && !check.rewards().isEmpty()
                 ? check.rewards() : node.rewards();
-        int[][] positions = {{216, 113}, {231, 105}, {231, 121}, {247, 113}};
-        for (int i = 0; i < Math.min(positions.length, results.size()); i++) {
-            group.addChild(stack(results.get(i), positions[i][0], positions[i][1], false));
+        int total = TRAY_ROWS * TRAY_COLS;
+        for (int i = 0; i < total; i++) {
+            int col = i % TRAY_COLS;
+            int row = i / TRAY_COLS;
+            int x = TRAY_PAD + col * (SLOT + SLOT_GAP);
+            int y = TRAY_PAD + row * (SLOT + SLOT_GAP);
+            ItemStack shown = i < results.size() ? results.get(i) : ItemStack.EMPTY;
+            tray.addChild(stack(shown, x, y, false));
         }
-        return group;
+        return tray;
+    }
+
+    private static UIElement slotTray(String id, int x, int y) {
+        UIElement tray = new UIElement();
+        tray.setId(id);
+        tray.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, (float) x)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, (float) y)
+                .setWidth(TRAY_W).setHeight(TRAY_H));
+        tray.style(s -> s.background(WarThunderTheme.trayFrame()));
+        return tray;
     }
 
     /**
-     * One painted stack.
-     *
-     * <p>An empty stack still gets its frame, so the two blank corners of the consumption row read as
-     * empty slots instead of holes in the sheet.</p>
+     * One LDLib2 {@link ItemSlot} inside a recessed blueprint-blue slot box.
      */
     private static UIElement stack(ItemStack stack, int x, int y, boolean satisfied) {
-        UIElement slot = new UIElement();
+        ItemSlot slot = new ItemSlot();
         slot.setId("stack_" + x + "_" + y);
         slot.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
                 .setWidth(SLOT).setHeight(SLOT)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, (float) x)
                 .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, (float) y));
-        slot.style(s -> s.background(TechTreeTextures.slot()));
+        slot.style(s -> s.background(WarThunderTheme.slotBox()));
         if (stack != null && !stack.isEmpty()) {
+            slot.setItem(stack.copy());
             String count = stack.getCount() > 1 ? " x" + stack.getCount() : "";
             slot.style(s -> s.overlay(TechTreeTextures.slotMark(satisfied))
                     .tooltips(Component.translatable("%s%s", stack.getHoverName(), count)));
-            // The item icon is its own element so it can be painted smaller than the slot: drawn at full
-            // 16x16 the icons covered the slot frame and read as a solid block at the board's pixel scale.
-            UIElement icon = new UIElement();
-            int size = Math.round(16 * ICON_SCALE);
-            int inset = (SLOT - size) / 2;
-            icon.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
-                    .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, (float) inset)
-                    .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, (float) inset)
-                    .setWidth(size).setHeight(size));
-            icon.style(s -> s.overlay(new ItemStackTexture(stack)));
-            slot.addChild(icon);
+        } else {
+            slot.setItem(ItemStack.EMPTY);
         }
         return slot;
     }
@@ -312,33 +313,37 @@ final class TechTreeDetailPanel {
     }
 
     /**
-     * Experience requirement, drawn like 1.0 {@code ExpComponentBar}: a 9x11 bar plus the level number to
-     * its right, green when the player has it and red when not.
+     * Experience requirement, presented as an LDLib2 {@link ItemSlot} with the level count beside it.
      */
     private static UIElement experienceBar(TreeSnapshot.NodeView node, CheckResult check) {
         boolean enough = check != null ? check.enoughLevel() : enoughExperience(node);
         UIElement group = new UIElement();
+        group.setId("tech_tree_exp_box");
         group.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
-                .setWidth(40).setHeight(11)
-                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 174f)
-                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 108f));
+                .setWidth(44).setHeight(22)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 114f)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 113f));
+        group.style(s -> s.background(WarThunderTheme.trayFrame()));
 
-        UIElement bar = new UIElement();
-        bar.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
-                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 0f)
-                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 0f)
-                .setWidth(9).setHeight(11));
-        bar.style(s -> s.background(TechTreeTextures.expBar(enough)));
-        group.addChild(bar);
+        ItemSlot expSlot = new ItemSlot();
+        expSlot.setId("tech_tree_exp_slot");
+        expSlot.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 3f)
+                .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 3f)
+                .setWidth(SLOT).setHeight(SLOT));
+        expSlot.style(s -> s.background(WarThunderTheme.slotBox())
+                .overlay(TechTreeTextures.slotMark(enough)));
+        expSlot.setItem(new ItemStack(Items.EXPERIENCE_BOTTLE));
+        group.addChild(expSlot);
 
         if (node.level() > 0) {
             Label level = new Label();
             level.setText(Component.literal(String.valueOf(node.level())));
             level.textStyle(t -> t.textColor(enough ? 0xFF55FF55 : 0xFFFF5555).adaptiveHeight(true));
             level.layout(l -> l.setPositionType(org.appliedenergistics.yoga.YogaPositionType.ABSOLUTE)
-                    .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 12f)
-                    .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 1f)
-                    .setWidth(28).setHeight(10));
+                    .setPosition(org.appliedenergistics.yoga.YogaEdge.LEFT, 22f)
+                    .setPosition(org.appliedenergistics.yoga.YogaEdge.TOP, 6f)
+                    .setWidth(20).setHeight(10));
             group.addChild(level);
         }
         return group;
