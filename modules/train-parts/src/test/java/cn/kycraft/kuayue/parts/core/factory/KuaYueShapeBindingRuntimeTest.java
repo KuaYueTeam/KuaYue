@@ -10,10 +10,13 @@ import lib.kasuga.registration.minecraft.block.shape.BlockShapePlan;
 import lib.kasuga.registration.minecraft.block.shape.ShapeSlot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -43,6 +46,56 @@ class KuaYueShapeBindingRuntimeTest {
     @AfterEach
     void uninstall() {
         installed.forEach(BlockShapeBindings::uninstall);
+    }
+
+    @Test
+    void new25kEndFacesAllowStandingPlayersThroughOnlyWhenOpen() {
+        for (String id : List.of("new_end_face_25k_1", "new_end_face_25k_2",
+                "new_end_face_sliding_25k_1", "new_end_face_sliding_25k_2")) {
+            Block block = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("kuayue", id));
+            assertTrue(BlockShapeBindings.isInstalled(block), id);
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                BlockState closed = block.defaultBlockState()
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                        .setValue(BlockStateProperties.OPEN, false);
+                VoxelShape shut = closed.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+                VoxelShape open = closed.setValue(BlockStateProperties.OPEN, true)
+                        .getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+                String context = id + " facing " + facing;
+                // Sweep a standing player across the doorway above the two-pixel sill.
+                for (double center : List.of(0.45, 0.5, 0.55)) {
+                    VoxelShape player = endFaceProbe(facing, center - 0.3, 2.0 / 16, center + 0.3, 2.0 / 16 + 1.8);
+                    assertFalse(Shapes.joinIsNotEmpty(open, player, BooleanOp.AND), context);
+                    assertTrue(Shapes.joinIsNotEmpty(shut, player, BooleanOp.AND), context);
+                }
+                assertTrue(Shapes.joinIsNotEmpty(open, endFaceProbe(facing, 0.4, 0, 0.6, 0.1),
+                        BooleanOp.AND), context + " sill");
+                assertTrue(Shapes.joinIsNotEmpty(open, endFaceProbe(facing, 0.4, 2.2, 0.6, 2.3),
+                        BooleanOp.AND), context + " lintel");
+                assertTrue(Shapes.joinIsNotEmpty(open, endFaceProbe(facing, 0.01, 0.3, 0.05, 1.3),
+                        BooleanOp.AND), context + " jamb");
+                // The displaced door fills this area above the window cutout only in the open pose.
+                VoxelShape leaf = endFaceProbe(facing, 1.4, 2.02, 1.43, 2.1, 0.02, 0.055);
+                assertTrue(Shapes.joinIsNotEmpty(open, leaf, BooleanOp.AND), context + " open leaf");
+                assertFalse(Shapes.joinIsNotEmpty(shut, leaf, BooleanOp.AND), context + " closed leaf");
+            }
+        }
+    }
+
+    private static VoxelShape endFaceProbe(Direction facing, double left, double bottom, double right, double top) {
+        return endFaceProbe(facing, left, bottom, right, top, -1, 2);
+    }
+
+    private static VoxelShape endFaceProbe(
+            Direction facing, double left, double bottom, double right, double top, double front, double back
+    ) {
+        return switch (facing) {
+            case NORTH -> Shapes.box(left, bottom, front, right, top, back);
+            case EAST -> Shapes.box(1 - back, bottom, left, 1 - front, top, right);
+            case SOUTH -> Shapes.box(1 - right, bottom, 1 - back, 1 - left, top, 1 - front);
+            case WEST -> Shapes.box(front, bottom, 1 - right, back, top, 1 - left);
+            default -> throw new IllegalArgumentException("Expected horizontal facing");
+        };
     }
 
     @Test

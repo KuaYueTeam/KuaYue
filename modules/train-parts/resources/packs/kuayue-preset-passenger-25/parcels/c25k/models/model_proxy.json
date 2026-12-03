@@ -1,0 +1,20 @@
+{
+  "kuayue": [
+    "models/block/carriage/carriage25k/end_face/end_face_25k_1.bbmodel",
+    "models/block/carriage/carriage25k/end_face/end_face_25k_2.bbmodel",
+    "models/block/carriage/carriage25k/end_face/end_face_25k_3.bbmodel",
+    "models/block/carriage/carriage25k/end_face/end_face_original_25k_1.obj",
+    "models/block/carriage/carriage25k/end_face/end_face_original_25k_2.obj",
+    "models/block/carriage/carriage25k/end_face/end_face_original_25k_3.obj",
+    "models/block/carriage/carriage25k/end_face/end_face_sliding_25k_1.bbmodel",
+    "models/block/carriage/carriage25k/end_face/end_face_sliding_25k_2.bbmodel",
+    "models/block/carriage/carriage25k/end_face/end_face_sliding_25k_3.bbmodel",
+    "models/block/carriage/carriage25k/end_face/end_face_sliding_original_25k_1.obj",
+    "models/block/carriage/carriage25k/end_face/end_face_sliding_original_25k_2.obj",
+    "models/block/carriage/carriage25k/end_face/end_face_sliding_original_25k_3.obj",
+    "models/block/door/door_25k_left.bbmodel",
+    "models/block/door/door_25k_right.bbmodel",
+    "models/block/door/door_sliding_25k_left.bbmodel",
+    "models/block/door/door_sliding_25k_right.bbmodel"
+  ]
+}

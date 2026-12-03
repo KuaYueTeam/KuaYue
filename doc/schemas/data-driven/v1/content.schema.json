@@ -1346,6 +1346,9 @@
             "train_hinge_panel",
             "train_openable_window",
             "train_panel",
+            "train_panel_clip_door",
+            "train_panel_clip_end_face",
+            "train_panel_clip_double_rotate_door",
             "train_panel_proxy",
             "train_panel_proxy_clip",
             "train_panel_proxy_hinge",
@@ -1963,6 +1966,40 @@
                 "additionalProperties": false
               }
             }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "train_panel_clip_door"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/trainPanelClipDoorParams"
+              }
+            },
+            "required": ["block_entity"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": ["train_panel_clip_end_face", "train_panel_clip_double_rotate_door"]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/trainPanelClipEndFaceParams"
+              }
+            },
+            "required": ["params", "block_entity"]
           }
         },
         {
@@ -2944,6 +2981,28 @@
           "type": "integer"
         }
       },
+      "additionalProperties": false
+    },
+    "trainPanelClipDoorParams": {
+      "type": "object",
+      "properties": {
+        "shape_bindings": { "$ref": "#/$defs/shapeBindings" },
+        "multi_cell": { "$ref": "#/$defs/multiCellParams" },
+        "is_slide_door": { "type": "boolean" },
+        "render_shape": { "enum": ["invisible", "model", "entityblock_animated"] }
+      },
+      "additionalProperties": false
+    },
+    "trainPanelClipEndFaceParams": {
+      "type": "object",
+      "properties": {
+        "shape_bindings": { "$ref": "#/$defs/shapeBindings" },
+        "multi_cell": { "$ref": "#/$defs/multiCellParams" },
+        "door_type": {
+          "enum": ["fold", "slide", "slide_2", "slide_3", "rotate", "rotate_single_sided", "no_door"]
+        }
+      },
+      "required": ["door_type"],
       "additionalProperties": false
     },
     "trainPanelProxyClipParams": {
