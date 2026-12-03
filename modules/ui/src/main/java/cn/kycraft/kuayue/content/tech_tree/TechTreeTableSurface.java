@@ -99,6 +99,26 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     @Nullable
     private static WorldUiInputScreen pointerScreen;
 
+    /** Smooth camera lift-up / return transitions when entering and leaving the blueprint table UI. */
+    private static final long OPEN_CAM_DURATION_NS = 450_000_000L;
+    private static final long CLOSE_CAM_DURATION_NS = 350_000_000L;
+    private static long openCamStartNanos;
+    @Nullable
+    private static Vec3 openCamStartPos;
+    private static float openCamStartYaw;
+    private static float openCamStartPitch;
+
+    private static long closeCamStartNanos;
+    @Nullable
+    private static Vec3 closeCamStartPos;
+    private static float closeCamStartYaw;
+    private static float closeCamStartPitch;
+
+    @Nullable
+    private static Vec3 lastTableCamPos;
+    private static float lastTableCamYaw;
+    private static float lastTableCamPitch;
+
     private static final int CLOSE_WIDTH = 62;
     private static final int[] CENTER_CLOSE_HIT = {(BoardMetrics.WIDTH - CLOSE_WIDTH) / 2, 2, CLOSE_WIDTH, 13};
 
@@ -271,8 +291,15 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         resetTreeScroll();
         surface.closed = false;
         surface.attach();
+        table.onUiOpened();
         ensureSnapshot();
         pointerTable = surface;
+        var mainCamera = minecraft.gameRenderer.getMainCamera();
+        closeCamStartPos = null;
+        openCamStartPos = mainCamera.getPosition();
+        openCamStartYaw = mainCamera.getYRot();
+        openCamStartPitch = mainCamera.getXRot();
+        openCamStartNanos = System.nanoTime();
         pointerScreen = Constants.UI_BACKEND.openPointer();
     }
 
@@ -300,9 +327,25 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
     @Nullable
     static ClientCameraPose pointerCamera(Camera camera) {
         var minecraft = Minecraft.getInstance();
-        if (!isPointerOpen()) return null;
-        if (camera != minecraft.gameRenderer.getMainCamera()
-                || pointerTable == null || !pointerTable.isCurrentTable()) return null;
+        if (camera != minecraft.gameRenderer.getMainCamera()) return null;
+        if (!isPointerOpen()) {
+            if (closeCamStartPos == null || minecraft.player == null) return null;
+            float raw = Math.min(1f, (System.nanoTime() - closeCamStartNanos) / (float) CLOSE_CAM_DURATION_NS);
+            if (raw >= 1f) {
+                closeCamStartPos = null;
+                return null;
+            }
+            float t = raw * raw * (3f - 2f * raw);
+            Vec3 playerEye = minecraft.player.getEyePosition();
+            float playerYaw = minecraft.player.getYRot();
+            float playerPitch = minecraft.player.getXRot();
+            double arcY = 0.12 * Math.sin(Math.PI * t);
+            Vec3 pos = closeCamStartPos.lerp(playerEye, t).add(0.0, arcY, 0.0);
+            float yaw = closeCamStartYaw + net.minecraft.util.Mth.wrapDegrees(playerYaw - closeCamStartYaw) * t;
+            float pitch = closeCamStartPitch + (playerPitch - closeCamStartPitch) * t;
+            return new ClientCameraPose(pos, yaw, pitch);
+        }
+        if (pointerTable == null || !pointerTable.isCurrentTable()) return null;
 
         BlueprintTableBlockEntity table = pointerTable.table;
         Vector3f center = tableTransform(table).transformPosition(
@@ -324,6 +367,21 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
         double distance = depthToNearEdge + Math.max(distanceForWidth, distanceForHeight);
         Vec3 position = target.subtract(look.scale(distance));
 
+        // Smooth lift-up camera transition when entering the tech tree.
+        if (openCamStartPos != null && openCamStartNanos > 0L) {
+            float raw = Math.min(1f, (System.nanoTime() - openCamStartNanos) / (float) OPEN_CAM_DURATION_NS);
+            if (raw < 1f) {
+                float t = raw * raw * (3f - 2f * raw);
+                double arcY = 0.18 * Math.sin(Math.PI * t);
+                position = openCamStartPos.lerp(position, t).add(0.0, arcY, 0.0);
+                float deltaYaw = net.minecraft.util.Mth.wrapDegrees(yaw - openCamStartYaw);
+                yaw = openCamStartYaw + deltaYaw * t;
+                pitch = openCamStartPitch + (pitch - openCamStartPitch) * t;
+            } else {
+                openCamStartPos = null;
+            }
+        }
+
         float inspectT = pointerTable.detailPreview.inspectBlend();
         if (inspectT > 0f) {
             Vec3 modelCenter = pointerTable.detailPreview.inspectFocusPoint();
@@ -333,6 +391,9 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
             position = position.lerp(inspectCamPos, inspectT);
             pitch = pitch + (inspectPitch - pitch) * inspectT;
         }
+        lastTableCamPos = position;
+        lastTableCamYaw = yaw;
+        lastTableCamPitch = pitch;
         return new ClientCameraPose(position, yaw, pitch);
     }
 
@@ -554,6 +615,14 @@ final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Ren
 
     private void closeBoard() {
         closed = true;
+        if (lastTableCamPos != null) {
+            closeCamStartPos = lastTableCamPos;
+            closeCamStartYaw = lastTableCamYaw;
+            closeCamStartPitch = lastTableCamPitch;
+            closeCamStartNanos = System.nanoTime();
+        }
+        openCamStartPos = null;
+        table.onUiClosed();
         detach();
         TechTreeScreen.clearMenuFocus();
         refresh();

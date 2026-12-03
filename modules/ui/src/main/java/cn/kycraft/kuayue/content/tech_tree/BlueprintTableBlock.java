@@ -16,6 +16,8 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
 import javax.annotation.Nullable;
@@ -29,6 +31,7 @@ import javax.annotation.Nullable;
 public class BlueprintTableBlock extends HorizontalDirectionalBlock implements EntityBlock, TechTreeMenuHost {
 
     public static final MapCodec<BlueprintTableBlock> CODEC = simpleCodec(BlueprintTableBlock::new);
+    public static final BooleanProperty LIT = BlockStateProperties.LIT;
 
     @Override
     protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
@@ -37,12 +40,12 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
 
     public BlueprintTableBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(LIT, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING);
+        builder.add(FACING, LIT);
     }
 
     @Override
@@ -95,6 +98,7 @@ public class BlueprintTableBlock extends HorizontalDirectionalBlock implements E
     private static void tickBoard(Level level, BlockPos pos, BlockState state, BlockEntity entity) {
         if (entity instanceof BlueprintTableBlockEntity table) {
             TechTreeTableSurface.ensureMounted(table);
+            table.tickLamp();
         }
     }
 

@@ -1,5 +1,11 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import lib.kasuga.rendering.effect.EffectHandle;
+import lib.kasuga.rendering.effect.builtin.light.WorldLight;
+import lib.kasuga.rendering.effect.builtin.light.WorldLights;
+import lib.kasuga.rendering.lighting.LightColor;
+import lib.kasuga.rendering.lighting.LightSource;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -18,8 +24,104 @@ public class BlueprintTableBlockEntity extends BlockEntity {
 
     private String selectedGroup = "";
 
+    private enum LampState { OFF, IGNITING, ON, COOLING }
+    /** Delay in ticks (~2s) before the desk lamp turns off after leaving the UI. */
+    private static final int LAMP_OFF_DELAY_TICKS = 40;
+    private static final LightColor LAMP_COLOR = new LightColor(1.0f, 0.86f, 0.62f);
+    private static final float LAMP_RANGE = 2.8f;
+    private static final float LAMP_INTENSITY = 2.2f;
+    private LampState lampState = LampState.OFF;
+    private int lampTicks;
+    private EffectHandle<WorldLight> lampLight;
+
     public BlueprintTableBlockEntity(BlockPos pos, BlockState state) {
         super(BlueprintTableRegistry.BLOCK_ENTITY.getEntry(), pos, state);
+    }
+
+    /** Starts the double-flicker ignition sequence when the player opens the blueprint UI. */
+    void onUiOpened() {
+        lampState = LampState.IGNITING;
+        lampTicks = 0;
+        applyLampLit(true);
+    }
+
+    /** Keeps the lamp lit briefly after leaving the UI, then turns it off. */
+    void onUiClosed() {
+        if (lampState == LampState.OFF) return;
+        lampState = LampState.COOLING;
+        lampTicks = 0;
+        applyLampLit(true);
+    }
+
+    /** Advances the client-side desk lamp flicker & delayed shutoff state machine. */
+    void tickLamp() {
+        if (level == null || !level.isClientSide) return;
+        switch (lampState) {
+            case OFF, ON -> { }
+            case IGNITING -> {
+                lampTicks++;
+                // Flash 1: ticks 0..2 ON, 3..5 OFF; Flash 2: ticks 6..8 ON, 9..11 OFF; 12+ steady ON.
+                boolean lit = lampTicks < 3 || (lampTicks >= 6 && lampTicks < 9) || lampTicks >= 12;
+                applyLampLit(lit);
+                if (lampTicks >= 12) {
+                    lampState = LampState.ON;
+                }
+            }
+            case COOLING -> {
+                lampTicks++;
+                if (lampTicks >= LAMP_OFF_DELAY_TICKS) {
+                    lampState = LampState.OFF;
+                    applyLampLit(false);
+                }
+            }
+        }
+    }
+
+    private void applyLampLit(boolean lit) {
+        if (level == null || !level.isClientSide) return;
+        updateDynamicLight(lit);
+        BlockState state = getBlockState();
+        if (!state.hasProperty(BlueprintTableBlock.LIT)) return;
+        if (state.getValue(BlueprintTableBlock.LIT) == lit) return;
+        level.setBlock(worldPosition, state.setValue(BlueprintTableBlock.LIT, lit),
+                net.minecraft.world.level.block.Block.UPDATE_CLIENTS
+                        | net.minecraft.world.level.block.Block.UPDATE_IMMEDIATE);
+    }
+
+    private void updateDynamicLight(boolean lit) {
+        if (!(level instanceof ClientLevel clientLevel) || !WorldLights.ready()) return;
+        if (!lit && lampState == LampState.OFF) {
+            releaseDynamicLight();
+            return;
+        }
+        LightSource source = LightSource.point(
+                        worldPosition.getX() + 0.5,
+                        worldPosition.getY() + 1.55,
+                        worldPosition.getZ() + 0.5)
+                .range(LAMP_RANGE)
+                .color(LAMP_COLOR)
+                .intensity(lit ? LAMP_INTENSITY : 0f)
+                .build();
+        if (lampLight == null || !lampLight.isActive()) {
+            if (lit) {
+                lampLight = WorldLights.spawn(clientLevel, source);
+            }
+        } else {
+            lampLight.effect().source(source);
+        }
+    }
+
+    private void releaseDynamicLight() {
+        if (lampLight != null) {
+            lampLight.remove();
+            lampLight = null;
+        }
+    }
+
+    @Override
+    public void setRemoved() {
+        releaseDynamicLight();
+        super.setRemoved();
     }
 
     @Override

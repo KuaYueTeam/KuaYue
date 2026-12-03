@@ -18,7 +18,8 @@ public final class BlueprintTableRegistry {
             BlockReg.of("blueprint_table", properties -> new BlueprintTableBlock(properties
                             .strength(2.5f, 6.0f)
                             .sound(SoundType.WOOD)
-                            .noOcclusion()))
+                            .noOcclusion()
+                            .lightLevel(state -> state.getValue(BlueprintTableBlock.LIT) ? 10 : 0)))
                     .withBlockItem("blueprint_table", () -> (block, props) -> new net.minecraft.world.item.BlockItem(block, props))
                     .setParent(TechTreeSystem.REGISTRY);
 
