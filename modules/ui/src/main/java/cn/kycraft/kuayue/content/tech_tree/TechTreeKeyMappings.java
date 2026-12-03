@@ -11,21 +11,21 @@ import org.lwjgl.glfw.GLFW;
 /**
  * Configurable key bindings for 3D vehicle inspection on the blueprint table.
  */
-final class TechTreeKeyMappings {
+public final class TechTreeKeyMappings {
 
     private static final String CATEGORY = "key.categories.kuayue.tech_tree";
 
-    static final KeyMapping PITCH_UP = new KeyMapping(
+    public static final KeyMapping PITCH_UP = new KeyMapping(
             "key.kuayue.inspect_pitch_up", KeyConflictContext.GUI, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_W, CATEGORY);
-    static final KeyMapping PITCH_DOWN = new KeyMapping(
+    public static final KeyMapping PITCH_DOWN = new KeyMapping(
             "key.kuayue.inspect_pitch_down", KeyConflictContext.GUI, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_S, CATEGORY);
-    static final KeyMapping YAW_LEFT = new KeyMapping(
+    public static final KeyMapping YAW_LEFT = new KeyMapping(
             "key.kuayue.inspect_yaw_left", KeyConflictContext.GUI, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_A, CATEGORY);
-    static final KeyMapping YAW_RIGHT = new KeyMapping(
+    public static final KeyMapping YAW_RIGHT = new KeyMapping(
             "key.kuayue.inspect_yaw_right", KeyConflictContext.GUI, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_D, CATEGORY);
-    static final KeyMapping ROLL_LEFT = new KeyMapping(
+    public static final KeyMapping ROLL_LEFT = new KeyMapping(
             "key.kuayue.inspect_roll_left", KeyConflictContext.GUI, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_UP, CATEGORY);
-    static final KeyMapping ROLL_RIGHT = new KeyMapping(
+    public static final KeyMapping ROLL_RIGHT = new KeyMapping(
             "key.kuayue.inspect_roll_right", KeyConflictContext.GUI, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_DOWN, CATEGORY);
 
     private static final KeyMapping[] ALL = {
@@ -35,7 +35,7 @@ final class TechTreeKeyMappings {
     private TechTreeKeyMappings() {
     }
 
-    static void register(IEventBus modEventBus) {
+    public static void register(IEventBus modEventBus) {
         modEventBus.addListener(TechTreeKeyMappings::onRegisterKeyMappings);
     }
 
@@ -45,7 +45,7 @@ final class TechTreeKeyMappings {
         }
     }
 
-    static boolean isPressed(long window, KeyMapping mapping) {
+    public static boolean isPressed(long window, KeyMapping mapping) {
         InputConstants.Key key = mapping.getKey();
         if (key.equals(InputConstants.UNKNOWN)) return false;
         if (key.getType() == InputConstants.Type.MOUSE) {
@@ -54,14 +54,14 @@ final class TechTreeKeyMappings {
         return InputConstants.isKeyDown(window, key.getValue());
     }
 
-    static boolean matches(int keyCode, int scanCode) {
+    public static boolean matches(int keyCode, int scanCode) {
         for (KeyMapping mapping : ALL) {
             if (mapping.matches(keyCode, scanCode)) return true;
         }
         return false;
     }
 
-    static Component hintText() {
+    public static Component hintText() {
         return Component.translatableWithFallback(
                 "tech_tree.inspect.hint",
                 "%s/%s Pitch · %s/%s Yaw · %s/%s Roll · ESC Back",

@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
+
 import cn.kycraft.kuayue.KuaYue;
 import lib.kasuga.registration.Registry;
 import org.slf4j.Logger;
@@ -22,15 +24,15 @@ public final class TechTreeSystem {
     private TechTreeSystem() {
     }
 
-    static void logInfo(String message, Object... args) {
+    public static void logInfo(String message, Object... args) {
         LOGGER.info(message, args);
     }
 
-    static void logWarn(String message, Object... args) {
+    public static void logWarn(String message, Object... args) {
         LOGGER.warn(message, args);
     }
 
-    static void logError(String message, Throwable error) {
+    public static void logError(String message, Throwable error) {
         LOGGER.error(message, error);
     }
 }

@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.content.tech_tree.net.TechTreePushes;
+
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;

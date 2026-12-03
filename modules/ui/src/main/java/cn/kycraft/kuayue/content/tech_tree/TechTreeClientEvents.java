@@ -1,5 +1,10 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.content.tech_tree.block.BlueprintTableBlockEntity;
+import cn.kycraft.kuayue.content.tech_tree.screen.TechTreeScreen;
+import cn.kycraft.kuayue.content.tech_tree.screen.TechTreeTableSurface;
+import cn.kycraft.kuayue.content.tech_tree.screen.WarThunderTheme;
+
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;

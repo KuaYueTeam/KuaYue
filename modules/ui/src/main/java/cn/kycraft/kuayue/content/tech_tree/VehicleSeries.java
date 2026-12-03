@@ -1,10 +1,12 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
+import cn.kycraft.kuayue.content.tech_tree.net.TreeSnapshot;
+
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 
-enum VehicleSeries {
+public enum VehicleSeries {
     MATERIALS("Materials", "weathering_resistant_steel_ingot", "weathering_resistant_steel_board",
             "weathering_resistant_steel_pole"),
     PASSENGER_22("Type 22", "carriage_22"),
@@ -19,9 +21,9 @@ enum VehicleSeries {
     ASSEMBLY("Assembly", "carriage_marshalled"),
     EMU("EMU", "carriage_cr200j");
 
-    static final ResourceLocation GROUP = ResourceLocation.fromNamespaceAndPath("kuayue", "carriage_blueprint_group");
+    public static final ResourceLocation GROUP = ResourceLocation.fromNamespaceAndPath("kuayue", "carriage_blueprint_group");
 
-    final String fallbackName;
+    public final String fallbackName;
     private final List<String> vehicles;
 
     VehicleSeries(String fallbackName, String... vehicles) {
@@ -29,7 +31,7 @@ enum VehicleSeries {
         this.vehicles = List.of(vehicles);
     }
 
-    List<TreeSnapshot.NodeView> nodes() {
+    public List<TreeSnapshot.NodeView> nodes() {
         return vehicles.stream()
                 .map(vehicle -> new NodeLocation(GROUP.getNamespace(), GROUP.getPath(), nodeName(vehicle)))
                 .map(ClientTreeState.nodes()::get)
@@ -37,18 +39,18 @@ enum VehicleSeries {
                 .toList();
     }
 
-    net.minecraft.network.chat.Component caption() {
+    public net.minecraft.network.chat.Component caption() {
         return net.minecraft.network.chat.Component.translatableWithFallback(
                 "tech_tree.vehicle_series." + name().toLowerCase(java.util.Locale.ROOT), fallbackName);
     }
 
-    String progress() {
+    public String progress() {
         var entries = nodes();
         long completed = entries.stream().filter(node -> ClientTreeState.unlocked(node.location())).count();
         return completed + "/" + entries.size();
     }
 
-    List<VehicleSeries> missingPrerequisites() {
+    public List<VehicleSeries> missingPrerequisites() {
         var prerequisites = new java.util.LinkedHashSet<VehicleSeries>();
         for (var node : nodes()) {
             for (NodeLocation parent : node.prev()) {
@@ -63,7 +65,7 @@ enum VehicleSeries {
         return "node_" + vehicle + (this == MATERIALS ? "" : "_blueprint");
     }
 
-    static VehicleSeries of(NodeLocation location) {
+    public static VehicleSeries of(NodeLocation location) {
         if (!GROUP.equals(location.groupId())) return null;
         for (VehicleSeries series : values()) {
             for (String vehicle : series.vehicles) {

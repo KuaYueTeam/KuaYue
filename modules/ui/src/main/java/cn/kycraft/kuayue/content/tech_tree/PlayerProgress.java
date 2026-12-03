@@ -16,7 +16,7 @@ public final class PlayerProgress {
      * Resolved lazily: the attachment registry does not exist while the mod object is being constructed,
      * so the holder must not be dereferenced during {@code @PostConstruct}.
      */
-    static Supplier<AttachmentType<UnlockState>> SUPPLIER;
+    public static Supplier<AttachmentType<UnlockState>> SUPPLIER;
 
     /** @deprecated resolve through {@link #of(ServerPlayer)} so the supplier is honoured. */
     @Deprecated

@@ -1,12 +1,12 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
-import com.google.gson.JsonObject;
+import cn.kycraft.kuayue.content.tech_tree.data.TechTreeSchema;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Parsed but not yet linked definition of one tech tree group (one JSON file). */
+/** Parsed but not yet linked definition of one tech tree group. */
 public final class GroupData {
 
     public final String namespace;
@@ -22,34 +22,25 @@ public final class GroupData {
     public final HideRules hide;
     public final Map<String, NodeData> nodes = new LinkedHashMap<>();
 
-    GroupData(String namespace, JsonObject json) {
-        this.namespace = namespace;
-        this.id = TechTreeJson.id(json);
+    public GroupData(ResourceLocation id, TechTreeSchema.GroupSchema schema) {
+        this.id = id;
+        this.namespace = id.getNamespace();
         this.identifier = id.getPath();
-        this.nameKey = TechTreeJson.str(json, "name", "");
-        this.descriptionKey = TechTreeJson.str(json, "description", "");
-        this.icon = TechTreeJson.str(json, "icon", "minecraft:barrier");
-        String cover = TechTreeJson.str(json, "cover", "");
-        this.cover = cover.isEmpty() ? null : ResourceLocation.parse(cover);
-        this.rootNode = TechTreeJson.str(json, "root_node", "");
-        this.initialVisibility = TechTreeJson.bool(json, "initial_visibility", false);
+        this.nameKey = schema.name != null ? schema.name : "";
+        this.descriptionKey = schema.description != null ? schema.description : "";
+        this.icon = schema.icon != null && !schema.icon.isEmpty() ? schema.icon : "minecraft:barrier";
+        this.cover = schema.cover != null && !schema.cover.isEmpty() ? ResourceLocation.parse(schema.cover) : null;
+        this.rootNode = schema.rootNode != null ? schema.rootNode : "";
+        this.initialVisibility = schema.initialVisibility;
+        this.requiredPercentage = schema.requiredPercentage();
+        this.hide = schema.hide != null ? HideRules.fromSchema(schema.hide, this) : HideRules.NONE;
 
-        int percentage = 100;
-        JsonObject unlockCondition = TechTreeJson.object(json, "unlock_condition");
-        if (unlockCondition.has("percentage")) {
-            percentage = (int) Math.ceil(unlockCondition.get("percentage").getAsDouble());
-        } else if (json.has("unlock_condition") && json.get("unlock_condition").isJsonPrimitive()) {
-            percentage = (int) Math.ceil(json.get("unlock_condition").getAsDouble());
-        }
-        this.requiredPercentage = percentage;
-        this.hide = json.has("hide") && json.get("hide").isJsonObject()
-                ? HideRules.parse(TechTreeJson.object(json, "hide"), this)
-                : HideRules.NONE;
-
-        for (Map.Entry<String, com.google.gson.JsonElement> entry : TechTreeJson.object(json, "nodes").entrySet()) {
-            if (!entry.getValue().isJsonObject()) continue;
-            NodeData node = new NodeData(this, entry.getKey(), entry.getValue().getAsJsonObject());
-            nodes.put(node.identifier, node);
+        if (schema.nodes != null) {
+            for (Map.Entry<String, TechTreeSchema.NodeSchema> entry : schema.nodes.entrySet()) {
+                if (entry.getValue() == null) continue;
+                NodeData node = new NodeData(this, entry.getKey(), entry.getValue());
+                nodes.put(node.identifier, node);
+            }
         }
     }
 

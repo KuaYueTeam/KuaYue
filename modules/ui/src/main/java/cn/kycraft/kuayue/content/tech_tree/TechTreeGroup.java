@@ -25,7 +25,7 @@ public final class TechTreeGroup {
     private final List<NodeLocation> incoming = new ArrayList<>();
     private TechTreeNode root;
 
-    TechTreeGroup(GroupData data) {
+    public TechTreeGroup(GroupData data) {
         this.data = data;
         this.id = data.id;
         this.nameKey = data.nameKey;
@@ -35,11 +35,11 @@ public final class TechTreeGroup {
         this.initialVisibility = data.initialVisibility;
     }
 
-    void addNode(TechTreeNode node) {
+    public void addNode(TechTreeNode node) {
         nodes.put(node.location, node);
     }
 
-    void link() {
+    public void link() {
         root = nodes.get(data.root());
         for (TechTreeNode node : nodes.values()) {
             for (NodeLocation next : node.data.nextNodes) {
@@ -59,7 +59,7 @@ public final class TechTreeGroup {
         }
     }
 
-    void addIncoming(NodeLocation from) {
+    public void addIncoming(NodeLocation from) {
         incoming.add(from);
     }
 

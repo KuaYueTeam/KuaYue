@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
-import com.google.gson.JsonObject;
+import cn.kycraft.kuayue.content.tech_tree.data.TechTreeSchema;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -26,16 +26,19 @@ public final class HideRules {
         this.nodes = List.copyOf(nodes);
     }
 
-    public static HideRules parse(JsonObject json, GroupData group) {
-        if (json == null) return NONE;
-        JsonObject condition = TechTreeJson.object(json, "condition");
-        List<String> namespaces = TechTreeJson.strings(condition, "contains_namespaces");
+    public static HideRules fromSchema(TechTreeSchema.HideSchema schema, GroupData group) {
+        if (schema == null || schema.condition == null) return NONE;
+        TechTreeSchema.HideConditionSchema condition = schema.condition;
+        List<String> namespaces = condition.containsNamespaces != null ? condition.containsNamespaces : List.of();
         List<ResourceLocation> advancements = new ArrayList<>();
-        TechTreeJson.strings(condition, "advancements")
-                .forEach(raw -> advancements.add(ResourceLocation.parse(raw)));
+        if (condition.advancements != null) {
+            condition.advancements.forEach(raw -> advancements.add(ResourceLocation.parse(raw)));
+        }
         List<NodeLocation> nodes = new ArrayList<>();
-        TechTreeJson.strings(condition, "nodes").forEach(raw ->
-                nodes.add(NodeLocation.parse(group.namespace, group.identifier, raw)));
+        if (condition.nodes != null) {
+            condition.nodes.forEach(raw ->
+                    nodes.add(NodeLocation.parse(group.namespace, group.identifier, raw)));
+        }
         if (namespaces.isEmpty() && advancements.isEmpty() && nodes.isEmpty()) return NONE;
         return new HideRules(namespaces, advancements, nodes);
     }

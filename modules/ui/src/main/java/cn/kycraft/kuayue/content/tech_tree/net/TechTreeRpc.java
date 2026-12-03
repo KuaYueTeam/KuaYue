@@ -5,8 +5,6 @@ import cn.kycraft.kuayue.content.tech_tree.CheckResult;
 import cn.kycraft.kuayue.content.tech_tree.ClientTreeState;
 import cn.kycraft.kuayue.content.tech_tree.ServerCheck;
 import cn.kycraft.kuayue.content.tech_tree.ServerUnlock;
-import cn.kycraft.kuayue.content.tech_tree.TechTreeServerSessions;
-import cn.kycraft.kuayue.content.tech_tree.TreeSnapshot;
 import lib.kasuga.core.networking.rpc.RpcApi;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
