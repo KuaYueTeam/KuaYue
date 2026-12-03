@@ -1,0 +1,8 @@
+{
+  "kuayue": [
+    "models/block/df11g/door/door_cabin_df11g_left.bbmodel",
+    "models/block/df11g/door/door_cabin_df11g_right.bbmodel",
+    "models/block/df11g/door/door_equip_room_df11g_left.bbmodel",
+    "models/block/df11g/door/door_equip_room_df11g_right.bbmodel"
+  ]
+}

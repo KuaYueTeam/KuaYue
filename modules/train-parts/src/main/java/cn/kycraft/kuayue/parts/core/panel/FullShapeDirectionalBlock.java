@@ -32,6 +32,6 @@ public class FullShapeDirectionalBlock extends TrainPanelBlock {
 
     @Override
     public VoxelShape getCollisionShape(BlockState pState, BlockGetter pLevel, BlockPos pPos, CollisionContext pContext) {
-        return Shapes.block();
+        return getShape(pState, pLevel, pPos, pContext);
     }
 }

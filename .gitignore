@@ -13,30 +13,22 @@ out
 *.iml
 .idea
 
-# Gradle caches and build outputs (including subprojects)
-build/
-.gradle/
+# gradle
+build
+.gradle
 
-# Minecraft development runs and generated resources
+# other
 eclipse
-run/
-runs/
-run-data/
-repo/
-compiled/
-
-# Runtime logs and JVM crash reports
-logs/
-crash-reports/
-*.log
-
-# Local editor and OS files
-.vscode/
+run
+runs
+run-data
 .DS_Store
-Thumbs.db
-Desktop.ini
+.vscode/
 
-# Ignore Markdown outside the root documentation directories
-*.md
-!/doc/**/*.md
-!/docs/**/*.md
+repo
+
+compiled
+
+# Local planning documents
+/doc/local/
+/plan_detailed*/

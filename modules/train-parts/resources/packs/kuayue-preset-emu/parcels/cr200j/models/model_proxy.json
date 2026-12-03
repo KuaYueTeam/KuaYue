@@ -1,0 +1,10 @@
+{
+  "kuayue": [
+    "models/block/carriage/carriage_marshalled_cr200j/door/door_cabin_marshalled_cr200j_left.bbmodel",
+    "models/block/carriage/carriage_marshalled_cr200j/door/door_cabin_marshalled_cr200j_right.bbmodel",
+    "models/block/carriage/carriage_marshalled_cr200j/door/door_marshalled_cr200j_2_left.bbmodel",
+    "models/block/carriage/carriage_marshalled_cr200j/door/door_marshalled_cr200j_2_right.bbmodel",
+    "models/block/carriage/carriage_marshalled_cr200j/door/door_marshalled_cr200j_left.bbmodel",
+    "models/block/carriage/carriage_marshalled_cr200j/door/door_marshalled_cr200j_right.bbmodel"
+  ]
+}

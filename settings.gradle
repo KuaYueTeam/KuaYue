@@ -28,6 +28,7 @@ include ':modules:decoration'
 include ':modules:train-parts'
 include ':modules:scheduling'
 include ':modules:overhead_line'
+include ':modules:ui'
 
 include ':temporal:migration'
 include 'temporal:migration'

@@ -6,6 +6,7 @@ import cn.kycraft.kuayue.provisions.block.ParticlesDrinkBlock;
 import cn.kycraft.kuayue.provisions.block.PlacementFoodBlock;
 import cn.kycraft.kuayue.provisions.block.SoakedInstantNoodlesBlock;
 import cn.kycraft.kuayue.provisions.block.TrainDietBoxBlock;
+import cn.kycraft.kuayue.provisions.food.effect.AllEffects;
 import cn.kycraft.kuayue.provisions.item.HandHeldFoodItem;
 import cn.kycraft.kuayue.provisions.item.PlacementFoodBlockItem;
 import com.google.gson.JsonObject;
@@ -13,10 +14,13 @@ import lib.kasuga.registration.Reg;
 import lib.kasuga.registration.factory.FactoryRegistry;
 import lib.kasuga.registration.minecraft.block.BlockReg;
 import lib.kasuga.registration.minecraft.item.ItemReg;
-import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
@@ -36,6 +40,18 @@ public final class ProvisionsFactories {
     public static final String SOAKED_NOODLES = "soaked_noodles";
     public static final String PLACEMENT_FOOD = "placement_food";
     public static final String DRIED_NOODLES = "dried_noodles";
+
+    private static final FoodProperties DIET_BOX_FOOD = new FoodProperties.Builder()
+            .nutrition(9).saturationModifier(0.5F).alwaysEdible()
+            .effect(() -> new MobEffectInstance(MobEffects.REGENERATION, 100), 1.0F)
+            .build();
+    private static final FoodProperties DRIED_NOODLES_FOOD = new FoodProperties.Builder()
+            .nutrition(6).saturationModifier(0.5F)
+            .build();
+    private static final FoodProperties SOAKED_NOODLES_FOOD = new FoodProperties.Builder()
+            .nutrition(10).saturationModifier(0.5F).alwaysEdible()
+            .effect(() -> new MobEffectInstance(AllEffects.WARM.getHolder(), AllEffects.WARM_DURATION_2MIN), 1.0F)
+            .build();
 
     private ProvisionsFactories() {
     }
@@ -61,48 +77,49 @@ public final class ProvisionsFactories {
                     (java.util.function.Function<net.minecraft.world.level.block.state.BlockBehaviour.Properties, TrainDietBoxBlock>)
                             p -> new TrainDietBoxBlock(p, FoodType.fromString(param(params, "food_type")),
                                     remainderId(params)));
-            reg.withBlockItem(id, itemSupplier(params));
+            reg.withBlockItem(id, itemSupplier(params, DIET_BOX_FOOD));
             return (Reg<BlockReg<?>, Block>) (Reg<?, ?>) reg;
-        });
+        }, true);
 
         FactoryRegistry.register(DRINK, (id, params) -> {
             BlockReg<ParticlesDrinkBlock> reg = BlockReg.of(id,
                     (java.util.function.Function<net.minecraft.world.level.block.state.BlockBehaviour.Properties, ParticlesDrinkBlock>)
                             p -> new ParticlesDrinkBlock(p, FoodType.fromString(param(params, "food_type")),
-                                    boolParam(params, "has_particle", true)));
+                                    boolParam(params, "has_particle", true), remainderId(params)));
             reg.withBlockItem(id, () -> (block, props) -> new cn.kycraft.kuayue.provisions.food.DrinkCanItem(
                     block, props, drinkFood(params), remainderItem(params)));
             return (Reg<BlockReg<?>, Block>) (Reg<?, ?>) reg;
-        });
+        }, true);
 
         FactoryRegistry.register(PLACEMENT_FOOD, (id, params) -> {
             BlockReg<PlacementFoodBlock> reg = BlockReg.of(id,
                     (java.util.function.Function<net.minecraft.world.level.block.state.BlockBehaviour.Properties, PlacementFoodBlock>)
                             p -> new PlacementFoodBlock(p, FoodType.fromString(param(params, "food_type"))));
-            reg.withBlockItem(id, itemSupplier(params));
+            reg.withBlockItem(id, itemSupplier(params, null));
             return (Reg<BlockReg<?>, Block>) (Reg<?, ?>) reg;
-        });
+        }, true);
 
         FactoryRegistry.register(DRIED_NOODLES, (id, params) -> {
             BlockReg<DriedInstantNoodlesBlock> reg = BlockReg.of(id,
                     (java.util.function.Function<net.minecraft.world.level.block.state.BlockBehaviour.Properties, DriedInstantNoodlesBlock>)
                             p -> new DriedInstantNoodlesBlock(p, FoodType.fromString(param(params, "food_type"))));
             reg.withBlockItem(id, () -> (block, props) -> new cn.kycraft.kuayue.provisions.item.DriedInstantNoodlesBlockItem(
-                    block, props, boolParam(params, "has_tooltip", true)));
+                    block, props.food(DRIED_NOODLES_FOOD), boolParam(params, "has_tooltip", true)));
             return (Reg<BlockReg<?>, Block>) (Reg<?, ?>) reg;
-        });
+        }, true);
 
         FactoryRegistry.register(SOAKED_NOODLES, (id, params) -> {
             BlockReg<SoakedInstantNoodlesBlock> reg = BlockReg.of(id,
                     (java.util.function.Function<net.minecraft.world.level.block.state.BlockBehaviour.Properties, SoakedInstantNoodlesBlock>)
                             SoakedInstantNoodlesBlock::new);
-            reg.withBlockItem(id, itemSupplier(params));
+            reg.withBlockItem(id, itemSupplier(params, SOAKED_NOODLES_FOOD));
             return (Reg<BlockReg<?>, Block>) (Reg<?, ?>) reg;
-        });
+        }, true);
     }
 
-    private static Supplier<BiFunction<Block, Item.Properties, BlockItem>> itemSupplier(JsonObject params) {
-        return () -> (block, props) -> new PlacementFoodBlockItem(block, props,
+    private static Supplier<BiFunction<Block, Item.Properties, BlockItem>> itemSupplier(
+            JsonObject params, @Nullable FoodProperties food) {
+        return () -> (block, props) -> new PlacementFoodBlockItem(block, food == null ? props : props.food(food),
                 boolParam(params, "has_tooltip", true));
     }
 
