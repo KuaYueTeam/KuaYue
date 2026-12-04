@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.parts.core.panel.TrainPanelBlock;
 import cn.kycraft.kuayue.parts.core.panel.TrainPanelProperties;
 import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
+import cn.kycraft.kuayue.signage.data.PanelColorPalette;
 import cn.kycraft.kuayue.signage.data.SimpleSignData;
 import cn.kycraft.kuayue.signage.init.SignageRegistries;
 import cn.kycraft.kuayue.signage.menu.CarriageTypeSignMenu;
@@ -39,7 +40,7 @@ public class EditablePanelBlockEntity extends BlockEntity implements MenuProvide
 
     public EditablePanelBlockEntity(BlockPos pos, BlockState state) {
         super(SignageRegistries.EDITABLE_PANEL_BE.getEntry(), pos, state);
-        this.panelData = createDefaultData(getEditType(state));
+        this.panelData = createDefaultData(getEditType(state), state);
     }
 
     private static TrainPanelProperties.EditType getEditType(BlockState state) {
@@ -50,9 +51,27 @@ public class EditablePanelBlockEntity extends BlockEntity implements MenuProvide
     }
 
     public static CompoundTag createDefaultData(TrainPanelProperties.EditType editType) {
+        return createDefaultData(editType, null);
+    }
+
+    public static CompoundTag createDefaultData(TrainPanelProperties.EditType editType, @Nullable BlockState state) {
         return switch (editType) {
-            case LAQUERED -> LaqueredBoardData.createDefault().toTag();
-            case TYPE -> CarriageTypeSignData.createDefault().toTag();
+            case LAQUERED -> {
+                LaqueredBoardData data = LaqueredBoardData.createDefault();
+                if (state != null) {
+                    data.setColor(PanelColorPalette.resolve(state).color());
+                }
+                yield data.toTag();
+            }
+            case TYPE -> {
+                CarriageTypeSignData data = CarriageTypeSignData.createDefault();
+                if (state != null) {
+                    PanelColorPalette.SeriesDefaults defaults = PanelColorPalette.resolve(state);
+                    data.setColor(defaults.color());
+                    data.setField(3, defaults.modelCode());
+                }
+                yield data.toTag();
+            }
             case SPEED -> SimpleSignData.createDefaultSpeed().toTag();
             case NUM -> SimpleSignData.createDefaultNum().toTag();
             case NONE -> new CompoundTag();

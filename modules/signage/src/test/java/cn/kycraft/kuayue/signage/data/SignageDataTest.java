@@ -125,4 +125,46 @@ class SignageDataTest {
         }
         assertFalse(EditablePanelBlockEntity.isValidData(TrainPanelProperties.EditType.NONE, new CompoundTag()));
     }
+
+    @Test
+    void panelColorPaletteResolvesSeriesDefaults() {
+        PanelColorPalette.SeriesDefaults c25g = PanelColorPalette.resolveByPath("panel_bottom_25g");
+        assertEquals(PanelColorPalette.COLOR_25G_RED, c25g.color());
+        assertEquals("25G", c25g.modelCode());
+
+        PanelColorPalette.SeriesDefaults c25k = PanelColorPalette.resolveByPath("panel_symbol_marshalled_25k");
+        assertEquals(PanelColorPalette.COLOR_25K_BLUE, c25k.color());
+        assertEquals("25K", c25k.modelCode());
+
+        PanelColorPalette.SeriesDefaults c25t = PanelColorPalette.resolveByPath("panel_bottom_25t");
+        assertEquals(PanelColorPalette.COLOR_25T_BLUE, c25t.color());
+        assertEquals("25T", c25t.modelCode());
+
+        PanelColorPalette.SeriesDefaults freight = PanelColorPalette.resolveByPath("panel_bottom_c70");
+        assertEquals(PanelColorPalette.COLOR_FREIGHT_WHITE, freight.color());
+        assertEquals("C70", freight.modelCode());
+
+        PanelColorPalette.SeriesDefaults fallback = PanelColorPalette.resolveByPath("unknown_panel");
+        assertEquals(PanelColorPalette.COLOR_25B_YELLOW, fallback.color());
+        assertEquals("25B", fallback.modelCode());
+    }
+
+    @Test
+    void carriageTypeBoundaryAndRevertValidation() {
+        CarriageTypeSignData maxValid = CarriageTypeSignData.createDefault();
+        maxValid.setField(0, "车".repeat(CarriageTypeSignData.MAX_STRING_LENGTH));
+        maxValid.setField(1, "A".repeat(CarriageTypeSignData.MAX_STRING_LENGTH));
+        maxValid.setRevert(true);
+        CompoundTag validTag = maxValid.toTag();
+        assertTrue(CarriageTypeSignData.isValidTag(validTag));
+        assertTrue(CarriageTypeSignData.fromTag(validTag).isRevert());
+
+        CompoundTag tooLong = validTag.copy();
+        tooLong.putString("data0", "车".repeat(CarriageTypeSignData.MAX_STRING_LENGTH + 1));
+        assertFalse(CarriageTypeSignData.isValidTag(tooLong));
+
+        // Cross-type clipboard payload must fail validation for mismatched EditType
+        CompoundTag laqueredTag = LaqueredBoardData.createDefault().toTag();
+        assertFalse(EditablePanelBlockEntity.isValidData(TrainPanelProperties.EditType.TYPE, laqueredTag));
+    }
 }

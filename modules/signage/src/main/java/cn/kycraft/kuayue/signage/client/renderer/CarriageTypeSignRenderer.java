@@ -85,8 +85,9 @@ public final class CarriageTypeSignRenderer {
             poseStack.mulPose(Axis.YP.rotationDegrees(yRot));
         }
 
-        // Flush with exterior face of bottom panel (z = -0.4375) facing +Z
-        poseStack.translate(0.0d, 0.05d, -0.432d);
+        // Flush with exterior face of bottom panel (z = -0.4375) facing +Z;
+        // Y = -0.25 aligns with NeoKuayue 1.0's lower carriage-type band (-0.3 baseline)
+        poseStack.translate(0.0d, -0.25d, -0.432d);
         poseStack.translate(data.getOffsetX(), data.getOffsetY(), 0.0d);
         poseStack.scale(fitScale, fitScale, 1.0f);
 
