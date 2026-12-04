@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.parts.core.panel;
 
 import cn.kycraft.kuayue.parts.core.panel.company.CompanyRegistry;
 import cn.kycraft.kuayue.parts.core.panel.company.CompanyTrainPanel;
+import cn.kycraft.kuayue.parts.core.panel.editable.TrainPanelEditableHooks;
 import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.core.multiblock.MultiCellStructureManager;
 import cn.kycraft.kuayue.utils.DirectionUtil;
@@ -41,7 +42,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Map;
 import java.util.Objects;
 
-public class TrainPanelBlock extends Block implements IWrenchable /*, EntityBlock */ {
+public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock {
     public final Vec2 beginPos, endPos;
     private MultiCellFootprint multiCellFootprint = MultiCellFootprint.EMPTY;
     private Map<String, VoxelShape> modelAabbShapes = ModelAabbShapes.NONE;
@@ -149,75 +150,33 @@ public class TrainPanelBlock extends Block implements IWrenchable /*, EntityBloc
         pBuilder.add(FACING, EDIT_TYPE);
     }
 
-    // @TODO: 水牌迁移
-//    @Nullable
-//    @Override
-//    public BlockEntity newBlockEntity(@NotNull BlockPos pPos, BlockState pState) {
-//        if (pState.getValue(EDIT_TYPE) != TrainPanelProperties.EditType.NONE) {
-//            return new EditablePanelEntity(pPos, pState);
-//        }
-//        return null;
-//    }
+    @Nullable
+    @Override
+    public BlockEntity newBlockEntity(@NotNull BlockPos pPos, BlockState pState) {
+        if (pState.getValue(EDIT_TYPE) != TrainPanelProperties.EditType.NONE) {
+            return TrainPanelEditableHooks.createBlockEntity(pPos, pState);
+        }
+        return null;
+    }
 
-//    @Override
-//    protected ItemInteractionResult useItemOn(ItemStack item, BlockState pState, Level pLevel, BlockPos pPos, Player pPlayer, InteractionHand pHand, BlockHitResult pHit) {
-//
-//        BlockState neoState = pState;
-//        // 手持剪贴板
-//        TrainPanelProperties.EditType orgType = pState.getValue(EDIT_TYPE);
-//        boolean changed = false;
-//        // 手持水牌
-//        if (
-//                (item.is(EditablePanelItem.LAQUERED_BOARD.getItem()) || (item.is(EditablePanelItem.COLORED_BRUSH.getItem()) && TrainPanelProperties.EditType.LAQUERED.equals(orgType)))
-//                && pState.is(Objects.requireNonNull(AllTags.BOTTOM_PANEL.tag()))
-//                && neoState.getBlock() instanceof TrainPanelBlock
-//        ) {
-//            neoState = pState.setValue(EDIT_TYPE, TrainPanelProperties.EditType.LAQUERED);
-//            changed = orgType != TrainPanelProperties.EditType.LAQUERED;
-//            return openScreen(pLevel, pPos, pPlayer, neoState, changed);
-//        }
-//        // 创建速度文字的唯一途径
-//        // 手持带颜色刷子
-//        if ((item.is(EditablePanelItem.COLORED_BRUSH.getItem())  || TrainPanelProperties.EditType.SPEED.equals(orgType))) {
-//            // 带有下厢板标签
-//            if (pState.is(Objects.requireNonNull(AllTags.BOTTOM_PANEL.tag()))) {
-//                neoState = pState.setValue(EDIT_TYPE, TrainPanelProperties.EditType.TYPE);
-//                changed = orgType != TrainPanelProperties.EditType.TYPE;
-//            }
-//            // 带有地板标签
-//            if (pState.is(Objects.requireNonNull(AllTags.FLOOR.tag()))) {
-//                neoState = pState.setValue(EDIT_TYPE, TrainPanelProperties.EditType.SPEED);
-//                changed = orgType != TrainPanelProperties.EditType.SPEED;
-//            }
-//
-//            return openScreen(pLevel, pPos, pPlayer, neoState, changed);
-//        }
-//        // 手持贴纸
-//        if (item.is(EditablePanelItem.STICKER.getItem()) && pState.is(Objects.requireNonNull(AllTags.UPPER_PANEL.tag()))) {
-//            neoState = pState.setValue(EDIT_TYPE, TrainPanelProperties.EditType.NUM);
-//            changed = orgType != TrainPanelProperties.EditType.NUM;
-//            return openScreen(pLevel, pPos, pPlayer, neoState, changed);
-//        }
-//
-//        return ItemInteractionResult.PASS;
-//    }
-//
-//    public ItemInteractionResult openScreen(Level pLevel, BlockPos pPos, Player pPlayer, BlockState neoState, boolean changed) {
-//        BlockEntity oldBe = pLevel.getBlockEntity(pPos);
-//        if (!(oldBe instanceof EditablePanelEntity) || changed) {
-//            BlockEntity blockEntity = newBlockEntity(pPos, neoState);
-//            if (blockEntity == null) return ItemInteractionResult.PASS;
-//            pLevel.setBlockEntity(blockEntity);
-//            pLevel.setBlock(pPos, neoState, 10);
-//        }
-//        if (!pLevel.isClientSide) {
-//            NetworkHooks.openScreen(
-//                    (ServerPlayer) pPlayer,
-//                    (EditablePanelEntity) pLevel.getBlockEntity(pPos),
-//                    pPos);
-//        }
-//        return ItemInteractionResult.SUCCESS;
-//    }
+    @Override
+    protected ItemInteractionResult useItemOn(
+            ItemStack item,
+            BlockState pState,
+            Level pLevel,
+            BlockPos pPos,
+            Player pPlayer,
+            InteractionHand pHand,
+            BlockHitResult pHit
+    ) {
+        ItemInteractionResult result = TrainPanelEditableHooks.handleUseItemOn(
+                item, pState, pLevel, pPos, pPlayer, pHand, pHit
+        );
+        if (result != ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
+            return result;
+        }
+        return super.useItemOn(item, pState, pLevel, pPos, pPlayer, pHand, pHit);
+    }
 
     @Override
     public BlockState rotate(BlockState state, Rotation direction) {

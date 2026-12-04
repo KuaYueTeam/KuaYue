@@ -1,0 +1,19 @@
+{
+  "itemGroup.kuayue.signage_tab": "跨越·标牌与水牌",
+  "item.kuayue.laquered_board_item": "列车运行区段指示牌",
+  "item.kuayue.laquered_board_tooltip": "在下厢板上右键以创建水牌，然后用带颜色的刷子来编辑",
+  "item.kuayue.colored_brush": "带颜色的刷子",
+  "item.kuayue.colored_brush.tooltip": "用于编辑水牌与车厢标识文字",
+  "item.kuayue.sticker": "车厢号贴纸",
+  "screen.kuayue.laquered_board.title": "列车运行区段指示牌",
+  "screen.kuayue.laquered_board.left_top": "左侧目的地",
+  "screen.kuayue.laquered_board.left_bottom": "左侧拼音",
+  "screen.kuayue.laquered_board.right_top": "右侧目的地",
+  "screen.kuayue.laquered_board.right_bottom": "右侧拼音",
+  "screen.kuayue.laquered_board.train_number": "车次",
+  "screen.kuayue.laquered_board.left_level": "左等级",
+  "screen.kuayue.laquered_board.right_level": "右等级",
+  "screen.kuayue.laquered_board.mirror": "镜像",
+  "screen.kuayue.laquered_board.confirm": "确认",
+  "screen.kuayue.laquered_board.cancel": "取消"
+}
