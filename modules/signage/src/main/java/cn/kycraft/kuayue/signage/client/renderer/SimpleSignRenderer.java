@@ -35,8 +35,18 @@ public final class SimpleSignRenderer {
             MultiBufferSource bufferSource,
             int packedLight
     ) {
-        BlockState state = blockEntity.getBlockState();
-        SimpleSignData data = SimpleSignData.fromTag(blockEntity.getPanelData(), SimpleSignData.createDefaultSpeed());
+        renderSpeed(blockEntity.getBlockState(), blockEntity.getPanelData(), font, poseStack, bufferSource, packedLight);
+    }
+
+    public static void renderSpeed(
+            BlockState state,
+            net.minecraft.nbt.CompoundTag panelData,
+            Font font,
+            PoseStack poseStack,
+            MultiBufferSource bufferSource,
+            int packedLight
+    ) {
+        SimpleSignData data = SimpleSignData.fromTag(panelData, SimpleSignData.createDefaultSpeed());
         String content = data.getContent();
         if (content.isEmpty()) return;
 
@@ -65,8 +75,18 @@ public final class SimpleSignRenderer {
             MultiBufferSource bufferSource,
             int packedLight
     ) {
-        BlockState state = blockEntity.getBlockState();
-        SimpleSignData data = SimpleSignData.fromTag(blockEntity.getPanelData(), SimpleSignData.createDefaultNum());
+        renderCarriageNo(blockEntity.getBlockState(), blockEntity.getPanelData(), font, poseStack, bufferSource, packedLight);
+    }
+
+    public static void renderCarriageNo(
+            BlockState state,
+            net.minecraft.nbt.CompoundTag panelData,
+            Font font,
+            PoseStack poseStack,
+            MultiBufferSource bufferSource,
+            int packedLight
+    ) {
+        SimpleSignData data = SimpleSignData.fromTag(panelData, SimpleSignData.createDefaultNum());
         String content = data.getContent();
 
         int argb = 0xFF000000 | (data.getColor() & 0xFFFFFF);

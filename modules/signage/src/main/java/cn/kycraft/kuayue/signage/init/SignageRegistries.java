@@ -30,7 +30,7 @@ import net.neoforged.neoforge.event.BlockEntityTypeAddBlocksEvent;
 
 /**
  * Core KasugaLibNext registries for the signage module:
- * creative tab, editable panel block entity + renderer, menu + screen, and C2S payload.
+ * creative tab, editable panel block entity + renderer, menus + screens, and C2S payload.
  */
 public final class SignageRegistries {
 
@@ -51,6 +51,7 @@ public final class SignageRegistries {
 
     public static final BlockEntityReg<EditablePanelBlockEntity> EDITABLE_PANEL_BE =
             BlockEntityReg.of("editable_panel", EditablePanelBlockEntity::new)
+                    .validBlocks((id, block) -> block instanceof TrainPanelBlock)
                     .setParent(SignageModule.REGISTRY_GROUP);
 
     public static final BlockEntityRendererReg<EditablePanelBlockEntity> EDITABLE_PANEL_RENDERER =
@@ -95,6 +96,8 @@ public final class SignageRegistries {
             return;
         }
         initialized = true;
+        // BlockEntityTypeAddBlocksEvent fires after all data-driven TrainPanelBlocks are registered,
+        // ensuring BlockEntityType#isValid(state) passes during Create contraption assembly/disassembly.
         modEventBus.addListener(SignageRegistries::onAddBlockEntityBlocks);
     }
 

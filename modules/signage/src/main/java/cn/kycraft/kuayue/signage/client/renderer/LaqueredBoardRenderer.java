@@ -50,8 +50,18 @@ public final class LaqueredBoardRenderer {
             MultiBufferSource bufferSource,
             int packedLight
     ) {
-        BlockState state = blockEntity.getBlockState();
-        LaqueredBoardData data = LaqueredBoardData.fromTag(blockEntity.getPanelData());
+        render(blockEntity.getBlockState(), blockEntity.getPanelData(), font, poseStack, bufferSource, packedLight);
+    }
+
+    public static void render(
+            BlockState state,
+            net.minecraft.nbt.CompoundTag panelData,
+            Font font,
+            PoseStack poseStack,
+            MultiBufferSource bufferSource,
+            int packedLight
+    ) {
+        LaqueredBoardData data = LaqueredBoardData.fromTag(panelData);
 
         int boardColor = data.getColor() & 0xFFFFFF;
         int alphaByte = Math.clamp(Math.round(data.getAlpha() * 255.0f), 0, 255);

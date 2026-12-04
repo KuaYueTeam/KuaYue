@@ -31,8 +31,8 @@ public final class SignagePanelHandler implements TrainPanelEditableHandler {
     @Nullable
     @Override
     public BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
-        if (state.hasProperty(TrainPanelBlock.EDIT_TYPE)
-                && state.getValue(TrainPanelBlock.EDIT_TYPE) != TrainPanelProperties.EditType.NONE) {
+        if (state.getBlock() instanceof TrainPanelBlock
+                && (isBottomPanel(state) || isFloor(state) || isUpperPanel(state))) {
             return new EditablePanelBlockEntity(pos, state);
         }
         return null;
@@ -56,7 +56,12 @@ public final class SignagePanelHandler implements TrainPanelEditableHandler {
         Item laqueredBoard = BuiltInRegistries.ITEM.get(SignageRegistries.LAQUERED_BOARD_ITEM_ID);
         Item coloredBrush = BuiltInRegistries.ITEM.get(SignageRegistries.COLORED_BRUSH_ITEM_ID);
         Item sticker = BuiltInRegistries.ITEM.get(SignageRegistries.STICKER_ITEM_ID);
+
         TrainPanelProperties.EditType currentType = state.getValue(TrainPanelBlock.EDIT_TYPE);
+        if (level.getBlockEntity(pos) instanceof EditablePanelBlockEntity existing
+                && existing.getEditType() != TrainPanelProperties.EditType.NONE) {
+            currentType = existing.getEditType();
+        }
 
         boolean holdingLaqueredBoard = laqueredBoard != Items.AIR && stack.is(laqueredBoard);
         boolean holdingBrush = coloredBrush != Items.AIR && stack.is(coloredBrush);
@@ -65,22 +70,22 @@ public final class SignagePanelHandler implements TrainPanelEditableHandler {
         // 1. Laquered board: laquered_board_item on bottom panel, or brush on existing LAQUERED bottom panel
         if ((holdingLaqueredBoard || (holdingBrush && currentType == TrainPanelProperties.EditType.LAQUERED))
                 && isBottomPanel(state)) {
-            return openEditor(level, pos, player, state, TrainPanelProperties.EditType.LAQUERED, currentType);
+            return openEditor(level, pos, player, state, TrainPanelProperties.EditType.LAQUERED);
         }
 
         // 2. Carriage type / speed sign: colored brush on bottom panel or floor (or existing SPEED)
         if (holdingBrush || currentType == TrainPanelProperties.EditType.SPEED) {
             if (isBottomPanel(state) && holdingBrush) {
-                return openEditor(level, pos, player, state, TrainPanelProperties.EditType.TYPE, currentType);
+                return openEditor(level, pos, player, state, TrainPanelProperties.EditType.TYPE);
             }
             if (isFloor(state)) {
-                return openEditor(level, pos, player, state, TrainPanelProperties.EditType.SPEED, currentType);
+                return openEditor(level, pos, player, state, TrainPanelProperties.EditType.SPEED);
             }
         }
 
         // 3. Carriage number sticker: sticker on upper panel
         if (holdingSticker && isUpperPanel(state)) {
-            return openEditor(level, pos, player, state, TrainPanelProperties.EditType.NUM, currentType);
+            return openEditor(level, pos, player, state, TrainPanelProperties.EditType.NUM);
         }
 
         return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
@@ -119,23 +124,23 @@ public final class SignagePanelHandler implements TrainPanelEditableHandler {
             BlockPos pos,
             Player player,
             BlockState currentState,
-            TrainPanelProperties.EditType targetType,
-            TrainPanelProperties.EditType currentType
+            TrainPanelProperties.EditType targetType
     ) {
         if (level.isClientSide) {
             return ItemInteractionResult.SUCCESS;
         }
         BlockState targetState = currentState.setValue(TrainPanelBlock.EDIT_TYPE, targetType);
-        boolean changed = currentType != targetType;
-        if (changed) {
+        if (currentState.getValue(TrainPanelBlock.EDIT_TYPE) != targetType) {
             level.setBlock(pos, targetState, Block.UPDATE_ALL);
         }
         BlockEntity be = level.getBlockEntity(pos);
         EditablePanelBlockEntity editable;
-        if (be instanceof EditablePanelBlockEntity existing && !changed) {
+        if (be instanceof EditablePanelBlockEntity existing) {
             editable = existing;
+            editable.setEditType(targetType);
         } else {
             editable = new EditablePanelBlockEntity(pos, targetState);
+            editable.setEditType(targetType);
             level.setBlockEntity(editable);
         }
         if (player instanceof ServerPlayer serverPlayer) {

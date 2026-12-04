@@ -153,10 +153,7 @@ public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock {
     @Nullable
     @Override
     public BlockEntity newBlockEntity(@NotNull BlockPos pPos, BlockState pState) {
-        if (pState.getValue(EDIT_TYPE) != TrainPanelProperties.EditType.NONE) {
-            return TrainPanelEditableHooks.createBlockEntity(pPos, pState);
-        }
-        return null;
+        return TrainPanelEditableHooks.createBlockEntity(pPos, pState);
     }
 
     @Override

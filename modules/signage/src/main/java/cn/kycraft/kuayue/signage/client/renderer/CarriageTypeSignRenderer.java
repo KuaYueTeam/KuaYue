@@ -40,8 +40,18 @@ public final class CarriageTypeSignRenderer {
             MultiBufferSource bufferSource,
             int packedLight
     ) {
-        BlockState state = blockEntity.getBlockState();
-        CarriageTypeSignData data = CarriageTypeSignData.fromTag(blockEntity.getPanelData());
+        render(blockEntity.getBlockState(), blockEntity.getPanelData(), font, poseStack, bufferSource, packedLight);
+    }
+
+    public static void render(
+            BlockState state,
+            net.minecraft.nbt.CompoundTag panelData,
+            Font font,
+            PoseStack poseStack,
+            MultiBufferSource bufferSource,
+            int packedLight
+    ) {
+        CarriageTypeSignData data = CarriageTypeSignData.fromTag(panelData);
         int argb = 0xFF000000 | (data.getColor() & 0xFFFFFF);
         boolean revert = data.isRevert();
 

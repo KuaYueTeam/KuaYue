@@ -11,40 +11,48 @@ import cn.kycraft.kuayue.signage.menu.CarriageTypeSignMenu;
 import cn.kycraft.kuayue.signage.menu.LaqueredBoardMenu;
 import cn.kycraft.kuayue.signage.menu.SimpleSignMenu;
 import com.simibubi.create.content.equipment.clipboard.ClipboardCloneable;
+import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
+import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientGamePacketListener;
-import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
+
 /**
- * Block entity attached to {@link TrainPanelBlock} when its {@code edit_type} is non-{@code NONE}.
- * Stores the panel's signage NBT payload and opens the corresponding edit menu.
+ * SmartBlockEntity attached to editable {@link TrainPanelBlock} surfaces.
+ * Persists {@code edit_type} inside its own NBT (since {@code TrainPanelBlock.EDIT_TYPE} is an
+ * {@code UnModeledBlockProperty} stripped by KasugaLib's {@code MixinNbtUtils} during
+ * {@code NbtUtils.readBlockState} on chunk reload and Create contraption assembly/disassembly).
  */
-public class EditablePanelBlockEntity extends BlockEntity implements MenuProvider, ClipboardCloneable {
+public class EditablePanelBlockEntity extends SmartBlockEntity implements MenuProvider, ClipboardCloneable {
 
-    private static final String TAG_DATA = "data";
+    public static final String TAG_EDIT_TYPE = "edit_type";
+    public static final String TAG_DATA = "data";
 
+    private TrainPanelProperties.EditType editType;
     private CompoundTag panelData;
 
     public EditablePanelBlockEntity(BlockPos pos, BlockState state) {
         super(SignageRegistries.EDITABLE_PANEL_BE.getEntry(), pos, state);
-        this.panelData = createDefaultData(getEditType(state), state);
+        this.editType = getStateEditType(state);
+        this.panelData = createDefaultData(this.editType, state);
     }
 
-    private static TrainPanelProperties.EditType getEditType(BlockState state) {
-        if (state.hasProperty(TrainPanelBlock.EDIT_TYPE)) {
+    @Override
+    public void addBehaviours(List<BlockEntityBehaviour> behaviours) {
+    }
+
+    private static TrainPanelProperties.EditType getStateEditType(BlockState state) {
+        if (state != null && state.hasProperty(TrainPanelBlock.EDIT_TYPE)) {
             return state.getValue(TrainPanelBlock.EDIT_TYPE);
         }
         return TrainPanelProperties.EditType.NONE;
@@ -88,7 +96,19 @@ public class EditablePanelBlockEntity extends BlockEntity implements MenuProvide
     }
 
     public TrainPanelProperties.EditType getEditType() {
-        return getEditType(getBlockState());
+        if (this.editType != null && this.editType != TrainPanelProperties.EditType.NONE) {
+            return this.editType;
+        }
+        return getStateEditType(getBlockState());
+    }
+
+    public void setEditType(TrainPanelProperties.EditType targetType) {
+        TrainPanelProperties.EditType resolved = targetType == null ? TrainPanelProperties.EditType.NONE : targetType;
+        if (this.editType != resolved) {
+            this.editType = resolved;
+            this.panelData = createDefaultData(resolved, getBlockState());
+            notifyUpdate();
+        }
     }
 
     public CompoundTag getPanelData() {
@@ -97,39 +117,30 @@ public class EditablePanelBlockEntity extends BlockEntity implements MenuProvide
 
     public void setPanelData(CompoundTag data) {
         this.panelData = data == null ? new CompoundTag() : data.copy();
-        setChanged();
-        if (level != null && !level.isClientSide) {
-            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
-        }
+        notifyUpdate();
     }
 
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
+    protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
+        super.write(tag, registries, clientPacket);
+        TrainPanelProperties.EditType activeType = getEditType();
+        tag.putString(TAG_EDIT_TYPE, activeType.getSerializedName());
         tag.put(TAG_DATA, panelData.copy());
     }
 
     @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
+    protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
+        super.read(tag, registries, clientPacket);
+        if (tag.contains(TAG_EDIT_TYPE, CompoundTag.TAG_STRING)) {
+            this.editType = TrainPanelProperties.EditType.fromString(tag.getString(TAG_EDIT_TYPE));
+        } else {
+            this.editType = getStateEditType(getBlockState());
+        }
         if (tag.contains(TAG_DATA, CompoundTag.TAG_COMPOUND)) {
             this.panelData = tag.getCompound(TAG_DATA).copy();
         } else {
-            this.panelData = createDefaultData(getEditType());
+            this.panelData = createDefaultData(this.editType, getBlockState());
         }
-    }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        CompoundTag tag = super.getUpdateTag(registries);
-        tag.put(TAG_DATA, panelData.copy());
-        return tag;
-    }
-
-    @Nullable
-    @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
     }
 
     @Override
@@ -165,7 +176,7 @@ public class EditablePanelBlockEntity extends BlockEntity implements MenuProvide
         if (type == TrainPanelProperties.EditType.NONE) {
             return false;
         }
-        tag.putString("edit_type", type.name());
+        tag.putString(TAG_EDIT_TYPE, type.name());
         tag.put(TAG_DATA, this.panelData.copy());
         return true;
     }
@@ -176,8 +187,8 @@ public class EditablePanelBlockEntity extends BlockEntity implements MenuProvide
         if (currentType == TrainPanelProperties.EditType.NONE) {
             return false;
         }
-        if (!tag.contains("edit_type", CompoundTag.TAG_STRING)
-                || !currentType.name().equals(tag.getString("edit_type"))) {
+        if (!tag.contains(TAG_EDIT_TYPE, CompoundTag.TAG_STRING)
+                || !currentType.name().equals(tag.getString(TAG_EDIT_TYPE))) {
             return false;
         }
         if (!tag.contains(TAG_DATA, CompoundTag.TAG_COMPOUND)) {
