@@ -2,10 +2,16 @@ package cn.kycraft.kuayue.signage.block_entity;
 
 import cn.kycraft.kuayue.parts.core.panel.TrainPanelBlock;
 import cn.kycraft.kuayue.parts.core.panel.TrainPanelProperties;
+import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
+import cn.kycraft.kuayue.signage.data.SimpleSignData;
 import cn.kycraft.kuayue.signage.init.SignageRegistries;
+import cn.kycraft.kuayue.signage.menu.CarriageTypeSignMenu;
 import cn.kycraft.kuayue.signage.menu.LaqueredBoardMenu;
+import cn.kycraft.kuayue.signage.menu.SimpleSignMenu;
+import com.simibubi.create.content.equipment.clipboard.ClipboardCloneable;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -25,7 +31,7 @@ import org.jetbrains.annotations.Nullable;
  * Block entity attached to {@link TrainPanelBlock} when its {@code edit_type} is non-{@code NONE}.
  * Stores the panel's signage NBT payload and opens the corresponding edit menu.
  */
-public class EditablePanelBlockEntity extends BlockEntity implements MenuProvider {
+public class EditablePanelBlockEntity extends BlockEntity implements MenuProvider, ClipboardCloneable {
 
     private static final String TAG_DATA = "data";
 
@@ -43,11 +49,23 @@ public class EditablePanelBlockEntity extends BlockEntity implements MenuProvide
         return TrainPanelProperties.EditType.NONE;
     }
 
-    private static CompoundTag createDefaultData(TrainPanelProperties.EditType editType) {
-        if (editType == TrainPanelProperties.EditType.LAQUERED) {
-            return LaqueredBoardData.createDefault().toTag();
-        }
-        return new CompoundTag();
+    public static CompoundTag createDefaultData(TrainPanelProperties.EditType editType) {
+        return switch (editType) {
+            case LAQUERED -> LaqueredBoardData.createDefault().toTag();
+            case TYPE -> CarriageTypeSignData.createDefault().toTag();
+            case SPEED -> SimpleSignData.createDefaultSpeed().toTag();
+            case NUM -> SimpleSignData.createDefaultNum().toTag();
+            case NONE -> new CompoundTag();
+        };
+    }
+
+    public static boolean isValidData(TrainPanelProperties.EditType editType, CompoundTag data) {
+        return switch (editType) {
+            case LAQUERED -> LaqueredBoardData.isValidTag(data);
+            case TYPE -> CarriageTypeSignData.isValidTag(data);
+            case SPEED, NUM -> SimpleSignData.isValidTag(data);
+            case NONE -> false;
+        };
     }
 
     public TrainPanelProperties.EditType getEditType() {
@@ -97,15 +115,62 @@ public class EditablePanelBlockEntity extends BlockEntity implements MenuProvide
 
     @Override
     public Component getDisplayName() {
-        return Component.translatable("screen.kuayue.laquered_board.title");
+        return switch (getEditType()) {
+            case LAQUERED -> Component.translatable("screen.kuayue.laquered_board.title");
+            case TYPE -> Component.translatable("screen.kuayue.carriage_type.title");
+            case SPEED -> Component.translatable("screen.kuayue.speed_sign.title");
+            case NUM -> Component.translatable("screen.kuayue.carriage_no.title");
+            case NONE -> Component.empty();
+        };
     }
 
     @Nullable
     @Override
     public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
-        if (getEditType() == TrainPanelProperties.EditType.LAQUERED) {
-            return new LaqueredBoardMenu(containerId, playerInventory, this);
+        return switch (getEditType()) {
+            case LAQUERED -> new LaqueredBoardMenu(containerId, playerInventory, this);
+            case TYPE -> new CarriageTypeSignMenu(containerId, playerInventory, this);
+            case SPEED, NUM -> new SimpleSignMenu(containerId, playerInventory, this);
+            case NONE -> null;
+        };
+    }
+
+    @Override
+    public String getClipboardKey() {
+        return "edit_panel";
+    }
+
+    @Override
+    public boolean writeToClipboard(HolderLookup.Provider registries, CompoundTag tag, Direction side) {
+        TrainPanelProperties.EditType type = getEditType();
+        if (type == TrainPanelProperties.EditType.NONE) {
+            return false;
         }
-        return null;
+        tag.putString("edit_type", type.name());
+        tag.put(TAG_DATA, this.panelData.copy());
+        return true;
+    }
+
+    @Override
+    public boolean readFromClipboard(HolderLookup.Provider registries, CompoundTag tag, Player player, Direction side, boolean simulate) {
+        TrainPanelProperties.EditType currentType = getEditType();
+        if (currentType == TrainPanelProperties.EditType.NONE) {
+            return false;
+        }
+        if (!tag.contains("edit_type", CompoundTag.TAG_STRING)
+                || !currentType.name().equals(tag.getString("edit_type"))) {
+            return false;
+        }
+        if (!tag.contains(TAG_DATA, CompoundTag.TAG_COMPOUND)) {
+            return false;
+        }
+        CompoundTag incoming = tag.getCompound(TAG_DATA);
+        if (!isValidData(currentType, incoming)) {
+            return false;
+        }
+        if (!simulate) {
+            setPanelData(incoming);
+        }
+        return true;
     }
 }

@@ -39,9 +39,6 @@ public record LaqueredBoardUpdatePayload(BlockPos pos, CompoundTag data) impleme
             if (!(context.player() instanceof ServerPlayer player)) {
                 return;
             }
-            if (!LaqueredBoardData.isValidTag(payload.data())) {
-                return;
-            }
             if (player.distanceToSqr(
                     payload.pos().getX() + 0.5,
                     payload.pos().getY() + 0.5,
@@ -51,7 +48,7 @@ public record LaqueredBoardUpdatePayload(BlockPos pos, CompoundTag data) impleme
             }
             BlockEntity be = player.serverLevel().getBlockEntity(payload.pos());
             if (be instanceof EditablePanelBlockEntity editable
-                    && editable.getEditType() == TrainPanelProperties.EditType.LAQUERED) {
+                    && EditablePanelBlockEntity.isValidData(editable.getEditType(), payload.data())) {
                 editable.setPanelData(payload.data());
             }
         });

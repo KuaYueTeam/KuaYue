@@ -14,8 +14,19 @@
   "screen.kuayue.laquered_board.left_level": "左等级",
   "screen.kuayue.laquered_board.right_level": "右等级",
   "screen.kuayue.laquered_board.mirror": "镜像",
+  "screen.kuayue.laquered_board.tab_text": "编辑文字",
+  "screen.kuayue.laquered_board.tab_color": "编辑颜色",
+  "screen.kuayue.laquered_board.tab_offset": "位置偏移",
+  "screen.kuayue.laquered_board.hex_color": "十六进制颜色",
+  "screen.kuayue.laquered_board.offset_hint": "拖动调整 XY 偏移",
+  "screen.kuayue.laquered_board.offset_reset": "重置偏移",
   "screen.kuayue.laquered_board.confirm": "确认",
   "screen.kuayue.laquered_board.cancel": "取消",
   "kuayue.advancement.laquered_board": "我们去哪儿啊？",
-  "kuayue.advancement.laquered_board.desc": "获得水牌（列车运行区段指示牌）"
+  "kuayue.advancement.laquered_board.desc": "获得水牌（列车运行区段指示牌）",
+  "screen.kuayue.carriage_type.title": "车厢类型标志",
+  "screen.kuayue.carriage_type.revert_on": "方向：反向",
+  "screen.kuayue.carriage_type.revert_off": "方向：正向",
+  "screen.kuayue.speed_sign.title": "车厢速度等级标志",
+  "screen.kuayue.carriage_no.title": "车厢号标志"
 }

@@ -4,9 +4,13 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.parts.core.panel.TrainPanelBlock;
 import cn.kycraft.kuayue.signage.SignageModule;
 import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
+import cn.kycraft.kuayue.signage.client.CarriageTypeSignScreen;
 import cn.kycraft.kuayue.signage.client.LaqueredBoardScreen;
+import cn.kycraft.kuayue.signage.client.SimpleSignScreen;
 import cn.kycraft.kuayue.signage.client.renderer.EditablePanelBlockEntityRenderer;
+import cn.kycraft.kuayue.signage.menu.CarriageTypeSignMenu;
 import cn.kycraft.kuayue.signage.menu.LaqueredBoardMenu;
+import cn.kycraft.kuayue.signage.menu.SimpleSignMenu;
 import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
 import lib.kasuga.registration.minecraft.block_entity.BlockEntityReg;
 import lib.kasuga.registration.minecraft.block_entity.BlockEntityRendererReg;
@@ -58,6 +62,20 @@ public final class SignageRegistries {
                     "laquered_board",
                     LaqueredBoardMenu::new,
                     () -> LaqueredBoardScreen::new
+            ).setParent(SignageModule.REGISTRY_GROUP);
+
+    public static final MenuReg<CarriageTypeSignMenu, CarriageTypeSignScreen> CARRIAGE_TYPE_MENU =
+            new MenuReg<CarriageTypeSignMenu, CarriageTypeSignScreen>(
+                    "carriage_type_sign",
+                    CarriageTypeSignMenu::new,
+                    () -> CarriageTypeSignScreen::new
+            ).setParent(SignageModule.REGISTRY_GROUP);
+
+    public static final MenuReg<SimpleSignMenu, SimpleSignScreen> SIMPLE_SIGN_MENU =
+            new MenuReg<SimpleSignMenu, SimpleSignScreen>(
+                    "simple_sign",
+                    SimpleSignMenu::new,
+                    () -> SimpleSignScreen::new
             ).setParent(SignageModule.REGISTRY_GROUP);
 
     public static final PayloadReg<LaqueredBoardUpdatePayload> LAQUERED_BOARD_UPDATE_PAYLOAD =

@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.signage.client.renderer;
 
-import cn.kycraft.kuayue.parts.core.panel.TrainPanelProperties;
 import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.gui.Font;
@@ -28,8 +27,13 @@ public class EditablePanelBlockEntityRenderer implements BlockEntityRenderer<Edi
             int packedLight,
             int packedOverlay
     ) {
-        if (blockEntity.getEditType() == TrainPanelProperties.EditType.LAQUERED) {
-            LaqueredBoardRenderer.render(blockEntity, font, poseStack, bufferSource, packedLight);
+        switch (blockEntity.getEditType()) {
+            case LAQUERED -> LaqueredBoardRenderer.render(blockEntity, font, poseStack, bufferSource, packedLight);
+            case TYPE -> CarriageTypeSignRenderer.render(blockEntity, font, poseStack, bufferSource, packedLight);
+            case SPEED -> SimpleSignRenderer.renderSpeed(blockEntity, font, poseStack, bufferSource, packedLight);
+            case NUM -> SimpleSignRenderer.renderCarriageNo(blockEntity, font, poseStack, bufferSource, packedLight);
+            case NONE -> {
+            }
         }
     }
 }

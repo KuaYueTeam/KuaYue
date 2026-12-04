@@ -87,6 +87,11 @@ neoForge {
             sourceSet(sourceSets.main)
         }
     }
+
+    unitTest {
+        enable()
+        testedMod = mods.named(mod_id)
+    }
 }
 
 configurations {
@@ -136,6 +141,9 @@ dependencies {
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.7.1'
+    testRuntimeOnly('io.micronaut:micronaut-aop:4.9.10') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

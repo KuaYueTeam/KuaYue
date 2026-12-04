@@ -14,8 +14,19 @@
   "screen.kuayue.laquered_board.left_level": "Left Level",
   "screen.kuayue.laquered_board.right_level": "Right Level",
   "screen.kuayue.laquered_board.mirror": "Mirror",
+  "screen.kuayue.laquered_board.tab_text": "Edit Text",
+  "screen.kuayue.laquered_board.tab_color": "Edit Color",
+  "screen.kuayue.laquered_board.tab_offset": "Offset",
+  "screen.kuayue.laquered_board.hex_color": "HEX Color",
+  "screen.kuayue.laquered_board.offset_hint": "Drag to adjust XY offset",
+  "screen.kuayue.laquered_board.offset_reset": "Reset Offset",
   "screen.kuayue.laquered_board.confirm": "Confirm",
   "screen.kuayue.laquered_board.cancel": "Cancel",
   "kuayue.advancement.laquered_board": "Where are we going to?",
-  "kuayue.advancement.laquered_board.desc": "Obtain a laquered board"
+  "kuayue.advancement.laquered_board.desc": "Obtain a laquered board",
+  "screen.kuayue.carriage_type.title": "Carriage Type Sign",
+  "screen.kuayue.carriage_type.revert_on": "Dir: Reversed",
+  "screen.kuayue.carriage_type.revert_off": "Dir: Normal",
+  "screen.kuayue.speed_sign.title": "Carriage Speed Sign",
+  "screen.kuayue.carriage_no.title": "Carriage Number Sign"
 }
