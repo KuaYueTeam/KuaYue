@@ -6,7 +6,6 @@ import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -14,44 +13,57 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.Locale;
 
 /**
- * Client-side editor screen for {@code EditType.SPEED} and {@code EditType.NUM} signage.
+ * Resizable, non-fullscreen floating editor for {@code EditType.SPEED} and {@code EditType.NUM} signage.
  */
-public class SimpleSignScreen extends AbstractContainerScreen<SimpleSignMenu> {
+public class SimpleSignScreen extends ResizableSignageScreen<SimpleSignMenu> {
 
     private final SimpleSignData data;
     private EditBox contentBox;
     private EditBox hexColorBox;
+    private Button confirmButton;
+    private Button cancelButton;
 
     public SimpleSignScreen(SimpleSignMenu menu, Inventory playerInventory, Component title) {
-        super(menu, playerInventory, title);
+        super(menu, playerInventory, title, 240, 124, 180, 112);
         this.data = menu.getInitialData();
-        this.imageWidth = 240;
-        this.imageHeight = 120;
     }
 
     @Override
-    protected void init() {
-        super.init();
-        int left = this.leftPos;
-        int top = this.topPos;
-
-        contentBox = new EditBox(this.font, left + 16, top + 28, this.imageWidth - 32, 18, Component.empty());
+    protected void initWidgets() {
+        contentBox = new EditBox(this.font, 0, 0, 160, 18, Component.empty());
         contentBox.setMaxLength(SimpleSignData.MAX_STRING_LENGTH);
         contentBox.setValue(data.getContent());
         contentBox.setResponder(data::setContent);
         addRenderableWidget(contentBox);
 
-        hexColorBox = new EditBox(this.font, left + 16, top + 54, 88, 18, Component.translatable("screen.kuayue.laquered_board.hex_color"));
+        hexColorBox = new EditBox(this.font, 0, 0, 88, 18, Component.translatable("screen.kuayue.laquered_board.hex_color"));
         hexColorBox.setMaxLength(7);
         hexColorBox.setValue(String.format(Locale.ROOT, "#%06X", data.getColor() & 0xFFFFFF));
         hexColorBox.setResponder(this::onHexChanged);
         addRenderableWidget(hexColorBox);
 
-        int footerY = top + this.imageHeight - 28;
-        addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.confirm"), b -> saveAndClose())
-                .bounds(left + this.imageWidth - 136, footerY, 60, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.cancel"), b -> onClose())
-                .bounds(left + this.imageWidth - 72, footerY, 60, 20).build());
+        confirmButton = addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.confirm"), b -> saveAndClose())
+                .bounds(0, 0, 60, 20).build());
+        cancelButton = addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.cancel"), b -> onClose())
+                .bounds(0, 0, 60, 20).build());
+    }
+
+    @Override
+    protected void layoutWidgets() {
+        int left = this.leftPos;
+        int top = this.topPos;
+        int pad = 14;
+        int innerW = this.imageWidth - pad * 2;
+
+        contentBox.setPosition(left + pad, top + TITLE_BAR_HEIGHT + 8);
+        contentBox.setWidth(innerW);
+
+        hexColorBox.setPosition(left + pad, top + TITLE_BAR_HEIGHT + 34);
+        hexColorBox.setWidth(Math.min(96, innerW));
+
+        int footerY = top + this.imageHeight - 26;
+        confirmButton.setPosition(left + this.imageWidth - 134, footerY);
+        cancelButton.setPosition(left + this.imageWidth - 70, footerY);
     }
 
     private void onHexChanged(String raw) {
@@ -74,13 +86,12 @@ public class SimpleSignScreen extends AbstractContainerScreen<SimpleSignMenu> {
 
     @Override
     protected void renderBg(GuiGraphics guiGraphics, float partialTick, int mouseX, int mouseY) {
-        guiGraphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xEE22252A);
-        guiGraphics.renderOutline(leftPos, topPos, imageWidth, imageHeight, 0xFF5A6270);
+        renderWindowFrame(guiGraphics, mouseX, mouseY);
     }
 
     @Override
     protected void renderLabels(GuiGraphics guiGraphics, int mouseX, int mouseY) {
-        guiGraphics.drawCenteredString(this.font, this.title, this.imageWidth / 2, 8, 0xFFF0F4F8);
+        guiGraphics.drawCenteredString(this.font, this.title, this.imageWidth / 2, 6, 0xFFF0F4F8);
     }
 
     @Override

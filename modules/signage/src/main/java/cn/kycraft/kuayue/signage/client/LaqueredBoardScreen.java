@@ -8,7 +8,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -20,15 +19,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Complete client-side editor for laquered boards (水牌):
- * <ul>
- *   <li>Live 1.3 : 0.23 proportional board preview with railway logo, colored stripes, and 7 text fields</li>
- *   <li>Text editing mode with one-click left/right endpoint mirroring</li>
- *   <li>Color editing mode with preset carriage-series palette and HEX input</li>
- *   <li>2D offset editor in {@code [-0.5, 0.5]} with drag support and reset</li>
- * </ul>
+ * Resizable, non-fullscreen floating editor for laquered boards (水牌).
  */
-public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMenu> {
+public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMenu> {
 
     private static final ResourceLocation LOGO_TEXTURE =
             ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "textures/laquered_board/laquered_board_logo.png");
@@ -57,7 +50,6 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
     private final LaqueredBoardData boardData;
     private Mode mode = Mode.TEXT;
 
-    // Text mode widgets
     private EditBox leftTopBox;
     private EditBox leftBottomBox;
     private EditBox rightTopBox;
@@ -67,141 +59,178 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
     private EditBox rightLevelBox;
     private Button mirrorButton;
 
-    // Color mode widgets
     private EditBox hexColorBox;
     private final List<Button> presetColorButtons = new ArrayList<>();
 
-    // Offset mode widgets
     private Button resetOffsetButton;
     private int offsetPadX;
     private int offsetPadY;
-    private int offsetPadSize = 76;
+    private int offsetPadSize = 68;
     private boolean draggingOffset;
 
-    // Mode tabs
     private Button textTabButton;
     private Button colorTabButton;
     private Button offsetTabButton;
+    private Button confirmButton;
+    private Button cancelButton;
 
-    // Preview geometry
     private int previewX;
     private int previewY;
     private int previewW;
     private int previewH;
 
     public LaqueredBoardScreen(LaqueredBoardMenu menu, Inventory playerInventory, Component title) {
-        super(menu, playerInventory, title);
+        super(menu, playerInventory, title, 340, 212, 260, 184);
         this.boardData = menu.getInitialBoardData();
-        this.imageWidth = 340;
-        this.imageHeight = 208;
     }
 
     @Override
-    protected void init() {
-        super.init();
-        int left = this.leftPos;
-        int top = this.topPos;
-
-        // Proportional live preview area (1.3 : 0.23)
-        this.previewW = this.imageWidth - 24;
-        this.previewH = Math.max(46, Math.round(this.previewW * BOARD_ASPECT_RATIO));
-        this.previewX = left + 12;
-        this.previewY = top + 20;
-
-        int tabY = previewY + previewH + 8;
+    protected void initWidgets() {
         textTabButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.kuayue.laquered_board.tab_text"),
                 b -> switchMode(Mode.TEXT)
-        ).bounds(left + 12, tabY, 72, 18).build());
+        ).bounds(0, 0, 70, 18).build());
 
         colorTabButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.kuayue.laquered_board.tab_color"),
                 b -> switchMode(Mode.COLOR)
-        ).bounds(left + 88, tabY, 72, 18).build());
+        ).bounds(0, 0, 70, 18).build());
 
         offsetTabButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.kuayue.laquered_board.tab_offset"),
                 b -> switchMode(Mode.OFFSET)
-        ).bounds(left + 164, tabY, 72, 18).build());
+        ).bounds(0, 0, 70, 18).build());
 
-        int contentY = tabY + 24;
-
-        // --- Text Mode ---
-        leftTopBox = addField(left + 12, contentY, 112, 18, boardData.getLeftTop(), "screen.kuayue.laquered_board.left_top", boardData::setLeftTop);
-        leftBottomBox = addField(left + 12, contentY + 24, 112, 18, boardData.getLeftBottom(), "screen.kuayue.laquered_board.left_bottom", boardData::setLeftBottom);
-
-        leftLevelBox = addField(left + 132, contentY, 26, 18, boardData.getLeftTrainLevel(), "screen.kuayue.laquered_board.left_level", boardData::setLeftTrainLevel);
-        rightLevelBox = addField(left + 182, contentY, 26, 18, boardData.getRightTrainLevel(), "screen.kuayue.laquered_board.right_level", boardData::setRightTrainLevel);
-        trainNumberBox = addField(left + 132, contentY + 24, 76, 18, boardData.getTrainNumber(), "screen.kuayue.laquered_board.train_number", boardData::setTrainNumber);
-
-        rightTopBox = addField(left + 216, contentY, 112, 18, boardData.getRightTop(), "screen.kuayue.laquered_board.right_top", boardData::setRightTop);
-        rightBottomBox = addField(left + 216, contentY + 24, 112, 18, boardData.getRightBottom(), "screen.kuayue.laquered_board.right_bottom", boardData::setRightBottom);
+        leftTopBox = createField(boardData.getLeftTop(), "screen.kuayue.laquered_board.left_top", boardData::setLeftTop);
+        leftBottomBox = createField(boardData.getLeftBottom(), "screen.kuayue.laquered_board.left_bottom", boardData::setLeftBottom);
+        leftLevelBox = createField(boardData.getLeftTrainLevel(), "screen.kuayue.laquered_board.left_level", boardData::setLeftTrainLevel);
+        rightLevelBox = createField(boardData.getRightTrainLevel(), "screen.kuayue.laquered_board.right_level", boardData::setRightTrainLevel);
+        trainNumberBox = createField(boardData.getTrainNumber(), "screen.kuayue.laquered_board.train_number", boardData::setTrainNumber);
+        rightTopBox = createField(boardData.getRightTop(), "screen.kuayue.laquered_board.right_top", boardData::setRightTop);
+        rightBottomBox = createField(boardData.getRightBottom(), "screen.kuayue.laquered_board.right_bottom", boardData::setRightBottom);
 
         mirrorButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.kuayue.laquered_board.mirror"),
                 b -> mirrorFields()
-        ).bounds(left + 12, contentY + 48, 72, 18).build());
+        ).bounds(0, 0, 68, 18).build());
 
-        // --- Color Mode ---
         presetColorButtons.clear();
-        for (int i = 0; i < PRESET_COLORS.length; i++) {
-            int preset = PRESET_COLORS[i];
-            int bx = left + 12 + (i * 26);
+        for (int preset : PRESET_COLORS) {
             Button swatch = addRenderableWidget(Button.builder(Component.empty(), b -> applyColor(preset))
-                    .bounds(bx, contentY, 22, 22)
+                    .bounds(0, 0, 22, 22)
                     .build());
             presetColorButtons.add(swatch);
         }
-        hexColorBox = new EditBox(
-                this.font,
-                left + 12,
-                contentY + 30,
-                96,
-                18,
-                Component.translatable("screen.kuayue.laquered_board.hex_color")
-        );
+
+        hexColorBox = new EditBox(this.font, 0, 0, 96, 18, Component.translatable("screen.kuayue.laquered_board.hex_color"));
         hexColorBox.setMaxLength(7);
         hexColorBox.setValue(formatHex(boardData.getColor()));
         hexColorBox.setResponder(this::onHexInputChanged);
         addRenderableWidget(hexColorBox);
 
-        // --- Offset Mode ---
-        this.offsetPadX = left + 12;
-        this.offsetPadY = contentY;
-        this.offsetPadSize = 68;
         resetOffsetButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.kuayue.laquered_board.offset_reset"),
                 b -> {
                     boardData.setOffsetX(0.0f);
                     boardData.setOffsetY(0.0f);
                 }
-        ).bounds(offsetPadX + offsetPadSize + 14, offsetPadY + 46, 84, 18).build());
+        ).bounds(0, 0, 84, 18).build());
 
-        // --- Bottom Action Bar ---
-        int footerY = top + this.imageHeight - 26;
-        addRenderableWidget(Button.builder(
+        confirmButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.kuayue.laquered_board.confirm"),
                 b -> saveAndClose()
-        ).bounds(left + this.imageWidth - 136, footerY, 60, 20).build());
+        ).bounds(0, 0, 60, 20).build());
 
-        addRenderableWidget(Button.builder(
+        cancelButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.kuayue.laquered_board.cancel"),
                 b -> onClose()
-        ).bounds(left + this.imageWidth - 72, footerY, 60, 20).build());
+        ).bounds(0, 0, 60, 20).build());
 
         updateModeVisibility();
     }
 
-    private EditBox addField(
-            int x,
-            int y,
-            int width,
-            int height,
-            String initialValue,
-            String hintKey,
-            java.util.function.Consumer<String> onChange
-    ) {
-        EditBox box = new EditBox(this.font, x, y, width, height, Component.translatable(hintKey));
+    @Override
+    protected void layoutWidgets() {
+        int left = this.leftPos;
+        int top = this.topPos;
+        int pad = 12;
+        int innerW = this.imageWidth - pad * 2;
+        int footerH = 30;
+        int tabH = 22;
+
+        // Live preview scales smoothly with window width while respecting vertical room
+        int maxPreviewH = Math.max(38, this.imageHeight - TITLE_BAR_HEIGHT - footerH - tabH - 86);
+        this.previewW = innerW;
+        this.previewH = Mth.clamp(Math.round(this.previewW * BOARD_ASPECT_RATIO), 38, maxPreviewH);
+        this.previewX = left + pad;
+        this.previewY = top + TITLE_BAR_HEIGHT + 6;
+
+        int tabY = previewY + previewH + 6;
+        int tabW = Math.min(76, (innerW - 8) / 3);
+        textTabButton.setPosition(left + pad, tabY);
+        textTabButton.setWidth(tabW);
+        colorTabButton.setPosition(left + pad + tabW + 4, tabY);
+        colorTabButton.setWidth(tabW);
+        offsetTabButton.setPosition(left + pad + (tabW + 4) * 2, tabY);
+        offsetTabButton.setWidth(tabW);
+
+        int contentY = tabY + 22;
+        int contentBottom = top + this.imageHeight - footerH - 4;
+        int contentH = Math.max(48, contentBottom - contentY);
+
+        // Text mode responsive 3-column layout
+        int gap = 6;
+        int centerW = Mth.clamp(innerW / 4, 62, 104);
+        int sideW = Math.max(60, (innerW - centerW - gap * 2) / 2);
+        int leftColX = left + pad;
+        int centerColX = leftColX + sideW + gap;
+        int rightColX = centerColX + centerW + gap;
+
+        int row2Y = contentY + 22;
+        setBoxBounds(leftTopBox, leftColX, contentY, sideW, 18);
+        setBoxBounds(leftBottomBox, leftColX, row2Y, sideW, 18);
+
+        int halfCenter = Math.max(24, (centerW - 4) / 2);
+        setBoxBounds(leftLevelBox, centerColX, contentY, halfCenter, 18);
+        setBoxBounds(rightLevelBox, centerColX + centerW - halfCenter, contentY, halfCenter, 18);
+        setBoxBounds(trainNumberBox, centerColX, row2Y, centerW, 18);
+
+        setBoxBounds(rightTopBox, rightColX, contentY, sideW, 18);
+        setBoxBounds(rightBottomBox, rightColX, row2Y, sideW, 18);
+
+        mirrorButton.setPosition(leftColX, Math.min(row2Y + 22, contentBottom - 18));
+
+        // Color mode responsive swatches
+        int swatchStep = Math.min(26, Math.max(20, innerW / PRESET_COLORS.length));
+        int swatchSize = Math.min(22, swatchStep - 2);
+        for (int i = 0; i < presetColorButtons.size(); i++) {
+            Button btn = presetColorButtons.get(i);
+            btn.setPosition(left + pad + i * swatchStep, contentY);
+            btn.setWidth(swatchSize);
+            btn.setHeight(swatchSize);
+        }
+        setBoxBounds(hexColorBox, left + pad, contentY + swatchSize + 8, Math.min(110, innerW - 48), 18);
+
+        // Offset mode responsive pad
+        this.offsetPadX = left + pad;
+        this.offsetPadY = contentY;
+        this.offsetPadSize = Mth.clamp(contentH - 4, 48, Math.min(110, innerW - 110));
+        resetOffsetButton.setPosition(offsetPadX + offsetPadSize + 12, offsetPadY + Math.max(30, offsetPadSize - 20));
+
+        // Footer buttons anchored to bottom-right
+        int footerY = top + this.imageHeight - 26;
+        confirmButton.setPosition(left + this.imageWidth - 134, footerY);
+        cancelButton.setPosition(left + this.imageWidth - 70, footerY);
+    }
+
+    private static void setBoxBounds(EditBox box, int x, int y, int width, int height) {
+        box.setPosition(x, y);
+        box.setWidth(width);
+        box.setHeight(height);
+    }
+
+    private EditBox createField(String initialValue, String hintKey, java.util.function.Consumer<String> onChange) {
+        EditBox box = new EditBox(this.font, 0, 0, 80, 18, Component.translatable(hintKey));
         box.setMaxLength(LaqueredBoardData.MAX_STRING_LENGTH);
         box.setValue(initialValue == null ? "" : initialValue);
         box.setResponder(onChange);
@@ -258,17 +287,12 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
     }
 
     private void onHexInputChanged(String raw) {
-        if (raw == null) {
-            return;
-        }
+        if (raw == null) return;
         String cleaned = raw.trim();
-        if (cleaned.startsWith("#")) {
-            cleaned = cleaned.substring(1);
-        }
+        if (cleaned.startsWith("#")) cleaned = cleaned.substring(1);
         if (cleaned.length() == 6) {
             try {
-                int parsed = Integer.parseInt(cleaned, 16) & 0xFFFFFF;
-                boardData.setColor(parsed);
+                boardData.setColor(Integer.parseInt(cleaned, 16) & 0xFFFFFF);
             } catch (NumberFormatException ignored) {
             }
         }
@@ -292,17 +316,9 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
 
     @Override
     protected void renderBg(GuiGraphics guiGraphics, float partialTick, int mouseX, int mouseY) {
-        int left = this.leftPos;
-        int top = this.topPos;
-
-        // Main panel frame
-        guiGraphics.fill(left, top, left + imageWidth, top + imageHeight, 0xEE22252A);
-        guiGraphics.renderOutline(left, top, imageWidth, imageHeight, 0xFF5A6270);
-
-        // Live proportional laquered board preview
+        renderWindowFrame(guiGraphics, mouseX, mouseY);
         renderBoardPreview(guiGraphics);
 
-        // Color swatches overlay
         if (mode == Mode.COLOR) {
             for (int i = 0; i < presetColorButtons.size(); i++) {
                 Button btn = presetColorButtons.get(i);
@@ -318,7 +334,6 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
             guiGraphics.renderOutline(previewBoxX, hexColorBox.getY(), 36, 18, 0xFFFFFFFF);
         }
 
-        // 2D offset pad
         if (mode == Mode.OFFSET) {
             guiGraphics.fill(offsetPadX, offsetPadY, offsetPadX + offsetPadSize, offsetPadY + offsetPadSize, 0xFF14161A);
             guiGraphics.renderOutline(offsetPadX, offsetPadY, offsetPadSize, offsetPadSize, 0xFF7B8596);
@@ -333,32 +348,16 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
             int dotY = offsetPadY + Math.round((1.0f - normY) * (offsetPadSize - 4)) + 2;
             guiGraphics.fill(dotX - 2, dotY - 2, dotX + 3, dotY + 3, 0xFFFFCC33);
 
-            int infoX = offsetPadX + offsetPadSize + 14;
-            guiGraphics.drawString(
-                    this.font,
-                    Component.translatable("screen.kuayue.laquered_board.offset_hint"),
-                    infoX,
-                    offsetPadY + 2,
-                    0xFFD0D6E0,
-                    false
-            );
-            guiGraphics.drawString(
-                    this.font,
-                    String.format(Locale.ROOT, "X: %+.2f   Y: %+.2f", boardData.getOffsetX(), boardData.getOffsetY()),
-                    infoX,
-                    offsetPadY + 20,
-                    0xFFFFFFFF,
-                    false
-            );
+            int infoX = offsetPadX + offsetPadSize + 12;
+            guiGraphics.drawString(this.font, Component.translatable("screen.kuayue.laquered_board.offset_hint"), infoX, offsetPadY + 2, 0xFFD0D6E0, false);
+            guiGraphics.drawString(this.font, String.format(Locale.ROOT, "X: %+.2f  Y: %+.2f", boardData.getOffsetX(), boardData.getOffsetY()), infoX, offsetPadY + 16, 0xFFFFFFFF, false);
         }
     }
 
     private void renderBoardPreview(GuiGraphics guiGraphics) {
-        // White board background
         guiGraphics.fill(previewX, previewY, previewX + previewW, previewY + previewH, 0xFFF7F7F7);
         guiGraphics.renderOutline(previewX, previewY, previewW, previewH, 0xFF333333);
 
-        // Left & right colored stripes (0.5 / 1.3 width, 0.07 / 0.23 height)
         int stripeW = Math.round(previewW * (0.5f / 1.3f));
         int stripeH = Math.round(previewH * (0.07f / 0.23f));
         int stripeY = previewY + Math.round(previewH * (0.152f / 0.23f));
@@ -368,56 +367,78 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
         guiGraphics.fill(previewX, stripeY, previewX + stripeW, Math.min(previewY + previewH, stripeY + stripeH), stripeColor);
         guiGraphics.fill(previewX + previewW - stripeW, stripeY, previewX + previewW, Math.min(previewY + previewH, stripeY + stripeH), stripeColor);
 
-        // Center railway logo (0.168 / 1.3)
-        int logoSize = Math.max(12, Math.round(previewW * (0.168f / 1.3f)));
+        int logoSize = Math.max(12, Math.min(previewH - stripeH - 2, Math.round(previewW * (0.168f / 1.3f))));
         int logoX = previewX + (previewW - logoSize) / 2;
         int logoY = previewY + Math.round(previewH * (0.0075f / 0.23f));
         RenderSystem.enableBlend();
         guiGraphics.blit(LOGO_TEXTURE, logoX, logoY, 0, 0, logoSize, logoSize, logoSize, logoSize);
         RenderSystem.disableBlend();
 
-        // Live preview text (7 fields)
-        int topTextY = previewY + Math.max(4, (stripeY - previewY - font.lineHeight) / 2);
-        int bottomTextY = stripeY + Math.max(1, (stripeH - font.lineHeight) / 2);
+        int topBandH = Math.max(10, stripeY - previewY);
 
-        drawFittedCentered(guiGraphics, boardData.getLeftTop(), previewX + 4, topTextY, stripeW - 8, 0xFF0C0C0C);
-        drawFittedCentered(guiGraphics, boardData.getLeftBottom(), previewX + 4, bottomTextY, stripeW - 8, 0xFFFFFFFF);
-        drawFittedCentered(guiGraphics, boardData.getRightTop(), previewX + previewW - stripeW + 4, topTextY, stripeW - 8, 0xFF0C0C0C);
-        drawFittedCentered(guiGraphics, boardData.getRightBottom(), previewX + previewW - stripeW + 4, bottomTextY, stripeW - 8, 0xFFFFFFFF);
+        drawScaledCentered(guiGraphics, boardData.getLeftTop(), previewX + 4, previewY, stripeW - 8, topBandH, 0.72f, 0xFF0C0C0C);
+        drawScaledCentered(guiGraphics, boardData.getLeftBottom(), previewX + 4, stripeY, stripeW - 8, stripeH, 0.68f, 0xFFFFFFFF);
+        drawScaledCentered(guiGraphics, boardData.getRightTop(), previewX + previewW - stripeW + 4, previewY, stripeW - 8, topBandH, 0.72f, 0xFF0C0C0C);
+        drawScaledCentered(guiGraphics, boardData.getRightBottom(), previewX + previewW - stripeW + 4, stripeY, stripeW - 8, stripeH, 0.68f, 0xFFFFFFFF);
 
         int centerBandW = previewW - stripeW * 2;
-        drawFittedCentered(guiGraphics, boardData.getTrainNumber(), previewX + stripeW + 2, bottomTextY, Math.max(16, centerBandW - 4), 0xFF0C0C0C);
+        drawScaledCentered(guiGraphics, boardData.getTrainNumber(), previewX + stripeW + 2, stripeY, Math.max(16, centerBandW - 4), stripeH, 0.68f, 0xFF0C0C0C);
 
-        String leftLvl = boardData.getLeftTrainLevel();
-        String rightLvl = boardData.getRightTrainLevel();
         int leftSlotX = previewX + stripeW + 2;
         int leftSlotW = Math.max(8, logoX - leftSlotX - 2);
         int rightSlotX = logoX + logoSize + 2;
         int rightSlotW = Math.max(8, (previewX + previewW - stripeW - 2) - rightSlotX);
-        drawFittedCentered(guiGraphics, leftLvl, leftSlotX, logoY + 2, leftSlotW, 0xFF0C0C0C);
-        drawFittedCentered(guiGraphics, rightLvl, rightSlotX, logoY + 2, rightSlotW, 0xFF0C0C0C);
+        int levelBoxY = previewY + 2;
+        int levelBoxH = Math.max(8, Math.round(logoSize * 0.55f));
+        drawScaledCentered(guiGraphics, boardData.getLeftTrainLevel(), leftSlotX, levelBoxY, leftSlotW, levelBoxH, 0.85f, true, 0xFF0C0C0C);
+        drawScaledCentered(guiGraphics, boardData.getRightTrainLevel(), rightSlotX, levelBoxY, rightSlotW, levelBoxH, 0.85f, true, 0xFF0C0C0C);
     }
 
-    private void drawFittedCentered(GuiGraphics guiGraphics, String text, int x, int y, int maxWidth, int color) {
-        if (text == null || text.isEmpty() || maxWidth <= 4) {
-            return;
-        }
+    private void drawScaledCentered(
+            GuiGraphics guiGraphics,
+            String text,
+            int boxX,
+            int boxY,
+            int boxW,
+            int boxH,
+            float heightFillRatio,
+            int color
+    ) {
+        drawScaledCentered(guiGraphics, text, boxX, boxY, boxW, boxH, heightFillRatio, false, color);
+    }
+
+    private void drawScaledCentered(
+            GuiGraphics guiGraphics,
+            String text,
+            int boxX,
+            int boxY,
+            int boxW,
+            int boxH,
+            float heightFillRatio,
+            boolean uniformScale,
+            int color
+    ) {
+        if (text == null || text.isEmpty() || boxW <= 4 || boxH <= 4) return;
         int textWidth = font.width(text);
-        if (textWidth <= maxWidth) {
-            guiGraphics.drawString(font, text, x + (maxWidth - textWidth) / 2, y, color, false);
-            return;
+        int textHeight = Math.max(1, font.lineHeight);
+        if (textWidth <= 0) return;
+
+        float scaleY = Math.max(0.45f, (boxH * heightFillRatio) / (float) textHeight);
+        float scaleX = Math.min(scaleY, (float) boxW / (float) textWidth);
+        if (uniformScale) {
+            scaleY = scaleX;
         }
-        float scale = (float) maxWidth / (float) textWidth;
+
+        float drawW = textWidth * scaleX;
+        float drawH = textHeight * scaleY;
+        float drawX = boxX + (boxW - drawW) / 2.0f;
+        float drawY = boxY + (boxH - drawH) / 2.0f;
+
         guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(x, y + (font.lineHeight * (1.0f - scale)) / 2.0f, 0.0f);
-        guiGraphics.pose().scale(scale, scale, 1.0f);
+        guiGraphics.pose().translate(drawX, drawY, 0.0f);
+        guiGraphics.pose().scale(scaleX, scaleY, 1.0f);
         guiGraphics.drawString(font, text, 0, 0, color, false);
         guiGraphics.pose().popPose();
-    }
-
-    private static String firstChar(String value) {
-        if (value == null || value.isEmpty()) return "";
-        return value.length() >= 2 ? value.substring(0, 1) : value;
     }
 
     @Override
@@ -468,7 +489,7 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (this.getFocused() instanceof EditBox box && box.isFocused()) {
-            if (keyCode == 256) { // ESC
+            if (keyCode == 256) {
                 onClose();
                 return true;
             }

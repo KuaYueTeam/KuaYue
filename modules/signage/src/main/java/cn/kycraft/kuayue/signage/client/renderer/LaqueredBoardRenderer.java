@@ -121,16 +121,16 @@ public final class LaqueredBoardRenderer {
                 0.0f, bottomCenterY, textZ, centerBandW - 0.02f, 0.055f,
                 poseStack, bufferSource, packedLight);
 
-        // Left & right train levels flanking the logo (multi-character supported)
+        // Left & right train levels flanking the logo (multi-character, uniform aspect ratio)
         float sideSlotW = (centerBandW - LOGO_SIZE) / 2.0f;
         float leftLevelX = -LOGO_SIZE / 2.0f - sideSlotW / 2.0f;
         float rightLevelX = LOGO_SIZE / 2.0f + sideSlotW / 2.0f;
-        float levelY = logoY + LOGO_SIZE * 0.65f;
+        float levelY = logoY + LOGO_SIZE * 0.80f;
         drawFittedCenteredText(font, safe(data.getLeftTrainLevel()), TEXT_BLACK,
-                leftLevelX, levelY, textZ, Math.max(0.05f, sideSlotW - 0.01f), 0.052f,
+                leftLevelX, levelY, textZ, Math.max(0.05f, sideSlotW - 0.01f), 0.052f, true,
                 poseStack, bufferSource, packedLight);
         drawFittedCenteredText(font, safe(data.getRightTrainLevel()), TEXT_BLACK,
-                rightLevelX, levelY, textZ, Math.max(0.05f, sideSlotW - 0.01f), 0.052f,
+                rightLevelX, levelY, textZ, Math.max(0.05f, sideSlotW - 0.01f), 0.052f, true,
                 poseStack, bufferSource, packedLight);
 
         poseStack.popPose();
@@ -149,6 +149,23 @@ public final class LaqueredBoardRenderer {
             MultiBufferSource bufferSource,
             int packedLight
     ) {
+        drawFittedCenteredText(font, text, argbColor, centerX, centerY, z, maxWidth, targetHeight, false, poseStack, bufferSource, packedLight);
+    }
+
+    private static void drawFittedCenteredText(
+            Font font,
+            String text,
+            int argbColor,
+            float centerX,
+            float centerY,
+            float z,
+            float maxWidth,
+            float targetHeight,
+            boolean uniformScale,
+            PoseStack poseStack,
+            MultiBufferSource bufferSource,
+            int packedLight
+    ) {
         if (text.isEmpty()) {
             return;
         }
@@ -159,6 +176,9 @@ public final class LaqueredBoardRenderer {
         }
         float scaleY = targetHeight / (float) pixelH;
         float scaleX = Math.min(scaleY, maxWidth / (float) pixelW);
+        if (uniformScale) {
+            scaleY = scaleX;
+        }
 
         poseStack.pushPose();
         poseStack.translate(centerX, centerY, z);

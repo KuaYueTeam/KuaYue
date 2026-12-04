@@ -6,7 +6,6 @@ import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -14,35 +13,35 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.Locale;
 
 /**
- * Client-side editor screen for carriage type signage ({@code EditType.TYPE}).
+ * Resizable, non-fullscreen floating editor for carriage type signage ({@code EditType.TYPE}).
  */
-public class CarriageTypeSignScreen extends AbstractContainerScreen<CarriageTypeSignMenu> {
+public class CarriageTypeSignScreen extends ResizableSignageScreen<CarriageTypeSignMenu> {
 
     private final CarriageTypeSignData data;
     private final EditBox[] boxes = new EditBox[5];
     private EditBox hexColorBox;
     private Button revertButton;
+    private Button confirmButton;
+    private Button cancelButton;
 
     public CarriageTypeSignScreen(CarriageTypeSignMenu menu, Inventory playerInventory, Component title) {
-        super(menu, playerInventory, title);
+        super(menu, playerInventory, title, 300, 156, 230, 140);
         this.data = menu.getInitialData();
-        this.imageWidth = 300;
-        this.imageHeight = 156;
     }
 
     @Override
-    protected void init() {
-        super.init();
-        int left = this.leftPos;
-        int top = this.topPos;
+    protected void initWidgets() {
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            EditBox box = new EditBox(this.font, 0, 0, 80, 18, Component.empty());
+            box.setMaxLength(CarriageTypeSignData.MAX_STRING_LENGTH);
+            box.setValue(data.getField(i));
+            box.setResponder(v -> data.setField(idx, v));
+            addRenderableWidget(box);
+            boxes[i] = box;
+        }
 
-        boxes[0] = addField(left + 12, top + 24, 96, 18, data.getField(0), 0);
-        boxes[1] = addField(left + 12, top + 48, 96, 18, data.getField(1), 1);
-        boxes[2] = addField(left + 116, top + 24, 52, 18, data.getField(2), 2);
-        boxes[3] = addField(left + 174, top + 24, 52, 18, data.getField(3), 3);
-        boxes[4] = addField(left + 116, top + 48, 110, 18, data.getField(4), 4);
-
-        hexColorBox = new EditBox(this.font, left + 12, top + 78, 84, 18, Component.translatable("screen.kuayue.laquered_board.hex_color"));
+        hexColorBox = new EditBox(this.font, 0, 0, 84, 18, Component.translatable("screen.kuayue.laquered_board.hex_color"));
         hexColorBox.setMaxLength(7);
         hexColorBox.setValue(String.format(Locale.ROOT, "#%06X", data.getColor() & 0xFFFFFF));
         hexColorBox.setResponder(this::onHexChanged);
@@ -51,22 +50,47 @@ public class CarriageTypeSignScreen extends AbstractContainerScreen<CarriageType
         revertButton = addRenderableWidget(Button.builder(revertLabel(), b -> {
             data.setRevert(!data.isRevert());
             b.setMessage(revertLabel());
-        }).bounds(left + 108, top + 78, 84, 18).build());
+        }).bounds(0, 0, 84, 18).build());
 
-        int footerY = top + this.imageHeight - 28;
-        addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.confirm"), b -> saveAndClose())
-                .bounds(left + this.imageWidth - 136, footerY, 60, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.cancel"), b -> onClose())
-                .bounds(left + this.imageWidth - 72, footerY, 60, 20).build());
+        confirmButton = addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.confirm"), b -> saveAndClose())
+                .bounds(0, 0, 60, 20).build());
+        cancelButton = addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.cancel"), b -> onClose())
+                .bounds(0, 0, 60, 20).build());
     }
 
-    private EditBox addField(int x, int y, int width, int height, String value, int index) {
-        EditBox box = new EditBox(this.font, x, y, width, height, Component.empty());
-        box.setMaxLength(CarriageTypeSignData.MAX_STRING_LENGTH);
-        box.setValue(value == null ? "" : value);
-        box.setResponder(v -> data.setField(index, v));
-        addRenderableWidget(box);
-        return box;
+    @Override
+    protected void layoutWidgets() {
+        int left = this.leftPos;
+        int top = this.topPos;
+        int pad = 12;
+        int innerW = this.imageWidth - pad * 2;
+        int gap = 6;
+        int leftColW = Math.max(70, (innerW - gap) * 4 / 9);
+        int rightColW = Math.max(70, innerW - leftColW - gap);
+        int rightColX = left + pad + leftColW + gap;
+        int halfRight = Math.max(30, (rightColW - 4) / 2);
+
+        int row1Y = top + TITLE_BAR_HEIGHT + 8;
+        int row2Y = row1Y + 24;
+        int row3Y = row2Y + 26;
+
+        setBox(boxes[0], left + pad, row1Y, leftColW);
+        setBox(boxes[1], left + pad, row2Y, leftColW);
+        setBox(boxes[2], rightColX, row1Y, halfRight);
+        setBox(boxes[3], rightColX + rightColW - halfRight, row1Y, halfRight);
+        setBox(boxes[4], rightColX, row2Y, rightColW);
+
+        setBox(hexColorBox, left + pad, row3Y, Math.min(90, leftColW));
+        revertButton.setPosition(left + pad + hexColorBox.getWidth() + 8, row3Y);
+
+        int footerY = top + this.imageHeight - 26;
+        confirmButton.setPosition(left + this.imageWidth - 134, footerY);
+        cancelButton.setPosition(left + this.imageWidth - 70, footerY);
+    }
+
+    private static void setBox(EditBox box, int x, int y, int width) {
+        box.setPosition(x, y);
+        box.setWidth(width);
     }
 
     private Component revertLabel() {
@@ -97,13 +121,12 @@ public class CarriageTypeSignScreen extends AbstractContainerScreen<CarriageType
 
     @Override
     protected void renderBg(GuiGraphics guiGraphics, float partialTick, int mouseX, int mouseY) {
-        guiGraphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xEE22252A);
-        guiGraphics.renderOutline(leftPos, topPos, imageWidth, imageHeight, 0xFF5A6270);
+        renderWindowFrame(guiGraphics, mouseX, mouseY);
     }
 
     @Override
     protected void renderLabels(GuiGraphics guiGraphics, int mouseX, int mouseY) {
-        guiGraphics.drawCenteredString(this.font, this.title, this.imageWidth / 2, 8, 0xFFF0F4F8);
+        guiGraphics.drawCenteredString(this.font, this.title, this.imageWidth / 2, 6, 0xFFF0F4F8);
     }
 
     @Override
