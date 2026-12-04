@@ -15,5 +15,7 @@
   "screen.kuayue.laquered_board.right_level": "Right Level",
   "screen.kuayue.laquered_board.mirror": "Mirror",
   "screen.kuayue.laquered_board.confirm": "Confirm",
-  "screen.kuayue.laquered_board.cancel": "Cancel"
+  "screen.kuayue.laquered_board.cancel": "Cancel",
+  "kuayue.advancement.laquered_board": "Where are we going to?",
+  "kuayue.advancement.laquered_board.desc": "Obtain a laquered board"
 }

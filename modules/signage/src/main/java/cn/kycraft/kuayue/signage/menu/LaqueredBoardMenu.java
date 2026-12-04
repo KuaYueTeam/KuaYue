@@ -26,14 +26,14 @@ public class LaqueredBoardMenu extends AbstractContainerMenu {
     private final CompoundTag initialData;
 
     public LaqueredBoardMenu(int containerId, Inventory playerInventory, EditablePanelBlockEntity blockEntity) {
-        super(SignageRegistries.LAQUERED_BOARD_MENU.get(), containerId);
+        super(SignageRegistries.LAQUERED_BOARD_MENU.getEntry(), containerId);
         this.blockPos = blockEntity.getBlockPos();
         this.blockEntity = blockEntity;
         this.initialData = blockEntity.getPanelData();
     }
 
     public LaqueredBoardMenu(int containerId, Inventory playerInventory, FriendlyByteBuf extraData) {
-        super(SignageRegistries.LAQUERED_BOARD_MENU.get(), containerId);
+        super(SignageRegistries.LAQUERED_BOARD_MENU.getEntry(), containerId);
         this.blockPos = extraData.readBlockPos();
         CompoundTag received = extraData.readNbt();
         Level level = playerInventory.player.level();

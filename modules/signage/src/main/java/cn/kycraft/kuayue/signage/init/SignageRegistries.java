@@ -4,26 +4,29 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.parts.core.panel.TrainPanelBlock;
 import cn.kycraft.kuayue.signage.SignageModule;
 import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
+import cn.kycraft.kuayue.signage.client.LaqueredBoardScreen;
+import cn.kycraft.kuayue.signage.client.renderer.EditablePanelBlockEntityRenderer;
 import cn.kycraft.kuayue.signage.menu.LaqueredBoardMenu;
+import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
 import lib.kasuga.registration.minecraft.block_entity.BlockEntityReg;
+import lib.kasuga.registration.minecraft.block_entity.BlockEntityRendererReg;
 import lib.kasuga.registration.minecraft.creative_tab.CreativeTabReg;
+import lib.kasuga.registration.minecraft.menu.MenuReg;
+import lib.kasuga.registration.minecraft.payload.PayloadReg;
+import lib.kasuga.registration.minecraft.payload.PayloadStage;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import net.neoforged.neoforge.event.BlockEntityTypeAddBlocksEvent;
-import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * Core registries for the signage module: creative tab, editable panel block entity, and menu types.
+ * Core KasugaLibNext registries for the signage module:
+ * creative tab, editable panel block entity + renderer, menu + screen, and C2S payload.
  */
 public final class SignageRegistries {
 
@@ -46,11 +49,22 @@ public final class SignageRegistries {
             BlockEntityReg.of("editable_panel", EditablePanelBlockEntity::new)
                     .setParent(SignageModule.REGISTRY_GROUP);
 
-    private static final DeferredRegister<MenuType<?>> MENUS =
-            DeferredRegister.create(Registries.MENU, KuaYue.MODID);
+    public static final BlockEntityRendererReg<EditablePanelBlockEntity> EDITABLE_PANEL_RENDERER =
+            new BlockEntityRendererReg<EditablePanelBlockEntity>(() -> EditablePanelBlockEntityRenderer::new)
+                    .setParent(EDITABLE_PANEL_BE);
 
-    public static final DeferredHolder<MenuType<?>, MenuType<LaqueredBoardMenu>> LAQUERED_BOARD_MENU =
-            MENUS.register("laquered_board", () -> IMenuTypeExtension.create(LaqueredBoardMenu::new));
+    public static final MenuReg<LaqueredBoardMenu, LaqueredBoardScreen> LAQUERED_BOARD_MENU =
+            new MenuReg<LaqueredBoardMenu, LaqueredBoardScreen>(
+                    "laquered_board",
+                    LaqueredBoardMenu::new,
+                    () -> LaqueredBoardScreen::new
+            ).setParent(SignageModule.REGISTRY_GROUP);
+
+    public static final PayloadReg<LaqueredBoardUpdatePayload> LAQUERED_BOARD_UPDATE_PAYLOAD =
+            new PayloadReg<>("laquered_board_update", LaqueredBoardUpdatePayload.STREAM_CODEC)
+                    .stage(PayloadStage.PLAY)
+                    .server(() -> LaqueredBoardUpdatePayload::handleOnServer)
+                    .setParent(SignageModule.REGISTRY_GROUP);
 
     private static boolean initialized;
 
@@ -62,7 +76,6 @@ public final class SignageRegistries {
             return;
         }
         initialized = true;
-        MENUS.register(modEventBus);
         modEventBus.addListener(SignageRegistries::onAddBlockEntityBlocks);
     }
 

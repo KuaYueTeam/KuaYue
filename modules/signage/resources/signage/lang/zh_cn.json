@@ -15,5 +15,7 @@
   "screen.kuayue.laquered_board.right_level": "右等级",
   "screen.kuayue.laquered_board.mirror": "镜像",
   "screen.kuayue.laquered_board.confirm": "确认",
-  "screen.kuayue.laquered_board.cancel": "取消"
+  "screen.kuayue.laquered_board.cancel": "取消",
+  "kuayue.advancement.laquered_board": "我们去哪儿啊？",
+  "kuayue.advancement.laquered_board.desc": "获得水牌（列车运行区段指示牌）"
 }

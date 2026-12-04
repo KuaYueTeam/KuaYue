@@ -1,31 +1,26 @@
 package cn.kycraft.kuayue.signage.network;
 
-import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.parts.core.panel.TrainPanelProperties;
 import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
+import cn.kycraft.kuayue.signage.init.SignageRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 /**
  * Client-to-server payload saving edited laquered board data onto an {@link EditablePanelBlockEntity}.
+ * Registered via KasugaLibNext {@link lib.kasuga.registration.minecraft.payload.PayloadReg}.
  */
 public record LaqueredBoardUpdatePayload(BlockPos pos, CompoundTag data) implements CustomPacketPayload {
 
-    public static final Type<LaqueredBoardUpdatePayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "laquered_board_update"));
-
-    public static final StreamCodec<RegistryFriendlyByteBuf, LaqueredBoardUpdatePayload> STREAM_CODEC =
+    public static final StreamCodec<FriendlyByteBuf, LaqueredBoardUpdatePayload> STREAM_CODEC =
             StreamCodec.composite(
                     BlockPos.STREAM_CODEC,
                     LaqueredBoardUpdatePayload::pos,
@@ -36,15 +31,10 @@ public record LaqueredBoardUpdatePayload(BlockPos pos, CompoundTag data) impleme
 
     @Override
     public Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+        return SignageRegistries.LAQUERED_BOARD_UPDATE_PAYLOAD.getEntry();
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("1");
-        registrar.playToServer(TYPE, STREAM_CODEC, LaqueredBoardUpdatePayload::handleOnServer);
-    }
-
-    private static void handleOnServer(LaqueredBoardUpdatePayload payload, IPayloadContext context) {
+    public static void handleOnServer(LaqueredBoardUpdatePayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) {
                 return;
