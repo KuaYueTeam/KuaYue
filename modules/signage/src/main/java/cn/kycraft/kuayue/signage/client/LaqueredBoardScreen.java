@@ -9,6 +9,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
@@ -30,15 +31,18 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
     private static final float OFFSET_MIN = -0.5f;
     private static final float OFFSET_MAX = 0.5f;
 
-    private static final int[] PRESET_COLORS = {
-            0xE82E18, // 25G Red
-            0x0056CC, // 25K Blue
-            0x072576, // 25T Deep Blue
-            0x60A0B0, // 25Z Cyan-Blue
-            0x2B4CA1, // CM1 Blue
-            0xFFFF00, // 25B Yellow
-            0xFFFFFF, // Freight White
-            0x0C0C0C  // Classic Black
+    private record ColorPreset(int rgb, String label) {
+    }
+
+    private static final ColorPreset[] PRESET_COLORS = {
+            new ColorPreset(0xE82E18, "红"), // 25G Red
+            new ColorPreset(0x0056CC, "蓝"), // 25K Blue
+            new ColorPreset(0x072576, "靛"), // 25T Deep Blue
+            new ColorPreset(0x60A0B0, "青"), // 25Z Cyan-Blue
+            new ColorPreset(0x2B4CA1, "湛"), // CM1 Blue
+            new ColorPreset(0xFFFF00, "黄"), // 25B Yellow
+            new ColorPreset(0xFFFFFF, "白"), // Freight White
+            new ColorPreset(0x0C0C0C, "黑")  // Classic Black
     };
 
     private enum Mode {
@@ -115,8 +119,10 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
         ).bounds(0, 0, 68, 18).build());
 
         presetColorButtons.clear();
-        for (int preset : PRESET_COLORS) {
-            Button swatch = addRenderableWidget(Button.builder(Component.empty(), b -> applyColor(preset))
+        for (ColorPreset preset : PRESET_COLORS) {
+            Component text = Component.literal(preset.label())
+                    .withStyle(Style.EMPTY.withColor(preset.rgb()));
+            Button swatch = addRenderableWidget(Button.builder(text, b -> applyColor(preset.rgb()))
                     .bounds(0, 0, 22, 22)
                     .build());
             presetColorButtons.add(swatch);
@@ -322,9 +328,10 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
         if (mode == Mode.COLOR) {
             for (int i = 0; i < presetColorButtons.size(); i++) {
                 Button btn = presetColorButtons.get(i);
-                int swatchColor = 0xFF000000 | (PRESET_COLORS[i] & 0xFFFFFF);
-                guiGraphics.fill(btn.getX() + 2, btn.getY() + 2, btn.getX() + btn.getWidth() - 2, btn.getY() + btn.getHeight() - 2, swatchColor);
-                if ((boardData.getColor() & 0xFFFFFF) == (PRESET_COLORS[i] & 0xFFFFFF)) {
+                int rgb = PRESET_COLORS[i].rgb() & 0xFFFFFF;
+                int swatchColor = 0xFF000000 | rgb;
+                guiGraphics.fill(btn.getX() + 1, btn.getY() + btn.getHeight() - 3, btn.getX() + btn.getWidth() - 1, btn.getY() + btn.getHeight() - 1, swatchColor);
+                if ((boardData.getColor() & 0xFFFFFF) == rgb) {
                     guiGraphics.renderOutline(btn.getX() - 1, btn.getY() - 1, btn.getWidth() + 2, btn.getHeight() + 2, 0xFFFFFFFF);
                 }
             }
