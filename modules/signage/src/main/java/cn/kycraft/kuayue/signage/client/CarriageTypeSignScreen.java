@@ -3,6 +3,8 @@ package cn.kycraft.kuayue.signage.client;
 import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
 import cn.kycraft.kuayue.signage.menu.CarriageTypeSignMenu;
 import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
+import cn.kycraft.kuayue.ui.screen.FloatingResizableScreen;
+import cn.kycraft.kuayue.ui.widget.BlueprintButton;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -26,7 +28,7 @@ import java.util.Locale;
  *   <li>Draggable 2D XY offset editor in {@code [-0.5, 0.5]} with reset</li>
  * </ul>
  */
-public class CarriageTypeSignScreen extends ResizableSignageScreen<CarriageTypeSignMenu> {
+public class CarriageTypeSignScreen extends FloatingResizableScreen<CarriageTypeSignMenu> {
 
     private static final float OFFSET_MIN = -0.5f;
     private static final float OFFSET_MAX = 0.5f;
@@ -104,20 +106,20 @@ public class CarriageTypeSignScreen extends ResizableSignageScreen<CarriageTypeS
 
     @Override
     protected void initWidgets() {
-        textTabButton = addRenderableWidget(Button.builder(
+        textTabButton = addRenderableWidget(BlueprintButton.tab(
                 Component.translatable("screen.kuayue.laquered_board.tab_text"),
                 b -> switchMode(Mode.TEXT)
-        ).bounds(0, 0, 70, 18).build());
+        ));
 
-        colorTabButton = addRenderableWidget(Button.builder(
+        colorTabButton = addRenderableWidget(BlueprintButton.tab(
                 Component.translatable("screen.kuayue.laquered_board.tab_color"),
                 b -> switchMode(Mode.COLOR)
-        ).bounds(0, 0, 70, 18).build());
+        ));
 
-        offsetTabButton = addRenderableWidget(Button.builder(
+        offsetTabButton = addRenderableWidget(BlueprintButton.tab(
                 Component.translatable("screen.kuayue.laquered_board.tab_offset"),
                 b -> switchMode(Mode.OFFSET)
-        ).bounds(0, 0, 70, 18).build());
+        ));
 
         // Text mode
         for (int i = 0; i < 5; i++) {
@@ -130,17 +132,17 @@ public class CarriageTypeSignScreen extends ResizableSignageScreen<CarriageTypeS
             boxes[i] = box;
         }
 
-        revertButton = addRenderableWidget(Button.builder(revertLabel(), b -> {
+        revertButton = addRenderableWidget(BlueprintButton.standard(revertLabel(), b -> {
             data.setRevert(!data.isRevert());
             b.setMessage(revertLabel());
-        }).bounds(0, 0, 76, 18).build());
+        }));
 
         presetTypeButtons.clear();
         for (TypePreset preset : TYPE_PRESETS) {
-            Button btn = addRenderableWidget(Button.builder(
+            Button btn = addRenderableWidget(BlueprintButton.standard(
                     Component.literal(preset.code()),
                     b -> applyTypePreset(preset)
-            ).bounds(0, 0, 32, 18).build());
+            ));
             presetTypeButtons.add(btn);
         }
 
@@ -149,9 +151,10 @@ public class CarriageTypeSignScreen extends ResizableSignageScreen<CarriageTypeS
         for (ColorPreset preset : PRESET_COLORS) {
             Component text = Component.literal(preset.label())
                     .withStyle(Style.EMPTY.withColor(preset.rgb()));
-            Button swatch = addRenderableWidget(Button.builder(text, b -> applyColor(preset.rgb()))
-                    .bounds(0, 0, 22, 22)
-                    .build());
+            Button swatch = addRenderableWidget(BlueprintButton.standard(
+                    text,
+                    b -> applyColor(preset.rgb())
+            ));
             presetColorButtons.add(swatch);
         }
 
@@ -162,19 +165,26 @@ public class CarriageTypeSignScreen extends ResizableSignageScreen<CarriageTypeS
         addRenderableWidget(hexColorBox);
 
         // Offset mode
-        resetOffsetButton = addRenderableWidget(Button.builder(
+        resetOffsetButton = addRenderableWidget(BlueprintButton.standard(
                 Component.translatable("screen.kuayue.laquered_board.offset_reset"),
                 b -> {
                     data.setOffsetX(0.0f);
                     data.setOffsetY(0.0f);
                 }
-        ).bounds(0, 0, 84, 18).build());
+        ));
+        resetOffsetButton.setWidth(84);
 
         // Footer
-        confirmButton = addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.confirm"), b -> saveAndClose())
-                .bounds(0, 0, 60, 20).build());
-        cancelButton = addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.cancel"), b -> onClose())
-                .bounds(0, 0, 60, 20).build());
+        confirmButton = addRenderableWidget(BlueprintButton.confirm(
+                Component.translatable("screen.kuayue.laquered_board.confirm"),
+                b -> saveAndClose()
+        ));
+        cancelButton = addRenderableWidget(new BlueprintButton(
+                0, 0, 60, 20,
+                Component.translatable("screen.kuayue.laquered_board.cancel"),
+                b -> onClose(),
+                BlueprintButton.Variant.STANDARD
+        ));
 
         updateModeVisibility();
     }

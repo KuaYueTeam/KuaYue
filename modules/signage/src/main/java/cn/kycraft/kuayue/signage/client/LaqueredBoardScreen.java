@@ -4,6 +4,9 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
 import cn.kycraft.kuayue.signage.menu.LaqueredBoardMenu;
 import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
+import cn.kycraft.kuayue.ui.screen.FloatingResizableScreen;
+import cn.kycraft.kuayue.ui.theme.KuaYueBlueprintPalette;
+import cn.kycraft.kuayue.ui.widget.BlueprintButton;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -22,7 +25,7 @@ import java.util.Locale;
 /**
  * Resizable, non-fullscreen floating editor for laquered boards (水牌).
  */
-public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMenu> {
+public class LaqueredBoardScreen extends FloatingResizableScreen<LaqueredBoardMenu> {
 
     private static final ResourceLocation LOGO_TEXTURE =
             ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "textures/laquered_board/laquered_board_logo.png");
@@ -45,6 +48,28 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
             new ColorPreset(0x0C0C0C, "黑")  // Classic Black
     };
 
+    private record BoardPreset(
+            String label,
+            String leftTop,
+            String leftBottom,
+            String rightTop,
+            String rightBottom,
+            String trainNumber,
+            String leftLevel,
+            String rightLevel,
+            int color
+    ) {
+    }
+
+    private static final BoardPreset[] BOARD_PRESETS = {
+            new BoardPreset("普快", "上海", "SHANGHAI", "北京", "BEIJING", "1462/1", "普", "快", 0xE82E18),
+            new BoardPreset("普速", "北京", "BEIJING", "沈阳", "SHENYANG", "4417/8", "普", "速", 0xE82E18),
+            new BoardPreset("快速", "北京", "BEIJING", "丹东", "DANDONG", "K27/28", "快", "速", 0x0056CC),
+            new BoardPreset("特快", "北京西", "BEIJINGXI", "成都西", "CHENGDUXI", "T7/8", "特", "快", 0x0056CC),
+            new BoardPreset("直达", "北京", "BEIJING", "上海", "SHANGHAI", "Z22/1", "直", "达", 0x072576),
+            new BoardPreset("旅游", "北京", "BEIJING", "延庆", "YANQING", "Y511/2", "旅", "游", 0x60A0B0)
+    };
+
     private enum Mode {
         TEXT,
         COLOR,
@@ -62,6 +87,7 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
     private EditBox leftLevelBox;
     private EditBox rightLevelBox;
     private Button mirrorButton;
+    private final List<Button> boardPresetButtons = new ArrayList<>();
 
     private EditBox hexColorBox;
     private final List<Button> presetColorButtons = new ArrayList<>();
@@ -90,20 +116,20 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
 
     @Override
     protected void initWidgets() {
-        textTabButton = addRenderableWidget(Button.builder(
+        textTabButton = addRenderableWidget(BlueprintButton.tab(
                 Component.translatable("screen.kuayue.laquered_board.tab_text"),
                 b -> switchMode(Mode.TEXT)
-        ).bounds(0, 0, 70, 18).build());
+        ));
 
-        colorTabButton = addRenderableWidget(Button.builder(
+        colorTabButton = addRenderableWidget(BlueprintButton.tab(
                 Component.translatable("screen.kuayue.laquered_board.tab_color"),
                 b -> switchMode(Mode.COLOR)
-        ).bounds(0, 0, 70, 18).build());
+        ));
 
-        offsetTabButton = addRenderableWidget(Button.builder(
+        offsetTabButton = addRenderableWidget(BlueprintButton.tab(
                 Component.translatable("screen.kuayue.laquered_board.tab_offset"),
                 b -> switchMode(Mode.OFFSET)
-        ).bounds(0, 0, 70, 18).build());
+        ));
 
         leftTopBox = createField(boardData.getLeftTop(), "screen.kuayue.laquered_board.left_top", boardData::setLeftTop);
         leftBottomBox = createField(boardData.getLeftBottom(), "screen.kuayue.laquered_board.left_bottom", boardData::setLeftBottom);
@@ -113,18 +139,28 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
         rightTopBox = createField(boardData.getRightTop(), "screen.kuayue.laquered_board.right_top", boardData::setRightTop);
         rightBottomBox = createField(boardData.getRightBottom(), "screen.kuayue.laquered_board.right_bottom", boardData::setRightBottom);
 
-        mirrorButton = addRenderableWidget(Button.builder(
+        mirrorButton = addRenderableWidget(BlueprintButton.standard(
                 Component.translatable("screen.kuayue.laquered_board.mirror"),
                 b -> mirrorFields()
-        ).bounds(0, 0, 68, 18).build());
+        ));
+
+        boardPresetButtons.clear();
+        for (BoardPreset preset : BOARD_PRESETS) {
+            Button btn = addRenderableWidget(BlueprintButton.standard(
+                    Component.literal(preset.label()),
+                    b -> applyBoardPreset(preset)
+            ));
+            boardPresetButtons.add(btn);
+        }
 
         presetColorButtons.clear();
         for (ColorPreset preset : PRESET_COLORS) {
             Component text = Component.literal(preset.label())
                     .withStyle(Style.EMPTY.withColor(preset.rgb()));
-            Button swatch = addRenderableWidget(Button.builder(text, b -> applyColor(preset.rgb()))
-                    .bounds(0, 0, 22, 22)
-                    .build());
+            Button swatch = addRenderableWidget(BlueprintButton.standard(
+                    text,
+                    b -> applyColor(preset.rgb())
+            ));
             presetColorButtons.add(swatch);
         }
 
@@ -134,23 +170,26 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
         hexColorBox.setResponder(this::onHexInputChanged);
         addRenderableWidget(hexColorBox);
 
-        resetOffsetButton = addRenderableWidget(Button.builder(
+        resetOffsetButton = addRenderableWidget(BlueprintButton.standard(
                 Component.translatable("screen.kuayue.laquered_board.offset_reset"),
                 b -> {
                     boardData.setOffsetX(0.0f);
                     boardData.setOffsetY(0.0f);
                 }
-        ).bounds(0, 0, 84, 18).build());
+        ));
+        resetOffsetButton.setWidth(84);
 
-        confirmButton = addRenderableWidget(Button.builder(
+        confirmButton = addRenderableWidget(BlueprintButton.confirm(
                 Component.translatable("screen.kuayue.laquered_board.confirm"),
                 b -> saveAndClose()
-        ).bounds(0, 0, 60, 20).build());
+        ));
 
-        cancelButton = addRenderableWidget(Button.builder(
+        cancelButton = addRenderableWidget(new BlueprintButton(
+                0, 0, 60, 20,
                 Component.translatable("screen.kuayue.laquered_board.cancel"),
-                b -> onClose()
-        ).bounds(0, 0, 60, 20).build());
+                b -> onClose(),
+                BlueprintButton.Variant.STANDARD
+        ));
 
         updateModeVisibility();
     }
@@ -204,7 +243,20 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
         setBoxBounds(rightTopBox, rightColX, contentY, sideW, 18);
         setBoxBounds(rightBottomBox, rightColX, row2Y, sideW, 18);
 
-        mirrorButton.setPosition(leftColX, Math.min(row2Y + 22, contentBottom - 18));
+        int row3Y = Math.min(row2Y + 22, contentBottom - 18);
+        int mirrorW = Math.min(48, Math.max(36, innerW / 7));
+        mirrorButton.setPosition(leftColX, row3Y);
+        mirrorButton.setWidth(mirrorW);
+
+        int presetAreaX = leftColX + mirrorW + 4;
+        int presetAreaW = Math.max(120, innerW - mirrorW - 4);
+        int presetStep = Math.max(22, presetAreaW / BOARD_PRESETS.length);
+        int presetBtnW = Math.max(20, presetStep - 2);
+        for (int i = 0; i < boardPresetButtons.size(); i++) {
+            Button btn = boardPresetButtons.get(i);
+            btn.setPosition(presetAreaX + i * presetStep, row3Y);
+            btn.setWidth(presetBtnW);
+        }
 
         // Color mode responsive swatches
         int swatchStep = Math.min(26, Math.max(20, innerW / PRESET_COLORS.length));
@@ -267,6 +319,9 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
         leftLevelBox.visible = textMode;
         rightLevelBox.visible = textMode;
         mirrorButton.visible = textMode;
+        for (Button btn : boardPresetButtons) {
+            btn.visible = textMode;
+        }
 
         hexColorBox.visible = colorMode;
         for (Button btn : presetColorButtons) {
@@ -282,6 +337,25 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
         leftBottomBox.setValue(boardData.getLeftBottom());
         rightTopBox.setValue(boardData.getRightTop());
         rightBottomBox.setValue(boardData.getRightBottom());
+    }
+
+    private void applyBoardPreset(BoardPreset preset) {
+        boardData.setLeftTop(preset.leftTop());
+        boardData.setLeftBottom(preset.leftBottom());
+        boardData.setRightTop(preset.rightTop());
+        boardData.setRightBottom(preset.rightBottom());
+        boardData.setTrainNumber(preset.trainNumber());
+        boardData.setLeftTrainLevel(preset.leftLevel());
+        boardData.setRightTrainLevel(preset.rightLevel());
+        applyColor(preset.color());
+
+        leftTopBox.setValue(preset.leftTop());
+        leftBottomBox.setValue(preset.leftBottom());
+        rightTopBox.setValue(preset.rightTop());
+        rightBottomBox.setValue(preset.rightBottom());
+        trainNumberBox.setValue(preset.trainNumber());
+        leftLevelBox.setValue(preset.leftLevel());
+        rightLevelBox.setValue(preset.rightLevel());
     }
 
     private void applyColor(int rgb) {
@@ -342,22 +416,22 @@ public class LaqueredBoardScreen extends ResizableSignageScreen<LaqueredBoardMen
         }
 
         if (mode == Mode.OFFSET) {
-            guiGraphics.fill(offsetPadX, offsetPadY, offsetPadX + offsetPadSize, offsetPadY + offsetPadSize, 0xFF14161A);
-            guiGraphics.renderOutline(offsetPadX, offsetPadY, offsetPadSize, offsetPadSize, 0xFF7B8596);
+            guiGraphics.fill(offsetPadX, offsetPadY, offsetPadX + offsetPadSize, offsetPadY + offsetPadSize, KuaYueBlueprintPalette.BG_SLOT);
+            guiGraphics.renderOutline(offsetPadX, offsetPadY, offsetPadSize, offsetPadSize, KuaYueBlueprintPalette.BORDER_BRIGHT);
             int cx = offsetPadX + offsetPadSize / 2;
             int cy = offsetPadY + offsetPadSize / 2;
-            guiGraphics.hLine(offsetPadX + 1, offsetPadX + offsetPadSize - 2, cy, 0x66FFFFFF);
-            guiGraphics.vLine(cx, offsetPadY + 1, offsetPadY + offsetPadSize - 2, 0x66FFFFFF);
+            guiGraphics.hLine(offsetPadX + 1, offsetPadX + offsetPadSize - 2, cy, 0x668CD3FF);
+            guiGraphics.vLine(cx, offsetPadY + 1, offsetPadY + offsetPadSize - 2, 0x668CD3FF);
 
             float normX = (Mth.clamp(boardData.getOffsetX(), OFFSET_MIN, OFFSET_MAX) - OFFSET_MIN) / (OFFSET_MAX - OFFSET_MIN);
             float normY = (Mth.clamp(boardData.getOffsetY(), OFFSET_MIN, OFFSET_MAX) - OFFSET_MIN) / (OFFSET_MAX - OFFSET_MIN);
             int dotX = offsetPadX + Math.round(normX * (offsetPadSize - 4)) + 2;
             int dotY = offsetPadY + Math.round((1.0f - normY) * (offsetPadSize - 4)) + 2;
-            guiGraphics.fill(dotX - 2, dotY - 2, dotX + 3, dotY + 3, 0xFFFFCC33);
+            guiGraphics.fill(dotX - 2, dotY - 2, dotX + 3, dotY + 3, KuaYueBlueprintPalette.TEXT_GREEN);
 
             int infoX = offsetPadX + offsetPadSize + 12;
-            guiGraphics.drawString(this.font, Component.translatable("screen.kuayue.laquered_board.offset_hint"), infoX, offsetPadY + 2, 0xFFD0D6E0, false);
-            guiGraphics.drawString(this.font, String.format(Locale.ROOT, "X: %+.2f  Y: %+.2f", boardData.getOffsetX(), boardData.getOffsetY()), infoX, offsetPadY + 16, 0xFFFFFFFF, false);
+            guiGraphics.drawString(this.font, Component.translatable("screen.kuayue.laquered_board.offset_hint"), infoX, offsetPadY + 2, KuaYueBlueprintPalette.TEXT_SECONDARY, false);
+            guiGraphics.drawString(this.font, String.format(Locale.ROOT, "X: %+.2f  Y: %+.2f", boardData.getOffsetX(), boardData.getOffsetY()), infoX, offsetPadY + 16, KuaYueBlueprintPalette.TEXT_PRIMARY, false);
         }
     }
 

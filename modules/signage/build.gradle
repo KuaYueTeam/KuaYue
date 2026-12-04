@@ -14,6 +14,7 @@ group = mod_group_id
 useGenerator(project)
 useModProject(project(":modules:core"))
 useModProject(project(":modules:train-parts"))
+useModProject(project(":modules:ui"))
 
 var find = gradle.getIncludedBuilds()*.any {
     it.name == "KasugaLibNext"
@@ -103,12 +104,13 @@ tasks.matching { it.name == "runClient" }.configureEach {
 }
 
 tasks.named("compileJava").configure {
-    dependsOn(":modules:train-parts:classes")
+    dependsOn(":modules:train-parts:classes", ":modules:ui:classes")
 }
 
 dependencies {
     implementation(project(":modules:core"))
     implementation(project(":modules:train-parts"))
+    implementation(project(":modules:ui"))
 
     implementation("io.micronaut:micronaut-inject:4.9.10") {
         exclude group: 'org.slf4j', module: 'slf4j-api'

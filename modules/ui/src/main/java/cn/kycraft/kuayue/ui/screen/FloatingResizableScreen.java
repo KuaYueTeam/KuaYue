@@ -1,5 +1,6 @@
-package cn.kycraft.kuayue.signage.client;
+package cn.kycraft.kuayue.ui.screen;
 
+import cn.kycraft.kuayue.ui.theme.KuaYueBlueprintPalette;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
@@ -8,14 +9,14 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 
 /**
- * Non-fullscreen floating window base for signage editors:
+ * Shared non-fullscreen floating window base styled with {@link KuaYueBlueprintPalette}:
  * <ul>
  *   <li>No fullscreen dim/blur backdrop so the live world remains visible behind the window</li>
  *   <li>Drag the title bar to reposition the window freely</li>
  *   <li>Drag the right edge, bottom edge, or bottom-right corner handle to resize width and height independently</li>
  * </ul>
  */
-public abstract class ResizableSignageScreen<T extends AbstractContainerMenu> extends AbstractContainerScreen<T> {
+public abstract class FloatingResizableScreen<T extends AbstractContainerMenu> extends AbstractContainerScreen<T> {
 
     protected static final int TITLE_BAR_HEIGHT = 20;
     private static final int RESIZE_GRAB = 8;
@@ -35,7 +36,7 @@ public abstract class ResizableSignageScreen<T extends AbstractContainerMenu> ex
     private int dragStartWidth;
     private int dragStartHeight;
 
-    protected ResizableSignageScreen(
+    protected FloatingResizableScreen(
             T menu,
             Inventory playerInventory,
             Component title,
@@ -67,15 +68,12 @@ public abstract class ResizableSignageScreen<T extends AbstractContainerMenu> ex
         layoutWidgets();
     }
 
-    /** Create widgets once per {@link #init()}; positions/sizes are assigned in {@link #layoutWidgets()}. */
     protected abstract void initWidgets();
 
-    /** Recompute widget bounds whenever the window is moved or resized. */
     protected abstract void layoutWidgets();
 
     @Override
     public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        // Intentionally skip fullscreen dim/blur; only render the floating window frame.
         this.renderBg(guiGraphics, partialTick, mouseX, mouseY);
     }
 
@@ -85,15 +83,16 @@ public abstract class ResizableSignageScreen<T extends AbstractContainerMenu> ex
         int right = left + this.imageWidth;
         int bottom = top + this.imageHeight;
 
-        // Window body + title bar
-        guiGraphics.fill(left, top, right, bottom, 0xE622252A);
-        guiGraphics.fill(left, top, right, top + TITLE_BAR_HEIGHT, 0xF02D323B);
-        guiGraphics.renderOutline(left, top, this.imageWidth, this.imageHeight, 0xFF6B7485);
-        guiGraphics.hLine(left + 1, right - 2, top + TITLE_BAR_HEIGHT, 0xFF4B5260);
+        guiGraphics.fill(left, top, right, bottom, KuaYueBlueprintPalette.BG_CANVAS);
+        guiGraphics.fill(left, top, right, top + TITLE_BAR_HEIGHT, KuaYueBlueprintPalette.BG_HEADER);
+        guiGraphics.fill(left + 1, top + 1, right - 1, top + 2, KuaYueBlueprintPalette.TAB_ACCENT_BAR);
+        guiGraphics.renderOutline(left, top, this.imageWidth, this.imageHeight, KuaYueBlueprintPalette.BORDER_BRIGHT);
+        guiGraphics.hLine(left + 1, right - 2, top + TITLE_BAR_HEIGHT, KuaYueBlueprintPalette.BORDER_SUBTLE);
 
-        // Bottom-right resize grip
         boolean overCorner = isOverRightEdge(mouseX, mouseY) || isOverBottomEdge(mouseX, mouseY);
-        int gripColor = (overCorner || resizingRight || resizingBottom) ? 0xFFFFFFFF : 0xAA9AA5B8;
+        int gripColor = (overCorner || resizingRight || resizingBottom)
+                ? KuaYueBlueprintPalette.BORDER_FOCUSED
+                : KuaYueBlueprintPalette.TEXT_ACCENT;
         for (int i = 0; i < 3; i++) {
             int offset = 3 + i * 3;
             guiGraphics.fill(right - offset - 1, bottom - 2, right - offset, bottom - 1, gripColor);

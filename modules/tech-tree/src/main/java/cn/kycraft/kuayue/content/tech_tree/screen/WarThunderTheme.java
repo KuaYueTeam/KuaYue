@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.tech_tree.screen;
 
+import cn.kycraft.kuayue.ui.theme.KuaYueBlueprintPalette;
 import com.lowdragmc.lowdraglib2.gui.texture.ColorBorderTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.GuiTextureGroup;
@@ -14,73 +15,64 @@ public final class WarThunderTheme {
     private WarThunderTheme() {
     }
 
-    // --- Canvas & Chrome (KuaYue Blueprint Blue) ------------------------------------------------
+    // --- Canvas & Chrome (delegated to shared KuaYueBlueprintPalette in :modules:ui) -------------
 
-    /** Deep blueprint navy canvas background. */
-    public static final int BG_CANVAS = 0xF21C2C44;
-    /** Classic KuaYue blueprint header blue. */
-    public static final int BG_HEADER = 0xFF243856;
-    /** Left rank-indicator rail. */
-    public static final int BG_RANK_RAIL = 0xFF1F314B;
-    /** Alternating rank row band tint (subtle blueprint blue). */
-    public static final int BG_RANK_BAND_EVEN = 0x1680B8FF;
-    public static final int BG_RANK_BAND_ODD = 0x0880B8FF;
-    /** Subtle blueprint-blue divider / frame border. */
-    public static final int BORDER_SUBTLE = 0xFF47648A;
-    public static final int BORDER_BRIGHT = 0xFF6B94C7;
+    public static final int BG_CANVAS = KuaYueBlueprintPalette.BG_CANVAS;
+    public static final int BG_HEADER = KuaYueBlueprintPalette.BG_HEADER;
+    public static final int BG_RANK_RAIL = KuaYueBlueprintPalette.BG_RANK_RAIL;
+    public static final int BG_RANK_BAND_EVEN = KuaYueBlueprintPalette.BG_RANK_BAND_EVEN;
+    public static final int BG_RANK_BAND_ODD = KuaYueBlueprintPalette.BG_RANK_BAND_ODD;
+    public static final int BORDER_SUBTLE = KuaYueBlueprintPalette.BORDER_SUBTLE;
+    public static final int BORDER_BRIGHT = KuaYueBlueprintPalette.BORDER_BRIGHT;
 
     // --- Typography -----------------------------------------------------------------------------
 
-    public static final int TEXT_PRIMARY = 0xFFE8F2FF;
-    public static final int TEXT_SECONDARY = 0xFFB0C8E6;
-    public static final int TEXT_GOLD = 0xFF8CD3FF;
-    public static final int TEXT_GREEN = 0xFF96E9BA;
-    public static final int TEXT_RED = 0xFFE87878;
+    public static final int TEXT_PRIMARY = KuaYueBlueprintPalette.TEXT_PRIMARY;
+    public static final int TEXT_SECONDARY = KuaYueBlueprintPalette.TEXT_SECONDARY;
+    public static final int TEXT_GOLD = KuaYueBlueprintPalette.TEXT_ACCENT;
+    public static final int TEXT_GREEN = KuaYueBlueprintPalette.TEXT_GREEN;
+    public static final int TEXT_RED = KuaYueBlueprintPalette.TEXT_RED;
 
     // --- Vehicle / Node Card States -------------------------------------------------------------
 
-    /** Researched / unlocked: bright blueprint blue with mint-cyan completion bar. */
-    public static final int CARD_UNLOCKED_BG = 0xFF2B527E;
-    public static final int CARD_UNLOCKED_BORDER = 0xFF7CCBFF;
-    public static final int CARD_UNLOCKED_BAR = 0xFF96E9BA;
+    public static final int CARD_UNLOCKED_BG = KuaYueBlueprintPalette.CARD_UNLOCKED_BG;
+    public static final int CARD_UNLOCKED_BORDER = KuaYueBlueprintPalette.CARD_UNLOCKED_BORDER;
+    public static final int CARD_UNLOCKED_BAR = KuaYueBlueprintPalette.CARD_UNLOCKED_BAR;
 
-    /** Available / researchable: standard blueprint blue with sky-blue highlight. */
-    public static final int CARD_AVAILABLE_BG = 0xFF2B4366;
-    public static final int CARD_AVAILABLE_BORDER = 0xFF6BBFFF;
-    public static final int CARD_AVAILABLE_BAR = 0xFF6BBFFF;
+    public static final int CARD_AVAILABLE_BG = KuaYueBlueprintPalette.CARD_AVAILABLE_BG;
+    public static final int CARD_AVAILABLE_BORDER = KuaYueBlueprintPalette.CARD_AVAILABLE_BORDER;
+    public static final int CARD_AVAILABLE_BAR = KuaYueBlueprintPalette.CARD_AVAILABLE_BAR;
 
-    /** Locked (missing predecessor): muted deep navy-slate. */
-    public static final int CARD_LOCKED_BG = 0xFF212E42;
-    public static final int CARD_LOCKED_BORDER = 0xFF3E526E;
-    public static final int CARD_LOCKED_BAR = 0xFF52627C;
+    public static final int CARD_LOCKED_BG = KuaYueBlueprintPalette.CARD_LOCKED_BG;
+    public static final int CARD_LOCKED_BORDER = KuaYueBlueprintPalette.CARD_LOCKED_BORDER;
+    public static final int CARD_LOCKED_BAR = KuaYueBlueprintPalette.CARD_LOCKED_BAR;
 
-    /** Focused / hovered highlight (original KuaYue ice-blue). */
-    public static final int CARD_FOCUSED_BORDER = 0xFFD7F1FF;
-    public static final int HOVER_FILL = 0x386BBFFF;
-    public static final int HOVER_OUTLINE = 0xFFD7F1FF;
+    public static final int CARD_FOCUSED_BORDER = KuaYueBlueprintPalette.BORDER_FOCUSED;
+    public static final int HOVER_FILL = KuaYueBlueprintPalette.HOVER_FILL;
+    public static final int HOVER_OUTLINE = KuaYueBlueprintPalette.HOVER_OUTLINE;
 
     // --- Connectors -----------------------------------------------------------------------------
 
-    public static final int LINE_UNLOCKED = 0xFF8CD3FF;
-    public static final int LINE_AVAILABLE = 0xFF5D92C7;
-    public static final int LINE_LOCKED = 0xFF3C5270;
+    public static final int LINE_UNLOCKED = KuaYueBlueprintPalette.LINE_UNLOCKED;
+    public static final int LINE_AVAILABLE = KuaYueBlueprintPalette.LINE_AVAILABLE;
+    public static final int LINE_LOCKED = KuaYueBlueprintPalette.LINE_LOCKED;
 
     // --- Tabs & Buttons -------------------------------------------------------------------------
 
-    public static final int TAB_ACTIVE_BG = 0xFF364F78;
-    public static final int TAB_IDLE_BG = 0xFF2A3E5C;
-    public static final int TAB_LOCKED_BG = 0xFF1E2B40;
-    public static final int TAB_PROGRESS = 0xFF6BBFFF;
-    public static final int TAB_PROGRESS_COMPLETE = 0xFF96E9BA;
+    public static final int TAB_ACTIVE_BG = KuaYueBlueprintPalette.TAB_ACTIVE_BG;
+    public static final int TAB_IDLE_BG = KuaYueBlueprintPalette.TAB_IDLE_BG;
+    public static final int TAB_LOCKED_BG = KuaYueBlueprintPalette.TAB_LOCKED_BG;
+    public static final int TAB_PROGRESS = KuaYueBlueprintPalette.TAB_ACCENT_BAR;
+    public static final int TAB_PROGRESS_COMPLETE = KuaYueBlueprintPalette.TAB_COMPLETE_BAR;
 
-    public static final int CLOSE_BG = 0xFF3B5273;
-    public static final int CLOSE_BORDER = 0xFF6E8EB8;
+    public static final int CLOSE_BG = KuaYueBlueprintPalette.CLOSE_BG;
+    public static final int CLOSE_BORDER = KuaYueBlueprintPalette.CLOSE_BORDER;
 
     // --- Stat Card / Detail Pane ----------------------------------------------------------------
 
-    public static final int STAT_CARD_BG = 0xEE233550;
-    public static final int STAT_CARD_BORDER = 0xFF587AA6;
-    public static final int STAT_HEADER_BG = 0xFF2E4669;
+    public static final int STAT_CARD_BG = KuaYueBlueprintPalette.STAT_CARD_BG;
+    public static final int STAT_CARD_BORDER = KuaYueBlueprintPalette.STAT_CARD_BORDER;
+    public static final int STAT_HEADER_BG = KuaYueBlueprintPalette.STAT_HEADER_BG;
 
     // --- Texture Factories ----------------------------------------------------------------------
 

@@ -3,6 +3,8 @@ package cn.kycraft.kuayue.signage.client;
 import cn.kycraft.kuayue.signage.data.SimpleSignData;
 import cn.kycraft.kuayue.signage.menu.SimpleSignMenu;
 import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
+import cn.kycraft.kuayue.ui.screen.FloatingResizableScreen;
+import cn.kycraft.kuayue.ui.widget.BlueprintButton;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -15,7 +17,7 @@ import java.util.Locale;
 /**
  * Resizable, non-fullscreen floating editor for {@code EditType.SPEED} and {@code EditType.NUM} signage.
  */
-public class SimpleSignScreen extends ResizableSignageScreen<SimpleSignMenu> {
+public class SimpleSignScreen extends FloatingResizableScreen<SimpleSignMenu> {
 
     private final SimpleSignData data;
     private EditBox contentBox;
@@ -42,10 +44,16 @@ public class SimpleSignScreen extends ResizableSignageScreen<SimpleSignMenu> {
         hexColorBox.setResponder(this::onHexChanged);
         addRenderableWidget(hexColorBox);
 
-        confirmButton = addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.confirm"), b -> saveAndClose())
-                .bounds(0, 0, 60, 20).build());
-        cancelButton = addRenderableWidget(Button.builder(Component.translatable("screen.kuayue.laquered_board.cancel"), b -> onClose())
-                .bounds(0, 0, 60, 20).build());
+        confirmButton = addRenderableWidget(BlueprintButton.confirm(
+                Component.translatable("screen.kuayue.laquered_board.confirm"),
+                b -> saveAndClose()
+        ));
+        cancelButton = addRenderableWidget(new BlueprintButton(
+                0, 0, 60, 20,
+                Component.translatable("screen.kuayue.laquered_board.cancel"),
+                b -> onClose(),
+                BlueprintButton.Variant.STANDARD
+        ));
     }
 
     @Override
