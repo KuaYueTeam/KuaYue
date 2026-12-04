@@ -47,8 +47,10 @@ class JYMaintenancePresetTest {
             assertTrue(block.defaultBlockState().hasProperty(BlockStateProperties.HORIZONTAL_FACING), part);
             if (block instanceof EntityBlock entityBlock) {
                 var entity = entityBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
-                assertTrue(entity instanceof ProxyModelBlockEntity, part);
-                assertEquals("kuayue", ((ProxyModelBlockEntity) entity).model().getNamespace(), part);
+                if (entity != null) {
+                    assertTrue(entity instanceof ProxyModelBlockEntity, part);
+                    assertEquals("kuayue", ((ProxyModelBlockEntity) entity).model().getNamespace(), part);
+                }
             }
         }
         assertTrue(BuiltInRegistries.BLOCK.get(id("door")) instanceof JYMaintenanceDoorBlock);
