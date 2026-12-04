@@ -388,14 +388,14 @@ public class LaqueredBoardScreen extends AbstractContainerScreen<LaqueredBoardMe
         int centerBandW = previewW - stripeW * 2;
         drawFittedCentered(guiGraphics, boardData.getTrainNumber(), previewX + stripeW + 2, bottomTextY, Math.max(16, centerBandW - 4), 0xFF0C0C0C);
 
-        String leftLvl = firstChar(boardData.getLeftTrainLevel());
-        String rightLvl = firstChar(boardData.getRightTrainLevel());
-        if (!leftLvl.isEmpty()) {
-            guiGraphics.drawString(font, leftLvl, logoX - font.width(leftLvl) - 3, logoY + 2, 0xFF0C0C0C, false);
-        }
-        if (!rightLvl.isEmpty()) {
-            guiGraphics.drawString(font, rightLvl, logoX + logoSize + 3, logoY + 2, 0xFF0C0C0C, false);
-        }
+        String leftLvl = boardData.getLeftTrainLevel();
+        String rightLvl = boardData.getRightTrainLevel();
+        int leftSlotX = previewX + stripeW + 2;
+        int leftSlotW = Math.max(8, logoX - leftSlotX - 2);
+        int rightSlotX = logoX + logoSize + 2;
+        int rightSlotW = Math.max(8, (previewX + previewW - stripeW - 2) - rightSlotX);
+        drawFittedCentered(guiGraphics, leftLvl, leftSlotX, logoY + 2, leftSlotW, 0xFF0C0C0C);
+        drawFittedCentered(guiGraphics, rightLvl, rightSlotX, logoY + 2, rightSlotW, 0xFF0C0C0C);
     }
 
     private void drawFittedCentered(GuiGraphics guiGraphics, String text, int x, int y, int maxWidth, int color) {

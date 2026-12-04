@@ -17,7 +17,9 @@ import org.joml.Matrix4f;
 
 /**
  * 3D world renderer for a laquered board (水牌) attached to a {@code TrainPanelBlock}.
- * Mirrors the layout, proportions, and auto-centering/compression rules from NeoKuayue.
+ * Uses a single unified local coordinate system ({@code width = 1.3}, {@code height = 0.23},
+ * centered at {@code (0, 0)} on the panel's exterior face) so background, stripes, logo,
+ * and all 7 text slots stay strictly aligned.
  */
 public final class LaqueredBoardRenderer {
 
@@ -25,6 +27,15 @@ public final class LaqueredBoardRenderer {
             ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "textures/laquered_board/1px_1px_white_bg.png");
     private static final ResourceLocation LOGO_TEXTURE =
             ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "textures/laquered_board/laquered_board_logo.png");
+
+    private static final float BOARD_W = 1.30f;
+    private static final float BOARD_H = 0.23f;
+    private static final float HALF_W = BOARD_W / 2.0f;
+    private static final float HALF_H = BOARD_H / 2.0f;
+
+    private static final float STRIPE_W = 0.50f;
+    private static final float STRIPE_H = 0.07f;
+    private static final float LOGO_SIZE = 0.145f;
 
     private static final int TEXT_BLACK = 0xFF0C0C0C;
     private static final int TEXT_WHITE = 0xFFFFFFFF;
@@ -42,32 +53,11 @@ public final class LaqueredBoardRenderer {
         BlockState state = blockEntity.getBlockState();
         LaqueredBoardData data = LaqueredBoardData.fromTag(blockEntity.getPanelData());
 
-        String leftTop = safe(data.getLeftTop());
-        String leftBottom = safe(data.getLeftBottom());
-        String rightTop = safe(data.getRightTop());
-        String rightBottom = safe(data.getRightBottom());
-        String trainNumber = safe(data.getTrainNumber());
-        String leftLevel = firstChar(safe(data.getLeftTrainLevel()));
-        String rightLevel = firstChar(safe(data.getRightTrainLevel()));
-
         int boardColor = data.getColor() & 0xFFFFFF;
         int alphaByte = Math.clamp(Math.round(data.getAlpha() * 255.0f), 0, 255);
         int stripeR = (boardColor >> 16) & 0xFF;
         int stripeG = (boardColor >> 8) & 0xFF;
         int stripeB = boardColor & 0xFF;
-
-        float leftTopWidth = font.width(leftTop);
-        float leftTopLen = leftTopWidth / 9.0f;
-        float leftBottomWidth = font.width(leftBottom);
-        float leftBottomLen = leftBottomWidth / 6.0f;
-        float rightTopWidth = font.width(rightTop);
-        float rightTopLen = rightTopWidth / 9.0f;
-        float rightBottomWidth = font.width(rightBottom);
-        float rightBottomLen = rightBottomWidth / 6.0f;
-        float trainNumberWidth = font.width(trainNumber);
-        float trainNumberLen = trainNumberWidth / 6.0f;
-        float leftLevelLen = font.width(leftLevel) / 6.0f;
-        float rightLevelLen = font.width(rightLevel) / 6.0f;
 
         poseStack.pushPose();
 
@@ -78,132 +68,83 @@ public final class LaqueredBoardRenderer {
             poseStack.mulPose(Axis.YP.rotationDegrees(yRot));
         }
 
-        // Move to panel surface and apply user offset
-        poseStack.translate(0.0d, -0.3d, -0.406d);
+        // TrainPanelShapes places the panel at local z in [-0.5625, -0.4375] with its exterior face at z = -0.4375 facing +Z (FACING)
+        poseStack.translate(0.0d, 0.12d, -0.432d);
         poseStack.translate(data.getOffsetX(), data.getOffsetY(), 0.0d);
 
-        // 1. White background board (1.3 x 0.23)
-        renderQuad(poseStack, bufferSource, WHITE_BG_TEXTURE,
-                -1.15f, -0.71f, -0.52f, 1.3f, 0.23f,
+        // 1. White board background: [-0.65, +0.65] x [-0.115, +0.115]
+        renderQuad(poseStack, bufferSource, RenderType.entityTranslucent(WHITE_BG_TEXTURE),
+                -HALF_W, -HALF_H, 0.0f, BOARD_W, BOARD_H,
                 255, 255, 255, 255, packedLight);
 
-        // 2. Left & right colored stripes (0.5 x 0.07 each)
-        renderQuad(poseStack, bufferSource, WHITE_BG_TEXTURE,
-                -1.15f, -0.558f, -0.519f, 0.5f, 0.07f,
+        // 2. Left & right colored stripes along the bottom
+        renderQuad(poseStack, bufferSource, RenderType.entityTranslucent(WHITE_BG_TEXTURE),
+                -HALF_W, -HALF_H, 0.0015f, STRIPE_W, STRIPE_H,
                 stripeR, stripeG, stripeB, alphaByte, packedLight);
-        renderQuad(poseStack, bufferSource, WHITE_BG_TEXTURE,
-                -0.35f, -0.558f, -0.519f, 0.5f, 0.07f,
+        renderQuad(poseStack, bufferSource, RenderType.entityTranslucent(WHITE_BG_TEXTURE),
+                HALF_W - STRIPE_W, -HALF_H, 0.0015f, STRIPE_W, STRIPE_H,
                 stripeR, stripeG, stripeB, alphaByte, packedLight);
 
-        // 3. Center railway logo (0.168 x 0.168)
-        renderQuad(poseStack, bufferSource, LOGO_TEXTURE,
-                -0.58f, -0.7025f, -0.519f, 0.168f, 0.168f,
+        // 3. Center railway logo
+        float logoX = -LOGO_SIZE / 2.0f;
+        float logoY = -HALF_H + STRIPE_H + 0.008f;
+        renderQuad(poseStack, bufferSource, RenderType.entityTranslucent(LOGO_TEXTURE),
+                logoX, logoY, 0.0015f, LOGO_SIZE, LOGO_SIZE,
                 255, 255, 255, 255, packedLight);
 
-        // 4. Text layer
-        float baseScale = 0.4f * 0.3f;
-        poseStack.scale(baseScale, -baseScale, baseScale);
-        poseStack.translate(0.0f, 0.0f, -0.2f);
+        // 4. Text layer (slightly in front of stripes/logo at z = +0.003, facing +Z outward)
+        float textZ = 0.003f;
+        float topCenterY = (-HALF_H + STRIPE_H + HALF_H) / 2.0f;
+        float bottomCenterY = -HALF_H + STRIPE_H / 2.0f;
+        float leftCenterX = -HALF_W + STRIPE_W / 2.0f;
+        float rightCenterX = HALF_W - STRIPE_W / 2.0f;
 
-        float leftBaseLine = -5.2f;
-        float rightBaseLine = 1.5f;
+        // Left & right Chinese destinations
+        drawFittedCenteredText(font, safe(data.getLeftTop()), TEXT_BLACK,
+                leftCenterX, topCenterY, textZ, STRIPE_W - 0.04f, 0.115f,
+                poseStack, bufferSource, packedLight);
+        drawFittedCenteredText(font, safe(data.getRightTop()), TEXT_BLACK,
+                rightCenterX, topCenterY, textZ, STRIPE_W - 0.04f, 0.115f,
+                poseStack, bufferSource, packedLight);
 
-        // Left destination (Chinese)
-        poseStack.pushPose();
-        applyTopTextTransform(poseStack, leftBaseLine, leftTopLen, leftTopWidth, 1.1f);
-        drawText(font, leftTop, TEXT_BLACK, poseStack, bufferSource, packedLight);
-        poseStack.popPose();
+        // Left & right Pinyin on colored stripes
+        drawFittedCenteredText(font, safe(data.getLeftBottom()), TEXT_WHITE,
+                leftCenterX, bottomCenterY, textZ, STRIPE_W - 0.04f, 0.052f,
+                poseStack, bufferSource, packedLight);
+        drawFittedCenteredText(font, safe(data.getRightBottom()), TEXT_WHITE,
+                rightCenterX, bottomCenterY, textZ, STRIPE_W - 0.04f, 0.052f,
+                poseStack, bufferSource, packedLight);
 
-        // Right destination (Chinese)
-        poseStack.pushPose();
-        applyTopTextTransform(poseStack, rightBaseLine, rightTopLen, rightTopWidth, 1.0f);
-        drawText(font, rightTop, TEXT_BLACK, poseStack, bufferSource, packedLight);
-        poseStack.popPose();
+        // Train number under the logo
+        float centerBandW = BOARD_W - STRIPE_W * 2.0f;
+        drawFittedCenteredText(font, safe(data.getTrainNumber()), TEXT_BLACK,
+                0.0f, bottomCenterY, textZ, centerBandW - 0.02f, 0.055f,
+                poseStack, bufferSource, packedLight);
 
-        // Left destination (Pinyin)
-        poseStack.pushPose();
-        applyBottomTextTransform(poseStack, leftBaseLine, leftBottomLen, leftBottomWidth, 0.06f);
-        drawText(font, leftBottom, TEXT_WHITE, poseStack, bufferSource, packedLight);
-        poseStack.popPose();
-
-        // Right destination (Pinyin)
-        poseStack.pushPose();
-        applyBottomTextTransform(poseStack, rightBaseLine, rightBottomLen, rightBottomWidth, 0.049f);
-        drawText(font, rightBottom, TEXT_WHITE, poseStack, bufferSource, packedLight);
-        poseStack.popPose();
-
-        // Train number
-        poseStack.pushPose();
-        float trainNumberBaseLine = -1.0f;
-        if (trainNumberLen < 13.0f) {
-            float v = ((13.0f - trainNumberLen) * 0.15f) / 2.0f;
-            poseStack.translate(trainNumberBaseLine + v, -4.4f, 0.049f);
-            poseStack.scale(0.038f, 0.038f, 1.0f);
-        } else {
-            poseStack.translate(trainNumberBaseLine, -4.4f, 0.049f);
-            float scaleX = trainNumberWidth > 0 ? 0.9f / trainNumberWidth : 0.038f;
-            poseStack.scale(scaleX, 0.038f, 1.0f);
-        }
-        drawText(font, trainNumber, TEXT_BLACK, poseStack, bufferSource, packedLight);
-        poseStack.popPose();
-
-        // Left train level
-        poseStack.pushPose();
-        poseStack.translate(-0.2685f - leftLevelLen / 2.0f, -5.75f, 0.049f);
-        poseStack.scale(0.05f, 0.055f, 1.0f);
-        drawText(font, leftLevel, TEXT_BLACK, poseStack, bufferSource, packedLight);
-        poseStack.popPose();
-
-        // Right train level
-        poseStack.pushPose();
-        poseStack.translate(1.5f - rightLevelLen / 2.0f, -5.75f, 0.049f);
-        poseStack.scale(0.05f, 0.055f, 1.0f);
-        drawText(font, rightLevel, TEXT_BLACK, poseStack, bufferSource, packedLight);
-        poseStack.popPose();
+        // Left & right train levels flanking the logo (multi-character supported)
+        float sideSlotW = (centerBandW - LOGO_SIZE) / 2.0f;
+        float leftLevelX = -LOGO_SIZE / 2.0f - sideSlotW / 2.0f;
+        float rightLevelX = LOGO_SIZE / 2.0f + sideSlotW / 2.0f;
+        float levelY = logoY + LOGO_SIZE * 0.65f;
+        drawFittedCenteredText(font, safe(data.getLeftTrainLevel()), TEXT_BLACK,
+                leftLevelX, levelY, textZ, Math.max(0.05f, sideSlotW - 0.01f), 0.052f,
+                poseStack, bufferSource, packedLight);
+        drawFittedCenteredText(font, safe(data.getRightTrainLevel()), TEXT_BLACK,
+                rightLevelX, levelY, textZ, Math.max(0.05f, sideSlotW - 0.01f), 0.052f,
+                poseStack, bufferSource, packedLight);
 
         poseStack.popPose();
     }
 
-    private static void applyTopTextTransform(
-            PoseStack poseStack,
-            float baseLine,
-            float charLength,
-            float pixelWidth,
-            float spacingFactor
-    ) {
-        if (charLength <= 4.0f) {
-            float v = ((4.0f - charLength) * spacingFactor) / 2.0f;
-            poseStack.translate(baseLine + v, -5.6f, 0.06f);
-            poseStack.scale(0.098f, 0.098f, 1.0f);
-        } else {
-            poseStack.translate(baseLine, -5.6f, 0.06f);
-            float scaleX = pixelWidth > 0 ? 3.8f / pixelWidth : 0.098f;
-            poseStack.scale(scaleX, 0.098f, 1.0f);
-        }
-    }
-
-    private static void applyBottomTextTransform(
-            PoseStack poseStack,
-            float baseLine,
-            float charLength,
-            float pixelWidth,
-            float zOffset
-    ) {
-        if (charLength < 13.0f) {
-            float v = ((13.0f - charLength) * 0.3f) / 2.0f;
-            poseStack.translate(baseLine + v, -4.55f, zOffset);
-            poseStack.scale(0.048f, 0.048f, 1.0f);
-        } else {
-            poseStack.translate(baseLine, -4.55f, zOffset);
-            float scaleX = pixelWidth > 0 ? 3.8f / pixelWidth : 0.048f;
-            poseStack.scale(scaleX, 0.048f, 1.0f);
-        }
-    }
-
-    private static void drawText(
+    private static void drawFittedCenteredText(
             Font font,
             String text,
             int argbColor,
+            float centerX,
+            float centerY,
+            float z,
+            float maxWidth,
+            float targetHeight,
             PoseStack poseStack,
             MultiBufferSource bufferSource,
             int packedLight
@@ -211,10 +152,22 @@ public final class LaqueredBoardRenderer {
         if (text.isEmpty()) {
             return;
         }
+        int pixelW = font.width(text);
+        int pixelH = Math.max(1, font.lineHeight);
+        if (pixelW <= 0) {
+            return;
+        }
+        float scaleY = targetHeight / (float) pixelH;
+        float scaleX = Math.min(scaleY, maxWidth / (float) pixelW);
+
+        poseStack.pushPose();
+        poseStack.translate(centerX, centerY, z);
+        // Flip Y for Minecraft Font rendering (which draws downward in +Y)
+        poseStack.scale(scaleX, -scaleY, 1.0f);
         font.drawInBatch(
                 text,
-                0.0f,
-                0.0f,
+                -pixelW / 2.0f,
+                -pixelH / 2.0f,
                 argbColor,
                 false,
                 poseStack.last().pose(),
@@ -223,12 +176,13 @@ public final class LaqueredBoardRenderer {
                 0,
                 packedLight
         );
+        poseStack.popPose();
     }
 
     private static void renderQuad(
             PoseStack poseStack,
             MultiBufferSource bufferSource,
-            ResourceLocation texture,
+            RenderType renderType,
             float x,
             float y,
             float z,
@@ -241,21 +195,24 @@ public final class LaqueredBoardRenderer {
             int packedLight
     ) {
         Matrix4f matrix = poseStack.last().pose();
-        VertexConsumer consumer = bufferSource.getBuffer(RenderType.text(texture));
+        VertexConsumer consumer = bufferSource.getBuffer(renderType);
         float x2 = x + width;
         float y2 = y + height;
 
-        consumer.addVertex(matrix, x, y2, z).setColor(r, g, b, a).setUv(0.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, 1.0f);
-        consumer.addVertex(matrix, x2, y2, z).setColor(r, g, b, a).setUv(1.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, 1.0f);
-        consumer.addVertex(matrix, x2, y, z).setColor(r, g, b, a).setUv(1.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, 1.0f);
-        consumer.addVertex(matrix, x, y, z).setColor(r, g, b, a).setUv(0.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, 1.0f);
+        // Front face (facing -Z exterior)
+        consumer.addVertex(matrix, x, y2, z).setColor(r, g, b, a).setUv(0.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, -1.0f);
+        consumer.addVertex(matrix, x2, y2, z).setColor(r, g, b, a).setUv(1.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, -1.0f);
+        consumer.addVertex(matrix, x2, y, z).setColor(r, g, b, a).setUv(1.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, -1.0f);
+        consumer.addVertex(matrix, x, y, z).setColor(r, g, b, a).setUv(0.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, -1.0f);
+
+        // Back face (double-sided safety)
+        consumer.addVertex(matrix, x, y, z).setColor(r, g, b, a).setUv(0.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, 1.0f);
+        consumer.addVertex(matrix, x2, y, z).setColor(r, g, b, a).setUv(1.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, 1.0f);
+        consumer.addVertex(matrix, x2, y2, z).setColor(r, g, b, a).setUv(1.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, 1.0f);
+        consumer.addVertex(matrix, x, y2, z).setColor(r, g, b, a).setUv(0.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(packedLight).setNormal(0.0f, 0.0f, 1.0f);
     }
 
     private static String safe(String value) {
         return value == null ? "" : value;
-    }
-
-    private static String firstChar(String value) {
-        return value.length() >= 2 ? value.substring(0, 1) : value;
     }
 }

@@ -55,6 +55,7 @@ public final class SignageRegistries {
 
     public static final BlockEntityRendererReg<EditablePanelBlockEntity> EDITABLE_PANEL_RENDERER =
             new BlockEntityRendererReg<EditablePanelBlockEntity>(() -> EditablePanelBlockEntityRenderer::new)
+                    .withBlockEntity(EDITABLE_PANEL_BE::getEntry)
                     .setParent(EDITABLE_PANEL_BE);
 
     public static final MenuReg<LaqueredBoardMenu, LaqueredBoardScreen> LAQUERED_BOARD_MENU =

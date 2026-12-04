@@ -64,26 +64,54 @@ public final class SignagePanelHandler implements TrainPanelEditableHandler {
 
         // 1. Laquered board: laquered_board_item on bottom panel, or brush on existing LAQUERED bottom panel
         if ((holdingLaqueredBoard || (holdingBrush && currentType == TrainPanelProperties.EditType.LAQUERED))
-                && state.is(SignageTags.BOTTOM_PANEL)) {
+                && isBottomPanel(state)) {
             return openEditor(level, pos, player, state, TrainPanelProperties.EditType.LAQUERED, currentType);
         }
 
         // 2. Carriage type / speed sign: colored brush on bottom panel or floor (or existing SPEED)
         if (holdingBrush || currentType == TrainPanelProperties.EditType.SPEED) {
-            if (state.is(SignageTags.BOTTOM_PANEL) && holdingBrush) {
+            if (isBottomPanel(state) && holdingBrush) {
                 return openEditor(level, pos, player, state, TrainPanelProperties.EditType.TYPE, currentType);
             }
-            if (state.is(SignageTags.FLOOR)) {
+            if (isFloor(state)) {
                 return openEditor(level, pos, player, state, TrainPanelProperties.EditType.SPEED, currentType);
             }
         }
 
         // 3. Carriage number sticker: sticker on upper panel
-        if (holdingSticker && state.is(SignageTags.UPPER_PANEL)) {
+        if (holdingSticker && isUpperPanel(state)) {
             return openEditor(level, pos, player, state, TrainPanelProperties.EditType.NUM, currentType);
         }
 
         return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+    }
+
+    private static boolean isBottomPanel(BlockState state) {
+        if (state.is(SignageTags.BOTTOM_PANEL)) {
+            return true;
+        }
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return path.contains("panel_bottom")
+                || path.contains("bottom_panel")
+                || path.contains("panel_symbol_marshalled");
+    }
+
+    private static boolean isFloor(BlockState state) {
+        if (state.is(SignageTags.FLOOR)) {
+            return true;
+        }
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return path.contains("floor");
+    }
+
+    private static boolean isUpperPanel(BlockState state) {
+        if (state.is(SignageTags.UPPER_PANEL)) {
+            return true;
+        }
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return path.contains("panel_top")
+                || path.contains("upper_panel")
+                || path.contains("panel_mid");
     }
 
     private ItemInteractionResult openEditor(

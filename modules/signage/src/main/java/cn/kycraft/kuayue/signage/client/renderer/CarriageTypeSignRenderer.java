@@ -48,7 +48,7 @@ public final class CarriageTypeSignRenderer {
             float yRot = -state.getValue(BlockStateProperties.HORIZONTAL_FACING).toYRot();
             poseStack.mulPose(Axis.YP.rotationDegrees(yRot));
         }
-        poseStack.translate(0.0d, -0.3d, -0.42d);
+        poseStack.translate(0.0d, 0.12d, -0.432d);
         poseStack.translate(data.getOffsetX(), data.getOffsetY(), 0.0d);
 
         if (revert) {
