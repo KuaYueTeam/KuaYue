@@ -1,0 +1,59 @@
+import java.util.zip.ZipFile
+
+tasks.register('validatePublishArtifact') {
+    group = 'verification'
+    description = 'Validates the assembled KuaYue release JAR structure before publication.'
+    dependsOn tasks.named('shadowJar')
+
+    def jarFileProvider = tasks.named('shadowJar').flatMap { it.archiveFile }
+    inputs.file(jarFileProvider)
+
+    doLast {
+        File jarFile = jarFileProvider.get().asFile
+        if (!jarFile.isFile()) {
+            throw new GradleException("Published JAR does not exist: ${jarFile}")
+        }
+
+        def entries = new LinkedHashSet<String>()
+        int modsTomlCount = 0
+        def forbiddenEntries = []
+
+        new ZipFile(jarFile).withCloseable { zip ->
+            zip.entries().each { entry ->
+                String name = entry.name
+                entries.add(name)
+                if (name == 'META-INF/neoforge.mods.toml') {
+                    modsTomlCount++
+                }
+                if (name.contains('contentTesting') || name.endsWith('Test.class')) {
+                    forbiddenEntries.add(name)
+                }
+            }
+        }
+
+        if (modsTomlCount != 1) {
+            throw new GradleException("Expected exactly 1 META-INF/neoforge.mods.toml in ${jarFile.name}, found ${modsTomlCount}.")
+        }
+        if (!forbiddenEntries.isEmpty()) {
+            throw new GradleException("Found forbidden test entries in ${jarFile.name}: ${forbiddenEntries.take(10)}")
+        }
+
+        def requiredEntries = [
+                'META-INF/neoforge.mods.toml',
+                'kuayue.mixins.json',
+                'cn/kycraft/kuayue/KuaYue.class',
+                'cn/kycraft/kuayue/signage/SignageModule.class',
+                'cn/kycraft/kuayue/provisions/ProvisionsModule.class'
+        ]
+        def missing = requiredEntries.findAll { !entries.contains(it) }
+        if (!missing.isEmpty()) {
+            throw new GradleException("Published JAR ${jarFile.name} is missing required entries: ${missing}")
+        }
+
+        logger.lifecycle("Validated publish artifact: ${jarFile.name} (${entries.size()} entries)")
+    }
+}
+
+tasks.named('check').configure {
+    dependsOn tasks.named('validatePublishArtifact')
+}
