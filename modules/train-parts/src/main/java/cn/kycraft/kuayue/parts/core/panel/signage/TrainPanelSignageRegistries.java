@@ -41,7 +41,11 @@ public class TrainPanelSignageRegistries {
         modEventBus.addListener(TrainPanelSignageRegistries::onAddBlockEntityBlocks);
         TrainPanelSignageMovementBehaviour behaviour = new TrainPanelSignageMovementBehaviour();
         MovementBehaviour.REGISTRY.registerProvider(
-                block -> (block instanceof TrainPanelBlock && !OpenableTrainDoor.isDoor(block)) ? behaviour : null
+                block -> (block instanceof TrainPanelBlock
+                        && !OpenableTrainDoor.isDoor(block)
+                        && TrainPanelSignageHost.supportsSignage(block.defaultBlockState()))
+                        ? behaviour
+                        : null
         );
         MovementBehaviour.REGISTRY.invalidate();
     }
