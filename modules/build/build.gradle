@@ -1,0 +1,240 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.neoforged.moddev' version '2.0.107'
+    id 'com.gradleup.shadow' version '9.0.2'
+    id 'idea'
+    id 'builder.kasuga.monorepo'
+}
+
+version = mod_version
+group = mod_group_id
+
+def integratedModules = [
+        ':modules:core',
+        ':modules:train-parts',
+        ':modules:ui',
+        ':modules:scheduling',
+        ':modules:tech-tree',
+        ':modules:signage',
+        ':modules:provisions'
+]
+
+integratedModules.each { modulePath ->
+    useModProject(project(modulePath))
+}
+
+var find = gradle.getIncludedBuilds()*.any {
+    it.name == "KasugaLibNext"
+}.contains(true)
+
+ext.useBundle = { dependency ->
+    if (find) {
+        dependency.attributes {
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.SHADOWED))
+        }
+    }
+}
+
+repositories {
+    maven { url = "https://maven.createmod.net" } // Create, Ponder, Flywheel
+    maven { url = "https://maven.ithundxr.dev/snapshots" } // Registrate
+    maven { url = "https://maven.firstdark.dev/snapshots" } // LDLib2
+}
+
+base {
+    archivesName = mod_id
+}
+
+configurations {
+    shadowLibrary
+    implementation.extendsFrom shadowLibrary
+    runtimeClasspath.extendsFrom localRuntime
+}
+
+// Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        client {
+            client()
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            if (project.hasProperty('noTechTree')) {
+                systemProperty 'kuayue.disableTechTree', 'true'
+            }
+        }
+
+        clientHeadless {
+            client()
+            gameDirectory = file(
+                    providers.gradleProperty('kasugaClientDirectory')
+                            .getOrElse('run/headless-client')
+            )
+            programArguments.addAll '--width', '1280', '--height', '720'
+            systemProperty 'kasuga.headless', providers.gradleProperty('kasugaHeadlessBackend')
+                    .getOrElse('hidden')
+            systemProperty 'kasuga.headless.fps', '60'
+            systemProperty 'java.awt.headless', 'true'
+            systemProperty 'kuayue.testTrainPackShapes',
+                    providers.gradleProperty('kuayueTestTrainPackShapes')
+                            .getOrElse('false')
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        gameTestServer {
+            type = "gameTestServer"
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        data {
+            data()
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+        }
+
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+            if (System.getenv("KUAYUE_RUN_DIR")) {
+                gameDirectory = file(System.getenv("KUAYUE_RUN_DIR"))
+            }
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+tasks.register('prepareHeadlessClient') {
+    def directory = file(
+            providers.gradleProperty('kasugaClientDirectory')
+                    .getOrElse('run/headless-client')
+    )
+    doLast {
+        def config = new File(directory, 'config/fml.toml')
+        config.parentFile.mkdirs()
+        def text = config.exists() ? config.getText('UTF-8') : ''
+        if (text =~ /(?m)^\s*earlyWindowControl\s*=/) {
+            text = text.replaceAll(
+                    /(?m)^\s*earlyWindowControl\s*=.*$/,
+                    'earlyWindowControl = false'
+            )
+        } else {
+            text += '\nearlyWindowControl = false\n'
+        }
+        config.setText(text, 'UTF-8')
+    }
+}
+
+tasks.matching {
+    it.name == 'runClientHeadless' || it.name == 'prepareClientHeadlessRun'
+}.configureEach {
+    dependsOn 'prepareHeadlessClient'
+}
+
+// Ensure all integrated modules are compiled and their resources processed before running or packaging.
+tasks.matching {
+    it.name.startsWith('run') || it.name == 'jar' || it.name == 'shadowJar' || it.name == 'build'
+}.configureEach {
+    integratedModules.each { modulePath ->
+        dependsOn("${modulePath}:classes", "${modulePath}:processResources")
+    }
+}
+
+dependencies {
+    implementation("io.micronaut:micronaut-inject:4.9.10") {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+    additionalRuntimeClasspath("io.micronaut:micronaut-inject:4.9.10") {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+    additionalRuntimeClasspath("io.micronaut:micronaut-aop:4.9.10") {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+
+    implementation("lib.kasuga:kasuga_lib:1.0.0") {
+        useBundle(delegate)
+        exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
+        exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
+        exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-api-${minecraft_version}"
+        exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-${minecraft_version}"
+        exclude group: 'com.tterrag.registrate', module: 'Registrate'
+        transitive = false
+    }
+    implementation("lib.kasuga:inject:1.0.0") {
+        transitive = false
+    }
+
+    implementation("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
+    implementation("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }
+    implementation("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
+    compileOnly("dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}")
+    runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
+    implementation("com.tterrag.registrate:Registrate:${registrate_version}")
+
+    additionalRuntimeClasspath 'org.jgrapht:jgrapht-core:1.5.2'
+    shadowLibrary 'org.jgrapht:jgrapht-core:1.5.2'
+
+    configurations.matching { it.name.startsWith("runtimeClasspath") || it.name == "additionalRuntimeClasspath" }.configureEach { cfg ->
+        cfg.exclude group: 'lib.kasuga', module: 'utils'
+    }
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            ldlib2_version         : ldlib2_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/repo"
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.shadowJar {
+    zip64 = true
+    configurations = [project.configurations.shadowLibrary]
+}
