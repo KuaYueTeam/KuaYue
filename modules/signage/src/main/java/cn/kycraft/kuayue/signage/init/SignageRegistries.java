@@ -1,19 +1,14 @@
 package cn.kycraft.kuayue.signage.init;
 
 import cn.kycraft.kuayue.KuaYue;
-import cn.kycraft.kuayue.parts.core.panel.TrainPanelBlock;
 import cn.kycraft.kuayue.signage.SignageModule;
-import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
 import cn.kycraft.kuayue.signage.client.CarriageTypeSignScreen;
 import cn.kycraft.kuayue.signage.client.LaqueredBoardScreen;
 import cn.kycraft.kuayue.signage.client.SimpleSignScreen;
-import cn.kycraft.kuayue.signage.client.renderer.EditablePanelBlockEntityRenderer;
 import cn.kycraft.kuayue.signage.menu.CarriageTypeSignMenu;
 import cn.kycraft.kuayue.signage.menu.LaqueredBoardMenu;
 import cn.kycraft.kuayue.signage.menu.SimpleSignMenu;
 import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
-import lib.kasuga.registration.minecraft.block_entity.BlockEntityReg;
-import lib.kasuga.registration.minecraft.block_entity.BlockEntityRendererReg;
 import lib.kasuga.registration.minecraft.creative_tab.CreativeTabReg;
 import lib.kasuga.registration.minecraft.menu.MenuReg;
 import lib.kasuga.registration.minecraft.payload.PayloadReg;
@@ -24,13 +19,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.Block;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.event.BlockEntityTypeAddBlocksEvent;
 
 /**
  * Core KasugaLibNext registries for the signage module:
- * creative tab, editable panel block entity + renderer, menus + screens, and C2S payload.
+ * creative tab, editor menus + screens, and C2S commit payload.
  */
 public final class SignageRegistries {
 
@@ -48,16 +40,6 @@ public final class SignageRegistries {
                 return new ItemStack(item == Items.AIR ? Items.OAK_SIGN : item);
             })
             .setParent(SignageModule.REGISTRY_GROUP);
-
-    public static final BlockEntityReg<EditablePanelBlockEntity> EDITABLE_PANEL_BE =
-            BlockEntityReg.of("editable_panel", EditablePanelBlockEntity::new)
-                    .validBlocks((id, block) -> block instanceof TrainPanelBlock)
-                    .setParent(SignageModule.REGISTRY_GROUP);
-
-    public static final BlockEntityRendererReg<EditablePanelBlockEntity> EDITABLE_PANEL_RENDERER =
-            new BlockEntityRendererReg<EditablePanelBlockEntity>(() -> EditablePanelBlockEntityRenderer::new)
-                    .withBlockEntity(EDITABLE_PANEL_BE::getEntry)
-                    .setParent(EDITABLE_PANEL_BE);
 
     public static final MenuReg<LaqueredBoardMenu, LaqueredBoardScreen> LAQUERED_BOARD_MENU =
             new MenuReg<LaqueredBoardMenu, LaqueredBoardScreen>(
@@ -86,27 +68,6 @@ public final class SignageRegistries {
                     .server(() -> LaqueredBoardUpdatePayload::handleOnServer)
                     .setParent(SignageModule.REGISTRY_GROUP);
 
-    private static boolean initialized;
-
     private SignageRegistries() {
-    }
-
-    public static synchronized void init(IEventBus modEventBus) {
-        if (initialized) {
-            return;
-        }
-        initialized = true;
-        // BlockEntityTypeAddBlocksEvent fires after all data-driven TrainPanelBlocks are registered,
-        // ensuring BlockEntityType#isValid(state) passes during Create contraption assembly/disassembly.
-        modEventBus.addListener(SignageRegistries::onAddBlockEntityBlocks);
-    }
-
-    private static void onAddBlockEntityBlocks(BlockEntityTypeAddBlocksEvent event) {
-        Block[] panels = BuiltInRegistries.BLOCK.stream()
-                .filter(block -> block instanceof TrainPanelBlock)
-                .toArray(Block[]::new);
-        if (panels.length > 0) {
-            event.modify(EDITABLE_PANEL_BE.getEntry(), panels);
-        }
     }
 }

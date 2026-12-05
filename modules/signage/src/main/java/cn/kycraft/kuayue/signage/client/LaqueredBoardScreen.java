@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
 import cn.kycraft.kuayue.signage.menu.LaqueredBoardMenu;
 import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
+import cn.kycraft.kuayue.spi.signage.SignageTypes;
 import cn.kycraft.kuayue.ui.screen.FloatingResizableScreen;
 import cn.kycraft.kuayue.ui.theme.KuaYueBlueprintPalette;
 import cn.kycraft.kuayue.ui.widget.BlueprintButton;
@@ -390,7 +391,12 @@ public class LaqueredBoardScreen extends FloatingResizableScreen<LaqueredBoardMe
         boardData.setTrainNumber(trainNumberBox.getValue());
         boardData.setLeftTrainLevel(leftLevelBox.getValue());
         boardData.setRightTrainLevel(rightLevelBox.getValue());
-        PacketDistributor.sendToServer(new LaqueredBoardUpdatePayload(menu.getBlockPos(), boardData.toTag()));
+        PacketDistributor.sendToServer(new LaqueredBoardUpdatePayload(
+                menu.getBlockPos(),
+                SignageTypes.LAQUERED_BOARD,
+                menu.getExpectedRevision(),
+                boardData.toTag()
+        ));
         onClose();
     }
 

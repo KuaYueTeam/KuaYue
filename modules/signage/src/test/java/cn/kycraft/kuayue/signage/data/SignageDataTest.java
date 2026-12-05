@@ -1,8 +1,10 @@
 package cn.kycraft.kuayue.signage.data;
 
-import cn.kycraft.kuayue.parts.core.panel.TrainPanelProperties;
-import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
+import cn.kycraft.kuayue.signage.handler.SignagePanelHandler;
+import cn.kycraft.kuayue.spi.signage.SignageDocument;
+import cn.kycraft.kuayue.spi.signage.SignageTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -113,17 +115,20 @@ class SignageDataTest {
     }
 
     @Test
-    void editablePanelDispatchesAllEditTypes() {
-        for (TrainPanelProperties.EditType type : new TrainPanelProperties.EditType[]{
-                TrainPanelProperties.EditType.LAQUERED,
-                TrainPanelProperties.EditType.TYPE,
-                TrainPanelProperties.EditType.SPEED,
-                TrainPanelProperties.EditType.NUM
+    void signageHandlerDispatchesAllTypesAndDocumentCopiesNbt() {
+        for (ResourceLocation typeId : new ResourceLocation[]{
+                SignageTypes.LAQUERED_BOARD,
+                SignageTypes.CARRIAGE_TYPE,
+                SignageTypes.SPEED_SIGN,
+                SignageTypes.CARRIAGE_NUMBER
         }) {
-            CompoundTag defaults = EditablePanelBlockEntity.createDefaultData(type);
-            assertTrue(EditablePanelBlockEntity.isValidData(type, defaults), "Defaults should be valid for " + type);
+            CompoundTag defaults = SignagePanelHandler.createDefaultData(typeId, null);
+            assertTrue(SignagePanelHandler.isValidData(typeId, defaults), "Defaults should be valid for " + typeId);
+            SignageDocument doc = new SignageDocument(typeId, defaults);
+            defaults.putString("mutated", "yes");
+            assertFalse(doc.data().contains("mutated"), "SignageDocument must defensively copy NBT");
         }
-        assertFalse(EditablePanelBlockEntity.isValidData(TrainPanelProperties.EditType.NONE, new CompoundTag()));
+        assertFalse(SignagePanelHandler.isValidData(ResourceLocation.fromNamespaceAndPath("kuayue", "unknown"), new CompoundTag()));
     }
 
     @Test
@@ -163,8 +168,8 @@ class SignageDataTest {
         tooLong.putString("data0", "车".repeat(CarriageTypeSignData.MAX_STRING_LENGTH + 1));
         assertFalse(CarriageTypeSignData.isValidTag(tooLong));
 
-        // Cross-type clipboard payload must fail validation for mismatched EditType
+        // Cross-type payload must fail validation for mismatched signage type
         CompoundTag laqueredTag = LaqueredBoardData.createDefault().toTag();
-        assertFalse(EditablePanelBlockEntity.isValidData(TrainPanelProperties.EditType.TYPE, laqueredTag));
+        assertFalse(SignagePanelHandler.isValidData(SignageTypes.CARRIAGE_TYPE, laqueredTag));
     }
 }

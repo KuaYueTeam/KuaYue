@@ -88,7 +88,12 @@ public class SimpleSignScreen extends FloatingResizableScreen<SimpleSignMenu> {
 
     private void saveAndClose() {
         data.setContent(contentBox.getValue());
-        PacketDistributor.sendToServer(new LaqueredBoardUpdatePayload(menu.getBlockPos(), data.toTag()));
+        PacketDistributor.sendToServer(new LaqueredBoardUpdatePayload(
+                menu.getBlockPos(),
+                menu.getTypeId(),
+                menu.getExpectedRevision(),
+                data.toTag()
+        ));
         onClose();
     }
 

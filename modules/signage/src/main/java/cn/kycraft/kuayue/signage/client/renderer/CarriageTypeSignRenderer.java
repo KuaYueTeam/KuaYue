@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.signage.client.renderer;
 
-import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
 import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -31,16 +30,6 @@ public final class CarriageTypeSignRenderer {
     private static final float H_NUM = 0.185f;     // data4: 345676
 
     private CarriageTypeSignRenderer() {
-    }
-
-    public static void render(
-            EditablePanelBlockEntity blockEntity,
-            Font font,
-            PoseStack poseStack,
-            MultiBufferSource bufferSource,
-            int packedLight
-    ) {
-        render(blockEntity.getBlockState(), blockEntity.getPanelData(), font, poseStack, bufferSource, packedLight);
     }
 
     public static void render(

@@ -13,7 +13,6 @@ group = mod_group_id
 
 useGenerator(project)
 useModProject(project(":modules:core"))
-useModProject(project(":modules:train-parts"))
 useModProject(project(":modules:ui"))
 
 var find = gradle.getIncludedBuilds()*.any {
@@ -100,16 +99,15 @@ configurations {
 }
 
 tasks.matching { it.name == "runClient" }.configureEach {
-    dependsOn(":modules:train-parts:classes", ":modules:train-parts:processResources")
+    dependsOn(":modules:ui:classes")
 }
 
 tasks.named("compileJava").configure {
-    dependsOn(":modules:train-parts:classes", ":modules:ui:classes")
+    dependsOn(":modules:ui:classes")
 }
 
 dependencies {
     implementation(project(":modules:core"))
-    implementation(project(":modules:train-parts"))
     implementation(project(":modules:ui"))
 
     implementation("io.micronaut:micronaut-inject:4.9.10") {

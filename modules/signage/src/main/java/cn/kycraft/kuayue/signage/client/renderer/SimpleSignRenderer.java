@@ -1,7 +1,6 @@
 package cn.kycraft.kuayue.signage.client.renderer;
 
 import cn.kycraft.kuayue.KuaYue;
-import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
 import cn.kycraft.kuayue.signage.data.SimpleSignData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -26,16 +25,6 @@ public final class SimpleSignRenderer {
     private static final float NO_PLATE_SIZE = 0.1875f; // 3/16 block (0.125 * 1.5 from NeoKuayue)
 
     private SimpleSignRenderer() {
-    }
-
-    public static void renderSpeed(
-            EditablePanelBlockEntity blockEntity,
-            Font font,
-            PoseStack poseStack,
-            MultiBufferSource bufferSource,
-            int packedLight
-    ) {
-        renderSpeed(blockEntity.getBlockState(), blockEntity.getPanelData(), font, poseStack, bufferSource, packedLight);
     }
 
     public static void renderSpeed(
@@ -66,16 +55,6 @@ public final class SimpleSignRenderer {
         poseStack.translate(-textWidth / 2.0f, -textHeight / 2.0f, 0.0f);
         font.drawInBatch(content, 0.0f, 0.0f, argb, false, poseStack.last().pose(), bufferSource, Font.DisplayMode.NORMAL, 0, packedLight);
         poseStack.popPose();
-    }
-
-    public static void renderCarriageNo(
-            EditablePanelBlockEntity blockEntity,
-            Font font,
-            PoseStack poseStack,
-            MultiBufferSource bufferSource,
-            int packedLight
-    ) {
-        renderCarriageNo(blockEntity.getBlockState(), blockEntity.getPanelData(), font, poseStack, bufferSource, packedLight);
     }
 
     public static void renderCarriageNo(

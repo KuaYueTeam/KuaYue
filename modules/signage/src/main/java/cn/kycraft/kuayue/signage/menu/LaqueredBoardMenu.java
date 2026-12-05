@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.signage.menu;
 
-import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
 import cn.kycraft.kuayue.signage.init.SignageRegistries;
 import net.minecraft.core.BlockPos;
@@ -10,51 +9,38 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import org.jetbrains.annotations.Nullable;
 
 /**
- * Container menu bridging server-side {@link EditablePanelBlockEntity} and the client
+ * Container menu bridging any {@link cn.kycraft.kuayue.spi.signage.SignageHost} and the client
  * laquered board editor screen.
  */
 public class LaqueredBoardMenu extends AbstractContainerMenu {
 
     private final BlockPos blockPos;
-    @Nullable
-    private final EditablePanelBlockEntity blockEntity;
+    private final long expectedRevision;
     private final CompoundTag initialData;
 
-    public LaqueredBoardMenu(int containerId, Inventory playerInventory, EditablePanelBlockEntity blockEntity) {
+    public LaqueredBoardMenu(int containerId, Inventory playerInventory, BlockPos blockPos, long expectedRevision, CompoundTag initialData) {
         super(SignageRegistries.LAQUERED_BOARD_MENU.getEntry(), containerId);
-        this.blockPos = blockEntity.getBlockPos();
-        this.blockEntity = blockEntity;
-        this.initialData = blockEntity.getPanelData();
+        this.blockPos = blockPos;
+        this.expectedRevision = expectedRevision;
+        this.initialData = initialData == null ? LaqueredBoardData.createDefault().toTag() : initialData.copy();
     }
 
     public LaqueredBoardMenu(int containerId, Inventory playerInventory, FriendlyByteBuf extraData) {
         super(SignageRegistries.LAQUERED_BOARD_MENU.getEntry(), containerId);
         this.blockPos = extraData.readBlockPos();
+        this.expectedRevision = extraData.readVarLong();
         CompoundTag received = extraData.readNbt();
-        Level level = playerInventory.player.level();
-        BlockEntity be = level.getBlockEntity(this.blockPos);
-        this.blockEntity = be instanceof EditablePanelBlockEntity editable ? editable : null;
-        if (received != null) {
-            this.initialData = received;
-        } else if (this.blockEntity != null) {
-            this.initialData = this.blockEntity.getPanelData();
-        } else {
-            this.initialData = LaqueredBoardData.createDefault().toTag();
-        }
+        this.initialData = received != null ? received : LaqueredBoardData.createDefault().toTag();
     }
 
     public BlockPos getBlockPos() {
         return blockPos;
     }
 
-    @Nullable
-    public EditablePanelBlockEntity getBlockEntity() {
-        return blockEntity;
+    public long getExpectedRevision() {
+        return expectedRevision;
     }
 
     public LaqueredBoardData getInitialBoardData() {

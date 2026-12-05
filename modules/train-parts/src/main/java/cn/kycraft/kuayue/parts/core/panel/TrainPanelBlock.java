@@ -2,7 +2,12 @@ package cn.kycraft.kuayue.parts.core.panel;
 
 import cn.kycraft.kuayue.parts.core.panel.company.CompanyRegistry;
 import cn.kycraft.kuayue.parts.core.panel.company.CompanyTrainPanel;
-import cn.kycraft.kuayue.parts.core.panel.editable.TrainPanelEditableHooks;
+import cn.kycraft.kuayue.parts.core.panel.signage.TrainPanelSignageBlockEntity;
+import cn.kycraft.kuayue.parts.core.panel.signage.TrainPanelSignageHost;
+import cn.kycraft.kuayue.spi.signage.SignageHost;
+import cn.kycraft.kuayue.spi.signage.SignageHostProvider;
+import cn.kycraft.kuayue.spi.signage.SignageSpi;
+import cn.kycraft.kuayue.spi.signage.SignageUseContext;
 import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.core.multiblock.MultiCellStructureManager;
 import cn.kycraft.kuayue.utils.DirectionUtil;
@@ -41,8 +46,9 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
-public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock {
+public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock, SignageHostProvider {
     public final Vec2 beginPos, endPos;
     private MultiCellFootprint multiCellFootprint = MultiCellFootprint.EMPTY;
     private Map<String, VoxelShape> modelAabbShapes = ModelAabbShapes.NONE;
@@ -150,10 +156,20 @@ public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock {
         pBuilder.add(FACING, EDIT_TYPE);
     }
 
+    @Override
+    public Optional<SignageHost> resolve(Level level, BlockPos pos, BlockState state) {
+        return TrainPanelSignageHost.resolve(level, pos, state);
+    }
+
     @Nullable
     @Override
     public BlockEntity newBlockEntity(@NotNull BlockPos pPos, BlockState pState) {
-        return TrainPanelEditableHooks.createBlockEntity(pPos, pState);
+        if (pState.hasProperty(EDIT_TYPE)
+                && pState.getValue(EDIT_TYPE) != TrainPanelProperties.EditType.NONE
+                && TrainPanelSignageHost.supportsSignage(pState)) {
+            return new TrainPanelSignageBlockEntity(pPos, pState);
+        }
+        return null;
     }
 
     @Override
@@ -166,11 +182,14 @@ public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock {
             InteractionHand pHand,
             BlockHitResult pHit
     ) {
-        ItemInteractionResult result = TrainPanelEditableHooks.handleUseItemOn(
-                item, pState, pLevel, pPos, pPlayer, pHand, pHit
-        );
-        if (result != ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
-            return result;
+        Optional<SignageHost> host = resolve(pLevel, pPos, pState);
+        if (host.isPresent()) {
+            ItemInteractionResult result = SignageSpi.handleUse(
+                    new SignageUseContext(pLevel, pPos, pState, pPlayer, pHand, item, pHit, host.get())
+            );
+            if (result != ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
+                return result;
+            }
         }
         return super.useItemOn(item, pState, pLevel, pPos, pPlayer, pHand, pHit);
     }

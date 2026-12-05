@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.signage.client;
 import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
 import cn.kycraft.kuayue.signage.menu.CarriageTypeSignMenu;
 import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
+import cn.kycraft.kuayue.spi.signage.SignageTypes;
 import cn.kycraft.kuayue.ui.screen.FloatingResizableScreen;
 import cn.kycraft.kuayue.ui.widget.BlueprintButton;
 import net.minecraft.client.gui.GuiGraphics;
@@ -351,7 +352,12 @@ public class CarriageTypeSignScreen extends FloatingResizableScreen<CarriageType
         for (int i = 0; i < 5; i++) {
             data.setField(i, boxes[i].getValue());
         }
-        PacketDistributor.sendToServer(new LaqueredBoardUpdatePayload(menu.getBlockPos(), data.toTag()));
+        PacketDistributor.sendToServer(new LaqueredBoardUpdatePayload(
+                menu.getBlockPos(),
+                SignageTypes.CARRIAGE_TYPE,
+                menu.getExpectedRevision(),
+                data.toTag()
+        ));
         onClose();
     }
 

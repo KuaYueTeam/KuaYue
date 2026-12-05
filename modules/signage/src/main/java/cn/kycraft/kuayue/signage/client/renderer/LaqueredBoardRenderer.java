@@ -1,7 +1,6 @@
 package cn.kycraft.kuayue.signage.client.renderer;
 
 import cn.kycraft.kuayue.KuaYue;
-import cn.kycraft.kuayue.signage.block_entity.EditablePanelBlockEntity;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -41,16 +40,6 @@ public final class LaqueredBoardRenderer {
     private static final int TEXT_WHITE = 0xFFFFFFFF;
 
     private LaqueredBoardRenderer() {
-    }
-
-    public static void render(
-            EditablePanelBlockEntity blockEntity,
-            Font font,
-            PoseStack poseStack,
-            MultiBufferSource bufferSource,
-            int packedLight
-    ) {
-        render(blockEntity.getBlockState(), blockEntity.getPanelData(), font, poseStack, bufferSource, packedLight);
     }
 
     public static void render(

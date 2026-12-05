@@ -1,6 +1,5 @@
-package cn.kycraft.kuayue.signage.contraption;
+package cn.kycraft.kuayue.parts.core.panel.signage;
 
-import cn.kycraft.kuayue.signage.client.renderer.SignageContraptionRenderer;
 import com.simibubi.create.api.behaviour.movement.MovementBehaviour;
 import com.simibubi.create.content.contraptions.behaviour.MovementContext;
 import com.simibubi.create.content.contraptions.render.ContraptionMatrices;
@@ -10,15 +9,10 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
 /**
- * Create {@link MovementBehaviour} ensuring laquered boards, carriage type signs,
- * speed signs, and carriage numbers render reliably on assembled train contraptions.
+ * Create {@link MovementBehaviour} for {@code TrainPanelBlock}s so signage renders while
+ * assembled into a contraption.
  */
-public final class SignageMovementBehaviour implements MovementBehaviour {
-
-    @Override
-    public boolean mustTickWhileDisabled() {
-        return false;
-    }
+public class TrainPanelSignageMovementBehaviour implements MovementBehaviour {
 
     @Override
     public boolean disableBlockEntityRendering() {
@@ -33,6 +27,6 @@ public final class SignageMovementBehaviour implements MovementBehaviour {
             ContraptionMatrices matrices,
             MultiBufferSource buffer
     ) {
-        SignageContraptionRenderer.renderInContraption(context, renderWorld, matrices, buffer);
+        TrainPanelSignageContraptionRenderer.renderInContraption(context, renderWorld, matrices, buffer);
     }
 }
