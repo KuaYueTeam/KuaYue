@@ -70,4 +70,11 @@ public final class SignageRegistries {
 
     private SignageRegistries() {
     }
+
+    /**
+     * Triggers static initialization so all KasugaLibNext registries (creative tab,
+     * menus, screens, and payloads) attach to {@link SignageModule#REGISTRY_GROUP}.
+     */
+    public static void init() {
+    }
 }

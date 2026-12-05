@@ -10,6 +10,7 @@
       "translate": "kuayue.advancement.laquered_board.desc"
     },
     "frame": "task",
+    "background": "minecraft:textures/gui/advancements/backgrounds/stone.png",
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": false
