@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.signage.client.renderer.DefaultSignageRenderer;
 import cn.kycraft.kuayue.signage.handler.SignagePanelHandler;
 import cn.kycraft.kuayue.signage.init.SignageFactories;
+import cn.kycraft.kuayue.signage.init.SignageRegistries;
 import cn.kycraft.kuayue.spi.signage.SignageSpi;
 import cn.kycraft.kuayue.spi.signage.client.SignageClientSpi;
 import io.micronaut.context.annotation.Context;
@@ -23,6 +24,7 @@ public class SignageModule {
 
     @PostConstruct
     public void init() {
+        SignageRegistries.init();
         SignageFactories.register();
         SignageSpi.registerInteractionHandler(new SignagePanelHandler());
         if (FMLEnvironment.dist.isClient()) {
