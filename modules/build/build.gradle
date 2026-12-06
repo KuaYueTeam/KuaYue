@@ -52,6 +52,10 @@ configurations {
     shadowLibrary
     implementation.extendsFrom shadowLibrary
     runtimeClasspath.extendsFrom localRuntime
+    publishedJarMods {
+        canBeConsumed = false
+        canBeResolved = true
+    }
 }
 
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
@@ -115,6 +119,13 @@ neoForge {
 
         gameTestServer {
             type = "gameTestServer"
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        publishedJarCheck {
+            type = "gameTestServer"
+            gameDirectory = layout.buildDirectory.dir('published-jar-check').get().asFile
+            loadedMods = []
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
@@ -184,6 +195,25 @@ tasks.register('integrationTest') {
     dependsOn 'runIntegrationTest'
 }
 
+tasks.register('preparePublishedJarCheck', Sync) {
+    dependsOn tasks.named('shadowJar')
+    from(tasks.named('shadowJar').flatMap { it.archiveFile })
+    from(configurations.named('publishedJarMods'))
+    into(layout.buildDirectory.dir('published-jar-check/mods'))
+}
+
+tasks.matching {
+    it.name == 'runPublishedJarCheck' || it.name == 'preparePublishedJarCheckRun'
+}.configureEach {
+    dependsOn 'preparePublishedJarCheck'
+}
+
+tasks.register('publishedJarCheck') {
+    group = 'verification'
+    description = 'Boots a clean NeoForge runtime using only the published Shadow JAR and its required external mod JARs.'
+    dependsOn 'runPublishedJarCheck'
+}
+
 // Ensure all integrated modules are compiled and their resources processed before running or packaging.
 tasks.matching {
     it.name.startsWith('run') || it.name == 'jar' || it.name == 'shadowJar' || it.name == 'build'
@@ -202,6 +232,12 @@ tasks.named('check').configure {
 
 dependencies {
     implementation("io.micronaut:micronaut-inject:4.9.10") {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+    shadowLibrary("io.micronaut:micronaut-inject:4.9.10") {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+    shadowLibrary("io.micronaut:micronaut-aop:4.9.10") {
         exclude group: 'org.slf4j', module: 'slf4j-api'
     }
     additionalRuntimeClasspath("io.micronaut:micronaut-inject:4.9.10") {
@@ -223,6 +259,9 @@ dependencies {
     implementation("lib.kasuga:inject:1.0.0") {
         transitive = false
     }
+    shadowLibrary("lib.kasuga:inject:1.0.0") {
+        transitive = false
+    }
 
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
     implementation("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }
@@ -234,7 +273,22 @@ dependencies {
     additionalRuntimeClasspath 'org.jgrapht:jgrapht-core:1.5.2'
     shadowLibrary 'org.jgrapht:jgrapht-core:1.5.2'
 
-    configurations.matching { it.name.startsWith("runtimeClasspath") || it.name == "additionalRuntimeClasspath" }.configureEach { cfg ->
+    publishedJarMods("lib.kasuga:kasuga_lib:1.0.0") {
+        useBundle(delegate)
+        exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
+        exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
+        exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-api-${minecraft_version}"
+        exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-${minecraft_version}"
+        exclude group: 'com.tterrag.registrate', module: 'Registrate'
+        transitive = false
+    }
+    publishedJarMods("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
+    publishedJarMods("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }
+    publishedJarMods("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}") { transitive = false }
+    publishedJarMods("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}") { transitive = false }
+    publishedJarMods("com.tterrag.registrate:Registrate:${registrate_version}") { transitive = false }
+
+    configurations.matching { it.name.startsWith("runtimeClasspath") || it.name == "additionalRuntimeClasspath" || it.name == "shadowLibrary" }.configureEach { cfg ->
         cfg.exclude group: 'lib.kasuga', module: 'utils'
     }
 }
@@ -249,6 +303,7 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
             mod_name               : mod_name,
             mod_license            : mod_license,
             mod_version            : project.version.toString(),
+            ldlib2_version         : ldlib2_version,
             mod_authors            : mod_authors,
             mod_description        : mod_description
     ]

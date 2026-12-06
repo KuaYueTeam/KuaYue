@@ -49,7 +49,7 @@ tasks.register('validatePublishArtifact') {
             throw new GradleException("META-INF/neoforge.mods.toml in ${jarFile.name} does not declare version=\"${expectedVersion}\".")
         }
 
-        def requiredDependencies = ['neoforge', 'minecraft', 'kasuga_lib', 'create']
+        def requiredDependencies = ['neoforge', 'minecraft', 'kasuga_lib', 'create', 'ldlib2']
         def missingDeps = requiredDependencies.findAll { depId ->
             !(modsTomlContent =~ /(?m)^\s*modId\s*=\s*"${java.util.regex.Pattern.quote(depId)}"\s*$/)
         }
@@ -66,7 +66,10 @@ tasks.register('validatePublishArtifact') {
                 'kuayue.mixins.json',
                 'cn/kycraft/kuayue/KuaYue.class',
                 'cn/kycraft/kuayue/signage/SignageModule.class',
-                'cn/kycraft/kuayue/provisions/ProvisionsModule.class'
+                'cn/kycraft/kuayue/provisions/ProvisionsModule.class',
+                'lib/kasuga/inject/ModApplicationContext.class',
+                'io/micronaut/context/ApplicationContext.class',
+                'io/micronaut/aop/Intercepted.class'
         ]
         def missing = requiredEntries.findAll { !entries.contains(it) }
         if (!missing.isEmpty()) {
