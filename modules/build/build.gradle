@@ -58,6 +58,10 @@ configurations {
     }
 }
 
+sourceSets {
+    publishedJarCheck {}
+}
+
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
@@ -72,6 +76,7 @@ def integrationTestGameDir = file(
 
 neoForge {
     version = project.neo_version
+    addModdingDependenciesTo(sourceSets.publishedJarCheck)
 
     parchment {
         mappingsVersion = project.parchment_mappings_version
@@ -124,6 +129,7 @@ neoForge {
 
         publishedJarCheck {
             type = "gameTestServer"
+            sourceSet = sourceSets.publishedJarCheck
             gameDirectory = layout.buildDirectory.dir('published-jar-check').get().asFile
             loadedMods = []
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
@@ -206,6 +212,22 @@ tasks.matching {
     it.name == 'runPublishedJarCheck' || it.name == 'preparePublishedJarCheckRun'
 }.configureEach {
     dependsOn 'preparePublishedJarCheck'
+}
+
+tasks.matching {
+    it.name == 'writePublishedJarCheckLegacyClasspath'
+}.configureEach {
+    doLast {
+        File legacyClasspath = layout.buildDirectory.file('moddev/publishedJarCheckLegacyClasspath.txt').get().asFile
+        if (legacyClasspath.isFile()) {
+            def shadowedNames = configurations.named('shadowLibrary').get().files.collect { it.name }.toSet()
+            def filtered = legacyClasspath.readLines('UTF-8').findAll { line ->
+                def trimmed = line.trim()
+                trimmed.isEmpty() || !shadowedNames.contains(new File(trimmed).name)
+            }
+            legacyClasspath.setText(filtered.join('\n') + '\n', 'UTF-8')
+        }
+    }
 }
 
 tasks.register('publishedJarCheck') {
