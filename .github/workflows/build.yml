@@ -44,6 +44,6 @@ jobs:
         working-directory: KasugaLibNext
         run: ./gradlew build -x test --no-daemon
 
-      - name: Build with Gradle
+      - name: Build and verify integrated KuaYue module
         working-directory: KuaYue
-        run: ./gradlew build
+        run: ./gradlew :modules:build:build --no-daemon

@@ -7,8 +7,9 @@ plugins {
     id 'builder.kasuga.monorepo'
 }
 
-version = mod_version
 group = mod_group_id
+
+apply from: rootProject.file('gradle/publication-channel.gradle')
 
 def integratedModules = [
         ':modules:core',
@@ -20,8 +21,9 @@ def integratedModules = [
         ':modules:provisions'
 ]
 
+// Preserve contentTesting in development runs; KasugaMonorepoPlugin only packages sourceSets.main.output into shadowJar.
 integratedModules.each { modulePath ->
-    useModProject(project(modulePath))
+    useModProject(project(modulePath), true)
 }
 
 var find = gradle.getIncludedBuilds()*.any {
@@ -55,6 +57,15 @@ configurations {
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+def headlessGameDir = file(
+        providers.gradleProperty('kasugaClientDirectory')
+                .getOrElse('run/headless-client')
+)
+def integrationTestGameDir = file(
+        providers.gradleProperty('kuayueIntegrationTestDirectory')
+                .getOrElse('run/integration-test')
+)
+
 neoForge {
     version = project.neo_version
 
@@ -74,10 +85,7 @@ neoForge {
 
         clientHeadless {
             client()
-            gameDirectory = file(
-                    providers.gradleProperty('kasugaClientDirectory')
-                            .getOrElse('run/headless-client')
-            )
+            gameDirectory = headlessGameDir
             programArguments.addAll '--width', '1280', '--height', '720'
             systemProperty 'kasuga.headless', providers.gradleProperty('kasugaHeadlessBackend')
                     .getOrElse('hidden')
@@ -86,6 +94,17 @@ neoForge {
             systemProperty 'kuayue.testTrainPackShapes',
                     providers.gradleProperty('kuayueTestTrainPackShapes')
                             .getOrElse('false')
+        }
+
+        integrationTest {
+            client()
+            gameDirectory = integrationTestGameDir
+            programArguments.addAll '--width', '1280', '--height', '720'
+            systemProperty 'kasuga.headless', providers.gradleProperty('kasugaHeadlessBackend')
+                    .getOrElse('hidden')
+            systemProperty 'kasuga.headless.fps', '60'
+            systemProperty 'java.awt.headless', 'true'
+            systemProperty 'kuayue.testTrainPackShapes', 'true'
         }
 
         server {
@@ -120,24 +139,30 @@ neoForge {
     }
 }
 
+def configureEarlyWindowDisabled = { File directory ->
+    def config = new File(directory, 'config/fml.toml')
+    config.parentFile.mkdirs()
+    def text = config.exists() ? config.getText('UTF-8') : ''
+    if (text =~ /(?m)^\s*earlyWindowControl\s*=/) {
+        text = text.replaceAll(
+                /(?m)^\s*earlyWindowControl\s*=.*$/,
+                'earlyWindowControl = false'
+        )
+    } else {
+        text += '\nearlyWindowControl = false\n'
+    }
+    config.setText(text, 'UTF-8')
+}
+
 tasks.register('prepareHeadlessClient') {
-    def directory = file(
-            providers.gradleProperty('kasugaClientDirectory')
-                    .getOrElse('run/headless-client')
-    )
     doLast {
-        def config = new File(directory, 'config/fml.toml')
-        config.parentFile.mkdirs()
-        def text = config.exists() ? config.getText('UTF-8') : ''
-        if (text =~ /(?m)^\s*earlyWindowControl\s*=/) {
-            text = text.replaceAll(
-                    /(?m)^\s*earlyWindowControl\s*=.*$/,
-                    'earlyWindowControl = false'
-            )
-        } else {
-            text += '\nearlyWindowControl = false\n'
-        }
-        config.setText(text, 'UTF-8')
+        configureEarlyWindowDisabled(headlessGameDir)
+    }
+}
+
+tasks.register('prepareIntegrationTestClient') {
+    doLast {
+        configureEarlyWindowDisabled(integrationTestGameDir)
     }
 }
 
@@ -147,12 +172,31 @@ tasks.matching {
     dependsOn 'prepareHeadlessClient'
 }
 
+tasks.matching {
+    it.name == 'runIntegrationTest' || it.name == 'prepareIntegrationTestRun'
+}.configureEach {
+    dependsOn 'prepareIntegrationTestClient'
+}
+
+tasks.register('integrationTest') {
+    group = 'verification'
+    description = 'Launches the combined headless client and runs the headless acceptance checks.'
+    dependsOn 'runIntegrationTest'
+}
+
 // Ensure all integrated modules are compiled and their resources processed before running or packaging.
 tasks.matching {
     it.name.startsWith('run') || it.name == 'jar' || it.name == 'shadowJar' || it.name == 'build'
 }.configureEach {
     integratedModules.each { modulePath ->
         dependsOn("${modulePath}:classes", "${modulePath}:processResources")
+    }
+}
+
+// Make check cover every integrated module.
+tasks.named('check').configure {
+    integratedModules.each { modulePath ->
+        dependsOn("${modulePath}:check")
     }
 }
 
@@ -204,8 +248,7 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
             mod_id                 : mod_id,
             mod_name               : mod_name,
             mod_license            : mod_license,
-            mod_version            : mod_version,
-            ldlib2_version         : ldlib2_version,
+            mod_version            : project.version.toString(),
             mod_authors            : mod_authors,
             mod_description        : mod_description
     ]
@@ -217,24 +260,41 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
 
-publishing {
-    publications {
-        register('mavenJava', MavenPublication) {
-            from components.java
-        }
-    }
-    repositories {
-        maven {
-            url "file://${project.projectDir}/repo"
-        }
-    }
-}
-
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
-tasks.shadowJar {
+tasks.named('shadowJar').configure {
     zip64 = true
+    archiveClassifier.set('')
     configurations = [project.configurations.shadowLibrary]
+    mergeServiceFiles()
+    exclude 'META-INF/INDEX.LIST', 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+}
+
+tasks.named('jar').configure {
+    archiveClassifier.set('slim')
+}
+
+tasks.named('assemble').configure {
+    dependsOn tasks.named('shadowJar')
+}
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            artifactId = mod_id
+            artifact(tasks.named('shadowJar'))
+            pom {
+                name = mod_name
+                description = mod_description
+            }
+        }
+    }
+}
+
+apply from: rootProject.file('gradle/publish-artifact-validation.gradle')
+
+tasks.matching { it.name.startsWith('publish') }.configureEach {
+    dependsOn tasks.named('validatePublishArtifact')
 }

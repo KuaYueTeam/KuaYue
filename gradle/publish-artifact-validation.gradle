@@ -1,12 +1,18 @@
+import java.nio.charset.StandardCharsets
 import java.util.zip.ZipFile
 
 tasks.register('validatePublishArtifact') {
     group = 'verification'
-    description = 'Validates the assembled KuaYue release JAR structure before publication.'
+    description = 'Validates the assembled KuaYue distributable JAR metadata, dependencies, classes, and absence of test output.'
     dependsOn tasks.named('shadowJar')
 
     def jarFileProvider = tasks.named('shadowJar').flatMap { it.archiveFile }
+    def expectedModId = project.findProperty('mod_id')?.toString() ?: 'kuayue'
+    def expectedVersion = project.version.toString()
+
     inputs.file(jarFileProvider)
+    inputs.property('expectedModId', expectedModId)
+    inputs.property('expectedVersion', expectedVersion)
 
     doLast {
         File jarFile = jarFileProvider.get().asFile
@@ -16,6 +22,7 @@ tasks.register('validatePublishArtifact') {
 
         def entries = new LinkedHashSet<String>()
         int modsTomlCount = 0
+        String modsTomlContent = null
         def forbiddenEntries = []
 
         new ZipFile(jarFile).withCloseable { zip ->
@@ -24,6 +31,7 @@ tasks.register('validatePublishArtifact') {
                 entries.add(name)
                 if (name == 'META-INF/neoforge.mods.toml') {
                     modsTomlCount++
+                    modsTomlContent = zip.getInputStream(entry).getText(StandardCharsets.UTF_8.name())
                 }
                 if (name.contains('contentTesting') || name.endsWith('Test.class')) {
                     forbiddenEntries.add(name)
@@ -31,9 +39,24 @@ tasks.register('validatePublishArtifact') {
             }
         }
 
-        if (modsTomlCount != 1) {
+        if (modsTomlCount != 1 || modsTomlContent == null) {
             throw new GradleException("Expected exactly 1 META-INF/neoforge.mods.toml in ${jarFile.name}, found ${modsTomlCount}.")
         }
+        if (!(modsTomlContent =~ /(?m)^\s*modId\s*=\s*"${java.util.regex.Pattern.quote(expectedModId)}"\s*$/)) {
+            throw new GradleException("META-INF/neoforge.mods.toml in ${jarFile.name} does not declare modId=\"${expectedModId}\".")
+        }
+        if (!(modsTomlContent =~ /(?m)^\s*version\s*=\s*"${java.util.regex.Pattern.quote(expectedVersion)}"\s*$/)) {
+            throw new GradleException("META-INF/neoforge.mods.toml in ${jarFile.name} does not declare version=\"${expectedVersion}\".")
+        }
+
+        def requiredDependencies = ['neoforge', 'minecraft', 'kasuga_lib', 'create']
+        def missingDeps = requiredDependencies.findAll { depId ->
+            !(modsTomlContent =~ /(?m)^\s*modId\s*=\s*"${java.util.regex.Pattern.quote(depId)}"\s*$/)
+        }
+        if (!missingDeps.isEmpty()) {
+            throw new GradleException("META-INF/neoforge.mods.toml in ${jarFile.name} is missing required dependencies: ${missingDeps}")
+        }
+
         if (!forbiddenEntries.isEmpty()) {
             throw new GradleException("Found forbidden test entries in ${jarFile.name}: ${forbiddenEntries.take(10)}")
         }
@@ -50,7 +73,7 @@ tasks.register('validatePublishArtifact') {
             throw new GradleException("Published JAR ${jarFile.name} is missing required entries: ${missing}")
         }
 
-        logger.lifecycle("Validated publish artifact: ${jarFile.name} (${entries.size()} entries)")
+        logger.lifecycle("Validated publish artifact: ${jarFile.name} (${entries.size()} entries, modId=${expectedModId}, version=${expectedVersion})")
     }
 }
 

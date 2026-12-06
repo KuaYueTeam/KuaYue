@@ -28,8 +28,15 @@ config="${mod_id}.mixins.json"
     side="BOTH"
 
 [[dependencies.${mod_id}]]
-    modId="ldlib2"
+    modId="kasuga_lib"
     type="required"
-    versionRange="[${ldlib2_version},)"
+    versionRange="[1.0.0,)"
     ordering="AFTER"
-    side="CLIENT"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="create"
+    type="required"
+    versionRange="[6.0.0,)"
+    ordering="AFTER"
+    side="BOTH"
