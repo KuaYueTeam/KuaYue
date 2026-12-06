@@ -17,9 +17,12 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +36,8 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     private final int modelYawStep;
     private final boolean eightDirections;
     private final Vec3 modelOffset;
+    private final int electronicWireSlots;
+    private final @Nullable VoxelShape[] modelShapes;
     private final VoxelShape[] diagonalShapes = new VoxelShape[4];
 
     public ModelledOverheadSupportBlock(
@@ -69,6 +74,23 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
                                         ResourceLocation model, ResourceLocation itemModel, int modelYaw,
                                         int modelYawStep, Vec3 modelOffset, List<Vec3> connectionsPoints,
                                         int connectionMax, boolean wrenchRemovalEnabled) {
+        this(properties, shape, model, itemModel, modelYaw, modelYawStep, modelOffset, connectionsPoints,
+                connectionMax, wrenchRemovalEnabled, 1);
+    }
+
+    public ModelledOverheadSupportBlock(Properties properties, TrussShape shape,
+                                        ResourceLocation model, ResourceLocation itemModel, int modelYaw,
+                                        int modelYawStep, Vec3 modelOffset, List<Vec3> connectionsPoints,
+                                        int connectionMax, boolean wrenchRemovalEnabled, int electronicWireSlots) {
+        this(properties, shape, model, itemModel, modelYaw, modelYawStep, modelOffset, connectionsPoints,
+                connectionMax, wrenchRemovalEnabled, electronicWireSlots, null);
+    }
+
+    public ModelledOverheadSupportBlock(Properties properties, TrussShape shape,
+                                        ResourceLocation model, ResourceLocation itemModel, int modelYaw,
+                                        int modelYawStep, Vec3 modelOffset, List<Vec3> connectionsPoints,
+                                        int connectionMax, boolean wrenchRemovalEnabled, int electronicWireSlots,
+                                        @Nullable AABB modelBounds) {
         super(properties, shape, connectionsPoints, connectionMax, wrenchRemovalEnabled);
         this.model = model;
         this.itemModel = itemModel;
@@ -76,6 +98,20 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
         this.modelYawStep = modelYawStep;
         this.eightDirections = OverheadSupportRotation.usesEightDirections(modelYawStep);
         this.modelOffset = modelOffset;
+        if (electronicWireSlots < 1 || electronicWireSlots > 2) {
+            throw new IllegalArgumentException("electronic_wire_slots must be 1 or 2");
+        }
+        this.electronicWireSlots = electronicWireSlots;
+        if (modelBounds == null) {
+            modelShapes = null;
+        } else {
+            modelShapes = new VoxelShape[8];
+            for (int index = 0; index < modelShapes.length; index++) {
+                int yaw = OverheadSupportRotation.modelYaw(modelYaw, modelYawStep, index);
+                var pose = new OverheadModelPose(yaw, modelOffset, OverheadModelPose.Adjustment.IDENTITY);
+                modelShapes[index] = Shapes.create(pose.transformBounds(modelBounds));
+            }
+        }
         // Old saved states have no diagonal property and must retain their cardinal orientation.
         registerDefaultState(defaultBlockState().setValue(DIAGONAL, false));
         if (eightDirections && shape != TrussShape.FULL_BLOCK) {
@@ -96,6 +132,11 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     public Vec3 modelOffset() {
         return modelOffset;
+    }
+
+    /** Declared slot policy; missing anchor resources must never disable per-slot capacity checks. */
+    public int electronicWireSlots() {
+        return electronicWireSlots;
     }
 
     public int modelYaw(BlockState state) {
@@ -175,7 +216,8 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        // Full-block supports intentionally retain their existing unit-cube interaction shape.
+        if (modelShapes != null) return modelShapes[rotationIndex(state)];
+        // Full-block supports retain their unit-cube interaction shape.
         if (isDiagonal(state) && getTrussShape() != TrussShape.FULL_BLOCK) {
             return diagonalShapes[rotationIndex(state) / 2];
         }
@@ -184,6 +226,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        if (modelShapes != null) return modelShapes[rotationIndex(state)];
         if (isDiagonal(state) && getTrussShape() != TrussShape.FULL_BLOCK) {
             return diagonalShapes[rotationIndex(state) / 2];
         }

@@ -1,4 +1,6 @@
 {
+    "block.kuayue.cw2_bogey": "CW2 Bogey",
+    "block.kuayue.cw2_bogey_a": "CW2 Bogey (Andesite)",
     "msg.bogey.style.changed.block.kuayue.cw2_bogey": "current bogey: CW2",
     "msg.bogey.style.changed.block.kuayue.cw2_bogey_a": "current bogey: CW2"
 }

@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import lib.kasuga.registration.minecraft.block.BlockReg;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -29,7 +30,9 @@ public final class AllOverheadDirectionalBlock {
     public static BlockReg<NormalOverheadSupportBlock> createSupportRegistration(String id, @Nullable JsonObject params) {
         List<Vec3> connectionsPoints = readConnectionsPoints(id,params);
         // Only wire-carrying supports opt into sneak-wrench wire/support removal.
-        return createRegistration(id, params, TrussShape.FULL_BLOCK, connectionsPoints, true);
+        TrussShape shape = params == null || !params.has(PARAM_SHAPE) || params.get(PARAM_SHAPE).isJsonNull()
+                ? TrussShape.FULL_BLOCK : readShape(params);
+        return createRegistration(id, params, shape, connectionsPoints, true);
     }
 
     private static BlockReg<NormalOverheadSupportBlock> createRegistration(String id, @Nullable JsonObject params,
@@ -41,12 +44,18 @@ public final class AllOverheadDirectionalBlock {
         int yawStep = readModelYawStep(params);
         Vec3 modelOffset = readModelOffset(id, params);
         int connectionMax = readConnectionMax(id, params);
+        int electronicWireSlots = readElectronicWireSlots(id, params);
+        AABB modelBounds = readModelBounds(id, params);
+        if (modelBounds != null && model == null) {
+            throw new IllegalArgumentException(id + ": model_bounds requires a model");
+        }
         BlockReg<NormalOverheadSupportBlock> registration = BlockReg.of(id, properties ->
                 model == null
                         ? new NormalOverheadSupportBlock(properties, shape, connectionsPoints, connectionMax,
                                 wrenchRemovalEnabled)
                         : new ModelledOverheadSupportBlock(properties, shape, model, itemModel, yaw, yawStep,
-                                modelOffset, connectionsPoints, connectionMax, wrenchRemovalEnabled));
+                                modelOffset, connectionsPoints, connectionMax, wrenchRemovalEnabled, electronicWireSlots,
+                                modelBounds));
         registration.withBlockItem(id, () -> BlockItem::new);
         return registration;
     }
@@ -71,6 +80,40 @@ public final class AllOverheadDirectionalBlock {
             } catch (NumberFormatException | ArithmeticException ignored) {}
         }
         throw new IllegalArgumentException(id + ": connection_max must be a non-negative integer");
+    }
+
+    static int readElectronicWireSlots(String id, @Nullable JsonObject params) {
+        String key = "electronic_wire_slots";
+        if (params == null || !params.has(key)) return 1;
+        JsonElement value = params.get(key);
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
+            try {
+                int slots = value.getAsBigDecimal().intValueExact();
+                if (slots == 1 || slots == 2) return slots;
+            } catch (NumberFormatException | ArithmeticException ignored) {}
+        }
+        throw new IllegalArgumentException(id + ": electronic_wire_slots must be 1 or 2");
+    }
+
+    /** Native OBJ block units, before the registered model yaw and offset are applied. */
+    static @Nullable AABB readModelBounds(String id, @Nullable JsonObject params) {
+        if (params == null || !params.has("model_bounds")) return null;
+        String path = id + ": model_bounds";
+        JsonElement value = params.get("model_bounds");
+        if (!value.isJsonArray() || value.getAsJsonArray().size() != 6) {
+            throw new IllegalArgumentException(path + " must be [minX, minY, minZ, maxX, maxY, maxZ]");
+        }
+        JsonArray values = value.getAsJsonArray();
+        double[] bounds = new double[6];
+        for (int i = 0; i < bounds.length; i++) {
+            bounds[i] = readFiniteCoordinate(values.get(i), path + "[" + i + "]");
+        }
+        for (int axis = 0; axis < 3; axis++) {
+            if (bounds[axis] >= bounds[axis + 3]) {
+                throw new IllegalArgumentException(path + " must have min < max on every axis");
+            }
+        }
+        return new AABB(bounds[0], bounds[1], bounds[2], bounds[3], bounds[4], bounds[5]);
     }
 
     private static int readInt(@Nullable JsonObject params, String key, int fallback) {
@@ -126,6 +169,7 @@ public final class AllOverheadDirectionalBlock {
         return switch (params.get(PARAM_SHAPE).getAsString().toLowerCase(Locale.ROOT)) {
             case "big" -> TrussShape.BIG;
             case "pillar" -> TrussShape.PILLAR;
+            case "full" -> TrussShape.FULL_BLOCK;
             default -> TrussShape.SMALL;
         };
     }

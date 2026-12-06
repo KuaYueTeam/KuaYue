@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.overhead_line.init;
 
 import cn.kycraft.kuayue.overhead_line.block.decorating.AllOverheadDirectionalBlock;
+import cn.kycraft.kuayue.overhead_line.block.decorating.OverheadPillarBlock;
+import cn.kycraft.kuayue.overhead_line.block.decorating.OverheadStateModel;
+import cn.kycraft.kuayue.overhead_line.block.decorating.TrussHangerBlock;
 import cn.kycraft.kuayue.overhead_line.OverheadLineModule;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
@@ -25,10 +28,13 @@ public class OverheadLineFactoies {
     public static final String ELECTRONIC_WIRE  = "electronic_wire";
     public static final String SUPPORT = "support";
     public static final String OVERHEAD_DIRECTIONAL = "overhead_directional";
+    public static final String OVERHEAD_PILLAR = "overhead_pillar";
+    public static final String TRUSS_HANGER = "truss_hanger";
 
     public static final BlockEntityReg<OverheadModelBlockEntity> MODEL_ENTITY =
             BlockEntityReg.of("overhead_model", OverheadModelBlockEntity::new)
-                    .validBlocks((id, block) -> block instanceof ModelledOverheadSupportBlock)
+                    .validBlocks((id, block) -> block instanceof ModelledOverheadSupportBlock
+                            || block instanceof OverheadStateModel)
                     .setParent(OverheadLineModule.REGISTRY_GROUP);
 
     private static final BlockEntityRendererReg<OverheadModelBlockEntity> MODEL_RENDERER =
@@ -58,6 +64,12 @@ public class OverheadLineFactoies {
 
         FactoryRegistry.register(OVERHEAD_DIRECTIONAL, (id, params) ->
                 (Reg<BlockReg<?>, Block>) (Reg<?, ?>) AllOverheadDirectionalBlock.createRegistration(id, params));
+
+        FactoryRegistry.register(OVERHEAD_PILLAR, (id, params) ->
+                (Reg<BlockReg<?>, Block>) (Reg<?, ?>) OverheadPillarBlock.createRegistration(id, params));
+
+        FactoryRegistry.register(TRUSS_HANGER, (id, params) ->
+                (Reg<BlockReg<?>, Block>) (Reg<?, ?>) TrussHangerBlock.createRegistration(id, params));
         registered = true;
     }
 }

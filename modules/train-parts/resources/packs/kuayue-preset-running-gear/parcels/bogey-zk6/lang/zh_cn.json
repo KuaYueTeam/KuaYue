@@ -1,4 +1,6 @@
 {
+    "block.kuayue.zk6_bogey": "ZK6转向架",
+    "block.kuayue.zk6_bogey_a": "ZK6转向架（安山岩）",
     "msg.bogey.style.changed.block.kuayue.zk6_bogey": "当前转向架: ZK6",
     "msg.bogey.style.changed.block.kuayue.zk6_bogey_a": "当前转向架: ZK6"
 }

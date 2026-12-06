@@ -1,4 +1,9 @@
 {
+    "msg.bogey.style.changed.block.kuayue.qj_guide_bogey_a": "当前转向架: 前进型(导轮)",
+    "block.kuayue.qj_bogey": "前进型转向架（动轮）",
+    "block.kuayue.qj_guide_bogey": "前进型转向架（导轮）",
+    "block.kuayue.qj_bogey_a": "前进型转向架（动轮，安山岩）",
+    "block.kuayue.qj_guide_bogey_a": "前进型转向架（导轮，安山岩）",
     "msg.bogey.style.changed.block.kuayue.qj_bogey": "当前转向架: 前进型(动轮)",
     "msg.bogey.style.changed.block.kuayue.qj_bogey_a": "当前转向架: 前进型(动轮)",
     "msg.bogey.style.changed.block.kuayue.qj_guide_bogey": "当前转向架: 前进型(导轮)"

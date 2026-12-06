@@ -1,21 +1,38 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
+import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
-import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
-import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelLayer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import lib.kasuga.rendering.models.mc.api.McModelHandle;
+import lib.kasuga.rendering.models.uml.dynamic.ModelInstance;
 import lib.kasuga.rendering.models.uml.math.Transform;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import org.joml.Matrix4f;
 import org.joml.Vector3d;
 
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Draws the block's ordered model layers, with a handle for every layer.
+ *
+ * <p>A block may need more than one layer (legacy pillar bases used a second texture, which the Java
+ * model pipeline cannot bind inside one model). Layer index and model id identify a handle, so the
+ * same model can appear more than once with different transforms. Obsolete handles are released.</p>
+ */
+@EventBusSubscriber(modid = KuaYue.MODID, value = Dist.CLIENT)
 public final class OverheadModelRenderer implements BlockEntityRenderer<OverheadModelBlockEntity> {
     private static final Map<OverheadModelBlockEntity, Instance> INSTANCES = new IdentityHashMap<>();
 
@@ -24,45 +41,98 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
     @Override
     public void render(OverheadModelBlockEntity entity, float partialTick, PoseStack poseStack,
                        MultiBufferSource buffers, int light, int overlay) {
-        var state = entity.getBlockState();
-        if (entity.isRemoved() || !(state.getBlock() instanceof ModelledOverheadSupportBlock block)) return;
-        Instance instance = INSTANCES.computeIfAbsent(entity, key -> {
-            var id = ResourceLocation.fromNamespaceAndPath("kuayue", "overhead/" + UUID.randomUUID());
-            var handle = McModelHandle.of(block.model(), null, id, null).scheduleVanillaRenderer();
-            entity.onClientModelRelease(() -> {
-                INSTANCES.remove(entity);
-                handle.destroy();
-            });
-            return new Instance(handle);
-        });
-        if (!instance.handle.mount()) return;
-        var skeleton = instance.handle.instance().getSkeletonInstance();
-        if (!skeleton.isFloatingOriginEnabled()) {
-            var pos = entity.getBlockPos();
-            // Keep large world positions out of the float model matrix, just as anchor lookup does.
-            skeleton.enableFloatingOrigin(new Vector3d(pos.getX(), pos.getY(), pos.getZ()));
-            instance.pose = null;
+        if (entity.isRemoved()) return;
+        List<OverheadModelLayer> modelLayers = OverheadModelLayer.forState(
+                entity.getBlockState(), entity.modelAdjustment());
+        if (modelLayers.isEmpty()) {
+            release(entity);
+            return;
         }
-        OverheadModelPose pose = block.modelPose(state, entity.modelAdjustment());
-        if (!pose.equals(instance.pose)) {
-            instance.handle.setPose(new Transform().set(pose.localTransform()));
-            instance.pose = pose;
+
+        Instance instance = INSTANCES.get(entity);
+        if (instance == null) {
+            instance = new Instance();
+            INSTANCES.put(entity, instance);
+            entity.onClientModelRelease(() -> release(entity));
         }
-        instance.handle.markRenderedThisFrame();
+        instance.retain(modelLayers);
+
+        for (int index = 0; index < modelLayers.size(); index++) {
+            OverheadModelLayer modelLayer = modelLayers.get(index);
+            LayerKey key = new LayerKey(index, modelLayer.model());
+            Layer layer = instance.layers.computeIfAbsent(key, ignored -> new Layer(modelLayer.model()));
+            if (!layer.handle.mount()) continue;
+            ModelInstance mounted = layer.handle.instance();
+            Matrix4f transform = modelLayer.transform();
+            var skeleton = mounted.getSkeletonInstance();
+            boolean transformChanged = mounted != layer.mounted;
+            if (!skeleton.isFloatingOriginEnabled()) {
+                var pos = entity.getBlockPos();
+                // Keep large world positions out of the float model matrix, just as anchor lookup does.
+                skeleton.enableFloatingOrigin(new Vector3d(pos.getX(), pos.getY(), pos.getZ()));
+                transformChanged = true;
+            }
+            if (transformChanged || !transform.equals(layer.transform)) {
+                layer.handle.setPose(new Transform().set(transform));
+                layer.transform = transform;
+            }
+            layer.mounted = mounted;
+            layer.handle.markRenderedThisFrame();
+        }
     }
 
     @Override
     public boolean shouldRenderOffScreen(OverheadModelBlockEntity entity) {
-
         return true;
     }
 
-    private static final class Instance {
-        final McModelHandle handle;
-        OverheadModelPose pose;
+    @SubscribeEvent
+    public static void registerReloadListener(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((ResourceManagerReloadListener) resources -> {
+            INSTANCES.values().forEach(Instance::destroyAll);
+            INSTANCES.clear();
+        });
+    }
 
-        Instance(McModelHandle handle) {
-            this.handle = handle;
+    private static void release(OverheadModelBlockEntity entity) {
+        Instance instance = INSTANCES.remove(entity);
+        if (instance != null) {
+            instance.destroyAll();
         }
     }
+
+    private static final class Instance {
+        final Map<LayerKey, Layer> layers = new LinkedHashMap<>();
+
+        /** Release layers the current state no longer needs, retaining handles at stable indices. */
+        void retain(List<OverheadModelLayer> wanted) {
+            layers.entrySet().removeIf(entry -> {
+                LayerKey key = entry.getKey();
+                if (key.index() < wanted.size() && key.model().equals(wanted.get(key.index()).model())) {
+                    return false;
+                }
+                entry.getValue().handle.destroy();
+                return true;
+            });
+        }
+
+        void destroyAll() {
+            layers.values().forEach(layer -> layer.handle.destroy());
+            layers.clear();
+        }
+    }
+
+    private static final class Layer {
+        final McModelHandle handle;
+        ModelInstance mounted;
+        Matrix4f transform;
+
+        Layer(ResourceLocation model) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+                    KuaYue.MODID, "overhead/" + UUID.randomUUID());
+            handle = McModelHandle.of(model, null, id, null).scheduleVanillaRenderer();
+        }
+    }
+
+    private record LayerKey(int index, ResourceLocation model) {}
 }

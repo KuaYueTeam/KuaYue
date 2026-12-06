@@ -1,6 +1,13 @@
 {
     "kuayue": [
         "models/block/overhead_line/overhead_line_grid_a1.geo.obj",
+        "models/block/overhead_line/overhead_line_grid_a2.geo.obj",
+        "models/block/overhead_line/overhead_line_grid_c.geo.obj",
+        "models/block/overhead_line/overhead_line_grid_c2.geo.obj",
+        "models/block/overhead_line/overhead_line_insulator_a.geo.obj",
+        "models/block/overhead_line/overhead_line_insulator_a_wall.geo.obj",
+        "models/block/overhead_line/overhead_line_insulator_b.geo.obj",
+        "models/block/overhead_line/overhead_line_insulator_b_wall.geo.obj",
         "models/block/overhead_line/overhead_truss_double.obj",
         "models/block/overhead_line/overhead_truss_double_ad.obj",
         "models/block/overhead_line/overhead_truss_single_a.json",
@@ -11,6 +18,26 @@
         "models/block/overhead_line/overhead_pillar_concrete_truss_a.obj",
         "models/block/overhead_line/overhead_pillar_concrete_truss_b.obj",
         "models/block/overhead_line/overhead_triangle_truss_steel.json",
-        "models/block/overhead_line/overhead_triangle_truss_steel_ad.obj"
+        "models/block/overhead_line/overhead_triangle_truss_steel_ad.obj",
+        "models/block/overhead_line/overhead_pillar_concrete_bottom.json",
+        "models/block/overhead_line/overhead_pillar_concrete_bottom_base.json",
+        "models/block/overhead_line/overhead_pillar_concrete_middle.json",
+        "models/block/overhead_line/overhead_pillar_concrete_top.json",
+        "models/block/overhead_line/overhead_pillar_steel_bottom.obj",
+        "models/block/overhead_line/overhead_pillar_steel_middle.json",
+        "models/block/overhead_line/overhead_pillar_steel_top.json",
+        "models/block/overhead_line/overhead_square_pillar_concrete_punching_bottom.json",
+        "models/block/overhead_line/overhead_square_pillar_concrete_punching_bottom_base.json",
+        "models/block/overhead_line/overhead_square_pillar_concrete_punching_middle.json",
+        "models/block/overhead_line/overhead_square_pillar_steel_bottom.obj",
+        "models/block/overhead_line/overhead_square_pillar_steel_middle.json",
+        "models/block/overhead_line/overhead_hanger_single.json",
+        "models/block/overhead_line/overhead_hanger_double.json",
+        "models/block/overhead_line/overhead_truss_double_hanger_top.obj",
+        "models/block/overhead_line/overhead_truss_double_hanger_double_top.obj",
+        "models/block/overhead_line/overhead_pillar_concrete_truss_hanger.obj",
+        "models/block/overhead_line/overhead_pillar_concrete_truss_hanger_double.obj",
+        "models/block/overhead_line/overhead_triangle_truss_hanger.obj",
+        "models/block/overhead_line/overhead_triangle_truss_hanger_double.obj"
     ]
 }

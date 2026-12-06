@@ -42,6 +42,145 @@
       }
     },
     {
+      "id": "kuayue:overhead_line_support_a2",
+      "type": "support",
+      "properties": {
+        "strength": [2.0, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_line_grid_a2.geo.obj",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_grid_a2.geo.obj",
+        "model_yaw": 270,
+        "model_offset": [0.75, -0.5, 0],
+        "connection_points": [[0,0,-1]],
+        "connection_max": 8
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_line_support_b",
+      "type": "support",
+      "properties": {
+        "strength": [2.0, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_line_grid_c.geo.obj",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_grid_c.geo.obj",
+        "model_yaw": 270,
+        "model_offset": [0.75, -0.5, 0],
+        "connection_points": [[0,0,-1]],
+        "connection_max": 8
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_line_support_b2",
+      "type": "support",
+      "properties": {
+        "strength": [2.0, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_line_grid_c2.geo.obj",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_grid_c2.geo.obj",
+        "model_yaw": 270,
+        "model_offset": [0.75, -0.5, 0],
+        "connection_points": [[0,0,-1]],
+        "connection_max": 8
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_line_insulator_a",
+      "type": "support",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_line_insulator_a.geo.obj",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_a.geo.obj",
+        "model_bounds": [-0.125, 0, -0.125, 0.125, 0.625, 0.125],
+        "electronic_wire_slots": 2,
+        "model_yaw": 0,
+        "model_offset": [0.5, -0.5, 0],
+        "shape": "small",
+        "connection_max": 2
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_line_insulator_a_wall",
+      "type": "support",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_line_insulator_a_wall.geo.obj",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_a_wall.geo.obj",
+        "model_bounds": [-0.625, 0.21875, -0.125, 0.5, 1.34375, 0.125],
+        "model_yaw": 180,
+        "model_offset": [0.5, -0.5, 0],
+        "shape": "small",
+        "connection_max": 8
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_line_insulator_b",
+      "type": "support",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_line_insulator_b.geo.obj",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_b.geo.obj",
+        "model_bounds": [-0.125, 0.0625, -0.3125, 0.125, 1.129101037979126, 0.3125],
+        "electronic_wire_slots": 2,
+        "model_yaw": 0,
+        "model_offset": [0.5, -0.5, 0],
+        "shape": "small",
+        "connection_max": 2
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_line_insulator_b_wall",
+      "type": "support",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_line_insulator_b_wall.geo.obj",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_b_wall.geo.obj",
+        "model_bounds": [-0.625, -0.484375, -0.3125, 0.5, 0.75, 0.3125],
+        "model_yaw": 180,
+        "model_offset": [0.5, -0.5, 0],
+        "shape": "small",
+        "connection_max": 8
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
       "id": "kuayue:overhead_truss_double",
       "type": "overhead_directional",
       "properties": {
@@ -213,6 +352,110 @@
         "model": "kuayue:models/block/overhead_line/overhead_triangle_truss_steel_ad.obj",
         "model_yaw": 90,
         "shape": "pillar"
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_pillar_concrete",
+      "type": "overhead_pillar",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model_middle": "kuayue:models/block/overhead_line/overhead_pillar_concrete_middle.json",
+        "model_bottom": "kuayue:models/block/overhead_line/overhead_pillar_concrete_bottom.json",
+        "model_bottom_base": "kuayue:models/block/overhead_line/overhead_pillar_concrete_bottom_base.json",
+        "model_top": "kuayue:models/block/overhead_line/overhead_pillar_concrete_top.json",
+        "directional": false
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_pillar_steel",
+      "type": "overhead_pillar",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model_middle": "kuayue:models/block/overhead_line/overhead_pillar_steel_middle.json",
+        "model_bottom": "kuayue:models/block/overhead_line/overhead_pillar_steel_bottom.obj",
+        "model_top": "kuayue:models/block/overhead_line/overhead_pillar_steel_top.json",
+        "directional": false
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_square_pillar_concrete_punching",
+      "type": "overhead_pillar",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model_middle": "kuayue:models/block/overhead_line/overhead_square_pillar_concrete_punching_middle.json",
+        "model_bottom": "kuayue:models/block/overhead_line/overhead_square_pillar_concrete_punching_bottom.json",
+        "model_bottom_base": "kuayue:models/block/overhead_line/overhead_square_pillar_concrete_punching_bottom_base.json",
+        "model_top": "kuayue:models/block/overhead_line/overhead_square_pillar_concrete_punching_middle.json",
+        "directional": true
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:overhead_square_pillar_steel",
+      "type": "overhead_pillar",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model_middle": "kuayue:models/block/overhead_line/overhead_square_pillar_steel_middle.json",
+        "model_bottom": "kuayue:models/block/overhead_line/overhead_square_pillar_steel_bottom.obj",
+        "model_top": "kuayue:models/block/overhead_line/overhead_square_pillar_steel_middle.json",
+        "directional": true
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:truss_hanger_single",
+      "type": "truss_hanger",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_hanger_single.json",
+        "model_double": "kuayue:models/block/overhead_line/overhead_truss_double_hanger_top.obj",
+        "model_concrete": "kuayue:models/block/overhead_line/overhead_pillar_concrete_truss_hanger.obj",
+        "model_triangle": "kuayue:models/block/overhead_line/overhead_triangle_truss_hanger.obj"
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:truss_hanger_double",
+      "type": "truss_hanger",
+      "properties": {
+        "strength": [1.5, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_hanger_double.json",
+        "model_double": "kuayue:models/block/overhead_line/overhead_truss_double_hanger_double_top.obj",
+        "model_concrete": "kuayue:models/block/overhead_line/overhead_pillar_concrete_truss_hanger_double.obj",
+        "model_triangle": "kuayue:models/block/overhead_line/overhead_triangle_truss_hanger_double.obj"
       },
       "item_properties": {
         "tab": "kuayue:power_grid"

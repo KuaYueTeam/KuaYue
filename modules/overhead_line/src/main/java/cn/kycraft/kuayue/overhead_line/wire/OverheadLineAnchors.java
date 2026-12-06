@@ -2,17 +2,22 @@ package cn.kycraft.kuayue.overhead_line.wire;
 
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
+import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Resolves named model anchors without loading chunks. */
 public final class OverheadLineAnchors {
     public static final String MESSENGER_BONE = "overheadlinewirepoint";
     public static final String CONTACT_BONE = "contactwirepoint";
     public static final String ELECTRONIC_BONE = "electronicwire";
+    public static final String ELECTRONIC_SECOND_BONE = "electronicwire2";
 
     private OverheadLineAnchors() {}
 
@@ -21,6 +26,53 @@ public final class OverheadLineAnchors {
             case OVERHEAD_LINE_WIRE -> new OverheadLineEndpoint(level.dimension(), pos, MESSENGER_BONE, CONTACT_BONE);
             case ELECTRONIC_WIRE -> new OverheadLineEndpoint(level.dimension(), pos, ELECTRONIC_BONE, null);
         };
+    }
+
+    /** Ordered, physical slots only. Aliases are never enumerated as additional attachment points. */
+    public static List<OverheadLineEndpoint> installationCandidates(Level level, BlockPos pos,
+                                                                   OverheadLineWireKind kind) {
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null) return List.of();
+        var state = chunk.getBlockState(pos);
+        var candidates = new ArrayList<OverheadLineEndpoint>(2);
+        var first = forInstallation(level, pos, kind);
+        var firstAnchor = resolve(level, state, first, kind);
+        if (firstAnchor != null) candidates.add(first);
+        if (kind == OverheadLineWireKind.ELECTRONIC_WIRE && exclusiveElectronicSlots(state)) {
+            var second = new OverheadLineEndpoint(level.dimension(), pos, ELECTRONIC_SECOND_BONE, null);
+            var secondAnchor = resolve(level, state, second, kind);
+            if (secondAnchor != null && (firstAnchor == null
+                    || firstAnchor.primary().distanceToSqr(secondAnchor.primary()) >= 1.0e-8)) {
+                candidates.add(second);
+            }
+        }
+        return List.copyOf(candidates);
+    }
+
+    /** The declared policy survives a missing/broken marker instead of silently allowing overlaps. */
+    public static boolean exclusiveElectronicSlots(Level level, BlockPos pos) {
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        return chunk != null && exclusiveElectronicSlots(chunk.getBlockState(pos));
+    }
+
+    private static boolean exclusiveElectronicSlots(BlockState state) {
+        return state.getBlock() instanceof ModelledOverheadSupportBlock model && model.electronicWireSlots() > 1;
+    }
+
+    /** Re-evaluated on the second click; the first click does not reserve a slot for that player. */
+    public static @Nullable OverheadLineEndpoint firstAvailable(List<OverheadLineEndpoint> candidates,
+                                                               OverheadLineWireKind kind,
+                                                               OverheadLineSavedData data, boolean exclusive) {
+        if (!data.isReadable()) return null;
+        for (var candidate : candidates) {
+            if (!exclusive || !data.isAnchorOccupied(candidate, kind)) return candidate;
+        }
+        return null;
+    }
+
+    /** Old slot-one aliases must occupy the same physical point as the canonical saved name. */
+    public static @Nullable String canonicalBone(@Nullable String bone) {
+        return "electronicwire1".equals(bone) ? ELECTRONIC_BONE : bone;
     }
 
     public static @Nullable Resolved resolveLoaded(Level level, OverheadLineEndpoint endpoint, OverheadLineWireKind kind) {
@@ -36,8 +88,6 @@ public final class OverheadLineAnchors {
         BlockPos pos = endpoint.blockPos();
         if (!endpoint.named()) {
             // Legacy indexed anchors are temporarily disabled.
-            // Vec3 primary = support.resolveAnchor(pos, state, endpoint.pointIndex(), kind).orElse(null);
-            // return primary == null ? null : new Resolved(primary, null, support.getConnectionMax());
             return null;
         }
         if (!(support instanceof ModelledOverheadSupportBlock model)) return null;

@@ -1,6 +1,44 @@
 {
-    "parent": "item/generated",
+    "parent": "minecraft:builtin/entity",
+    "gui_light": "side",
     "textures": {
-        "layer0": "kuayue:item/overhead_line/insulator_a"
+        "particle": "kuayue:block/overhead_line/insulator_a"
+    },
+    "display": {
+        "gui": {
+            "rotation": [30, 45, 0],
+            "translation": [11.18977, 2.56961, 1.48357],
+            "scale": [0.98904, 0.98904, 0.98904]
+        },
+        "fixed": {
+            "rotation": [0, 0, 0],
+            "translation": [7.68, 2.88, 7.68],
+            "scale": [0.96, 0.96, 0.96]
+        },
+        "ground": {
+            "rotation": [0, 0, 0],
+            "translation": [3.2, 4.2, 3.2],
+            "scale": [0.4, 0.4, 0.4]
+        },
+        "firstperson_righthand": {
+            "rotation": [0, 45, 0],
+            "translation": [8.48528, 2.25, 0],
+            "scale": [0.75, 0.75, 0.75]
+        },
+        "firstperson_lefthand": {
+            "rotation": [0, 225, 0],
+            "translation": [-8.48528, 2.25, 0],
+            "scale": [0.75, 0.75, 0.75]
+        },
+        "thirdperson_righthand": {
+            "rotation": [75, 45, 0],
+            "translation": [5.65685, 2.88823, 1.44889],
+            "scale": [0.5, 0.5, 0.5]
+        },
+        "thirdperson_lefthand": {
+            "rotation": [75, 45, 0],
+            "translation": [5.65685, 2.88823, 1.44889],
+            "scale": [0.5, 0.5, 0.5]
+        }
     }
 }

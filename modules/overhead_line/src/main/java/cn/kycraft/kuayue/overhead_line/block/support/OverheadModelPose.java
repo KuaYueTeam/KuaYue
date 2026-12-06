@@ -2,13 +2,14 @@ package cn.kycraft.kuayue.overhead_line.block.support;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.Objects;
 
-/** The root transform shared by the placed model and its world-space wire endpoints. */
+/** The root transform shared by the placed model, its bounds and world-space wire endpoints. */
 public record OverheadModelPose(int yawDegrees, Vec3 modelOffset, Adjustment adjustment) {
     /** Transform model-space blocks into coordinates relative to the block's lower corner. */
     public Matrix4f localTransform() {
@@ -16,9 +17,9 @@ public record OverheadModelPose(int yawDegrees, Vec3 modelOffset, Adjustment adj
         Vec3 translation = adjustment.translation();
         Vec3 scale = adjustment.scale();
         // The registry's historical offset axes are (x, -z, y). Y yaw in the renderer is -modelYaw.
-        return new Matrix4f()
-                .translation((float) center.x, (float) center.y, (float) center.z)
-                .rotateY((float) Math.toRadians(-((double) yawDegrees + adjustment.yawDegrees())))
+        return OverheadModelLayer.rotateY(new Matrix4f()
+                .translation((float) center.x, (float) center.y, (float) center.z),
+                        -((double) yawDegrees + adjustment.yawDegrees()))
                 .translate((float) (modelOffset.x + translation.x), (float) (modelOffset.z + translation.y),
                         (float) (-modelOffset.y + translation.z))
                 .scale((float) scale.x, (float) scale.y, (float) scale.z)
@@ -29,6 +30,23 @@ public record OverheadModelPose(int yawDegrees, Vec3 modelOffset, Adjustment adj
         Vector3f local = localTransform().transformPosition(
                 (float) modelPoint.x, (float) modelPoint.y, (float) modelPoint.z, new Vector3f());
         return Vec3.atLowerCornerOf(pos).add(local.x, local.y, local.z);
+    }
+
+    /** Smallest block-local cuboid enclosing model bounds after the same transform as the renderer. */
+    public AABB transformBounds(AABB modelBounds) {
+        Matrix4f transform = localTransform();
+        Vector3f corner = new Vector3f();
+        double minX = Double.POSITIVE_INFINITY, minY = minX, minZ = minX;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = maxX, maxZ = maxX;
+        for (int i = 0; i < 8; i++) {
+            transform.transformPosition((float) ((i & 1) == 0 ? modelBounds.minX : modelBounds.maxX),
+                    (float) ((i & 2) == 0 ? modelBounds.minY : modelBounds.maxY),
+                    (float) ((i & 4) == 0 ? modelBounds.minZ : modelBounds.maxZ), corner);
+            minX = Math.min(minX, corner.x); maxX = Math.max(maxX, corner.x);
+            minY = Math.min(minY, corner.y); maxY = Math.max(maxY, corner.y);
+            minZ = Math.min(minZ, corner.z); maxZ = Math.max(maxZ, corner.z);
+        }
+        return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     /** Translation and scale use native model axes. Yaw uses the registry's sign convention. */

@@ -1,5 +1,20 @@
 {
+    "block.kuayue.overhead_line_insulator_a": "碍子",
+    "block.kuayue.overhead_line_insulator_a_wall": "壁付け碍子",
+    "block.kuayue.overhead_line_insulator_b": "碍子支持架",
+    "block.kuayue.overhead_line_insulator_b_wall": "壁付け碍子支持架",
     "item.kuayue.insulator": "绝缘子",
     "kuayue.advancement.electrical_age": "电气时代",
-    "kuayue.advancement.electrical_age.desc": "制作接触网线"
+    "kuayue.advancement.electrical_age.desc": "制作接触网线",
+    "kuayue.overhead_line.wire.missing_anchor": "この支持柱には、この電線に必要な取付点ボーンがありません",
+    "kuayue.overhead_line.wire.first_selected": "最初の取付点を選択しました：%1$s / %2$s",
+    "kuayue.overhead_line.wire.same_support": "同じ支持柱です。別の支持柱を選択してください",
+    "kuayue.overhead_line.wire.first_invalid": "最初の取付点が無効か、チャンクが読み込まれていません。選び直してください",
+    "kuayue.overhead_line.wire.invalid_span": "取付点の形状が無効か、電線の長さが範囲外です。別の支持柱を選択してください（最大512ブロック）",
+    "kuayue.overhead_line.wire.storage_unavailable": "このディメンションの架線データを読み込めないため、現在は接続できません",
+    "kuayue.overhead_line.wire.connected": "接続しました：%1$s → %2$s",
+    "kuayue.overhead_line.wire.duplicate": "この接続は既に存在します",
+    "kuayue.overhead_line.wire.both_full": "両方の支持柱が接続数の上限に達しています。選び直してください",
+    "kuayue.overhead_line.wire.first_full": "最初の支持柱が接続数の上限（%s）に達しています。選び直してください",
+    "kuayue.overhead_line.wire.second_full": "2つ目の支持柱が接続数の上限（%s）に達しています。別の支持柱を2つ目として選択してください"
 }

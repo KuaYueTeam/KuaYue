@@ -6,6 +6,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -15,6 +16,7 @@ import java.util.Objects;
 
 public final class OverheadModelBlockEntity extends BlockEntity {
     private static final String ADJUSTMENT_KEY = "ModelAdjustment";
+
     private OverheadModelPose.Adjustment modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
     private Runnable releaseClientModel;
 
@@ -26,7 +28,6 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         return modelAdjustment;
     }
 
-    /** Commit a model adjustment on the logical server. Anchors and the client model use this same pose. */
     public void setModelAdjustment(OverheadModelPose.Adjustment adjustment) {
         Objects.requireNonNull(adjustment, "adjustment");
         if ((level != null && level.isClientSide) || adjustment.equals(modelAdjustment)) return;
@@ -39,18 +40,25 @@ public final class OverheadModelBlockEntity extends BlockEntity {
     }
 
     @Override
+    public void setLevel(Level next) {
+        if (level != next) releaseModel();
+        super.setLevel(next);
+    }
+
+    @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
-        if (!tag.contains(ADJUSTMENT_KEY, Tag.TAG_COMPOUND)) return;
-        CompoundTag value = tag.getCompound(ADJUSTMENT_KEY);
-        try {
-            modelAdjustment = new OverheadModelPose.Adjustment(
-                    new Vec3(value.getDouble("X"), value.getDouble("Y"), value.getDouble("Z")),
-                    value.getFloat("Yaw"),
-                    new Vec3(value.getDouble("ScaleX"), value.getDouble("ScaleY"), value.getDouble("ScaleZ")));
-        } catch (IllegalArgumentException ignored) {
-            // Existing saves and malformed pose data fall back to the block's registered pose.
+        if (tag.contains(ADJUSTMENT_KEY, Tag.TAG_COMPOUND)) {
+            CompoundTag value = tag.getCompound(ADJUSTMENT_KEY);
+            try {
+                modelAdjustment = new OverheadModelPose.Adjustment(
+                        new Vec3(value.getDouble("X"), value.getDouble("Y"), value.getDouble("Z")),
+                        value.getFloat("Yaw"),
+                        new Vec3(value.getDouble("ScaleX"), value.getDouble("ScaleY"), value.getDouble("ScaleZ")));
+            } catch (IllegalArgumentException ignored) {
+                modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
+            }
         }
     }
 
@@ -67,7 +75,6 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         value.putDouble("ScaleX", scale.x);
         value.putDouble("ScaleY", scale.y);
         value.putDouble("ScaleZ", scale.z);
-        // An explicit identity pose also synchronizes a reset to clients.
         tag.put(ADJUSTMENT_KEY, value);
     }
 
@@ -100,5 +107,6 @@ public final class OverheadModelBlockEntity extends BlockEntity {
     @Override
     public void onChunkUnloaded() {
         releaseModel();
+        super.onChunkUnloaded();
     }
 }

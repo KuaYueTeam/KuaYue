@@ -5,6 +5,7 @@ import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Dropper;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Installation;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
@@ -294,6 +295,16 @@ public final class OverheadLineSavedData extends SavedData {
      * snapshotted with a count of one; empty means removing the connection returns no item.
      */
     public AddResult add(OverheadLineConnection link, ItemStack refundStack, int fromMax, int toMax) {
+        return add(link, refundStack, fromMax, toMax, false, false);
+    }
+
+    /**
+     * Independently slotted electronic anchors accept one span each. The flags describe the
+     * canonical from/to endpoints of {@code link}; ordinary single-anchor supports keep their
+     * existing block-wide capacity. Check again here so a stale selection cannot overlap a slot.
+     */
+    public AddResult add(OverheadLineConnection link, ItemStack refundStack, int fromMax, int toMax,
+                         boolean fromExclusive, boolean toExclusive) {
         if (unreadableData != null) return AddResult.STORAGE_UNAVAILABLE;
         var stored = link.inDimension(Level.OVERWORLD);
         var key = ConnectionKey.of(stored);
@@ -308,12 +319,37 @@ public final class OverheadLineSavedData extends SavedData {
             if (existing.touches(from)) fromCount++;
             if (existing.touches(to)) toCount++;
         }
-        if (fromCount >= fromMax && toCount >= toMax) return AddResult.BOTH_FULL;
-        if (fromCount >= fromMax) return AddResult.FROM_FULL;
-        if (toCount >= toMax) return AddResult.TO_FULL;
+        boolean electronic = link.kind() == OverheadLineWireKind.ELECTRONIC_WIRE;
+        boolean fromFull = fromCount >= fromMax
+                || (electronic && fromExclusive && isAnchorOccupied(key.from, link.kind()));
+        boolean toFull = toCount >= toMax
+                || (electronic && toExclusive && isAnchorOccupied(key.to, link.kind()));
+        if (fromFull && toFull) return AddResult.BOTH_FULL;
+        if (fromFull) return AddResult.FROM_FULL;
+        if (toFull) return AddResult.TO_FULL;
         connections.put(key, new StoredConnection(stored, refundStack));
         setDirty();
         return AddResult.ADDED;
+    }
+
+    /**
+     * Reads occupancy from stored spans, not from loaded neighbour chunks or a separate counter.
+     * Positions and canonical bone names are dimension-local: stored endpoints use OVERWORLD as a
+     * placeholder even when callers query a Nether attachment point. Unreadable data fails closed.
+     */
+    public boolean isAnchorOccupied(OverheadLineEndpoint endpoint, OverheadLineWireKind kind) {
+        if (unreadableData != null) return true;
+        for (var key : connections.keySet()) {
+            if (key.kind == kind && (sameAnchor(key.from, endpoint) || sameAnchor(key.to, endpoint))) return true;
+        }
+        return false;
+    }
+
+    private static boolean sameAnchor(OverheadLineEndpoint a, OverheadLineEndpoint b) {
+        return a.blockPos().equals(b.blockPos()) && a.pointIndex() == b.pointIndex()
+                && Objects.equals(OverheadLineAnchors.canonicalBone(a.bone()),
+                                  OverheadLineAnchors.canonicalBone(b.bone()))
+                && Objects.equals(a.contactBone(), b.contactBone());
     }
 
     /** False when the stored NBT could not be parsed; editing is disabled in that state. */

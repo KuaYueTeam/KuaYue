@@ -4,6 +4,8 @@ import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult;
+import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -49,37 +51,60 @@ public abstract class Allwires extends Item {
         ItemStack used = context.getItemInHand();
         if (!canInstall(used)) return InteractionResult.FAIL;
 
-        var endpoint = OverheadLineAnchors.forInstallation(level, pos, kind);
         if (level instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player) {
-            var support = OverheadLineAnchors.resolveLoaded(serverLevel, endpoint, kind);
-            if (support == null) {
-                player.sendSystemMessage(Component.literal("这个支架缺少该线材需要的挂点骨骼"));
+            var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind);
+            if (candidates.isEmpty()) {
+                showMessage(player, "missing_anchor");
                 return InteractionResult.FAIL;
             }
-            selectEndpoint(serverLevel, player, endpoint, support, straight(used), used);
+            selectEndpoint(serverLevel, player, candidates.getFirst(), straight(used), used);
         }
         return InteractionResult.sidedSuccess(level.isClientSide());
     }
 
     private void selectEndpoint(ServerLevel level, ServerPlayer player, OverheadLineEndpoint current,
-                                OverheadLineAnchors.Resolved currentSupport, boolean straight, ItemStack used) {
+                                boolean straight, ItemStack used) {
+        var data = OverheadLineSavedData.STORAGE.get(level.dimension());
+        if (!data.isReadable()) {
+            firstSelections.remove(player);
+            showMessage(player, "storage_unavailable");
+            return;
+        }
         OverheadLineEndpoint first = firstSelections.get(player);
         if (first == null || !first.dimension().equals(current.dimension())) {
+            // This is only a support selection. Resolve its actual free slot on the second click.
             firstSelections.put(player, current);
-            player.sendSystemMessage(Component.literal("已选择第一个挂点：" + current.blockPos() + " / " + current.bone()));
+            showMessage(player, "first_selected", current.blockPos().toString(), String.valueOf(current.bone()));
             return;
         }
         if (first.blockPos().equals(current.blockPos())) {
-            player.sendSystemMessage(Component.literal("这是同一个支架，请选择另一个支架"));
+            showMessage(player, "same_support");
             return;
         }
 
-        var firstSupport = OverheadLineAnchors.resolveLoaded(level, first, kind);
-        if (firstSupport == null) {
+        var firstCandidates = OverheadLineAnchors.installationCandidates(level, first.blockPos(), kind);
+        if (firstCandidates.isEmpty()) {
             firstSelections.remove(player);
-            player.sendSystemMessage(Component.literal("第一个挂点已失效或区块未加载，请重新选点"));
+            showMessage(player, "first_invalid");
             return;
         }
+        var currentCandidates = OverheadLineAnchors.installationCandidates(level, current.blockPos(), kind);
+        if (currentCandidates.isEmpty()) {
+            showMessage(player, "missing_anchor");
+            return;
+        }
+        boolean electronic = kind == OverheadLineWireKind.ELECTRONIC_WIRE;
+        var availableFirst = OverheadLineAnchors.firstAvailable(firstCandidates, kind, data,
+                electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, first.blockPos()));
+        var availableCurrent = OverheadLineAnchors.firstAvailable(currentCandidates, kind, data,
+                electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos()));
+        // When all slots are occupied, let the authoritative add below return the normal
+        // duplicate/capacity outcome; do not consume items or change existing connections.
+        first = availableFirst != null ? availableFirst : firstCandidates.getFirst();
+        current = availableCurrent != null ? availableCurrent : currentCandidates.getFirst();
+        var firstSupport = OverheadLineAnchors.resolveLoaded(level, first, kind);
+        var currentSupport = OverheadLineAnchors.resolveLoaded(level, current, kind);
+        if (firstSupport == null || currentSupport == null) return;
 
         // Sample the current support poses only when the line is actually installed.
         // Canonicalize before computing stations so choosing the supports in reverse installs the same span.
@@ -96,7 +121,7 @@ public abstract class Allwires extends Item {
             var installation = WireSpanSimulation.install(pins, material);
             connection = new OverheadLineConnection(from, to, kind, material, straight, wireDia, installation);
         } catch (IllegalArgumentException error) {
-            player.sendSystemMessage(Component.literal("挂点几何无效或线长超出范围，请另选支架（最大 512 格）"));
+            showMessage(player, "invalid_span");
             return;
         }
 
@@ -110,32 +135,35 @@ public abstract class Allwires extends Item {
         switch (result) {
             case STORAGE_UNAVAILABLE -> {
                 firstSelections.remove(player);
-                player.sendSystemMessage(Component.literal("此维度的接触网存档无法读取，暂时不能接线"));
+                showMessage(player, "storage_unavailable");
             }
             case ADDED -> {
                 // Only a connection that was actually stored costs an item; every failure above
                 // leaves the held stack untouched.
                 firstSelections.remove(player);
-                player.sendSystemMessage(Component.literal("已建立连接：" + first.blockPos() + " → " + current.blockPos()));
+                showMessage(player, "connected", first.blockPos().toString(), current.blockPos().toString());
             }
             case DUPLICATE -> {
                 firstSelections.remove(player);
-                player.sendSystemMessage(Component.literal("这条连接已经存在"));
+                showMessage(player, "duplicate");
             }
-            case SAME_SUPPORT -> player.sendSystemMessage(Component.literal("这是同一个支架，请选择另一个支架"));
+            case SAME_SUPPORT -> showMessage(player, "same_support");
             case BOTH_FULL -> {
                 firstSelections.remove(player);
-                player.sendSystemMessage(Component.literal("两个支架均已达到连接上限，请重新选点"));
+                showMessage(player, "both_full");
             }
             case FROM_FULL, TO_FULL -> {
                 boolean firstIsFull = (result == AddResult.FROM_FULL) == firstIsFrom;
                 if (firstIsFull) firstSelections.remove(player);
                 int max = firstIsFull ? firstSupport.connectionMax() : currentSupport.connectionMax();
-                player.sendSystemMessage(Component.literal((firstIsFull ? "第一个" : "第二个")
-                        + "支架已达到连接上限（" + max + "），"
-                        + (firstIsFull ? "请重新选点" : "请另选第二个支架")));
+                showMessage(player, firstIsFull ? "first_full" : "second_full", max);
             }
         }
+    }
+
+    private static void showMessage(ServerPlayer player, String key, Object... args) {
+        player.displayClientMessage(Component.translatable("kuayue.overhead_line.wire." + key, args)
+                .withStyle(ChatFormatting.GREEN), true);
     }
 
     /**

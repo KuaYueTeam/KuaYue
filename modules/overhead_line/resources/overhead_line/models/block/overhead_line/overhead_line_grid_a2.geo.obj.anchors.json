@@ -1,0 +1,15 @@
+{
+    "bones": [
+        {
+            "name": "overheadlinewirepoint",
+            "pivot": [27, 15, 0]
+        },
+        {
+            "name": "electronicwire",
+            "pivot": [29, 1, 0]
+        }
+    ],
+    "aliases": {
+        "contactwirepoint": "electronicwire"
+    }
+}

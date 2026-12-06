@@ -83,7 +83,10 @@ public class OverheadLineSync {
      */
     public static AddResult add(ServerLevel level, OverheadLineConnection link, ItemStack refundStack,
                                 int fromMax, int toMax) {
-        var result = STORAGE.get(level.dimension()).add(link, refundStack, fromMax, toMax);
+        boolean electronic = link.kind() == OverheadLineWireKind.ELECTRONIC_WIRE;
+        boolean fromExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, link.from().blockPos());
+        boolean toExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, link.to().blockPos());
+        var result = STORAGE.get(level.dimension()).add(link, refundStack, fromMax, toMax, fromExclusive, toExclusive);
         if (result == AddResult.ADDED) PacketDistributor.sendToPlayersInDimension(level, link);
         return result;
     }

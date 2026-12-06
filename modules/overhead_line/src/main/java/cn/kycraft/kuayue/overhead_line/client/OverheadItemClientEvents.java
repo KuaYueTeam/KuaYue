@@ -15,18 +15,31 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
 
 @EventBusSubscriber(modid = KuaYue.MODID, value = Dist.CLIENT)
 public final class OverheadItemClientEvents {
-    private static final ResourceLocation A1 = ResourceLocation.fromNamespaceAndPath(
-            KuaYue.MODID, "overhead_line_support_a1");
+    /**
+     * Every data-driven support that renders through the shared Next model pipeline. The world
+     * block-entity renderer never covers the inventory/entity form of the item, so each such
+     * BlockItem must be routed through {@link OverheadModelItemRenderer} here as well.
+     */
+    private static final ResourceLocation[] MODELLED_SUPPORTS = {
+            id("overhead_line_support_a1"),
+            id("overhead_line_support_a2"),
+            id("overhead_line_support_b"),
+            id("overhead_line_support_b2"),
+            id("overhead_line_insulator_a"),
+            id("overhead_line_insulator_a_wall"),
+            id("overhead_line_insulator_b"),
+            id("overhead_line_insulator_b_wall")
+    };
 
     private OverheadItemClientEvents() {}
 
+    private static ResourceLocation id(String path) {
+        return ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, path);
+    }
+
     @SubscribeEvent
     public static void registerClientExtensions(RegisterClientExtensionsEvent event) {
-        Item item = BuiltInRegistries.ITEM.get(A1);
-        if (!(item instanceof BlockItem blockItem)
-                || !(blockItem.getBlock() instanceof ModelledOverheadSupportBlock)) {return;};
-
-        event.registerItem(new IClientItemExtensions() {
+        IClientItemExtensions extensions = new IClientItemExtensions() {
             private BlockEntityWithoutLevelRenderer renderer;
 
             @Override
@@ -34,6 +47,14 @@ public final class OverheadItemClientEvents {
                 if (renderer == null) renderer = new OverheadModelItemRenderer();
                 return renderer;
             }
-        }, item);
+        };
+
+        for (ResourceLocation id : MODELLED_SUPPORTS) {
+            Item item = BuiltInRegistries.ITEM.get(id);
+            if (!(item instanceof BlockItem blockItem)
+                    || !(blockItem.getBlock() instanceof ModelledOverheadSupportBlock)) {continue;};
+
+            event.registerItem(extensions, item);
+        }
     }
 }
