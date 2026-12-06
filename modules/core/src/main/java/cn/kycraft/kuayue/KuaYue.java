@@ -4,6 +4,7 @@ import io.micronaut.context.ApplicationContext;
 import cn.kycraft.kuayue.packs.bootstrap.KuaYuePackBootstrap;
 import cn.kycraft.kuayue.packs.bootstrap.KuaYueContentRegistrationProvider;
 import cn.kycraft.kuayue.packs.network.PackSetConfigurationGate;
+import cn.kycraft.kuayue.train.TrainDataDrivenModule;
 import lib.kasuga.KasugaLib;
 import lib.kasuga.KasugaLibRegistry;
 import lib.kasuga.inject.ModApplicationContext;
@@ -31,6 +32,7 @@ public class KuaYue {
                 MODID,
                 KuaYueContentRegistrationProvider::build
         );
+        TrainDataDrivenModule.install();
         ModApplicationContext.init(context, modEventBus, modContainer);
         modEventBus.addListener(AddPackFindersEvent.class, event ->
                 KuaYuePackBootstrap.installResources(

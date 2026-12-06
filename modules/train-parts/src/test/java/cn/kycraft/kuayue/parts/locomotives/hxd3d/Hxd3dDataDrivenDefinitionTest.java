@@ -30,7 +30,7 @@ class Hxd3dDataDrivenDefinitionTest {
             "data/kuayue/locomotives/hxd3d/blocks.json"
     );
     private static final Map<String, String> EXPECTED_TYPES = Map.ofEntries(
-            Map.entry("door_cabin_hxd3d", "custom_rendered_door"),
+            Map.entry("door_cabin_hxd3d", "train_panel_clip_door"),
             Map.entry("floor_hxd3d", "height_slab"),
             Map.entry("head_hxd3d", "full_shape_directional"),
             Map.entry("hxd3d_cowcatcher", "hxd3d_cowcatcher"),

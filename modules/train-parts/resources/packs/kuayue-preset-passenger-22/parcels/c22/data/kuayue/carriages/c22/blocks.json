@@ -81,19 +81,59 @@
     },
     {
       "id": "kuayue:22_door",
-      "type": "custom_rendered_door",
+      "type": "train_panel_clip_door",
       "params": {
-        "left_models": [
-          "kuayue:carriage/carriage_22/door/22_door_bottom_lh",
-          "kuayue:carriage/carriage_22/door/22_door_upper_lh"
-        ],
-        "right_models": [
-          "kuayue:carriage/carriage_22/door/22_door_bottom",
-          "kuayue:carriage/carriage_22/door/22_door_upper"
-        ],
         "render_shape": "entityblock_animated"
       },
-      "registry_group": "kuayue:c22_panels"
+      "registry_group": "kuayue:c22_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage_22/door/22_door_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage_22/door/22_door_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:22_end_face",
