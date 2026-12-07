@@ -1,0 +1,24 @@
+{
+  "values": [
+    { "id": "#kuayue:panel/end_face", "required": false },
+    { "id": "kuayue:df11_cowcatcher", "required": false },
+    { "id": "kuayue:cowcatcher_df11g", "required": false },
+    { "id": "kuayue:head_df21", "required": false },
+    { "id": "kuayue:df5_cowcatcher", "required": false },
+    { "id": "kuayue:hxd3d_cowcatcher", "required": false },
+    { "id": "kuayue:jy290_cowcatcher", "required": false },
+    { "id": "kuayue:ss3_cowcatcher", "required": false },
+    { "id": "kuayue:ss8_cowcatcher", "required": false },
+    { "id": "kuayue:gc220ii_cowcatcher", "required": false },
+    { "id": "kuayue:freight_c70_end_face", "required": false },
+    { "id": "kuayue:freight_nx70_end_face", "required": false },
+    { "id": "kuayue:22_coupler", "required": false },
+    { "id": "kuayue:new_coupler_25k_1", "required": false },
+    { "id": "kuayue:new_coupler_25k_2", "required": false },
+    { "id": "kuayue:dfh21_coupler_part", "required": false },
+    { "id": "kuayue:m1_coupler_floor", "required": false },
+    { "id": "kuayue:m1_coupler_interaction", "required": false },
+    { "id": "kuayue:c31_coupler_interaction", "required": false },
+    { "id": "kuayue:p31_coupler_handwheel", "required": false }
+  ]
+}

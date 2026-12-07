@@ -1,0 +1,284 @@
+package cn.kycraft.kuayue.coupling.event;
+
+import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
+import cn.kycraft.kuayue.coupling.TrainAdditionalData;
+import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
+import cn.kycraft.kuayue.coupling.conductor.Conductable;
+import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
+import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
+import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
+import com.simibubi.create.Create;
+import com.simibubi.create.content.trains.entity.Carriage;
+import com.simibubi.create.content.trains.entity.Train;
+import net.createmod.catnip.data.Couple;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public final class CouplingServerEvents {
+
+    private static final float COUPLING_DISTANCE_THRESHOLD = 2.2f;
+    private static final float COOLDOWN_CLEAR_DIST_SQR = 6.25f;
+    private static final int COOLDOWN_CHECK_INTERVAL = 10;
+
+    private final List<ConductorHelper.TrainMergeRequest> pendingMerges = new ArrayList<>();
+
+    @SubscribeEvent
+    public void onLevelLoad(LevelEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel serverLevel
+                && serverLevel.dimension() == Level.OVERWORLD) {
+            TrainExtensionSystem.getInstance().loadFromLevel(serverLevel);
+        }
+    }
+
+    @SubscribeEvent
+    public void onLevelSave(LevelEvent.Save event) {
+        if (event.getLevel() instanceof ServerLevel serverLevel
+                && serverLevel.dimension() == Level.OVERWORLD) {
+            TrainExtensionSystem.getInstance().saveToLevel(serverLevel);
+        }
+    }
+
+    @SubscribeEvent
+    public void onServerStopped(ServerStoppedEvent event) {
+        pendingMerges.clear();
+        TrainExtensionSystem.getInstance().clearRuntimeState();
+    }
+
+    @SubscribeEvent
+    public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        CompoundTag syncTag = buildFullSyncTag();
+        PacketDistributor.sendToPlayer(player, new TrainCouplingPayloads.TrainExtensionSyncPayload(syncTag));
+    }
+
+    @SubscribeEvent
+    public void onServerTickPre(ServerTickEvent.Pre event) {
+        TrainExtensionSystem system = TrainExtensionSystem.getInstance();
+
+        // 1. Clear spurious derailment flag on newly merged trains.
+        if (!system.getNewlyMerged().isEmpty()) {
+            synchronized (system.getNewlyMerged()) {
+                for (Train train : system.getNewlyMerged()) {
+                    if (train.derailed) {
+                        train.derailed = false;
+                    }
+                }
+                system.getNewlyMerged().clear();
+            }
+        }
+
+        // 2. Tick uncoupling cooldowns.
+        tickCooldowns(system);
+
+        // 3. Scan train pairs for free end-conductors ready to couple.
+        scanCouplingCandidates(system);
+
+        // 4. Execute queued merges.
+        processPendingMerges(system);
+    }
+
+    private void tickCooldowns(TrainExtensionSystem system) {
+        if (system.getConductorsCoolingDown().isEmpty()) {
+            return;
+        }
+        Set<Couple<ConductorLocation>> toRemove = new HashSet<>();
+        system.getConductorsCoolingDown().forEach((pair, info) -> {
+            info.checkInterval++;
+            if (info.checkInterval < COOLDOWN_CHECK_INTERVAL) {
+                return;
+            }
+            info.checkInterval = 0;
+            float distSqr = ConductorHelper.getConductorFlatDistSqr(pair, info);
+            if (distSqr < 0 || distSqr > COOLDOWN_CLEAR_DIST_SQR) {
+                toRemove.add(pair);
+            }
+        });
+        toRemove.forEach(system.getConductorsCoolingDown()::remove);
+    }
+
+    private void scanCouplingCandidates(TrainExtensionSystem system) {
+        Map<UUID, Train> trains = Create.RAILWAYS.trains;
+        if (trains.size() < 2) {
+            return;
+        }
+        List<Train> trainList = new ArrayList<>(trains.values());
+        Set<UUID> claimed = new HashSet<>();
+
+        for (Train train : trainList) {
+            if (train != null && !train.derailed) {
+                ConductorHelper.ensureTrainIndexed(train);
+            }
+        }
+
+        for (int i = 0; i < trainList.size(); i++) {
+            Train trainA = trainList.get(i);
+            if (trainA == null || trainA.derailed || claimed.contains(trainA.id)) {
+                continue;
+            }
+            for (int j = i + 1; j < trainList.size(); j++) {
+                Train trainB = trainList.get(j);
+                if (trainB == null || trainB.derailed || claimed.contains(trainB.id)) {
+                    continue;
+                }
+                ConductorHelper.CollidedConnectors collided =
+                        ConductorHelper.getCollidedConnector(trainA, trainB, COUPLING_DISTANCE_THRESHOLD);
+                if (!ConductorHelper.isValidCollide(collided)) {
+                    continue;
+                }
+                Conductable conductorA = collided.conductorA();
+                Conductable conductorB = collided.conductorB();
+                if (conductorA == null || conductorB == null) {
+                    continue;
+                }
+                if (isCoolingDown(system, conductorA.getLoc(), conductorB.getLoc())) {
+                    continue;
+                }
+                if (conductorA.carriage() < 0 || conductorA.carriage() >= trainA.carriages.size()
+                        || conductorB.carriage() < 0 || conductorB.carriage() >= trainB.carriages.size()) {
+                    continue;
+                }
+                Carriage carriageA = trainA.carriages.get(conductorA.carriage());
+                Carriage carriageB = trainB.carriages.get(conductorB.carriage());
+                Level level = resolveLevel(carriageA, carriageB);
+                if (level == null) {
+                    continue;
+                }
+                if (!conductorA.canConnectTo(level, trainB, carriageB, conductorB)
+                        || !conductorB.canConnectTo(level, trainA, carriageA, conductorA)) {
+                    continue;
+                }
+
+                ConductorHelper.TrainSortResult sorted = ConductorHelper.sortTrains(
+                        trainA, conductorA, collided.isAHead(),
+                        trainB, conductorB, collided.isBHead()
+                );
+                pendingMerges.add(new ConductorHelper.TrainMergeRequest(
+                        sorted.loco(),
+                        sorted.carriages(),
+                        sorted.shouldReverseCarriages(),
+                        sorted.isLocoHead(),
+                        collided.spacing(),
+                        false
+                ));
+                claimed.add(trainA.id);
+                claimed.add(trainB.id);
+                break;
+            }
+        }
+    }
+
+    private void processPendingMerges(TrainExtensionSystem system) {
+        if (pendingMerges.isEmpty()) {
+            return;
+        }
+        List<ConductorHelper.TrainMergeRequest> requests = new ArrayList<>(pendingMerges);
+        pendingMerges.clear();
+
+        for (ConductorHelper.TrainMergeRequest req : requests) {
+            TrainCouplerPreMergeEvent preEvent = new TrainCouplerPreMergeEvent(
+                    req.loco().id,
+                    req.carriages().id,
+                    req.isLocoHead(),
+                    req.shouldReverseCarriages(),
+                    req.spacing()
+            );
+            if (NeoForge.EVENT_BUS.post(preEvent).isCanceled()) {
+                continue;
+            }
+
+            if (!ConductorHelper.mergeCreateTrains(
+                    req.loco(),
+                    req.carriages(),
+                    req.isLocoHead(),
+                    req.shouldReverseCarriages(),
+                    req.spacing()
+            )) {
+                continue;
+            }
+
+            TrainAdditionalData mergedData = ConductorHelper.mergeExtensionData(
+                    req.loco().id,
+                    req.carriages().id,
+                    req.isLocoHead(),
+                    req.shouldReverseCarriages()
+            );
+            if (mergedData == null) {
+                continue;
+            }
+            system.getNewlyMerged().add(req.loco());
+
+            CompoundTag trainTag = new CompoundTag();
+            mergedData.write(trainTag);
+            PacketDistributor.sendToAllPlayers(
+                    new TrainCouplingPayloads.TrainExtensionChangePayload(trainTag)
+            );
+            PacketDistributor.sendToAllPlayers(
+                    new TrainCouplingPayloads.TrainExtensionRemovePayload(req.carriages().id)
+            );
+            PacketDistributor.sendToAllPlayers(new TrainCouplingPayloads.TrainMergePayload(
+                    req.loco().id,
+                    req.carriages().id,
+                    req.shouldReverseCarriages(),
+                    req.isLocoHead(),
+                    req.spacing()
+            ));
+
+            NeoForge.EVENT_BUS.post(new TrainCouplerPostMergeEvent(
+                    req.loco().id,
+                    req.carriages().id,
+                    req.isLocoHead(),
+                    req.shouldReverseCarriages(),
+                    req.spacing()
+            ));
+        }
+    }
+
+    public static boolean isCoolingDown(
+            TrainExtensionSystem system,
+            ConductorLocation locA,
+            ConductorLocation locB
+    ) {
+        return system.getConductorsCoolingDown().containsKey(Couple.create(locA, locB))
+                || system.getConductorsCoolingDown().containsKey(Couple.create(locB, locA));
+    }
+
+    private static Level resolveLevel(Carriage a, Carriage b) {
+        if (a.anyAvailableEntity() != null) {
+            return a.anyAvailableEntity().level();
+        }
+        if (b.anyAvailableEntity() != null) {
+            return b.anyAvailableEntity().level();
+        }
+        return null;
+    }
+
+    private static CompoundTag buildFullSyncTag() {
+        CompoundTag tag = new CompoundTag();
+        int index = 0;
+        for (TrainAdditionalData data : TrainExtensionSystem.getInstance().getData().values()) {
+            CompoundTag trainTag = new CompoundTag();
+            data.write(trainTag);
+            tag.put("train" + index, trainTag);
+            index++;
+        }
+        return tag;
+    }
+}

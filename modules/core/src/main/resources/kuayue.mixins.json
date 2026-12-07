@@ -7,7 +7,12 @@
         "BogeyStyleMessageMixin",
         "BucketItemMixin",
         "ConfigurationInitializationMixin",
-        "SignalBoundaryMixin"
+        "SignalBoundaryMixin",
+        "CarriageBogeyAccessor",
+        "CarriageContraptionAccessor",
+        "ContraptionAccessor",
+        "TrainAccessor",
+        "TrainMixin"
     ],
     "client": [
         "client.CameraPoseMixin",
