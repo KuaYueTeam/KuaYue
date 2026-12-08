@@ -7,18 +7,17 @@ import cn.kycraft.kuayue.coupling.conductor.ConductorType;
 import com.simibubi.create.content.trains.entity.Train;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Holds cross-train transient coupling runtime state (post-merge derail guard and anti-recouple cooldowns).
+ * Per-train persistent and synced coupling data lives in {@link cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem} (TDS).
+ */
 public final class TrainExtensionSystem {
 
     public static final class ConductorCooldownInfo {
@@ -35,8 +34,6 @@ public final class TrainExtensionSystem {
 
     private static final TrainExtensionSystem INSTANCE = new TrainExtensionSystem();
 
-    private final Map<UUID, TrainAdditionalData> data = new ConcurrentHashMap<>();
-    private final Set<UUID> trainsToRemove = ConcurrentHashMap.newKeySet();
     private final Set<Train> newlyMerged = Collections.synchronizedSet(new HashSet<>());
     private final ConcurrentHashMap<Couple<ConductorLocation>, ConductorCooldownInfo> conductorsCoolingDown =
             new ConcurrentHashMap<>();
@@ -61,42 +58,6 @@ public final class TrainExtensionSystem {
         return ConductorType.contains(id);
     }
 
-    public Map<UUID, TrainAdditionalData> getData() {
-        return data;
-    }
-
-    public @Nullable TrainAdditionalData get(UUID trainId) {
-        return data.get(trainId);
-    }
-
-    public @NotNull TrainAdditionalData getOrCreate(Train train) {
-        return data.computeIfAbsent(train.id, ignored -> new TrainAdditionalData(train));
-    }
-
-    public void put(TrainAdditionalData trainData) {
-        data.put(trainData.getTrain(), trainData);
-    }
-
-    public void remove(UUID trainId) {
-        data.remove(trainId);
-    }
-
-    public boolean contains(UUID trainId) {
-        return data.containsKey(trainId);
-    }
-
-    public Set<UUID> getTrainsToRemove() {
-        return trainsToRemove;
-    }
-
-    public void markTrainForRemoval(UUID trainId) {
-        trainsToRemove.add(trainId);
-    }
-
-    public void cancelTrainRemoval(UUID trainId) {
-        trainsToRemove.remove(trainId);
-    }
-
     public Set<Train> getNewlyMerged() {
         return newlyMerged;
     }
@@ -105,20 +66,7 @@ public final class TrainExtensionSystem {
         return conductorsCoolingDown;
     }
 
-    public void loadFromLevel(ServerLevel level) {
-        TrainExtensionSavedData savedData = TrainExtensionSavedData.get(level);
-        data.clear();
-        data.putAll(savedData.getTrainData());
-    }
-
-    public void saveToLevel(ServerLevel level) {
-        TrainExtensionSavedData savedData = TrainExtensionSavedData.get(level);
-        savedData.replaceAll(new HashMap<>(data));
-    }
-
     public void clearRuntimeState() {
-        data.clear();
-        trainsToRemove.clear();
         newlyMerged.clear();
         conductorsCoolingDown.clear();
     }

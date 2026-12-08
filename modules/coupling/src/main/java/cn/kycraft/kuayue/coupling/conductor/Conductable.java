@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.coupling.conductor;
 
-import cn.kycraft.kuayue.coupling.TrainAdditionalData;
 import com.simibubi.create.content.trains.GlobalRailwayManager;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.Train;
@@ -13,6 +12,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 
 public abstract class Conductable {
 
@@ -177,10 +177,10 @@ public abstract class Conductable {
         }
     }
 
-    public void read(TrainAdditionalData data, CompoundTag nbt) {
+    public void read(Function<ConductorLocation, @Nullable Conductable> resolver, CompoundTag nbt) {
         if (nbt.contains("connected")) {
             ConductorLocation loc = new ConductorLocation(nbt.getCompound("connected"));
-            this.connected = data.getConductorAt(loc);
+            this.connected = resolver.apply(loc);
         }
     }
 }

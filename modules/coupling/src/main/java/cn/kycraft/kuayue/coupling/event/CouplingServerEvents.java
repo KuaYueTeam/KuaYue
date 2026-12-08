@@ -1,7 +1,5 @@
 package cn.kycraft.kuayue.coupling.event;
 
-import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
-import cn.kycraft.kuayue.coupling.TrainAdditionalData;
 import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
@@ -11,14 +9,9 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.Train;
 import net.createmod.catnip.data.Couple;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -39,34 +32,9 @@ public final class CouplingServerEvents {
     private final List<ConductorHelper.TrainMergeRequest> pendingMerges = new ArrayList<>();
 
     @SubscribeEvent
-    public void onLevelLoad(LevelEvent.Load event) {
-        if (event.getLevel() instanceof ServerLevel serverLevel
-                && serverLevel.dimension() == Level.OVERWORLD) {
-            TrainExtensionSystem.getInstance().loadFromLevel(serverLevel);
-        }
-    }
-
-    @SubscribeEvent
-    public void onLevelSave(LevelEvent.Save event) {
-        if (event.getLevel() instanceof ServerLevel serverLevel
-                && serverLevel.dimension() == Level.OVERWORLD) {
-            TrainExtensionSystem.getInstance().saveToLevel(serverLevel);
-        }
-    }
-
-    @SubscribeEvent
     public void onServerStopped(ServerStoppedEvent event) {
         pendingMerges.clear();
         TrainExtensionSystem.getInstance().clearRuntimeState();
-    }
-
-    @SubscribeEvent
-    public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
-        CompoundTag syncTag = buildFullSyncTag();
-        PacketDistributor.sendToPlayer(player, new TrainCouplingPayloads.TrainExtensionSyncPayload(syncTag));
     }
 
     @SubscribeEvent
@@ -214,25 +182,8 @@ public final class CouplingServerEvents {
                 continue;
             }
 
-            TrainAdditionalData mergedData = ConductorHelper.mergeExtensionData(
-                    req.loco().id,
-                    req.carriages().id,
-                    req.isLocoHead(),
-                    req.shouldReverseCarriages()
-            );
-            if (mergedData == null) {
-                continue;
-            }
             system.getNewlyMerged().add(req.loco());
 
-            CompoundTag trainTag = new CompoundTag();
-            mergedData.write(trainTag);
-            PacketDistributor.sendToAllPlayers(
-                    new TrainCouplingPayloads.TrainExtensionChangePayload(trainTag)
-            );
-            PacketDistributor.sendToAllPlayers(
-                    new TrainCouplingPayloads.TrainExtensionRemovePayload(req.carriages().id)
-            );
             PacketDistributor.sendToAllPlayers(new TrainCouplingPayloads.TrainMergePayload(
                     req.loco().id,
                     req.carriages().id,
@@ -268,17 +219,5 @@ public final class CouplingServerEvents {
             return b.anyAvailableEntity().level();
         }
         return null;
-    }
-
-    private static CompoundTag buildFullSyncTag() {
-        CompoundTag tag = new CompoundTag();
-        int index = 0;
-        for (TrainAdditionalData data : TrainExtensionSystem.getInstance().getData().values()) {
-            CompoundTag trainTag = new CompoundTag();
-            data.write(trainTag);
-            tag.put("train" + index, trainTag);
-            index++;
-        }
-        return tag;
     }
 }

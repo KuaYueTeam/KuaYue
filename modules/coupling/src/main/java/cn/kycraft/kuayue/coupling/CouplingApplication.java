@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.coupling.client.CouplingClientSetup;
 import cn.kycraft.kuayue.coupling.conductor.AllConductorTypes;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
 import cn.kycraft.kuayue.coupling.conductor.DefaultConductorProvider;
+import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.event.CouplingServerEvents;
 import cn.kycraft.kuayue.coupling.event.TrainCrashEvent;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
@@ -35,6 +36,7 @@ public class CouplingApplication {
     @PostConstruct
     public void init() {
         AllConductorTypes.init();
+        CouplingDeviceSystem.register();
         DefaultConductorProvider.registerBuiltinTags();
         modEventBus.addListener(RegisterPayloadHandlersEvent.class, TrainCouplingPayloads::register);
         NeoForge.EVENT_BUS.register(new CouplingServerEvents());

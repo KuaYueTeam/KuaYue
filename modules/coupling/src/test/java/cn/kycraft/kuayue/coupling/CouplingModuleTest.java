@@ -5,6 +5,7 @@ import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.Conductor;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
+import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.event.CouplingServerEvents;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
 import io.netty.buffer.Unpooled;
@@ -27,6 +28,7 @@ class CouplingModuleTest {
     @BeforeAll
     static void initTypes() {
         AllConductorTypes.init();
+        CouplingDeviceSystem.register();
     }
 
     @Test
@@ -40,22 +42,15 @@ class CouplingModuleTest {
     }
 
     @Test
-    void trainAdditionalDataRoundTripsAndReverses() {
+    void couplingDeviceSystemRoundTripsThroughTdsNbtAndSyncTag() {
         UUID trainId = UUID.randomUUID();
 
-        CompoundTag headTag = new CompoundTag();
-        headTag.put("self", new ConductorLocation(trainId, 0, true).toTag());
-        headTag.putFloat("offset", 0.5f);
-        headTag.putInt("priority", 10);
-
-        CompoundTag tailTag = new CompoundTag();
-        tailTag.put("self", new ConductorLocation(trainId, 0, false).toTag());
-        tailTag.putFloat("offset", 0.25f);
-        tailTag.putInt("priority", 5);
-
-        Conductable head = new Conductor(AllConductorTypes.JAN, null, headTag);
+        Conductable head = makeConductor(trainId, 0, true);
+        head.setOffset(0.5f);
+        head.setLocalPos(new BlockPos(0, 0, -2));
         head.setDistanceToAnchor(new Vec2(1.5f, -0.5f));
-        Conductable tail = new Conductor(AllConductorTypes.JAN, null, tailTag);
+        Conductable tail = makeConductor(trainId, 0, false);
+        tail.setLocalPos(new BlockPos(0, 0, 2));
         head.setConnected(tail);
         tail.setConnected(head);
 
@@ -67,17 +62,33 @@ class CouplingModuleTest {
         );
         carriage.shouldRemap = true;
 
-        TrainAdditionalData original = new TrainAdditionalData(trainId, List.of(carriage));
+        CouplingDeviceSystem original = new CouplingDeviceSystem(null);
+        original.replaceCarriages(List.of(carriage));
+
+        // Verify TDS write/read round-trip (SchemaVersion + Data)
         CompoundTag savedTag = new CompoundTag();
         original.write(savedTag);
 
-        TrainAdditionalData restored = new TrainAdditionalData(savedTag, null);
+        CouplingDeviceSystem restored = new CouplingDeviceSystem(null);
+        restored.read(savedTag);
         Pair<Conductable, Conductable> sided = restored.getSidedConductors();
         assertNotNull(sided.getFirst());
         assertNotNull(sided.getSecond());
+        assertEquals(new BlockPos(0, 0, -2), sided.getFirst().getLocalPos());
+        assertTrue(sided.getFirst().isLocalPosInitialized());
         assertEquals(1.5f, sided.getFirst().getDistanceToAnchor().x);
         assertEquals(-0.5f, sided.getFirst().getDistanceToAnchor().y);
         assertSame(sided.getSecond(), sided.getFirst().connected());
+
+        // Verify TDS sync tag round-trip
+        CompoundTag syncTag = new CompoundTag();
+        assertTrue(original.isSyncEnabled());
+        original.writeSyncTag(syncTag);
+
+        CouplingDeviceSystem synced = new CouplingDeviceSystem(null);
+        synced.readSyncTag(syncTag, original.schemaVersion());
+        assertEquals(1, synced.getCarriages().size());
+        assertNotNull(synced.getSidedConductors().getFirst());
 
         CarriageAdditionalData restoredCarriage = restored.getCarriages().get(0);
         restoredCarriage.reverse();
@@ -88,13 +99,11 @@ class CouplingModuleTest {
 
     @Test
     void momentumExchangeConservesMomentum() {
-        // Equal mass elastic collision: velocities swap
         Pair<Float, Float> elastic = ConductorHelper.momentumExchange(100f, 0.4f, 100f, 0.0f, 1.0f);
         assertNotNull(elastic);
         assertEquals(0.0f, elastic.getFirst(), 1e-4f);
         assertEquals(0.4f, elastic.getSecond(), 1e-4f);
 
-        // Completely inelastic collision: both trains move at combined center-of-mass velocity
         Pair<Float, Float> inelastic = ConductorHelper.momentumExchange(100f, 0.4f, 300f, 0.0f, 0.0f);
         assertNotNull(inelastic);
         assertEquals(0.1f, inelastic.getFirst(), 1e-4f);
@@ -124,9 +133,9 @@ class CouplingModuleTest {
     }
 
     @Test
-    void mergeExtensionDataConnectsInteriorConductorsAndReindexes() {
-        TrainExtensionSystem system = TrainExtensionSystem.getInstance();
-        system.clearRuntimeState();
+    void mergeAndDivideCouplingDevicesConnectDisconnectAndSetCooldown() {
+        TrainExtensionSystem runtime = TrainExtensionSystem.getInstance();
+        runtime.clearRuntimeState();
 
         UUID locoId = UUID.randomUUID();
         UUID attachedId = UUID.randomUUID();
@@ -136,44 +145,36 @@ class CouplingModuleTest {
         Conductable attHead = makeConductor(attachedId, 0, true);
         Conductable attTail = makeConductor(attachedId, 0, false);
 
-        system.put(new TrainAdditionalData(locoId, List.of(
+        CouplingDeviceSystem locoDevice = new CouplingDeviceSystem(null);
+        locoDevice.replaceCarriages(List.of(
                 new CarriageAdditionalData(10, 2, BlockPos.ZERO, Pair.of(locoHead, locoTail))
-        )));
-        system.put(new TrainAdditionalData(attachedId, List.of(
+        ));
+        CouplingDeviceSystem attachedDevice = new CouplingDeviceSystem(null);
+        attachedDevice.replaceCarriages(List.of(
                 new CarriageAdditionalData(12, 2, BlockPos.ZERO, Pair.of(attHead, attTail))
-        )));
+        ));
 
-        TrainAdditionalData merged = ConductorHelper.mergeExtensionData(locoId, attachedId, false, false);
-        assertNotNull(merged);
-        assertEquals(2, merged.getCarriages().size());
-        assertFalse(system.contains(attachedId));
+        assertTrue(ConductorHelper.mergeCouplingDevices(locoId, locoDevice, attachedDevice, false, false));
+        assertEquals(2, locoDevice.getCarriages().size());
         assertSame(attHead, locoTail.connected());
         assertSame(locoTail, attHead.connected());
         assertEquals(locoId, attHead.train());
         assertEquals(1, attHead.carriage());
         assertEquals(1, attTail.carriage());
 
-        system.clearRuntimeState();
-    }
+        UUID splitTrainId = UUID.randomUUID();
+        CouplingDeviceSystem splitDevice = new CouplingDeviceSystem(null);
+        assertTrue(ConductorHelper.divideCouplingDevices(locoId, splitTrainId, locoDevice, splitDevice, 0));
+        assertEquals(1, locoDevice.getCarriages().size());
+        assertEquals(1, splitDevice.getCarriages().size());
+        assertNull(locoTail.connected());
+        assertNull(attHead.connected());
+        assertEquals(splitTrainId, attHead.train());
+        assertEquals(0, attHead.carriage());
+        assertTrue(CouplingServerEvents.isCoolingDown(runtime, locoTail.getLoc(), attHead.getLoc()));
+        assertTrue(CouplingServerEvents.isCoolingDown(runtime, attHead.getLoc(), locoTail.getLoc()));
 
-    @Test
-    void cooldownCheckIsSymmetric() {
-        TrainExtensionSystem system = TrainExtensionSystem.getInstance();
-        system.clearRuntimeState();
-
-        ConductorLocation locA = new ConductorLocation(UUID.randomUUID(), 0, true);
-        ConductorLocation locB = new ConductorLocation(UUID.randomUUID(), 0, false);
-        Conductable ca = makeConductor(locA.getTrainId(), 0, true);
-        Conductable cb = makeConductor(locB.getTrainId(), 0, false);
-
-        system.getConductorsCoolingDown().put(
-                Couple.create(locA, locB),
-                new TrainExtensionSystem.ConductorCooldownInfo(ca, cb)
-        );
-        assertTrue(CouplingServerEvents.isCoolingDown(system, locA, locB));
-        assertTrue(CouplingServerEvents.isCoolingDown(system, locB, locA));
-
-        system.clearRuntimeState();
+        runtime.clearRuntimeState();
     }
 
     private static Conductable makeConductor(UUID trainId, int carriageIndex, boolean leading) {

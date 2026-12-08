@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.coupling.conductor;
 
 import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
-import cn.kycraft.kuayue.coupling.TrainAdditionalData;
 import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
+import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.mixins.CarriageBogeyAccessor;
 import cn.kycraft.kuayue.mixins.CarriageContraptionAccessor;
 import cn.kycraft.kuayue.mixins.ContraptionAccessor;
@@ -129,10 +129,10 @@ public final class ConductorHelper {
     }
 
     public static float estimateTrainMass(Train train) {
-        TrainAdditionalData ext = TrainExtensionSystem.getInstance().get(train.id);
-        if (ext != null && !ext.getCarriages().isEmpty()) {
+        CouplingDeviceSystem device = CouplingDeviceSystem.get(train);
+        if (device != null && !device.getCarriages().isEmpty()) {
             int totalBlocks = 0;
-            for (CarriageAdditionalData carriage : ext.getCarriages()) {
+            for (CarriageAdditionalData carriage : device.getCarriages()) {
                 totalBlocks += Math.max(1, carriage.blockCount);
             }
             if (totalBlocks > 0) {
@@ -187,26 +187,25 @@ public final class ConductorHelper {
     }
 
     /**
-     * Ensures {@link TrainExtensionSystem} has scanned and indexed conductor blocks for the given train.
+     * Ensures the train's {@link CouplingDeviceSystem} (TDS) has scanned and indexed conductor blocks.
      */
-    public static @Nullable TrainAdditionalData ensureTrainIndexed(Train train) {
+    public static @Nullable CouplingDeviceSystem ensureTrainIndexed(Train train) {
         if (train == null || train.carriages.isEmpty()) {
             return null;
         }
-        TrainExtensionSystem system = TrainExtensionSystem.getInstance();
-        TrainAdditionalData existing = system.get(train.id);
-        if (existing != null
-                && existing.getCarriages().size() == train.carriages.size()
-                && !existing.getConductorMap().isEmpty()
-                && existing.getConductorMap().values().stream().allMatch(Conductable::isLocalPosInitialized)) {
-            return existing;
+        CouplingDeviceSystem device = CouplingDeviceSystem.getOrCreate(train);
+        if (device == null) {
+            return null;
+        }
+        if (device.isIndexedFor(train)) {
+            return device;
         }
 
         List<CarriageAdditionalData> carriageDataList = new ArrayList<>(train.carriages.size());
         for (Carriage carriage : train.carriages) {
             CarriageContraptionEntity entity = carriage.anyAvailableEntity();
             if (entity == null || !(entity.getContraption() instanceof CarriageContraption cc)) {
-                return existing;
+                return device;
             }
             Map<BlockPos, StructureTemplate.StructureBlockInfo> blocks = cc.getBlocks();
             Direction assemblyDir = cc.getAssemblyDirection();
@@ -245,9 +244,8 @@ public final class ConductorHelper {
             ));
         }
 
-        TrainAdditionalData created = new TrainAdditionalData(train.id, carriageDataList);
-        system.put(created);
-        Pair<Conductable, Conductable> ends = created.getSidedConductors();
+        device.replaceCarriages(carriageDataList);
+        Pair<Conductable, Conductable> ends = device.getSidedConductors();
         LOGGER.info(
                 "Indexed train {} ({} carriages): head={}@{}, tail={}@{}",
                 train.id,
@@ -257,7 +255,7 @@ public final class ConductorHelper {
                 ends.getSecond() != null ? ends.getSecond().type().id() : "none",
                 ends.getSecond() != null ? ends.getSecond().getLocalPos() : "n/a"
         );
-        return created;
+        return device;
     }
 
     public static @Nullable Vec3 getConductorWorldPos(Train train, Conductable conductor) {
@@ -296,9 +294,8 @@ public final class ConductorHelper {
     }
 
     public static CollidedConnectors getCollidedConnector(Train trainA, Train trainB, float maxDistance) {
-        TrainExtensionSystem system = TrainExtensionSystem.getInstance();
-        TrainAdditionalData dataA = system.get(trainA.id);
-        TrainAdditionalData dataB = system.get(trainB.id);
+        CouplingDeviceSystem dataA = CouplingDeviceSystem.get(trainA);
+        CouplingDeviceSystem dataB = CouplingDeviceSystem.get(trainB);
         if (dataA == null || dataB == null) {
             return CollidedConnectors.invalid();
         }
@@ -340,19 +337,18 @@ public final class ConductorHelper {
     }
 
     /**
-     * Merges {@link TrainAdditionalData} of {@code carriagesId} into {@code locoId} and re-indexes all conductors.
+     * Merges {@link CouplingDeviceSystem} carriage data of {@code attachedData} into {@code locoData}
+     * and re-indexes all conductors.
      */
-    public static @Nullable TrainAdditionalData mergeExtensionData(
+    public static boolean mergeCouplingDevices(
             UUID locoId,
-            UUID carriagesId,
+            @Nullable CouplingDeviceSystem locoData,
+            @Nullable CouplingDeviceSystem attachedData,
             boolean isLocoHead,
             boolean shouldReverseCarriages
     ) {
-        TrainExtensionSystem system = TrainExtensionSystem.getInstance();
-        TrainAdditionalData locoData = system.get(locoId);
-        TrainAdditionalData attachedData = system.get(carriagesId);
         if (locoData == null || attachedData == null) {
-            return null;
+            return false;
         }
 
         List<CarriageAdditionalData> attachedCarriages = new ArrayList<>(attachedData.getCarriages());
@@ -398,10 +394,8 @@ public final class ConductorHelper {
             }
         }
 
-        TrainAdditionalData merged = new TrainAdditionalData(locoId, mergedCarriages);
-        system.put(merged);
-        system.remove(carriagesId);
-        return merged;
+        locoData.replaceCarriages(mergedCarriages);
+        return true;
     }
 
     private static float computeBogeySpacing(
@@ -605,6 +599,14 @@ public final class ConductorHelper {
         }
         loco.derailed = false;
 
+        mergeCouplingDevices(
+                loco.id,
+                CouplingDeviceSystem.getOrCreate(loco),
+                CouplingDeviceSystem.get(attached),
+                isLocoHead,
+                shouldReverseCarriages
+        );
+
         Create.RAILWAYS.removeTrain(attached.id);
         LOGGER.info(
                 "Merged train {} into {} (carriages now {}, isLocoHead={}, reversed={})",
@@ -732,6 +734,14 @@ public final class ConductorHelper {
         recomputeDoubleEnded(original);
         recomputeDoubleEnded(newTrain);
 
+        divideCouplingDevices(
+                original.id,
+                newTrain.id,
+                CouplingDeviceSystem.get(original),
+                CouplingDeviceSystem.getOrCreate(newTrain),
+                splitIndex
+        );
+
         manager.addTrain(newTrain);
         LOGGER.info(
                 "Divided train {} at index {} -> new train {} (kept={}, split={})",
@@ -741,18 +751,19 @@ public final class ConductorHelper {
     }
 
     /**
-     * Splits {@link TrainAdditionalData} after {@code splitIndex}, disconnects the separated conductors,
-     * and registers them into the anti-recouple cooldown table.
+     * Splits {@link CouplingDeviceSystem} carriage data after {@code splitIndex}, disconnects the separated
+     * conductors, and registers them into the anti-recouple cooldown table.
      */
-    public static @Nullable Pair<TrainAdditionalData, TrainAdditionalData> divideExtensionData(
+    public static boolean divideCouplingDevices(
             UUID trainId,
             UUID newTrainId,
+            @Nullable CouplingDeviceSystem original,
+            @Nullable CouplingDeviceSystem splitTarget,
             int splitIndex
     ) {
-        TrainExtensionSystem system = TrainExtensionSystem.getInstance();
-        TrainAdditionalData original = system.get(trainId);
-        if (original == null || splitIndex < 0 || splitIndex >= original.getCarriages().size() - 1) {
-            return null;
+        if (original == null || splitTarget == null
+                || splitIndex < 0 || splitIndex >= original.getCarriages().size() - 1) {
+            return false;
         }
 
         List<CarriageAdditionalData> kept = new ArrayList<>(original.getCarriages().subList(0, splitIndex + 1));
@@ -790,18 +801,16 @@ public final class ConductorHelper {
             }
         }
 
-        TrainAdditionalData keptData = new TrainAdditionalData(trainId, kept);
-        TrainAdditionalData splitData = new TrainAdditionalData(newTrainId, split);
-        system.put(keptData);
-        system.put(splitData);
+        original.replaceCarriages(kept);
+        splitTarget.replaceCarriages(split);
 
         if (leftTail != null && rightHead != null) {
-            system.getConductorsCoolingDown().put(
+            TrainExtensionSystem.getInstance().getConductorsCoolingDown().put(
                     Couple.create(leftTail.getLoc(), rightHead.getLoc()),
                     new TrainExtensionSystem.ConductorCooldownInfo(leftTail, rightHead)
             );
         }
-        return Pair.of(keptData, splitData);
+        return true;
     }
 
     private static void recomputeDoubleEnded(Train train) {
