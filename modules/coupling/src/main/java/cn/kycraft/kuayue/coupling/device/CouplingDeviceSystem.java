@@ -113,8 +113,8 @@ public class CouplingDeviceSystem extends TrainDeviceSystem {
     public boolean isIndexedFor(Train train) {
         return train != null
                 && carriages.size() == train.carriages.size()
-                && !conductorMap.isEmpty()
-                && conductorMap.values().stream().allMatch(Conductable::isLocalPosInitialized);
+                && carriages.stream().allMatch(c -> c.extremitiesInitialized)
+                && (conductorMap.isEmpty() || conductorMap.values().stream().allMatch(Conductable::isLocalPosInitialized));
     }
 
     @Override

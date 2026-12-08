@@ -2,11 +2,18 @@ package cn.kycraft.kuayue.coupling.client;
 
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.CreateClient;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.foundation.gui.RemovedGuiUtils;
+import com.simibubi.create.infrastructure.config.AllConfigs;
+import com.simibubi.create.infrastructure.config.CClient;
+import net.createmod.catnip.gui.element.GuiGameElement;
+import net.createmod.catnip.theme.Color;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -14,7 +21,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
@@ -27,6 +36,8 @@ public final class CouplerOverlayHandler {
 
     public static final ResourceLocation OVERLAY_ID =
             ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "coupler_overlay");
+
+    private static int hoverTicks = 0;
 
     public record AimedCouplerTarget(
             Train train,
@@ -108,18 +119,66 @@ public final class CouplerOverlayHandler {
 
     public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options.hideGui) {
+        if (mc.options.hideGui || mc.gameMode == null || mc.gameMode.getPlayerMode() == GameType.SPECTATOR) {
+            hoverTicks = 0;
             return;
         }
-        AimedCouplerTarget aimed = findAimedTarget(mc, deltaTracker.getGameTimeDeltaPartialTick(true));
-        if (aimed == null) {
+        float partialTicks = deltaTracker.getGameTimeDeltaPartialTick(true);
+        AimedCouplerTarget aimed = findAimedTarget(mc, partialTicks);
+        if (aimed == null || aimed.train().derailed) {
+            hoverTicks = 0;
             return;
         }
-        Component label = Component.translatable(
-                aimed.canDivide() ? "gui.kuayue.coupler.can_divide" : "gui.kuayue.coupler.cannot_divide"
+        hoverTicks++;
+
+        Component label = Component.literal("    ").append(
+                Component.translatable(
+                        aimed.canDivide() ? "gui.kuayue.coupler.can_divide" : "gui.kuayue.coupler.cannot_divide"
+                ).withStyle(aimed.canDivide() ? ChatFormatting.GREEN : ChatFormatting.RED)
         );
-        int x = (graphics.guiWidth() - mc.font.width(label)) / 2;
-        int y = graphics.guiHeight() / 2 + 16;
-        graphics.drawString(mc.font, label, x, y, aimed.canDivide() ? 0x55FF55 : 0xFF5555, true);
+
+        int width = graphics.guiWidth();
+        int height = graphics.guiHeight();
+        CClient cfg = AllConfigs.client();
+        int posX = Math.min(width / 2 + cfg.overlayOffsetX.get(), width - mc.font.width(label) - 20);
+        int posY = Math.min(height / 2 + cfg.overlayOffsetY.get(), height - 28);
+
+        float fade = Mth.clamp((hoverTicks + partialTicks) / 24f, 0f, 1f);
+        boolean useCustom = cfg.overlayCustomColor.get();
+        Color colorBackground = useCustom
+                ? new Color(cfg.overlayBackgroundColor.get())
+                : new Color(0xF0100010).scaleAlpha(0.75f);
+        Color colorBorderTop = useCustom
+                ? new Color(cfg.overlayBorderColorTop.get())
+                : new Color(0x505000FF);
+        Color colorBorderBot = useCustom
+                ? new Color(cfg.overlayBorderColorBot.get())
+                : new Color(0x5028007F);
+
+        if (fade < 1f) {
+            colorBackground.scaleAlpha(fade);
+            colorBorderTop.scaleAlpha(fade);
+            colorBorderBot.scaleAlpha(fade);
+        }
+
+        PoseStack poseStack = graphics.pose();
+        poseStack.pushPose();
+        RemovedGuiUtils.drawHoveringText(
+                graphics,
+                List.of(label),
+                posX,
+                posY,
+                width,
+                height,
+                -1,
+                colorBackground.getRGB(),
+                colorBorderTop.getRGB(),
+                colorBorderBot.getRGB(),
+                mc.font
+        );
+        GuiGameElement.of(AllItems.WRENCH.asStack())
+                .at(posX + 10, posY - 16, 450)
+                .render(graphics);
+        poseStack.popPose();
     }
 }

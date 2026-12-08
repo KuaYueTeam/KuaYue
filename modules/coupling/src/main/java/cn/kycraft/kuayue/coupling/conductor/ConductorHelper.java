@@ -1,8 +1,10 @@
 package cn.kycraft.kuayue.coupling.conductor;
 
 import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
+import cn.kycraft.kuayue.coupling.CouplingSounds;
 import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
+import cn.kycraft.kuayue.coupling.schedule.ScheduleHandler;
 import cn.kycraft.kuayue.mixins.CarriageBogeyAccessor;
 import cn.kycraft.kuayue.mixins.CarriageContraptionAccessor;
 import cn.kycraft.kuayue.mixins.ContraptionAccessor;
@@ -11,6 +13,7 @@ import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.behaviour.MovementContext;
+import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageBogey;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
@@ -22,6 +25,12 @@ import net.createmod.catnip.data.Iterate;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
@@ -42,7 +51,7 @@ public final class ConductorHelper {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public static final float MAX_SAFE_COLLISION_SPEED = 0.4f;
+    public static final float MAX_SAFE_COLLISION_SPEED = 0.3f;
 
     public record TrainCollideResult(byte aFlag, byte bFlag, float spacing) {
         public static TrainCollideResult invalid() {
@@ -125,7 +134,43 @@ public final class ConductorHelper {
     public static @Nullable Pair<Float, Float> momentumExchange(Train trainA, Train trainB, float restitution) {
         float massA = estimateTrainMass(trainA);
         float massB = estimateTrainMass(trainB);
-        return momentumExchange(massA, (float) trainA.speed, massB, (float) trainB.speed, restitution);
+        boolean oppositeOrientation = areTrainsOppositeFacing(trainA, trainB);
+        float speedA = (float) trainA.speed;
+        float speedBInAFrame = oppositeOrientation ? (float) (-trainB.speed) : (float) trainB.speed;
+        Pair<Float, Float> exchanged = momentumExchange(massA, speedA, massB, speedBInAFrame, restitution);
+        if (exchanged == null) {
+            return null;
+        }
+        float finalSpeedB = oppositeOrientation ? -exchanged.getSecond() : exchanged.getSecond();
+        return Pair.of(exchanged.getFirst(), finalSpeedB);
+    }
+
+    private static boolean areTrainsOppositeFacing(Train trainA, Train trainB) {
+        Vec3 dirA = getTrainFacing(trainA);
+        Vec3 dirB = getTrainFacing(trainB);
+        if (dirA == null || dirB == null) {
+            return false;
+        }
+        return dirA.dot(dirB) < 0.0;
+    }
+
+    private static @Nullable Vec3 getTrainFacing(Train train) {
+        if (train == null || train.carriages.isEmpty()) {
+            return null;
+        }
+        Carriage first = train.carriages.get(0);
+        CarriageBogey leading = first.leadingBogey();
+        if (leading == null || leading.getAnchorPosition() == null) {
+            return null;
+        }
+        if (first.isOnTwoBogeys() && first.trailingBogey() != null && first.trailingBogey().getAnchorPosition() != null) {
+            return leading.getAnchorPosition().subtract(first.trailingBogey().getAnchorPosition()).normalize();
+        }
+        if (leading.leading().edge != null && train.graph != null) {
+            Vec3 front = leading.leading().getPosition(train.graph, leading.isUpsideDown());
+            return front.subtract(leading.getAnchorPosition()).normalize();
+        }
+        return null;
     }
 
     public static float estimateTrainMass(Train train) {
@@ -216,13 +261,27 @@ public final class ConductorHelper {
             Conductable bestTrailing = null;
             int bestTrailingCoord = Integer.MIN_VALUE;
 
+            BlockPos leadExtPos = BlockPos.ZERO;
+            int leadExtCoord = Integer.MAX_VALUE;
+            BlockPos trailExtPos = BlockPos.ZERO;
+            int trailExtCoord = Integer.MIN_VALUE;
+
             for (Map.Entry<BlockPos, StructureTemplate.StructureBlockInfo> entry : blocks.entrySet()) {
+                BlockPos pos = entry.getKey();
+                int signedCoord = (assemblyDir.getAxis() == Direction.Axis.X ? pos.getX() : pos.getZ()) * axisStep;
+                if (signedCoord < leadExtCoord) {
+                    leadExtCoord = signedCoord;
+                    leadExtPos = pos;
+                }
+                if (signedCoord > trailExtCoord) {
+                    trailExtCoord = signedCoord;
+                    trailExtPos = pos;
+                }
+
                 ConductorProvider provider = ConductorCandidateRegistry.getProvider(entry.getValue().state());
                 if (provider == null) {
                     continue;
                 }
-                BlockPos pos = entry.getKey();
-                int signedCoord = (assemblyDir.getAxis() == Direction.Axis.X ? pos.getX() : pos.getZ()) * axisStep;
                 if (signedCoord <= 0 && signedCoord < bestLeadingCoord) {
                     bestLeadingCoord = signedCoord;
                     bestLeading = provider.modifyConductor(provider.getType().build(train, carriage, true));
@@ -236,12 +295,16 @@ public final class ConductorHelper {
             }
 
             int bogeyCount = carriage.isOnTwoBogeys() ? 2 : 1;
-            carriageDataList.add(new CarriageAdditionalData(
+            CarriageAdditionalData carriageData = new CarriageAdditionalData(
                     blocks.size(),
                     bogeyCount,
                     BlockPos.ZERO,
                     Pair.of(bestLeading, bestTrailing)
-            ));
+            );
+            carriageData.leadingExtremityPos = leadExtPos;
+            carriageData.trailingExtremityPos = trailExtPos;
+            carriageData.extremitiesInitialized = true;
+            carriageDataList.add(carriageData);
         }
 
         device.replaceCarriages(carriageDataList);
@@ -430,6 +493,7 @@ public final class ConductorHelper {
                     points.get(first).reverse(carriage.train.graph);
                 }
                 accessor.kuayue$setPoints(Couple.create(points.getSecond(), points.getFirst()));
+                flipDirectionalBogeyType(accessor);
             }
         } else {
             for (boolean firstBogey : Iterate.trueAndFalse) {
@@ -441,6 +505,7 @@ public final class ConductorHelper {
                     }
                     accessor.kuayue$setLeading(!accessor.kuayue$isLeading());
                     accessor.kuayue$setPoints(Couple.create(points.getSecond(), points.getFirst()));
+                    flipDirectionalBogeyType(accessor);
                 }
             }
             carriage.bogeys = Couple.create(carriage.bogeys.getSecond(), carriage.bogeys.getFirst());
@@ -556,6 +621,16 @@ public final class ConductorHelper {
         if (loco == null || attached == null || loco == attached) {
             return false;
         }
+        if (loco.getCurrentStation() != null) {
+            loco.leaveStation();
+        }
+        if (attached.getCurrentStation() != null) {
+            attached.leaveStation();
+        }
+        loco.navigation.cancelNavigation();
+        attached.navigation.cancelNavigation();
+        int oldLocoSize = loco.carriages.size();
+        int oldAttachedSize = attached.carriages.size();
         List<Carriage> attachedCarriages = new ArrayList<>(attached.carriages);
         List<Integer> attachedSpacing = new ArrayList<>(attached.carriageSpacing);
         if (shouldReverseCarriages) {
@@ -598,7 +673,7 @@ public final class ConductorHelper {
         if (loco instanceof TrainAccessor accessor) {
             accessor.kuayue$setStress(new double[loco.carriageSpacing.size()]);
         }
-        updateDoubleEnded(loco, attached);
+        updateDoubleEnded(loco, attached, shouldReverseCarriages);
 
         Pair<Float, Float> inelastic = momentumExchange(loco, attached, 0.0f);
         if (inelastic != null) {
@@ -613,8 +688,13 @@ public final class ConductorHelper {
                 isLocoHead,
                 shouldReverseCarriages
         );
+        ScheduleHandler.get().handleMerge(
+                loco, attached, isLocoHead, shouldReverseCarriages, oldLocoSize, oldAttachedSize
+        );
 
         Create.RAILWAYS.removeTrain(attached.id);
+        int effectCarriage = isLocoHead ? attachedCarriages.size() - 1 : loco.carriages.size() - attachedCarriages.size() - 1;
+        playCouplerEffects(loco, Math.max(0, effectCarriage), false);
         LOGGER.info(
                 "Merged train {} into {} (carriages now {}, isLocoHead={}, reversed={})",
                 attached.id, loco.id, loco.carriages.size(), isLocoHead, shouldReverseCarriages
@@ -635,6 +715,24 @@ public final class ConductorHelper {
         if (loco == null || attached == null || loco == attached) {
             return false;
         }
+        if (loco.getCurrentStation() != null) {
+            loco.leaveStation();
+        }
+        if (attached.getCurrentStation() != null) {
+            attached.leaveStation();
+        }
+        loco.navigation.cancelNavigation();
+        attached.navigation.cancelNavigation();
+        if (loco.getCurrentStation() != null) {
+            loco.leaveStation();
+        }
+        if (attached.getCurrentStation() != null) {
+            attached.leaveStation();
+        }
+        loco.navigation.cancelNavigation();
+        attached.navigation.cancelNavigation();
+        int oldLocoSize = loco.carriages.size();
+        int oldAttachedSize = attached.carriages.size();
         List<Carriage> attachedCarriages = new ArrayList<>(attached.carriages);
         List<Integer> attachedSpacing = new ArrayList<>(attached.carriageSpacing);
         if (shouldReverseCarriages) {
@@ -673,7 +771,7 @@ public final class ConductorHelper {
         if (loco instanceof TrainAccessor accessor) {
             accessor.kuayue$setStress(new double[loco.carriageSpacing.size()]);
         }
-        updateDoubleEnded(loco, attached);
+        updateDoubleEnded(loco, attached, shouldReverseCarriages);
         manager.removeTrain(attached.id);
         return true;
     }
@@ -692,6 +790,10 @@ public final class ConductorHelper {
         if (original == null || splitIndex < 0 || splitIndex >= original.carriages.size() - 1) {
             return null;
         }
+        if (original.getCurrentStation() != null) {
+            original.leaveStation();
+        }
+        original.navigation.cancelNavigation();
 
         List<Carriage> keptCarriages = new ArrayList<>(original.carriages.subList(0, splitIndex + 1));
         List<Carriage> splitCarriages = new ArrayList<>(original.carriages.subList(splitIndex + 1, original.carriages.size()));
@@ -748,6 +850,7 @@ public final class ConductorHelper {
                 CouplingDeviceSystem.getOrCreate(newTrain),
                 splitIndex
         );
+        ScheduleHandler.get().handleDivide(original, newTrain, splitIndex);
 
         manager.addTrain(newTrain);
         LOGGER.info(
@@ -833,7 +936,7 @@ public final class ConductorHelper {
         train.doubleEnded = hasForward && hasBackward;
     }
 
-    private static void updateDoubleEnded(Train loco, Train attached) {
+    private static void updateDoubleEnded(Train loco, Train attached, boolean reversed) {
         boolean hasForward = false;
         boolean hasBackward = false;
         for (Carriage c : loco.carriages) {
@@ -843,6 +946,124 @@ public final class ConductorHelper {
                 hasBackward |= ccAccessor.kuayue$hasBackwardControls();
             }
         }
-        loco.doubleEnded = loco.doubleEnded || attached.doubleEnded || (hasForward && hasBackward);
+        loco.doubleEnded = loco.doubleEnded || attached.doubleEnded || reversed || (hasForward && hasBackward);
+    }
+
+    private static void flipDirectionalBogeyType(CarriageBogeyAccessor accessor) {
+        AbstractBogeyBlock<?> current = accessor.kuayue$getType();
+        if (current == null) {
+            return;
+        }
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(current);
+        if (!"kuayue".equals(id.getNamespace())) {
+            return;
+        }
+        String path = id.getPath();
+        String oppositePath;
+        if (path.contains("_backward_bogey")) {
+            oppositePath = path.replace("_backward_bogey", "_bogey");
+        } else if (path.endsWith("_bogey") || path.contains("_bogey_")) {
+            oppositePath = path.replace("_bogey", "_backward_bogey");
+        } else {
+            return;
+        }
+        ResourceLocation oppositeId = ResourceLocation.fromNamespaceAndPath("kuayue", oppositePath);
+        if (BuiltInRegistries.BLOCK.containsKey(oppositeId)) {
+            Block opposite = BuiltInRegistries.BLOCK.get(oppositeId);
+            if (opposite instanceof AbstractBogeyBlock<?> bogeyBlock) {
+                accessor.kuayue$setType(bogeyBlock);
+            }
+        }
+    }
+
+    /**
+     * Checks whether the outermost leading/trailing blocks of two trains are colliding within {@code maxDistance}.
+     *
+     * @return the midpoint world position of the colliding extremities, or {@code null} if not colliding.
+     */
+    public static @Nullable Vec3 findExtremityCollisionPos(Train trainA, Train trainB, float maxDistance) {
+        CouplingDeviceSystem dataA = CouplingDeviceSystem.get(trainA);
+        CouplingDeviceSystem dataB = CouplingDeviceSystem.get(trainB);
+        if (dataA == null || dataB == null
+                || dataA.getCarriages().isEmpty() || dataB.getCarriages().isEmpty()) {
+            return null;
+        }
+        Vec3[] endsA = getTrainExtremityWorldPositions(trainA, dataA);
+        Vec3[] endsB = getTrainExtremityWorldPositions(trainB, dataB);
+        double maxDistSqr = (double) maxDistance * maxDistance;
+
+        for (Vec3 pa : endsA) {
+            if (pa == null) {
+                continue;
+            }
+            for (Vec3 pb : endsB) {
+                if (pb == null) {
+                    continue;
+                }
+                if (pa.distanceToSqr(pb) <= maxDistSqr) {
+                    return pa.add(pb).scale(0.5);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Vec3[] getTrainExtremityWorldPositions(Train train, CouplingDeviceSystem data) {
+        Vec3 headPos = null;
+        Vec3 tailPos = null;
+        if (!train.carriages.isEmpty() && !data.getCarriages().isEmpty()) {
+            Carriage firstCarriage = train.carriages.get(0);
+            CarriageContraptionEntity firstEntity = firstCarriage.anyAvailableEntity();
+            if (firstEntity != null) {
+                headPos = firstEntity.toGlobalVector(
+                        Vec3.atCenterOf(data.getCarriages().get(0).leadingExtremityPos), 1.0f
+                );
+            }
+            int lastIdx = Math.min(train.carriages.size(), data.getCarriages().size()) - 1;
+            Carriage lastCarriage = train.carriages.get(lastIdx);
+            CarriageContraptionEntity lastEntity = lastCarriage.anyAvailableEntity();
+            if (lastEntity != null) {
+                tailPos = lastEntity.toGlobalVector(
+                        Vec3.atCenterOf(data.getCarriages().get(lastIdx).trailingExtremityPos), 1.0f
+                );
+            }
+        }
+        return new Vec3[]{headPos, tailPos};
+    }
+
+    public static void playCouplerEffects(Train train, int carriageIndex, boolean isLeading) {
+        if (train == null || carriageIndex < 0 || carriageIndex >= train.carriages.size()) {
+            return;
+        }
+        Carriage carriage = train.carriages.get(carriageIndex);
+        CarriageContraptionEntity entity = carriage.anyAvailableEntity();
+        if (entity == null || !(entity.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        BlockPos localPos = BlockPos.ZERO;
+        CouplingDeviceSystem data = CouplingDeviceSystem.get(train);
+        if (data != null && carriageIndex < data.getCarriages().size()) {
+            CarriageAdditionalData cd = data.getCarriages().get(carriageIndex);
+            Conductable c = isLeading ? cd.getFirstConductor() : cd.getSecondConductor();
+            if (c != null && c.isLocalPosInitialized()) {
+                localPos = c.getLocalPos();
+            } else {
+                localPos = isLeading ? cd.leadingExtremityPos : cd.trailingExtremityPos;
+            }
+        }
+        Vec3 effectPos = entity.toGlobalVector(Vec3.atCenterOf(localPos), 1.0f);
+        serverLevel.playSound(
+                null,
+                BlockPos.containing(effectPos),
+                CouplingSounds.COUPLER.get(),
+                SoundSource.BLOCKS,
+                0.8f,
+                1.0f
+        );
+        serverLevel.sendParticles(
+                ParticleTypes.CRIT,
+                effectPos.x, effectPos.y, effectPos.z,
+                20, 0.2, 0.2, 0.2, 0.2
+        );
     }
 }

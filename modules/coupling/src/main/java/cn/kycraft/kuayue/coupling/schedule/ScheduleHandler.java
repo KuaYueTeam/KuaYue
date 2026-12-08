@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.coupling.schedule;
 
 import cn.kycraft.kuayue.spi.coupling.ScheduleTracker;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.schedule.Schedule;
 import net.minecraft.nbt.CompoundTag;
 
 public final class ScheduleHandler {
@@ -34,7 +35,80 @@ public final class ScheduleHandler {
     }
 
     public boolean isScheduleAttached(Train train) {
-        return getScheduleOwner(train) >= 0;
+        return getScheduleOwner(train) >= 0 && train.runtime.getSchedule() != null;
+    }
+
+    public void transferSchedule(Train from, Train to, int targetCarriageIndex) {
+        Schedule schedule = from.runtime.getSchedule();
+        if (schedule == null) {
+            return;
+        }
+        boolean auto = from.runtime.isAutoSchedule;
+        int currentEntry = from.runtime.currentEntry;
+        boolean paused = from.runtime.paused;
+
+        from.runtime.discardSchedule();
+        detachSchedule(from);
+
+        to.runtime.setSchedule(schedule, auto);
+        to.runtime.currentEntry = currentEntry;
+        to.runtime.paused = paused;
+        attachScheduleToCarriage(to, targetCarriageIndex);
+    }
+
+    public void handleMerge(
+            Train loco,
+            Train attached,
+            boolean isLocoHead,
+            boolean shouldReverseCarriages,
+            int oldLocoSize,
+            int oldAttachedSize
+    ) {
+        if (loco == null || attached == null) {
+            return;
+        }
+        int locoOwner = getScheduleOwner(loco);
+        if (locoOwner < 0 && loco.runtime.getSchedule() != null) {
+            locoOwner = 0;
+        }
+        if (locoOwner >= 0 && isLocoHead) {
+            attachScheduleToCarriage(loco, locoOwner + oldAttachedSize);
+        }
+
+        int attachedOwner = getScheduleOwner(attached);
+        if (attachedOwner < 0 && attached.runtime.getSchedule() != null) {
+            attachedOwner = 0;
+        }
+        if (attachedOwner < 0 || attached.runtime.getSchedule() == null) {
+            return;
+        }
+
+        if (loco.runtime.getSchedule() != null) {
+            // Both trains have schedules: preserve loco's schedule and discard the attached train's runtime schedule.
+            attached.runtime.discardSchedule();
+            detachSchedule(attached);
+            return;
+        }
+
+        int mappedAttachedIndex = shouldReverseCarriages
+                ? (oldAttachedSize - 1 - attachedOwner)
+                : attachedOwner;
+        int targetIndex = isLocoHead ? mappedAttachedIndex : (oldLocoSize + mappedAttachedIndex);
+        transferSchedule(attached, loco, targetIndex);
+    }
+
+    public void handleDivide(Train original, Train newTrain, int splitIndex) {
+        if (original == null || newTrain == null || original.runtime.getSchedule() == null) {
+            return;
+        }
+        int owner = getScheduleOwner(original);
+        if (owner < 0) {
+            owner = 0;
+        }
+        if (owner > splitIndex) {
+            int targetIndex = owner - splitIndex - 1;
+            transferSchedule(original, newTrain, targetIndex);
+        }
     }
 
     public void saveScheduleHolder(Train train, CompoundTag tag) {

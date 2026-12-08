@@ -172,6 +172,7 @@ public final class TrainCouplingPayloads {
                 return;
             }
 
+            ConductorHelper.playCouplerEffects(original, splitIndex, false);
             PacketDistributor.sendToAllPlayers(new TrainDividePayload(trainId, newTrainId, splitIndex));
             NeoForge.EVENT_BUS.post(new TrainCouplerPostDivideEvent(trainId, newTrainId, splitIndex));
         });

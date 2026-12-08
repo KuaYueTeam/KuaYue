@@ -18,6 +18,9 @@ public class CarriageAdditionalData {
     public int bogeyCount;
     public int blockCount;
     public BlockPos secondBogeyPos;
+    public BlockPos leadingExtremityPos = BlockPos.ZERO;
+    public BlockPos trailingExtremityPos = BlockPos.ZERO;
+    public boolean extremitiesInitialized = false;
     public boolean shouldRemap = false;
     public @NotNull Pair<@Nullable Conductable, @Nullable Conductable> conductors;
     public boolean valid = true;
@@ -56,6 +59,15 @@ public class CarriageAdditionalData {
                 nbt.getInt("secondBogeyPosY"),
                 nbt.getInt("secondBogeyPosZ")
         );
+        if (nbt.contains("leadExtX") && nbt.getBoolean("extInit")) {
+            this.leadingExtremityPos = new BlockPos(
+                    nbt.getInt("leadExtX"), nbt.getInt("leadExtY"), nbt.getInt("leadExtZ")
+            );
+            this.trailingExtremityPos = new BlockPos(
+                    nbt.getInt("trailExtX"), nbt.getInt("trailExtY"), nbt.getInt("trailExtZ")
+            );
+            this.extremitiesInitialized = true;
+        }
         Conductable first = readConductor(nbt, "conductor1", railway);
         Conductable second = readConductor(nbt, "conductor2", railway);
         this.conductors = Pair.of(first, second);
@@ -105,6 +117,9 @@ public class CarriageAdditionalData {
             second.setLeading(!second.isLeading());
         }
         this.conductors = Pair.of(second, first);
+        BlockPos oldLead = this.leadingExtremityPos;
+        this.leadingExtremityPos = this.trailingExtremityPos;
+        this.trailingExtremityPos = oldLead;
     }
 
     public void write(CompoundTag nbt) {
@@ -113,6 +128,13 @@ public class CarriageAdditionalData {
         nbt.putInt("secondBogeyPosX", secondBogeyPos.getX());
         nbt.putInt("secondBogeyPosY", secondBogeyPos.getY());
         nbt.putInt("secondBogeyPosZ", secondBogeyPos.getZ());
+        nbt.putInt("leadExtX", leadingExtremityPos.getX());
+        nbt.putInt("leadExtY", leadingExtremityPos.getY());
+        nbt.putInt("leadExtZ", leadingExtremityPos.getZ());
+        nbt.putInt("trailExtX", trailingExtremityPos.getX());
+        nbt.putInt("trailExtY", trailingExtremityPos.getY());
+        nbt.putInt("trailExtZ", trailingExtremityPos.getZ());
+        nbt.putBoolean("extInit", extremitiesInitialized);
         if (conductors.getFirst() != null) {
             CompoundTag conductorTag = new CompoundTag();
             conductorTag.putString("type", conductors.getFirst().type().id().toString());

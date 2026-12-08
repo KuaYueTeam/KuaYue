@@ -10,6 +10,7 @@ import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.Train;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -109,6 +110,41 @@ public final class CouplingServerEvents {
                 ConductorHelper.CollidedConnectors collided =
                         ConductorHelper.getCollidedConnector(trainA, trainB, COUPLING_DISTANCE_THRESHOLD);
                 if (!ConductorHelper.isValidCollide(collided)) {
+                    // No compatible free couplers at meeting ends: check outermost front/back block collision.
+                    double combinedSpeed = Math.abs(trainA.speed) + Math.abs(trainB.speed);
+                    Vec3 collisionPos = combinedSpeed > 0.01
+                            ? ConductorHelper.findExtremityCollisionPos(trainA, trainB, 1.5f)
+                            : null;
+                    if (collisionPos != null) {
+                        if (combinedSpeed > ConductorHelper.MAX_SAFE_COLLISION_SPEED) {
+                            Level level = resolveLevel(trainA.carriages.get(0), trainB.carriages.get(0));
+                            if (level != null) {
+                                level.explode(
+                                        null,
+                                        collisionPos.x,
+                                        collisionPos.y,
+                                        collisionPos.z,
+                                        (float) Math.min(3.0 * combinedSpeed, 5.0),
+                                        Level.ExplosionInteraction.NONE
+                                );
+                            }
+                            trainA.crash();
+                            trainB.crash();
+                        } else {
+                            // Low-speed bump without couplers: transfer momentum so the moving train pushes the other.
+                            var exchanged = ConductorHelper.momentumExchange(trainA, trainB, 0.3f);
+                            if (exchanged != null) {
+                                ConductorHelper.gentlyCrash(trainA, exchanged.getFirst());
+                                ConductorHelper.gentlyCrash(trainB, exchanged.getSecond());
+                                PacketDistributor.sendToAllPlayers(
+                                        new TrainCouplingPayloads.TrainCrashSyncPayload(trainA.id, exchanged.getFirst())
+                                );
+                                PacketDistributor.sendToAllPlayers(
+                                        new TrainCouplingPayloads.TrainCrashSyncPayload(trainB.id, exchanged.getSecond())
+                                );
+                            }
+                        }
+                    }
                     continue;
                 }
                 Conductable conductorA = collided.conductorA();
