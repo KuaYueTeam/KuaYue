@@ -532,6 +532,13 @@ public final class ConductorHelper {
             cc.invalidateColliders();
             if (isClientSide) {
                 cc.resetClientContraption();
+                float snappedYaw = (entity.yaw + 180.0f) % 360.0f;
+                entity.yaw = snappedYaw;
+                entity.prevYaw = snappedYaw;
+                entity.xo = entity.getX();
+                entity.yo = entity.getY();
+                entity.zo = entity.getZ();
+                entity.yRotO = entity.getYRot();
             }
         }
     }
