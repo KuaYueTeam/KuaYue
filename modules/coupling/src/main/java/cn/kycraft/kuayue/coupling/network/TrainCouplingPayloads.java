@@ -1,7 +1,9 @@
 package cn.kycraft.kuayue.coupling.network;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
+import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.event.TrainCouplerPostDivideEvent;
 import cn.kycraft.kuayue.coupling.event.TrainCouplerPreDivideEvent;
 import com.simibubi.create.Create;
@@ -106,6 +108,27 @@ public final class TrainCouplingPayloads {
         }
     }
 
+    public record CarriageHeightUpdatePayload(
+            UUID trainId,
+            int carriageIndex,
+            float heightOffset
+    ) implements CustomPacketPayload {
+        public static final Type<CarriageHeightUpdatePayload> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "carriage_height_update"));
+        public static final StreamCodec<FriendlyByteBuf, CarriageHeightUpdatePayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        UUIDUtil.STREAM_CODEC, CarriageHeightUpdatePayload::trainId,
+                        ByteBufCodecs.VAR_INT, CarriageHeightUpdatePayload::carriageIndex,
+                        ByteBufCodecs.FLOAT, CarriageHeightUpdatePayload::heightOffset,
+                        CarriageHeightUpdatePayload::new
+                );
+
+        @Override
+        public @NotNull Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(KuaYue.MODID + "_coupling").versioned(PROTOCOL_VERSION);
 
@@ -128,6 +151,11 @@ public final class TrainCouplingPayloads {
                 TrainDivideRequestPayload.TYPE,
                 TrainDivideRequestPayload.STREAM_CODEC,
                 TrainCouplingPayloads::handleTrainDivideRequest
+        );
+        registrar.playToServer(
+                CarriageHeightUpdatePayload.TYPE,
+                CarriageHeightUpdatePayload.STREAM_CODEC,
+                TrainCouplingPayloads::handleCarriageHeightUpdate
         );
     }
 
@@ -184,6 +212,27 @@ public final class TrainCouplingPayloads {
             if (train != null) {
                 ConductorHelper.gentlyCrash(train, payload.newSpeed());
             }
+        });
+    }
+
+    private static void handleCarriageHeightUpdate(CarriageHeightUpdatePayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            Train train = Create.RAILWAYS.trains.get(payload.trainId());
+            if (train == null) {
+                return;
+            }
+            CouplingDeviceSystem device = ConductorHelper.ensureTrainIndexed(train);
+            if (device == null) {
+                return;
+            }
+            int idx = payload.carriageIndex();
+            if (idx < 0 || idx >= device.getCarriages().size()) {
+                return;
+            }
+            float clamped = Math.max(-1.0f, Math.min(1.0f, payload.heightOffset()));
+            CarriageAdditionalData data = device.getCarriages().get(idx);
+            data.heightOffset = clamped;
+            device.markHeightDirty();
         });
     }
 }

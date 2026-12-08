@@ -136,12 +136,16 @@ public final class CouplerOverlayHandler {
                         aimed.canDivide() ? "gui.kuayue.coupler.can_divide" : "gui.kuayue.coupler.cannot_divide"
                 ).withStyle(aimed.canDivide() ? ChatFormatting.GREEN : ChatFormatting.RED)
         );
+        Component heightHint = Component.literal("    ").append(
+                Component.translatable("gui.kuayue.carriage_height.hint").withStyle(ChatFormatting.GRAY)
+        );
 
         int width = graphics.guiWidth();
         int height = graphics.guiHeight();
         CClient cfg = AllConfigs.client();
-        int posX = Math.min(width / 2 + cfg.overlayOffsetX.get(), width - mc.font.width(label) - 20);
-        int posY = Math.min(height / 2 + cfg.overlayOffsetY.get(), height - 28);
+        int maxTextWidth = Math.max(mc.font.width(label), mc.font.width(heightHint));
+        int posX = Math.min(width / 2 + cfg.overlayOffsetX.get(), width - maxTextWidth - 20);
+        int posY = Math.min(height / 2 + cfg.overlayOffsetY.get(), height - 38);
 
         float fade = Mth.clamp((hoverTicks + partialTicks) / 24f, 0f, 1f);
         boolean useCustom = cfg.overlayCustomColor.get();
@@ -165,7 +169,7 @@ public final class CouplerOverlayHandler {
         poseStack.pushPose();
         RemovedGuiUtils.drawHoveringText(
                 graphics,
-                List.of(label),
+                List.of(label, heightHint),
                 posX,
                 posY,
                 width,

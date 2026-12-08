@@ -130,6 +130,14 @@ class CouplingModuleTest {
         TrainCouplingPayloads.TrainDividePayload divideDecoded =
                 TrainCouplingPayloads.TrainDividePayload.STREAM_CODEC.decode(divideBuf);
         assertEquals(divideOriginal, divideDecoded);
+
+        TrainCouplingPayloads.CarriageHeightUpdatePayload heightOriginal =
+                new TrainCouplingPayloads.CarriageHeightUpdatePayload(locoId, 1, -0.25f);
+        FriendlyByteBuf heightBuf = new FriendlyByteBuf(Unpooled.buffer());
+        TrainCouplingPayloads.CarriageHeightUpdatePayload.STREAM_CODEC.encode(heightBuf, heightOriginal);
+        TrainCouplingPayloads.CarriageHeightUpdatePayload heightDecoded =
+                TrainCouplingPayloads.CarriageHeightUpdatePayload.STREAM_CODEC.decode(heightBuf);
+        assertEquals(heightOriginal, heightDecoded);
     }
 
     @Test

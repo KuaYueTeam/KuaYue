@@ -1,13 +1,16 @@
 package cn.kycraft.kuayue.coupling.event;
 
+import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
 import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
+import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.Train;
+import lib.kasuga.create.content.train.event.ModifyCarriagePostureEvent;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -36,6 +39,29 @@ public final class CouplingServerEvents {
     public void onServerStopped(ServerStoppedEvent event) {
         pendingMerges.clear();
         TrainExtensionSystem.getInstance().clearRuntimeState();
+    }
+
+    @SubscribeEvent
+    public void onModifyCarriagePosture(ModifyCarriagePostureEvent event) {
+        if (event.getLevel().isClientSide()) {
+            return;
+        }
+        Carriage carriage = event.getCarriage();
+        if (carriage == null || carriage.train == null) {
+            return;
+        }
+        CouplingDeviceSystem device = CouplingDeviceSystem.get(carriage.train);
+        if (device == null) {
+            return;
+        }
+        int index = carriage.id;
+        if (index < 0 || index >= device.getCarriages().size()) {
+            return;
+        }
+        CarriageAdditionalData data = device.getCarriages().get(index);
+        if (data.heightOffset != 0.0f) {
+            event.setYOffset(event.getYOffset() + data.heightOffset);
+        }
     }
 
     @SubscribeEvent

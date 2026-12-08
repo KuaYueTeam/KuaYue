@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.coupling.client;
 
+import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
 import net.minecraft.client.Minecraft;
 import net.neoforged.bus.api.EventPriority;
@@ -26,7 +27,22 @@ public final class CouplingClientSetup {
             return;
         }
         CouplerOverlayHandler.AimedCouplerTarget aimed = CouplerOverlayHandler.findAimedTarget(mc, 1.0f);
-        if (aimed == null || !aimed.canDivide()) {
+        if (aimed == null) {
+            return;
+        }
+        if (mc.player.isShiftKeyDown()) {
+            event.setCanceled(true);
+            event.setSwingHand(true);
+            float initialOffset = 0.0f;
+            CouplingDeviceSystem device = CouplingDeviceSystem.get(aimed.train());
+            int idx = aimed.entity().carriageIndex;
+            if (device != null && idx >= 0 && idx < device.getCarriages().size()) {
+                initialOffset = device.getCarriages().get(idx).heightOffset;
+            }
+            mc.setScreen(new CarriageHeightScreen(aimed.train().id, idx, initialOffset));
+            return;
+        }
+        if (!aimed.canDivide()) {
             return;
         }
         event.setCanceled(true);

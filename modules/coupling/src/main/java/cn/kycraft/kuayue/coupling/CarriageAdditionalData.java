@@ -21,6 +21,7 @@ public class CarriageAdditionalData {
     public BlockPos leadingExtremityPos = BlockPos.ZERO;
     public BlockPos trailingExtremityPos = BlockPos.ZERO;
     public boolean extremitiesInitialized = false;
+    public float heightOffset = 0.0f;
     public boolean shouldRemap = false;
     public @NotNull Pair<@Nullable Conductable, @Nullable Conductable> conductors;
     public boolean valid = true;
@@ -71,6 +72,7 @@ public class CarriageAdditionalData {
         Conductable first = readConductor(nbt, "conductor1", railway);
         Conductable second = readConductor(nbt, "conductor2", railway);
         this.conductors = Pair.of(first, second);
+        this.heightOffset = nbt.getFloat("heightOffset");
         this.shouldRemap = nbt.getBoolean("shouldRemap");
     }
 
@@ -135,6 +137,7 @@ public class CarriageAdditionalData {
         nbt.putInt("trailExtY", trailingExtremityPos.getY());
         nbt.putInt("trailExtZ", trailingExtremityPos.getZ());
         nbt.putBoolean("extInit", extremitiesInitialized);
+        nbt.putFloat("heightOffset", heightOffset);
         if (conductors.getFirst() != null) {
             CompoundTag conductorTag = new CompoundTag();
             conductorTag.putString("type", conductors.getFirst().type().id().toString());

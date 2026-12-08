@@ -13,6 +13,7 @@ group = mod_group_id
 useGenerator(project)
 useModProject(project(":modules:core"))
 useModProject(project(":modules:train-parts"))
+useModProject(project(":modules:ui"))
 
 var find = gradle.getIncludedBuilds()*.any {
     it.name == "KasugaLibNext"
@@ -85,11 +86,16 @@ neoForge {
 
 configurations {
     runtimeClasspath.extendsFrom localRuntime
+    ldlib2Runtime {
+        canBeConsumed = false
+        canBeResolved = true
+    }
 }
 
 dependencies {
     implementation(project(":modules:core"))
     implementation(project(":modules:train-parts"))
+    implementation(project(":modules:ui"))
 
     implementation("io.micronaut:micronaut-inject:4.9.10") {
         exclude group: 'org.slf4j', module: 'slf4j-api'
@@ -116,6 +122,22 @@ dependencies {
     }
 
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
+    implementation("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }
+    ldlib2Runtime("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }
+    def ldlib2NestedDir = layout.buildDirectory.dir("ldlib2-nested")
+    def ldlib2AllJar = file(configurations.getByName("ldlib2Runtime").files.find {
+        it.name.startsWith("ldlib2-neoforge-") && it.name.endsWith("-all.jar")
+    })
+    def ldlib2UnzipTask = tasks.register("extractLdlib2Nested", Copy) {
+        from({ zipTree(ldlib2AllJar) }) {
+            include 'META-INF/jarjar/*.jar'
+            eachFile { it.path = it.name }
+            includeEmptyDirs = false
+        }
+        into(ldlib2NestedDir)
+    }
+    compileOnly(fileTree(ldlib2NestedDir) { include '*.jar' })
+    compileJava.dependsOn(ldlib2UnzipTask)
     implementation("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
     compileOnly("dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}")
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")

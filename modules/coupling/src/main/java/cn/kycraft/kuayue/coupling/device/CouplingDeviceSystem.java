@@ -83,6 +83,10 @@ public class CouplingDeviceSystem extends TrainDeviceSystem {
         markSyncDirty();
     }
 
+    public void markHeightDirty() {
+        markSyncDirty();
+    }
+
     public void rebuildConductorMap() {
         conductorMap.clear();
         for (CarriageAdditionalData data : carriages) {
