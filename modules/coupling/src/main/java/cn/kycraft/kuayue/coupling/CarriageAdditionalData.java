@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.coupling;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorType;
 import com.simibubi.create.Create;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.trains.GlobalRailwayManager;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.core.BlockPos;
@@ -110,18 +111,34 @@ public class CarriageAdditionalData {
     }
 
     public void reverse() {
+        reverse(null);
+    }
+
+    public void reverse(@Nullable StructureTransform transform) {
         Conductable first = conductors.getFirst();
         Conductable second = conductors.getSecond();
         if (first != null) {
             first.setLeading(!first.isLeading());
+            if (transform != null && first.isLocalPosInitialized()) {
+                first.setLocalPos(transform.apply(first.getLocalPos()));
+            }
         }
         if (second != null) {
             second.setLeading(!second.isLeading());
+            if (transform != null && second.isLocalPosInitialized()) {
+                second.setLocalPos(transform.apply(second.getLocalPos()));
+            }
         }
         this.conductors = Pair.of(second, first);
         BlockPos oldLead = this.leadingExtremityPos;
-        this.leadingExtremityPos = this.trailingExtremityPos;
-        this.trailingExtremityPos = oldLead;
+        BlockPos oldTrail = this.trailingExtremityPos;
+        if (transform != null && extremitiesInitialized) {
+            this.leadingExtremityPos = transform.apply(oldTrail);
+            this.trailingExtremityPos = transform.apply(oldLead);
+        } else {
+            this.leadingExtremityPos = oldTrail;
+            this.trailingExtremityPos = oldLead;
+        }
     }
 
     public void write(CompoundTag nbt) {

@@ -176,7 +176,8 @@ public final class TrainCouplingPayloads {
                 CreateClient.RAILWAYS,
                 payload.trainId(),
                 payload.newTrainId(),
-                payload.carriageIndex()
+                payload.carriageIndex(),
+                true
         ));
     }
 
@@ -217,7 +218,7 @@ public final class TrainCouplingPayloads {
             }
 
             Train newTrain = ConductorHelper.divideCreateTrainsInManager(
-                    Create.RAILWAYS, trainId, newTrainId, splitIndex
+                    Create.RAILWAYS, trainId, newTrainId, splitIndex, false
             );
             if (newTrain == null) {
                 return;

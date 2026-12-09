@@ -8,13 +8,18 @@ import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.event.CouplingServerEvents;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import io.netty.buffer.Unpooled;
 import net.createmod.catnip.data.Couple;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -183,6 +188,91 @@ class CouplingModuleTest {
         assertTrue(CouplingServerEvents.isCoolingDown(runtime, attHead.getLoc(), locoTail.getLoc()));
 
         runtime.clearRuntimeState();
+    }
+
+    @Test
+    void clientSideDivideDoesNotPolluteServerCooldownTable() {
+        TrainExtensionSystem runtime = TrainExtensionSystem.getInstance();
+        runtime.clearRuntimeState();
+
+        UUID trainId = UUID.randomUUID();
+        UUID newTrainId = UUID.randomUUID();
+
+        Conductable c0Head = makeConductor(trainId, 0, true);
+        Conductable c0Tail = makeConductor(trainId, 0, false);
+        Conductable c1Head = makeConductor(trainId, 1, true);
+        Conductable c1Tail = makeConductor(trainId, 1, false);
+        c0Tail.setConnected(c1Head);
+        c1Head.setConnected(c0Tail);
+
+        CouplingDeviceSystem original = new CouplingDeviceSystem(null);
+        original.replaceCarriages(List.of(
+                new CarriageAdditionalData(10, 2, BlockPos.ZERO, Pair.of(c0Head, c0Tail)),
+                new CarriageAdditionalData(10, 2, BlockPos.ZERO, Pair.of(c1Head, c1Tail))
+        ));
+        CouplingDeviceSystem splitTarget = new CouplingDeviceSystem(null);
+
+        assertTrue(ConductorHelper.divideCouplingDevices(trainId, newTrainId, original, splitTarget, 0, false));
+        assertTrue(runtime.getConductorsCoolingDown().isEmpty());
+        assertNull(c0Tail.connected());
+        assertNull(c1Head.connected());
+    }
+
+    @Test
+    void reverseWithTransformUpdatesConductorAndExtremityLocalPositions() {
+        UUID trainId = UUID.randomUUID();
+        Conductable head = makeConductor(trainId, 0, true);
+        head.setLocalPos(new BlockPos(0, 0, -3));
+        Conductable tail = makeConductor(trainId, 0, false);
+        tail.setLocalPos(new BlockPos(0, 0, 5));
+
+        CarriageAdditionalData carriage = new CarriageAdditionalData(20, 2, new BlockPos(0, 0, 4), Pair.of(head, tail));
+        carriage.leadingExtremityPos = new BlockPos(0, 0, -4);
+        carriage.trailingExtremityPos = new BlockPos(0, 0, 6);
+        carriage.extremitiesInitialized = true;
+
+        StructureTransform transform = new StructureTransform(
+                BlockPos.ZERO.relative(Direction.SOUTH, 4),
+                Direction.Axis.Y,
+                Rotation.CLOCKWISE_180,
+                Mirror.NONE
+        );
+
+        carriage.reverse(transform);
+
+        assertSame(tail, carriage.getFirstConductor());
+        assertSame(head, carriage.getSecondConductor());
+        assertEquals(transform.apply(new BlockPos(0, 0, 5)), carriage.getFirstConductor().getLocalPos());
+        assertEquals(transform.apply(new BlockPos(0, 0, -3)), carriage.getSecondConductor().getLocalPos());
+        assertEquals(transform.apply(new BlockPos(0, 0, 6)), carriage.leadingExtremityPos);
+        assertEquals(transform.apply(new BlockPos(0, 0, -4)), carriage.trailingExtremityPos);
+    }
+
+    @Test
+    void couplerAlignmentAllowsOpposingTrackApproachAndRejectsYSwitchConvergence() {
+        // Straight opposing couplers facing each other along +Z / -Z
+        assertTrue(ConductorHelper.areCouplersAligned(
+                new Vec3(0, 0, 0), new Vec3(0, 0, 1),
+                new Vec3(0, 0, 1.5), new Vec3(0, 0, -1)
+        ));
+
+        // Gentle curve opposing couplers (~15 degrees off)
+        assertTrue(ConductorHelper.areCouplersAligned(
+                new Vec3(0, 0, 0), new Vec3(0.13, 0, 0.99),
+                new Vec3(0.1, 0, 1.5), new Vec3(-0.13, 0, -0.99)
+        ));
+
+        // Y-switch: two trains moving in the same direction (+Z) converging at ~30 degrees
+        assertFalse(ConductorHelper.areCouplersAligned(
+                new Vec3(-0.5, 0, 0), new Vec3(0.25, 0, 0.97),
+                new Vec3(0.5, 0, 0), new Vec3(-0.25, 0, 0.97)
+        ));
+
+        // Y-switch side-by-side graze: opposing coupler directions but offset laterally (not collinear)
+        assertFalse(ConductorHelper.areCouplersAligned(
+                new Vec3(0, 0, 0), new Vec3(0, 0, 1),
+                new Vec3(1.5, 0, 0.1), new Vec3(0, 0, -1)
+        ));
     }
 
     private static Conductable makeConductor(UUID trainId, int carriageIndex, boolean leading) {

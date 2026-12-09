@@ -71,8 +71,8 @@ public final class ScheduleHandler {
         if (locoOwner < 0 && loco.runtime.getSchedule() != null) {
             locoOwner = 0;
         }
-        if (locoOwner >= 0 && isLocoHead) {
-            attachScheduleToCarriage(loco, locoOwner + oldAttachedSize);
+        if (locoOwner >= 0) {
+            attachScheduleToCarriage(loco, isLocoHead ? locoOwner + oldAttachedSize : locoOwner);
         }
 
         int attachedOwner = getScheduleOwner(attached);

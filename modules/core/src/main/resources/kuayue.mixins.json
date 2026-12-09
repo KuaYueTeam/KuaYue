@@ -12,7 +12,8 @@
         "CarriageContraptionAccessor",
         "ContraptionAccessor",
         "TrainAccessor",
-        "TrainMixin"
+        "TrainMixin",
+        "ScheduleItemMixin"
     ],
     "client": [
         "client.CameraPoseMixin",

@@ -125,12 +125,12 @@ public final class CouplingServerEvents {
 
         for (int i = 0; i < trainList.size(); i++) {
             Train trainA = trainList.get(i);
-            if (trainA == null || trainA.derailed || claimed.contains(trainA.id)) {
+            if (trainA == null || trainA.derailed || trainA.carriages.isEmpty() || claimed.contains(trainA.id)) {
                 continue;
             }
             for (int j = i + 1; j < trainList.size(); j++) {
                 Train trainB = trainList.get(j);
-                if (trainB == null || trainB.derailed || claimed.contains(trainB.id)) {
+                if (trainB == null || trainB.derailed || trainB.carriages.isEmpty() || claimed.contains(trainB.id)) {
                     continue;
                 }
                 ConductorHelper.CollidedConnectors collided =
@@ -223,6 +223,12 @@ public final class CouplingServerEvents {
         pendingMerges.clear();
 
         for (ConductorHelper.TrainMergeRequest req : requests) {
+            if (!Create.RAILWAYS.trains.containsKey(req.loco().id)
+                    || !Create.RAILWAYS.trains.containsKey(req.carriages().id)
+                    || req.loco().derailed
+                    || req.carriages().derailed) {
+                continue;
+            }
             TrainCouplerPreMergeEvent preEvent = new TrainCouplerPreMergeEvent(
                     req.loco().id,
                     req.carriages().id,
@@ -274,11 +280,19 @@ public final class CouplingServerEvents {
     }
 
     private static Level resolveLevel(Carriage a, Carriage b) {
-        if (a.anyAvailableEntity() != null) {
-            return a.anyAvailableEntity().level();
+        var entityA = a.anyAvailableEntity();
+        var entityB = b.anyAvailableEntity();
+        if (entityA != null && entityB != null) {
+            if (!entityA.level().dimension().equals(entityB.level().dimension())) {
+                return null;
+            }
+            return entityA.level();
         }
-        if (b.anyAvailableEntity() != null) {
-            return b.anyAvailableEntity().level();
+        if (entityA != null) {
+            return entityA.level();
+        }
+        if (entityB != null) {
+            return entityB.level();
         }
         return null;
     }
