@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.coupling.client;
 
+import cn.kycraft.kuayue.coupling.network.CouplingInteractionValidator;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
 import cn.kycraft.kuayue.ui.theme.KuaYueBlueprintPalette;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
@@ -29,8 +30,8 @@ import java.util.UUID;
  */
 public final class CarriageHeightScreen extends ModularUIScreen {
 
-    public static final float MIN_OFFSET = -0.5f;
-    public static final float MAX_OFFSET = 0.5f;
+    public static final float MIN_OFFSET = CouplingInteractionValidator.MIN_HEIGHT_OFFSET;
+    public static final float MAX_OFFSET = CouplingInteractionValidator.MAX_HEIGHT_OFFSET;
 
     private static final int PANEL_W = 248;
     private static final int PANEL_H = 128;

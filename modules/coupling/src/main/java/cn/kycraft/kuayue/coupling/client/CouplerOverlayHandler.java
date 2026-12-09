@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.coupling.client;
 
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
+import cn.kycraft.kuayue.coupling.network.CouplingInteractionValidator;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.CreateClient;
@@ -11,6 +12,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.foundation.gui.RemovedGuiUtils;
 import com.simibubi.create.infrastructure.config.AllConfigs;
 import com.simibubi.create.infrastructure.config.CClient;
+import lib.kasuga.create.interaction.ContraptionInteractionShapes;
 import net.createmod.catnip.gui.element.GuiGameElement;
 import net.createmod.catnip.theme.Color;
 import net.minecraft.ChatFormatting;
@@ -25,6 +27,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import org.jetbrains.annotations.Nullable;
@@ -83,17 +86,22 @@ public final class CouplerOverlayHandler {
             }
             Vec3 localOrigin = cce.toLocalVector(origin, partialTick);
             Vec3 localTarget = cce.toLocalVector(target, partialTick);
-            for (BlockPos pos : cc.getBlocks().keySet()) {
-                Optional<Vec3> clip = new AABB(pos).clip(localOrigin, localTarget);
-                if (clip.isEmpty()) {
-                    continue;
-                }
-                double distSqr = localOrigin.distanceToSqr(clip.get());
-                if (distSqr < bestDistSqr) {
-                    bestDistSqr = distSqr;
-                    bestEntity = cce;
-                    bestPos = pos;
-                }
+            BlockHitResult nativeHit = CouplingInteractionValidator.clipContraptionBlocks(cc, localOrigin, localTarget);
+            BlockHitResult picked = ContraptionInteractionShapes.pick(
+                    cc,
+                    mc.level,
+                    localOrigin,
+                    localTarget,
+                    nativeHit
+            );
+            if (picked == null) {
+                continue;
+            }
+            double distSqr = localOrigin.distanceToSqr(picked.getLocation());
+            if (distSqr < bestDistSqr) {
+                bestDistSqr = distSqr;
+                bestEntity = cce;
+                bestPos = picked.getBlockPos();
             }
         }
 
@@ -109,10 +117,9 @@ public final class CouplerOverlayHandler {
         }
 
         Direction assemblyDirection = cc.getAssemblyDirection();
-        int coord = assemblyDirection.getAxis() == Direction.Axis.X ? bestPos.getX() : bestPos.getZ();
-        boolean isLeading = coord * assemblyDirection.getAxisDirection().getStep() < 0;
+        boolean isLeading = CouplingInteractionValidator.computeIsLeading(bestPos, assemblyDirection);
         boolean canDivide = ConductorHelper.canDivideTrain(train, bestEntity.carriageIndex, isLeading);
-        int splitIndex = isLeading ? bestEntity.carriageIndex - 1 : bestEntity.carriageIndex;
+        int splitIndex = CouplingInteractionValidator.computeSplitIndex(bestEntity.carriageIndex, isLeading);
 
         return new AimedCouplerTarget(train, bestEntity, bestPos, isLeading, canDivide, splitIndex);
     }

@@ -15,6 +15,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -181,12 +182,34 @@ public final class TrainCouplingPayloads {
 
     private static void handleTrainDivideRequest(TrainDivideRequestPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            UUID trainId = payload.trainId();
-            int splitIndex = payload.splitIndex();
-            Train original = Create.RAILWAYS.trains.get(trainId);
-            if (original == null || splitIndex < 0 || splitIndex >= original.carriages.size() - 1) {
+            if (!(context.player() instanceof ServerPlayer player)) {
                 return;
             }
+            CouplingInteractionValidator.PlayerContext playerCtx =
+                    CouplingInteractionValidator.PlayerContext.from(player);
+            CouplingInteractionValidator.AimedCarriageHit aimed =
+                    CouplingInteractionValidator.findAimedCarriage(player);
+            if (aimed == null) {
+                return;
+            }
+            Train original = Create.RAILWAYS.trains.get(aimed.trainId());
+            if (original == null) {
+                return;
+            }
+            CouplingInteractionValidator.ValidatedDivide validated =
+                    CouplingInteractionValidator.validateDivideRequest(
+                            playerCtx,
+                            aimed,
+                            CouplingInteractionValidator.TrainSnapshot.from(original),
+                            payload.trainId(),
+                            payload.splitIndex()
+                    );
+            if (validated == null) {
+                return;
+            }
+
+            UUID trainId = validated.trainId();
+            int splitIndex = validated.splitIndex();
             UUID newTrainId = UUID.randomUUID();
             TrainCouplerPreDivideEvent preEvent = new TrainCouplerPreDivideEvent(trainId, newTrainId, splitIndex);
             if (NeoForge.EVENT_BUS.post(preEvent).isCanceled()) {
@@ -217,21 +240,42 @@ public final class TrainCouplingPayloads {
 
     private static void handleCarriageHeightUpdate(CarriageHeightUpdatePayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            Train train = Create.RAILWAYS.trains.get(payload.trainId());
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            CouplingInteractionValidator.PlayerContext playerCtx =
+                    CouplingInteractionValidator.PlayerContext.from(player);
+            CouplingInteractionValidator.AimedCarriageHit aimed =
+                    CouplingInteractionValidator.findAimedCarriage(player);
+            if (aimed == null) {
+                return;
+            }
+            Train train = Create.RAILWAYS.trains.get(aimed.trainId());
             if (train == null) {
+                return;
+            }
+            CouplingInteractionValidator.ValidatedHeightUpdate validated =
+                    CouplingInteractionValidator.validateHeightUpdate(
+                            playerCtx,
+                            aimed,
+                            CouplingInteractionValidator.TrainSnapshot.from(train),
+                            payload.trainId(),
+                            payload.carriageIndex(),
+                            payload.heightOffset()
+                    );
+            if (validated == null) {
                 return;
             }
             CouplingDeviceSystem device = ConductorHelper.ensureTrainIndexed(train);
             if (device == null) {
                 return;
             }
-            int idx = payload.carriageIndex();
+            int idx = validated.carriageIndex();
             if (idx < 0 || idx >= device.getCarriages().size()) {
                 return;
             }
-            float clamped = Math.max(-1.0f, Math.min(1.0f, payload.heightOffset()));
             CarriageAdditionalData data = device.getCarriages().get(idx);
-            data.heightOffset = clamped;
+            data.heightOffset = validated.clampedOffset();
             device.markHeightDirty();
         });
     }
