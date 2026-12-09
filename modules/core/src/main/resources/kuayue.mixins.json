@@ -19,6 +19,7 @@
         "client.CameraPoseMixin",
         "client.CreativeModeInventoryScreenAccessor",
         "client.CreativeModeInventoryScreenMixin",
+        "client.KasugaRailwayManagerClientMixin",
         "client.WorldOpenPackHistoryMixin"
     ],
     "injectors": {
