@@ -24,6 +24,7 @@ includeBuild("../KasugaLibNext") {
 includeBuild '../KasugaLibNext/modules/gradle-plugin'
 
 include ':modules:core'
+include ':modules:coupling'
 include ':modules:decoration'
 include ':modules:train-parts'
 include ':modules:scheduling'

@@ -13,6 +13,7 @@ apply from: rootProject.file('gradle/publication-channel.gradle')
 
 def integratedModules = [
         ':modules:core',
+        ':modules:coupling',
         ':modules:train-parts',
         ':modules:ui',
         ':modules:scheduling',
