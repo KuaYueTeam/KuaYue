@@ -17,6 +17,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: KasugaLibGroup/KasugaLibNext
+          # Later revisions also bundle JGraphT, which conflicts with KuaYue's copy.
+          ref: ca1dad5b7080a7254075587d3a6cdbdab4fcb52a
           fetch-depth: 0
           fetch-tags: true
           path: KasugaLibNext
