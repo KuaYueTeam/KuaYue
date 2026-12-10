@@ -1,0 +1,12 @@
+{
+  "kuayue": [
+    "models/block/carriage/carriage25z/door/door_25z_left.bbmodel",
+    "models/block/carriage/carriage25z/door/door_25z_right.bbmodel",
+    "models/block/carriage/carriage25z/end_face/end_face_25z_1.bbmodel",
+    "models/block/carriage/carriage25z/end_face/end_face_25z_2.bbmodel",
+    "models/block/carriage/carriage25z/end_face/end_face_25z_3.bbmodel",
+    "models/block/carriage/carriage25z/end_face/end_face_original_25z_1.obj",
+    "models/block/carriage/carriage25z/end_face/end_face_original_25z_2.obj",
+    "models/block/carriage/carriage25z/end_face/end_face_original_25z_3.obj"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "display": {
+    "icon": {
+      "id": "kuayue:laquered_board_item"
+    },
+    "title": {
+      "translate": "kuayue.advancement.laquered_board"
+    },
+    "description": {
+      "translate": "kuayue.advancement.laquered_board.desc"
+    },
+    "frame": "task",
+    "background": "minecraft:textures/gui/advancements/backgrounds/stone.png",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "has_laquered_board": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "kuayue:laquered_board_item"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_laquered_board"
+    ]
+  ]
+}

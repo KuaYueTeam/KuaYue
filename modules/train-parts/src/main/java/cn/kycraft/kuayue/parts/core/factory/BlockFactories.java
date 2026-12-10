@@ -22,6 +22,8 @@ import cn.kycraft.kuayue.parts.core.panel.custom_rendered.DoubleRotateDoorBlock;
 import cn.kycraft.kuayue.parts.core.panel.custom_rendered.MeterCarriageEndFaceBlock;
 import cn.kycraft.kuayue.parts.core.panel.door.TrainDoorBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyBlock;
+import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelClipDoorBlock;
+import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelClipEndFaceBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyClipBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyHingeBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyMirrorDoorBlock;
@@ -132,6 +134,15 @@ public class BlockFactories {
             FactoryParams.getString(params, "right_model"),
             FactoryParams.getStringOr(params, "frame_model", "")
     ));
+
+    private static FactoryRegistry.BlockFactory clipEndFace(boolean doubleRotate) {
+        return (id, params) -> new PanelReg<>(id, params, properties -> {
+            var doorType = TrainPanelProperties.DoorType.fromString(FactoryParams.getString(params, "door_type"));
+            return doubleRotate
+                    ? new TrainPanelClipEndFaceBlock.DoubleRotate(properties, doorType)
+                    : new TrainPanelClipEndFaceBlock(properties, doorType);
+        });
+    }
 
     public static FactoryRegistry.BlockFactory TRAIN_UNOPENABLE_SMALL_WINDOW = (id, params) ->
             new PanelReg<>(id, params, TrainUnOpenableSmallWindowBlock::new);
@@ -449,6 +460,12 @@ public class BlockFactories {
         FactoryRegistry.register("air_vent", AIR_VENT, true);
         FactoryRegistry.register("custom_rendered_door", CUSTOM_RENDERED_DOOR, true);
         FactoryRegistry.register("custom_rendered_end_face", CUSTOM_RENDERED_END_FACE, true);
+        FactoryRegistry.register("train_panel_clip_door", (id, params) -> new PanelReg<>(
+                id, params, properties -> new TrainPanelClipDoorBlock(properties,
+                        FactoryParams.getBooleanOr(params, "is_slide_door", false),
+                        FactoryParams.getRenderShape(params, "render_shape", RenderShape.ENTITYBLOCK_ANIMATED))), true);
+        FactoryRegistry.register("train_panel_clip_end_face", clipEndFace(false), true);
+        FactoryRegistry.register("train_panel_clip_double_rotate_door", clipEndFace(true), true);
         FactoryRegistry.register("train_unopenable_small_window", TRAIN_UNOPENABLE_SMALL_WINDOW, true);
         FactoryRegistry.register("train_unopenable_window", TRAIN_UNOPENABLE_WINDOW, true);
         FactoryRegistry.register("hinge_slab", HINGE_SLAB, true);

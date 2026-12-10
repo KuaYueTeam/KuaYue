@@ -135,6 +135,8 @@ packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driv
 | `hinge_slab` | 可选 `is_carport`、`width` |
 | `custom_rendered_door` | 必须提供 `params`，其中必填 `left_models`、`right_models`；可选 `offset`、`open_offset`、`render_shape`、`is_slide_door` |
 | `custom_rendered_end_face` | 可选 `door_type`、`left_model`、`right_model`、`frame_model` |
+| `train_panel_clip_door` | 使用 `train_panel_proxy_be`，按 `hinge` 选择门模型。可选 `is_slide_door`、`render_shape` |
+| `train_panel_clip_end_face`、`train_panel_clip_double_rotate_door` | 使用 `train_panel_proxy_be`，必填 `door_type`。把活动门扇作为模型组的第一个部件，固定门框作为后续部件 |
 | `double_rotate_door` | 可选 `door_type`、`left_model`、`right_model`、`frame_model` |
 | `freight_end_face` | 可选 `freight_type`：`c70` 或 `nx70`，缺省为 `c70` |
 | `meter_carriage_end_face` | 可选 `door_type`、`outside`、`left_model`、`right_model`、`frame_model` |

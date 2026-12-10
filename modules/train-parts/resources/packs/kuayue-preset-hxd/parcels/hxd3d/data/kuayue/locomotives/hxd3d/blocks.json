@@ -2,30 +2,60 @@
   "blocks": [
     {
       "id": "kuayue:door_cabin_hxd3d",
-      "type": "custom_rendered_door",
+      "type": "train_panel_clip_door",
       "params": {
-        "left_models": [
-          "kuayue:hxd3d/door/door_bottom_hxd3d_left",
-          "kuayue:hxd3d/door/door_upper_hxd3d_left"
-        ],
-        "right_models": [
-          "kuayue:hxd3d/door/door_bottom_hxd3d_right",
-          "kuayue:hxd3d/door/door_upper_hxd3d_right"
-        ],
-        "offset": [
-          -0.3125,
-          0.25,
-          0
-        ],
-        "open_offset": [
-          0,
-          0,
-          0
-        ],
         "render_shape": "model",
         "is_slide_door": false
       },
-      "registry_group": "kuayue:hxd3d_panels"
+      "registry_group": "kuayue:hxd3d_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/hxd3d/door/door_cabin_hxd3d_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.8125,
+                        0.25,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/hxd3d/door/door_cabin_hxd3d_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.1875,
+                        0.25,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:floor_hxd3d",

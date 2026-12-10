@@ -2,6 +2,8 @@ package cn.kycraft.kuayue.parts.packs;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import lib.kasuga.rendering.models.mc.source.model.ModelProxyConfig;
+import lib.kasuga.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
 import lib.kasuga.registration.data_driven.json.DataJson;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -33,6 +35,10 @@ class PresetPackSourceLayoutTest {
     private static final String CARRIAGE_TAB = "kuayue:kuayue_carriage";
     private static final String FREIGHT_TAB = "kuayue:kuayue_freight";
     private static final String LOCO_TAB = "kuayue:kuayue_loco";
+    private static final Set<String> ANIMATED_DOOR_TYPES = Set.of(
+            "train_panel_clip_door", "train_panel_clip_end_face",
+            "train_panel_clip_double_rotate_door", "train_panel_proxy_clip"
+    );
     private static final String JSON_NUMBER =
             "-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?";
     private static final Pattern COMPACT_GEOMETRY_BOX = Pattern.compile(
@@ -80,6 +86,48 @@ class PresetPackSourceLayoutTest {
             "kuayue-preset-freight",
             "kuayue-preset-industrial"
     );
+
+    @Test
+    void animatedDoorPartsAreDiscoverableInTheirPresetParcels() throws IOException {
+        Set<ResourceLocation> checked = new HashSet<>();
+        try (var paths = Files.walk(PACKS)) {
+            for (Path definition : paths.filter(path -> path.getFileName().toString().equals("blocks.json")).toList()) {
+                JsonObject data = DataJson.GSON.fromJson(Files.readString(definition), JsonObject.class);
+                for (JsonElement entry : data.getAsJsonArray("blocks")) {
+                    JsonObject block = entry.getAsJsonObject();
+                    if (!ANIMATED_DOOR_TYPES.contains(block.get("type").getAsString())) {
+                        continue;
+                    }
+                    Path parcel = definition;
+                    while (!Files.isRegularFile(parcel.resolve("parcel.json"))) {
+                        parcel = parcel.getParent();
+                    }
+                    Path configPath = parcel.resolve("models/model_proxy.json");
+                    assertTrue(Files.isRegularFile(configPath), configPath.toString());
+                    var config = ModelProxyConfig.fromJson(
+                            DataJson.GSON.fromJson(Files.readString(configPath), JsonObject.class));
+                    var groups = block.getAsJsonObject("block_entity").getAsJsonObject("params")
+                            .getAsJsonObject("model_groups");
+                    for (JsonElement group : groups.asMap().values()) {
+                        for (JsonElement part : group.getAsJsonObject().getAsJsonArray("parts")) {
+                            var partDefinition = part.getAsJsonObject();
+                            var id = ResourceLocation.parse(partDefinition.get("model").getAsString());
+                            assertTrue(config.matches(id), () -> configPath + " does not select " + id);
+                            Path modelPath = parcel.resolve(id.getPath());
+                            assertTrue(Files.isRegularFile(modelPath), modelPath.toString());
+                            if (checked.add(id) && partDefinition.get("id").getAsString().equals("door")) {
+                                var model = KsgBbModelLoader.loadGeometry(id, Files.readString(modelPath));
+                                assertTrue(model.getMeshes().length > 0, id::toString);
+                                assertTrue(model.getAnimations().contains("open"), id::toString);
+                                assertTrue(model.getAnimations().contains("close"), id::toString);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertFalse(checked.isEmpty());
+    }
 
     @Test
     void everyPresetIsACompleteSelfContainedSourcePack() throws IOException {

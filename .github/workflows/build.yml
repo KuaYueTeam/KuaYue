@@ -44,6 +44,17 @@ jobs:
         working-directory: KasugaLibNext
         run: ./gradlew build -x test --no-daemon
 
-      - name: Build with Gradle
+      - name: Setup Linux software display for headless client checks
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y xvfb xauth libgl1-mesa-dri libglx-mesa0 mesa-utils
+
+      - name: Build and verify integrated KuaYue module
         working-directory: KuaYue
-        run: ./gradlew build
+        run: ./gradlew :modules:build:build --no-daemon
+
+      - name: Run combined headless integration test
+        working-directory: KuaYue
+        run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew :modules:build:integrationTest --no-daemon
+
+      - name: Run clean published JAR launch check
+        working-directory: KuaYue
+        run: ./gradlew :modules:build:publishedJarCheck --no-daemon
