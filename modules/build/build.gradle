@@ -19,7 +19,8 @@ def integratedModules = [
         ':modules:scheduling',
         ':modules:tech-tree',
         ':modules:signage',
-        ':modules:provisions'
+        ':modules:provisions',
+        ':modules:update'
 ]
 
 // Preserve contentTesting in development runs; KasugaMonorepoPlugin only packages sourceSets.main.output into shadowJar.
