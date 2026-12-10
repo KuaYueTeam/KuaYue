@@ -7,12 +7,19 @@
         "BogeyStyleMessageMixin",
         "BucketItemMixin",
         "ConfigurationInitializationMixin",
-        "SignalBoundaryMixin"
+        "SignalBoundaryMixin",
+        "CarriageBogeyAccessor",
+        "CarriageContraptionAccessor",
+        "ContraptionAccessor",
+        "TrainAccessor",
+        "TrainMixin",
+        "ScheduleItemMixin"
     ],
     "client": [
         "client.CameraPoseMixin",
         "client.CreativeModeInventoryScreenAccessor",
         "client.CreativeModeInventoryScreenMixin",
+        "client.KasugaRailwayManagerClientMixin",
         "client.WorldOpenPackHistoryMixin"
     ],
     "injectors": {

@@ -1,0 +1,12 @@
+{
+  "sounds.kuayue.coupler": "Coupler link/unlink",
+  "gui.kuayue.coupler.can_divide": "Can be uncoupled here",
+  "gui.kuayue.coupler.cannot_divide": "Cannot be uncoupled here",
+  "gui.kuayue.carriage_height.title": "Carriage Height Adjustment",
+  "gui.kuayue.carriage_height.carriage": "Carriage #%s",
+  "gui.kuayue.carriage_height.value": "Height Offset: %s blocks",
+  "gui.kuayue.carriage_height.reset": "Reset",
+  "gui.kuayue.carriage_height.hint": "Sneak + Right-Click: Adjust Height",
+  "msg.kuayue.coupler.divide_success": "Successfully uncoupled",
+  "msg.kuayue.coupler.cannot_divide": "Cannot uncouple the train here"
+}
