@@ -1,16 +1,26 @@
 package cn.kycraft.kuayue.update;
 
+import cn.kycraft.kuayue.content.tech_tree.NodeLocation;
+import cn.kycraft.kuayue.content.tech_tree.UnlockState;
 import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
 import cn.kycraft.kuayue.coupling.conductor.AllConductorTypes;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
+import cn.kycraft.kuayue.parts.core.panel.signage.TrainPanelSignageBlockEntity;
+import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
+import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
+import cn.kycraft.kuayue.spi.signage.SignageTypes;
 import cn.kycraft.kuayue.update.legacy.LegacyBogeyAdditionalData;
+import cn.kycraft.kuayue.update.legacy.LegacyTechTreePlayerData;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyTrainAdditionalData;
+import cn.kycraft.kuayue.update.parts.TrainPartBlockEntityUpgrader;
+import cn.kycraft.kuayue.update.signage.EditablePanelToSignageUpgrader;
 import cn.kycraft.kuayue.update.tds.BogeyAdditionalDataToTdsUpgrader;
 import cn.kycraft.kuayue.update.tds.BogeyWeightDeviceSystem;
 import cn.kycraft.kuayue.update.tds.TrainAdditionalDataToTdsUpgrader;
+import cn.kycraft.kuayue.update.techtree.TechTreePlayerDataUpgrader;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import lib.kasuga.create.content.train.device.TrainDeviceManager;
@@ -18,6 +28,7 @@ import lib.kasuga.create.content.train.device.TrainDeviceSystem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -142,6 +153,111 @@ class UpdateModuleTest {
         BogeyWeightDeviceSystem reloaded = new BogeyWeightDeviceSystem(null);
         reloaded.read(roundTrip);
         assertEquals(bogeySystem.getEntries(), reloaded.getEntries());
+    }
+
+    @Test
+    void upgradesLegacyTechTreePlayerDataToUnlockState() {
+        UUID playerId = UUID.randomUUID();
+        CompoundTag legacyStore = new CompoundTag();
+        CompoundTag playerEntry = new CompoundTag();
+        playerEntry.putUUID("id", playerId);
+
+        CompoundTag data = new CompoundTag();
+        ListTag nodes = new ListTag();
+        nodes.add(StringTag.valueOf("kuayue:carriage.25b"));
+        nodes.add(StringTag.valueOf("invalid_node_without_colon"));
+        data.put("nodes", nodes);
+
+        ListTag unlockGroups = new ListTag();
+        unlockGroups.add(StringTag.valueOf("kuayue:carriage"));
+        data.put("unlock_groups", unlockGroups);
+
+        ListTag visibleGroups = new ListTag();
+        visibleGroups.add(StringTag.valueOf("kuayue:locomotive"));
+        data.put("visible_groups", visibleGroups);
+
+        ListTag visibleNodes = new ListTag();
+        visibleNodes.add(StringTag.valueOf("kuayue:locomotive.df11g"));
+        data.put("visible_nodes", visibleNodes);
+
+        playerEntry.put("data", data);
+        legacyStore.put(playerId.toString(), playerEntry);
+
+        LegacyTechTreePlayerData parsed = LegacyTechTreePlayerData.fromTag(legacyStore);
+        LegacyTechTreePlayerData.LegacyPlayerProgress legacyProgress = parsed.getPlayer(playerId);
+        assertNotNull(legacyProgress);
+
+        TechTreePlayerDataUpgrader upgrader = new TechTreePlayerDataUpgrader();
+        UnlockState state = new UnlockState();
+        // Existing 2.0 unlock must be preserved when merging 1.0 progress.
+        NodeLocation existingV2Node = new NodeLocation("kuayue", "carriage", "25t");
+        state.unlocked.add(existingV2Node);
+
+        upgrader.mergeInto(legacyProgress, state);
+
+        assertTrue(state.hasUnlocked(existingV2Node));
+        assertTrue(state.hasUnlocked(new NodeLocation("kuayue", "carriage", "25b")));
+        assertEquals(2, state.unlocked.size());
+        assertTrue(state.unlockedGroups.contains(ResourceLocation.fromNamespaceAndPath("kuayue", "carriage")));
+        assertTrue(state.visibleGroups.contains(ResourceLocation.fromNamespaceAndPath("kuayue", "locomotive")));
+        assertTrue(state.visibleNodes.contains(new NodeLocation("kuayue", "locomotive", "df11g")));
+    }
+
+    @Test
+    void upgradesLegacyEditablePanelAndTrainPartBlockEntities() {
+        // 1. EditablePanelEntity (Laquered board) with out-of-range 1.0 color & offset
+        CompoundTag legacyLaquered = new CompoundTag();
+        legacyLaquered.putString("id", TrainPartBlockEntityUpgrader.LEGACY_EDITABLE_PANEL_ID);
+        CompoundTag legacyData = new CompoundTag();
+        legacyData.putString("left_top", "广州");
+        legacyData.putString("right_top", "北京西");
+        legacyData.putString("train_number", "Z36");
+        legacyData.putInt("color", 16776961); // 1.0 YELLOW (> 0xFFFFFF)
+        legacyData.putFloat("offset_x", 25.0f);
+        legacyLaquered.put("data", legacyData);
+
+        TrainPartBlockEntityUpgrader dispatcher = new TrainPartBlockEntityUpgrader();
+        CompoundTag upgradedBoard = dispatcher.upgrade(legacyLaquered);
+
+        assertEquals(SignageTypes.LAQUERED_BOARD.toString(),
+                upgradedBoard.getString(TrainPanelSignageBlockEntity.TAG_SIGNAGE_TYPE));
+        CompoundTag boardData = upgradedBoard.getCompound(TrainPanelSignageBlockEntity.TAG_DATA);
+        assertTrue(LaqueredBoardData.isValidTag(boardData));
+        assertEquals("广州", boardData.getString("left_top"));
+        assertEquals("Z36", boardData.getString("train_number"));
+        assertEquals(LaqueredBoardData.MAX_OFFSET_ABS, boardData.getFloat("offset_x"), 0.001f);
+
+        // 2. EditablePanelEntity (Carriage type) via explicit edit_type hint
+        CompoundTag legacyType = new CompoundTag();
+        CompoundTag typeData = new CompoundTag();
+        typeData.putString("data0", "软卧车");
+        typeData.putString("data2", "RW");
+        typeData.putString("data3", "25T");
+        typeData.putBoolean("revert", true);
+        legacyType.put("data", typeData);
+
+        EditablePanelToSignageUpgrader signageUpgrader = new EditablePanelToSignageUpgrader();
+        CompoundTag upgradedType = signageUpgrader.upgrade(legacyType, "TYPE");
+        assertEquals(SignageTypes.CARRIAGE_TYPE.toString(),
+                upgradedType.getString(TrainPanelSignageBlockEntity.TAG_SIGNAGE_TYPE));
+        assertTrue(CarriageTypeSignData.isValidTag(upgradedType.getCompound(TrainPanelSignageBlockEntity.TAG_DATA)));
+
+        // 3. Pantograph & CompanyTrain BlockEntity normalization
+        CompoundTag legacyPanto = new CompoundTag();
+        legacyPanto.putString("id", TrainPartBlockEntityUpgrader.LEGACY_PANTOGRAPH_ID);
+        legacyPanto.putBoolean("open", true);
+        legacyPanto.putDouble("trans_y", Double.NaN);
+        CompoundTag upgradedPanto = dispatcher.upgrade(legacyPanto);
+        assertTrue(upgradedPanto.getBoolean("open"));
+        assertEquals(-0.5d, upgradedPanto.getDouble("trans_y"), 0.001d);
+
+        CompoundTag legacyCompany = new CompoundTag();
+        legacyCompany.putString("id", TrainPartBlockEntityUpgrader.LEGACY_COMPANY_TRAIN_ID);
+        legacyCompany.putInt("px", 1);
+        legacyCompany.putInt("py", 2);
+        legacyCompany.putInt("pz", 3);
+        CompoundTag upgradedCompany = dispatcher.upgrade(legacyCompany);
+        assertEquals("EAST", upgradedCompany.getString("direction"));
     }
 
     private static CompoundTag buildLegacyTrainExtensionStore(UUID trainId) {

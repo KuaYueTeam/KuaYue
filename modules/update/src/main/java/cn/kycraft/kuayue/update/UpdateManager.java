@@ -1,32 +1,46 @@
 package cn.kycraft.kuayue.update;
 
+import cn.kycraft.kuayue.content.tech_tree.PlayerProgress;
+import cn.kycraft.kuayue.content.tech_tree.UnlockState;
 import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.update.legacy.LegacyBogeyAdditionalData;
+import cn.kycraft.kuayue.update.legacy.LegacyBogeyExtensionReloadListener;
+import cn.kycraft.kuayue.update.legacy.LegacyTechTreePlayerData;
+import cn.kycraft.kuayue.update.legacy.LegacyTechTreePlayerData.LegacyPlayerProgress;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyCooldownData;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyTrainAdditionalData;
+import cn.kycraft.kuayue.update.parts.TrainPartBlockEntityUpgrader;
+import cn.kycraft.kuayue.update.signage.EditablePanelToSignageUpgrader;
 import cn.kycraft.kuayue.update.tds.BogeyAdditionalDataToTdsUpgrader;
 import cn.kycraft.kuayue.update.tds.BogeyWeightDeviceSystem;
 import cn.kycraft.kuayue.update.tds.TrainAdditionalDataToTdsUpgrader;
+import cn.kycraft.kuayue.update.techtree.TechTreePlayerDataUpgrader;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
+import com.simibubi.create.content.trains.entity.Carriage;
+import com.simibubi.create.content.trains.entity.CarriageBogey;
 import com.simibubi.create.content.trains.entity.Train;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.storage.LevelResource;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -41,6 +55,12 @@ public final class UpdateManager {
 
     private final TrainAdditionalDataToTdsUpgrader trainUpgrader = new TrainAdditionalDataToTdsUpgrader();
     private final BogeyAdditionalDataToTdsUpgrader bogeyUpgrader = new BogeyAdditionalDataToTdsUpgrader();
+    private final TechTreePlayerDataUpgrader techTreeUpgrader = new TechTreePlayerDataUpgrader();
+    private final EditablePanelToSignageUpgrader signageUpgrader = new EditablePanelToSignageUpgrader();
+    private final TrainPartBlockEntityUpgrader trainPartBlockEntityUpgrader = new TrainPartBlockEntityUpgrader();
+    private final LegacyBogeyExtensionReloadListener bogeyReloadListener = new LegacyBogeyExtensionReloadListener();
+
+    private @Nullable LegacyTechTreePlayerData cachedLegacyTechTreeData;
 
     private UpdateManager() {}
 
@@ -56,8 +76,24 @@ public final class UpdateManager {
         return bogeyUpgrader;
     }
 
+    public TechTreePlayerDataUpgrader techTreeUpgrader() {
+        return techTreeUpgrader;
+    }
+
+    public EditablePanelToSignageUpgrader signageUpgrader() {
+        return signageUpgrader;
+    }
+
+    public TrainPartBlockEntityUpgrader trainPartBlockEntityUpgrader() {
+        return trainPartBlockEntityUpgrader;
+    }
+
+    public LegacyBogeyExtensionReloadListener bogeyReloadListener() {
+        return bogeyReloadListener;
+    }
+
     /**
-     * Runs all automatic world-level 1.0 -> 2.0 upgrades when a server finishes starting.
+     * Runs all automatic world-level P0 1.0 -> 2.0 upgrades when a server finishes starting.
      */
     public void runServerUpgrades(MinecraftServer server) {
         ServerLevel overworld = server.overworld();
@@ -65,9 +101,83 @@ public final class UpdateManager {
             return;
         }
         UpdateHistorySavedData history = UpdateHistorySavedData.get(overworld);
+
+        // P0 #1: TrainAdditionalData (train_extension_store.dat) -> TDS CouplingDeviceSystem
         if (!history.isCompleted(TrainAdditionalDataToTdsUpgrader.ID)) {
             int migrated = migrateLegacyTrainExtensionStore(server);
             history.markCompleted(TrainAdditionalDataToTdsUpgrader.ID, migrated);
+        }
+
+        // P0 #2: BogeyAdditionalData (bogey_extension/*.json) -> TDS BogeyWeightDeviceSystem
+        if (!history.isCompleted(BogeyAdditionalDataToTdsUpgrader.ID) && !bogeyReloadListener.isEmpty()) {
+            int migrated = bindLoadedBogeyDataToTrains(Create.RAILWAYS.trains);
+            history.markCompleted(BogeyAdditionalDataToTdsUpgrader.ID, migrated);
+        }
+
+        // P0 #3: Pre-load legacy tech_tree_data.dat so each player is migrated on login
+        cachedLegacyTechTreeData = loadLegacyTechTreeStore(server);
+    }
+
+    /**
+     * Clears per-server cached legacy snapshots on server stop.
+     */
+    public void onServerStopped() {
+        cachedLegacyTechTreeData = null;
+    }
+
+    /**
+     * Migrates a single player's KuaYue 1.0 tech tree progress into their 2.0 {@code kuayue:tech_tree}
+     * attachment on login (idempotent per player UUID).
+     */
+    public boolean migratePlayerTechTreeOnLogin(ServerPlayer player) {
+        if (cachedLegacyTechTreeData == null) {
+            return false;
+        }
+        LegacyPlayerProgress legacy = cachedLegacyTechTreeData.getPlayer(player.getUUID());
+        if (legacy == null) {
+            return false;
+        }
+        ServerLevel overworld = player.server.overworld();
+        if (overworld == null) {
+            return false;
+        }
+        UpdateHistorySavedData history = UpdateHistorySavedData.get(overworld);
+        String recordKey = TechTreePlayerDataUpgrader.ID + ":" + player.getUUID();
+        if (history.isCompleted(recordKey)) {
+            return false;
+        }
+        UnlockState target = PlayerProgress.of(player);
+        techTreeUpgrader.mergeInto(legacy, target);
+        history.markCompleted(recordKey, legacy.unlockedNodes().size());
+        LOGGER.info(
+                "Migrated KuaYue 1.0 tech tree progress for player {} ({} nodes, {} groups).",
+                player.getGameProfile().getName(),
+                legacy.unlockedNodes().size(),
+                legacy.unlockedGroups().size()
+        );
+        return true;
+    }
+
+    /**
+     * Reads KuaYue 1.0's {@code data/tech_tree_data.dat} if present.
+     */
+    public @Nullable LegacyTechTreePlayerData loadLegacyTechTreeStore(MinecraftServer server) {
+        Path legacyFile = server.getWorldPath(LevelResource.ROOT)
+                .resolve("data")
+                .resolve(LegacyTechTreePlayerData.LEGACY_SAVED_DATA_KEY + ".dat");
+        if (!Files.isRegularFile(legacyFile)) {
+            return null;
+        }
+        try {
+            CompoundTag fileTag = NbtIo.readCompressed(legacyFile, NbtAccounter.unlimitedHeap());
+            CompoundTag dataTag = fileTag.contains("data") ? fileTag.getCompound("data") : fileTag;
+            LegacyTechTreePlayerData parsed = LegacyTechTreePlayerData.fromTag(dataTag);
+            LOGGER.info("Loaded {} legacy KuaYue 1.0 tech tree player records from {}.",
+                    parsed.players().size(), legacyFile);
+            return parsed;
+        } catch (IOException e) {
+            LOGGER.error("Failed to read legacy KuaYue 1.0 tech_tree_data.dat at {}", legacyFile, e);
+            return null;
         }
     }
 
@@ -151,6 +261,46 @@ public final class UpdateManager {
             }
         }
         return migrated;
+    }
+
+    /**
+     * Inspects all live trains' bogeys and binds matching 1.0 {@code bogey_extension/*.json} entries
+     * into each train's 2.0 TDS {@link BogeyWeightDeviceSystem}.
+     */
+    public int bindLoadedBogeyDataToTrains(Map<UUID, Train> trains) {
+        if (bogeyReloadListener.isEmpty()) {
+            return 0;
+        }
+        int migratedTrains = 0;
+        for (Train train : trains.values()) {
+            BogeyWeightDeviceSystem device = BogeyWeightDeviceSystem.getOrCreate(train);
+            if (device == null || !device.getEntries().isEmpty()) {
+                continue;
+            }
+            Map<BogeyWeightDeviceSystem.BogeyKey, LegacyBogeyAdditionalData> matched = new LinkedHashMap<>();
+            for (Carriage carriage : train.carriages) {
+                for (CarriageBogey bogey : carriage.bogeys) {
+                    if (bogey == null || bogey.getStyle() == null || bogey.getSize() == null) {
+                        continue;
+                    }
+                    ResourceLocation styleId = bogey.getStyle().id;
+                    ResourceLocation sizeId = bogey.getSize().id();
+                    LegacyBogeyAdditionalData legacy = bogeyReloadListener.get(styleId, sizeId);
+                    if (legacy != null) {
+                        matched.put(new BogeyWeightDeviceSystem.BogeyKey(styleId, sizeId), legacy);
+                    }
+                }
+            }
+            if (!matched.isEmpty()) {
+                bogeyUpgrader.applyToSystem(matched.values(), device);
+                migratedTrains++;
+            }
+        }
+        if (migratedTrains > 0) {
+            LOGGER.info("Bound legacy 1.0 bogey_extension data into TDS BogeyWeightDeviceSystem for {} trains.",
+                    migratedTrains);
+        }
+        return migratedTrains;
     }
 
     /**
