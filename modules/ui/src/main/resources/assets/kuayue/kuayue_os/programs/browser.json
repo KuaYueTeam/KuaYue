@@ -1,0 +1,7 @@
+{
+  "entry": "kuayue:browser",
+  "title": "浏览器",
+  "icon": "kuayue:web",
+  "order": -7,
+  "folder": "附件"
+}

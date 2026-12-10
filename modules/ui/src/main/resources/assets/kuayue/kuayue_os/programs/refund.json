@@ -1,0 +1,7 @@
+{
+  "entry": "kuayue:refund",
+  "title": "退票窗口",
+  "icon": "kuayue:ticket_refund",
+  "order": 20,
+  "folder": "TRS5.0"
+}
