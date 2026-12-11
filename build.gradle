@@ -14,7 +14,6 @@ subprojects {
     configurations.matching {
         it.name == 'runtimeClasspath'
                 || it.name == 'additionalRuntimeClasspath'
-                || it.name == 'shadowLibrary'
                 || (it.name.endsWith('RuntimeClasspath') && !it.name.startsWith('test'))
     }.configureEach { cfg ->
         cfg.exclude group: 'org.jgrapht', module: 'jgrapht-core'
