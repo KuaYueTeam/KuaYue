@@ -1,7 +1,9 @@
 package cn.kycraft.kuayue.update.tds;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.update.UpdateManager;
 import com.simibubi.create.content.trains.entity.Train;
+import lib.kasuga.create.compat.createconsist.TrainAssemblyChanged;
 import lib.kasuga.create.content.train.device.TrainDeviceManager;
 import lib.kasuga.create.content.train.device.TrainDeviceRegistry;
 import lib.kasuga.create.content.train.device.TrainDeviceSystem;
@@ -10,6 +12,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
@@ -147,6 +150,22 @@ public class BogeyWeightDeviceSystem extends TrainDeviceSystem {
             sum += entry.maxWeight();
         }
         return sum;
+    }
+
+    @Override
+    public void initializeServer(Level level) {
+        super.initializeServer(level);
+        if (manager != null && manager.getTrain() != null && entries.isEmpty()) {
+            UpdateManager.getInstance().bindLoadedBogeyDataToTrain(manager.getTrain(), false);
+        }
+    }
+
+    @Override
+    public void onConsistObserved(boolean identitiesReliable, @Nullable TrainAssemblyChanged mapping) {
+        super.onConsistObserved(identitiesReliable, mapping);
+        if (manager != null && manager.getTrain() != null) {
+            UpdateManager.getInstance().bindLoadedBogeyDataToTrain(manager.getTrain(), mapping != null);
+        }
     }
 
     @Override

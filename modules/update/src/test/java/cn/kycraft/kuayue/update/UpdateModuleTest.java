@@ -308,6 +308,54 @@ class UpdateModuleTest {
         assertEquals("kuayue:carriage.25b", customData.getString(BlueprintItemStackUpgrader.TAG_NODE));
     }
 
+    @Test
+    void reloadsBogeyExtensionJsonAndRebindsRuntimeBogeyWeightSystem() {
+        UpdateManager manager = UpdateManager.getInstance();
+        ResourceLocation styleId = ResourceLocation.fromNamespaceAndPath("kuayue", "pk209p");
+        ResourceLocation sizeId = ResourceLocation.fromNamespaceAndPath("create", "small");
+        BogeyWeightDeviceSystem.BogeyKey key = new BogeyWeightDeviceSystem.BogeyKey(styleId, sizeId);
+
+        long genBefore = manager.bogeyReloadListener().reloadGeneration();
+
+        // Initial load
+        JsonObject v1 = JsonParser.parseString("""
+                {
+                  "kuayue:pk209p": {
+                    "create:small": {
+                      "axle_count": 2,
+                      "max_weight_per_axle": 18.0
+                    }
+                  }
+                }
+                """).getAsJsonObject();
+        manager.bogeyReloadListener().loadFromJsonObjects(List.of(v1));
+        assertEquals(genBefore + 1, manager.bogeyReloadListener().reloadGeneration());
+
+        BogeyWeightDeviceSystem system = new BogeyWeightDeviceSystem(null);
+        assertTrue(manager.bindBogeyKeysToSystem(List.of(key), system, false));
+        assertEquals(36.0f, system.totalMaxWeight(), 0.001f);
+
+        // Second non-forced bind does not overwrite existing data
+        assertFalse(manager.bindBogeyKeysToSystem(List.of(key), system, false));
+
+        // Simulate /reload with updated axle weight
+        JsonObject v2 = JsonParser.parseString("""
+                {
+                  "kuayue:pk209p": {
+                    "create:small": {
+                      "axle_count": 2,
+                      "max_weight_per_axle": 22.5
+                    }
+                  }
+                }
+                """).getAsJsonObject();
+        manager.bogeyReloadListener().loadFromJsonObjects(List.of(v2));
+        assertEquals(genBefore + 2, manager.bogeyReloadListener().reloadGeneration());
+
+        assertTrue(manager.bindBogeyKeysToSystem(List.of(key), system, true));
+        assertEquals(45.0f, system.totalMaxWeight(), 0.001f);
+    }
+
     private static CompoundTag buildLegacyTrainExtensionStore(UUID trainId) {
         CompoundTag store = new CompoundTag();
         CompoundTag trainTag = new CompoundTag();

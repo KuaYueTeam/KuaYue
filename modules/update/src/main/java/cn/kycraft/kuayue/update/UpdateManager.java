@@ -43,8 +43,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Central coordinator for KuaYue 1.0 -> 2.0 data model upgrades.
@@ -63,9 +66,12 @@ public final class UpdateManager {
     private final BlueprintTableUpgrader blueprintTableUpgrader = new BlueprintTableUpgrader();
     private final LegacyBogeyExtensionReloadListener bogeyReloadListener = new LegacyBogeyExtensionReloadListener();
 
-    private @Nullable LegacyTechTreePlayerData cachedLegacyTechTreeData;
+    private final AtomicBoolean pendingBogeyRebind = new AtomicBoolean(false);
+    private final Map<UUID, LegacyPlayerProgress> pendingLegacyTechTreePlayers = new ConcurrentHashMap<>();
 
-    private UpdateManager() {}
+    private UpdateManager() {
+        bogeyReloadListener.setOnReloaded(() -> pendingBogeyRebind.set(true));
+    }
 
     public static UpdateManager getInstance() {
         return INSTANCE;
@@ -125,26 +131,43 @@ public final class UpdateManager {
             history.markCompleted(BogeyAdditionalDataToTdsUpgrader.ID, migrated);
         }
 
-        // P0 #3: Pre-load legacy tech_tree_data.dat so each player is migrated on login
-        cachedLegacyTechTreeData = loadLegacyTechTreeStore(server);
+        // P0 #3: Pre-load legacy tech_tree_data.dat so each player is migrated on login (and evicted once migrated)
+        pendingLegacyTechTreePlayers.clear();
+        LegacyTechTreePlayerData legacyTechTree = loadLegacyTechTreeStore(server);
+        if (legacyTechTree != null) {
+            pendingLegacyTechTreePlayers.putAll(legacyTechTree.players());
+        }
     }
 
     /**
-     * Clears per-server cached legacy snapshots on server stop.
+     * Clears per-server cached legacy snapshots and reload state on server stop to prevent cross-world leakage.
      */
     public void onServerStopped() {
-        cachedLegacyTechTreeData = null;
+        pendingLegacyTechTreePlayers.clear();
+        bogeyReloadListener.clear();
+        pendingBogeyRebind.set(false);
+    }
+
+    /**
+     * Flushes a pending {@code /reload} rebind onto all live trains on the server main thread.
+     * Newly assembled trains are bound reactively via {@link BogeyWeightDeviceSystem#initializeServer}
+     * and {@link BogeyWeightDeviceSystem#onConsistObserved} instead of periodic tick polling.
+     */
+    public void onServerTick(MinecraftServer server) {
+        if (!pendingBogeyRebind.compareAndSet(true, false)) {
+            return;
+        }
+        if (!bogeyReloadListener.isEmpty()) {
+            bindLoadedBogeyDataToTrains(Create.RAILWAYS.trains, true);
+        }
     }
 
     /**
      * Migrates a single player's KuaYue 1.0 tech tree progress into their 2.0 {@code kuayue:tech_tree}
-     * attachment on login (idempotent per player UUID).
+     * attachment on login (idempotent per player UUID, evicting the cached entry once migrated).
      */
     public boolean migratePlayerTechTreeOnLogin(ServerPlayer player) {
-        if (cachedLegacyTechTreeData == null) {
-            return false;
-        }
-        LegacyPlayerProgress legacy = cachedLegacyTechTreeData.getPlayer(player.getUUID());
+        LegacyPlayerProgress legacy = pendingLegacyTechTreePlayers.get(player.getUUID());
         if (legacy == null) {
             return false;
         }
@@ -155,11 +178,13 @@ public final class UpdateManager {
         UpdateHistorySavedData history = UpdateHistorySavedData.get(overworld);
         String recordKey = TechTreePlayerDataUpgrader.ID + ":" + player.getUUID();
         if (history.isCompleted(recordKey)) {
+            pendingLegacyTechTreePlayers.remove(player.getUUID());
             return false;
         }
         UnlockState target = PlayerProgress.of(player);
         techTreeUpgrader.mergeInto(legacy, target);
         history.markCompleted(recordKey, legacy.unlockedNodes().size());
+        pendingLegacyTechTreePlayers.remove(player.getUUID());
         LOGGER.info(
                 "Migrated KuaYue 1.0 tech tree progress for player {} ({} nodes, {} groups).",
                 player.getGameProfile().getName(),
@@ -276,42 +301,90 @@ public final class UpdateManager {
 
     /**
      * Inspects all live trains' bogeys and binds matching 1.0 {@code bogey_extension/*.json} entries
-     * into each train's 2.0 TDS {@link BogeyWeightDeviceSystem}.
+     * into each train's 2.0 TDS {@link BogeyWeightDeviceSystem} (only for trains not yet populated).
      */
     public int bindLoadedBogeyDataToTrains(Map<UUID, Train> trains) {
+        return bindLoadedBogeyDataToTrains(trains, false);
+    }
+
+    /**
+     * Inspects all live trains' bogeys and binds matching 1.0 {@code bogey_extension/*.json} entries
+     * into each train's 2.0 TDS {@link BogeyWeightDeviceSystem}.
+     *
+     * @param forceRefresh when {@code true} (e.g. after {@code /reload}), overwrites existing entries
+     *                     with the newly reloaded definitions.
+     */
+    public int bindLoadedBogeyDataToTrains(Map<UUID, Train> trains, boolean forceRefresh) {
         if (bogeyReloadListener.isEmpty()) {
             return 0;
         }
         int migratedTrains = 0;
         for (Train train : trains.values()) {
-            BogeyWeightDeviceSystem device = BogeyWeightDeviceSystem.getOrCreate(train);
-            if (device == null || !device.getEntries().isEmpty()) {
-                continue;
-            }
-            Map<BogeyWeightDeviceSystem.BogeyKey, LegacyBogeyAdditionalData> matched = new LinkedHashMap<>();
-            for (Carriage carriage : train.carriages) {
-                for (CarriageBogey bogey : carriage.bogeys) {
-                    if (bogey == null || bogey.getStyle() == null || bogey.getSize() == null) {
-                        continue;
-                    }
-                    ResourceLocation styleId = bogey.getStyle().id;
-                    ResourceLocation sizeId = bogey.getSize().id();
-                    LegacyBogeyAdditionalData legacy = bogeyReloadListener.get(styleId, sizeId);
-                    if (legacy != null) {
-                        matched.put(new BogeyWeightDeviceSystem.BogeyKey(styleId, sizeId), legacy);
-                    }
-                }
-            }
-            if (!matched.isEmpty()) {
-                bogeyUpgrader.applyToSystem(matched.values(), device);
+            if (bindLoadedBogeyDataToTrain(train, forceRefresh)) {
                 migratedTrains++;
             }
         }
         if (migratedTrains > 0) {
-            LOGGER.info("Bound legacy 1.0 bogey_extension data into TDS BogeyWeightDeviceSystem for {} trains.",
-                    migratedTrains);
+            LOGGER.info("Bound legacy 1.0 bogey_extension data into TDS BogeyWeightDeviceSystem for {} trains (forceRefresh={}).",
+                    migratedTrains, forceRefresh);
         }
         return migratedTrains;
+    }
+
+    /**
+     * Inspects a single train's bogeys and binds matching 1.0 {@code bogey_extension/*.json} entries
+     * into its 2.0 TDS {@link BogeyWeightDeviceSystem}.
+     */
+    public boolean bindLoadedBogeyDataToTrain(Train train, boolean forceRefresh) {
+        if (train == null || bogeyReloadListener.isEmpty()) {
+            return false;
+        }
+        BogeyWeightDeviceSystem device = BogeyWeightDeviceSystem.getOrCreate(train);
+        if (device == null || (!forceRefresh && !device.getEntries().isEmpty())) {
+            return false;
+        }
+        Map<BogeyWeightDeviceSystem.BogeyKey, LegacyBogeyAdditionalData> matched = new LinkedHashMap<>();
+        for (Carriage carriage : train.carriages) {
+            for (CarriageBogey bogey : carriage.bogeys) {
+                if (bogey == null || bogey.getStyle() == null || bogey.getSize() == null) {
+                    continue;
+                }
+                ResourceLocation styleId = bogey.getStyle().id;
+                ResourceLocation sizeId = bogey.getSize().id();
+                LegacyBogeyAdditionalData legacy = bogeyReloadListener.get(styleId, sizeId);
+                if (legacy != null) {
+                    matched.put(new BogeyWeightDeviceSystem.BogeyKey(styleId, sizeId), legacy);
+                }
+            }
+        }
+        if (matched.isEmpty()) {
+            return false;
+        }
+        bogeyUpgrader.applyToSystem(matched.values(), device);
+        return true;
+    }
+
+    /**
+     * Resolves matching loaded 1.0 {@code bogey_extension/*.json} entries for a set of bogey keys
+     * and applies them to a target {@link BogeyWeightDeviceSystem}.
+     */
+    public boolean bindBogeyKeysToSystem(
+            Collection<BogeyWeightDeviceSystem.BogeyKey> bogeyKeys,
+            BogeyWeightDeviceSystem target,
+            boolean forceRefresh
+    ) {
+        if (bogeyReloadListener.isEmpty() || (!forceRefresh && !target.getEntries().isEmpty())) {
+            return false;
+        }
+        List<LegacyBogeyAdditionalData> matched = bogeyKeys.stream()
+                .map(key -> bogeyReloadListener.get(key.styleId(), key.sizeId()))
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        if (matched.isEmpty()) {
+            return false;
+        }
+        bogeyUpgrader.applyToSystem(matched, target);
+        return true;
     }
 
     /**
