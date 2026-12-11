@@ -294,7 +294,8 @@ dependencies {
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
 
-    // jgrapht-core is already bundled inside kasuga_lib; do not duplicate it on the runtime/module path.
+    additionalRuntimeClasspath 'org.jgrapht:jgrapht-core:1.5.2'
+    shadowLibrary 'org.jgrapht:jgrapht-core:1.5.2'
 
     publishedJarMods("lib.kasuga:kasuga_lib:1.0.0") {
         useBundle(delegate)
@@ -313,7 +314,6 @@ dependencies {
 
     configurations.matching { it.name.startsWith("runtimeClasspath") || it.name == "additionalRuntimeClasspath" || it.name == "shadowLibrary" }.configureEach { cfg ->
         cfg.exclude group: 'lib.kasuga', module: 'utils'
-        cfg.exclude group: 'org.jgrapht', module: 'jgrapht-core'
     }
 }
 
