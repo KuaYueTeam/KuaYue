@@ -6,6 +6,8 @@ import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
+import cn.kycraft.kuayue.update.blueprint.BlueprintItemStackUpgrader;
+import cn.kycraft.kuayue.update.blueprint.BlueprintTableUpgrader;
 import cn.kycraft.kuayue.update.legacy.LegacyBogeyAdditionalData;
 import cn.kycraft.kuayue.update.legacy.LegacyBogeyExtensionReloadListener;
 import cn.kycraft.kuayue.update.legacy.LegacyTechTreePlayerData;
@@ -58,6 +60,7 @@ public final class UpdateManager {
     private final TechTreePlayerDataUpgrader techTreeUpgrader = new TechTreePlayerDataUpgrader();
     private final EditablePanelToSignageUpgrader signageUpgrader = new EditablePanelToSignageUpgrader();
     private final TrainPartBlockEntityUpgrader trainPartBlockEntityUpgrader = new TrainPartBlockEntityUpgrader();
+    private final BlueprintTableUpgrader blueprintTableUpgrader = new BlueprintTableUpgrader();
     private final LegacyBogeyExtensionReloadListener bogeyReloadListener = new LegacyBogeyExtensionReloadListener();
 
     private @Nullable LegacyTechTreePlayerData cachedLegacyTechTreeData;
@@ -86,6 +89,14 @@ public final class UpdateManager {
 
     public TrainPartBlockEntityUpgrader trainPartBlockEntityUpgrader() {
         return trainPartBlockEntityUpgrader;
+    }
+
+    public BlueprintTableUpgrader blueprintTableUpgrader() {
+        return blueprintTableUpgrader;
+    }
+
+    public BlueprintItemStackUpgrader blueprintItemUpgrader() {
+        return blueprintTableUpgrader.itemUpgrader();
     }
 
     public LegacyBogeyExtensionReloadListener bogeyReloadListener() {

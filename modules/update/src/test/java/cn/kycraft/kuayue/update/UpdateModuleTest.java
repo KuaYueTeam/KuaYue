@@ -11,6 +11,8 @@ import cn.kycraft.kuayue.parts.core.panel.signage.TrainPanelSignageBlockEntity;
 import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
 import cn.kycraft.kuayue.spi.signage.SignageTypes;
+import cn.kycraft.kuayue.update.blueprint.BlueprintItemStackUpgrader;
+import cn.kycraft.kuayue.update.blueprint.BlueprintTableUpgrader;
 import cn.kycraft.kuayue.update.legacy.LegacyBogeyAdditionalData;
 import cn.kycraft.kuayue.update.legacy.LegacyTechTreePlayerData;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData;
@@ -258,6 +260,52 @@ class UpdateModuleTest {
         legacyCompany.putInt("pz", 3);
         CompoundTag upgradedCompany = dispatcher.upgrade(legacyCompany);
         assertEquals("EAST", upgradedCompany.getString("direction"));
+    }
+
+    @Test
+    void upgradesLegacyBlueprintTableAndItemStacksToDataComponents() {
+        CompoundTag legacyTable = new CompoundTag();
+        legacyTable.putString("id", "kuayue:blueprint_table");
+
+        CompoundTag content = new CompoundTag();
+        CompoundTag slot0 = new CompoundTag();
+        slot0.putString("id", "kuayue:blueprint");
+        slot0.putByte("Count", (byte) 1);
+        CompoundTag itemTag = new CompoundTag();
+        itemTag.putString("node", "kuayue:carriage.25b");
+        slot0.put("tag", itemTag);
+        content.put("0", slot0);
+
+        CompoundTag slot1 = new CompoundTag();
+        slot1.putString("id", "minecraft:paper");
+        slot1.putByte("Count", (byte) 4);
+        content.put("1", slot1);
+
+        legacyTable.put("content", content);
+
+        BlueprintTableUpgrader upgrader = new BlueprintTableUpgrader();
+        BlueprintTableUpgrader.UpgradeResult result = upgrader.upgrade(legacyTable);
+
+        // Table BE now carries selected_group inferred from stored blueprint and drops legacy content container
+        assertFalse(result.tableBlockEntityTag().contains("content"));
+        assertEquals("kuayue:carriage", result.tableBlockEntityTag().getString(BlueprintTableUpgrader.TAG_SELECTED_GROUP));
+
+        // Extracted items are preserved and upgraded to 1.21.1 DataComponents
+        assertEquals(2, result.extractedItemTags().size());
+        CompoundTag upgradedBlueprint = result.extractedItemTags().stream()
+                .filter(t -> "kuayue:blueprint".equals(t.getString("id")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(1, upgradedBlueprint.getInt("count"));
+        assertFalse(upgradedBlueprint.contains("tag"));
+        assertEquals(
+                new NodeLocation("kuayue", "carriage", "25b"),
+                upgrader.itemUpgrader().extractNodeLocation(upgradedBlueprint)
+        );
+        CompoundTag customData = upgradedBlueprint
+                .getCompound(BlueprintItemStackUpgrader.TAG_COMPONENTS)
+                .getCompound(BlueprintItemStackUpgrader.COMPONENT_CUSTOM_DATA);
+        assertEquals("kuayue:carriage.25b", customData.getString(BlueprintItemStackUpgrader.TAG_NODE));
     }
 
     private static CompoundTag buildLegacyTrainExtensionStore(UUID trainId) {
