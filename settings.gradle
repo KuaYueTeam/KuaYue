@@ -37,4 +37,5 @@ include 'temporal:migration'
 findProject(':temporal:migration')?.name = 'migration'
 
 include ':modules:provisions'
+include ':modules:update'
 include ':modules:build'
