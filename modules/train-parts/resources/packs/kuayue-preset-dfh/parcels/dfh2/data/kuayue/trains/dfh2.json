@@ -1,0 +1,69 @@
+{
+  "trains": [
+    {
+      "id": "kuayue:dfh2",
+      "category": "locomotive",
+      "name_key": "parcel.kuayue.dfh2.name",
+      "description_key": "parcel.kuayue.dfh2.description",
+      "members": {
+        "blocks": [
+          "kuayue:dfh2_cab",
+          "kuayue:dfh2_head_ii",
+          "kuayue:dfh2_pilot_i",
+          "kuayue:dfh2_pilot_ii",
+          "kuayue:dfh2_cab_door_left",
+          "kuayue:dfh2_cab_door_right",
+          "kuayue:dfh2_walkway_door",
+          "kuayue:dfh2_walkway_rail",
+          "kuayue:dfh2_cab_rail",
+          "kuayue:dfh2_ladder",
+          "kuayue:dfh2_fuel_tank",
+          "kuayue:dfh2_roof_center",
+          "kuayue:dfh2_roof_window",
+          "kuayue:dfh2_roof_window_extended",
+          "kuayue:dfh2_roof_window_transition",
+          "kuayue:dfh2_roof_radiator",
+          "kuayue:dfh2_radiator_hatch",
+          "kuayue:dfh2_radiator_hatch_extended",
+          "kuayue:dfh2_equipment_wall_extended",
+          "kuayue:dfh2_equipment_wall_transition",
+          "kuayue:dfh2_equipment_door",
+          "kuayue:dfh2_radiator_intake",
+          "kuayue:dfh2_exhaust",
+          "kuayue:dfh2_roof_louver",
+          "kuayue:dfh2_side_floor",
+          "kuayue:dfh2_central_floor"
+        ],
+        "items": [],
+        "bogey_motions": [
+          "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+        ],
+        "item_tags": [
+          "kuayue:system/parcel/kuayue-preset-dfh/kuayue/dfh2"
+        ],
+        "bogey_sizes": [
+          "kuayue:dfh2_i",
+          "kuayue:dfh2_ii"
+        ],
+        "bogey_blocks": [
+          "kuayue:dfh2_i_bogey",
+          "kuayue:dfh2_ii_bogey"
+        ],
+        "bogey_models": [
+          "kuayue:bogey/dfh2_i",
+          "kuayue:bogey/dfh2_ii"
+        ],
+        "bogey_styles": [
+          "kuayue:loco"
+        ],
+        "bogey_style_variants": [
+          "kuayue:dfh2_loco"
+        ]
+      },
+      "creative": {
+        "tab": "kuayue:kuayue_loco",
+        "icon_item": "kuayue:dfh2_head_ii"
+      }
+    }
+  ]
+}

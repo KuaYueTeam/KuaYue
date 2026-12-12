@@ -1,0 +1,529 @@
+{
+  "shapes": [
+    {
+      "id": "kuayue:dfh2/shapes/cab",
+      "nodes": {
+        "cab_floor": [0,8,0,16,10,16]
+      },
+      "output": "cab_floor"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/head_ii",
+      "nodes": {
+        "nose_sill": [0,0,0,16,2,16]
+      },
+      "output": "nose_sill"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/pilot_i",
+      "nodes": {
+        "anchor": [0,0,0,16,16,16]
+      },
+      "output": "anchor"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/pilot_ii",
+      "nodes": {
+        "anchor": [0,0,0,16,16,16]
+      },
+      "output": "anchor"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/cab_door_left",
+      "nodes": {
+        "panel_segment_1": [0,3.0,0,3.5,22.0,1.5],
+        "panel_segment_2": [0,21.5,0.5,2.5,22.5,1.5],
+        "panel_segment_3": [0,22.0,0,1,32,1.5],
+        "panel_segment_4": [0,31,0,3.5,32,1.5],
+        "panel_segment_5": [1.5,22.5,0.5,3.0,32,1.5],
+        "panel_segment_6": [2.0,22.0,0,3.5,32,1.5],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5",
+            "panel_segment_6"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/cab_door_left_open",
+      "nodes": {
+        "panel_segment_1": [2.5,3.0,0,4.0,22.0,8.5],
+        "panel_segment_2": [2.5,22.0,0,4.0,32,1.5],
+        "panel_segment_3": [2.5,22.0,7.0,4.0,32,8.5],
+        "panel_segment_4": [2.5,31,0,4.0,32,8.5],
+        "panel_segment_5": [3.0,21.5,1.0,4.0,22.5,7.5],
+        "panel_segment_6": [3.0,22.5,0.5,4.0,32,2.0],
+        "panel_segment_7": [3.0,22.5,6.5,4.0,32,8.0],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5",
+            "panel_segment_6",
+            "panel_segment_7"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/cab_door_right",
+      "nodes": {
+        "panel_segment_1": [0,3.0,0,1.5,22.0,8.0],
+        "panel_segment_2": [0,22.0,0,1.5,32,1],
+        "panel_segment_3": [0,22.0,7.0,1.5,32,8.0],
+        "panel_segment_4": [0,31,0,1.5,32,8.0],
+        "panel_segment_5": [0.5,21.5,1.0,1.5,22.5,7.0],
+        "panel_segment_6": [0.5,22.5,0.5,1.5,32,1.5],
+        "panel_segment_7": [0.5,22.5,6.5,1.5,32,7.5],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5",
+            "panel_segment_6",
+            "panel_segment_7"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/cab_door_right_open",
+      "nodes": {
+        "panel_segment_1": [0,3.0,0,8.5,22.0,1],
+        "panel_segment_2": [0,22.0,0,1.5,32,1],
+        "panel_segment_3": [0,31,0,8.5,32,1],
+        "panel_segment_4": [0.5,22.5,0,2.0,32,1],
+        "panel_segment_5": [1.0,21.5,0,7.5,22.5,1],
+        "panel_segment_6": [6.5,22.5,0,8.0,32,1],
+        "panel_segment_7": [7.0,22.0,0,8.5,32,1],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5",
+            "panel_segment_6",
+            "panel_segment_7"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/walkway_door",
+      "nodes": {
+        "panel_segment_1": [0.5,3.0,8.5,9.0,22.0,10.0],
+        "panel_segment_2": [0.5,22.0,8.5,2.0,32,10.0],
+        "panel_segment_3": [0.5,31,8.5,9.0,32,10.0],
+        "panel_segment_4": [1.0,22.5,9.0,2.5,32,10.0],
+        "panel_segment_5": [1.5,21.5,9.0,8.0,22.5,10.0],
+        "panel_segment_6": [7.0,22.5,9.0,8.5,32,10.0],
+        "panel_segment_7": [7.5,22.0,8.5,9.0,32,10.0],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5",
+            "panel_segment_6",
+            "panel_segment_7"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/walkway_door_open",
+      "nodes": {
+        "panel_segment_1": [8.0,3.0,9.0,9.5,22.0,16],
+        "panel_segment_2": [8.0,22.0,9.0,9.5,32,10.5],
+        "panel_segment_3": [8.0,22.0,15,9.5,32,16],
+        "panel_segment_4": [8.0,31,9.0,9.5,32,16],
+        "panel_segment_5": [8.5,21.5,10.0,9.5,22.5,16],
+        "panel_segment_6": [8.5,22.5,9.5,9.5,32,11.0],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5",
+            "panel_segment_6"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/walkway_rail",
+      "nodes": {
+        "panel_segment_1": [0,0,15,1,16,16],
+        "panel_segment_2": [0,15,15,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/cab_rail",
+      "nodes": {
+        "panel_segment_1": [0,0,15,1,16,16],
+        "panel_segment_2": [0,15,15,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/ladder",
+      "nodes": {
+        "panel_segment_1": [4.0,0,0,16,16,16]
+      },
+      "output": "panel_segment_1"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/fuel_tank",
+      "nodes": {
+        "anchor": [0,0,0,16,16,16]
+      },
+      "output": "anchor"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_center",
+      "nodes": {
+        "roof_slab": [0,0,0,16,8,16]
+      },
+      "output": "roof_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_window",
+      "nodes": {
+        "roof_slab": [0,0,0,16,8,16]
+      },
+      "output": "roof_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_window_extended",
+      "nodes": {
+        "roof_slab": [0,0,0,16,8,16]
+      },
+      "output": "roof_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_window_transition",
+      "nodes": {
+        "roof_slab": [0,0,0,16,8,16]
+      },
+      "output": "roof_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_radiator",
+      "nodes": {
+        "roof_slab": [0,0,0,16,8,16]
+      },
+      "output": "roof_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/radiator_hatch",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [1.0,0,9.0,15.0,1,13.0],
+        "panel_segment_3": [1.0,1.0,9.0,8.0,16,11.0],
+        "panel_segment_4": [8.0,1.0,9.0,15.0,16,11.0],
+        "panel_segment_5": [15,0,9.0,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/radiator_hatch_open",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [0,1.0,10.0,2.0,16,16],
+        "panel_segment_3": [1.0,0,9.0,15.0,1,13.0],
+        "panel_segment_4": [14.0,1.0,10.0,16,16,16],
+        "panel_segment_5": [15,0,9.0,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/radiator_hatch_extended",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [0,0,9.0,8.0,1,13.0],
+        "panel_segment_3": [1.0,1.0,9.0,8.0,16,11.0],
+        "panel_segment_4": [8.0,0,9.0,9.0,16,16],
+        "panel_segment_5": [9.0,0,9.0,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/radiator_hatch_extended_open",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [0,0,9.0,8.0,1,13.0],
+        "panel_segment_3": [7.0,1.0,10.0,9.0,16,16],
+        "panel_segment_4": [8.0,0,9.0,9.0,16,16],
+        "panel_segment_5": [9.0,0,9.0,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/equipment_wall_extended",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [0,0,9.0,8.0,1,13.0],
+        "panel_segment_3": [1.0,1.0,9.0,8.0,16,11.0],
+        "panel_segment_4": [8.0,0,9.0,9.0,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/equipment_wall_extended_open",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [0,0,9.0,8.0,1,13.0],
+        "panel_segment_3": [7.0,1.0,10.0,9.0,16,16],
+        "panel_segment_4": [8.0,0,9.0,9.0,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/equipment_wall_transition",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [1.0,0,9.0,15.0,1,13.0],
+        "panel_segment_3": [1.0,1.0,9.0,8.0,16,11.0],
+        "panel_segment_4": [8.0,1.0,9.0,15.0,16,11.0],
+        "panel_segment_5": [15,0,9.0,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/equipment_wall_transition_open",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [0,1.0,10.0,2.0,16,16],
+        "panel_segment_3": [1.0,0,9.0,15.0,1,13.0],
+        "panel_segment_4": [14.0,1.0,10.0,16,16,16],
+        "panel_segment_5": [15,0,9.0,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/equipment_door",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [1.0,0,9.0,15.0,1,13.0],
+        "panel_segment_3": [1.0,1.0,9.0,8.0,16,11.0],
+        "panel_segment_4": [8.0,1.0,9.0,15.0,16,11.0],
+        "panel_segment_5": [15,0,9.0,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/equipment_door_open",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,1,16,16],
+        "panel_segment_2": [0,1.0,10.0,2.0,16,16],
+        "panel_segment_3": [1.0,0,9.0,15.0,1,13.0],
+        "panel_segment_4": [14.0,1.0,10.0,16,16,16],
+        "panel_segment_5": [15,0,9.0,16,16,16],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/radiator_intake",
+      "nodes": {
+        "panel_segment_1": [0,0,9.0,16,16,16],
+        "panel_segment_2": [0,1.0,8.0,16,2.0,9.0],
+        "panel_segment_3": [0,2.0,8.0,1,16,9.0],
+        "panel_segment_4": [0,15,8.0,16,16,9.0],
+        "panel_segment_5": [11.5,2.0,8.5,13.0,16,9.5],
+        "panel_segment_6": [15,2.0,8.0,16,16,9.0],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2",
+            "panel_segment_3",
+            "panel_segment_4",
+            "panel_segment_5",
+            "panel_segment_6"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/exhaust",
+      "nodes": {
+        "panel_segment_1": [0,5.0,0,16,9.0,16],
+        "panel_segment_2": [4.5,8.0,4.0,11.5,11.0,10.0],
+        "collision": {
+          "op": "union",
+          "args": [
+            "panel_segment_1",
+            "panel_segment_2"
+          ]
+        }
+      },
+      "output": "collision"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_louver",
+      "nodes": {
+        "roof_slab": [0,0,0,16,8,16]
+      },
+      "output": "roof_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_louver_open",
+      "nodes": {
+        "roof_slab": [0,0,0,16,8,16]
+      },
+      "output": "roof_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/side_floor",
+      "nodes": {
+        "floor_slab": [0,0,0,16,8,16]
+      },
+      "output": "floor_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/central_floor",
+      "nodes": {
+        "floor_slab": [0,8,0,16,16,16]
+      },
+      "output": "floor_slab"
+    }
+  ]
+}

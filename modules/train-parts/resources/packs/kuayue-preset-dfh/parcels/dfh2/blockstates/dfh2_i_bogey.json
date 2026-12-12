@@ -1,0 +1,18 @@
+{
+  "variants": {
+    "axis=x,waterlogged=false": {
+      "model": "kuayue:block/dfh2/bogey_i"
+    },
+    "axis=x,waterlogged=true": {
+      "model": "kuayue:block/dfh2/bogey_i"
+    },
+    "axis=z,waterlogged=false": {
+      "model": "kuayue:block/dfh2/bogey_i",
+      "y": 90
+    },
+    "axis=z,waterlogged=true": {
+      "model": "kuayue:block/dfh2/bogey_i",
+      "y": 90
+    }
+  }
+}
