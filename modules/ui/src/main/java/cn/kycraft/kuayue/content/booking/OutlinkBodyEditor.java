@@ -16,12 +16,25 @@ final class OutlinkBodyEditor extends AbstractScrollWidget {
     private static final int LINE_HEIGHT = 10;
     private final Font font;
     private final Text text;
+    private final String placeholder;
+    private final int limit, background, ink;
+    private final boolean showCount;
 
     OutlinkBodyEditor(Font font, int x, int y, int width, int height) {
-        super(x, y, width, height, Component.literal("邮件正文"));
+        this(font, x, y, width, height, "邮件正文", "在此输入邮件正文", LIMIT, TrsSkin.WHITE, TrsSkin.BLACK);
+    }
+
+    OutlinkBodyEditor(Font font, int x, int y, int width, int height, String label, String placeholder,
+                     int limit, int background, int ink) {
+        super(x, y, width, height, Component.literal(label));
         this.font = font;
+        this.placeholder = placeholder;
+        this.limit = limit;
+        this.background = background;
+        this.ink = ink;
+        showCount = !placeholder.isEmpty();
         text = new Text(font, width - totalInnerPadding() - 1);
-        text.setCharacterLimit(LIMIT);
+        text.setCharacterLimit(limit);
         text.setCursorListener(this::revealCursor);
     }
 
@@ -29,7 +42,7 @@ final class OutlinkBodyEditor extends AbstractScrollWidget {
     void setValue(String value) { text.setValue(value); }
 
     @Override protected void renderBackground(GuiGraphics g) {
-        TrsSkin.rect(g, getX(), getY(), getWidth(), getHeight(), TrsSkin.WHITE);
+        TrsSkin.rect(g, getX(), getY(), getWidth(), getHeight(), background);
         TrsSkin.sunken(g, getX(), getY(), getWidth(), getHeight());
     }
 
@@ -38,7 +51,7 @@ final class OutlinkBodyEditor extends AbstractScrollWidget {
         int y = getY() + innerPadding();
         String value = text.value();
         if (value.isEmpty() && !isFocused()) {
-            g.drawString(font, "在此输入邮件正文", x, y, TrsSkin.SILVER_DARK, false);
+            g.drawString(font, placeholder, x, y, TrsSkin.SILVER_DARK, false);
             return;
         }
         var selection = text.hasSelection() && isFocused() ? text.selection() : null;
@@ -52,12 +65,12 @@ final class OutlinkBodyEditor extends AbstractScrollWidget {
                 int end = Math.min(to, selection.endIndex());
                 int left = x + font.width(value.substring(from, start));
                 int right = x + font.width(value.substring(from, end)) + (selection.endIndex() > to ? 3 : 0);
-                TrsSkin.rect(g, left, y - 1, right - left, LINE_HEIGHT, 0xFFBED5F4);
+                TrsSkin.rect(g, left, y - 1, right - left, LINE_HEIGHT, background == TrsSkin.WHITE ? 0xFFBED5F4 : 0xFF3F639A);
             }
-            g.drawString(font, value.substring(from, to), x, y, TrsSkin.BLACK, false);
+            g.drawString(font, value.substring(from, to), x, y, ink, false);
             if (isFocused() && lineNumber == cursorLine && Util.getMillis() / 450 % 2 == 0) {
                 int cursor = Math.clamp(text.cursor(), from, to);
-                TrsSkin.vline(g, x + font.width(value.substring(from, cursor)), y - 1, LINE_HEIGHT, TrsSkin.BLACK);
+                TrsSkin.vline(g, x + font.width(value.substring(from, cursor)), y - 1, LINE_HEIGHT, ink);
             }
             y += LINE_HEIGHT;
         }
@@ -65,7 +78,7 @@ final class OutlinkBodyEditor extends AbstractScrollWidget {
 
     @Override protected void renderDecorations(GuiGraphics g) {
         super.renderDecorations(g);
-        TrsSkin.textInRight(g, font, getValue().length() + "/" + LIMIT, getX() + getWidth(),
+        if (showCount) TrsSkin.textInRight(g, font, getValue().length() + "/" + limit, getX() + getWidth(),
                 getY() + getHeight(), 14, TrsSkin.SILVER_DARK);
     }
 

@@ -6,7 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "kuayue:ticket_office_computer"
+          "name": "kuayue:computer"
         }
       ],
       "conditions": [

@@ -39,7 +39,7 @@ final class TicketOfficeComputerPanel extends Screen {
     private EffectHandle<WorldLight> screenLight;
 
     private TicketOfficeComputerPanel(BlockPos pos, Direction facing) {
-        super(Component.literal("售票处电脑"));
+        super(Component.translatable("block.kuayue.computer"));
         this.pos = pos.immutable();
         this.facing = facing;
     }

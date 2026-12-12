@@ -41,7 +41,7 @@ final class TicketOfficeComputer extends HorizontalDirectionalBlock {
         }
     }
 
-    private static final String ID = "ticket_office_computer";
+    private static final String ID = "computer";
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("kuayue");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("kuayue");
     static final DeferredBlock<TicketOfficeComputer> BLOCK =

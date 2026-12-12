@@ -2,10 +2,10 @@
   "parent": "minecraft:block/block",
   "render_type": "minecraft:cutout",
   "textures": {
-    "case": "kuayue:block/ticket_office_computer_case",
-    "monitor": "kuayue:block/ticket_office_computer_monitor",
-    "keyboard": "kuayue:block/ticket_office_computer_keyboard",
-    "particle": "kuayue:block/ticket_office_computer_case"
+    "case": "kuayue:block/computer_case",
+    "monitor": "kuayue:block/computer_monitor",
+    "keyboard": "kuayue:block/computer_keyboard",
+    "particle": "kuayue:block/computer_case"
   },
   "elements": [
     {

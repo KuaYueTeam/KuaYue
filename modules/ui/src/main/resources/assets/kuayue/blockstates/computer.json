@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=west": {
+      "model": "kuayue:block/computer"
+    },
+    "facing=north": {
+      "model": "kuayue:block/computer",
+      "y": 90
+    },
+    "facing=east": {
+      "model": "kuayue:block/computer",
+      "y": 180
+    },
+    "facing=south": {
+      "model": "kuayue:block/computer",
+      "y": 270
+    }
+  }
+}
