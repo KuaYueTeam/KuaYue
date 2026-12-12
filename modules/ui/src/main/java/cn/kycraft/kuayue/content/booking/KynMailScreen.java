@@ -308,17 +308,19 @@ final class KynMailScreen extends Screen implements KuaYueOsSession.Window {
     private void send() {
         if (sending) return;
         if (recipient.value().isBlank() || subject.value().isBlank() || body.getValue().isBlank()) {
+            KuaYueOsSound.DING.play();
             status = "请填写收件人、主题和正文。";
             return;
         }
         if (OutlinkAddress.playerName(recipient.value()) == null) {
+            KuaYueOsSound.DING.play();
             status = "收件人格式应为 玩家名@outlink.ky。";
             return;
         }
         if (request("send", recipient.value().strip(), subject.value(), body.getValue())) {
             sending = true;
             status = "正在投递…";
-        }
+        } else KuaYueOsSound.CHORD.play();
     }
 
     private boolean request(String action, String target, String title, String text) {
@@ -338,12 +340,21 @@ final class KynMailScreen extends Screen implements KuaYueOsSession.Window {
         if (connection != null) {
             var data = KynNetwork.takeMail(connection.getConnection());
             if (data != null) {
+                var knownIds = new java.util.HashSet<String>();
+                for (int i = 0; i < inbox.size(); i++) knownIds.add(inbox.getCompound(i).getString("id"));
                 inbox = data.getList("inbox", Tag.TAG_COMPOUND);
+                if (inbox.stream().map(tag -> (CompoundTag) tag)
+                        .anyMatch(mail -> !mail.getBoolean("read") && !knownIds.contains(mail.getString("id")))) {
+                    KuaYueOsSound.CHIMES.play();
+                }
                 sent = data.getList("sent", Tag.TAG_COMPOUND);
                 if (data.contains("send")) {
                     sending = false;
                     String result = data.getString("send");
-                    if (result.isEmpty()) composing = false;
+                    if (result.isEmpty()) {
+                        composing = false;
+                        KuaYueOsSound.NOTIFY.play();
+                    } else KuaYueOsSound.CHORD.play();
                     status = result.isEmpty() ? "邮件已投递。" : result;
                 }
             }

@@ -10,6 +10,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import org.lwjgl.glfw.GLFW;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayDeque;
@@ -62,6 +63,11 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
     private CompoundTag lastSnapshot;
     private Connection connection;
     private int historyIndex, scroll, contactOffset, refreshTicks;
+    private OutlinkBodyEditor textEditor;
+    private KuaYueFiles.Entry editedFile;
+    private Destination editDestination;
+    private String savedText, editNotice;
+    private boolean discardArmed;
     private KynRailwayMud mud;
     private boolean playingMud;
     private boolean bbs, addingContact, chatting, dragging, showHelp;
@@ -95,7 +101,9 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
     }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose() { os.close(program); }
+    @Override public void onClose() {
+        if (textEditor == null || closeEditor()) os.close(program);
+    }
 
     private double localX(double x) { return (x - bounds.x()) / bounds.scaleX(); }
     private double localY(double y) { return (y - bounds.y()) / bounds.scaleY(); }
@@ -127,6 +135,7 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
         TrsSkin.button(g, font, "–", windowWidth - 34, 5, 13, 12, true, false);
         TrsSkin.closeButton(g, windowWidth - 19, 5, 13, 12, false);
         if (messenger) paintMessenger(g, active);
+        else if (textEditor != null) paintEditor(g);
         else paintTerminal(g, active);
         pose.popPose();
         g.disableScissor();
@@ -309,6 +318,7 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
 
     private void beginChat() {
         if (contact == null) {
+            KuaYueOsSound.DING.play();
             status = "请先选择联系人。";
             return;
         }
@@ -345,6 +355,7 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
         } else if (messenger && containsWindowPoint(mx, my)) {
             clickMessenger(x, y);
         } else if (!messenger && containsWindowPoint(mx, my)) {
+            if (textEditor != null) return textEditor.mouseClicked(x, y, button);
             int left = 8 + font.width(visiblePrompt());
             input.click(font, (float) (x - left), windowWidth - left - 12);
             scroll = 0;
@@ -421,6 +432,8 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
 
     @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (dragging && button == 0) bounds.move(x - dragX, y - dragY);
+        else if (textEditor != null && textEditor.mouseDragged(localX(x), localY(y), button,
+                dx / bounds.scaleX(), dy / bounds.scaleY())) return true;
         else return os.dragShortcut(viewport, x, y, button);
         return true;
     }
@@ -430,11 +443,13 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
             dragging = false;
             return true;
         }
+        if (textEditor != null) textEditor.mouseReleased(localX(x), localY(y), button);
         return os.releaseShortcut(viewport, x, y, button);
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (!containsWindowPoint(x, y) || vertical == 0) return false;
+        if (textEditor != null) return textEditor.mouseScrolled(localX(x), localY(y), horizontal, vertical);
         int delta = vertical > 0 ? 3 : -3;
         if (messenger && !chatting && !addingContact && !showHelp) {
             contactOffset = Math.clamp(contactOffset - delta, 0, Math.max(0, roster().size() - CONTACT_ROWS));
@@ -452,6 +467,10 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
     }
 
     @Override public boolean charTyped(char c, int modifiers) {
+        if (textEditor != null) {
+            discardArmed = false;
+            return textEditor.charTyped(c, modifiers);
+        }
         if (!Character.isISOControl(c) && (!messenger || addingContact || chatting)) {
             input.insert(String.valueOf(c));
             if (!messenger) scroll = 0;
@@ -461,6 +480,15 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (os.runShortcut(key, modifiers)) return true;
+        if (textEditor != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_F10) closeEditor();
+            else if (key == GLFW.GLFW_KEY_S && hasControlDown()) saveTextEditor();
+            else {
+                discardArmed = false;
+                textEditor.keyPressed(key, scan, modifiers);
+            }
+            return true;
+        }
         if (messenger) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 if (menu != Menu.NONE) menu = Menu.NONE;
@@ -498,7 +526,7 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
     void runInitialCommand(String line, boolean closeAfter) {
         input.set(line);
         submit();
-        if (closeAfter && !bbs && os.currentScreen() == this) onClose();
+        if (closeAfter && !bbs && textEditor == null && os.currentScreen() == this) onClose();
     }
 
     private void submit() {
@@ -515,14 +543,20 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
         scroll = 0;
         if (messenger) {
             if (addingContact) {
-                if (!line.matches("[A-Za-z0-9_]{1,16}")) status = "请输入有效的玩家名。";
-                else {
+                if (!line.matches("[A-Za-z0-9_]{1,16}")) {
+                    input.set(line);
+                    status = "请输入有效的玩家名。";
+                    KuaYueOsSound.DING.play();
+                } else {
                     contact = online.stream().filter(line::equalsIgnoreCase).findFirst().orElse(line);
-                    contacts.add(contact);
+                    if (contacts.add(contact)) KuaYueOsSound.NOTIFY.play();
                     returnToRoster();
                 }
-            } else if (contact == null) status = "请先选择联系人。";
-            else if (!messengerAvailable()) {
+            } else if (contact == null) {
+                KuaYueOsSound.DING.play();
+                status = "请先选择联系人。";
+            } else if (!messengerAvailable()) {
+                KuaYueOsSound.CHORD.play();
                 input.set(line);
                 status = "当前服务器未启用 KYN Messenger。";
             } else {
@@ -544,7 +578,14 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
 
     private void command(String command, String argument) {
         switch (command) {
-            case "help", "?" -> print("help  dir [路径]  cd [路径]  type <文件>  echo  cls  ver  date  time  whoami  start  telnet  exit");
+            case "help", "?" -> {
+                print("导航：dir [路径]  cd [路径]  tree [路径]  type <文件>");
+                print("管理：mkdir <目录>  rmdir <空目录>  del <文件>");
+                print("      ren <路径> <新名称>  copy <源> <目标>  move <源> <目标>");
+                print("编辑：edit <文件>  （Ctrl+S 保存，F10 返回）");
+                print("其他：echo  cls  ver  date  time  whoami  start  telnet  exit");
+                print("带空格的路径请加双引号。del 和 rmdir 将项目移入回收站。");
+            }
             case "cls" -> lines.clear();
             case "ver" -> print("KuaYueOS2000 [版本 5.00]");
             case "echo" -> print(argument.isEmpty() ? "ECHO 处于打开状态。" : argument);
@@ -552,7 +593,8 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
             case "time" -> print(LocalTime.now().withNano(0).toString());
             case "whoami" -> print(os.user);
             case "exit" -> onClose();
-            case "dir", "cd", "type" -> fileCommand(command, argument);
+            case "dir", "cd", "type", "tree", "mkdir", "md", "rmdir", "rd", "del", "erase",
+                    "ren", "rename", "copy", "move", "edit" -> fileCommand(command, argument);
             case "start" -> {
                 if (!os.runTarget(argument)) print("找不到指定的程序或文件。");
             }
@@ -572,22 +614,189 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
         }
     }
 
+    private record Destination(String folder, String name) {}
+
     private void fileCommand(String command, String argument) {
-        var target = argument.isEmpty() ? os.files.entry(folder) : os.files.resolveAddress(KuaYueOsSession.unquote(argument), folder);
-        if (target == null) {
-            print("找不到指定的路径。");
-        } else if (command.equals("type") && target.kind() == KuaYueFiles.Kind.TEXT) {
-            for (String line : target.content().split("\\R", -1)) print(line);
-        } else if (target.kind() != KuaYueFiles.Kind.DIRECTORY || command.equals("type")) {
-            print("指定项目的类型不适用于此命令。");
-        } else if (command.equals("cd")) {
-            if (argument.isEmpty()) print(os.files.location(folder));
-            else folder = target.id();
-        } else {
-            print(os.files.location(target.id()));
-            for (var entry : os.files.children(target.id())) {
-                print((entry.kind() == KuaYueFiles.Kind.DIRECTORY ? "<DIR>  " : "       ") + entry.name());
+        try {
+            var files = os.files;
+            if (files.entry(folder) == null || files.inRecycle(folder)) folder = KuaYueFiles.SYSTEM_DISK;
+            var args = java.util.regex.Pattern.compile("\"([^\"]*)\"|([^\"\\s]+)|\"").matcher(argument);
+            var paths = new ArrayList<String>();
+            while (args.find()) {
+                if (args.group(1) == null && args.group(2) == null) throw new IllegalArgumentException("路径的双引号未闭合。");
+                paths.add(args.group(1) == null ? args.group(2) : args.group(1));
             }
+            int count = paths.size();
+            boolean optional = command.equals("dir") || command.equals("cd") || command.equals("tree");
+            boolean pair = command.equals("ren") || command.equals("rename") || command.equals("copy") || command.equals("move");
+            if (pair ? count != 2 : optional ? count > 1 : count != 1) {
+                throw new IllegalArgumentException("参数数量有误，输入 help 查看用法。");
+            }
+            String path = paths.isEmpty() ? "." : paths.getFirst();
+            var target = files.resolveAddress(path, folder);
+            if (target != null && files.inRecycle(target.id())) throw new IllegalArgumentException("请先从回收站还原。");
+            switch (command) {
+                case "mkdir", "md" -> {
+                    var dest = destination(path);
+                    files.createExact(dest.folder(), KuaYueFiles.Kind.DIRECTORY, dest.name(), "");
+                    print("目录已创建。");
+                }
+                case "edit" -> openEditor(target, path);
+                default -> {
+                    if (target == null) throw new IllegalArgumentException("找不到指定的路径。");
+                    applyFileCommand(command, paths, target);
+                }
+            }
+            if (!optional && !command.equals("type") && !command.equals("edit")) os.updateDesktopFiles();
+        } catch (IllegalArgumentException | IOException error) {
+            KuaYueOsSound.CHORD.play();
+            print(error.getMessage() == null ? "文件操作失败。" : error.getMessage());
+        }
+    }
+
+    private void applyFileCommand(String command, List<String> paths, KuaYueFiles.Entry target) throws IOException {
+        var files = os.files;
+        switch (command) {
+            case "cd", "dir", "tree" -> {
+                if (target.kind() != KuaYueFiles.Kind.DIRECTORY) throw new IllegalArgumentException("指定路径不是目录。");
+                if (KuaYueFiles.FLOPPY_DRIVE.equals(target.id())) throw new IllegalArgumentException("A: 未插入软盘。");
+                if (command.equals("cd") && !paths.isEmpty()) folder = target.id();
+                else {
+                    print(files.location(target.id()));
+                    if (!command.equals("cd")) listDirectory(target.id(), command.equals("tree"));
+                }
+            }
+            case "type" -> {
+                if (target.kind() != KuaYueFiles.Kind.TEXT) throw new IllegalArgumentException("此文件不是文本文件。");
+                for (String line : target.content().split("\\R", -1)) print(line);
+            }
+            case "rmdir", "rd", "del", "erase" -> {
+                boolean directory = command.equals("rmdir") || command.equals("rd");
+                if (directory != (target.kind() == KuaYueFiles.Kind.DIRECTORY)) {
+                    throw new IllegalArgumentException(directory ? "指定路径不是目录。" : "请用 rmdir 删除空目录。");
+                }
+                if (directory && !files.children(target.id()).isEmpty()) throw new IllegalArgumentException("目录非空。");
+                files.recycle(List.of(target.id()));
+                KuaYueOsSound.RECYCLE.play();
+                print("已移入回收站。");
+            }
+            case "ren", "rename" -> {
+                files.rename(target.id(), paths.get(1));
+                print("名称已更新。");
+            }
+            case "copy", "move" -> {
+                String path = paths.get(1);
+                var existing = files.resolveAddress(path, folder);
+                if (existing != null && existing.kind() != KuaYueFiles.Kind.DIRECTORY
+                        && !(command.equals("move") && existing.id().equals(target.id()))) {
+                    throw new IllegalArgumentException("目标已存在。");
+                }
+                Destination dest = existing != null && existing.kind() == KuaYueFiles.Kind.DIRECTORY
+                        ? new Destination(existing.id(), target.name()) : destination(path);
+                var result = files.transfer(target.id(), dest.folder(), dest.name(), command.equals("move"));
+                print(files.location(result.id()));
+            }
+            default -> throw new IllegalArgumentException("未知文件命令。");
+        }
+    }
+
+    private Destination destination(String path) {
+        String clean = path.replace('\\', '/');
+        int separator = clean.lastIndexOf('/');
+        String name = clean.substring(separator + 1);
+        var parent = separator < 0 ? os.files.entry(folder)
+                : os.files.resolveAddress(clean.substring(0, Math.max(1, separator)), folder);
+        if (parent == null || !os.files.writableFolder(parent.id())) throw new IllegalArgumentException("目标目录不可写。");
+        return new Destination(parent.id(), name);
+    }
+
+    private void listDirectory(String id, boolean recursive) {
+        record Row(KuaYueFiles.Entry entry, int depth) {}
+        var pending = new ArrayDeque<Row>();
+        for (var entry : os.files.children(id)) pending.addLast(new Row(entry, 0));
+        int shown = 0;
+        while (!pending.isEmpty() && shown++ < 140) {
+            var row = pending.removeFirst();
+            var entry = row.entry();
+            boolean directory = entry.kind() == KuaYueFiles.Kind.DIRECTORY;
+            print("  ".repeat(Math.min(12, row.depth())) + (directory ? "<DIR>  " : "       ") + entry.name());
+            if (recursive && directory) {
+                for (var child : os.files.children(entry.id()).reversed()) pending.addFirst(new Row(child, row.depth() + 1));
+            }
+        }
+        if (!pending.isEmpty()) print("目录输出过长，请指定更具体的路径。");
+    }
+
+    private void openEditor(KuaYueFiles.Entry target, String path) {
+        if (target == null && !path.toLowerCase(Locale.ROOT).endsWith(".txt")) {
+            target = os.files.resolveAddress(path + ".txt", folder);
+        }
+        if (target != null && (target.kind() != KuaYueFiles.Kind.TEXT || os.files.inRecycle(target.id()))) {
+            throw new IllegalArgumentException("EDIT 只能编辑可用的文本文件。");
+        }
+        editDestination = target == null ? destination(path) : null;
+        editedFile = target;
+        savedText = target == null ? "" : target.content();
+        editNotice = "";
+        discardArmed = false;
+        textEditor = new OutlinkBodyEditor(font, 6, 38, windowWidth - 20, windowHeight - 63,
+                "文本编辑器", "", Math.max(32768, savedText.length()), 0xFF103065, TrsSkin.WHITE);
+        textEditor.setValue(savedText);
+        textEditor.setFocused(true);
+    }
+
+    private void paintEditor(GuiGraphics g) {
+        TrsSkin.rect(g, 4, 20, windowWidth - 8, windowHeight - 24, 0xFF103065);
+        TrsSkin.rect(g, 6, 22, windowWidth - 12, 15, 0xFFC0C0C0);
+        String name = editedFile == null ? editDestination.name() : editedFile.name();
+        String title = "EDIT  " + name + (savedText.equals(textEditor.getValue()) ? "" : " *");
+        TrsSkin.textIn(g, font, font.plainSubstrByWidth(title, windowWidth - 24), 10, 22, 15, TrsSkin.BLACK);
+        textEditor.render(g, -1, -1, 0);
+        String status = editNotice.isEmpty() ? "Ctrl+S 保存   F10 返回命令提示符" : editNotice;
+        TrsSkin.textIn(g, font, font.plainSubstrByWidth(status, windowWidth - 22), 9, windowHeight - 20, 14, TrsSkin.WHITE);
+    }
+
+    private boolean closeEditor() {
+        if (!savedText.equals(textEditor.getValue()) && !discardArmed) {
+            discardArmed = true;
+            KuaYueOsSound.DING.play();
+            editNotice = "尚未保存。Ctrl+S 保存，再按 F10 或 Esc 放弃更改。";
+            return false;
+        }
+        textEditor = null;
+        editedFile = null;
+        editDestination = null;
+        return true;
+    }
+
+    boolean saveEditorIfDirty() {
+        return textEditor == null || savedText.equals(textEditor.getValue()) || saveTextEditor();
+    }
+
+    private boolean saveTextEditor() {
+        var files = os.files;
+        String text = textEditor.getValue();
+        try {
+            if (editedFile == null) {
+                editedFile = files.createExact(editDestination.folder(), KuaYueFiles.Kind.TEXT, editDestination.name(), text);
+            } else {
+                var current = files.entry(editedFile.id());
+                if (current == null || !current.content().equals(savedText)) {
+                    throw new IllegalArgumentException("文件已在其他窗口修改或删除。");
+                }
+                files.save(editedFile.id(), text);
+                editedFile = files.entry(editedFile.id());
+            }
+            savedText = text;
+            discardArmed = false;
+            editNotice = "已保存。Ctrl+S 保存   F10 返回";
+            KuaYueOsSound.NOTIFY.play();
+            os.updateDesktopFiles();
+            return true;
+        } catch (IllegalArgumentException | IOException error) {
+            KuaYueOsSound.CHORD.play();
+            editNotice = error.getMessage() == null ? "保存失败。" : error.getMessage();
+            return false;
         }
     }
 
@@ -722,14 +931,20 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
             presence = reply.getCompound("presence");
             contacts.addAll(online);
         }
-        if (reply.contains("error")) status = reply.getString("error");
+        if (reply.contains("error")) {
+            status = reply.getString("error");
+            KuaYueOsSound.CHORD.play();
+        }
         if (reply.contains("message")) {
             String peer = reply.getString("peer");
             contacts.add(peer);
             var conversation = conversations.computeIfAbsent(peer, ignored -> new ArrayDeque<>());
             if (conversation.size() >= 64) conversation.removeFirst();
-            conversation.addLast(reply.getString("from") + "： " + reply.getString("message"));
-            if (!chatting || !peer.equals(contact)) unread.add(peer);
+            String author = reply.getString("from");
+            conversation.addLast(author + "： " + reply.getString("message"));
+            boolean incoming = minecraft.player != null && !author.equalsIgnoreCase(minecraft.player.getGameProfile().getName());
+            if (incoming && (!chatting || !peer.equals(contact))) unread.add(peer);
+            (incoming ? KuaYueOsSound.CHIMES : KuaYueOsSound.NOTIFY).play();
             status = "";
         }
     }

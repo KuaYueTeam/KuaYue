@@ -279,6 +279,38 @@ final class KuaYueFiles {
         return List.copyOf(pasted);
     }
 
+    Entry transfer(String id, String folder, String name, boolean move) throws IOException {
+        var source = requireEditable(id);
+        requireFolder(folder);
+        for (var parent = entry(folder); parent != null; parent = entry(parent.parent())) {
+            if (id.equals(parent.id())) throw new IllegalArgumentException("不能将文件夹放进自身或其子文件夹。");
+        }
+        String normalized = normalize(name, source.kind());
+        for (var sibling : children(folder)) {
+            if (sibling.name().equalsIgnoreCase(normalized) && !(move && sibling.id().equals(id))) {
+                throw new IllegalArgumentException("目标已存在。");
+            }
+        }
+        var next = new LinkedHashMap<>(entries);
+        Entry result;
+        if (move) {
+            result = new Entry(id, folder, normalized, source.kind(), source.content(), "");
+            next.put(id, result);
+        } else {
+            result = copyTree(source, folder, normalized, next);
+        }
+        if (!next.equals(entries)) commit(next);
+        return result;
+    }
+
+    Entry createExact(String parent, Kind kind, String name, String content) throws IOException {
+        String normalized = normalize(name, kind);
+        if (children(parent).stream().anyMatch(item -> item.name().equalsIgnoreCase(normalized))) {
+            throw new IllegalArgumentException("目标已存在。");
+        }
+        return create(parent, kind, normalized, content);
+    }
+
     private Entry copyTree(Entry source, String folder, String name, Map<String, Entry> next) {
         var result = new Entry(UUID.randomUUID().toString(), folder, name, source.kind(), source.content(), "");
         next.put(result.id(), result);
