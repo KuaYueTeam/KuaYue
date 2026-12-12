@@ -4,6 +4,8 @@ import groovy.json.JsonSlurper
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+
 def presetSourceRoot = file("resources/packs")
 def runtimeSources = ["common", "seat", "toilet"]
 def resourceRoot = file("resources")
@@ -280,6 +282,9 @@ def generatePresetPacks = tasks.register("generateKuaYuePresetPacks") {
 def stageRuntime = tasks.register("stageKuaYueRuntimeResources") {
     group = "resources"
     description = "Stages resources that stay outside the rolling-stock preset packs."
+    notCompatibleWithConfigurationCache(
+            "The staging task uses legacy Gradle script closures."
+    )
     inputs.dir(resourceRoot)
     outputs.dir(runtimeInput)
 
@@ -301,13 +306,20 @@ def generateRuntime = tasks.register("generateKuaYueRuntimeResources", JavaExec)
     outputs.dir(runtimeOutput)
     classpath = configurations.resourceCompilerDependency
     mainClass = "lib.kasuga.resource.ResourceCompilerMain"
+    // KasugaLibNext is compiled for Java 21 (class file 65), so launch with the project toolchain
+    // instead of the daemon JVM — the same launcher the resource-compiler plugin configures.
+    javaLauncher.set(project.javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    })
     args(
             runtimeInput.get().asFile.absolutePath,
             runtimeOutput.get().asFile.absolutePath,
             project.property("mod_id")
     )
     doFirst {
-        delete runtimeOutput
+        // Use the task's own outputs instead of the script-scope provider: configuration cache
+        // cannot serialize references to Gradle script objects from task actions.
+        delete outputs.files
     }
 }
 

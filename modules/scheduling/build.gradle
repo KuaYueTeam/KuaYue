@@ -66,6 +66,23 @@ test {
     useJUnitPlatform()
 }
 
+// Development previews and demos; included in the kuayue dev runs only, never shipped.
+sourceSets {
+    contentTesting {
+        java {
+            srcDir 'src/contentTesting/java'
+        }
+        resources {
+            srcDir 'src/contentTesting/resources'
+        }
+
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
@@ -119,6 +136,8 @@ neoForge {
         "${mod_id}" {
             // Inlcude the core subproject as a dependency.
             sourceSet(sourceSets.main)
+            // Dev-only previews and demos (e.g. the semaphore preview command).
+            sourceSet(sourceSets.contentTesting)
             // train-parts joins this mod through useModProject above; declaring its source set here as
             // well makes moddev report "Duplicate source set 'main' in mod 'kuayue'".
         }
