@@ -38,8 +38,8 @@ class BogeyModelDataDrivenSchemaTest {
         BogeyPackTestData data = BogeyPackTestData.load();
 
         assertEquals(9, data.motions.size());
-        assertEquals(55, data.models.size());
-        assertEquals(245, data.models.stream()
+        assertEquals(57, data.models.size());
+        assertEquals(251, data.models.stream()
                 .mapToInt(model -> model.parts().size())
                 .sum());
         assertEquals(
@@ -57,8 +57,9 @@ class BogeyModelDataDrivenSchemaTest {
                 .map(BogeyStyleDefinition.Variant::model)
                 .collect(Collectors.toSet());
         assertEquals(modelIds, referencedModels);
-        assertEquals(55, referencedModels.size());
-        assertTrue(data.models.stream().allMatch(model -> model.yOffset() == -1.5078125f));
+        assertEquals(57, referencedModels.size());
+        assertTrue(data.models.stream().allMatch(model -> model.yOffset() == (
+                model.id().startsWith("kuayue:bogey/dfh2_") ? -1.475f : -1.5078125f)));
     }
 
     @Test
@@ -105,7 +106,7 @@ class BogeyModelDataDrivenSchemaTest {
         try (var paths = Files.walk(Path.of("resources"))) {
             paths.filter(Files::isRegularFile)
                     .map(path -> path.toString().replace('\\', '/'))
-                    .filter(path -> path.contains("/models/") && path.endsWith(".obj"))
+                    .filter(path -> path.contains("/models/") && (path.endsWith(".obj") || path.endsWith(".bbmodel")))
                     .forEach(path -> resources.add(
                             path.substring(path.indexOf("/models/") + 1)
                     ));

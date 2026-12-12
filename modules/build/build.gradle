@@ -13,6 +13,7 @@ apply from: rootProject.file('gradle/publication-channel.gradle')
 
 def integratedModules = [
         ':modules:core',
+        ':modules:coupling',
         ':modules:train-parts',
         ':modules:ui',
         ':modules:scheduling',
@@ -292,8 +293,7 @@ dependencies {
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
 
-    additionalRuntimeClasspath 'org.jgrapht:jgrapht-core:1.5.2'
-    shadowLibrary 'org.jgrapht:jgrapht-core:1.5.2'
+    // jgrapht-core is already bundled inside kasuga_lib; do not shadow it into kuayue.jar.
 
     publishedJarMods("lib.kasuga:kasuga_lib:1.0.0") {
         useBundle(delegate)

@@ -33,3 +33,9 @@ compiled
 # Local planning documents
 /doc/local/
 /plan_detailed*/
+
+# Local runtime output and caches
+logs/
+crash-reports/
+__pycache__/
+/.workbuddy/
