@@ -212,6 +212,15 @@ final class KuaYueOsScreen extends ModularUIScreen {
         if (page == Page.LOGIN) prepareLogon();
     }
 
+    float monitorLightIntensity() {
+        return switch (page) {
+            case BOOT -> .5f;
+            case LOADING -> 3.2f;
+            case POWER_OFF -> 0;
+            default -> 2.0f;
+        };
+    }
+
     @Override
     public void init() {
         clearStartShortcutPress();
@@ -438,7 +447,7 @@ final class KuaYueOsScreen extends ModularUIScreen {
         TrsSkin.text(g, font, status, LOGON_X + 12, 194, TrsSkin.BLACK);
     }
 
-    private static void paintStatusBand(GuiGraphics g, int x, int y, int width, int height, float cycles) {
+    static void paintStatusBand(GuiGraphics g, int x, int y, int width, int height, float cycles) {
         int navy = 0xFF183775;
         int highlight = 0xFF419BD9;
         float center = cycles - (float) Math.floor(cycles);
@@ -812,7 +821,7 @@ final class KuaYueOsScreen extends ModularUIScreen {
         if (shellReturn != null) {
             var previous = shellReturn;
             shellReturn = null;
-            minecraft.setScreen(previous);
+            session.showScreen(previous);
         }
     }
 

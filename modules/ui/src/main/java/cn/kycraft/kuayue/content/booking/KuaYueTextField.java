@@ -20,6 +20,7 @@ final class KuaYueTextField {
         this.masked = masked;
     }
     String value() { return value; }
+    boolean hasSelection() { return caret != anchor; }
 
     void set(String value) {
         this.value = "";
@@ -93,22 +94,32 @@ final class KuaYueTextField {
     void paint(GuiGraphics graphics, Font font, int x, int y, int width, int height, boolean focused, boolean grayscale) {
         TrsSkin.sunken(graphics, x, y, width, height);
         TrsSkin.rect(graphics, x + 1, y + 1, width - 2, height - 2, TrsSkin.FIELD_BG);
-        int content = width - 8;
+        paintContents(graphics, font, x + 4, y, width - 8, height, focused, TrsSkin.BLACK,
+                grayscale ? 0xFF454545 : TrsSkin.NAVY, false);
+    }
+
+    void paintConsole(GuiGraphics graphics, Font font, int x, int y, int width, int height, boolean focused, int ink) {
+        paintContents(graphics, font, x, y, width, height, focused, ink, 0xFF355577, true);
+    }
+
+    private void paintContents(GuiGraphics graphics, Font font, int textX, int y, int content, int height,
+                               boolean focused, int ink, int highlight, boolean console) {
         String display = display();
         int start = focused ? visibleStart(font, display, content) : 0;
         String shown = font.plainSubstrByWidth(display.substring(start), content);
         int end = start + shown.length();
         int selectedStart = Math.clamp(Math.min(caret, anchor), start, end);
         int selectedEnd = Math.clamp(Math.max(caret, anchor), start, end);
-        int textX = x + 4;
-        TrsSkin.textIn(graphics, font, shown, textX, y, height, TrsSkin.BLACK);
+        TrsSkin.textIn(graphics, font, shown, textX, y, height, ink);
         if (focused && selectedStart < selectedEnd) {
             String selected = display.substring(selectedStart, selectedEnd);
             int highlightX = textX + font.width(display.substring(start, selectedStart));
-            TrsSkin.rect(graphics, highlightX, y + 3, font.width(selected), height - 6, grayscale ? 0xFF454545 : TrsSkin.NAVY);
+            TrsSkin.rect(graphics, highlightX, y + 3, font.width(selected), height - 6, highlight);
             TrsSkin.textIn(graphics, font, selected, highlightX, y, height, TrsSkin.WHITE);
         } else if (focused && System.currentTimeMillis() / 500 % 2 == 0) {
-            TrsSkin.vline(graphics, textX + font.width(display.substring(start, Math.min(caret, end))), y + 4, height - 8, TrsSkin.BLACK);
+            int cursorX = textX + font.width(display.substring(start, Math.min(caret, end)));
+            if (console) TrsSkin.rect(graphics, cursorX, y + height - 2, 5, 1, ink);
+            else TrsSkin.vline(graphics, cursorX, y + 4, height - 8, ink);
         }
     }
 }

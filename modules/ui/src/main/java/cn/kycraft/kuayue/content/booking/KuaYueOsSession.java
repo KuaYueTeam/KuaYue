@@ -62,6 +62,18 @@ final class KuaYueOsSession {
     static final Program WEB = utility("browser", "浏览器", "web", -7);
     static final Program CONTROL_PANEL = utility("control_panel", "控制面板", "control", -6);
 
+    static final Program MAIL = new Program(ResourceLocation.fromNamespaceAndPath("kuayue", "mail"),
+            KynMailScreen.TITLE, ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/mail.png"),
+            -3, "附件", KynMailScreen::new);
+    static final Program CMD = networkProgram("cmd", "命令提示符");
+    static final Program MESSENGER = networkProgram("messenger", "KYN Messenger");
+
+    private static Program networkProgram(String id, String title) {
+        var key = ResourceLocation.fromNamespaceAndPath("kuayue", id);
+        return new Program(key, title, ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/" + id + ".png"),
+                -5, "附件", os -> new KuaYueNetworkScreen(os, os.program(key)));
+    }
+
     static final Program MINEFIELD = game("minefield", "扫雷", 160, KuaYueMinefieldScreen::new);
     static final Program SNAKE = game("snake", "贪吃蛇", 170, DesktopGameScreen::new);
 
@@ -79,7 +91,7 @@ final class KuaYueOsSession {
 
     static final List<Program> BUILT_INS = List.of(SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
             DATA_MAINTENANCE, GENERAL_QUERY, ROUTES, MONITOR, FLASH_REPORT, E_REPORTS,
-            PLANS, TICKET_STOCK, FRONT_AUDIT, REVENUE, EMERGENCY, COMPUTER, RECYCLE, FILE_MANAGER, NOTEPAD, PAINT, WEB, CONTROL_PANEL, MINEFIELD, SNAKE);
+            PLANS, TICKET_STOCK, FRONT_AUDIT, REVENUE, EMERGENCY, COMPUTER, RECYCLE, FILE_MANAGER, NOTEPAD, PAINT, WEB, CONTROL_PANEL, CMD, MESSENGER, MAIL, MINEFIELD, SNAKE);
 
     private static Program workstation(String id, String title, int order) {
         var key = ResourceLocation.fromNamespaceAndPath("kuayue", id);
@@ -94,6 +106,7 @@ final class KuaYueOsSession {
     final StationAdministration administration = new StationAdministration(ledger);
     final StationOperations operations = new StationOperations(ledger);
     final Screen outside;
+    private final TicketOfficeComputerPanel monitor;
     private KuaYueOsAccounts accounts;
     String accountError = "";
     String user = "";
@@ -115,12 +128,19 @@ final class KuaYueOsSession {
     private ShortcutPress shortcutPress;
     private ShortcutDrag shortcutDrag;
     private String shortcutDragError = "";
+    private static final String WINDOW_SUFFIX = "/window/";
+    private int windowSequence;
     private final LinkedHashMap<Program, Screen> windows = new LinkedHashMap<>();
     private final Set<Program> minimized = new HashSet<>();
     private final Set<Program> hiddenByShowDesktop = new HashSet<>();
     private String soundError = "";
 
     KuaYueOsSession(Screen outside) {
+        this(outside, null);
+    }
+
+    KuaYueOsSession(Screen outside, TicketOfficeComputerPanel monitor) {
+        this.monitor = monitor;
         this.outside = outside;
         programs = KuaYueOsPrograms.load(Minecraft.getInstance().getResourceManager());
         try {
@@ -130,6 +150,36 @@ final class KuaYueOsSession {
             accountError = "无法读取本机账户文件。";
             System.getLogger(KuaYueOsSession.class.getName()).log(System.Logger.Level.WARNING, accountError, e);
         }
+    }
+
+    Screen currentScreen() {
+        return monitor == null ? Minecraft.getInstance().screen : monitor.currentScreen();
+    }
+
+    void showScreen(Screen screen) {
+        if (monitor == null) Minecraft.getInstance().setScreen(screen);
+        else monitor.showScreen(screen);
+    }
+
+    boolean usesMonitor() { return monitor != null; }
+
+    static String unquote(String value) {
+        return value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")
+                ? value.substring(1, value.length() - 1) : value;
+    }
+
+    boolean runTarget(String target) {
+        String name = unquote(target.strip());
+        var app = findProgram(name);
+        if (app != null && available(app)) {
+            open(app);
+            return true;
+        }
+        if (name.isEmpty() || files == null) return false;
+        var entry = files.resolveAddress(name, KuaYueFiles.SYSTEM_DISK);
+        if (entry == null || entry.kind() == KuaYueFiles.Kind.SHORTCUT) return false;
+        openFile(entry);
+        return true;
     }
 
     Program program(ResourceLocation id) {
@@ -178,18 +228,65 @@ final class KuaYueOsSession {
         }
         if (!user.isEmpty() && program != null) {
             program = program(program.id());
-            hiddenByShowDesktop.clear();
-            minimized.remove(program);
-            var screen = windows.remove(program);
-            if (screen == null) screen = program.open().apply(this);
-            windows.put(program, screen);
-            var minecraft = Minecraft.getInstance();
-            if (minecraft.screen != screen) minecraft.setScreen(screen);
+            if (supportsMultipleWindows(program)) openNewWindow(program, null, null);
+            else {
+                var screen = windows.get(program);
+                activateWindow(program, screen == null ? program.open().apply(this) : screen);
+            }
         } else {
             var view = booted ? (user.isEmpty() ? KuaYueOsScreen.Page.LOGIN : KuaYueOsScreen.Page.DESKTOP)
                     : KuaYueOsScreen.Page.BOOT;
-            Minecraft.getInstance().setScreen(new KuaYueOsScreen(this, view, program));
+            showScreen(new KuaYueOsScreen(this, view, program));
         }
+    }
+
+    private void activateWindow(Program program, Screen screen) {
+        hiddenByShowDesktop.clear();
+        minimized.remove(program);
+        windows.putLast(program, screen);
+        if (currentScreen() != screen) showScreen(screen);
+    }
+
+    void focusWindow(Program program) {
+        var screen = windows.get(program);
+        if (screen != null) activateWindow(program, screen);
+    }
+
+    private static boolean supportsMultipleWindows(Program program) {
+        return WEB.equals(program) || COMPUTER.equals(program) || FILE_MANAGER.equals(program) || CMD.equals(program);
+    }
+
+    private String windowPathPrefix(Program program) {
+        return program.id().getPath() + WINDOW_SUFFIX;
+    }
+
+    private boolean isWindowOf(Program window, Program program) {
+        return window.id().getNamespace().equals(program.id().getNamespace())
+                && window.id().getPath().startsWith(windowPathPrefix(program));
+    }
+
+    void openBrowserWindow(String address) {
+        var browser = program(WEB.id());
+        if (available(browser)) openNewWindow(browser, address, null);
+    }
+
+    private void openNewWindow(Program app, String address, String entry) {
+        var id = app.id().withPath(windowPathPrefix(app) + ++windowSequence);
+        String title = address == null ? app.title() : KuaYueLocalPages.lookup(address).title();
+        var window = new Program(id, title, app.icon(), app.order(), app.folder(), app.open());
+        if (CMD.equals(app)) {
+            activateWindow(window, new KuaYueNetworkScreen(this, window));
+        } else {
+            int cascade = (int) windows.keySet().stream().filter(existing -> isWindowOf(existing, app)).count() % 4;
+            var screen = new DesktopUtilityScreen(this, window, app, address, cascade);
+            if (entry != null) screen.showEntry(entry);
+            activateWindow(window, screen);
+        }
+    }
+
+    List<Program> taskbarPrograms() {
+        return windows.keySet().stream().sorted(java.util.Comparator.comparingInt(Program::order)
+                .thenComparing(Program::id)).toList();
     }
 
     TicketOfficeScreen saleWindow() {
@@ -197,7 +294,8 @@ final class KuaYueOsSession {
     }
 
     boolean isOpen(Program program) {
-        return windows.containsKey(program);
+        return windows.containsKey(program) || supportsMultipleWindows(program)
+                && windows.keySet().stream().anyMatch(window -> isWindowOf(window, program));
     }
 
     boolean ownsScreen(Screen screen) {
@@ -230,6 +328,10 @@ final class KuaYueOsSession {
             KuaYueOsSound.CHORD.play();
             return;
         }
+        if (supportsMultipleWindows(program)) {
+            openNewWindow(program, null, entry);
+            return;
+        }
         var screen = windows.get(program) instanceof DesktopUtilityScreen current
                 ? current : new DesktopUtilityScreen(this, program);
         if (!screen.showEntry(entry)) {
@@ -255,7 +357,7 @@ final class KuaYueOsSession {
         cancelShortcutDrag();
         var desktop = new KuaYueOsScreen(this, KuaYueOsScreen.Page.DESKTOP, null);
         desktop.showDesktopMenu(viewport, mouseX, mouseY);
-        Minecraft.getInstance().setScreen(desktop);
+        showScreen(desktop);
     }
 
     boolean desktopRightClick(KuaYueDesktop.Viewport viewport, double x, double y) {
@@ -291,7 +393,7 @@ final class KuaYueOsSession {
         for (var program : programs) {
             String id = program.id().toString();
             if (!available(program) || files.shortcutRemoved(id)) continue;
-            if ((isGame(program) || CONTROL_PANEL.equals(program)) && !files.shortcutPlaced(id)) continue;
+            if ((isGame(program) || CONTROL_PANEL.equals(program) || CMD.equals(program) || MESSENGER.equals(program) || MAIL.equals(program)) && !files.shortcutPlaced(id)) continue;
             int slot = KuaYueDesktop.shortcutSlot(files.preferredShortcutPosition(id));
             if (slot >= 0 && shortcuts[slot] == null) shortcuts[slot] = program;
             else pending.add(program);
@@ -326,7 +428,7 @@ final class KuaYueOsSession {
         cancelShortcutDrag();
         var desktop = new KuaYueOsScreen(this, KuaYueOsScreen.Page.DESKTOP, null);
         desktop.toggleStartMenu();
-        Minecraft.getInstance().setScreen(desktop);
+        showScreen(desktop);
     }
 
     boolean showingDesktop() {
@@ -369,21 +471,21 @@ final class KuaYueOsSession {
 
     void showCalendar() {
         var minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof KuaYueOsScreen desktop) desktop.showCalendar(null);
+        if (currentScreen() instanceof KuaYueOsScreen desktop) desktop.showCalendar(null);
         else {
             var desktop = new KuaYueOsScreen(this, KuaYueOsScreen.Page.DESKTOP, null);
-            desktop.showCalendar(minecraft.screen);
-            minecraft.setScreen(desktop);
+            desktop.showCalendar(currentScreen());
+            showScreen(desktop);
         }
     }
 
     void showRun() {
         var minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof KuaYueOsScreen desktop) desktop.showRun(null);
+        if (currentScreen() instanceof KuaYueOsScreen desktop) desktop.showRun(null);
         else {
             var desktop = new KuaYueOsScreen(this, KuaYueOsScreen.Page.DESKTOP, null);
-            desktop.showRun(minecraft.screen);
-            minecraft.setScreen(desktop);
+            desktop.showRun(currentScreen());
+            showScreen(desktop);
         }
     }
 
@@ -549,10 +651,10 @@ final class KuaYueOsSession {
         var window = windowAt(mouseX, mouseY);
         if (window != null) {
             clearShortcutClick();
-            open(window);
+            focusWindow(window);
             return;
         }
-        if (!(Minecraft.getInstance().screen instanceof KuaYueOsScreen)) open(null);
+        if (!(currentScreen() instanceof KuaYueOsScreen)) open(null);
         int slot = KuaYueDesktop.shortcutHit(viewport, mouseX, mouseY);
         var program = slot < 0 ? null : shortcutAt(slot);
         var file = slot < 0 ? null : desktopFile(slot);
@@ -728,7 +830,7 @@ final class KuaYueOsSession {
     private void activateTopWindow() {
         for (var program : windows.sequencedKeySet().reversed()) {
             if (!minimized.contains(program)) {
-                open(program);
+                focusWindow(program);
                 return;
             }
         }
@@ -738,13 +840,13 @@ final class KuaYueOsSession {
     void finishReservationLogin(String operator) {
         var screen = new ReservationScreen(this, operator);
         windows.put(program(RESERVATION.id()), screen);
-        Minecraft.getInstance().setScreen(screen);
+        showScreen(screen);
     }
 
     void finishWorkstationLogin(Program program, String operator) {
         var screen = new WorkstationScreen(this, program, operator);
         windows.put(program, screen);
-        Minecraft.getInstance().setScreen(screen);
+        showScreen(screen);
     }
 
     boolean pendingSaleSeat(TicketOfficeModel.Train train, String date, TicketOfficeModel.Seat seat) {
@@ -760,13 +862,13 @@ final class KuaYueOsSession {
     void showEmergencyRefund(TicketOfficeScreen sale, String operator) {
         var screen = new TicketRefundScreen(this, operator, () -> resumeEmergencySale(sale));
         windows.put(EMERGENCY, screen);
-        Minecraft.getInstance().setScreen(screen);
+        showScreen(screen);
     }
 
     void showEmergencyVouchers(TicketOfficeScreen sale, String operator) {
         var screen = new WorkstationScreen(this, EMERGENCY, operator, () -> resumeEmergencySale(sale));
         windows.put(EMERGENCY, screen);
-        Minecraft.getInstance().setScreen(screen);
+        showScreen(screen);
     }
 
     private void resumeEmergencySale(TicketOfficeScreen sale) {
@@ -777,7 +879,7 @@ final class KuaYueOsSession {
     void finishRefundLogin(String operator) {
         var screen = new TicketRefundScreen(this, operator);
         windows.put(REFUND, screen);
-        Minecraft.getInstance().setScreen(screen);
+        showScreen(screen);
     }
 
     void finishBoot(Program program) {
@@ -848,7 +950,7 @@ final class KuaYueOsSession {
         hiddenByShowDesktop.clear();
         booted = false;
         user = "";
-        Minecraft.getInstance().setScreen(outside);
+        showScreen(outside);
     }
 
     void restart() {
@@ -873,7 +975,7 @@ final class KuaYueOsSession {
 
     void exitAfterStop() {
         resetAfterStop();
-        Minecraft.getInstance().setScreen(outside);
+        showScreen(outside);
     }
 
     private void resetAfterStop() {

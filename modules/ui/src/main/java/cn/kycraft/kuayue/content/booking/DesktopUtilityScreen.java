@@ -57,6 +57,8 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     private boolean selectingText;
     private int firstLine;
     private final KuaYueWebTickets webTickets;
+    private final boolean linkedBrowserWindow;
+    private final int cascade;
     private final KynPortal kyn;
     private final KuaYueControlPanel controlPanel;
     private final KuaYueTextField address = new KuaYueTextField(180);
@@ -90,26 +92,33 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     private double dragY;
 
     DesktopUtilityScreen(KuaYueOsSession os, KuaYueOsSession.Program program) {
+        this(os, program, program, null, 0);
+    }
+
+    DesktopUtilityScreen(KuaYueOsSession os, KuaYueOsSession.Program program, KuaYueOsSession.Program app,
+                         String initialAddress, int cascade) {
         super(ModularUI.of(UI.of(new UIElement(), List.of(),
                         screen -> Size.of(Math.max(1, screen.width), Math.max(1, screen.height)))),
                 Component.literal(program.title()));
         this.os = os;
         this.program = program;
         files = os.files;
-        mode = program.equals(KuaYueOsSession.WEB) ? Mode.WEB : program.equals(KuaYueOsSession.NOTEPAD) ? Mode.TEXT
-                : program.equals(KuaYueOsSession.PAINT) ? Mode.DRAW
-                : program.equals(KuaYueOsSession.CONTROL_PANEL) ? Mode.CONTROL : Mode.BROWSER;
+        linkedBrowserWindow = initialAddress != null;
+        this.cascade = cascade;
+        mode = app.equals(KuaYueOsSession.WEB) ? Mode.WEB : app.equals(KuaYueOsSession.NOTEPAD) ? Mode.TEXT
+                : app.equals(KuaYueOsSession.PAINT) ? Mode.DRAW
+                : app.equals(KuaYueOsSession.CONTROL_PANEL) ? Mode.CONTROL : Mode.BROWSER;
         webTickets = mode == Mode.WEB ? new KuaYueWebTickets(os, this::showWebAddress) : null;
-        kyn = mode == Mode.WEB ? new KynPortal(this::showWebAddress) : null;
+        kyn = mode == Mode.WEB ? new KynPortal(this::followWebLink) : null;
         controlPanel = mode == Mode.CONTROL ? new KuaYueControlPanel(os) : null;
-        folder = program.equals(KuaYueOsSession.COMPUTER) ? KuaYueFiles.ROOT
-                : program.equals(KuaYueOsSession.RECYCLE) ? KuaYueFiles.RECYCLE : KuaYueFiles.DOCUMENTS;
+        folder = app.equals(KuaYueOsSession.COMPUTER) ? KuaYueFiles.ROOT
+                : app.equals(KuaYueOsSession.RECYCLE) ? KuaYueFiles.RECYCLE : KuaYueFiles.DOCUMENTS;
         if (mode == Mode.BROWSER) address.set(files.location(folder));
         modularUI.shouldCloseOnEsc(false);
         modularUI.setTickWhileRending(false);
         if (mode == Mode.WEB) {
-            address.set(KuaYueLocalPages.HOME);
-            history.add(KuaYueLocalPages.HOME);
+            history.add(linkedBrowserWindow ? initialAddress : KuaYueLocalPages.HOME);
+            synchronizeAddress();
         }
     }
 
@@ -149,7 +158,8 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         if (layoutWidth == width && layoutHeight == height) return;
         layoutWidth = width;
         layoutHeight = height;
-        bounds.layout(viewport(), mode == Mode.TEXT ? 10 : mode == Mode.DRAW ? 20 : 0, 0);
+        bounds.layout(viewport(), mode == Mode.TEXT ? 10 : mode == Mode.DRAW ? 20 : cascade * 9,
+                cascade * 6);
     }
 
     private final class Canvas extends ColorRectTexture {
@@ -189,6 +199,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         KuaYueDesktop.programIcon(g, 7, 5, program.icon(), 12);
         String title = getTitle().getString();
         if (mode == Mode.WEB) {
+            if (linkedBrowserWindow) title = os.program(KuaYueOsSession.WEB.id()).title();
             title = webPage().title() + " - " + title;
         } else if (mode == Mode.TEXT || mode == Mode.DRAW) {
             var file = files.entry(entryId);
@@ -237,6 +248,14 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
 
     private KuaYueLocalPages.Page webPage() {
         return KuaYueLocalPages.lookup(KuaYueLocalPages.normalize(history.get(historyIndex)));
+    }
+
+    private void followWebLink(String address) {
+        if (KuaYueLocalPages.isTicketPage(address) && !onTicketSite()) {
+            os.openBrowserWindow(address);
+        } else {
+            showWebAddress(address);
+        }
     }
 
     private void showWebAddress(String input) {
@@ -457,6 +476,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         var items = new ArrayList<KuaYueContextMenu.Item>();
         switch (index) {
             case 0 -> {
+                items.add(new KuaYueContextMenu.Item("新建窗口(N)", () -> os.open(KuaYueOsSession.WEB)));
                 items.add(new KuaYueContextMenu.Item("打开地址(O)…", () -> {
                     addressFocused = true;
                     address.selectAll();
@@ -477,7 +497,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             }
             case 3 -> {
                 for (var link : webPage().links()) {
-                    items.add(new KuaYueContextMenu.Item(link.label(), () -> showWebAddress(link.address())));
+                    items.add(new KuaYueContextMenu.Item(link.label(), () -> followWebLink(link.address())));
                 }
             }
             default -> items.add(new KuaYueContextMenu.Item("转到主页", () -> showWebAddress(KuaYueLocalPages.HOME)));
@@ -534,7 +554,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             }
             for (var row : webLinks(webPage())) {
                 if (inside(x, y, 26, row.y() - pageScroll, font.width(font.plainSubstrByWidth(row.link().label(), 402)), 12)) {
-                    showWebAddress(row.link().address());
+                    followWebLink(row.link().address());
                     return;
                 }
             }

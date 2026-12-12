@@ -36,16 +36,21 @@ public final class KuaYueOsRecovery {
     public static boolean handleScreenFailure(Screen source, String phase, RuntimeException error) {
         var session = active;
         if (session == null || !session.ownsScreen(source)) return false;
+        return handleFailure(session, source, phase, error);
+    }
+
+    static boolean handleFailure(KuaYueOsSession session, Screen source, String phase, RuntimeException error) {
+        if (source != session.currentScreen()) return true;
         var failure = recoverable(error);
         if (failure == null) return false;
         if (session.recoveryPending) return true;
         session.recoveryPending = true;
         LOGGER.error("KuaYueOS stopped during {}", phase, error);
         var minecraft = Minecraft.getInstance();
-        Screen expectedScreen = minecraft.screen;
+        Screen expectedScreen = session.currentScreen();
         minecraft.tell(() -> {
             session.recoveryPending = false;
-            if (minecraft.screen == expectedScreen) showSessionFailure(session, phase, failure);
+            if (session.currentScreen() == expectedScreen) showSessionFailure(session, phase, failure);
         });
         return true;
     }
@@ -65,13 +70,18 @@ public final class KuaYueOsRecovery {
 
     private static void showSessionFailure(KuaYueOsSession session, String phase, RuntimeException failure) {
         failuresInARow++;
-        show(new KuaYueStopScreen(KuaYueStopCode.fromFailure(failure, phase),
+        show(session, new KuaYueStopScreen(KuaYueStopCode.fromFailure(failure, phase),
                 session::restartAfterStop, session::exitAfterStop, failuresInARow <= MAX_AUTO_REBOOTS));
     }
 
     static void simulated(KuaYueOsSession session, KuaYueStopCode code) {
         failuresInARow = 0;
-        show(new KuaYueStopScreen(code, session::restartAfterStop, session::exitAfterStop, true));
+        show(session, new KuaYueStopScreen(code, session::restartAfterStop, session::exitAfterStop, true));
+    }
+
+    private static void show(KuaYueOsSession session, KuaYueStopScreen screen) {
+        if (session.usesMonitor()) session.showScreen(screen);
+        else show(screen);
     }
 
     private static void show(KuaYueStopScreen screen) {

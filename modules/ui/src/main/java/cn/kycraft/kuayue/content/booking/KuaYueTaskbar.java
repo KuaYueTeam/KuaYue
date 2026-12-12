@@ -40,7 +40,7 @@ final class KuaYueTaskbar {
         else {
             var program = taskAt(session, x);
             if (program == null) return false;
-            session.open(program);
+            session.focusWindow(program);
         }
         return true;
     }
@@ -60,10 +60,10 @@ final class KuaYueTaskbar {
 
     private static KuaYueOsSession.Program taskAt(KuaYueOsSession session, double x) {
         if (x < TASK_X || x >= TRAY_X) return null;
-        int width = taskWidth((int) session.programs.stream().filter(session::isOpen).count());
+        var tasks = session.taskbarPrograms();
+        int width = taskWidth(tasks.size());
         int slot = 0;
-        for (var program : session.programs) {
-            if (!session.isOpen(program)) continue;
+        for (var program : tasks) {
             int left = taskX(slot++, width);
             if (left + width > TRAY_X - 4) break;
             if (contains(x, left, width)) return program;
@@ -133,9 +133,9 @@ final class KuaYueTaskbar {
 
     private static void paintTasks(GuiGraphics g, Font font, KuaYueOsSession session, KuaYueOsSession.Program active) {
         int slot = 0;
-        int width = taskWidth((int) session.programs.stream().filter(session::isOpen).count());
-        for (var program : session.programs) {
-            if (!session.isOpen(program)) continue;
+        var tasks = session.taskbarPrograms();
+        int width = taskWidth(tasks.size());
+        for (var program : tasks) {
             int x = taskX(slot++, width);
             if (x + width > TRAY_X - 4) break;
             boolean pressed = program.equals(active);

@@ -22,8 +22,10 @@ public class BookingUiModule {
 
     @PostConstruct
     public void init() {
+        TicketOfficeComputer.register(modEventBus);
         modEventBus.addListener(KynNetwork::register);
         KynServer.register();
+        KynMailbox.register();
         if (FMLEnvironment.dist == Dist.CLIENT) {
             Client.register(modEventBus);
         }
@@ -42,6 +44,9 @@ public class BookingUiModule {
             preview = System.getenv("KUAYUE_BOOKING_PREVIEW") != null;
             modEventBus.addListener(Client::registerIconReload);
             NeoForge.EVENT_BUS.addListener(Client::registerCommand);
+            TicketOfficeComputerView.register(NeoForge.EVENT_BUS);
+            NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post event) ->
+                    TicketOfficeComputerPanel.updatePlacement());
             if (preview) {
                 NeoForge.EVENT_BUS.addListener(Client::tickPreview);
             }
