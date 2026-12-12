@@ -8,6 +8,18 @@ plugins {
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+subprojects {
+    // kasuga_lib already bundles org.jgrapht:jgrapht-core; exclude transitive copies from
+    // runtime/shadow configurations so JPMS does not fail with split-package ResolutionException.
+    configurations.matching {
+        it.name == 'runtimeClasspath'
+                || it.name == 'additionalRuntimeClasspath'
+                || (it.name.endsWith('RuntimeClasspath') && !it.name.startsWith('test'))
+    }.configureEach { cfg ->
+        cfg.exclude group: 'org.jgrapht', module: 'jgrapht-core'
+    }
+}
+
 
 tasks.named('wrapper', Wrapper).configure {
     // Define wrapper values here so as to not have to always do so when updating gradlew.properties.
