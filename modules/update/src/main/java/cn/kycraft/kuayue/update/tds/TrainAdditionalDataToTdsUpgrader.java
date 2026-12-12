@@ -4,14 +4,20 @@ import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.update.DataModelUpgrader;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyCarriageAdditionalData;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyConductorData;
+import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyConductorLocation;
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyTrainAdditionalData;
+import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.GlobalRailwayManager;
 import lib.kasuga.create.content.train.device.TrainDeviceManager;
 import lib.kasuga.create.content.train.device.TrainDeviceSystem;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Upgrades KuaYue 1.0 {@code TrainAdditionalData} into KuaYue 2.0's TDS
@@ -19,6 +25,8 @@ import java.util.List;
  */
 public final class TrainAdditionalDataToTdsUpgrader
         implements DataModelUpgrader<LegacyTrainAdditionalData, CompoundTag> {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     public static final String ID = "kuayue:v1_train_additional_data_to_tds";
 
@@ -46,6 +54,94 @@ public final class TrainAdditionalDataToTdsUpgrader
     }
 
     /**
+     * Sanitizes a legacy train record against the live train's actual carriage count and existing train IDs,
+     * dropping carriages beyond {@code actualCarriageCount}, conductors with out-of-bounds or mismatched
+     * locations, and dangling {@code connected} references to non-existent trains or carriages.
+     */
+    public LegacyTrainAdditionalData sanitizeForTrain(
+            LegacyTrainAdditionalData legacy,
+            int actualCarriageCount,
+            @Nullable Set<UUID> existingTrainIds
+    ) {
+        if (actualCarriageCount <= 0 || legacy.carriages().isEmpty()) {
+            return new LegacyTrainAdditionalData(legacy.trainId(), List.of());
+        }
+        int limit = Math.min(legacy.carriages().size(), actualCarriageCount);
+        if (legacy.carriages().size() > actualCarriageCount) {
+            LOGGER.warn(
+                    "Legacy train {} has {} carriage coupling records but live train only has {} carriages; truncating excess records.",
+                    legacy.trainId(), legacy.carriages().size(), actualCarriageCount
+            );
+        }
+
+        List<LegacyCarriageAdditionalData> sanitized = new ArrayList<>(limit);
+        for (int i = 0; i < limit; i++) {
+            LegacyCarriageAdditionalData carriage = legacy.carriages().get(i);
+            LegacyConductorData first = sanitizeConductor(
+                    carriage.firstConductor(), legacy.trainId(), limit, existingTrainIds
+            );
+            LegacyConductorData second = sanitizeConductor(
+                    carriage.secondConductor(), legacy.trainId(), limit, existingTrainIds
+            );
+            sanitized.add(new LegacyCarriageAdditionalData(
+                    carriage.blockCount(),
+                    carriage.bogeyCount(),
+                    carriage.secondBogeyPos(),
+                    first,
+                    second,
+                    carriage.shouldRemap()
+            ));
+        }
+        return new LegacyTrainAdditionalData(legacy.trainId(), List.copyOf(sanitized));
+    }
+
+    private static @Nullable LegacyConductorData sanitizeConductor(
+            @Nullable LegacyConductorData conductor,
+            UUID expectedTrainId,
+            int validCarriageCount,
+            @Nullable Set<UUID> existingTrainIds
+    ) {
+        if (conductor == null) {
+            return null;
+        }
+        LegacyConductorLocation self = conductor.self();
+        if (self == null
+                || !expectedTrainId.equals(self.trainId())
+                || self.carriageIndex() < 0
+                || self.carriageIndex() >= validCarriageCount) {
+            LOGGER.warn(
+                    "Dropping invalid legacy conductor on train {} (self={}) because carriage index is out of bounds [0, {}).",
+                    expectedTrainId, self, validCarriageCount
+            );
+            return null;
+        }
+
+        LegacyConductorLocation connected = conductor.connected();
+        if (connected != null) {
+            boolean targetMissing = existingTrainIds != null && !existingTrainIds.contains(connected.trainId());
+            boolean targetOutOfBounds = connected.carriageIndex() < 0
+                    || (expectedTrainId.equals(connected.trainId()) && connected.carriageIndex() >= validCarriageCount);
+            if (targetMissing || targetOutOfBounds) {
+                LOGGER.warn(
+                        "Clearing dangling legacy conductor connection from {} to {} (missingTrain={}, outOfBounds={}).",
+                        self, connected, targetMissing, targetOutOfBounds
+                );
+                connected = null;
+            }
+        }
+
+        return new LegacyConductorData(
+                conductor.typeId(),
+                self,
+                conductor.offset(),
+                conductor.distanceToAnchorX(),
+                conductor.distanceToAnchorY(),
+                conductor.priority(),
+                connected
+        );
+    }
+
+    /**
      * Builds the inner {@code Data} payload expected by {@link CouplingDeviceSystem#readCarriages(CompoundTag, GlobalRailwayManager)}.
      */
     public CompoundTag buildCouplingDataTag(LegacyTrainAdditionalData legacy) {
@@ -67,6 +163,25 @@ public final class TrainAdditionalDataToTdsUpgrader
     ) {
         CompoundTag dataTag = buildCouplingDataTag(legacy);
         target.readCarriages(dataTag, railway);
+    }
+
+    /**
+     * Sanitizes and applies the upgraded 1.0 {@code TrainAdditionalData} onto a live 2.0 {@link CouplingDeviceSystem},
+     * guarding against stale train IDs and out-of-bounds carriage indices.
+     */
+    public boolean applyToSystemSafely(
+            LegacyTrainAdditionalData legacy,
+            CouplingDeviceSystem target,
+            @Nullable GlobalRailwayManager railway,
+            int actualCarriageCount,
+            @Nullable Set<UUID> existingTrainIds
+    ) {
+        LegacyTrainAdditionalData sanitized = sanitizeForTrain(legacy, actualCarriageCount, existingTrainIds);
+        if (sanitized.carriages().isEmpty()) {
+            return false;
+        }
+        applyToSystem(sanitized, target, railway);
+        return true;
     }
 
     private static CompoundTag buildCarriageTag(LegacyCarriageAdditionalData carriage) {

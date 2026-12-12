@@ -243,7 +243,7 @@ public final class UpdateManager {
 
     /**
      * Applies parsed 1.0 {@link LegacyTrainExtensionData} onto live 2.0 trains' {@link CouplingDeviceSystem}
-     * and restores active uncoupling cooldowns.
+     * and restores active uncoupling cooldowns, safely skipping non-existent trains and out-of-bounds carriages.
      */
     public int applyLegacyTrainExtensionData(
             LegacyTrainExtensionData legacyData,
@@ -252,7 +252,8 @@ public final class UpdateManager {
         int migrated = 0;
         for (Map.Entry<UUID, LegacyTrainAdditionalData> entry : legacyData.trains().entrySet()) {
             Train train = trains.get(entry.getKey());
-            if (train == null) {
+            if (train == null || train.carriages == null || train.carriages.isEmpty()) {
+                LOGGER.debug("Skipping legacy coupling data for non-existent or empty train {}.", entry.getKey());
                 continue;
             }
             CouplingDeviceSystem device = CouplingDeviceSystem.getOrCreate(train);
@@ -263,15 +264,35 @@ public final class UpdateManager {
                 // Already populated in 2.0 TDS; do not overwrite.
                 continue;
             }
-            trainUpgrader.applyToSystem(entry.getValue(), device, Create.RAILWAYS);
-            migrated++;
+            try {
+                if (trainUpgrader.applyToSystemSafely(
+                        entry.getValue(),
+                        device,
+                        Create.RAILWAYS,
+                        train.carriages.size(),
+                        trains.keySet()
+                )) {
+                    migrated++;
+                }
+            } catch (RuntimeException e) {
+                LOGGER.error("Failed to migrate legacy coupling data for train {}; skipping to avoid save crash.",
+                        entry.getKey(), e);
+            }
         }
 
-        // Restore uncoupling cooldowns for migrated trains.
+        // Restore uncoupling cooldowns for migrated trains, guarding against stale trains / out-of-bounds carriages.
         TrainExtensionSystem runtimeSystem = TrainExtensionSystem.getInstance();
         for (LegacyCooldownData cooldown : legacyData.cooldowns()) {
             Train trainA = trains.get(cooldown.locA().trainId());
             Train trainB = trains.get(cooldown.locB().trainId());
+            if (trainA == null || trainB == null
+                    || trainA.carriages == null || trainB.carriages == null
+                    || cooldown.locA().carriageIndex() < 0
+                    || cooldown.locA().carriageIndex() >= trainA.carriages.size()
+                    || cooldown.locB().carriageIndex() < 0
+                    || cooldown.locB().carriageIndex() >= trainB.carriages.size()) {
+                continue;
+            }
             CouplingDeviceSystem devA = CouplingDeviceSystem.get(trainA);
             CouplingDeviceSystem devB = CouplingDeviceSystem.get(trainB);
             if (devA == null || devB == null) {

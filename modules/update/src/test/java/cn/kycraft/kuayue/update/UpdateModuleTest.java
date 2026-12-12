@@ -36,11 +36,14 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -354,6 +357,40 @@ class UpdateModuleTest {
 
         assertTrue(manager.bindBogeyKeysToSystem(List.of(key), system, true));
         assertEquals(45.0f, system.totalMaxWeight(), 0.001f);
+    }
+
+    @Test
+    void sanitizesOutOfBoundsCarriagesAndNonExistentTrainReferences() {
+        UUID liveTrainId = UUID.randomUUID();
+        UUID ghostTrainId = UUID.randomUUID();
+        CompoundTag legacyStore = buildLegacyTrainExtensionStore(liveTrainId);
+
+        LegacyTrainExtensionData parsed = LegacyTrainExtensionData.fromTag(legacyStore);
+        LegacyTrainAdditionalData legacyTrain = parsed.trains().get(liveTrainId);
+        assertNotNull(legacyTrain);
+        assertEquals(2, legacyTrain.carriages().size());
+
+        // Live train now only has 1 carriage: carriage index 1 is out of bounds and connection must be cleared.
+        TrainAdditionalDataToTdsUpgrader upgrader = new TrainAdditionalDataToTdsUpgrader();
+        CouplingDeviceSystem couplingSystem = new CouplingDeviceSystem(null);
+        boolean applied = upgrader.applyToSystemSafely(
+                legacyTrain,
+                couplingSystem,
+                null,
+                1,
+                Set.of(liveTrainId)
+        );
+        assertTrue(applied);
+        assertEquals(1, couplingSystem.getCarriages().size());
+        Conductable tail = couplingSystem.getCarriages().get(0).getSecondConductor();
+        assertNotNull(tail);
+        assertNull(tail.connected());
+
+        // Non-existent train in legacy store and cooldowns must be safely skipped without NPE.
+        CompoundTag ghostStore = buildLegacyTrainExtensionStore(ghostTrainId);
+        LegacyTrainExtensionData ghostParsed = LegacyTrainExtensionData.fromTag(ghostStore);
+        int migrated = UpdateManager.getInstance().applyLegacyTrainExtensionData(ghostParsed, Map.of());
+        assertEquals(0, migrated);
     }
 
     private static CompoundTag buildLegacyTrainExtensionStore(UUID trainId) {
