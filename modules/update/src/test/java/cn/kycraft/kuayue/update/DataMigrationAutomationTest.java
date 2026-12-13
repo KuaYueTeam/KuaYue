@@ -153,4 +153,16 @@ class DataMigrationAutomationTest {
         assertTrue(reloadedHistory.isCompleted(TechTreePlayerDataUpgrader.ID + ":" + playerId));
         assertEquals(1, reloadedHistory.getCompleted().get(TrainAdditionalDataToTdsUpgrader.ID).migratedCount());
     }
+
+    @Test
+    void gameTestEmptyStructureNbtIsReadableAndValid() throws IOException {
+        try (var stream = getClass().getClassLoader().getResourceAsStream("data/kuayue/structure/empty.nbt")) {
+            assertNotNull(stream, "Missing data/kuayue/structure/empty.nbt on classpath");
+            CompoundTag structure = NbtIo.readCompressed(stream, NbtAccounter.unlimitedHeap());
+            assertTrue(structure.contains("size"));
+            assertTrue(structure.contains("palette"));
+            assertTrue(structure.contains("blocks"));
+            assertEquals(3955, structure.getInt("DataVersion"));
+        }
+    }
 }

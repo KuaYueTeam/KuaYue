@@ -14,12 +14,14 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Live NeoForge GameTests verifying 1.0 -> 2.0 registry aliases, TDS registrations,
  * and world-level {@link UpdateHistorySavedData} persistence.
  */
 @GameTestHolder(KuaYue.MODID)
+@PrefixGameTestTemplate(false)
 public final class DataMigrationGameTests {
 
     private DataMigrationGameTests() {}
