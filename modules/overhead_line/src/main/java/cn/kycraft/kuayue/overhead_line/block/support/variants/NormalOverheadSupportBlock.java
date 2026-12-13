@@ -110,7 +110,8 @@ public class NormalOverheadSupportBlock extends Block implements IWrenchable {
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean movedByPiston) {
         super.onRemove(state, level, pos, replacement, movedByPiston);
-        if (!replacement.is(this) && level instanceof ServerLevel serverLevel) {
+        if (!replacement.is(this) && level instanceof ServerLevel serverLevel
+                && !cn.kycraft.kuayue.overhead_line.network.HangerEditService.preservingConnections(level, pos)) {
             OverheadLineSync.removeAt(serverLevel, pos);
         }
     }

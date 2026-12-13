@@ -12,6 +12,8 @@ import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -30,8 +32,14 @@ import java.util.Map;
 public final class OverheadLineRenderEvents {
     private static final Map<OverheadLineConnection, RenderedWire> WIRES = new HashMap<>();
     private static ClientLevel renderedLevel;
+    private static final java.util.Set<BlockPos> COMMITTED_HANGERS = new java.util.HashSet<>();
 
     private OverheadLineRenderEvents() {}
+
+    /** Called after a final world-BE snapshot, never by GUI draft/slider changes. */
+    public static void hangerCommitted(Level level, BlockPos pos) {
+        if (level == Minecraft.getInstance().level) COMMITTED_HANGERS.add(pos.immutable());
+    }
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
@@ -45,6 +53,13 @@ public final class OverheadLineRenderEvents {
 
         var connections = OverheadLineSync.clientConnections();
         WIRES.keySet().retainAll(connections);
+        // Forget only spans attached to a committed support. Their next construction uses the
+        // final bone anchors and the original immutable installation, with no drag velocities.
+        if (!COMMITTED_HANGERS.isEmpty()) {
+            WIRES.keySet().removeIf(link -> COMMITTED_HANGERS.contains(link.from().blockPos())
+                    || COMMITTED_HANGERS.contains(link.to().blockPos()));
+            COMMITTED_HANGERS.clear();
+        }
         for (var link : connections) {
             var installation = link.installation();
             if (installation == null) {
@@ -122,6 +137,7 @@ public final class OverheadLineRenderEvents {
 
     private static void clearGeometry() {
         WIRES.clear();
+        COMMITTED_HANGERS.clear();
         renderedLevel = null;
     }
 

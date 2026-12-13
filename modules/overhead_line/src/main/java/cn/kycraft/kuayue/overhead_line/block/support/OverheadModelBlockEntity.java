@@ -18,7 +18,56 @@ public final class OverheadModelBlockEntity extends BlockEntity {
     private static final String ADJUSTMENT_KEY = "ModelAdjustment";
 
     private OverheadModelPose.Adjustment modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
+    private HangerAdjustment hangerAdjustment = HangerAdjustment.IDENTITY;
+    private long hangerCommitRevision;
     private Runnable releaseClientModel;
+    private static java.util.function.BiConsumer<Level, BlockPos> hangerCommitListener = (level, pos) -> {};
+
+    /** Installed on the client without linking common block entity code to the render classes. */
+    public static void onHangerCommit(java.util.function.BiConsumer<Level, BlockPos> listener) {
+        hangerCommitListener = Objects.requireNonNull(listener);
+    }
+
+    /** Replace root and bone parameters together before publishing a single final block update. */
+    public void applyHangerEdit(OverheadModelPose.Adjustment root, HangerAdjustment edit,
+                                BlockState previousState) {
+        Objects.requireNonNull(root, "root");
+        Objects.requireNonNull(edit, "edit");
+        Objects.requireNonNull(previousState, "previousState");
+        if (level != null && level.isClientSide) return;
+        boolean changed = !root.equals(modelAdjustment) || !edit.equals(hangerAdjustment)
+                || !previousState.equals(getBlockState());
+        modelAdjustment = root;
+        hangerAdjustment = edit;
+        if (!changed) return;
+        hangerCommitRevision = Math.max(1, hangerCommitRevision + 1);
+        setChanged();
+        if (level != null) {
+            level.sendBlockUpdated(worldPosition, previousState, getBlockState(), Block.UPDATE_ALL);
+            level.updateNeighborsAt(worldPosition, getBlockState().getBlock());
+            if (!previousState.equals(getBlockState())) {
+                previousState.updateIndirectNeighbourShapes(level, worldPosition, Block.UPDATE_CLIENTS, 512);
+                getBlockState().updateNeighbourShapes(level, worldPosition, Block.UPDATE_CLIENTS, 512);
+                getBlockState().updateIndirectNeighbourShapes(level, worldPosition, Block.UPDATE_CLIENTS, 512);
+            }
+        }
+    }
+
+    public HangerAdjustment hangerAdjustment() { return hangerAdjustment; }
+
+    /** Includes the editor's vertical displacement in the same root used by meshes and anchors. */
+    public OverheadModelPose.Adjustment effectiveModelAdjustment() {
+        return new OverheadModelPose.Adjustment(modelAdjustment.translation().add(0, hangerAdjustment.lift(), 0),
+                modelAdjustment.yawDegrees(), modelAdjustment.scale());
+    }
+
+    public void setHangerAdjustment(HangerAdjustment adjustment) {
+        Objects.requireNonNull(adjustment, "adjustment");
+        if ((level != null && level.isClientSide) || adjustment.equals(hangerAdjustment)) return;
+        hangerAdjustment = adjustment;
+        setChanged();
+        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+    }
 
     public OverheadModelBlockEntity(BlockPos pos, BlockState state) {
         super(OverheadLineFactoies.MODEL_ENTITY.getEntry(), pos, state);
@@ -47,8 +96,14 @@ public final class OverheadModelBlockEntity extends BlockEntity {
 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        var oldRoot = modelAdjustment;
+        var oldEdit = hangerAdjustment;
+        long oldCommit = hangerCommitRevision;
         super.loadAdditional(tag, registries);
+        hangerCommitRevision = Math.max(0, tag.getLong("HangerCommitRevision"));
         modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
+        hangerAdjustment = tag.contains("HangerAdjustment", Tag.TAG_COMPOUND)
+                ? HangerAdjustment.load(tag.getCompound("HangerAdjustment")) : HangerAdjustment.IDENTITY;
         if (tag.contains(ADJUSTMENT_KEY, Tag.TAG_COMPOUND)) {
             CompoundTag value = tag.getCompound(ADJUSTMENT_KEY);
             try {
@@ -59,6 +114,11 @@ public final class OverheadModelBlockEntity extends BlockEntity {
             } catch (IllegalArgumentException ignored) {
                 modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
             }
+        }
+        if (level != null && level.isClientSide
+                && (oldCommit != hangerCommitRevision || !oldRoot.equals(modelAdjustment)
+                || !oldEdit.equals(hangerAdjustment))) {
+            hangerCommitListener.accept(level, worldPosition);
         }
     }
 
@@ -76,6 +136,8 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         value.putDouble("ScaleY", scale.y);
         value.putDouble("ScaleZ", scale.z);
         tag.put(ADJUSTMENT_KEY, value);
+        tag.put("HangerAdjustment", hangerAdjustment.save());
+        tag.putLong("HangerCommitRevision", hangerCommitRevision);
     }
 
     @Override

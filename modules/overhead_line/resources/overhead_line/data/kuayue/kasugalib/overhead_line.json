@@ -460,6 +460,24 @@
       "item_properties": {
         "tab": "kuayue:power_grid"
       }
+    },
+    {
+      "id": "kuayue:overhead_line_end_weight",
+      "type": "support",
+      "properties": {
+        "strength": [2.0, 3.0],
+        "no_occlusion": true
+      },
+      "params": {
+        "model": "kuayue:models/block/overhead_line/overhead_line_end_counterweight.geo.json",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_end_counterweight.geo.json",
+        "model_yaw": 0,
+        "model_offset": [0, 0, 0],
+        "connection_max": 1
+      },
+      "item_properties": {
+        "tab": "kuayue:power_grid"
+      }
     }
   ]
 }

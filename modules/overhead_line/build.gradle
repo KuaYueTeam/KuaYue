@@ -2,6 +2,7 @@ plugins {
     id 'java-library'
     id 'maven-publish'
     id 'net.neoforged.moddev' version '2.0.107'
+    id 'com.gradleup.shadow' version '9.0.2'
     id 'idea'
     id 'builder.kasuga.generator'
     id 'builder.kasuga.monorepo'
@@ -98,10 +99,13 @@ neoForge {
 
 configurations {
     runtimeClasspath.extendsFrom localRuntime
+    shadowLibrary
 }
 
 dependencies {
     implementation (project(":modules:core"))
+    // Core's interlocking classes use this non-mod library in a standalone test distribution.
+    shadowLibrary 'org.jgrapht:jgrapht-core:1.5.2'
 
     implementation ("io.micronaut:micronaut-inject:4.9.10") {
         exclude group : 'org.slf4j', module: 'slf4j-api'
@@ -133,10 +137,8 @@ dependencies {
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
 
-    // LDLib2 is only needed by the development GUI example.
-    def ldlibDemo = "com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all"
-    compileOnly(ldlibDemo) { transitive = false }
-    localRuntime(ldlibDemo) { transitive = false }
+    // The placed-hanger editor uses LDLib2 as a required GUI dependency.
+    implementation("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }
 
     // The NeoForge JUnit launcher loads the module's Micronaut-generated bean definitions.
     testRuntimeOnly('io.micronaut:micronaut-aop:4.9.10') {
@@ -170,3 +172,18 @@ neoForge.ideSyncTask generateModMetadata
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
+
+// A runnable core + overhead-line jar for manual validation; KasugaLibNext, Create and LDLib2
+// remain external mod dependencies, instead of accidentally shading another mod into this one.
+tasks.shadowJar {
+    archiveClassifier.set('hanger-test')
+    configurations = [project.configurations.shadowLibrary]
+    // useModProject intentionally excludes another module's metadata. This distribution has
+    // no separate @Mod, so explicitly keep the core mod descriptor as its single entry point.
+    from(project(':modules:core').layout.buildDirectory.dir('generated/sources/modMetadata'))
+    dependsOn project(':modules:core').tasks.named('generateModMetadata')
+    mergeServiceFiles()
+    transform(builder.kasuga.MicronautServiceShadowTransformer)
+    zip64 = true
+}
+tasks.named('assemble') { dependsOn tasks.named('shadowJar') }

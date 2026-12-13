@@ -3,6 +3,8 @@ package cn.kycraft.kuayue.overhead_line.client;
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelLayer;
+import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.HangerRig;
 import com.mojang.blaze3d.vertex.PoseStack;
 import lib.kasuga.rendering.models.mc.api.McModelHandle;
 import lib.kasuga.rendering.models.uml.dynamic.ModelInstance;
@@ -43,7 +45,7 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
                        MultiBufferSource buffers, int light, int overlay) {
         if (entity.isRemoved()) return;
         List<OverheadModelLayer> modelLayers = OverheadModelLayer.forState(
-                entity.getBlockState(), entity.modelAdjustment());
+                entity.getBlockState(), entity.effectiveModelAdjustment());
         if (modelLayers.isEmpty()) {
             release(entity);
             return;
@@ -75,6 +77,14 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
             if (transformChanged || !transform.equals(layer.transform)) {
                 layer.handle.setPose(new Transform().set(transform));
                 layer.transform = transform;
+            }
+            HangerAdjustment edit = entity.hangerAdjustment();
+            HangerRig rig = HangerRig.forModel(modelLayer.model());
+            if (rig != null && (mounted != layer.mounted || !edit.equals(layer.edit))) {
+                rig.transforms(edit).forEach((bone, matrix) ->
+                        skeleton.transform(bone, new Transform().set(matrix)));
+                mounted.update();
+                layer.edit = edit;
             }
             layer.mounted = mounted;
             layer.handle.markRenderedThisFrame();
@@ -126,6 +136,7 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
         final McModelHandle handle;
         ModelInstance mounted;
         Matrix4f transform;
+        HangerAdjustment edit;
 
         Layer(ResourceLocation model) {
             ResourceLocation id = ResourceLocation.fromNamespaceAndPath(

@@ -4,6 +4,14 @@ import cn.kycraft.kuayue.overhead_line.block.support.OverheadLineAnchorTransform
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBoneOrigins;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
+import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.HangerRig;
+import cn.kycraft.kuayue.overhead_line.network.HangerEditService;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.server.level.ServerPlayer;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -152,13 +160,34 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
         return resolveBoneAnchor(pos, state, boneName, OverheadModelPose.Adjustment.IDENTITY);
     }
 
-    /** Also uses the persisted support adjustment when the block entity is available. */
+    /** Uses the same root and editable bone deformation as the world model and the GUI. */
     public Optional<Vec3> resolveBoneAnchor(BlockGetter level, BlockPos pos, BlockState state, String boneName) {
         if (level != null && level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity
                 && !entity.isRemoved() && entity.getBlockState().is(this)) {
-            return resolveBoneAnchor(pos, state, boneName, entity.modelAdjustment());
+            return resolveEditedAnchor(pos, state, boneName, entity.modelAdjustment(), entity.hangerAdjustment());
         }
         return resolveBoneAnchor(pos, state, boneName);
+    }
+
+    public Optional<Vec3> resolveEditedAnchor(BlockPos pos, BlockState state, String boneName,
+                                             OverheadModelPose.Adjustment root, HangerAdjustment edit) {
+        var effective = new OverheadModelPose.Adjustment(root.translation().add(0, edit.lift(), 0),
+                root.yawDegrees(), root.scale());
+        HangerRig rig = HangerRig.forModel(model);
+        return OverheadModelBoneOrigins.origin(model, boneName)
+                .map(point -> rig == null ? point : rig.anchor(boneName, point, edit))
+                .map(point -> modelPose(state, effective).toWorld(pos, point));
+    }
+
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
+                                                Player player, BlockHitResult hit) {
+        if (!player.getMainHandItem().isEmpty()
+                || cn.kycraft.kuayue.overhead_line.block.support.HangerCatalog.find(state) == null) {
+            return InteractionResult.PASS;
+        }
+        if (player instanceof ServerPlayer serverPlayer) HangerEditService.open(serverPlayer, pos);
+        return InteractionResult.sidedSuccess(level.isClientSide());
     }
 
     private Optional<Vec3> resolveBoneAnchor(BlockPos pos, BlockState state, String boneName,

@@ -6,7 +6,8 @@
         32
     ],
     "textures": {
-        "4": "kuayue:block/overhead_line/overhead_pillar_concrete_middle"
+        "4": "kuayue:block/overhead_line/overhead_pillar_concrete_middle",
+        "particle": "kuayue:block/overhead_line/overhead_pillar_concrete_middle"
     },
     "elements": [
         {
