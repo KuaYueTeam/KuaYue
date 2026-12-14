@@ -166,12 +166,29 @@ public class CouplingDeviceSystem extends TrainDeviceSystem {
         carriages.clear();
         conductorMap.clear();
 
+        int maxCarriages = (manager != null && manager.getTrain() != null && manager.getTrain().carriages != null)
+                ? manager.getTrain().carriages.size()
+                : Integer.MAX_VALUE;
+
         int i = 0;
         List<CompoundTag> rawTags = new ArrayList<>();
         while (nbt.contains("conductor" + i)) {
+            if (i >= maxCarriages) {
+                break;
+            }
             CompoundTag tag = nbt.getCompound("conductor" + i);
             rawTags.add(tag);
-            carriages.add(new CarriageAdditionalData(tag, railway));
+            CarriageAdditionalData carriageData = new CarriageAdditionalData(tag, railway);
+            Conductable first = carriageData.getFirstConductor();
+            Conductable second = carriageData.getSecondConductor();
+            if (first != null && (first.carriage() < 0 || first.carriage() >= maxCarriages)) {
+                first = null;
+            }
+            if (second != null && (second.carriage() < 0 || second.carriage() >= maxCarriages)) {
+                second = null;
+            }
+            carriageData.conductors = Pair.of(first, second);
+            carriages.add(carriageData);
             i++;
         }
         rebuildConductorMap();

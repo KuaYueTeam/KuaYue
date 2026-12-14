@@ -86,6 +86,9 @@ public class CarriageAdditionalData {
             return null;
         }
         CompoundTag conductorTag = parent.getCompound(key);
+        if (!conductorTag.contains("self") || !conductorTag.getCompound("self").hasUUID("trainId")) {
+            return null;
+        }
         ResourceLocation typeId = ResourceLocation.tryParse(conductorTag.getString("type"));
         if (typeId == null) {
             return null;

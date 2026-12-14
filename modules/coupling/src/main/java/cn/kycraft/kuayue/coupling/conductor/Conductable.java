@@ -179,8 +179,13 @@ public abstract class Conductable {
 
     public void read(Function<ConductorLocation, @Nullable Conductable> resolver, CompoundTag nbt) {
         if (nbt.contains("connected")) {
-            ConductorLocation loc = new ConductorLocation(nbt.getCompound("connected"));
-            this.connected = resolver.apply(loc);
+            CompoundTag connectedTag = nbt.getCompound("connected");
+            if (connectedTag.hasUUID("trainId")) {
+                ConductorLocation loc = new ConductorLocation(connectedTag);
+                this.connected = resolver.apply(loc);
+            } else {
+                this.connected = null;
+            }
         }
     }
 }
