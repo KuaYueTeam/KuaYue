@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.update;
 
 import cn.kycraft.kuayue.content.tech_tree.PlayerProgress;
 import cn.kycraft.kuayue.content.tech_tree.UnlockState;
+import cn.kycraft.kuayue.content.tech_tree.net.TechTreePushes;
 import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
@@ -169,6 +170,14 @@ public final class UpdateManager {
     public boolean migratePlayerTechTreeOnLogin(ServerPlayer player) {
         LegacyPlayerProgress legacy = pendingLegacyTechTreePlayers.get(player.getUUID());
         if (legacy == null) {
+            if (!pendingLegacyTechTreePlayers.isEmpty()) {
+                LOGGER.debug(
+                        "No legacy KuaYue 1.0 tech tree entry matched player {} (UUID={}); {} pending legacy player records remain.",
+                        player.getGameProfile().getName(),
+                        player.getUUID(),
+                        pendingLegacyTechTreePlayers.size()
+                );
+            }
             return false;
         }
         ServerLevel overworld = player.server.overworld();
@@ -183,10 +192,12 @@ public final class UpdateManager {
         }
         UnlockState target = PlayerProgress.of(player);
         techTreeUpgrader.mergeInto(legacy, target);
+        player.setData(PlayerProgress.type(), target);
+        TechTreePushes.send(player);
         history.markCompleted(recordKey, legacy.unlockedNodes().size());
         pendingLegacyTechTreePlayers.remove(player.getUUID());
         LOGGER.info(
-                "Migrated KuaYue 1.0 tech tree progress for player {} ({} nodes, {} groups).",
+                "Migrated and synced KuaYue 1.0 tech tree progress for player {} ({} nodes, {} groups).",
                 player.getGameProfile().getName(),
                 legacy.unlockedNodes().size(),
                 legacy.unlockedGroups().size()
@@ -195,26 +206,33 @@ public final class UpdateManager {
     }
 
     /**
-     * Reads KuaYue 1.0's {@code data/tech_tree_data.dat} if present.
+     * Reads KuaYue 1.0's {@code tech_tree_data.dat} from Overworld and dimension data directories if present.
      */
     public @Nullable LegacyTechTreePlayerData loadLegacyTechTreeStore(MinecraftServer server) {
-        Path legacyFile = server.getWorldPath(LevelResource.ROOT)
-                .resolve("data")
-                .resolve(LegacyTechTreePlayerData.LEGACY_SAVED_DATA_KEY + ".dat");
-        if (!Files.isRegularFile(legacyFile)) {
-            return null;
+        Path worldRoot = server.getWorldPath(LevelResource.ROOT);
+        String fileName = LegacyTechTreePlayerData.LEGACY_SAVED_DATA_KEY + ".dat";
+        List<Path> candidates = List.of(
+                worldRoot.resolve("data").resolve(fileName),
+                worldRoot.resolve("DIM-1").resolve("data").resolve(fileName),
+                worldRoot.resolve("DIM1").resolve("data").resolve(fileName)
+        );
+        Map<UUID, LegacyPlayerProgress> merged = new LinkedHashMap<>();
+        for (Path legacyFile : candidates) {
+            if (!Files.isRegularFile(legacyFile)) {
+                continue;
+            }
+            try {
+                CompoundTag fileTag = NbtIo.readCompressed(legacyFile, NbtAccounter.unlimitedHeap());
+                CompoundTag dataTag = fileTag.contains("data") ? fileTag.getCompound("data") : fileTag;
+                LegacyTechTreePlayerData parsed = LegacyTechTreePlayerData.fromTag(dataTag);
+                merged.putAll(parsed.players());
+                LOGGER.info("Loaded {} legacy KuaYue 1.0 tech tree player records from {}.",
+                        parsed.players().size(), legacyFile);
+            } catch (IOException e) {
+                LOGGER.error("Failed to read legacy KuaYue 1.0 tech_tree_data.dat at {}", legacyFile, e);
+            }
         }
-        try {
-            CompoundTag fileTag = NbtIo.readCompressed(legacyFile, NbtAccounter.unlimitedHeap());
-            CompoundTag dataTag = fileTag.contains("data") ? fileTag.getCompound("data") : fileTag;
-            LegacyTechTreePlayerData parsed = LegacyTechTreePlayerData.fromTag(dataTag);
-            LOGGER.info("Loaded {} legacy KuaYue 1.0 tech tree player records from {}.",
-                    parsed.players().size(), legacyFile);
-            return parsed;
-        } catch (IOException e) {
-            LOGGER.error("Failed to read legacy KuaYue 1.0 tech_tree_data.dat at {}", legacyFile, e);
-            return null;
-        }
+        return merged.isEmpty() ? null : new LegacyTechTreePlayerData(merged);
     }
 
     /**

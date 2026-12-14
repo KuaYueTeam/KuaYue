@@ -41,14 +41,22 @@ public final class LegacyTechTreePlayerData {
                 continue;
             }
             CompoundTag entry = root.getCompound(key);
-            if (!entry.hasUUID("id") || !entry.contains("data", Tag.TAG_COMPOUND)) {
+            UUID id = entry.hasUUID("id") ? entry.getUUID("id") : tryParseUuid(key);
+            if (id == null) {
                 continue;
             }
-            UUID id = entry.getUUID("id");
-            CompoundTag data = entry.getCompound("data");
+            CompoundTag data = entry.contains("data", Tag.TAG_COMPOUND) ? entry.getCompound("data") : entry;
             players.put(id, LegacyPlayerProgress.fromTag(id, data));
         }
         return new LegacyTechTreePlayerData(players);
+    }
+
+    private static @Nullable UUID tryParseUuid(String raw) {
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     public record LegacyPlayerProgress(
