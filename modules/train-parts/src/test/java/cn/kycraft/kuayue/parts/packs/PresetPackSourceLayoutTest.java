@@ -86,7 +86,7 @@ class PresetPackSourceLayoutTest {
             "kuayue-preset-meter-gauge",
             "kuayue-preset-freight",
             "kuayue-preset-industrial",
-            "kuayue-presets-dfh"
+            "kuayue-preset-dfh"
     );
 
     @Test
