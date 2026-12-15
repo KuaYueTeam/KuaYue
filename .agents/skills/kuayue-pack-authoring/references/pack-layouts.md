@@ -52,10 +52,10 @@ Every non-running-gear preset in the current repository declares:
   "dependencies": {
     "mods": {
       "minecraft": ">=1.21.1",
-      "neoforge": ">=21.1.0",
+      "neoforge": ">=21.1.203",
       "kuayue": ">=2.0.0",
       "kasuga_lib": ">=1.0.0",
-      "create": ">=6.0.0"
+      "create": ">=6.0.6"
     },
     "packs": {
       "kuayue-preset-running-gear": ">=2.0.0"
@@ -63,6 +63,8 @@ Every non-running-gear preset in the current repository declares:
   }
 }
 ```
+
+Use `>=` with the lowest host version the pack actually needs, never the versions present in this repository's `gradle.properties` and never a bare exact version. A pack whose requirement is not satisfied is dropped without a log line; the only trace is `kuayue/reports/packs/startup.json`. Requiring `neoforge 21.1.268` or `create 6.0.10` therefore disables the pack on every slightly older client even when it would run fine.
 
 Keep that dependency when the preset references shared styles, bogeys, models, languages, or runtime data. `required: true` is reserved for `kuayue-preset-running-gear`.
 
