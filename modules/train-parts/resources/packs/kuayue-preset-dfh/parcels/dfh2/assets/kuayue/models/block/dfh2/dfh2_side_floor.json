@@ -1,6 +1,5 @@
 {
-  "format_version": "1.9.0",
-  "credit": "Made with Blockbench",
+  "parent": "minecraft:block/block",
   "textures": {
     "0": "kuayue:block/dfh2/dfh2_side_floor",
     "particle": "kuayue:block/dfh2/dfh2_side_floor"

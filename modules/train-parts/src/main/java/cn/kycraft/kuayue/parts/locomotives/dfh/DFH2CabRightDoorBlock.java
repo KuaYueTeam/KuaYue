@@ -108,11 +108,10 @@ public final class DFH2CabRightDoorBlock extends TrainPanelProxyBlock implements
                 lz = dz;
             }
         }
-        // Side door sits along X in [3/16..5.5/16], Z in [3/16..11.5/16]
-        // Corridor door sits along X in [4/16..12.5/16], Z in [11/16..13.5/16]
-        // Deterministic split: clicks on the corridor wing (lx > 5.5/16 or lz > 11.2/16) toggle CORRIDOR_OPEN;
-        // clicks on the side wing toggle OPEN.
-        if (lx > (5.5 / 16.0) || lz > (11.2 / 16.0)) {
+        // Unified (-8,0,-8) alignment:
+        // Side door sits along X in [0/16..2/16], Z in [0/16..8.5/16]
+        // Corridor door sits along X in [1/16..9.5/16], Z in [8/16..10.5/16]
+        if (lx > (2.0 / 16.0) || lz > (8.2 / 16.0)) {
             return CORRIDOR_OPEN;
         }
         return OPEN;

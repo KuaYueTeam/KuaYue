@@ -24,7 +24,7 @@
     {
       "id": "kuayue:dfh2/shapes/roof_above_louver_north",
       "nodes": {
-        "louver_roof_strip": [-11.5,4.0,9.0,27.5,9.0,16.0]
+        "louver_roof_strip": [-7.0,4.0,9.0,32.0,9.0,16.0]
       },
       "output": "louver_roof_strip"
     },
@@ -50,11 +50,25 @@
       "output": "panel_wall"
     },
     {
+      "id": "kuayue:dfh2/shapes/panel_multicell_north",
+      "nodes": {
+        "panel_wall_multicell": [-7.0,0.0,9.0,16.0,16.0,11.5]
+      },
+      "output": "panel_wall_multicell"
+    },
+    {
       "id": "kuayue:dfh2/shapes/tall_panel_north",
       "nodes": {
         "tall_panel_wall": [0.0,0.0,9.0,16.0,30.0,11.5]
       },
       "output": "tall_panel_wall"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/tall_panel_multicell_north",
+      "nodes": {
+        "tall_panel_wall_multicell": [-7.0,0.0,9.0,9.0,30.0,11.5]
+      },
+      "output": "tall_panel_wall_multicell"
     },
     {
       "id": "kuayue:dfh2/shapes/cab_front_north",
@@ -66,15 +80,15 @@
     {
       "id": "kuayue:dfh2/shapes/cab_door_left_north",
       "nodes": {
-        "left_door_leaf": [-2.3,3.0,0.0,5.7,34.0,2.0]
+        "left_door_leaf": [-4.6,3.0,0.0,3.4,34.0,2.0]
       },
       "output": "left_door_leaf"
     },
     {
       "id": "kuayue:dfh2/shapes/cab_right_both_closed_north",
       "nodes": {
-        "side_door": [3.0,3.0,3.0,5.5,34.0,11.5],
-        "corridor_door": [4.0,3.0,11.0,12.5,34.0,13.5],
+        "side_door": [0.0,3.0,0.0,2.0,34.0,8.5],
+        "corridor_door": [1.0,3.0,8.0,9.5,34.0,10.5],
         "both_closed": {"op": "union", "args": ["side_door", "corridor_door"]}
       },
       "output": "both_closed"
@@ -82,33 +96,43 @@
     {
       "id": "kuayue:dfh2/shapes/cab_right_corridor_only_north",
       "nodes": {
-        "corridor_door": [4.0,3.0,11.0,12.5,34.0,13.5]
+        "corridor_door": [1.0,3.0,8.0,9.5,34.0,10.5]
       },
       "output": "corridor_door"
     },
     {
       "id": "kuayue:dfh2/shapes/cab_right_side_only_north",
       "nodes": {
-        "side_door": [3.0,3.0,3.0,5.5,34.0,11.5]
+        "side_door": [0.0,3.0,0.0,2.0,34.0,8.5]
       },
       "output": "side_door"
     },
     {
       "id": "kuayue:dfh2/shapes/cab_right_both_open_north",
       "nodes": {
-        "corner_post": [3.0,3.0,11.0,5.5,34.0,13.5]
+        "corner_post": [0.0,3.0,8.0,2.0,34.0,10.5]
       },
       "output": "corner_post"
     },
     {
-      "id": "kuayue:dfh2/shapes/boarding_ladder_north",
+      "id": "kuayue:dfh2/shapes/boarding_ladder_left_north",
       "nodes": {
-        "step_bottom": [0.5,0.0,0.5,15.5,4.0,6.0],
-        "step_middle": [0.5,4.0,5.5,15.5,10.0,11.0],
-        "step_top": [0.5,10.0,10.5,15.5,16.0,16.0],
-        "ladder_steps": {"op": "union", "args": ["step_bottom", "step_middle", "step_top"]}
+        "step_bottom": [4.0,0.0,0.5,16.0,4.0,6.0],
+        "step_middle": [4.0,4.0,5.5,16.0,10.0,11.0],
+        "step_top": [4.0,10.0,10.5,16.0,16.0,16.0],
+        "ladder_steps_left": {"op": "union", "args": ["step_bottom", "step_middle", "step_top"]}
       },
-      "output": "ladder_steps"
+      "output": "ladder_steps_left"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/boarding_ladder_right_north",
+      "nodes": {
+        "step_bottom": [0.0,0.0,0.5,12.0,4.0,6.0],
+        "step_middle": [0.0,4.0,5.5,12.0,10.0,11.0],
+        "step_top": [0.0,10.0,10.5,12.0,16.0,16.0],
+        "ladder_steps_right": {"op": "union", "args": ["step_bottom", "step_middle", "step_top"]}
+      },
+      "output": "ladder_steps_right"
     }
   ]
 }

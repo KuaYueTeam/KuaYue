@@ -38,8 +38,8 @@ class BogeyModelDataDrivenSchemaTest {
         BogeyPackTestData data = BogeyPackTestData.load();
 
         assertEquals(9, data.motions.size());
-        assertEquals(57, data.models.size());
-        assertEquals(251, data.models.stream()
+        assertEquals(59, data.models.size());
+        assertEquals(257, data.models.stream()
                 .mapToInt(model -> model.parts().size())
                 .sum());
         assertEquals(
@@ -57,7 +57,7 @@ class BogeyModelDataDrivenSchemaTest {
                 .map(BogeyStyleDefinition.Variant::model)
                 .collect(Collectors.toSet());
         assertEquals(modelIds, referencedModels);
-        assertEquals(57, referencedModels.size());
+        assertEquals(59, referencedModels.size());
         assertTrue(data.models.stream().allMatch(model -> model.yOffset() == -1.5078125f));
     }
 

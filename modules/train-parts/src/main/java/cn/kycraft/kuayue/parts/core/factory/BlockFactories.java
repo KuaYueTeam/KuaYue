@@ -41,6 +41,7 @@ import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.locomotives.df11.DF11GChimneyBlock;
 import cn.kycraft.kuayue.parts.locomotives.df5.DF5ChimneyBlock;
 import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2CabRightDoorBlock;
+import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2RoofRadiatorLouverBlock;
 import cn.kycraft.kuayue.parts.locomotives.hxd3d.HXD3DCowCatcherBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JY290ACBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JY290DoorBlock;
@@ -390,6 +391,15 @@ public class BlockFactories {
             )
     );
 
+    public static FactoryRegistry.BlockFactory DFH2_ROOF_RADIATOR_LOUVER = (id, params) -> new PanelReg<>(
+            id,
+            params,
+            properties -> new DFH2RoofRadiatorLouverBlock(
+                    properties,
+                    MultiCellFootprint.parse(params)
+            )
+    );
+
     /**
      * Same host as {@link #TRAIN_PANEL_PROXY}, plus the {@code open} block state that selects an
      * authored open/closed model pair and its per-state collision profile.
@@ -469,6 +479,7 @@ public class BlockFactories {
         FactoryRegistry.register("train_panel_proxy", TRAIN_PANEL_PROXY, true);
         FactoryRegistry.register("train_panel_proxy_ladder", TRAIN_PANEL_PROXY_LADDER, true);
         FactoryRegistry.register("dfh2_cab_right_door", DFH2_CAB_RIGHT_DOOR, true);
+        FactoryRegistry.register("dfh2_roof_radiator_louver", DFH2_ROOF_RADIATOR_LOUVER, true);
         FactoryRegistry.register("train_panel_proxy_openable", TRAIN_PANEL_PROXY_OPENABLE, true);
         FactoryRegistry.register("train_panel_proxy_mirror_door", TRAIN_PANEL_PROXY_MIRROR_DOOR, true);
         FactoryRegistry.register("train_panel_proxy_hinge", TRAIN_PANEL_PROXY_HINGE, true);

@@ -27,5 +27,7 @@
   "block.kuayue.dfh2_cab_door_right": "DFH2 Right Cab & Corridor Door",
   "block.kuayue.dfh2_roof_radiator_louver": "DFH2 Roof Radiator Louver",
   "block.kuayue.dfh2_bogey": "DFH2 End-I Bogey",
-  "block.kuayue.dfh2_backward_bogey": "DFH2 End-II Bogey"
+  "block.kuayue.dfh2_backward_bogey": "DFH2 End-I Backward Bogey",
+  "block.kuayue.dfh2_ii_bogey": "DFH2 End-II Bogey",
+  "block.kuayue.dfh2_ii_backward_bogey": "DFH2 End-II Backward Bogey"
 }

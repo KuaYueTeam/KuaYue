@@ -27,5 +27,7 @@
   "block.kuayue.dfh2_cab_door_right": "东方红2型 驾驶室右侧门及走廊门",
   "block.kuayue.dfh2_roof_radiator_louver": "东方红2型 车顶散热百叶",
   "block.kuayue.dfh2_bogey": "东方红2型 I端转向架",
-  "block.kuayue.dfh2_backward_bogey": "东方红2型 II端转向架"
+  "block.kuayue.dfh2_backward_bogey": "东方红2型 I端反向转向架",
+  "block.kuayue.dfh2_ii_bogey": "东方红2型 II端转向架",
+  "block.kuayue.dfh2_ii_backward_bogey": "东方红2型 II端反向转向架"
 }
