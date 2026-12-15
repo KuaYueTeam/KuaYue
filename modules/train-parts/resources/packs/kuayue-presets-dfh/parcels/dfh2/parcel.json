@@ -1,0 +1,9 @@
+{
+  "format_version": 1,
+  "id": "kuayue:dfh2",
+  "name_key": "parcel.kuayue.dfh2.name",
+  "description_key": "parcel.kuayue.dfh2.description",
+  "indexes": [
+    "data/kuayue/kasuga_lib/data_driven/dfh2.json"
+  ]
+}

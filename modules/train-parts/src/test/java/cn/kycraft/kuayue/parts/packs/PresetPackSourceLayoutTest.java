@@ -57,6 +57,7 @@ class PresetPackSourceLayoutTest {
             Map.entry("kuayue:freight", FREIGHT_TAB),
             Map.entry("kuayue:m1", CARRIAGE_TAB),
             Map.entry("kuayue:meter_freight", FREIGHT_TAB),
+            Map.entry("kuayue:dfh2", LOCO_TAB),
             Map.entry("kuayue:dfh21", LOCO_TAB),
             Map.entry("kuayue:gc220ii", LOCO_TAB),
             Map.entry("kuayue:df11", LOCO_TAB),
@@ -84,7 +85,8 @@ class PresetPackSourceLayoutTest {
             "kuayue-preset-emu",
             "kuayue-preset-meter-gauge",
             "kuayue-preset-freight",
-            "kuayue-preset-industrial"
+            "kuayue-preset-industrial",
+            "kuayue-presets-dfh"
     );
 
     @Test
@@ -102,26 +104,38 @@ class PresetPackSourceLayoutTest {
                     while (!Files.isRegularFile(parcel.resolve("parcel.json"))) {
                         parcel = parcel.getParent();
                     }
-                    Path configPath = parcel.resolve("models/model_proxy.json");
+                    Path legacyConfig = parcel.resolve("models/model_proxy.json");
+                    Path standardConfig = parcel.resolve("assets/kuayue/models/model_proxy.json");
+                    boolean useStandard = !Files.isRegularFile(legacyConfig) && Files.isRegularFile(standardConfig);
+                    Path configPath = useStandard ? standardConfig : legacyConfig;
+                    Path assetRoot = useStandard ? parcel.resolve("assets/kuayue") : parcel;
                     assertTrue(Files.isRegularFile(configPath), configPath.toString());
                     var config = ModelProxyConfig.fromJson(
                             DataJson.GSON.fromJson(Files.readString(configPath), JsonObject.class));
-                    var groups = block.getAsJsonObject("block_entity").getAsJsonObject("params")
-                            .getAsJsonObject("model_groups");
-                    for (JsonElement group : groups.asMap().values()) {
-                        for (JsonElement part : group.getAsJsonObject().getAsJsonArray("parts")) {
-                            var partDefinition = part.getAsJsonObject();
-                            var id = ResourceLocation.parse(partDefinition.get("model").getAsString());
-                            assertTrue(config.matches(id), () -> configPath + " does not select " + id);
-                            Path modelPath = parcel.resolve(id.getPath());
-                            assertTrue(Files.isRegularFile(modelPath), modelPath.toString());
-                            if (checked.add(id) && partDefinition.get("id").getAsString().equals("door")) {
-                                var model = KsgBbModelLoader.loadGeometry(id, Files.readString(modelPath));
-                                assertTrue(model.getMeshes().length > 0, id::toString);
-                                assertTrue(model.getAnimations().contains("open"), id::toString);
-                                assertTrue(model.getAnimations().contains("close"), id::toString);
+                    var beParams = block.getAsJsonObject("block_entity").getAsJsonObject("params");
+                    if (beParams.has("model_groups")) {
+                        var groups = beParams.getAsJsonObject("model_groups");
+                        for (JsonElement group : groups.asMap().values()) {
+                            for (JsonElement part : group.getAsJsonObject().getAsJsonArray("parts")) {
+                                var partDefinition = part.getAsJsonObject();
+                                var id = ResourceLocation.parse(partDefinition.get("model").getAsString());
+                                assertTrue(config.matches(id), () -> configPath + " does not select " + id);
+                                Path modelPath = assetRoot.resolve(id.getPath());
+                                assertTrue(Files.isRegularFile(modelPath), modelPath.toString());
+                                if (checked.add(id) && partDefinition.get("id").getAsString().equals("door")) {
+                                    var model = KsgBbModelLoader.loadGeometry(id, Files.readString(modelPath));
+                                    assertTrue(model.getMeshes().length > 0, id::toString);
+                                    assertTrue(model.getAnimations().contains("open"), id::toString);
+                                    assertTrue(model.getAnimations().contains("close"), id::toString);
+                                }
                             }
                         }
+                    } else if (beParams.has("model")) {
+                        var id = ResourceLocation.parse(beParams.get("model").getAsString());
+                        assertTrue(config.matches(id), () -> configPath + " does not select " + id);
+                        Path modelPath = assetRoot.resolve(id.getPath());
+                        assertTrue(Files.isRegularFile(modelPath), modelPath.toString());
+                        checked.add(id);
                     }
                 }
             }
@@ -215,7 +229,7 @@ class PresetPackSourceLayoutTest {
                         ));
             }
         }
-        assertEquals(37, parcelCount);
+        assertEquals(38, parcelCount);
         assertFalse(Files.exists(PACKS.getParent().resolve("tracks")));
         assertFalse(Files.exists(Path.of("src/main/resources/kuayue-packs")));
     }

@@ -64,11 +64,14 @@ public class SignalModule {
                 TrackCircuitSegment::new
         );
 
-        TrainDeviceRegistry.register(
-                ResourceLocation.tryBuild(KuaYue.MODID, "bogey_circuit_connector"),
-                BOGEY_CIRCUIT_CONNECTOR,
-                true
-        );
+        ResourceLocation connectorId = ResourceLocation.tryBuild(KuaYue.MODID, "bogey_circuit_connector");
+        if (connectorId != null && TrainDeviceRegistry.get(connectorId) == null) {
+            TrainDeviceRegistry.register(
+                    connectorId,
+                    BOGEY_CIRCUIT_CONNECTOR,
+                    true
+            );
+        }
     }
 
 }

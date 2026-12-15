@@ -1,0 +1,10 @@
+{
+  "on_register": [
+    "locomotives/dfh2/shapes.json",
+    "bogeys/dfh2.json",
+    "locomotives/dfh2/groups.json",
+    "locomotives/dfh2/blocks.json",
+    "trains/dfh2.json"
+  ],
+  "on_reload": []
+}

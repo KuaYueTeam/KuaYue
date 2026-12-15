@@ -1,0 +1,69 @@
+{
+  "trains": [
+    {
+      "id": "kuayue:dfh2",
+      "category": "locomotive",
+      "name_key": "parcel.kuayue.dfh2.name",
+      "description_key": "parcel.kuayue.dfh2.description",
+      "members": {
+        "blocks": [
+          "kuayue:dfh2_cowcatcher_end1",
+          "kuayue:dfh2_cowcatcher_end2",
+          "kuayue:dfh2_head_end2",
+          "kuayue:dfh2_cab",
+          "kuayue:dfh2_underframe_fuel_transmission",
+          "kuayue:dfh2_chimney",
+          "kuayue:dfh2_boarding_ladder",
+          "kuayue:dfh2_side_roof_window_standard",
+          "kuayue:dfh2_side_roof_window_transition",
+          "kuayue:dfh2_side_roof_window_multicell",
+          "kuayue:dfh2_roof_above_louver",
+          "kuayue:dfh2_center_roof",
+          "kuayue:dfh2_center_floor",
+          "kuayue:dfh2_side_floor",
+          "kuayue:dfh2_radiator_intake_louver",
+          "kuayue:dfh2_walkway_handrail_standard",
+          "kuayue:dfh2_walkway_handrail_transition",
+          "kuayue:dfh2_louver_lower_door",
+          "kuayue:dfh2_louver_lower_door_multicell",
+          "kuayue:dfh2_engine_room_door_standard",
+          "kuayue:dfh2_engine_room_wall_transition",
+          "kuayue:dfh2_engine_room_wall_multicell",
+          "kuayue:dfh2_cab_door_left",
+          "kuayue:dfh2_cab_door_right",
+          "kuayue:dfh2_roof_radiator_louver"
+        ],
+        "items": [],
+        "item_tags": [
+          "kuayue:system/parcel/kuayue-presets-dfh/kuayue/dfh2"
+        ],
+        "bogey_sizes": [
+          "kuayue:dfh2",
+          "kuayue:dfh2_backward"
+        ],
+        "bogey_motions": [
+          "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+        ],
+        "bogey_models": [
+          "kuayue:bogey/dfh2",
+          "kuayue:bogey/dfh2_backward"
+        ],
+        "bogey_blocks": [
+          "kuayue:dfh2_bogey",
+          "kuayue:dfh2_backward_bogey"
+        ],
+        "bogey_styles": [
+          "kuayue:loco"
+        ],
+        "bogey_style_variants": [
+          "kuayue:dfh2_loco"
+        ]
+      },
+      "creative": {
+        "tab": "kuayue:kuayue_loco",
+        "icon_item": "kuayue:dfh2_cab",
+        "filter_order": 120
+      }
+    }
+  ]
+}
