@@ -1,10 +1,10 @@
 package cn.kycraft.kuayue.train;
 
 import com.google.gson.JsonParser;
-import lib.kasuga.registration.data_driven.pipeline.DefinitionKey;
-import lib.kasuga.registration.data_driven.pipeline.LocatedDefinition;
-import lib.kasuga.registration.data_driven.source.LogicalPath;
-import lib.kasuga.registration.data_driven.source.SourceDescriptor;
+import cn.kycraft.lattice.registration.data_driven.pipeline.DefinitionKey;
+import cn.kycraft.lattice.registration.data_driven.pipeline.LocatedDefinition;
+import cn.kycraft.lattice.registration.data_driven.source.LogicalPath;
+import cn.kycraft.lattice.registration.data_driven.source.SourceDescriptor;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

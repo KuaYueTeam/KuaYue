@@ -12,7 +12,7 @@ import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.core.multiblock.MultiCellStructureManager;
 import cn.kycraft.kuayue.utils.DirectionUtil;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
-import lib.kasuga.content.block.UnModeledBlockProperty;
+import cn.kycraft.lattice.content.block.UnModeledBlockProperty;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;

@@ -9,7 +9,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
-import lib.kasuga.rendering.models.mc.Constants;
+import cn.kycraft.lattice.rendering.models.mc.Constants;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.network.chat.Component;
@@ -18,7 +18,7 @@ import org.appliedenergistics.yoga.YogaPositionType;
 import org.joml.Matrix4f;
 
 /**
- * Blueprint table surface, laid flat on the model through Kasuga's world-UI backend.
+ * Blueprint table surface, laid flat on the model through Lattice's world-UI backend.
  *
  * <p>The element tree lives inside a {@link ModularUI}: text styles and Yoga layout only resolve through the
  * UI that owns them. Drawing the tree directly with a detached context ignored every colour and every

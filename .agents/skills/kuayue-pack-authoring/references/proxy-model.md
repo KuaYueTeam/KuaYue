@@ -1,6 +1,6 @@
 # Directional runtime models with `proxy_model`
 
-Use `proxy_model` for vehicle heads, cowcatchers, and runtime meshes that genuinely need entity rendering. It renders through KasugaLibNext's proxy system and supports the normal data-driven `state_properties` declaration.
+Use `proxy_model` for vehicle heads, cowcatchers, and runtime meshes that genuinely need entity rendering. It renders through Lattice's proxy system and supports the normal data-driven `state_properties` declaration.
 
 A `.bbmodel` source does not automatically require `proxy_model`. When an established factory provides required gameplay semantics, preserve that factory:
 
@@ -16,7 +16,7 @@ For example, the JY290 carport uses the lower-half `slab_top` collision and the 
 - A KuaYue part that must retain `TrainPanelBlock` behavior extends
   `TrainPanelProxyBlock` and uses `train_panel_proxy_be`; the general
   `proxy_model` type continues to use `proxy_model_be`.
-- A non-TrainPanel custom host can extend KasugaLibNext's `ProxyModelBlock` and
+- A non-TrainPanel custom host can extend Lattice's `ProxyModelBlock` and
   still use `proxy_model_be`. A custom block factory is not the stateful
   `proxy_model` factory, so register vanilla states such as
   `HORIZONTAL_FACING` explicitly in Java and reuse `ProxyModelBlock` placement,
@@ -140,7 +140,7 @@ complete collision and reversal checklist.
 
 When the artist corrects the `.bbmodel` so its front points north (`-Z`), omit `facing_yaw` and use the canonical north/east/south/west mapping of `0/90/180/270` degrees. Do not keep compensation values after the source orientation changes.
 
-Those values follow Minecraft blockstate semantics and match baked models such as JY290. A custom proxy that calls Kasuga `Transform.rotate` directly must negate the Y angle: Minecraft's positive Y turns toward east, while `Transform`'s positive Y turns toward west. North and south are unchanged, so missing this conversion appears specifically as east/west reversal.
+Those values follow Minecraft blockstate semantics and match baked models such as JY290. A custom proxy that calls Lattice `Transform.rotate` directly must negate the Y angle: Minecraft's positive Y turns toward east, while `Transform`'s positive Y turns toward west. North and south are unchanged, so missing this conversion appears specifically as east/west reversal.
 
 The model's bind pose is assumed to face north. The proxy maps east/south/west to 90/180/270 degrees. If a source model uses another bind direction, confirm that the factory or future transform parameters support it before changing the asset path.
 
@@ -156,7 +156,7 @@ assets/<namespace>/textures/...
 assets/<namespace>/blockstates/vehicle_head.json
 ```
 
-The `.bbmodel` scanned by KasugaLibNext must be included by `models/model_proxy.json`:
+The `.bbmodel` scanned by Lattice must be included by `models/model_proxy.json`:
 
 ```json
 {
@@ -195,4 +195,4 @@ Run the normal pack validator. For a quick source review, search the block defin
 
 Static checks cannot prove the in-world origin, scale, or visible orientation. Inspect those in the client test before calling the block complete.
 
-For missing geometry, render-layer, log, pivot, animation-axis, and source-persistence failures, use [runtime-troubleshooting.md](runtime-troubleshooting.md). Change KasugaLibNext only when evidence shows a generic loader or proxy defect rather than a pack/source defect.
+For missing geometry, render-layer, log, pivot, animation-axis, and source-persistence failures, use [runtime-troubleshooting.md](runtime-troubleshooting.md). Change Lattice only when evidence shows a generic loader or proxy defect rather than a pack/source defect.

@@ -2,9 +2,9 @@ package cn.kycraft.kuayue.parts.packs;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.rendering.models.mc.source.model.ModelProxyConfig;
-import lib.kasuga.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.rendering.models.mc.source.model.ModelProxyConfig;
+import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;

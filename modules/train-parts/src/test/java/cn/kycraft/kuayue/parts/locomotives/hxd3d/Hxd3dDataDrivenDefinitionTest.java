@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.locomotives.hxd3d;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -21,7 +21,7 @@ class Hxd3dDataDrivenDefinitionTest {
             "resources/packs/kuayue-preset-hxd/parcels/hxd3d"
     );
     private static final Path INDEX = ROOT.resolve(
-            "data/kuayue/kasuga_lib/data_driven/hxd3d.json"
+            "data/kuayue/lattice/data_driven/hxd3d.json"
     );
     private static final Path GROUPS = ROOT.resolve(
             "data/kuayue/locomotives/hxd3d/groups.json"

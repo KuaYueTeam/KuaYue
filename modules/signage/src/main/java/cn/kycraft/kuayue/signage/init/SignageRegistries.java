@@ -9,10 +9,10 @@ import cn.kycraft.kuayue.signage.menu.CarriageTypeSignMenu;
 import cn.kycraft.kuayue.signage.menu.LaqueredBoardMenu;
 import cn.kycraft.kuayue.signage.menu.SimpleSignMenu;
 import cn.kycraft.kuayue.signage.network.LaqueredBoardUpdatePayload;
-import lib.kasuga.registration.minecraft.creative_tab.CreativeTabReg;
-import lib.kasuga.registration.minecraft.menu.MenuReg;
-import lib.kasuga.registration.minecraft.payload.PayloadReg;
-import lib.kasuga.registration.minecraft.payload.PayloadStage;
+import cn.kycraft.lattice.registration.minecraft.creative_tab.CreativeTabReg;
+import cn.kycraft.lattice.registration.minecraft.menu.MenuReg;
+import cn.kycraft.lattice.registration.minecraft.payload.PayloadReg;
+import cn.kycraft.lattice.registration.minecraft.payload.PayloadStage;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -21,7 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * Core KasugaLibNext registries for the signage module:
+ * Core Lattice registries for the signage module:
  * creative tab, editor menus + screens, and C2S commit payload.
  */
 public final class SignageRegistries {
@@ -72,7 +72,7 @@ public final class SignageRegistries {
     }
 
     /**
-     * Triggers static initialization so all KasugaLibNext registries (creative tab,
+     * Triggers static initialization so all Lattice registries (creative tab,
      * menus, screens, and payloads) attach to {@link SignageModule#REGISTRY_GROUP}.
      */
     public static void init() {

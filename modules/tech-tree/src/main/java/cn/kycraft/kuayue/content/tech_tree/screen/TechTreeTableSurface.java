@@ -20,8 +20,8 @@ import cn.kycraft.kuayue.content.tech_tree.VehicleSeries;
 
 import cn.kycraft.kuayue.client.ClientCameraPose;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
-import lib.kasuga.rendering.models.mc.Constants;
-import lib.kasuga.rendering.models.mc.backend.ui.WorldUiInputScreen;
+import cn.kycraft.lattice.rendering.models.mc.Constants;
+import cn.kycraft.lattice.rendering.models.mc.backend.ui.WorldUiInputScreen;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;

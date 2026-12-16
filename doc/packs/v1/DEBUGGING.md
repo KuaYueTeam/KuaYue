@@ -87,7 +87,7 @@ Applied KuaYue pack registration session
 Frozen 2 effective KuaYue packs: [kuayue-preset-running-gear, sample-train]
 Prepared ... definitions across ... pack sources and ... registry claims
 Applied KuaYue pack registration session
-Found new data pack kasuga/sample-train-parcel-demo/.../parcel-demo, loading it automatically
+Found new data pack lattice/sample-train-parcel-demo/.../parcel-demo, loading it automatically
 ```
 
 `Prepared ... pack sources` 同时包含 runtime、`main` 根、每个 parcel 根和 running-gear 根。具体数量会随内容变化，不是协议常量。
@@ -163,8 +163,8 @@ parcel-<folder>
 
 ```text
 Prepared ... across <N> pack sources ...
-Found new data pack kasuga/<pack>-main/<pack>/main ...
-Found new data pack kasuga/<pack>-parcel-<folder>/<pack>/parcel-<folder> ...
+Found new data pack lattice/<pack>-main/<pack>/main ...
+Found new data pack lattice/<pack>-parcel-<folder>/<pack>/parcel-<folder> ...
 ```
 
 若 `main` 或某个 parcel 没有可投影的 `assets/`、`data/`、`pack.mcmeta`、`pack.png`，它仍可参与注册来源统计，但不一定产生可见的 Minecraft 资源层。
@@ -255,7 +255,7 @@ jq -r '
 
 ```sh
 find modules/train-parts/build/generated/kuayue-preset-packs/kuayue-preset-running-gear \
-  -path '*/data/kuayue/kasuga_lib/data_driven/tracks.json'
+  -path '*/data/kuayue/lattice/data_driven/tracks.json'
 ```
 
 构建边界验证：
@@ -273,7 +273,7 @@ find modules/train-parts/build/generated/kuayue-preset-packs/kuayue-preset-runni
 
 - `effective_packs`；
 - `Prepared` 定义数和 claims 数；
-- `kasuga/...` 资源层；
+- `lattice/...` 资源层；
 - 一个注册 ID 和一项普通资源。
 
 然后在同一隔离目录中移除目录安装，压缩相同内容：

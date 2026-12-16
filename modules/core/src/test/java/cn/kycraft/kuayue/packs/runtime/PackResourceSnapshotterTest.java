@@ -2,13 +2,13 @@ package cn.kycraft.kuayue.packs.runtime;
 
 import cn.kycraft.kuayue.packs.PackDiscovery;
 import cn.kycraft.kuayue.packs.PackLimits;
-import lib.kasuga.core.resource.lifecycle.LogicalSide;
-import lib.kasuga.core.resource.lifecycle.ResourceEvent;
-import lib.kasuga.core.resource.routing.ResourceRouting;
-import lib.kasuga.core.resource.source.ResourceSnapshot;
-import lib.kasuga.core.resource.view.ResourceCatalog;
-import lib.kasuga.registration.data_driven.source.ContentSource;
-import lib.kasuga.registration.data_driven.source.LogicalPath;
+import cn.kycraft.lattice.core.resource.lifecycle.LogicalSide;
+import cn.kycraft.lattice.core.resource.lifecycle.ResourceEvent;
+import cn.kycraft.lattice.core.resource.routing.ResourceRouting;
+import cn.kycraft.lattice.core.resource.source.ResourceSnapshot;
+import cn.kycraft.lattice.core.resource.view.ResourceCatalog;
+import cn.kycraft.lattice.registration.data_driven.source.ContentSource;
+import cn.kycraft.lattice.registration.data_driven.source.LogicalPath;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -40,7 +40,7 @@ class PackResourceSnapshotterTest {
                       "minecraft": "1.21.1",
                       "neoforge": "21.1.203",
                       "kuayue": "2.0.0",
-                      "kasuga_lib": "1.0.0",
+                      "lattice": "1.0.0",
                       "create": "6.0.6"
                     },
                     "packs": {}
@@ -53,7 +53,7 @@ class PackResourceSnapshotterTest {
                   "format_version": 1,
                   "id": "example:car",
                   "name_key": "parcel.example.car.name",
-                  "indexes": ["data/example/kasuga_lib/data_driven/car.json"]
+                  "indexes": ["data/example/lattice/data_driven/car.json"]
                 }
                 """);
         write(
@@ -77,11 +77,11 @@ class PackResourceSnapshotterTest {
                 "{\"main\":\"parcel\"}"
         );
         write(
-                packRoot.resolve("parcels/car/data/example/kasuga_lib/data_driven/car.json"),
+                packRoot.resolve("parcels/car/data/example/lattice/data_driven/car.json"),
                 "{\"on_register\":[]}"
         );
         write(
-                packRoot.resolve("parcels/car/data/example/kasuga_lib/data_driven/ignored.json"),
+                packRoot.resolve("parcels/car/data/example/lattice/data_driven/ignored.json"),
                 "{\"on_register\":[]}"
         );
 
@@ -146,12 +146,12 @@ class PackResourceSnapshotterTest {
                 assertTrue(targets.contains("assets/example/lang/en_us.json"));
             }
             try (ContentSource source = parcel.contentSource()) {
-                assertEquals(List.of("data/example/kasuga_lib/data_driven/car.json"),
+                assertEquals(List.of("data/example/lattice/data_driven/car.json"),
                         source.indexes().stream()
                                 .map(file -> file.path().value())
                                 .toList());
                 assertTrue(source.exists(LogicalPath.of(
-                        "data/example/kasuga_lib/data_driven/ignored.json")));
+                        "data/example/lattice/data_driven/ignored.json")));
                 assertFalse(source.indexes().stream().anyMatch(file ->
                         file.path().value().contains("ignored.json")));
             }

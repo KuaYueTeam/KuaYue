@@ -3,8 +3,8 @@ package cn.kycraft.kuayue.update.tds;
 import cn.kycraft.kuayue.update.DataModelUpgrader;
 import cn.kycraft.kuayue.update.legacy.LegacyBogeyAdditionalData;
 import cn.kycraft.kuayue.update.tds.BogeyWeightDeviceSystem.BogeyWeightEntry;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.device.TrainDeviceSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 

@@ -4,6 +4,6 @@
   "name_key": "parcel.kuayue.dfh2.name",
   "description_key": "parcel.kuayue.dfh2.description",
   "indexes": [
-    "data/kuayue/kasuga_lib/data_driven/dfh2.json"
+    "data/kuayue/lattice/data_driven/dfh2.json"
   ]
 }

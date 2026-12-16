@@ -562,8 +562,8 @@
       ],
       "scope": 0,
       "color": 0,
-      "kasuga_components": {},
-      "kasuga_bone": {},
+      "lattice_components": {},
+      "lattice_bone": {},
       "children": [
         1,
         2,

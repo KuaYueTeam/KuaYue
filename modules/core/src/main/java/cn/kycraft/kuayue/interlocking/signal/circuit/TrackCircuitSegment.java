@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import com.simibubi.create.content.trains.entity.Train;
-import lib.kasuga.create.content.train.signal.CustomTrackSegment;
+import cn.kycraft.lattice.create.content.train.signal.CustomTrackSegment;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;

@@ -300,7 +300,7 @@ def generateRuntime = tasks.register("generateKuaYueRuntimeResources", JavaExec)
     inputs.dir(runtimeInput)
     outputs.dir(runtimeOutput)
     classpath = configurations.resourceCompilerDependency
-    mainClass = "lib.kasuga.resource.ResourceCompilerMain"
+    mainClass = "cn.kycraft.lattice.resource.ResourceCompilerMain"
     args(
             runtimeInput.get().asFile.absolutePath,
             runtimeOutput.get().asFile.absolutePath,

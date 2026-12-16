@@ -3,13 +3,13 @@ package cn.kycraft.kuayue.parts.core.panel;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.geometry.Box;
-import lib.kasuga.geometry.Shape;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapeBindings;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapePlan;
-import lib.kasuga.registration.minecraft.block.shape.BlockStateKey;
-import lib.kasuga.registration.minecraft.block.shape.ShapeSelection;
-import lib.kasuga.registration.minecraft.block.shape.ShapeSlot;
+import cn.kycraft.lattice.geometry.Box;
+import cn.kycraft.lattice.geometry.Shape;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapePlan;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockStateKey;
+import cn.kycraft.lattice.registration.minecraft.block.shape.ShapeSelection;
+import cn.kycraft.lattice.registration.minecraft.block.shape.ShapeSlot;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Installs KasugaLib compiled shape bindings from {@code params.aabb}.
+ * Installs Lattice compiled shape bindings from {@code params.aabb}.
  *
  * <p>{@code params.aabb} maps a normalised state key (for example
  * {@code facing=north,hinge=left,open=false}) to either six pixel coordinates

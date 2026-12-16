@@ -8,7 +8,7 @@ import org.appliedenergistics.yoga.YogaPositionType;
 /**
  * Input surface for a blueprint model shown on a table.
  *
- * <p>Carries no drawing of its own: the model is rendered in the world by Kasuga's scene, and a second
+ * <p>Carries no drawing of its own: the model is rendered in the world by Lattice's scene, and a second
  * preview here was composited as a flat quad, which is what showed up as a paper-thin model next to the
  * text. This element only forwards orbit gestures to the host.</p>
  */

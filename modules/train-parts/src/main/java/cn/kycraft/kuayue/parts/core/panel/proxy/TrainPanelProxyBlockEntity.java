@@ -1,10 +1,10 @@
 package cn.kycraft.kuayue.parts.core.panel.proxy;
 
-import lib.kasuga.rendering.models.mc.proxies.ProxyModelBlockEntity;
-import lib.kasuga.rendering.models.mc.proxies.ProxyModelBlockFactories;
-import lib.kasuga.rendering.models.mc.proxies.ProxyModelInput;
-import lib.kasuga.rendering.models.mc.proxies.ProxyModelProxy;
-import lib.kasuga.rendering.models.uml.dynamic.proxy.ProxyComposition;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelBlockEntity;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelBlockFactories;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelInput;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelProxy;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.proxy.ProxyComposition;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;

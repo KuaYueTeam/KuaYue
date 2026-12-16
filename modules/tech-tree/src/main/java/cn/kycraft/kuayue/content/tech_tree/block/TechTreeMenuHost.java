@@ -12,7 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
  *
  * <p>This used to be an LDLib2 {@code BlockUIMenuType.BlockUI} host, which is what the table's right
  * click opened: a container menu whose screen covered the world. The board is now painted on the table
- * top itself by {@link TechTreeTableSurface} through KasugaLibNext's world-UI backend, so there is no
+ * top itself by {@link TechTreeTableSurface} through Lattice's world-UI backend, so there is no
  * menu and no screen left to build here. The interface stays because the block, the persistence of the
  * selected group and the display name are still table concerns.</p>
  */

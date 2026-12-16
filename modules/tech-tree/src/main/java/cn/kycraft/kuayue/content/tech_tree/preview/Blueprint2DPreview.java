@@ -7,10 +7,10 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import lib.kasuga.rendering.models.mc.backend.GuiModelPreview;
-import lib.kasuga.rendering.models.mc.backend.ui.GuiRenderScope;
-import lib.kasuga.rendering.models.mc.scene.MinecraftModelSources;
-import lib.kasuga.rendering.output.FrameTexture;
+import cn.kycraft.lattice.rendering.models.mc.backend.GuiModelPreview;
+import cn.kycraft.lattice.rendering.models.mc.backend.ui.GuiRenderScope;
+import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSources;
+import cn.kycraft.lattice.rendering.output.FrameTexture;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Renders a bundled 3D vehicle blueprint (.nbt schematic) into a cached 2D vehicle image
- * via Kasuga's {@link GuiModelPreview}.
+ * via Lattice's {@link GuiModelPreview}.
  *
  * <p>NBT decoding runs off the render thread, and once rendered into its offscreen framebuffer
  * the resulting {@link FrameTexture} is blitted directly as a static 2D quad so hovering costs

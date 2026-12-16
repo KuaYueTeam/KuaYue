@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.parts.bogeys.data;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BogeyDataDrivenSchemaTest {
     private static final Path INDEX = Path.of(
             "resources/packs/kuayue-preset-running-gear/parcels/shared/"
-                    + "data/kuayue/kasuga_lib/data_driven/bogeys.json"
+                    + "data/kuayue/lattice/data_driven/bogeys.json"
     );
     private static final Path CONTENT = Path.of(
             "resources/packs/kuayue-preset-running-gear/parcels/shared/"

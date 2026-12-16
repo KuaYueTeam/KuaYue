@@ -22,7 +22,7 @@ modules/train-parts/resources/packs/<pack-id>/
     ├── loots/
     ├── tags/
     └── data/<namespace>/
-        ├── kasuga_lib/data_driven/<entry>.json
+        ├── lattice/data_driven/<entry>.json
         ├── <kind>/<vehicle>/shapes.json
         └── trains/<vehicle>.json
 ```
@@ -54,7 +54,7 @@ Every non-running-gear preset in the current repository declares:
       "minecraft": ">=1.21.1",
       "neoforge": ">=21.1.203",
       "kuayue": ">=2.0.0",
-      "kasuga_lib": ">=1.0.0",
+      "lattice": ">=1.0.0",
       "create": ">=6.0.6"
     },
     "packs": {
@@ -85,7 +85,7 @@ External packs use standard Minecraft resource roots:
     │   ├── models/
     │   └── textures/
     └── data/<namespace>/
-        ├── kasuga_lib/data_driven/<entry>.json
+        ├── lattice/data_driven/<entry>.json
         ├── <kind>/<vehicle>/shapes.json
         ├── loot_table/
         ├── recipe/
@@ -102,7 +102,7 @@ Start from `examples/packs/sample-train` and add missing pieces from `examples/p
 
 - a namespaced ID owned by the pack;
 - `name_key`;
-- `indexes` entries using paths relative to the pack root, such as `data/kuayue/kasuga_lib/data_driven/c22.json`.
+- `indexes` entries using paths relative to the pack root, such as `data/kuayue/lattice/data_driven/c22.json`.
 
 `indexes` may be empty for a resource-only parcel. An index file is not a registration entry unless the parcel lists it.
 

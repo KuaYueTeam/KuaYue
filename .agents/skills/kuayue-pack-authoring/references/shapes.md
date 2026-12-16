@@ -1,6 +1,6 @@
 # 数据驱动形状与方块用途绑定
 
-本参考只记录当前 KasugaLib shapes 合同和 KuaYue 方块绑定适配器已经接受的字段。开始写文件前，先确认当前检出及 CI 实际解析的 KasugaLib 依赖包含 `ShapeTypeHandler`、`ShapeDomainCompiler` 和形状 JSON Schema；本地 composite build 出现这些类，不能证明发布依赖也已经包含该能力。依赖尚未更新时，把形状方案留在设计说明中，不要加入车包并宣称可用。
+本参考只记录当前 Lattice shapes 合同和 KuaYue 方块绑定适配器已经接受的字段。开始写文件前，先确认当前检出及 CI 实际解析的 Lattice 依赖包含 `ShapeTypeHandler`、`ShapeDomainCompiler` 和形状 JSON Schema；本地 composite build 出现这些类，不能证明发布依赖也已经包含该能力。依赖尚未更新时，把形状方案留在设计说明中，不要加入车包并宣称可用。
 
 ## 1. 放置与索引
 
@@ -10,7 +10,7 @@
 modules/train-parts/resources/packs/<pack-id>/parcels/c22/
 ├── parcel.json
 └── data/mytrain/
-    ├── kasuga_lib/data_driven/c22.json
+    ├── lattice/data_driven/c22.json
     └── c22/
         ├── shapes.json
         ├── blocks.json
@@ -22,7 +22,7 @@ modules/train-parts/resources/packs/<pack-id>/parcels/c22/
 ```json
 {
   "indexes": [
-    "data/mytrain/kasuga_lib/data_driven/c22.json"
+    "data/mytrain/lattice/data_driven/c22.json"
   ]
 }
 ```
@@ -303,7 +303,7 @@ python3 .agents/skills/kuayue-pack-authoring/scripts/validate_pack.py \
   PACK_ROOT --require-schema
 ```
 
-形状文件按 KasugaLib 的正式 Schema 校验。KuaYue 的 canonical copy 位于 `doc/schemas/data-driven/v1/shapes.schema.json`，来源合同是 KasugaLibNext 的 `modules/data-driven/src/main/resources/schema/kasuga-data-driven-shapes.schema.json`。Schema 会检查结构、封闭字段、Box6 数量和原始范围；它不能代替编译器检查输出节点存在性、继承/引用/局部循环、float32 窄化退化、依赖可见性或 geometry 预算。
+形状文件按 Lattice 的正式 Schema 校验。KuaYue 的 canonical copy 位于 `doc/schemas/data-driven/v1/shapes.schema.json`，来源合同是 Lattice 的 `modules/data-driven/src/main/resources/schema/lattice-data-driven-shapes.schema.json`。Schema 会检查结构、封闭字段、Box6 数量和原始范围；它不能代替编译器检查输出节点存在性、继承/引用/局部循环、float32 窄化退化、依赖可见性或 geometry 预算。
 
 运行受影响测试：
 

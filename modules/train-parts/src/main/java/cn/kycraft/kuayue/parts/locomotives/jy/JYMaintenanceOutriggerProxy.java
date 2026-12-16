@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.parts.locomotives.jy;
 
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyBlockEntity;
-import lib.kasuga.rendering.models.mc.proxies.ProxyModelInput;
-import lib.kasuga.rendering.models.uml.dynamic.proxy.ProxyComposition;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelInput;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.proxy.ProxyComposition;
 
 /** Java-side state and playback policy for the JY maintenance outrigger. */
 final class JYMaintenanceOutriggerProxy {
