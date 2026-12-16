@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.parts.locomotives.jy;
 
-import lib.kasuga.rendering.models.mc.proxies.ProxyModelBlockEntity;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapeBindings;
-import lib.kasuga.registration.minecraft.block.shape.ShapeSlot;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelBlockEntity;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
+import cn.kycraft.lattice.registration.minecraft.block.shape.ShapeSlot;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

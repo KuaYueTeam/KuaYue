@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.mixins.client;
 
-import lib.kasuga.create.content.train.graph.RailwayData;
-import lib.kasuga.create.content.train.graph.RailwayManager;
+import cn.kycraft.lattice.create.content.train.graph.RailwayData;
+import cn.kycraft.lattice.create.content.train.graph.RailwayManager;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;

@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.bogeys.core;
 
 import com.simibubi.create.content.trains.bogey.BogeySizes;
 import com.simibubi.create.content.trains.bogey.BogeyStyle;
-import lib.kasuga.create.proxy.BogeyModels;
+import cn.kycraft.lattice.create.proxy.BogeyModels;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 

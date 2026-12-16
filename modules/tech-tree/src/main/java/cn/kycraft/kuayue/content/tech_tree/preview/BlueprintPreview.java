@@ -4,10 +4,10 @@ import cn.kycraft.kuayue.content.tech_tree.NodeLocation;
 import cn.kycraft.kuayue.content.tech_tree.TechTreeSystem;
 import cn.kycraft.kuayue.content.tech_tree.net.TreeSnapshot;
 
-import lib.kasuga.rendering.models.mc.backend.GuiModelPreview;
-import lib.kasuga.rendering.models.mc.scene.BlockModelSource;
-import lib.kasuga.rendering.models.mc.scene.MinecraftModelSources;
-import lib.kasuga.rendering.models.mc.scene.SchematicModelData;
+import cn.kycraft.lattice.rendering.models.mc.backend.GuiModelPreview;
+import cn.kycraft.lattice.rendering.models.mc.scene.BlockModelSource;
+import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSources;
+import cn.kycraft.lattice.rendering.models.mc.scene.SchematicModelData;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;

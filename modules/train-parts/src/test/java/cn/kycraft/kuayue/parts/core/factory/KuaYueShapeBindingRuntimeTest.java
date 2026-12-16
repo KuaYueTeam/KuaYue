@@ -2,12 +2,12 @@ package cn.kycraft.kuayue.parts.core.factory;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import lib.kasuga.geometry.Box;
-import lib.kasuga.geometry.Shape;
-import lib.kasuga.registration.data_driven.shape.ShapeCatalog;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapeBindings;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapePlan;
-import lib.kasuga.registration.minecraft.block.shape.ShapeSlot;
+import cn.kycraft.lattice.geometry.Box;
+import cn.kycraft.lattice.geometry.Shape;
+import cn.kycraft.lattice.registration.data_driven.shape.ShapeCatalog;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapePlan;
+import cn.kycraft.lattice.registration.minecraft.block.shape.ShapeSlot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;

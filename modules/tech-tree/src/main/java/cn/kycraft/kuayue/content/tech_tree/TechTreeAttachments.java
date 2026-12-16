@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
-import lib.kasuga.registration.Reg;
-import lib.kasuga.registration.RegistryGroup;
+import cn.kycraft.lattice.registration.Reg;
+import cn.kycraft.lattice.registration.RegistryGroup;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredHolder;

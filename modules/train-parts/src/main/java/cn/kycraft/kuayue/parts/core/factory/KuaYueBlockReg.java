@@ -2,10 +2,10 @@ package cn.kycraft.kuayue.parts.core.factory;
 
 import cn.kycraft.kuayue.packs.shapes.KuaYueShapeBindingSpec;
 import cn.kycraft.kuayue.parts.core.panel.TrainPanelBlock;
-import lib.kasuga.registration.minecraft.block.BlockReg;
-import lib.kasuga.registration.minecraft.block.BlockRegModifiers;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapeBindings;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapePlan;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.registration.minecraft.block.BlockRegModifiers;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapePlan;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;

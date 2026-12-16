@@ -3,9 +3,9 @@ package cn.kycraft.kuayue.signage.init;
 import cn.kycraft.kuayue.signage.item.ColoredBrushItem;
 import cn.kycraft.kuayue.signage.item.LaqueredBoardItem;
 import cn.kycraft.kuayue.signage.item.StickerItem;
-import lib.kasuga.registration.Reg;
-import lib.kasuga.registration.factory.FactoryRegistry;
-import lib.kasuga.registration.minecraft.item.ItemReg;
+import cn.kycraft.lattice.registration.Reg;
+import cn.kycraft.lattice.registration.factory.FactoryRegistry;
+import cn.kycraft.lattice.registration.minecraft.item.ItemReg;
 import net.minecraft.world.item.Item;
 
 import java.util.function.Function;

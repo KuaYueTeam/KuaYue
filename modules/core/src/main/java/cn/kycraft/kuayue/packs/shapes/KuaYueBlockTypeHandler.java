@@ -1,14 +1,14 @@
 package cn.kycraft.kuayue.packs.shapes;
 
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.Reg;
-import lib.kasuga.registration.data_driven.context.BuildContext;
-import lib.kasuga.registration.data_driven.context.RegBuildContext;
-import lib.kasuga.registration.data_driven.handler.BlockDef;
-import lib.kasuga.registration.data_driven.handler.BlockTypeHandler;
-import lib.kasuga.registration.data_driven.pipeline.BuildDiagnostic;
-import lib.kasuga.registration.data_driven.shape.ShapeCatalog;
-import lib.kasuga.registration.data_driven.validation.ValidationContext;
+import cn.kycraft.lattice.registration.Reg;
+import cn.kycraft.lattice.registration.data_driven.context.BuildContext;
+import cn.kycraft.lattice.registration.data_driven.context.RegBuildContext;
+import cn.kycraft.lattice.registration.data_driven.handler.BlockDef;
+import cn.kycraft.lattice.registration.data_driven.handler.BlockTypeHandler;
+import cn.kycraft.lattice.registration.data_driven.pipeline.BuildDiagnostic;
+import cn.kycraft.lattice.registration.data_driven.shape.ShapeCatalog;
+import cn.kycraft.lattice.registration.data_driven.validation.ValidationContext;
 
 /**
  * Adds KuaYue's vehicle-facing shape binding adapter to the normal block registration handler.

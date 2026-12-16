@@ -4,6 +4,6 @@
   "name_key": "parcel.kuayue.shared.name",
   "description_key": "parcel.kuayue.shared.description",
   "indexes": [
-    "data/kuayue/kasuga_lib/data_driven/bogeys.json"
+    "data/kuayue/lattice/data_driven/bogeys.json"
   ]
 }

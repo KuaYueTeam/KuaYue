@@ -1,9 +1,9 @@
 package cn.kycraft.kuayue.parts.carriages.c25k.client;
 
 import cn.kycraft.kuayue.KuaYue;
-import lib.kasuga.rendering.models.mc.api.ModelLightingDefaults;
-import lib.kasuga.rendering.models.mc.api.item.ItemModelRenderers;
-import lib.kasuga.rendering.models.uml.backend.ModelLightingMode;
+import cn.kycraft.lattice.rendering.models.mc.api.ModelLightingDefaults;
+import cn.kycraft.lattice.rendering.models.mc.api.item.ItemModelRenderers;
+import cn.kycraft.lattice.rendering.models.uml.backend.ModelLightingMode;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;

@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.parts.core.panel.door;
 
-import lib.kasuga.create.interaction.ContraptionShapeProvider;
+import cn.kycraft.lattice.create.interaction.ContraptionShapeProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;

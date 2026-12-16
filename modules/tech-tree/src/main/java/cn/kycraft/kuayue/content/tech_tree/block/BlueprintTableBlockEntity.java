@@ -3,11 +3,11 @@ package cn.kycraft.kuayue.content.tech_tree.block;
 import cn.kycraft.kuayue.content.tech_tree.ClientTreeState;
 import cn.kycraft.kuayue.content.tech_tree.screen.TechTreeTableSurface;
 
-import lib.kasuga.rendering.effect.EffectHandle;
-import lib.kasuga.rendering.effect.builtin.light.WorldLight;
-import lib.kasuga.rendering.effect.builtin.light.WorldLights;
-import lib.kasuga.rendering.lighting.LightColor;
-import lib.kasuga.rendering.lighting.LightSource;
+import cn.kycraft.lattice.rendering.effect.EffectHandle;
+import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLight;
+import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLights;
+import cn.kycraft.lattice.rendering.lighting.LightColor;
+import cn.kycraft.lattice.rendering.lighting.LightSource;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;

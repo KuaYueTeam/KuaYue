@@ -84,7 +84,7 @@ final class ParcelManifestParser {
                     || !PackPathRules.isKasugaIndexPath(indexPath, namespace)) {
                 throw JsonProtocol.invalid(
                         "/indexes/" + index,
-                        "Index must be under data/<declared-namespace>/kasuga_lib/data_driven/");
+                        "Index must be under data/<declared-namespace>/lattice/data_driven/");
             }
             if (!unique.add(indexPath)) {
                 throw JsonProtocol.invalid(
@@ -163,7 +163,7 @@ final class ParcelManifestParser {
 
     private String indexNamespace(String path) {
         String prefix = "data/";
-        String marker = "/kasuga_lib/data_driven/";
+        String marker = "/lattice/data_driven/";
         if (!path.startsWith(prefix)) {
             return null;
         }

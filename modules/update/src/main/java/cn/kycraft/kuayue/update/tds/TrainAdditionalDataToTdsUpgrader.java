@@ -8,8 +8,8 @@ import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyConductorL
 import cn.kycraft.kuayue.update.legacy.LegacyTrainExtensionData.LegacyTrainAdditionalData;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.GlobalRailwayManager;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.device.TrainDeviceSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystem;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;

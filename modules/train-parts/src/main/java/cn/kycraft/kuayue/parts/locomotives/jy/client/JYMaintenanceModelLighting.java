@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.parts.locomotives.jy.client;
 
-import lib.kasuga.rendering.models.mc.api.ModelLightingDefaults;
-import lib.kasuga.rendering.models.uml.backend.ModelLightingMode;
+import cn.kycraft.lattice.rendering.models.mc.api.ModelLightingDefaults;
+import cn.kycraft.lattice.rendering.models.uml.backend.ModelLightingMode;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;

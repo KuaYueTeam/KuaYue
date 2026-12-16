@@ -5,8 +5,8 @@ import cn.kycraft.kuayue.parts.tracks.data.TrackTypeHandler;
 import com.simibubi.create.AllBlocks;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
-import lib.kasuga.registration.data_driven.TypeHandlerRegistry;
-import lib.kasuga.registration.minecraft.creative_tab.CreativeTabReg;
+import cn.kycraft.lattice.registration.data_driven.TypeHandlerRegistry;
+import cn.kycraft.lattice.registration.minecraft.creative_tab.CreativeTabReg;
 import net.minecraft.network.chat.Component;
 
 /**

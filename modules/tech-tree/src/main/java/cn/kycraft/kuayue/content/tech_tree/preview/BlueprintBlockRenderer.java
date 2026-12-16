@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.content.tech_tree.preview;
 
 import cn.kycraft.kuayue.content.tech_tree.TechTreeSystem;
 
-import lib.kasuga.scene.SceneModels;
+import cn.kycraft.lattice.scene.SceneModels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;

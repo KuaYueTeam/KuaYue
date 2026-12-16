@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.content.tech_tree;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 
 import cn.kycraft.kuayue.KuaYue;
-import lib.kasuga.registration.Registry;
+import cn.kycraft.lattice.registration.Registry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

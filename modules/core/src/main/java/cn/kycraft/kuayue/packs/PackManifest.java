@@ -26,7 +26,7 @@ public record PackManifest(
 ) implements Serializable {
     public static final int FORMAT_VERSION = 1;
     public static final Set<String> HOST_MODS =
-            Set.of("minecraft", "neoforge", "kuayue", "kasuga_lib", "create");
+            Set.of("minecraft", "neoforge", "kuayue", "lattice", "create");
 
     public PackManifest {
         if (formatVersion != FORMAT_VERSION) {

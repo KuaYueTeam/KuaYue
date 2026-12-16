@@ -5,8 +5,8 @@ import cn.kycraft.kuayue.content.tech_tree.TechTreeManager;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
-import lib.kasuga.registration.data_driven.json.DataJson;
-import lib.kasuga.registration.data_driven.reload.Decoded;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.reload.Decoded;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;

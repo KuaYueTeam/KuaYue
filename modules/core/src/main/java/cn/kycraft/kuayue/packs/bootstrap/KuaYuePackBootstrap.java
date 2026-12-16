@@ -28,11 +28,11 @@ import cn.kycraft.kuayue.packs.runtime.PackResourceSnapshotter;
 import cn.kycraft.kuayue.packs.state.PackRuntimeState;
 import cn.kycraft.kuayue.train.KuaYueTrainCatalog;
 import cn.kycraft.kuayue.train.SystemTrainTags;
-import lib.kasuga.core.resource.ResourceSystem;
-import lib.kasuga.core.resource.source.InputPolicy;
-import lib.kasuga.core.resource.source.ResourceSource;
-import lib.kasuga.core.resource.source.ResourceSourceDescriptor;
-import lib.kasuga.core.resource.source.ResourceSources;
+import cn.kycraft.lattice.core.resource.ResourceSystem;
+import cn.kycraft.lattice.core.resource.source.InputPolicy;
+import cn.kycraft.lattice.core.resource.source.ResourceSource;
+import cn.kycraft.lattice.core.resource.source.ResourceSourceDescriptor;
+import cn.kycraft.lattice.core.resource.source.ResourceSources;
 import net.minecraft.SharedConstants;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -498,7 +498,7 @@ public final class KuaYuePackBootstrap {
     private static PackRuntimeEnvironment runtimeEnvironment() {
         Map<String, String> versions = new LinkedHashMap<>();
         versions.put("minecraft", SharedConstants.getCurrentVersion().getName());
-        for (String modId : List.of("neoforge", "kuayue", "kasuga_lib", "create")) {
+        for (String modId : List.of("neoforge", "kuayue", "lattice", "create")) {
             versions.put(modId, ModList.get().getModContainerById(modId)
                     .map(container -> container.getModInfo().getVersion().toString())
                     .orElseThrow(() -> new IllegalStateException(

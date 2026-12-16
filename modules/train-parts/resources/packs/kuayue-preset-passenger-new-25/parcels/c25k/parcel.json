@@ -4,6 +4,6 @@
   "name_key": "parcel.kuayue.c25k_new.name",
   "description_key": "parcel.kuayue.c25k_new.description",
   "indexes": [
-    "data/kuayue/kasuga_lib/data_driven/c25k_new.json"
+    "data/kuayue/lattice/data_driven/c25k_new.json"
   ]
 }
