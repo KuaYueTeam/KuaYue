@@ -2,18 +2,18 @@
 
 当前入口文件：
 
-- 索引：`modules/train-parts/resources/packs/kuayue-preset-running-gear/parcels/tracks/data/kuayue/kasuga_lib/data_driven/tracks.json`
+- 索引：`modules/train-parts/resources/packs/kuayue-preset-running-gear/parcels/tracks/data/kuayue/lattice/data_driven/tracks.json`
 - 内容：`modules/train-parts/resources/packs/kuayue-preset-running-gear/parcels/tracks/data/kuayue/tracks/tracks.json`
 
-`registry_groups` 使用 KasugaLib 通用 schema；`tracks` 由 KuaYue 的
+`registry_groups` 使用 Lattice 通用 schema；`tracks` 由 KuaYue 的
 `TrackTypeHandler` 解析。
 
 ## 注册链路
 
 1. `kuayue-preset-running-gear/pack.json` 声明 `parcels/tracks/parcel.json`。
-2. `parcel.json.indexes` 声明 `data/kuayue/kasuga_lib/data_driven/tracks.json`。
-3. 索引文件 `tracks.json` 放在 `data/kuayue/kasuga_lib/data_driven/`，只列出内容文件。
-4. KasugaLib 先应用 `registry_groups`，再按内容阶段调用 KuaYue 的 `tracks` handler。
+2. `parcel.json.indexes` 声明 `data/kuayue/lattice/data_driven/tracks.json`。
+3. 索引文件 `tracks.json` 放在 `data/kuayue/lattice/data_driven/`，只列出内容文件。
+4. Lattice 先应用 `registry_groups`，再按内容阶段调用 KuaYue 的 `tracks` handler。
 5. `TrackDefinitionParser` 校验 JSON，`TrackTypeHandler` 创建 `TrackMaterialReg` 和
    `TrackReg<SimpleTrackBlock>`。
 6. `TrackReg` 同时创建轨道方块和物品；注册组提供默认属性，创造栏从
@@ -63,7 +63,7 @@
 | `item_properties` | 否 | 单条轨道覆盖的物品属性和创造栏；继承注册组 |
 | `material` | 是 | Create `TrackMaterial` 定义 |
 
-方块属性继续使用 KasugaLib 的字段，例如 `no_occlusion`、`strength`、
+方块属性继续使用 Lattice 的字段，例如 `no_occlusion`、`strength`、
 `sound_type`、`map_color`。物品属性继续使用 `JsonItemParser` 支持的字段。
 `item_properties.tab` 未写入时继承注册组。
 
@@ -106,8 +106,8 @@ tracks[]
 ├── type
 ├── registry_group
 ├── default_bogey
-├── properties?            KasugaLib block property object
-├── item_properties?       KasugaLib item property object
+├── properties?            Lattice block property object
+├── item_properties?       Lattice item property object
 └── material
     ├── id
     ├── name
@@ -131,7 +131,7 @@ tracks[]
 - `TrackTypeHandler.parse` 拒绝未知字段、未知 `type` 和非对象嵌套结构。
 - `TrackTypeHandler.apply` 拒绝未知注册组、缺失的枕木方块和非注册上下文。
 - `default_bogey` 延迟到铺设时解析，允许转向架与轨道在同一个注册阶段创建。
-- handler 注册 ID 使用 KasugaLib 的 `EffectiveId` 规则参与重复 ID 预检。
+- handler 注册 ID 使用 Lattice 的 `EffectiveId` 规则参与重复 ID 预检。
 - `tracks[].id`、`material.id`、模型、粒子和枕木字段都必须是合法 ResourceLocation。
 - `tracks`、`material`、`models` 三个对象层级都拒绝未知字段，字段拼写错误不会静默忽略。
 - `default_bogey` 未解析为转向架方块时，`SimpleTrackBlock` 回退到 Create 的小型转向架。

@@ -2,9 +2,9 @@ package cn.kycraft.kuayue.provisions.food.effect;
 
 import cn.kycraft.kuayue.KuaYue;
 import io.micronaut.context.annotation.Context;
-import lib.kasuga.registration.RegistryGroup;
-import lib.kasuga.registration.minecraft.effect.EffectReg;
-import lib.kasuga.registration.minecraft.effect.EffectRegModifiers;
+import cn.kycraft.lattice.registration.RegistryGroup;
+import cn.kycraft.lattice.registration.minecraft.effect.EffectReg;
+import cn.kycraft.lattice.registration.minecraft.effect.EffectRegModifiers;
 import net.minecraft.world.effect.MobEffectCategory;
 
 /**

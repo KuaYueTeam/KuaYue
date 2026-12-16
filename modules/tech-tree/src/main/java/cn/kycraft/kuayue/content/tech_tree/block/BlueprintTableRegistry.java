@@ -2,8 +2,8 @@ package cn.kycraft.kuayue.content.tech_tree.block;
 
 import cn.kycraft.kuayue.content.tech_tree.TechTreeSystem;
 
-import lib.kasuga.registration.minecraft.block.BlockReg;
-import lib.kasuga.registration.minecraft.block_entity.BlockEntityReg;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityReg;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.SoundType;

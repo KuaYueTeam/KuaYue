@@ -3,8 +3,8 @@ plugins {
     id 'maven-publish'
     id 'net.neoforged.moddev' version '2.0.107'
     id 'idea'
-    id 'builder.kasuga.generator'
-    id 'builder.kasuga.monorepo'
+    id 'builder.lattice.generator'
+    id 'builder.lattice.monorepo'
 }
 
 version = mod_version
@@ -44,7 +44,7 @@ neoForge {
 dependencies {
     implementation(project(":modules:core"))
 
-    implementation(kasugaLibraryDependency) {
+    implementation(latticeLibraryDependency) {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
@@ -53,7 +53,7 @@ dependencies {
         exclude group: 'com.tterrag.registrate', module: 'Registrate'
         transitive = false
     }
-    implementation("lib.kasuga:inject:${kasugaVersion}") {
+    implementation("cn.kycraft.lattice:inject:${latticeVersion}") {
         transitive = false
     }
 }

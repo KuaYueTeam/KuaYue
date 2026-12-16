@@ -1,15 +1,15 @@
 package cn.kycraft.kuayue.parts.bogeys.data;
 
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.TypeHandler;
-import lib.kasuga.registration.data_driven.context.BuildContext;
-import lib.kasuga.registration.data_driven.context.RegBuildContext;
-import lib.kasuga.registration.data_driven.dedup.EffectiveId;
-import lib.kasuga.registration.data_driven.pipeline.BuildDiagnostic;
-import lib.kasuga.registration.data_driven.pipeline.DefinitionKey;
-import lib.kasuga.registration.data_driven.pipeline.HandlerCapability;
-import lib.kasuga.registration.data_driven.pipeline.LocatedDefinition;
-import lib.kasuga.registration.data_driven.validation.ValidationContext;
+import cn.kycraft.lattice.registration.data_driven.TypeHandler;
+import cn.kycraft.lattice.registration.data_driven.context.BuildContext;
+import cn.kycraft.lattice.registration.data_driven.context.RegBuildContext;
+import cn.kycraft.lattice.registration.data_driven.dedup.EffectiveId;
+import cn.kycraft.lattice.registration.data_driven.pipeline.BuildDiagnostic;
+import cn.kycraft.lattice.registration.data_driven.pipeline.DefinitionKey;
+import cn.kycraft.lattice.registration.data_driven.pipeline.HandlerCapability;
+import cn.kycraft.lattice.registration.data_driven.pipeline.LocatedDefinition;
+import cn.kycraft.lattice.registration.data_driven.validation.ValidationContext;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.LinkedHashSet;

@@ -3,11 +3,11 @@ package cn.kycraft.kuayue.update.tds;
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.update.UpdateManager;
 import com.simibubi.create.content.trains.entity.Train;
-import lib.kasuga.create.compat.createconsist.TrainAssemblyChanged;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.device.TrainDeviceRegistry;
-import lib.kasuga.create.content.train.device.TrainDeviceSystem;
-import lib.kasuga.create.content.train.device.TrainDeviceSystemType;
+import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblyChanged;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceRegistry;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystemType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Per-train bogey weight/axle metadata managed by KasugaLibNext's {@link TrainDeviceSystem} (TDS).
+ * Per-train bogey weight/axle metadata managed by Lattice's {@link TrainDeviceSystem} (TDS).
  * Serves as the KuaYue 2.0 TDS target for KuaYue 1.0's {@code BogeyAdditionalData}.
  */
 public class BogeyWeightDeviceSystem extends TrainDeviceSystem {

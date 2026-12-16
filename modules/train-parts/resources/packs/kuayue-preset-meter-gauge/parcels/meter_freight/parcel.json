@@ -4,6 +4,6 @@
   "name_key": "parcel.kuayue.meter_freight.name",
   "description_key": "parcel.kuayue.meter_freight.description",
   "indexes": [
-    "data/kuayue/kasuga_lib/data_driven/meter_freight.json"
+    "data/kuayue/lattice/data_driven/meter_freight.json"
   ]
 }

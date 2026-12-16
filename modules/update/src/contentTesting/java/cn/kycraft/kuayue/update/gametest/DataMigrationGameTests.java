@@ -7,7 +7,7 @@ import cn.kycraft.kuayue.update.alias.LegacyIdMappings;
 import cn.kycraft.kuayue.update.alias.LegacyIdMappings.IdMapping;
 import cn.kycraft.kuayue.update.alias.LegacyIdMappings.RegistryKind;
 import cn.kycraft.kuayue.update.tds.BogeyWeightDeviceSystem;
-import lib.kasuga.create.content.train.device.TrainDeviceRegistry;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;

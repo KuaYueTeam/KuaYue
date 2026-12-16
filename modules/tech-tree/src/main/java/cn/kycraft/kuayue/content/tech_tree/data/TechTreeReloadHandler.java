@@ -3,18 +3,18 @@ package cn.kycraft.kuayue.content.tech_tree.data;
 import cn.kycraft.kuayue.content.tech_tree.GroupData;
 import cn.kycraft.kuayue.content.tech_tree.TechTreeManager;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.reload.Decoded;
-import lib.kasuga.registration.data_driven.reload.ReloadHandler;
-import lib.kasuga.registration.data_driven.reload.Reloaded;
+import cn.kycraft.lattice.registration.data_driven.reload.Decoded;
+import cn.kycraft.lattice.registration.data_driven.reload.ReloadHandler;
+import cn.kycraft.lattice.registration.data_driven.reload.Reloaded;
 
 import java.util.List;
 import java.util.Set;
 
 /**
- * KasugaLibNext {@link ReloadHandler} for tech tree definitions.
+ * Lattice {@link ReloadHandler} for tech tree definitions.
  *
- * <p>Registered into {@link lib.kasuga.registration.data_driven.reload.ReloadHandlerRegistry} so
- * {@link lib.kasuga.registration.data_driven.reload.ReloadOrchestrator} discovers files under
+ * <p>Registered into {@link cn.kycraft.lattice.registration.data_driven.reload.ReloadHandlerRegistry} so
+ * {@link cn.kycraft.lattice.registration.data_driven.reload.ReloadOrchestrator} discovers files under
  * {@code data/<ns>/tech_tree/*.json} (and {@code on_reload} index manifests), deduplicates entries
  * last-wins, registers each surviving {@link GroupData}, and links the graph in {@link #afterReload}.</p>
  */

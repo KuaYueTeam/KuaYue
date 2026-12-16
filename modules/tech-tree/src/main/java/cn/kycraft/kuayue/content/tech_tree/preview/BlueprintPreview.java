@@ -4,10 +4,10 @@ import cn.kycraft.kuayue.content.tech_tree.NodeLocation;
 import cn.kycraft.kuayue.content.tech_tree.TechTreeSystem;
 import cn.kycraft.kuayue.content.tech_tree.net.TreeSnapshot;
 
-import lib.kasuga.rendering.models.mc.backend.GuiModelPreview;
-import lib.kasuga.rendering.models.mc.scene.BlockModelSource;
-import lib.kasuga.rendering.models.mc.scene.MinecraftModelSources;
-import lib.kasuga.rendering.models.mc.scene.SchematicModelData;
+import cn.kycraft.lattice.rendering.models.mc.backend.GuiModelPreview;
+import cn.kycraft.lattice.rendering.models.mc.scene.BlockModelSource;
+import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSources;
+import cn.kycraft.lattice.rendering.models.mc.scene.SchematicModelData;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -27,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Blueprint previews of the table, built from the {@code assets/kuayue/blueprints} files.
  *
  * <p>Only the files shipped in that directory are rendered: they are read as bundled resources (there is
- * no filesystem path for a jar entry), decoded through Kasuga's {@code SchematicModelData} and handed to
+ * no filesystem path for a jar entry), decoded through Lattice's {@code SchematicModelData} and handed to
  * {@link GuiModelPreview}, which draws the model into its own framebuffer with its own camera.</p>
  *
  * <p>Nothing is placed in the world, so the preview is one draw call onto the desktop rectangle.</p>
@@ -139,7 +139,7 @@ public final class BlueprintPreview {
     /**
      * Decoded block model source of a blueprint, or null when it was never decoded.
      *
-     * <p>Handed to Kasuga's {@code ModelDisplayTarget}, which owns it afterwards; a second caller must not
+     * <p>Handed to Lattice's {@code ModelDisplayTarget}, which owns it afterwards; a second caller must not
      * close it.</p>
      */
     public static BlockModelSource source(ResourceLocation blueprint) {
@@ -151,7 +151,7 @@ public final class BlueprintPreview {
     /**
      * Decodes a blueprint into a new block source, uncached.
      *
-     * <p>Kasuga's {@code SceneModels} takes ownership of the source and closes it with the scene, so a
+     * <p>Lattice's {@code SceneModels} takes ownership of the source and closes it with the scene, so a
      * source that has already been handed to one scene cannot be mounted again. Each scene therefore gets
      * its own decode.</p>
      */

@@ -3,5 +3,5 @@
   "id": "sample_train:demo",
   "name_key": "parcel.sample_train.demo.name",
   "description_key": "parcel.sample_train.demo.description",
-  "indexes": ["data/sample_train/kasuga_lib/data_driven/demo.json"]
+  "indexes": ["data/sample_train/lattice/data_driven/demo.json"]
 }

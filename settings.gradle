@@ -1,29 +1,29 @@
 pluginManagement {
-    apply from: file('gradle/kasuga-dependency.gradle')
-    def kasuga = settings.ext.kasugaDependency
-    if (kasuga.useLocal) {
-        includeBuild(new File(kasuga.localDirectory, 'modules/gradle-plugin'))
+    apply from: file('gradle/lattice-dependency.gradle')
+    def lattice = settings.ext.latticeDependency
+    if (lattice.useLocal) {
+        includeBuild(new File(lattice.localDirectory, 'modules/gradle-plugin'))
     } else {
         repositories {
             exclusiveContent {
                 forRepository {
-                    if (kasuga.mavenLocal) {
+                    if (lattice.mavenLocal) {
                         settings.pluginManagement.repositories.mavenLocal()
                     } else {
                         maven {
-                            name = 'KasugaPlugins'
-                            url = kasuga.mavenUrl
-                            allowInsecureProtocol = kasuga.allowInsecure
+                            name = 'LatticePlugins'
+                            url = lattice.mavenUrl
+                            allowInsecureProtocol = lattice.allowInsecure
                         }
                     }
                 }
-                filter { includeGroup('kasuga.build') }
+                filter { includeGroup('lattice.build') }
             }
         }
         resolutionStrategy {
             eachPlugin {
-                if (requested.id.id.startsWith('builder.kasuga.')) {
-                    useModule(kasuga.pluginModule)
+                if (requested.id.id.startsWith('builder.lattice.')) {
+                    useModule(lattice.pluginModule)
                 }
             }
         }

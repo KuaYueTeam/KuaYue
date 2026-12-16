@@ -5,8 +5,8 @@ import cn.kycraft.kuayue.content.tech_tree.TechTreeManager;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
-import lib.kasuga.registration.data_driven.json.DataJson;
-import lib.kasuga.registration.data_driven.reload.Decoded;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.reload.Decoded;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -20,7 +20,7 @@ import java.util.Map;
  *
  * <p>Files under {@code data/<ns>/tech_tree/*.json} (or listed in {@code on_reload} manifests)
  * declare a top-level {@code "tech_trees"} array of {@link GroupSchema} entries. Decoding uses
- * KasugaLibNext's {@link DataJson#GSON} and reports shape violations via {@link Decoded#errors()}.</p>
+ * Lattice's {@link DataJson#GSON} and reports shape violations via {@link Decoded#errors()}.</p>
  */
 public final class TechTreeSchema {
 

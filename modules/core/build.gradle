@@ -4,8 +4,8 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.107'
     id 'com.gradleup.shadow' version '9.0.2'
     id 'idea'
-    id 'builder.kasuga.generator'
-    id 'builder.kasuga.resource-compiler'
+    id 'builder.lattice.generator'
+    id 'builder.lattice.resource-compiler'
 }
 
 
@@ -127,7 +127,7 @@ dependencies {
 
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation(kasugaLibraryDependency) {
+    implementation(latticeLibraryDependency) {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
@@ -138,7 +138,7 @@ dependencies {
         transitive = false
     }
 
-    implementation("lib.kasuga:inject:${kasugaVersion}"){
+    implementation("cn.kycraft.lattice:inject:${latticeVersion}"){
         transitive = false
     }
 
@@ -151,7 +151,7 @@ dependencies {
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
 
-    // jgrapht-core is already bundled inside kasuga_lib; keep compile/test-only to avoid JPMS split-package conflicts at runtime.
+    // jgrapht-core is already bundled inside lattice; keep compile/test-only to avoid JPMS split-package conflicts at runtime.
     compileOnly 'org.jgrapht:jgrapht-core:1.5.2'
     testImplementation 'org.jgrapht:jgrapht-core:1.5.2'
 

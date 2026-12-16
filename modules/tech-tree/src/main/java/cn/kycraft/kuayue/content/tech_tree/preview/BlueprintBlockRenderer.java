@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.content.tech_tree.preview;
 
 import cn.kycraft.kuayue.content.tech_tree.TechTreeSystem;
 
-import lib.kasuga.scene.SceneModels;
+import cn.kycraft.lattice.scene.SceneModels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -13,7 +13,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * Shows a blueprint on each blueprint table through Kasuga's world model scene.
+ * Shows a blueprint on each blueprint table through Lattice's world model scene.
  *
  * <p>All vehicles share a unified world-space scale so small vehicles (e.g. JY290) stay
  * proportionally small while full-size locomotives keep their true relative size. Left-clicking

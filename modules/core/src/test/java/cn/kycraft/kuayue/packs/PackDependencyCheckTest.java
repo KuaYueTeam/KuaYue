@@ -16,7 +16,7 @@ class PackDependencyCheckTest {
             "minecraft", "1.21.1",
             "neoforge", "21.1.203",
             "kuayue", "2.0.0",
-            "kasuga_lib", "1.0.0",
+            "lattice", "1.0.0",
             "create", "6.0.6"
     );
 
@@ -190,14 +190,14 @@ class PackDependencyCheckTest {
             String minecraft,
             String neoforge,
             String kuayue,
-            String kasuga,
+            String lattice,
             String create
     ) {
         LinkedHashMap<String, VersionRange> mods = new LinkedHashMap<>();
         mods.put("minecraft", VersionRange.parse(minecraft));
         mods.put("neoforge", VersionRange.parse(neoforge));
         mods.put("kuayue", VersionRange.parse(kuayue));
-        mods.put("kasuga_lib", VersionRange.parse(kasuga));
+        mods.put("lattice", VersionRange.parse(lattice));
         mods.put("create", VersionRange.parse(create));
         LinkedHashMap<String, VersionRange> packs = new LinkedHashMap<>();
         packDependencies.forEach((key, range) -> packs.put(key, VersionRange.parse(range)));

@@ -4,9 +4,9 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.107'
     id 'com.gradleup.shadow' version '9.0.2'
     id 'idea'
-    id 'builder.kasuga.generator'
-    id 'builder.kasuga.monorepo'
-    id 'builder.kasuga.resource-compiler'
+    id 'builder.lattice.generator'
+    id 'builder.lattice.monorepo'
+    id 'builder.lattice.resource-compiler'
 }
 
 version = mod_version
@@ -162,13 +162,13 @@ dependencies {
 
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation(kasugaLibraryDependency) {
+    implementation(latticeLibraryDependency) {
         useBundle(delegate)
     }
-    // kasuga_lib already shades the utils module, while kasuga-inject pulls kasuga-utils in as its own
-    // mod jar. Two modules exporting lib.kasuga.utils aborts mod loading with a ResolutionException,
-    // so keep it off the runtime classpath (compile still sees the classes through kasuga_lib).
-    implementation "lib.kasuga:inject:${kasugaVersion}"
+    // lattice already shades the utils module, while lattice:inject pulls lattice:utils in as its own
+    // mod jar. Two modules exporting cn.kycraft.lattice.utils aborts mod loading with a ResolutionException,
+    // so keep it off the runtime classpath (compile still sees the classes through lattice).
+    implementation "cn.kycraft.lattice:inject:${latticeVersion}"
 
 
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
@@ -200,12 +200,12 @@ dependencies {
     compileOnly(fileTree(ldlib2NestedDir) { include '*.jar' })
     compileJava.dependsOn(ldlib2UnzipTask)
 
-    // kasuga-inject 把 :modules:utils 作为 includeBuild 项目依赖带进运行时，而 kasuga_lib 的 shadow jar
-    // 已经包含同一批 lib.kasuga.utils 类。两个模块导出同一个包会让 JPMS 在启动阶段直接抛
+    // lattice:inject 把 :modules:utils 作为 includeBuild 项目依赖带进运行时，而 lattice 的 shadow jar
+    // 已经包含同一批 cn.kycraft.lattice.utils 类。两个模块导出同一个包会让 JPMS 在启动阶段直接抛
     // ResolutionException（mod 还没开始加载），所以把独立的 utils jar 从运行时类路径剔除。
     // 项目依赖不吃 component exclude，只能按产物文件名过滤。
     configurations.matching { it.name.startsWith("runtimeClasspath") || it.name == "additionalRuntimeClasspath" }.configureEach { cfg ->
-        cfg.exclude group: 'lib.kasuga', module: 'utils'
+        cfg.exclude group: 'cn.kycraft.lattice', module: 'utils'
     }
 
 

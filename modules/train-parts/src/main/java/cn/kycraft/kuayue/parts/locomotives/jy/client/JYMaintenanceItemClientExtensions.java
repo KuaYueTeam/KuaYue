@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.parts.locomotives.jy.client;
 
 import cn.kycraft.kuayue.KuaYue;
-import lib.kasuga.rendering.models.mc.api.item.ItemModelRenderers;
+import cn.kycraft.lattice.rendering.models.mc.api.item.ItemModelRenderers;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;

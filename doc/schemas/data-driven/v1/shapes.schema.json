@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kuayue.example/schemas/data-driven/v1/shapes.schema.json",
-  "title": "KuaYue / KasugaLib data-driven shapes (v1)",
-  "description": "Registration-phase shape definitions. Structural validation only; the KasugaLib shape compiler performs reference, inheritance, cycle, float32, and geometry-budget checks.",
+  "title": "KuaYue / Lattice data-driven shapes (v1)",
+  "description": "Registration-phase shape definitions. Structural validation only; the Lattice shape compiler performs reference, inheritance, cycle, float32, and geometry-budget checks.",
   "type": "object",
   "properties": {
     "shapes": {

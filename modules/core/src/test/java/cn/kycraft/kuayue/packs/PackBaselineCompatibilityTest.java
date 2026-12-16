@@ -64,7 +64,7 @@ class PackBaselineCompatibilityTest {
                 "minecraft", mod.getProperty("minecraft_version"),
                 "neoforge", mod.getProperty("neo_version"),
                 "kuayue", mod.getProperty("mod_version"),
-                "kasuga_lib", library.getProperty("mod_version"),
+                "lattice", library.getProperty("mod_version"),
                 "create", mod.getProperty("create_version").split("-", 2)[0]
         );
     }

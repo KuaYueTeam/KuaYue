@@ -1,9 +1,9 @@
 package cn.kycraft.kuayue.parts.core.multiblock;
 
 import com.mojang.serialization.MapCodec;
-import lib.kasuga.create.interaction.ContraptionShapeProvider;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapeBindings;
-import lib.kasuga.registration.minecraft.block.shape.ShapeSlot;
+import cn.kycraft.lattice.create.interaction.ContraptionShapeProvider;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
+import cn.kycraft.lattice.registration.minecraft.block.shape.ShapeSlot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;

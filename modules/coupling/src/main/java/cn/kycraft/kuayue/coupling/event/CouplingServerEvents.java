@@ -10,7 +10,7 @@ import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.Train;
-import lib.kasuga.create.content.train.event.ModifyCarriagePostureEvent;
+import cn.kycraft.lattice.create.content.train.event.ModifyCarriagePostureEvent;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
