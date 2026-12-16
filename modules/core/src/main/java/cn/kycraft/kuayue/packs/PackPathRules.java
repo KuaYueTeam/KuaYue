@@ -63,7 +63,7 @@ public final class PackPathRules {
                 && "parcel.json".equals(segments[2]);
     }
 
-    public static boolean isKasugaIndexPath(String value, String namespace) {
+    public static boolean isLatticeIndexPath(String value, String namespace) {
         return isSafeRelativePath(value)
                 && value.startsWith("data/" + namespace + "/lattice/data_driven/")
                 && value.endsWith(".json");

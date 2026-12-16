@@ -81,7 +81,7 @@ final class ParcelManifestParser {
             }
             String namespace = indexNamespace(indexPath);
             if (namespace == null || !namespaces.contains(namespace)
-                    || !PackPathRules.isKasugaIndexPath(indexPath, namespace)) {
+                    || !PackPathRules.isLatticeIndexPath(indexPath, namespace)) {
                 throw JsonProtocol.invalid(
                         "/indexes/" + index,
                         "Index must be under data/<declared-namespace>/lattice/data_driven/");

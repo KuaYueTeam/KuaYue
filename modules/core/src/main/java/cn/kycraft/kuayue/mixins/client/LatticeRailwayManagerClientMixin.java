@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * during Create's {@code create:sync_rail_graph} packet handling.
  */
 @Mixin(value = RailwayManager.class, remap = false)
-public abstract class KasugaRailwayManagerClientMixin {
+public abstract class LatticeRailwayManagerClientMixin {
 
     @Unique
     private final RailwayData kuayue$clientFallbackData = new RailwayData();
