@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.types;
 
 import cn.kycraft.kuayue.overhead_line.power_network.PowerPackage;
-import lib.kasuga.structure.Pair;
+import cn.kycraft.lattice.structure.Pair;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 

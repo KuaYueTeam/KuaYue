@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.overhead_line.block.line;
 
 import cn.kycraft.kuayue.overhead_line.render.RenderCurve;
-import lib.kasuga.structure.LazyRecomputable;
-import lib.kasuga.structure.Pair;
+import cn.kycraft.lattice.structure.LazyRecomputable;
+import cn.kycraft.lattice.structure.Pair;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;

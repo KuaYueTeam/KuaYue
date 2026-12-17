@@ -4,14 +4,14 @@ import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerRig;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelLayer;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
-import lib.kasuga.rendering.models.mc.api.McModelAssemblies;
-import lib.kasuga.rendering.models.mc.backend.UmlPreviewSource;
-import lib.kasuga.rendering.models.mc.dynamic.fsm.KasugaModelPipelines;
-import lib.kasuga.rendering.models.mc.scene.LayerLayout;
-import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource;
-import lib.kasuga.rendering.models.mc.scene.ModelBounds;
-import lib.kasuga.rendering.models.uml.dynamic.ModelInstance;
-import lib.kasuga.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.rendering.models.mc.api.McModelAssemblies;
+import cn.kycraft.lattice.rendering.models.mc.backend.UmlPreviewSource;
+import cn.kycraft.lattice.rendering.models.mc.dynamic.fsm.LatticeModelPipelines;
+import cn.kycraft.lattice.rendering.models.mc.scene.LayerLayout;
+import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSource;
+import cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -197,7 +197,7 @@ public final class HangerPreviewSource implements MinecraftModelSource {
 
         private ModelEntry(ResourceLocation model) {
             source = new UmlPreviewSource(() -> {
-                var published = KasugaModelPipelines.publishedSource(new McModelAssemblies.Reference(model, null));
+                var published = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(model, null));
                 return published == null ? null : published.pipeline().getModel(published.key());
             });
         }

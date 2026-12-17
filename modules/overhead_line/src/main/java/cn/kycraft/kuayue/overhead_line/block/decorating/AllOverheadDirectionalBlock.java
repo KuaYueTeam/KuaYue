@@ -6,7 +6,7 @@ import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupp
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.phys.AABB;

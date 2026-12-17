@@ -5,8 +5,8 @@ import cn.kycraft.kuayue.overhead_line.init.OverheadLineFactoies;
 import cn.kycraft.kuayue.overhead_line.tab.AllCrativeTabs;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
-import lib.kasuga.registration.Reg;
-import lib.kasuga.registration.RegistryGroup;
+import cn.kycraft.lattice.registration.Reg;
+import cn.kycraft.lattice.registration.RegistryGroup;
 
 @Context
 public class OverheadLineModule {

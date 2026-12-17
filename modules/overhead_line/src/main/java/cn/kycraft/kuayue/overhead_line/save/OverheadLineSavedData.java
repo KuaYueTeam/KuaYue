@@ -12,7 +12,7 @@ import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
 import cn.kycraft.kuayue.overhead_line.wire.WireDiameter;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.DataResult;
-import lib.kasuga.inject.auto_configure.Saved;
+import cn.kycraft.lattice.inject.auto_configure.Saved;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;

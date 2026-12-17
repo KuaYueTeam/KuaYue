@@ -11,12 +11,12 @@ import cn.kycraft.kuayue.overhead_line.client.OverheadModelRenderer;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineElectricRailwayWire;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEltricWire;
 import cn.kycraft.kuayue.overhead_line.wire.WireDiameter;
-import lib.kasuga.registration.Reg;
-import lib.kasuga.registration.factory.FactoryRegistry;
-import lib.kasuga.registration.minecraft.block.BlockReg;
-import lib.kasuga.registration.minecraft.item.ItemReg;
-import lib.kasuga.registration.minecraft.block_entity.BlockEntityReg;
-import lib.kasuga.registration.minecraft.block_entity.BlockEntityRendererReg;
+import cn.kycraft.lattice.registration.Reg;
+import cn.kycraft.lattice.registration.factory.FactoryRegistry;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.registration.minecraft.item.ItemReg;
+import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityReg;
+import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityRendererReg;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 

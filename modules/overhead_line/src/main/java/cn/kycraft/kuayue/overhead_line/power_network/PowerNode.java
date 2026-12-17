@@ -4,7 +4,7 @@ import cn.kycraft.kuayue.overhead_line.constants.AllPowerNodeTypes;
 import cn.kycraft.kuayue.overhead_line.constants.Utils;
 import cn.kycraft.kuayue.overhead_line.types.OverheadLineType;
 import cn.kycraft.kuayue.overhead_line.types.PowerNodeType;
-import lib.kasuga.structure.Pair;
+import cn.kycraft.lattice.structure.Pair;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;

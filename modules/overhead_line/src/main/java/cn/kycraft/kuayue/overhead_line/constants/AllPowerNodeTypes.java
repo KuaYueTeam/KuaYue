@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.overhead_line.constants;
 import cn.kycraft.kuayue.overhead_line.power_network.PowerPackage;
 import cn.kycraft.kuayue.overhead_line.types.PowerIOType;
 import cn.kycraft.kuayue.overhead_line.types.PowerNodeType;
-import lib.kasuga.structure.Pair;
+import cn.kycraft.lattice.structure.Pair;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.HashMap;

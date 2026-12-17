@@ -102,7 +102,7 @@ public final class OverheadModelBoneOrigins {
         Map<String, Bone> hierarchy = new HashMap<>();
         Map<String, Vec3> origins = new HashMap<>();
         boolean allowMultipleRoots = objAnchors
-                || (geometry.has("kasuga_lib") && !geometry.get("kasuga_lib").isJsonNull());
+                || (geometry.has("lattice") && !geometry.get("lattice").isJsonNull());
         int rootCount = 0;
         for (JsonElement element : bones) {
             JsonObject bone = object(element, "bone");

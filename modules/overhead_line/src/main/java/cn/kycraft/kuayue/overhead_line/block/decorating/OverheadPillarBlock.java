@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.overhead_line.block.decorating;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;

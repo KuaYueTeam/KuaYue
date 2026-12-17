@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.tab;
 
 import cn.kycraft.kuayue.KuaYue;
-import lib.kasuga.registration.minecraft.creative_tab.CreativeTabReg;
+import cn.kycraft.lattice.registration.minecraft.creative_tab.CreativeTabReg;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;

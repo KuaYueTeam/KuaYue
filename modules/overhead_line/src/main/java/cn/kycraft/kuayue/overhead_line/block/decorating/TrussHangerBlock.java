@@ -4,7 +4,7 @@ import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import com.google.gson.JsonObject;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
-import lib.kasuga.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
