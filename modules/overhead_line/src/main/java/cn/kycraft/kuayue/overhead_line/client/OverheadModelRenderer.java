@@ -44,6 +44,10 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
     public void render(OverheadModelBlockEntity entity, float partialTick, PoseStack poseStack,
                        MultiBufferSource buffers, int light, int overlay) {
         if (entity.isRemoved()) return;
+        if (entity.getBlockState().getRenderShape() == net.minecraft.world.level.block.RenderShape.MODEL) {
+            release(entity);
+            return;
+        }
         List<OverheadModelLayer> modelLayers = OverheadModelLayer.forState(
                 entity.getBlockState(), entity.effectiveModelAdjustment());
         if (modelLayers.isEmpty()) {

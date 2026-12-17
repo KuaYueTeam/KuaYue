@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.network;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.overhead_line.block.support.HangerRig;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerCatalog;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
@@ -16,7 +17,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -34,13 +34,10 @@ import java.util.concurrent.ThreadLocalRandom;
 @EventBusSubscriber(modid = KuaYue.MODID)
 public final class HangerEditService {
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
-    private static final ThreadLocal<Preserved> PRESERVED = new ThreadLocal<>();
-    private record Preserved(Level level, BlockPos pos) {}
     private static final class Session {
         final ResourceKey<Level> dimension;
         final BlockPos pos;
         final long token;
-        final String family;
         ResourceLocation variant;
         HangerAdjustment adjustment;
         OverheadModelPose.Adjustment root;
@@ -49,17 +46,13 @@ public final class HangerEditService {
         long touched;
         Session(ServerPlayer player, BlockPos pos, OverheadModelBlockEntity entity, HangerCatalog.Variant variant) {
             dimension = player.level().dimension(); this.pos = pos.immutable();
-            token = ThreadLocalRandom.current().nextLong(); family = variant.family();
+            token = ThreadLocalRandom.current().nextLong();
             this.variant = variant.blockId(); adjustment = entity.hangerAdjustment(); root = entity.modelAdjustment();
             state = entity.getBlockState(); touched = player.serverLevel().getGameTime();
         }
     }
     private HangerEditService() {}
 
-    public static boolean preservingConnections(Level level, BlockPos pos) {
-        Preserved preserved = PRESERVED.get();
-        return preserved != null && preserved.level == level && preserved.pos.equals(pos);
-    }
 
     public static void open(ServerPlayer player, BlockPos pos) {
         ServerLevel level = player.serverLevel();
@@ -106,46 +99,21 @@ public final class HangerEditService {
                     || !entity.modelAdjustment().equals(session.root)) {
                 reject(player, session, "挂架已被其他操作修改，请重新打开"); return;
             }
-            if (!HangerCatalog.sameFamily(session.variant, request.variant())) {
-                reject(player, session, "只能切换同一大写字母组的挂架"); return;
+            if (!session.variant.equals(request.variant())) {
+                reject(player, session, "挂架型号不可更改"); return;
             }
-            var target = HangerCatalog.find(request.variant());
-            if (target == null || !BuiltInRegistries.BLOCK.containsKey(target.blockId())) {
-                reject(player, session, "目标型号未注册"); return;
+            var support = HangerCatalog.find(session.variant).support();
+            var rig = HangerRig.forModel(support.model());
+            if (rig == null || !rig.accepts(request.adjustment())) {
+                reject(player, session, "调节参数超出型号允许范围"); return;
             }
-            if (!session.family.equals(target.family())) {
-                reject(player, session, "挂架分组已变化，请重新打开"); return;
-            }
-            var support = target.support();
-            BlockState next = copyProperties(entity.getBlockState(), support.defaultBlockState());
+            BlockState next = entity.getBlockState();
             String connectionError = connectionError(level, session.pos, support, next, session.root, request.adjustment());
             if (connectionError != null) { reject(player, session, connectionError); return; }
-            // Validate composed lift before any replacement.
+            // Validate composed lift before committing.
             new OverheadModelPose.Adjustment(session.root.translation().add(0, request.adjustment().lift(), 0),
                     session.root.yawDegrees(), session.root.scale());
-            var before = entity.getBlockState();
-            if (!before.is(support)) {
-                Preserved prior = PRESERVED.get();
-                PRESERVED.set(new Preserved(level, session.pos));
-                try {
-                    // Do not publish the replacement's default pose. The complete BE edit is
-                    // written below before the single client/neighbor notification.
-                    if (!level.setBlock(session.pos, next, Block.UPDATE_KNOWN_SHAPE)) {
-                        reject(player, session, "型号切换失败"); return;
-                    }
-                    if (!(level.getBlockEntity(session.pos) instanceof OverheadModelBlockEntity)) {
-                        level.setBlock(session.pos, before, Block.UPDATE_KNOWN_SHAPE);
-                        if (level.getBlockEntity(session.pos) instanceof OverheadModelBlockEntity restored) {
-                            restored.applyHangerEdit(session.root, session.adjustment, next);
-                        }
-                        reject(player, session, "未能创建挂架数据，已恢复原型号"); return;
-                    }
-                } finally {
-                    if (prior == null) PRESERVED.remove(); else PRESERVED.set(prior);
-                }
-                entity = (OverheadModelBlockEntity) level.getBlockEntity(session.pos);
-            }
-            entity.applyHangerEdit(session.root, request.adjustment(), before);
+            entity.applyHangerEdit(session.root, request.adjustment(), next);
             session.variant = request.variant(); session.adjustment = entity.hangerAdjustment();
             session.state = entity.getBlockState();
             send(player, session, true, "已保存");

@@ -33,7 +33,7 @@ public final class HangerEditNetwork {
 
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("2") // v2: finish cancels the session; it never applies the draft.
+        event.registrar("3") // v3 adds the local wire offset.
                 .playToClient(Open.TYPE, Open.CODEC, (data, context) ->
                         context.enqueueWork(() -> openClient.accept(data)))
                 .playToClient(State.TYPE, State.CODEC, (data, context) ->
@@ -96,10 +96,10 @@ public final class HangerEditNetwork {
 
     private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, path); }
     private static HangerAdjustment readEdit(RegistryFriendlyByteBuf b) {
-        return new HangerAdjustment(b.readFloat(), b.readFloat(), b.readFloat());
+        return new HangerAdjustment(b.readFloat(), b.readFloat(), b.readFloat(), b.readFloat());
     }
     private static void writeEdit(RegistryFriendlyByteBuf b, HangerAdjustment value) {
-        b.writeFloat(value.lengthScale()); b.writeFloat(value.lift()); b.writeFloat(value.zDegrees());
+        b.writeFloat(value.lengthScale()); b.writeFloat(value.lift()); b.writeFloat(value.zDegrees()); b.writeFloat(value.offset());
     }
     private static OverheadModelPose.Adjustment readRoot(RegistryFriendlyByteBuf b) {
         return new OverheadModelPose.Adjustment(new Vec3(b.readDouble(), b.readDouble(), b.readDouble()),

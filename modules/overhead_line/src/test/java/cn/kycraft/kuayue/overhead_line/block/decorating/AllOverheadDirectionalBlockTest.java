@@ -5,6 +5,8 @@ import com.google.gson.JsonParser;
 import net.minecraft.world.phys.AABB;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -77,6 +79,36 @@ class AllOverheadDirectionalBlockTest {
         var withoutModel = JsonParser.parseString("{\"model_bounds\":[0,0,0,1,1,1]}").getAsJsonObject();
         assertThrows(IllegalArgumentException.class,
                 () -> AllOverheadDirectionalBlock.createSupportRegistration("test", withoutModel));
+    }
+
+    @Test
+    void readsModelBoxesAndFallsBackToLegacyBounds() {
+        assertEquals(List.of(), readBoxes("{}"));
+        var base = new AABB(-0.125, 0, -0.125, 0.125, 0.125, 0.125);
+        var column = new AABB(-0.09375, 0.125, -0.09375, 0.09375, 0.5, 0.09375);
+        assertEquals(List.of(base, column), readBoxes("""
+                {"model_boxes":[[-0.125,0,-0.125,0.125,0.125,0.125],[-0.09375,0.125,-0.09375,0.09375,0.5,0.09375]]}
+                """));
+        assertEquals(List.of(base), readBoxes("""
+                {"model_bounds":[-0.125,0,-0.125,0.125,0.125,0.125]}
+                """));
+    }
+
+    @Test
+    void rejectsMalformedOrConflictingModelBoxes() {
+        for (String invalid : List.of("null", "{}", "[]", "[0,0,0,1,1,1]", "[[0,0,0,1,1]]",
+                "[[0,0,0,1,1,1],[0,0,0,0,1,1]]", "[[0,0,0,1,1,1e309]]", "[[0,0,0,1,1,\"1\"]]")) {
+            assertThrows(IllegalArgumentException.class, () -> readBoxes("{\"model_boxes\":" + invalid + "}"), invalid);
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> readBoxes("{\"model_boxes\":[[0,0,0,1,1,1]],\"model_bounds\":[0,0,0,1,1,1]}"));
+        var withoutModel = JsonParser.parseString("{\"model_boxes\":[[0,0,0,1,1,1]]}").getAsJsonObject();
+        assertThrows(IllegalArgumentException.class,
+                () -> AllOverheadDirectionalBlock.createSupportRegistration("test", withoutModel));
+    }
+
+    private static List<AABB> readBoxes(String json) {
+        return AllOverheadDirectionalBlock.readModelBoxes("kuayue:test_support", JsonParser.parseString(json).getAsJsonObject());
     }
 
     private static int read(String json) {

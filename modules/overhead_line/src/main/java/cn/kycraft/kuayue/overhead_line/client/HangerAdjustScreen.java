@@ -20,14 +20,13 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.Property;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 
-import java.util.List;
-import java.util.Locale;
+import cn.kycraft.kuayue.overhead_line.block.support.HangerRig;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 
 import static com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin.INLINE;
 
@@ -149,6 +148,15 @@ public final class HangerAdjustScreen extends ModularUIScreen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        for (int i = 0; i < editor.fields.length; i++) {
+            if (!editor.fields[i].isFocused()) continue;
+            editor.selectedControl = i;
+            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                editor.focusControl();
+                return true;
+            }
+            if (keyCode != GLFW.GLFW_KEY_TAB) return super.keyPressed(keyCode, scanCode, modifiers);
+        }
         if (keyCode == GLFW.GLFW_KEY_TAB) {
             editor.selectedControl = Math.floorMod(editor.selectedControl + (hasShiftDown() ? -1 : 1),
                     editor.controls.length);
@@ -174,8 +182,8 @@ public final class HangerAdjustScreen extends ModularUIScreen {
             }
         } else if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER
                 || keyCode == GLFW.GLFW_KEY_SPACE) {
-            if (editor.selectedControl == 4) editor.save();
-            else if (editor.selectedControl == 5) editor.reset();
+            if (editor.selectedControl == editor.sliders.length) editor.save();
+            else if (editor.selectedControl == editor.sliders.length + 1) editor.reset();
             else onClose();
             return true;
         }
@@ -231,25 +239,6 @@ public final class HangerAdjustScreen extends ModularUIScreen {
     }
 
     /** Copies by property name and value, including cardinal facing and diagonal orientation. */
-    private static BlockState variantState(HangerCatalog.Variant variant, BlockState original) {
-        BlockState target = variant.support().defaultBlockState();
-        for (var property : original.getProperties()) {
-            var destination = target.getBlock().getStateDefinition().getProperty(property.getName());
-            if (destination != null) target = copyProperty(target, destination, valueName(original, property));
-        }
-        return target;
-    }
-
-    private static <T extends Comparable<T>> String valueName(BlockState state, Property<T> property) {
-        return property.getName(state.getValue(property));
-    }
-
-    private static <T extends Comparable<T>> BlockState copyProperty(BlockState target, Property<T> property,
-                                                                    String value) {
-        var parsed = property.getValue(value);
-        return parsed.isPresent() ? target.setValue(property, parsed.get()) : target;
-    }
-
     private static TextElement label(String text) {
         return new Label().setText(text, false);
     }
@@ -257,17 +246,11 @@ public final class HangerAdjustScreen extends ModularUIScreen {
     private static final class Editor {
         private final BlockPos pos;
         private final long token;
-        private List<HangerCatalog.Variant> variants;
-        private final SteppedScroller family;
-        private final SteppedScroller length;
-        private final SteppedScroller lift;
-        private final SteppedScroller angle;
+        private final java.util.List<HangerRig.Control> specs;
+        private final TextField[] fields;
+        private final TextElement[] captions;
         private final SteppedScroller[] sliders;
         private final UIElement[] controls;
-        private final TextElement familyText = label("");
-        private final TextElement lengthText = label("");
-        private final TextElement liftText = label("");
-        private final TextElement angleText = label("");
         private final TextElement status = label("已保存");
         private final HangerPreviewSource source;
         private final GuiModelPreview preview;
@@ -279,7 +262,7 @@ public final class HangerAdjustScreen extends ModularUIScreen {
         private HangerAdjustment adjustment;
         private BlockState serverState;
         private OverheadModelPose.Adjustment rootAdjustment;
-        private int selectedControl = 1;
+        private int selectedControl = 0;
         private final HangerEditDraft draft;
         private final Button saveButton;
         private float yaw = DEFAULT_PREVIEW_YAW;
@@ -293,40 +276,32 @@ public final class HangerAdjustScreen extends ModularUIScreen {
             token = data.token();
             variant = HangerCatalog.find(data.variant());
             if (variant == null) throw new IllegalArgumentException("Unknown hanger variant: " + data.variant());
-            variants = HangerCatalog.family(variant.family());
-            if (variants.isEmpty()) throw new IllegalArgumentException("Empty hanger family: " + variant.family());
+            specs = HangerRig.forModel(variant.support().model()).controls();
             adjustment = data.adjustment();
             draft = new HangerEditDraft(data.variant(), data.adjustment());
             serverState = data.state();
             rootAdjustment = data.rootAdjustment();
-            family = new SteppedScroller(0, Math.max(1, variants.size() - 1), variants.indexOf(variant), 1);
-            family.setActive(variants.size() > 1);
-            length = new SteppedScroller(HangerAdjustment.MIN_LENGTH, HangerAdjustment.MAX_LENGTH,
-                    adjustment.lengthScale(), .01f);
-            lift = new SteppedScroller(HangerAdjustment.MIN_LIFT, HangerAdjustment.MAX_LIFT,
-                    adjustment.lift(), .01f);
-            angle = new SteppedScroller(HangerAdjustment.MIN_ANGLE, HangerAdjustment.MAX_ANGLE,
-                    adjustment.zDegrees(), 1f);
-            sliders = new SteppedScroller[]{family, length, lift, angle};
-            for (var slider : sliders) {
+            int n = specs.size();
+            sliders = new SteppedScroller[n];
+            fields = new TextField[n];
+            captions = new TextElement[n];
+            controls = new UIElement[n + 3];
+            UIElement[] rows = new UIElement[n * 2 + 1];
+            for (int i = 0; i < n; i++) {
+                var spec = specs.get(i);
+                var slider = sliders[i] = new SteppedScroller(spec.min(), spec.max(), spec.value(adjustment), spec.step());
+                controls[i] = slider;
+                rows[2 * i] = row(i, captions[i] = label(""));
+                rows[2 * i + 1] = slider;
+                slider.setOnValueChanged(value -> parametersChanged());
                 slider.setFocusable(true);
                 slider.lss("height", 8, INLINE);
                 slider.lss("flex-shrink", 0, INLINE);
             }
-            source = new HangerPreviewSource(variantState(variant, serverState), rootAdjustment, adjustment);
+            source = new HangerPreviewSource(serverState, rootAdjustment, adjustment);
             preview = new GuiModelPreview(source);
             previewElement = new PreviewElement(this);
             previewElement.lss("flex-shrink", 0, INLINE);
-            family.setOnValueChanged(value -> {
-                var next = variants.get(Math.clamp(Math.round(value), 0, variants.size() - 1));
-                if (!next.equals(variant)) {
-                    variant = next;
-                    changed();
-                }
-            });
-            length.setOnValueChanged(value -> parametersChanged());
-            lift.setOnValueChanged(value -> parametersChanged());
-            angle.setOnValueChanged(value -> parametersChanged());
             saveButton = new Button().setText("保存", false).setOnClick(event -> save());
             Button reset = new Button().setText("重置", false).setOnClick(event -> reset());
             Button close = new Button().setText("关闭", false).setOnClick(event -> screen.onClose());
@@ -336,19 +311,22 @@ public final class HangerAdjustScreen extends ModularUIScreen {
             saveButton.layout(layout -> layout.flex(1));
             reset.layout(layout -> layout.flex(1));
             close.layout(layout -> layout.flex(1));
-            controls = new UIElement[]{family, length, lift, angle, saveButton, reset, close};
+            controls[n] = saveButton;
+            controls[n + 1] = reset;
+            controls[n + 2] = close;
             UIElement actions = new UIElement().lss("flex-direction", "row", INLINE)
                     .lss("gap", 5, INLINE).addChildren(saveButton, reset, close);
+            rows[2 * n] = actions;
             UIElement parameters = new UIElement().lss("width", 150, INLINE)
                     .lss("flex-shrink", 0, INLINE).lss("gap", 3, INLINE)
-                    .addChildren(familyText, family, lengthText, length, liftText, lift, angleText, angle, actions);
+                    .addChildren(rows);
             previewElement.layout(layout -> layout.flex(1));
             UIElement body = new UIElement().lss("flex-direction", "row", INLINE)
                     .lss("gap", 8, INLINE).addChildren(previewElement, parameters);
             root = new UIElement().lss("width", 520, INLINE)
                     .lss("flex-direction", "column", INLINE).lss("padding", 8, INLINE)
                     .lss("gap", 4, INLINE)
-                    .addChildren(label("挂架调节"), body,
+                    .addChildren(label("挂架调节 · " + variant.code()), body,
                             label("拖动仅预览 · 点击保存后更新挂架和线路"), status,
                             label("Tab 切换 · 方向键调整 · Shift 加速 · Home / End"));
             ui = ModularUI.of(UI.of(root));
@@ -357,7 +335,8 @@ public final class HangerAdjustScreen extends ModularUIScreen {
         }
 
         private void parametersChanged() {
-            var next = new HangerAdjustment(length.getValue(), lift.getValue(), angle.getValue());
+            var next = adjustment;
+            for (int i = 0; i < sliders.length; i++) next = specs.get(i).set(next, sliders[i].getValue());
             if (next.equals(adjustment)) return;
             adjustment = next;
             changed();
@@ -365,7 +344,7 @@ public final class HangerAdjustScreen extends ModularUIScreen {
 
         private void changed() {
             draft.change(variant.blockId(), adjustment);
-            source.setDraft(variantState(variant, serverState), rootAdjustment, adjustment);
+            source.setDraft(serverState, rootAdjustment, adjustment);
             refreshLabels();
             showSaveStatus();
         }
@@ -378,9 +357,7 @@ public final class HangerAdjustScreen extends ModularUIScreen {
         }
 
         private void reset() {
-            length.setValue(1f, false);
-            lift.setValue(0f, false);
-            angle.setValue(0f, false);
+            for (int i = 0; i < sliders.length; i++) sliders[i].setValue(specs.get(i).reset(), false);
             yaw = DEFAULT_PREVIEW_YAW;
             pitch = .35f;
             zoom = 1f;
@@ -399,14 +376,35 @@ public final class HangerAdjustScreen extends ModularUIScreen {
         }
 
         private void refreshLabels() {
-            familyText.setText(selected(0, "型号 · " + variant.family() + "组  " + variant.code()), false);
-            lengthText.setText(selected(1, String.format(Locale.ROOT, "长度  ×%.2f", adjustment.lengthScale())), false);
-            liftText.setText(selected(2, String.format(Locale.ROOT, "上下  %+.2f 格", zero(adjustment.lift()))), false);
-            angleText.setText(selected(3, String.format(Locale.ROOT, "局部 Z  %+.2f°", zero(adjustment.zDegrees()))), false);
+            for (int i = 0; i < fields.length; i++) {
+                captions[i].setText(selected(i, specs.get(i).label()), false);
+                if (!fields[i].isFocused()) syncField(i);
+            }
         }
 
-        private static float zero(float value) {
-            return value == 0 ? 0 : value;
+        private void syncField(int i) {
+            fields[i].setText(Float.toString(sliders[i].getValue()), false);
+        }
+
+        private UIElement row(int i, TextElement title) {
+            var slider = sliders[i];
+            var input = fields[i] = new TextField();
+            input.lss("width", 72, INLINE).lss("height", 14, INLINE);
+            title.layout(layout -> layout.flex(1));
+            input.setTextResponder(text -> {
+                try {
+                    float value = Float.parseFloat(text);
+                    if (value >= slider.getMinValue() && value <= slider.getMaxValue()) {
+                        // Preserve typed precision independently of the pointer step.
+                        slider.setValue(value, false);
+                        parametersChanged();
+                    }
+                } catch (NumberFormatException incomplete) {
+                    // Allow intermediate input such as "-" and "." until focus leaves.
+                }
+            });
+            input.addEventListener(com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.BLUR, event -> syncField(i));
+            return new UIElement().lss("flex-direction", "row", INLINE).addChildren(title, input);
         }
 
         /** The only apply path: called by the Save button or its keyboard activation. */
@@ -448,20 +446,12 @@ public final class HangerAdjustScreen extends ModularUIScreen {
             var current = draft.current();
             var currentVariant = HangerCatalog.find(current.variant());
             if (currentVariant != null) {
-                if (!variants.contains(currentVariant)) {
-                    variants = HangerCatalog.family(currentVariant.family());
-                    family.setRange(0, Math.max(1, variants.size() - 1));
-                    family.setActive(variants.size() > 1);
-                }
                 variant = currentVariant;
                 adjustment = current.adjustment();
                 // No notification: an acknowledgement must never look like another user edit.
-                family.setValue((float) variants.indexOf(variant), false);
-                length.setValue(adjustment.lengthScale(), false);
-                lift.setValue(adjustment.lift(), false);
-                angle.setValue(adjustment.zDegrees(), false);
+                for (int i = 0; i < sliders.length; i++) sliders[i].setValue(specs.get(i).value(adjustment), false);
             }
-            source.setDraft(variantState(variant, serverState), rootAdjustment, adjustment);
+            source.setDraft(serverState, rootAdjustment, adjustment);
             refreshLabels();
             showSaveStatus();
             if (!data.accepted()) {

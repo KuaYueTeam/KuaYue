@@ -28,7 +28,12 @@ public final class HangerCatalog {
     private HangerCatalog() {}
 
     public static @Nullable Variant find(ResourceLocation blockId) {
-        return VARIANTS.stream().filter(value -> value.blockId().equals(blockId)).findFirst().orElse(null);
+        for (var variant : VARIANTS) if (variant.blockId().equals(blockId)) return variant;
+        if (BuiltInRegistries.BLOCK.get(blockId) instanceof ModelledOverheadSupportBlock support) {
+            var rig = HangerRig.forModel(support.model());
+            if (rig != null) return new Variant(rig.code(), rig.code(), blockId);
+        }
+        return null;
     }
     public static @Nullable Variant find(BlockState state) {
         return find(BuiltInRegistries.BLOCK.getKey(state.getBlock()));

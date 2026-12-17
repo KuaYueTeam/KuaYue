@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -91,14 +92,14 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
                                         int modelYawStep, Vec3 modelOffset, List<Vec3> connectionsPoints,
                                         int connectionMax, boolean wrenchRemovalEnabled, int electronicWireSlots) {
         this(properties, shape, model, itemModel, modelYaw, modelYawStep, modelOffset, connectionsPoints,
-                connectionMax, wrenchRemovalEnabled, electronicWireSlots, null);
+                connectionMax, wrenchRemovalEnabled, electronicWireSlots, List.of());
     }
 
     public ModelledOverheadSupportBlock(Properties properties, TrussShape shape,
                                         ResourceLocation model, ResourceLocation itemModel, int modelYaw,
                                         int modelYawStep, Vec3 modelOffset, List<Vec3> connectionsPoints,
                                         int connectionMax, boolean wrenchRemovalEnabled, int electronicWireSlots,
-                                        @Nullable AABB modelBounds) {
+                                        List<AABB> modelBoxes) {
         super(properties, shape, connectionsPoints, connectionMax, wrenchRemovalEnabled);
         this.model = model;
         this.itemModel = itemModel;
@@ -110,14 +111,18 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
             throw new IllegalArgumentException("electronic_wire_slots must be 1 or 2");
         }
         this.electronicWireSlots = electronicWireSlots;
-        if (modelBounds == null) {
+        if (modelBoxes.isEmpty()) {
             modelShapes = null;
         } else {
             modelShapes = new VoxelShape[8];
             for (int index = 0; index < modelShapes.length; index++) {
                 int yaw = OverheadSupportRotation.modelYaw(modelYaw, modelYawStep, index);
                 var pose = new OverheadModelPose(yaw, modelOffset, OverheadModelPose.Adjustment.IDENTITY);
-                modelShapes[index] = Shapes.create(pose.transformBounds(modelBounds));
+                VoxelShape modelShape = Shapes.empty();
+                for (AABB box : modelBoxes) {
+                    modelShape = Shapes.joinUnoptimized(modelShape, Shapes.create(pose.transformBounds(box)), BooleanOp.OR);
+                }
+                modelShapes[index] = modelBoxes.size() == 1 ? modelShape : modelShape.optimize();
             }
         }
         // Old saved states have no diagonal property and must retain their cardinal orientation.
@@ -269,6 +274,18 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected RenderShape getRenderShape(BlockState state) {
-        return RenderShape.INVISIBLE;
+        return usesNeoForgeObj() ? RenderShape.MODEL : RenderShape.INVISIBLE;
+    }
+
+    // Temporary comparison with the registered KasugaLibNext models.
+    private static final boolean USE_NATIVE_TRUSS_OBJ = true;
+
+    private boolean usesNeoForgeObj() {
+        return USE_NATIVE_TRUSS_OBJ && "kuayue".equals(model.getNamespace())
+                && switch (model.getPath()) {
+                    case "models/block/overhead_line/overhead_pillar_concrete_truss_a.obj",
+                         "models/block/overhead_line/overhead_pillar_concrete_truss_b.obj" -> true;
+                    default -> false;
+                };
     }
 }

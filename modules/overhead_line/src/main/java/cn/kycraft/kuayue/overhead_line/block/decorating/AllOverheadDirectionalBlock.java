@@ -45,9 +45,9 @@ public final class AllOverheadDirectionalBlock {
         Vec3 modelOffset = readModelOffset(id, params);
         int connectionMax = readConnectionMax(id, params);
         int electronicWireSlots = readElectronicWireSlots(id, params);
-        AABB modelBounds = readModelBounds(id, params);
-        if (modelBounds != null && model == null) {
-            throw new IllegalArgumentException(id + ": model_bounds requires a model");
+        List<AABB> modelBoxes = readModelBoxes(id, params);
+        if (!modelBoxes.isEmpty() && model == null) {
+            throw new IllegalArgumentException(id + ": model_boxes or model_bounds requires a model");
         }
         BlockReg<NormalOverheadSupportBlock> registration = BlockReg.of(id, properties ->
                 model == null
@@ -55,7 +55,7 @@ public final class AllOverheadDirectionalBlock {
                                 wrenchRemovalEnabled)
                         : new ModelledOverheadSupportBlock(properties, shape, model, itemModel, yaw, yawStep,
                                 modelOffset, connectionsPoints, connectionMax, wrenchRemovalEnabled, electronicWireSlots,
-                                modelBounds));
+                                modelBoxes));
         registration.withBlockItem(id, () -> BlockItem::new);
         return registration;
     }
@@ -95,11 +95,35 @@ public final class AllOverheadDirectionalBlock {
         throw new IllegalArgumentException(id + ": electronic_wire_slots must be 1 or 2");
     }
 
-    /** Native OBJ block units, before the registered model yaw and offset are applied. */
+    /** Cuboids in native OBJ block units, before the registered model yaw and offset. */
+    static List<AABB> readModelBoxes(String id, @Nullable JsonObject params) {
+        if (params == null || !params.has("model_boxes")) {
+            AABB bounds = readModelBounds(id, params);
+            return bounds == null ? List.of() : List.of(bounds);
+        }
+
+        String path = id + ": model_boxes";
+        if (params.has("model_bounds")) {
+            throw new IllegalArgumentException(path + " cannot be used with model_bounds");
+        }
+        JsonElement value = params.get("model_boxes");
+        if (!value.isJsonArray() || value.getAsJsonArray().size() == 0) {
+            throw new IllegalArgumentException(path + " must be a non-empty array of cuboids");
+        }
+        JsonArray values = value.getAsJsonArray();
+        List<AABB> boxes = new ArrayList<>(values.size());
+        for (int i = 0; i < values.size(); i++) {
+            boxes.add(readModelBox(values.get(i), path + "[" + i + "]"));
+        }
+        return List.copyOf(boxes);
+    }
+
     static @Nullable AABB readModelBounds(String id, @Nullable JsonObject params) {
         if (params == null || !params.has("model_bounds")) return null;
-        String path = id + ": model_bounds";
-        JsonElement value = params.get("model_bounds");
+        return readModelBox(params.get("model_bounds"), id + ": model_bounds");
+    }
+
+    private static AABB readModelBox(JsonElement value, String path) {
         if (!value.isJsonArray() || value.getAsJsonArray().size() != 6) {
             throw new IllegalArgumentException(path + " must be [minX, minY, minZ, maxX, maxY, maxZ]");
         }
