@@ -83,4 +83,29 @@ class DFH2ModelIntegrityTest {
                 MODELS.resolve("dfh2/dfh2_underframe_fuel_transmission.bbmodel")));
         assertEquals(53, model.getMeshes().length, "Expected 6 top-floor cube faces + 47 fuel/shaft mesh faces");
     }
+
+    @Test
+    void headlightsAndChimneyAttachLatticeModelComponents() throws IOException {
+        var cab = KsgBbModelLoader.loadGeometry(
+                ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/dfh2/dfh2_cab.bbmodel"),
+                Files.readString(MODELS.resolve("dfh2/dfh2_cab.bbmodel")));
+        var cabComponents = (cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData) cab.getModelData();
+        assertTrue(cabComponents != null
+                && cabComponents.components().lights().size() == 10
+                && cabComponents.components().emitters().isEmpty());
+
+        var head2 = KsgBbModelLoader.loadGeometry(
+                ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/dfh2/dfh2_head_end2.bbmodel"),
+                Files.readString(MODELS.resolve("dfh2/dfh2_head_end2.bbmodel")));
+        var head2Components = (cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData) head2.getModelData();
+        assertTrue(head2Components != null
+                && head2Components.components().lights().size() == 10
+                && head2Components.components().emitters().isEmpty());
+
+        var chimney = KsgBbModelLoader.loadGeometry(
+                ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/dfh2/dfh2_chimney.bbmodel"),
+                Files.readString(MODELS.resolve("dfh2/dfh2_chimney.bbmodel")));
+        var chimneyComponents = (cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData) chimney.getModelData();
+        assertTrue(chimneyComponents != null && chimneyComponents.components().emitters().size() == 1);
+    }
 }

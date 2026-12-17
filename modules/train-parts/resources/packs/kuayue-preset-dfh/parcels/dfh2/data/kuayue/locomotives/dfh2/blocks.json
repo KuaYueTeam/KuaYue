@@ -61,6 +61,9 @@
         "params": {
           "model": "kuayue:models/block/dfh2/dfh2_head_end2.bbmodel"
         }
+      },
+      "properties": {
+        "light_emission": 6
       }
     },
     {
@@ -131,6 +134,9 @@
         "params": {
           "model": "kuayue:models/block/dfh2/dfh2_cab.bbmodel"
         }
+      },
+      "properties": {
+        "light_emission": 6
       }
     },
     {
