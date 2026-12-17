@@ -8,11 +8,11 @@
           1.5,
           3.0
         ],
-        "map_color": "red"
+        "map_color": "green"
       },
       "item_properties": {
         "tab": "kuayue:kuayue_loco",
-        "stacks_to": 8
+        "stacks_to": 16
       }
     }
   ]
