@@ -9,11 +9,11 @@ import cn.kycraft.kuayue.packs.ParcelManifest;
 import cn.kycraft.kuayue.packs.SemanticVersion;
 import cn.kycraft.kuayue.packs.history.PackHistoryCompatibility;
 import cn.kycraft.kuayue.packs.runtime.PackResourceSnapshotter;
-import lib.kasuga.core.resource.source.ResourceSnapshot;
-import lib.kasuga.core.resource.source.ResourceSource;
-import lib.kasuga.core.resource.source.ResourceSourceDescriptor;
-import lib.kasuga.registration.data_driven.source.ContentSource;
-import lib.kasuga.registration.data_driven.source.ContentSourceFactory;
+import cn.kycraft.lattice.core.resource.source.ResourceSnapshot;
+import cn.kycraft.lattice.core.resource.source.ResourceSource;
+import cn.kycraft.lattice.core.resource.source.ResourceSourceDescriptor;
+import cn.kycraft.lattice.registration.data_driven.source.ContentSource;
+import cn.kycraft.lattice.registration.data_driven.source.ContentSourceFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;

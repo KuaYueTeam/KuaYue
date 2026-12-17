@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Holds the linked tech tree graph populated by {@link cn.kycraft.kuayue.content.tech_tree.data.TechTreeReloadHandler}
- * during KasugaLibNext's data-driven reload cycle.
+ * during Lattice's data-driven reload cycle.
  */
 public final class TechTreeManager {
 

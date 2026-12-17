@@ -1,5 +1,5 @@
 {
-    "loader": "kasuga_lib:bedrock_animated",
+    "loader": "lattice:bedrock_animated",
     "model": "kuayue:block/drive/drive_internal_combustion",
     "texture": "kuayue:block/drive/drive_internal_combustion",
     "geometry": "geometry.unknown",

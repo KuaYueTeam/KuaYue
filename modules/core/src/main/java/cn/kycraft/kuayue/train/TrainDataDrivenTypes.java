@@ -29,7 +29,7 @@ public final class TrainDataDrivenTypes {
     public static final int PHASE = 60;
 
     /**
-     * Returns whether a member name references a Kasuga definition that the train handler must
+     * Returns whether a member name references a Lattice definition that the train handler must
      * validate.
      */
     public static boolean isHandlerReferenceField(String field) {

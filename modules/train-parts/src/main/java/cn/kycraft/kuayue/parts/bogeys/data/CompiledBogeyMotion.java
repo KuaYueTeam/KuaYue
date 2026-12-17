@@ -1,9 +1,9 @@
 package cn.kycraft.kuayue.parts.bogeys.data;
 
 import cn.kycraft.kuayue.parts.bogeys.core.BogeyModelPlan;
-import lib.kasuga.rendering.models.mc.proxies.ModelPart;
-import lib.kasuga.rendering.models.uml.dynamic.animation.FormulaTransformSampler;
-import lib.kasuga.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ModelPart;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.animation.FormulaTransformSampler;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.function.Supplier;

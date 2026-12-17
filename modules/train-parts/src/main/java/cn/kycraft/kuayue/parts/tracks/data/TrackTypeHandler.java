@@ -3,22 +3,22 @@ package cn.kycraft.kuayue.parts.tracks.data;
 import cn.kycraft.kuayue.parts.tracks.core.SimpleTrackBlock;
 import com.google.gson.JsonObject;
 import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
-import lib.kasuga.create.registration.track.TrackMaterialReg;
-import lib.kasuga.create.registration.track.TrackReg;
-import lib.kasuga.registration.data_driven.TypeHandler;
-import lib.kasuga.registration.data_driven.context.BuildContext;
-import lib.kasuga.registration.data_driven.context.JsonRegistryGroup;
-import lib.kasuga.registration.data_driven.context.RegBuildContext;
-import lib.kasuga.registration.data_driven.dedup.EffectiveId;
-import lib.kasuga.registration.data_driven.json.DataJson;
-import lib.kasuga.registration.data_driven.pipeline.BuildDiagnostic;
-import lib.kasuga.registration.data_driven.pipeline.DefinitionKey;
-import lib.kasuga.registration.data_driven.pipeline.HandlerCapability;
-import lib.kasuga.registration.data_driven.pipeline.RegistryClaim;
-import lib.kasuga.registration.data_driven.property.JsonItemParser;
-import lib.kasuga.registration.data_driven.property.JsonPropertyParser;
-import lib.kasuga.registration.data_driven.validation.ValidationContext;
-import lib.kasuga.registration.core.CreativeTabModifiers;
+import cn.kycraft.lattice.create.registration.track.TrackMaterialReg;
+import cn.kycraft.lattice.create.registration.track.TrackReg;
+import cn.kycraft.lattice.registration.data_driven.TypeHandler;
+import cn.kycraft.lattice.registration.data_driven.context.BuildContext;
+import cn.kycraft.lattice.registration.data_driven.context.JsonRegistryGroup;
+import cn.kycraft.lattice.registration.data_driven.context.RegBuildContext;
+import cn.kycraft.lattice.registration.data_driven.dedup.EffectiveId;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.pipeline.BuildDiagnostic;
+import cn.kycraft.lattice.registration.data_driven.pipeline.DefinitionKey;
+import cn.kycraft.lattice.registration.data_driven.pipeline.HandlerCapability;
+import cn.kycraft.lattice.registration.data_driven.pipeline.RegistryClaim;
+import cn.kycraft.lattice.registration.data_driven.property.JsonItemParser;
+import cn.kycraft.lattice.registration.data_driven.property.JsonPropertyParser;
+import cn.kycraft.lattice.registration.data_driven.validation.ValidationContext;
+import cn.kycraft.lattice.registration.core.CreativeTabModifiers;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -94,7 +94,7 @@ public final class TrackTypeHandler implements TypeHandler<TrackDefinition> {
         );
         if (context.find(defaultBogey).isEmpty()) {
             context.warning(
-                    lib.kasuga.registration.data_driven.pipeline.BuildDiagnostic.Code.MISSING_REFERENCE,
+                    cn.kycraft.lattice.registration.data_driven.pipeline.BuildDiagnostic.Code.MISSING_REFERENCE,
                     "/default_bogey",
                     "Referenced default bogey " + defaultBogey + " is unavailable",
                     "The track will fall back to Create's small bogey at runtime."
@@ -104,7 +104,7 @@ public final class TrackTypeHandler implements TypeHandler<TrackDefinition> {
         }
         if (!"simple_track".equals(definition.type())) {
             context.error(
-                    lib.kasuga.registration.data_driven.pipeline.BuildDiagnostic.Code.CONTENT_INVALID,
+                    cn.kycraft.lattice.registration.data_driven.pipeline.BuildDiagnostic.Code.CONTENT_INVALID,
                     "/type",
                     "Unsupported track type: " + definition.type(),
                     "Use 'simple_track'."
@@ -241,7 +241,7 @@ public final class TrackTypeHandler implements TypeHandler<TrackDefinition> {
     }
 
     /**
-     * Normalizes the definition ID using Kasuga's registration namespace and deduplication rules.
+     * Normalizes the definition ID using Lattice's registration namespace and deduplication rules.
      *
      * @param modId      owning mod ID
      * @param definition track definition

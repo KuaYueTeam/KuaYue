@@ -10,7 +10,7 @@
 - 每个车型一个 parcel ID，例如 `mytrain:c22`；
 - 是否依赖 `kuayue-preset-running-gear` 或其他直接依赖；
 - 需要注册的方块、物品、轨道和转向架 ID；
-- 目标 Minecraft、NeoForge、KuaYue、KasugaLib、Create 版本。
+- 目标 Minecraft、NeoForge、KuaYue、Lattice、Create 版本。
 
 车包 ID 使用 `[a-z][a-z0-9_-]*`。Minecraft namespace 使用小写字母、数字、`_`、`.`、`-`。
 
@@ -26,7 +26,7 @@ my-train-pack/
 └── parcels/
     ├── shared/
     │   ├── parcel.json
-    │   └── data/mytrain/kasuga_lib/data_driven/shared.json
+    │   └── data/mytrain/lattice/data_driven/shared.json
     ├── c22/
     │   ├── parcel.json
     │   ├── assets/
@@ -37,7 +37,7 @@ my-train-pack/
     │   │       └── textures/
     │   └── data/
     │       └── mytrain/
-    │           ├── kasuga_lib/data_driven/c22.json
+    │           ├── lattice/data_driven/c22.json
     │           ├── trains/c22.json
     │           └── c22/
 │               ├── shapes.json
@@ -109,7 +109,7 @@ modules/train-parts/resources/packs/<pack-id>/
       "minecraft": ">=1.21.1",
       "neoforge": ">=21.1.0",
       "kuayue": ">=2.0.0",
-      "kasuga_lib": ">=1.0.0",
+      "lattice": ">=1.0.0",
       "create": ">=6.0.0"
     },
     "packs": {
@@ -147,7 +147,7 @@ modules/train-parts/resources/packs/<pack-id>/
   "description_key": "parcel.mytrain.c22.description",
   "icon": "mytrain:textures/pack_icon.png",
   "indexes": [
-    "data/mytrain/kasuga_lib/data_driven/c22.json"
+    "data/mytrain/lattice/data_driven/c22.json"
   ]
 }
 ```
@@ -155,7 +155,7 @@ modules/train-parts/resources/packs/<pack-id>/
 parcel ID 的 namespace 必须已在 `pack.json.namespaces` 中声明。`indexes` 使用合并后的逻辑路径，不带 `parcels/c22/` 前缀。对应文件是：
 
 ```text
-parcels/c22/data/mytrain/kasuga_lib/data_driven/c22.json
+parcels/c22/data/mytrain/lattice/data_driven/c22.json
 ```
 
 `indexes` 可以为空，适合只提供模型、贴图、语言、配方或 tag 的 parcel。若要注册内容，索引文件必须由对应 parcel 显式声明；物理目录里未声明的数据驱动索引不会被当作注册入口。
@@ -222,7 +222,7 @@ parcels/c22/data/mytrain/kasuga_lib/data_driven/c22.json
   迁移等价性检查，应放在测试 fixture 中；生产 `params.aabb` 继续只服务未迁移内容。
 
 形状文件按 [`shapes.schema.json`](../../schemas/data-driven/v1/shapes.schema.json)
-校验。只有 KuaYue 实际解析的 KasugaLib 依赖已经包含形状 handler 和 Schema 时才可交付
+校验。只有 KuaYue 实际解析的 Lattice 依赖已经包含形状 handler 和 Schema 时才可交付
 `params.shape_bindings`；本地 composite build 可看到库源码不代表 CI 已获得同一 API。
 
 train 把同一车型的方块、物品、转向架和创造页信息放进一个可查询身份：

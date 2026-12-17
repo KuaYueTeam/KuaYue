@@ -125,7 +125,7 @@ Do not create `.venv`, `venv`, dependency lockfiles, or cache directories inside
 ## Paths
 
 - Use repository-relative paths in JSON, manifests, documentation, and PR summaries.
-- Use forward slashes for protocol paths such as `data/<namespace>/kasuga_lib/data_driven/`.
+- Use forward slashes for protocol paths such as `data/<namespace>/lattice/data_driven/`.
 - Quote filesystem paths containing spaces.
 - Do not write scripts that depend on `/usr/bin/env`, `/tmp`, `rm`, `cp`, `cat`, `chmod`, Homebrew, or Bash.
 - Use Python's `pathlib`, `tempfile`, and `shutil` for portable file operations in generated helpers.

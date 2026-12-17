@@ -54,5 +54,5 @@
 ```
 `DataMigrationGameTests` 在真实 NeoForge 服务端中自动验证：
 - NeoForge Registry Alias（如 `kuayue:editable_panel_entity` → `kuayue:editable_panel`、`kuayue:company_train_block_entity` → `kuayue:company_panel`）在 `BuiltInRegistries` 中正确解析到同一个注册项；
-- `CouplingDeviceSystem` 与 `BogeyWeightDeviceSystem` 已注册到 KasugaLibNext `TrainDeviceRegistry`；
+- `CouplingDeviceSystem` 与 `BogeyWeightDeviceSystem` 已注册到 Lattice `TrainDeviceRegistry`；
 - `UpdateHistorySavedData` 在真实 `ServerLevel` 上的读写与幂等标记。

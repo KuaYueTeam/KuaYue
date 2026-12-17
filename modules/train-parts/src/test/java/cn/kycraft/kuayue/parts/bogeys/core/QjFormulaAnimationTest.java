@@ -2,10 +2,10 @@ package cn.kycraft.kuayue.parts.bogeys.core;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import lib.kasuga.rendering.models.uml.dynamic.animation.AnimationClip;
-import lib.kasuga.rendering.models.uml.dynamic.animation.FormulaTransformSampler;
-import lib.kasuga.rendering.models.uml.math.Transform;
-import lib.kasuga.rendering.models.mc.dynamic.fsm.AnimationClipLoader;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.animation.AnimationClip;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.animation.FormulaTransformSampler;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.rendering.models.mc.dynamic.fsm.AnimationClipLoader;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;

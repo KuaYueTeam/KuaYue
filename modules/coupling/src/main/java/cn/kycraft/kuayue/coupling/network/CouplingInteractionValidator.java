@@ -6,8 +6,8 @@ import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
-import lib.kasuga.create.content.train.CarriageContraptionEntityAccess;
-import lib.kasuga.create.interaction.ContraptionInteractionShapes;
+import cn.kycraft.lattice.create.content.train.CarriageContraptionEntityAccess;
+import cn.kycraft.lattice.create.interaction.ContraptionInteractionShapes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
@@ -160,7 +160,7 @@ public final class CouplingInteractionValidator {
             return null;
         }
         Carriage carriage = bestEntity instanceof CarriageContraptionEntityAccess access
-                ? access.kasuga$getCarriage()
+                ? access.lattice$getCarriage()
                 : null;
         UUID resolvedTrainId = carriage != null && carriage.train != null
                 ? carriage.train.id

@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.parts.core.panel.proxy;
 
-import lib.kasuga.rendering.models.mc.proxies.ProxyTickers;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyTickers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.EntityBlock;

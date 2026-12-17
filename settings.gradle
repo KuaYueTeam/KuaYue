@@ -1,4 +1,33 @@
 pluginManagement {
+    apply from: file('gradle/lattice-dependency.gradle')
+    def lattice = settings.ext.latticeDependency
+    if (lattice.useLocal) {
+        includeBuild(new File(lattice.localDirectory, 'modules/gradle-plugin'))
+    } else {
+        repositories {
+            exclusiveContent {
+                forRepository {
+                    if (lattice.mavenLocal) {
+                        settings.pluginManagement.repositories.mavenLocal()
+                    } else {
+                        maven {
+                            name = 'LatticePlugins'
+                            url = lattice.mavenUrl
+                            allowInsecureProtocol = lattice.allowInsecure
+                        }
+                    }
+                }
+                filter { includeGroup('lattice.build') }
+            }
+        }
+        resolutionStrategy {
+            eachPlugin {
+                if (requested.id.id.startsWith('builder.lattice.')) {
+                    useModule(lattice.pluginModule)
+                }
+            }
+        }
+    }
     repositories {
         gradlePluginPortal()
     }
@@ -8,20 +37,6 @@ plugins {
     id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
 
-
-Attribute<String> BUNDLING_ATTRIBUTE = Attribute.of("org.gradle.dependency.bundling", String.class);
-
-includeBuild("../KasugaLibNext") {
-    dependencySubstitution {
-        substitute module("lib.kasuga:kasuga_lib") using project(':modules:library')
-        substitute module("lib.kasuga:inject") using project(':modules:inject')
-        substitute module("lib.kasuga:generator") using project(':modules:generator')
-        substitute module("lib.kasuga:resource-compiler") using project(':modules:resource-compiler')
-        substitute module("lib.kasuga:formula") using project(':modules:formula')
-    }
-}
-
-includeBuild '../KasugaLibNext/modules/gradle-plugin'
 
 include ':modules:core'
 include ':modules:coupling'

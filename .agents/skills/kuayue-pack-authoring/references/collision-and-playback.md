@@ -3,7 +3,7 @@
 Read this reference when a BBModel needs collision shapes that existing factories cannot express,
 or when one block state should play an authored clip forward and backward.
 
-When KuaYue's actual KasugaLib dependency includes the data-driven shape handler, author static and
+When KuaYue's actual Lattice dependency includes the data-driven shape handler, author static and
 state-selected selection/collision geometry through [shapes.md](shapes.md) instead of adding new Java
 shape code. Keep code-defined collision for behavior that the shape slots cannot express. The shape
 schema/compiler checks definition structure; KuaYue tests must still prove state-rule selection and
@@ -66,7 +66,7 @@ registration with `duplicate property: facing`.
 ## Multi-cell proxy selection
 
 KuaYue models that extend beyond the anchor voxel also need companion cells. Declare the canonical
-north-facing cell union in KuaYue block `params`, not in KasugaLibNext `proxy_model_be`:
+north-facing cell union in KuaYue block `params`, not in Lattice `proxy_model_be`:
 
 ```json
 {

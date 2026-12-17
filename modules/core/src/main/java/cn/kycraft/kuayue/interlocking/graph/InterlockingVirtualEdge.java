@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.interlocking.graph;
 
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackEdge;
-import lib.kasuga.create.content.train.graph.TrackEdgeLocation;
+import cn.kycraft.lattice.create.content.train.graph.TrackEdgeLocation;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;

@@ -7,11 +7,11 @@ import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.GlobalRailwayManager;
 import com.simibubi.create.content.trains.entity.Train;
-import lib.kasuga.create.compat.createconsist.TrainAssemblyChanged;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.device.TrainDeviceRegistry;
-import lib.kasuga.create.content.train.device.TrainDeviceSystem;
-import lib.kasuga.create.content.train.device.TrainDeviceSystemType;
+import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblyChanged;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceRegistry;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystemType;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Per-train coupling state managed by KasugaLibNext's {@link TrainDeviceSystem} (TDS).
+ * Per-train coupling state managed by Lattice's {@link TrainDeviceSystem} (TDS).
  * Handles NBT persistence and server-to-client synchronization automatically via TDS.
  */
 public class CouplingDeviceSystem extends TrainDeviceSystem {

@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.packs.shapes;
 
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.handler.BlockDef;
+import cn.kycraft.lattice.registration.data_driven.handler.BlockDef;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;

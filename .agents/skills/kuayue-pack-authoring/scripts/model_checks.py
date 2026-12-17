@@ -313,7 +313,7 @@ def _cube_has_faces(element: dict[str, Any]) -> bool:
 
 
 def bbmodel_geometry_stats(data: Any) -> dict[str, int]:
-    """Count elements that Blockbench export flags make visible to Kasuga."""
+    """Count elements that Blockbench export flags make visible to Lattice."""
     if not isinstance(data, dict):
         return {
             "visible_elements": 0,

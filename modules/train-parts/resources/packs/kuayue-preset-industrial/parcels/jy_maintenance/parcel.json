@@ -4,6 +4,6 @@
   "name_key": "parcel.kuayue.jy_maintenance.name",
   "description_key": "parcel.kuayue.jy_maintenance.description",
   "indexes": [
-    "data/kuayue/kasuga_lib/data_driven/jy_maintenance.json"
+    "data/kuayue/lattice/data_driven/jy_maintenance.json"
   ]
 }

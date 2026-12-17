@@ -1,6 +1,6 @@
 {
   "required": true,
-  "package": "lib.kasuga.create.mixins",
+  "package": "cn.kycraft.lattice.create.mixins",
   "compatibilityLevel": "JAVA_21",
   "mixins": ["client.ContraptionInteractionShapeMixin"],
   "injectors": { "defaultRequire": 1 }

@@ -9,11 +9,11 @@ import cn.kycraft.kuayue.spi.signage.SignageSpi;
 import cn.kycraft.kuayue.spi.signage.client.SignageClientSpi;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
-import lib.kasuga.registration.RegistryGroup;
+import cn.kycraft.lattice.registration.RegistryGroup;
 import net.neoforged.fml.loading.FMLEnvironment;
 
 /**
- * Signage module bootstrap: registers data-driven signage item factories, KasugaLibNext
+ * Signage module bootstrap: registers data-driven signage item factories, Lattice
  * registries (creative tab, menus, screens, payload), and Signage SPI handlers/renderers in {@code core}.
  */
 @Context
