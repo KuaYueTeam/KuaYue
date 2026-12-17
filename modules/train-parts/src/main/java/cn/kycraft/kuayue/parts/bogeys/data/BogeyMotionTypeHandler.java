@@ -1,11 +1,11 @@
 package cn.kycraft.kuayue.parts.bogeys.data;
 
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.TypeHandler;
-import lib.kasuga.registration.data_driven.context.BuildContext;
-import lib.kasuga.registration.data_driven.dedup.EffectiveId;
-import lib.kasuga.registration.data_driven.pipeline.HandlerCapability;
-import lib.kasuga.registration.data_driven.validation.ValidationContext;
+import cn.kycraft.lattice.registration.data_driven.TypeHandler;
+import cn.kycraft.lattice.registration.data_driven.context.BuildContext;
+import cn.kycraft.lattice.registration.data_driven.dedup.EffectiveId;
+import cn.kycraft.lattice.registration.data_driven.pipeline.HandlerCapability;
+import cn.kycraft.lattice.registration.data_driven.validation.ValidationContext;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Set;
@@ -49,7 +49,7 @@ public final class BogeyMotionTypeHandler implements TypeHandler<BogeyMotionDefi
             );
             if (!context.resourceExists(ValidationContext.ResourceDomain.DATA, clipFile)) {
                 context.error(
-                        lib.kasuga.registration.data_driven.pipeline.BuildDiagnostic.Code
+                        cn.kycraft.lattice.registration.data_driven.pipeline.BuildDiagnostic.Code
                                 .MISSING_REFERENCE,
                         "/clip",
                         "Formula clip '" + clip + "' is not visible in the prepared data source",

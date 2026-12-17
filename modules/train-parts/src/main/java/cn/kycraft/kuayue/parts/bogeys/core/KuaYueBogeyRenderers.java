@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.parts.bogeys.core;
 
-import lib.kasuga.create.registration.bogey.BogeySizeReg;
-import lib.kasuga.create.registration.bogey.BogeyRendererHandle;
+import cn.kycraft.lattice.create.registration.bogey.BogeySizeReg;
+import cn.kycraft.lattice.create.registration.bogey.BogeyRendererHandle;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.LinkedHashMap;

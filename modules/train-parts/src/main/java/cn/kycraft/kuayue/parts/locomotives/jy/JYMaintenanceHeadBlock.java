@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.parts.locomotives.jy;
 
-import lib.kasuga.rendering.models.mc.proxies.ProxyModelBlock;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelBlock;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Block;

@@ -1,14 +1,14 @@
 package cn.kycraft.kuayue.parts.bogeys.data;
 
 import com.google.gson.JsonObject;
-import lib.kasuga.create.registration.bogey.BogeySizeReg;
-import lib.kasuga.registration.data_driven.TypeHandler;
-import lib.kasuga.registration.data_driven.context.BuildContext;
-import lib.kasuga.registration.data_driven.context.RegBuildContext;
-import lib.kasuga.registration.data_driven.dedup.EffectiveId;
-import lib.kasuga.registration.data_driven.pipeline.HandlerCapability;
-import lib.kasuga.registration.data_driven.pipeline.RegistryClaim;
-import lib.kasuga.registration.data_driven.validation.ValidationContext;
+import cn.kycraft.lattice.create.registration.bogey.BogeySizeReg;
+import cn.kycraft.lattice.registration.data_driven.TypeHandler;
+import cn.kycraft.lattice.registration.data_driven.context.BuildContext;
+import cn.kycraft.lattice.registration.data_driven.context.RegBuildContext;
+import cn.kycraft.lattice.registration.data_driven.dedup.EffectiveId;
+import cn.kycraft.lattice.registration.data_driven.pipeline.HandlerCapability;
+import cn.kycraft.lattice.registration.data_driven.pipeline.RegistryClaim;
+import cn.kycraft.lattice.registration.data_driven.validation.ValidationContext;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;

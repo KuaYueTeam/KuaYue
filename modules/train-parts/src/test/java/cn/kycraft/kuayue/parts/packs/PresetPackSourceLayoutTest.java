@@ -2,9 +2,9 @@ package cn.kycraft.kuayue.parts.packs;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.rendering.models.mc.source.model.ModelProxyConfig;
-import lib.kasuga.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.rendering.models.mc.source.model.ModelProxyConfig;
+import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
@@ -57,6 +57,7 @@ class PresetPackSourceLayoutTest {
             Map.entry("kuayue:freight", FREIGHT_TAB),
             Map.entry("kuayue:m1", CARRIAGE_TAB),
             Map.entry("kuayue:meter_freight", FREIGHT_TAB),
+            Map.entry("kuayue:dfh2", LOCO_TAB),
             Map.entry("kuayue:dfh21", LOCO_TAB),
             Map.entry("kuayue:gc220ii", LOCO_TAB),
             Map.entry("kuayue:df11", LOCO_TAB),
@@ -79,6 +80,7 @@ class PresetPackSourceLayoutTest {
             "kuayue-preset-passenger-25",
             "kuayue-preset-passenger-new-25",
             "kuayue-preset-df",
+            "kuayue-preset-dfh",
             "kuayue-preset-ss",
             "kuayue-preset-hxd",
             "kuayue-preset-emu",
@@ -215,7 +217,7 @@ class PresetPackSourceLayoutTest {
                         ));
             }
         }
-        assertEquals(37, parcelCount);
+        assertEquals(38, parcelCount);
         assertFalse(Files.exists(PACKS.getParent().resolve("tracks")));
         assertFalse(Files.exists(Path.of("src/main/resources/kuayue-packs")));
     }

@@ -227,7 +227,7 @@ BuildResult result = pipeline.build(prepared);
 - 某个 apply 失败时，本次构建返回 `FAILED`，不会继续执行 finalizer；
 - finalizer 失败时，本次构建返回 `FAILED`；
 - apply/finalizer 的失败不尝试部分回滚已发生的 registry 或 runtime 副作用，本次启动应失败；
-- 成功时只报告 `APPLIED` 并返回一个 `JsonRegistryGroup` 交给 Kasuga 注册树。
+- 成功时只报告 `APPLIED` 并返回一个 `JsonRegistryGroup` 交给 Lattice 注册树。
 
 因此“一次 finalizer”是每次最终稳定构建一次，不是每个 parcel 一次，也不是每轮被拒绝的预检一次。
 
@@ -280,13 +280,13 @@ KuaYue 不生成第二份权威资源目录，也不使用可变安装路径作�
 
 ### 当前事件顺序边界
 
-`KuaYuePackBootstrap.installResources()` 只接受已最终化的 `registeredPackIds()`，并注册到 `ApprovedResourcePacks`。注册 provider 在返回成功结果前更新最终集合；资源安装若早于该状态会直接失败。Kasuga `afterRunning` 在宿主上下文启动后执行安装，首次 Minecraft pack discovery 读取的因此是严格预检后的集合。
+`KuaYuePackBootstrap.installResources()` 只接受已最终化的 `registeredPackIds()`，并注册到 `ApprovedResourcePacks`。注册 provider 在返回成功结果前更新最终集合；资源安装若早于该状态会直接失败。Lattice `afterRunning` 在宿主上下文启动后执行安装，首次 Minecraft pack discovery 读取的因此是严格预检后的集合。
 
 现阶段排错必须同时检查：
 
 - 注册日志中的 `Prepared`、`Rejected`、`Applied`；
 - `startup.json.effective_packs`；
-- `Found new data pack kasuga/...` 中实际发现的 roots。
+- `Found new data pack lattice/...` 中实际发现的 roots。
 
 排错时仍要同时检查注册日志、报告和实际 pack discovery，但被拒绝的包不会仅因初始 `Frozen` 集合进入 Approved 资源栈。
 
@@ -341,14 +341,14 @@ DF5、DF11G、DF21、HXD3D、SS3、SS8、JY290、DFH21 的专用转向架资源�
 注册入口位于具体 parcel：
 
 ```text
-packs/<pack-id>/parcels/<parcel>/data/kuayue/kasuga_lib/data_driven/<entry>.json
+packs/<pack-id>/parcels/<parcel>/data/kuayue/lattice/data_driven/<entry>.json
 ```
 
 例如：
 
 ```text
-packs/kuayue-preset-ss/parcels/ss3/data/kuayue/kasuga_lib/data_driven/ss3.json
-packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driven/bogeys.json
+packs/kuayue-preset-ss/parcels/ss3/data/kuayue/lattice/data_driven/ss3.json
+packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/lattice/data_driven/bogeys.json
 ```
 
 车型 parcel 的 `on_register` 同时引用车体数据与自己的 `bogeys/<vehicle>.json`。基础样式及其通用 variants 留在 running-gear，依赖方向始终是车型包指向必选包。

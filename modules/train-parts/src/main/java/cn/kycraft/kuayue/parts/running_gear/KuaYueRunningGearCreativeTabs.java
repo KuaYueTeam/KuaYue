@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.running_gear;
 
 import cn.kycraft.kuayue.parts.KuaYueTrainPanelModule;
 import io.micronaut.context.annotation.Context;
-import lib.kasuga.registration.minecraft.creative_tab.CreativeTabReg;
+import cn.kycraft.lattice.registration.minecraft.creative_tab.CreativeTabReg;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Items;
 

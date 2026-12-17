@@ -13,7 +13,7 @@ jobs:
           fetch-tags: true
           path: KuaYue
 
-      - name: Checkout KasugaLibNext
+      - name: Checkout Lattice
         uses: actions/checkout@v4
         with:
           repository: KasugaLibGroup/KasugaLibNext
@@ -36,14 +36,26 @@ jobs:
         working-directory: KuaYue
         run: chmod +x ./gradlew
 
-      - name: Make KasugaLibNext Gradle wrapper executable
+      - name: Make Lattice Gradle wrapper executable
         working-directory: KasugaLibNext
         run: chmod +x ./gradlew
 
-      - name: Build KasugaLibNext first
+      - name: Build Lattice first
         working-directory: KasugaLibNext
         run: ./gradlew build -x test --no-daemon
 
-      - name: Build with Gradle
+      - name: Setup Linux software display for headless client checks
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y xvfb xauth libgl1-mesa-dri libglx-mesa0 mesa-utils
+
+      - name: Build and verify integrated KuaYue module
         working-directory: KuaYue
-        run: ./gradlew build
+        # CI already checks out the sibling source; ignore local Maven probes.
+        run: ./gradlew :modules:build:build -PlatticeDependencyMode=on -PlatticeMavenLocal=false --no-daemon
+
+      - name: Run combined headless integration test
+        working-directory: KuaYue
+        run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew :modules:build:integrationTest -PlatticeDependencyMode=on -PlatticeMavenLocal=false --no-daemon
+
+      - name: Run clean published JAR launch check
+        working-directory: KuaYue
+        run: ./gradlew :modules:build:publishedJarCheck -PlatticeDependencyMode=on -PlatticeMavenLocal=false --no-daemon

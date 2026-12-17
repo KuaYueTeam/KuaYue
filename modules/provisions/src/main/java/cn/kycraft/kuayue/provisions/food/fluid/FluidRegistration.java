@@ -2,9 +2,9 @@ package cn.kycraft.kuayue.provisions.food.fluid;
 
 import cn.kycraft.kuayue.KuaYue;
 import io.micronaut.context.annotation.Context;
-import lib.kasuga.registration.RegistryGroup;
-import lib.kasuga.registration.minecraft.fluid.FluidBlockReg;
-import lib.kasuga.registration.minecraft.fluid.FluidReg;
+import cn.kycraft.lattice.registration.RegistryGroup;
+import cn.kycraft.lattice.registration.minecraft.fluid.FluidBlockReg;
+import cn.kycraft.lattice.registration.minecraft.fluid.FluidReg;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -13,9 +13,9 @@ import net.neoforged.neoforge.fluids.BaseFlowingFluid;
 /**
  * 可乐 / 蓝牛流体、流体类型、放置方块与桶。
  *
- * <p>全部走 KasugaLib 的 {@link FluidReg}：流体类型、Source/Flowing 两个 fluid、液面方块和桶
+ * <p>全部走 Lattice 的 {@link FluidReg}：流体类型、Source/Flowing 两个 fluid、液面方块和桶
  * 由一个注册项统一管理。客户端渲染数据（贴图、tint、雾）配置在 {@code FluidTypeReg} 上，由
- * Kasuga 通过 {@code RegisterClientExtensionsEvent} 下发，因此这里不再需要手写的
+ * Lattice 通过 {@code RegisterClientExtensionsEvent} 下发，因此这里不再需要手写的
  * {@code IClientFluidTypeExtensions}。</p>
  *
  * <p>数值沿用 1.0：可乐 密度 1 / 黏度 8，蓝牛 密度 2 / 黏度 2，两者 lightLevel 均为 5；

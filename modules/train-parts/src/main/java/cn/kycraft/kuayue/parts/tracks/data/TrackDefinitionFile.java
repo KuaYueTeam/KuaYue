@@ -8,10 +8,10 @@ import java.util.List;
 /**
  * Top-level shape of a KuaYue track registration document.
  *
- * <p>{@code registry_groups} uses Kasuga's generic registry group schema. {@code tracks} is
+ * <p>{@code registry_groups} uses Lattice's generic registry group schema. {@code tracks} is
  * consumed by {@link TrackTypeHandler}. Missing arrays are normalized to empty immutable lists.</p>
  *
- * @param registryGroups registry group objects consumed by Kasuga's built-in group handler
+ * @param registryGroups registry group objects consumed by Lattice's built-in group handler
  * @param tracks         track definitions consumed by {@link TrackTypeHandler}
  */
 public record TrackDefinitionFile(

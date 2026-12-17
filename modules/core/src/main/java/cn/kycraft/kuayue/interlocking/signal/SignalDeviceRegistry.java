@@ -1,11 +1,11 @@
 package cn.kycraft.kuayue.interlocking.signal;
 
 import com.simibubi.create.content.trains.signal.TrackEdgePoint;
-import lib.kasuga.create.content.train.signal.CustomTrackSegment;
-import lib.kasuga.create.registration.edge_point.TrackEdgePointReg;
-import lib.kasuga.registration.Reg;
-import lib.kasuga.registration.minecraft.block.BlockReg;
-import lib.kasuga.registration.minecraft.block_entity.BlockEntityReg;
+import cn.kycraft.lattice.create.content.train.signal.CustomTrackSegment;
+import cn.kycraft.lattice.create.registration.edge_point.TrackEdgePointReg;
+import cn.kycraft.lattice.registration.Reg;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityReg;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;

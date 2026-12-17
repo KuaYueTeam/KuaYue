@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.packs.origin;
 
 import cn.kycraft.kuayue.packs.bootstrap.KuaYuePackBootstrap;
 import cn.kycraft.kuayue.packs.bootstrap.StartupPackSnapshot;
-import lib.kasuga.registration.data_driven.pipeline.RegistryClaim;
+import cn.kycraft.lattice.registration.data_driven.pipeline.RegistryClaim;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;

@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuayue:block/dfh2/radiator_intake"
+    },
+    "facing=east": {
+      "model": "kuayue:block/dfh2/radiator_intake",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/dfh2/radiator_intake",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/dfh2/radiator_intake",
+      "y": 270
+    }
+  }
+}
