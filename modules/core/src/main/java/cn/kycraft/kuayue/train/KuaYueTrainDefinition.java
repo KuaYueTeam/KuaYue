@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.train;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import cn.kycraft.lattice.registration.data_driven.source.LogicalPath;
+import lib.kasuga.registration.data_driven.source.LogicalPath;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.HashSet;

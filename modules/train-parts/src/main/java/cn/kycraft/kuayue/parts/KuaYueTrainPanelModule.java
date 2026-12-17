@@ -2,8 +2,8 @@ package cn.kycraft.kuayue.parts;
 
 import cn.kycraft.kuayue.KuaYue;
 import io.micronaut.context.annotation.Context;
-import cn.kycraft.lattice.registration.Registry;
-import cn.kycraft.lattice.registration.RegistryGroup;
+import lib.kasuga.registration.Registry;
+import lib.kasuga.registration.RegistryGroup;
 
 @Context
 public class KuaYueTrainPanelModule {

@@ -3,9 +3,9 @@ plugins {
     id 'maven-publish'
     id 'net.neoforged.moddev' version '2.0.107'
     id 'idea'
-    id 'builder.lattice.generator'
-    id 'builder.lattice.monorepo'
-    id 'builder.lattice.resource-compiler'
+    id 'builder.kasuga.generator'
+    id 'builder.kasuga.monorepo'
+    id 'builder.kasuga.resource-compiler'
 }
 
 version = mod_version
@@ -15,7 +15,7 @@ useGenerator(project)
 useModProject(project(":modules:core"))
 
 var find = gradle.getIncludedBuilds()*.any {
-    (it.name == "Lattice" || it.name == "KasugaLibNext")
+    it.name == "KasugaLibNext"
 }.contains(true)
 
 ext.useBundle = { dependency ->
@@ -108,9 +108,9 @@ neoForge {
                             .getOrElse('run/headless-client')
             )
             programArguments.addAll '--width', '1280', '--height', '720'
-            systemProperty 'lattice.headless', providers.gradleProperty('kasugaHeadlessBackend')
+            systemProperty 'kasuga.headless', providers.gradleProperty('kasugaHeadlessBackend')
                     .getOrElse('hidden')
-            systemProperty 'lattice.headless.fps', '60'
+            systemProperty 'kasuga.headless.fps', '60'
             systemProperty 'java.awt.headless', 'true'
             systemProperty 'kuayue.testTrainPackShapes',
                     providers.gradleProperty('kuayueTestTrainPackShapes')
@@ -204,7 +204,7 @@ dependencies {
 
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation("cn.kycraft.lattice:lattice:1.0.0") {
+    implementation("lib.kasuga:kasuga_lib:1.0.0") {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
@@ -214,7 +214,7 @@ dependencies {
         exclude group: 'com.tterrag.registrate', module: 'Registrate'
         transitive = false
     }
-    implementation("cn.kycraft.lattice:inject:1.0.0"){
+    implementation("lib.kasuga:inject:1.0.0"){
         transitive = false
     }
 

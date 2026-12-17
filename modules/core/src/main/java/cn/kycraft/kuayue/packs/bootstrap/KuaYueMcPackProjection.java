@@ -1,11 +1,11 @@
 package cn.kycraft.kuayue.packs.bootstrap;
 
-import cn.kycraft.lattice.core.resource.lifecycle.LogicalSide;
-import cn.kycraft.lattice.core.resource.lifecycle.ResourceEvent;
-import cn.kycraft.lattice.core.resource.pack.OrderedResourcePackGroup;
-import cn.kycraft.lattice.core.resource.routing.ResourceRouting;
-import cn.kycraft.lattice.core.resource.source.ResourceSource;
-import cn.kycraft.lattice.core.resource.source.ResourceSourceDescriptor;
+import lib.kasuga.core.resource.lifecycle.LogicalSide;
+import lib.kasuga.core.resource.lifecycle.ResourceEvent;
+import lib.kasuga.core.resource.pack.OrderedResourcePackGroup;
+import lib.kasuga.core.resource.routing.ResourceRouting;
+import lib.kasuga.core.resource.source.ResourceSource;
+import lib.kasuga.core.resource.source.ResourceSourceDescriptor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.Pack;

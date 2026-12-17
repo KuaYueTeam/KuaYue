@@ -6,7 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
-import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
+import lib.kasuga.registration.minecraft.block.shape.BlockShapeBindings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -79,7 +79,7 @@ public final class KuaYueTrainPackShapeHeadlessAcceptance {
 
         report.put("status", failure == null ? "PASS" : "FAIL");
         report.put("pack", PACK_ID);
-        report.put("headlessBackend", System.getProperty("lattice.headless"));
+        report.put("headlessBackend", System.getProperty("kasuga.headless"));
         report.put("gameDirectory", minecraft.gameDirectory.getAbsolutePath());
         report.put("coveredBlockStateCases", coverage);
         report.put("failure", failure == null ? "" : failure.toString());

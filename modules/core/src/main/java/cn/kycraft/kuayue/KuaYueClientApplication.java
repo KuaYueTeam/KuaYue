@@ -5,7 +5,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import cn.kycraft.kuayue.client.settings.SettingsClientEntrypoints;
-import cn.kycraft.lattice.inject.class_loader.BeanOnlyIn;
+import lib.kasuga.inject.class_loader.BeanOnlyIn;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 

@@ -125,11 +125,11 @@ def write_pack(
             "format_version": 1,
             "id": "demo:car",
             "name_key": "parcel.demo.car.name",
-            "indexes": ["data/demo/lattice/data_driven/car.json"],
+            "indexes": ["data/demo/kasuga_lib/data_driven/car.json"],
         },
     )
     write_json(
-        parcel_dir / "data/demo/lattice/data_driven/car.json",
+        parcel_dir / "data/demo/kasuga_lib/data_driven/car.json",
         {"on_register": ["trains/car.json"], "on_reload": []},
     )
     write_json(parcel_dir / "data/demo/trains/car.json", {"trains": [train]})
@@ -142,7 +142,7 @@ def write_block_pack(root: Path, block: dict[str, Any]) -> Path:
     write_pack(pack_root, "demo-pack", train)
     parcel_dir = pack_root / "parcels/car"
     write_json(
-        parcel_dir / "data/demo/lattice/data_driven/car.json",
+        parcel_dir / "data/demo/kasuga_lib/data_driven/car.json",
         {
             "on_register": ["locomotives/car/blocks.json", "trains/car.json"],
             "on_reload": [],

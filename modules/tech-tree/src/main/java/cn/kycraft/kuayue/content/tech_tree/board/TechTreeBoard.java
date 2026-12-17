@@ -17,7 +17,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
-import cn.kycraft.lattice.rendering.models.mc.Constants;
+import lib.kasuga.rendering.models.mc.Constants;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;

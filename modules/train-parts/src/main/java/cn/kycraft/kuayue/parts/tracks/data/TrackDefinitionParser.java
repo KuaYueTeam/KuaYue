@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.parts.tracks.data;
 
 import com.google.gson.JsonObject;
-import cn.kycraft.lattice.registration.data_driven.json.DataJson;
+import lib.kasuga.registration.data_driven.json.DataJson;
 
 import java.util.Set;
 

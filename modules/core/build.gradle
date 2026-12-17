@@ -4,8 +4,8 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.107'
     id 'com.gradleup.shadow' version '9.0.2'
     id 'idea'
-    id 'builder.lattice.generator'
-    id 'builder.lattice.resource-compiler'
+    id 'builder.kasuga.generator'
+    id 'builder.kasuga.resource-compiler'
 }
 
 
@@ -15,7 +15,7 @@ group = mod_group_id
 useGenerator(project)
 
 var find = gradle.getIncludedBuilds()*.any {
-    (it.name == "Lattice" || it.name == "KasugaLibNext")
+    it.name == "KasugaLibNext"
 }.contains(true)
 
 ext.useBundle = { dependency ->
@@ -139,7 +139,7 @@ dependencies {
 
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation("cn.kycraft.lattice:lattice:1.0.0") {
+    implementation("lib.kasuga:kasuga_lib:1.0.0") {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
@@ -150,7 +150,7 @@ dependencies {
         transitive = false
     }
 
-    implementation("cn.kycraft.lattice:inject:1.0.0"){
+    implementation("lib.kasuga:inject:1.0.0"){
         transitive = false
     }
 

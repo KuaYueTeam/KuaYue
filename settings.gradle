@@ -13,11 +13,11 @@ Attribute<String> BUNDLING_ATTRIBUTE = Attribute.of("org.gradle.dependency.bundl
 
 includeBuild("../KasugaLibNext") {
     dependencySubstitution {
-        substitute module("cn.kycraft.lattice:lattice") using project(':modules:library')
-        substitute module("cn.kycraft.lattice:inject") using project(':modules:inject')
-        substitute module("cn.kycraft.lattice:generator") using project(':modules:generator')
-        substitute module("cn.kycraft.lattice:resource-compiler") using project(':modules:resource-compiler')
-        substitute module("cn.kycraft.lattice:formula") using project(':modules:formula')
+        substitute module("lib.kasuga:kasuga_lib") using project(':modules:library')
+        substitute module("lib.kasuga:inject") using project(':modules:inject')
+        substitute module("lib.kasuga:generator") using project(':modules:generator')
+        substitute module("lib.kasuga:resource-compiler") using project(':modules:resource-compiler')
+        substitute module("lib.kasuga:formula") using project(':modules:formula')
     }
 }
 

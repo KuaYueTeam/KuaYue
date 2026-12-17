@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.parts.bogeys.core;
 
-import cn.kycraft.lattice.rendering.models.uml.math.Transform;
+import lib.kasuga.rendering.models.uml.math.Transform;
 
 /**
  * Host-frame conversions shared by the placed and train bogey proxies.

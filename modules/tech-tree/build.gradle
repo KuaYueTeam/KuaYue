@@ -4,9 +4,9 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.107'
     id 'com.gradleup.shadow' version '9.0.2'
     id 'idea'
-    id 'builder.lattice.generator'
-    id 'builder.lattice.monorepo'
-    id 'builder.lattice.resource-compiler'
+    id 'builder.kasuga.generator'
+    id 'builder.kasuga.monorepo'
+    id 'builder.kasuga.resource-compiler'
 }
 
 version = mod_version
@@ -20,7 +20,7 @@ useModProject(project(":modules:train-parts"))
 useModProject(project(":modules:ui"))
 
 var find = gradle.getIncludedBuilds()*.any {
-    (it.name == "Lattice" || it.name == "KasugaLibNext")
+    it.name == "KasugaLibNext"
 }.contains(true)
 
 ext.useBundle = { dependency ->
@@ -173,13 +173,13 @@ dependencies {
 
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation("cn.kycraft.lattice:lattice:1.0.0") {
+    implementation("lib.kasuga:kasuga_lib:1.0.0") {
         useBundle(delegate)
     }
     // kasuga_lib already shades the utils module, while kasuga-inject pulls kasuga-utils in as its own
     // mod jar. Two modules exporting lib.kasuga.utils aborts mod loading with a ResolutionException,
     // so keep it off the runtime classpath (compile still sees the classes through kasuga_lib).
-    implementation "cn.kycraft.lattice:inject:1.0.0"
+    implementation "lib.kasuga:inject:1.0.0"
 
 
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
@@ -216,7 +216,7 @@ dependencies {
     // ResolutionException（mod 还没开始加载），所以把独立的 utils jar 从运行时类路径剔除。
     // 项目依赖不吃 component exclude，只能按产物文件名过滤。
     configurations.matching { it.name.startsWith("runtimeClasspath") || it.name == "additionalRuntimeClasspath" }.configureEach { cfg ->
-        cfg.exclude group: 'cn.kycraft.lattice', module: 'utils'
+        cfg.exclude group: 'lib.kasuga', module: 'utils'
     }
 
 

@@ -5,7 +5,7 @@ import cn.kycraft.kuayue.content.tech_tree.CheckResult;
 import cn.kycraft.kuayue.content.tech_tree.ClientTreeState;
 import cn.kycraft.kuayue.content.tech_tree.ServerCheck;
 import cn.kycraft.kuayue.content.tech_tree.ServerUnlock;
-import cn.kycraft.lattice.core.networking.rpc.RpcApi;
+import lib.kasuga.core.networking.rpc.RpcApi;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -33,7 +33,7 @@ public final class TechTreeRpc {
     }
 
     /** Wires the RPC endpoints into the tech tree registry group; idempotent. */
-    public static synchronized void register(cn.kycraft.lattice.registration.Reg<?, ?> parent) {
+    public static synchronized void register(lib.kasuga.registration.Reg<?, ?> parent) {
         if (registered) return;
         registered = true;
         OPEN.register(parent);

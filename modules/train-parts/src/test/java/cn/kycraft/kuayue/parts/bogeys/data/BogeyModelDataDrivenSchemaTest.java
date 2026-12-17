@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.parts.bogeys.data;
 
 import com.google.gson.JsonObject;
-import cn.kycraft.lattice.registration.data_driven.json.DataJson;
+import lib.kasuga.registration.data_driven.json.DataJson;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;

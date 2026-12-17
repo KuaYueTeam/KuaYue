@@ -9,7 +9,7 @@ import cn.kycraft.kuayue.spi.signage.SignageSpi;
 import cn.kycraft.kuayue.spi.signage.client.SignageClientSpi;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
-import cn.kycraft.lattice.registration.RegistryGroup;
+import lib.kasuga.registration.RegistryGroup;
 import net.neoforged.fml.loading.FMLEnvironment;
 
 /**

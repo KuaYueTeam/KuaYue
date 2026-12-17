@@ -3,8 +3,8 @@ plugins {
     id 'maven-publish'
     id 'net.neoforged.moddev' version '2.0.107'
     id 'idea'
-    id 'builder.lattice.generator'
-    id 'builder.lattice.monorepo'
+    id 'builder.kasuga.generator'
+    id 'builder.kasuga.monorepo'
 }
 
 version = mod_version
@@ -16,7 +16,7 @@ useModProject(project(":modules:train-parts"))
 useModProject(project(":modules:ui"))
 
 var find = gradle.getIncludedBuilds()*.any {
-    (it.name == "Lattice" || it.name == "KasugaLibNext")
+    it.name == "KasugaLibNext"
 }.contains(true)
 
 ext.useBundle = { dependency ->
@@ -60,8 +60,7 @@ neoForge {
     runs {
         client {
             client()
-            def uname = project.findProperty('username') ?: 'Dev'
-            programArguments.addAll '--username', uname
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
         server {
             server()
@@ -109,7 +108,7 @@ dependencies {
     }
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation("cn.kycraft.lattice:lattice:1.0.0") {
+    implementation("lib.kasuga:kasuga_lib:1.0.0") {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
@@ -118,7 +117,7 @@ dependencies {
         exclude group: 'com.tterrag.registrate', module: 'Registrate'
         transitive = false
     }
-    implementation("cn.kycraft.lattice:inject:1.0.0") {
+    implementation("lib.kasuga:inject:1.0.0") {
         transitive = false
     }
 

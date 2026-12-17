@@ -378,61 +378,12 @@
       "registry_group": "kuayue:dfh2_panels",
       "params": {
         "shape_bindings": {
-          "states": [
-            {
-              "when": {
-                "facing": "north"
-              },
-              "shape": {
-                "ref": "kuayue:dfh2/shapes/side_roof_multicell_north"
-              },
-              "collision": {
-                "from": "shape"
-              }
-            },
-            {
-              "when": {
-                "facing": "east"
-              },
-              "shape": {
-                "ref": "kuayue:dfh2/shapes/side_roof_multicell_north",
-                "transform": {
-                  "rotate_y": 90
-                }
-              },
-              "collision": {
-                "from": "shape"
-              }
-            },
-            {
-              "when": {
-                "facing": "south"
-              },
-              "shape": {
-                "ref": "kuayue:dfh2/shapes/side_roof_multicell_north",
-                "transform": {
-                  "rotate_y": 180
-                }
-              },
-              "collision": {
-                "from": "shape"
-              }
-            },
-            {
-              "when": {
-                "facing": "west"
-              },
-              "shape": {
-                "ref": "kuayue:dfh2/shapes/side_roof_multicell_north",
-                "transform": {
-                  "rotate_y": 270
-                }
-              },
-              "collision": {
-                "from": "shape"
-              }
-            }
-          ]
+          "shape": {
+            "ref": "kuayue:dfh2/shapes/carport_half"
+          },
+          "collision": {
+            "from": "shape"
+          }
         }
       },
       "block_entity": {

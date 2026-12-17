@@ -19,7 +19,7 @@ class PackProtocolParsingTest {
         assertEquals("example-railway", manifest.id());
         assertEquals(SemanticVersion.parse("1.0.0"), manifest.version());
         assertEquals(Set.of("example_railway", "kuayue"), Set.copyOf(manifest.namespaces()));
-        assertEquals(Set.of("minecraft", "neoforge", "kuayue", "lattice", "create"),
+        assertEquals(Set.of("minecraft", "neoforge", "kuayue", "kasuga_lib", "create"),
                 manifest.dependencies().mods().keySet());
         assertEquals(1, manifest.parcels().size());
         assertFalse(manifest.required());
@@ -169,7 +169,7 @@ class PackProtocolParsingTest {
                       "minecraft": "1.21.1",
                       "neoforge": "[21.1.203,22.0.0)",
                       "kuayue": "[2.0.0,3.0.0)",
-                      "lattice": "[1.0.0,2.0.0)",
+                      "kasuga_lib": "[1.0.0,2.0.0)",
                       "create": "[6.0.6,7.0.0)"
                     },
                     "packs": {}
@@ -189,7 +189,7 @@ class PackProtocolParsingTest {
                   "description_key": "parcel.example_railway.m1.description",
                   "icon": "example_railway:textures/pack/m1.png",
                   "indexes": [
-                    "data/example_railway/lattice/data_driven/m1.json"
+                    "data/example_railway/kasuga_lib/data_driven/m1.json"
                   ]
                 }
                 """;
