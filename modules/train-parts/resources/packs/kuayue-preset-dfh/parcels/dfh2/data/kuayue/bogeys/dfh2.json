@@ -134,7 +134,7 @@
               ]
             }
           ],
-          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_-1"
         },
         {
           "id": "part_02",
@@ -155,7 +155,7 @@
               ]
             }
           ],
-          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_-1"
         }
       ]
     },
@@ -233,7 +233,7 @@
               ]
             }
           ],
-          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_-1"
         },
         {
           "id": "part_02",
@@ -254,7 +254,7 @@
               ]
             }
           ],
-          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_-1"
         }
       ]
     }

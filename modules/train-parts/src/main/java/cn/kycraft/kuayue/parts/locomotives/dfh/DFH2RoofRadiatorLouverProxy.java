@@ -45,6 +45,7 @@ public final class DFH2RoofRadiatorLouverProxy {
     private static final String FAN_LOOP = "kuayue:dfh2_louver_fan_loop";
     private static final String LOUVER_OFF = "kuayue:dfh2_louver_blades_off";
     private static final String LOUVER_LOOP = "kuayue:dfh2_louver_blades_loop";
+    private static final double CONTINUOUS_PLACEMENT_DURATION = 1.0e9;
 
     private DFH2RoofRadiatorLouverProxy() {
     }
@@ -103,14 +104,14 @@ public final class DFH2RoofRadiatorLouverProxy {
         if (!Float.isFinite(duration) || duration <= 0f) {
             return null;
         }
-        return new PlaybackBinding(0.0, duration, 0.0, duration, 0.0, PlaybackBoundaryPolicy.HOLD_LAST);
+        return new PlaybackBinding(0.0, CONTINUOUS_PLACEMENT_DURATION, 0.0, duration, 0.0, PlaybackBoundaryPolicy.HOLD_LAST);
     }
 
     private static @Nullable PlaybackBinding repeatBinding(float duration) {
         if (!Float.isFinite(duration) || duration <= 0f) {
             return null;
         }
-        return new PlaybackBinding(0.0, duration, 0.0, duration, 1.0, PlaybackBoundaryPolicy.REPEAT);
+        return new PlaybackBinding(0.0, CONTINUOUS_PLACEMENT_DURATION, 0.0, duration, 1.0, PlaybackBoundaryPolicy.REPEAT);
     }
 
     private static float clipDuration(Supplier<@Nullable ModelInstance> model, String clipName) {

@@ -30,6 +30,7 @@ public final class DFH2ItemClientExtensions {
             entry("dfh2_roof_above_louver", 0.50f),
             entry("dfh2_center_roof", 0.90f),
             entry("dfh2_center_floor", 0.90f),
+            entry("dfh2_side_floor", 0.90f),
             entry("dfh2_radiator_intake_louver", 0.60f),
             entry("dfh2_walkway_handrail_standard", 0.85f),
             entry("dfh2_walkway_handrail_transition", 0.75f),

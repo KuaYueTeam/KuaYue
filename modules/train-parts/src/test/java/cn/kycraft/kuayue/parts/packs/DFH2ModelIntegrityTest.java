@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,5 +73,14 @@ class DFH2ModelIntegrityTest {
                 MODELS.resolve("dfh2/dfh2_roof_radiator_louver.bbmodel")));
         assertTrue(model.getAnimations().contains("animation"));
         assertTrue(model.getAnimations().contains("animation2"));
+    }
+
+    @Test
+    void underframeFuelTankKeepsTopFloorCubeAndAllMeshFaces() throws IOException {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+                "kuayue", "models/block/dfh2/dfh2_underframe_fuel_transmission.bbmodel");
+        var model = KsgBbModelLoader.loadGeometry(id, Files.readString(
+                MODELS.resolve("dfh2/dfh2_underframe_fuel_transmission.bbmodel")));
+        assertEquals(53, model.getMeshes().length, "Expected 6 top-floor cube faces + 47 fuel/shaft mesh faces");
     }
 }

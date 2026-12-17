@@ -29,6 +29,13 @@
       "output": "louver_roof_strip"
     },
     {
+      "id": "kuayue:dfh2/shapes/side_roof_multicell_north",
+      "nodes": {
+        "side_roof_multicell_strip": [-7.0,0.0,9.0,9.0,9.0,16.0]
+      },
+      "output": "side_roof_multicell_strip"
+    },
+    {
       "id": "kuayue:dfh2/shapes/floor_half",
       "nodes": {
         "floor_slab": [0.0,8.0,0.0,16.0,16.0,16.0]
@@ -80,7 +87,7 @@
     {
       "id": "kuayue:dfh2/shapes/cab_door_left_north",
       "nodes": {
-        "left_door_leaf": [-4.6,3.0,0.0,3.4,34.0,2.0]
+        "left_door_leaf": [-5.0,3.0,0.0,3.0,34.0,1.5]
       },
       "output": "left_door_leaf"
     },
