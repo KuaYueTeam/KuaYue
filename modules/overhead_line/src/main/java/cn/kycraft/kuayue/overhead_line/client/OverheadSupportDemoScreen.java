@@ -28,8 +28,11 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
     private static final float DEFAULT_YAW = 1f + (float) Math.PI;
     private static final float DEFAULT_PITCH = .55f;
     private static final float DEFAULT_ZOOM = 2.5f;
+    // Shift the initial view left by 15% of the viewport to center the support's visual mass.
+    private static final float DEFAULT_PAN_X = -.15f;
     private static final float PITCH_LIMIT = (float) (Math.PI / 2);
     private static float[] savedPreferences = new float[8];
+    private static float[] savedValues = new float[8];
     private final Editor editor;
     private boolean initialized;
     private boolean resizing;
@@ -39,7 +42,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
     public OverheadSupportDemoScreen() { this(new Editor()); }
 
     private OverheadSupportDemoScreen(Editor editor) {
-        super(editor.ui, Component.literal("接触网架调整"));
+        super(editor.ui, tr("title"));
         this.editor = editor;
         editor.screen = this;
     }
@@ -50,13 +53,21 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         detachUi();
         editor.root.lss("width", Math.max(1, width - 8), INLINE).lss("height", Math.max(1, height - 8), INLINE);
         // Compact text keeps both panels usable even at vanilla's minimum GUI width.
-        int fontSize = width < 420 ? 7 : 9;
-        for (var caption : editor.captions) caption.lss("font-size", fontSize, INLINE);
+        int fontSize = width < 420 || height < 280 ? 7 : 9;
+        float panelWidth = (width - 18) / 2f - 6;
+        for (var caption : editor.captions) {
+            fitText(caption, fontSize, panelWidth);
+            caption.lss("height", fontSize, INLINE);
+        }
         for (var field : editor.fields) {
             field.lss("width", width < 420 ? 34 : 44, INLINE);
             field.lss("font-size", width < 420 ? 7 : 8, INLINE);
         }
-        for (var button : editor.buttons) button.text.lss("font-size", width < 420 ? 6 : 9, INLINE);
+        // Account for both the button padding and its text element's horizontal margins.
+        for (var button : editor.buttons) fitText(button.text, fontSize + 1, (panelWidth - 2) / 2 - 12);
+        fitText(editor.previewTitle, 9, panelWidth - 16);
+        fitText(editor.parameterTitle, 9, panelWidth);
+        fitText(editor.hint, 8, panelWidth);
         super.init();
         initialized = true;
     }
@@ -139,13 +150,27 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         finally { try { editor.preview.close(); } finally { super.removed(); } }
     }
 
-    private static TextElement label(String value) { return new Label().setText(value, false); }
+    private static Component tr(String key, Object... args) {
+        return Component.translatable("gui.kuayue.overhead_support_demo." + key, args);
+    }
 
-    private static Button resetIcon(String tooltip) {
+    private static TextElement label(String key) {
+        return new Label().setText(tr(key)).textStyle(style -> style.adaptiveWidth(false));
+    }
+
+    private static void fitText(TextElement text, float preferredSize, float availableWidth) {
+        var font = Minecraft.getInstance().font;
+        int textWidth = font.width(text.getText());
+        float size = textWidth == 0 ? preferredSize
+                : Math.min(preferredSize, Math.max(1, availableWidth - 1) * font.lineHeight / textWidth);
+        text.lss("font-size", size, INLINE);
+    }
+
+    private static Button resetIcon(Component tooltip) {
         var button = new ResetIconButton();
         button.lss("width", 14, INLINE).lss("height", 14, INLINE)
                 .lss("padding", 1, INLINE).lss("flex-shrink", 0, INLINE);
-        button.style(style -> style.tooltips(Component.literal(tooltip)));
+        button.style(style -> style.tooltips(tooltip));
         button.setFocusable(true);
         return button;
     }
@@ -170,27 +195,30 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
 
     private static final class Editor {
         private static final String[] NAMES = {
-                "承力索连接点 x", "承力索连接点 y", "接触线连接点 x", "接触线连接点 y",
-                "整体偏移 x", "整体偏移 y", "整体偏移 z", "整体旋转 y"};
+                "messenger_x", "messenger_y", "contact_x", "contact_y",
+                "offset_x", "offset_y", "offset_z", "rotation_y"};
         private static final float[] MIN = {-.4f, -.1f, -.2f, -.1f, -1, -1, -1, -180};
         private static final float[] MAX = {.3f, .5f, .1f, .1f, 1, 1, 1, 180};
         private final SteppedScroller[] sliders = new SteppedScroller[8];
         private final TextElement[] captions = new TextElement[8];
         private final TextField[] fields = new TextField[8];
         private final Button[] resets = new Button[8];
-        private final TextElement status = label("");
+        private final TextElement status = new Label().setText(Component.empty());
+        private final TextElement previewTitle = label("model");
+        private final TextElement parameterTitle = label("title");
+        private final TextElement hint = label("camera_hint");
         private final OverheadSupportPreviewSource source = new OverheadSupportPreviewSource();
         private final GuiModelPreview preview = new GuiModelPreview(source);
         private final PreviewElement viewport = new PreviewElement(this);
-        private final Button[] buttons = new Button[3];
-        private final Button resetViewButton = resetIcon("重置视角");
+        private final Button[] buttons = new Button[4];
+        private final Button resetViewButton = resetIcon(tr("reset_view"));
         private final UIElement root;
         private final ModularUI ui;
         private OverheadSupportDemoScreen screen;
         private float yaw = DEFAULT_YAW;
         private float pitch = DEFAULT_PITCH;
         private float zoom = DEFAULT_ZOOM;
-        private float panX;
+        private float panX = DEFAULT_PAN_X;
         private float panY;
 
         private Editor() {
@@ -199,6 +227,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
             for (int i = 0; i < sliders.length; i++) {
                 final int index = i;
                 sliders[i] = new SteppedScroller(MIN[i], MAX[i], i == 7 ? .5f : .01f);
+                sliders[i].setValue(savedValues[i], false);
                 sliders[i].setOnValueChanged(value -> changed());
                 sliders[i].lss("height", 10, INLINE).lss("min-width", 0, INLINE);
                 sliders[i].layout(layout -> layout.flex(1));
@@ -208,9 +237,9 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 fields[i] = new TextField();
                 // Keep STRING mode: typing, wheel and blur must never apply a numeric value.
                 fields[i].lss("height", 12, INLINE).lss("padding", 1, INLINE).lss("flex-shrink", 0, INLINE);
-                fields[i].style(style -> style.tooltips(Component.literal("输入后按回车应用")));
+                fields[i].style(style -> style.tooltips(tr("input_hint")));
                 fields[i].addEventListener(UIEvents.BLUR, event -> syncField(index));
-                resets[i] = resetIcon("重置" + NAMES[i]).setOnClick(event -> {
+                resets[i] = resetIcon(tr("reset_parameter", tr(NAMES[i]))).setOnClick(event -> {
                     stopSliderDrag();
                     sliders[index].setValue(0f, false);
                     changed();
@@ -224,39 +253,46 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 row.layout(layout -> layout.flex(1));
                 controls.addChild(row);
             }
-            buttons[0] = new Button().setText("保存", false).setOnClick(event -> {
+            buttons[0] = new Button().setText(tr("save")).setOnClick(event -> {
                 stopSliderDrag();
-                savedPreferences = values();
-                status.setText("已保存本次客户端偏好", false);
+                savedValues = values();
+                status.setText(tr("saved"));
             });
-            buttons[1] = new Button().setText("取消", false).setOnClick(event -> screen.onClose());
-            buttons[2] = new Button().setText("应用偏好", false).setOnClick(event -> {
+            buttons[1] = new Button().setText(tr("cancel")).setOnClick(event -> screen.onClose());
+            buttons[2] = new Button().setText(tr("apply_preference")).setOnClick(event -> {
                 stopSliderDrag();
                 for (int i = 0; i < sliders.length; i++) sliders[i].setValue(savedPreferences[i], false);
                 changed();
-                status.setText("已应用保存的偏好", false);
+                status.setText(tr("preference_applied"));
+            });
+            buttons[3] = new Button().setText(tr("save_preference")).setOnClick(event -> {
+                stopSliderDrag();
+                savedPreferences = values();
+                status.setText(tr("preference_saved"));
             });
             for (var button : buttons) {
                 button.layout(layout -> layout.flex(1));
-                button.lss("padding", 1, INLINE).lss("height", 16, INLINE).lss("min-width", 0, INLINE);
+                button.lss("padding", 1, INLINE).lss("height", 14, INLINE).lss("min-width", 0, INLINE);
+                button.text.textStyle(style -> style.adaptiveWidth(false));
+                button.text.layout(layout -> layout.flex(1));
                 button.setFocusable(true);
             }
+            var preferences = new UIElement().lss("flex-direction", "row", INLINE).lss("gap", 2, INLINE)
+                    .lss("flex-shrink", 0, INLINE).addChildren(buttons[3], buttons[2]);
             var actions = new UIElement().lss("flex-direction", "row", INLINE).lss("gap", 2, INLINE)
-                    .lss("flex-shrink", 0, INLINE).addChildren(buttons);
-            status.lss("font-size", 7, INLINE).lss("height", 10, INLINE).lss("flex-shrink", 0, INLINE);
+                    .lss("flex-shrink", 0, INLINE).addChildren(buttons[0], buttons[1]);
+            status.lss("font-size", 7, INLINE).lss("height", 8, INLINE).lss("flex-shrink", 0, INLINE);
             var parameters = new UIElement().addClass("panel_bg").lss("padding", 3, INLINE)
                     .lss("gap", 2, INLINE).lss("min-width", 0, INLINE)
-                    .addChildren(label("接触网架调整"), controls, status, actions);
+                    .addChildren(parameterTitle, controls, status, preferences, actions);
             parameters.lss("width", "50%", INLINE).lss("height", "100%", INLINE);
             viewport.layout(layout -> layout.flex(1));
-            var hint = label("左键：旋转 · 右键：平移 · 滚轮：缩放");
             hint.lss("font-size", 8, INLINE).lss("flex-shrink", 0, INLINE);
-            var title = label("接触网挂架 a1");
-            title.layout(layout -> layout.flex(1));
+            previewTitle.layout(layout -> layout.flex(1));
             resetViewButton.setOnClick(event -> resetView());
             var previewHeader = new UIElement().lss("flex-direction", "row", INLINE)
                     .lss("align-items", "center", INLINE).lss("flex-shrink", 0, INLINE)
-                    .addChildren(title, resetViewButton);
+                    .addChildren(previewTitle, resetViewButton);
             var previewPanel = new UIElement().addClass("preview_bg").lss("gap", 2, INLINE)
                     .lss("min-width", 0, INLINE).addChildren(previewHeader, viewport, hint);
             previewPanel.lss("width", "50%", INLINE).lss("height", "100%", INLINE);
@@ -264,6 +300,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                     .lss("flex-direction", "row", INLINE).addChildren(previewPanel, parameters);
             // GDP is applied to the entire tree; 2.2.1's buttons/scrollers also default to GDP sprites.
             ui = ModularUI.of(UI.of(root, StylesheetManager.GDP));
+            source.setValues(values());
             refreshFields();
         }
 
@@ -272,7 +309,8 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
             yaw = DEFAULT_YAW;
             pitch = DEFAULT_PITCH;
             zoom = DEFAULT_ZOOM;
-            panX = panY = 0;
+            panX = DEFAULT_PAN_X;
+            panY = 0;
         }
 
         private void commitField(int index) {
@@ -286,7 +324,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 changed();
                 syncField(index);
             } catch (NumberFormatException invalid) {
-                status.setText("请输入有效数值", false);
+                status.setText(tr("invalid_number"));
             }
         }
 
@@ -304,7 +342,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         private void changed() {
             source.setValues(values());
             refreshFields();
-            status.setText("未保存", false);
+            status.setText(tr("unsaved"));
         }
 
         private void refreshFields() {
@@ -357,7 +395,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 if (!editor.preview.render(graphics, x, y, width, height, context.partialTick)) {
                     String failure = editor.preview.failure();
                     String text = failure == null || failure.contains("empty or unavailable")
-                            ? "正在加载 a1 模型…" : "预览错误：" + failure;
+                            ? tr("loading").getString() : tr("preview_error", failure).getString();
                     graphics.drawString(Minecraft.getInstance().font,
                             Minecraft.getInstance().font.plainSubstrByWidth(text, Math.max(1, width - 12)),
                             x + 6, y + 6, 0xFF25384B, false);

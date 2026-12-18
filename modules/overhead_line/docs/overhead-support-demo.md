@@ -6,7 +6,9 @@
 
 开发客户端进入世界后，在聊天框执行 `/kuayue_overhead_support_demo`。命令通过 `RegisterClientCommandsEvent` 注册，沿用 `FMLLoader.isProduction()` / `ModList.isLoaded("ldlib2")` 守卫，通过 `Minecraft.tell(OverheadSupportDemoScreen::open)` 在聊天界面关闭后打开。
 
-界面是 `ModularUIScreen`，根 `UIElement` 每次初始化取 GUI 宽高减 8；左右面板各占根内容宽度的 50%，无面板滚动条。右侧 8 行 flex 分配可用高度，每行标签下方是滑块、手动输入框和重置图标，动作行固定在底部。左面板右上角有视角重置图标。小 GUI 使用较小字号和输入框。`UI.of(root, StylesheetManager.GDP)` 把 GDP stylesheet 应用到整棵 UI，根和调整面板使用 `panel_bg`，左面板使用 `preview_bg`；2.2.1 的 Button、TextField 和 Scroller 默认也使用 GDP `Sprites`。界面已去除 IK 启用和单位提示。
+界面是 `ModularUIScreen`，根 `UIElement` 每次初始化取 GUI 宽高减 8；左右面板各占根内容宽度的 50%，无面板滚动条。右侧 8 行 flex 分配可用高度，每行标签下方是滑块、手动输入框和重置图标；底部单独的偏好行放在保存/取消行上方。左面板右上角有视角重置图标。小 GUI 使用较小字号和输入框，紧凑高度下也压缩标签行高，为新增偏好行保留空间。`UI.of(root, StylesheetManager.GDP)` 把 GDP stylesheet 应用到整棵 UI，根和调整面板使用 `panel_bg`，左面板使用 `preview_bg`；2.2.1 的 Button、TextField 和 Scroller 默认也使用 GDP `Sprites`。界面已去除 IK 启用和单位提示。
+
+全部 demo 标题、标签、按钮、提示、状态和加载/错误前缀均使用 `Component.translatable`，25 个 `gui.kuayue.overhead_support_demo.*` 键分别加入模块的 `lang/zh_cn.json` 和 `lang/en_us.json`，资源编译后位于 `assets/kuayue/lang/`。文本字号按当前语言的字体宽度和控件空间计算，按钮预算包含内边距及文字左右 margin。实机检查发现英文偏好保存文案超出按钮边界，已改用简洁的 “Save preference” 并收紧字号预算；中文文案保持“保存当前为偏好”。
 
 预览内容区先画蓝色 `0xFF78B9EE` 到白色的竖直渐变，再合成模型；scissor 限制在该内容区。Lattice 的 `GuiModelPreview` 输出透明 FBO，使用 premultiplied alpha 合成，实机截图确认没有黑色背景，也没有染色右侧面板。
 
@@ -54,17 +56,18 @@ goal3 在被 IK 驱动的 h_arm2 子树内，因此先求解上游，再把模�
 
 直接复用 Create/Catnip 的 `AABBOutline.renderBoxFaces`、`renderBoxEdges`，使用 `AllSpecialTextures.GLUE` 面纹理、原生胶水高亮绿色 `0x68C586`、`disableLineNormals` 和细线 `1/64` 方块。仅省去世界选择框的额外 `1/128` 膨胀，保证 AABB 尺寸准确。未使用世界级 `Outliner` 注册，因为它的世界相机和生命周期不属于 GUI；`SuperRenderTypeBuffer` 适配器把原生 render types 送到 `GuiModelPreview` 的 `PreviewRenderBuffers`，由其绑定预览 FBO、处理透明 alpha 并统一 flush。
 
-鼠标按下只在左侧预览内容区接管。左键拖动更新 yaw 和 pitch，pitch 截到 −90° .. +90°；右键把 dx / 预览宽度、dy / 预览高度累加到 `panX / panY`。预览区域内滚轮指数缩放，倍率限定为 0.25 .. 8；区域外滚轮不影响预览。初始 yaw 从原来的 1 弧度增加 π，相当于旧渲染姿态绕 Y 再转 180°，没有改动整体旋转滑块的 0° 语义。右上角重置视角按钮恢复初始 yaw、pitch `0.55`、zoom `2.5` 和零平移，不改变 8 个参数。松开、resize 和关闭都结束拖动；`removed()` 关闭 FBO 和私有模型，resize 只 detach / re-init UI，保留预览。
+鼠标按下只在左侧预览内容区接管。左键拖动更新 yaw 和 pitch，pitch 截到 −90° .. +90°；右键把 dx / 预览宽度、dy / 预览高度累加到 `panX / panY`。预览区域内滚轮指数缩放，倍率限定为 0.25 .. 8；区域外滚轮不影响预览。初始 yaw 从原来的 1 弧度增加 π，相当于旧渲染姿态绕 Y 再转 180°，没有改动整体旋转滑块的 0° 语义。默认 `panX = -0.15`，沿预览横轴向后移动 15% 面板宽度，使架体的视觉重心接近面板中心。右上角重置视角按钮恢复初始 yaw、pitch `0.55`、zoom `2.5`、`panX = -0.15` 和 `panY = 0`，不改变 8 个参数。松开、resize 和关闭都结束拖动；`removed()` 关闭 FBO 和私有模型，resize 只 detach / re-init UI，保留预览。
 
 ## 按钮语义
 
 | 按钮 | 行为 |
 | --- | --- |
-| 保存 | 复制当前 8 值到本次客户端进程的静态偏好，显示已保存状态，不关闭界面 |
-| 取消 | 放弃当前未保存值并关闭；已保存偏好不改变 |
-| 应用偏好 | 把已保存的 8 值回填滑块并刷新预览，显示已应用状态；尚未保存过时回填全 0 |
+| 保存当前为偏好 / Save preference | 把当前 8 值复制到独立的静态偏好，显示偏好已保存；不覆盖普通保存的设置 |
+| 应用偏好 / Apply preference | 把偏好值回填滑块并刷新预览，显示已应用状态；尚未保存过时回填全 0 |
+| 保存 / Save | 保存当前 8 值为本次客户端的 demo 设置，重新打开界面时恢复；不修改偏好、不关闭界面 |
+| 取消 / Cancel | 放弃未保存值并关闭；已保存设置和偏好均不改变 |
 
-三个 GDP 按钮在右侧底部按保存、取消、应用偏好的顺序等宽横排。偏好不写世界、不发送网络包，也不跨客户端重启持久化。
+偏好行按“保存当前为偏好 / 应用偏好”横排，位于“保存 / 取消”行上方，两行都等宽使用 GDP 按钮。普通设置与偏好不写世界、不发送网络包，也不跨客户端重启持久化。实机验证分别保存设置 0.1、偏好 0.2，再修改为 −0.3：应用偏好恢复 0.2，取消后重新打开恢复普通设置 0.1，证明两种保存相互独立。
 
 ## 验证
 
@@ -76,11 +79,12 @@ goal3 在被 IK 驱动的 h_arm2 子树内，因此先求解上游，再把模�
 | 实机合成输入 | 首次 demo 已验证保存/应用偏好/取消；此次调整验证全部 8 组上下界、回车提交前后、输入框和滑块端点同步、每行重置、手动精度、非法输入、字符输入和数字键盘回车，以及滑块端点按钮 |
 | 视角交互 | 实机验证预览内/外滚轮、缩放上下限、pitch ±90°、松开停止旋转、右键平移、右上角重置及新初始 yaw |
 | 图标绘制 | 重置图标使用 LDLib2 `Icons.REPLAY`，在 GUI postRendering 阶段叠加，实机截图确认右上角和全部 8 行图标可见 |
-| 小 GUI | 调用 Screen resize 到 320×240 检查紧凑布局；没有实际改变系统窗口大小，截图外围有旧帧残留，因此不把该项声称为完整窗口 resize 实机验证 |
+| 中英文与窗口 resize | 客户端实际切换并重载 `zh_cn` / `en_us`，分别在 GUI 427×240 和实际 GLFW resize 后的 320×240 检查文字宽高、按钮行位置并截图；四种情况均无溢出，验证后恢复语言与窗口大小 |
+| 默认视角与独立偏好 | 默认 panX 检查为 −0.15，中文/英文截图确认视觉重心改善；两种语言下均验证独立保存、保存偏好、应用偏好及取消后重新打开 |
 | 临时代码清理 | probe 已删除，重新 compileJava 和 2 个测试通过，编译输出中没有残留 probe class |
 | 无 probe 的最终启动 | `./gradlew --no-daemon :modules:overhead_line:runClient` 启动成功，日志出现 `Sound engine started`，没有 ERROR/FATAL；验证后主动 Ctrl-C 终止（退出码 130），该次 Gradle、单次 daemon、客户端三个 Java 进程均已退出 |
 
-此次成功实机交互日志保留在 `/tmp/overhead-support-adjust-final-probe.log`，移除 probe 后的编译/测试日志为 `/tmp/overhead-support-adjust-test-final.log`，无 probe 启动日志为 `/tmp/overhead-support-adjust-client-final.log`。截图位于本 worktree 的 `modules/overhead_line/run/screenshots/2026-12-18_10.48.22.png` 和 `2026-12-18_10.48.26.png`。首次 demo 的成功日志为 `/tmp/overhead-support-client-controls.log`；这些运行文件和日志均不提交。
+此次中英文验证日志为 `/tmp/overhead-support-languages-fixed.log`，清理 probe 后的编译/模型测试日志为 `/tmp/overhead-support-i18n-test-final.log`，最终无 probe 启动日志为 `/tmp/overhead-support-i18n-client-final.log`。中文截图是 `modules/overhead_line/run/screenshots/2026-12-18_11.02.33.png` 与 `2026-12-18_11.02.36.png`，英文截图是 `2026-12-18_11.02.43.png` 与 `2026-12-18_11.02.46.png`（同目录），分别对应普通与紧凑 GUI。上一轮输入/旋转验证日志为 `/tmp/overhead-support-adjust-final-probe.log`；这些运行文件和日志均不提交。
 
 没有在真实世界聊天框中输入命令，也没有穷举所有滑块组合的 IK 可达性；模型本身的关节限位和 `KEEP_LAST_VALID` 策略仍生效，极端组合可能无法完全命中目标。命令注册/延后打开已做代码核对，当前 UI、数值输入、视角控制和渲染则经过真实客户端运行。没有验证资源热重载后的完整交互。
 
@@ -98,5 +102,6 @@ goal3 在被 IK 驱动的 h_arm2 子树内，因此先求解上游，再把模�
 | 新增测试 | `src/test/java/cn/kycraft/kuayue/overhead_line/client/OverheadSupportPreviewTest.java` |
 | 修改命令 | `src/main/java/cn/kycraft/kuayue/overhead_line/init/HangerDemoClientEvents.java` |
 | 修改扫描 | `src/main/resources/assets/kuayue_overhead_line/models/model_proxy.json` |
+| 修改本地化 | `resources/overhead_line/lang/zh_cn.json`、`resources/overhead_line/lang/en_us.json` |
 | 修改构建 | `build.gradle` |
 | 新增报告 | `docs/overhead-support-demo.md` |
