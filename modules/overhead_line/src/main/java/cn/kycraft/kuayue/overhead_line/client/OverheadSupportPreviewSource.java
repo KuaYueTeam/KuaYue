@@ -4,6 +4,7 @@ import cn.kycraft.lattice.rendering.models.mc.api.McModelAssemblies;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
+import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.lattice.rendering.models.mc.backend.UmlPreviewSource;
 import cn.kycraft.lattice.rendering.models.mc.dynamic.fsm.LatticeModelPipelines;
 import cn.kycraft.lattice.rendering.models.mc.scene.LayerLayout;
@@ -18,6 +19,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
@@ -31,10 +33,16 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     // UML, IK and Create outlines all use blocks: 0.15 blocks = 2.4 Blockbench pixels.
     public static final float GOAL_SIZE = .15f;
     private final OverheadSupportType type;
+    private final int stateYaw;
     private final UmlPreviewSource source;
     public OverheadSupportPreviewSource() { this(OverheadSupportType.A1); }
     public OverheadSupportPreviewSource(OverheadSupportType type) {
+        this(type, null);
+    }
+    public OverheadSupportPreviewSource(OverheadSupportType type, BlockState state) {
         this.type = type;
+        // The standalone demo uses SOUTH; a placed support must use its actual block heading.
+        this.stateYaw = state == null ? 90 : ((ModelledOverheadSupportBlock) state.getBlock()).modelYaw(state);
         source = new UmlPreviewSource(() -> {
             var publication = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(type.model(), null));
             return publication == null ? null : publication.pipeline().getModel(publication.key());
@@ -56,12 +64,24 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         System.arraycopy(next, 0, values, 0, values.length);
     }
 
-    /** Model +X is forward, +Z right, +Y up. Zero heading points +Z.
-     * Positive yaw is right handed about +Y (+Z turns toward +X).
-     * Solve local anchors first, then place the whole model once: T * Ry(yaw - 90°). */
-    static Matrix4f placement(float[] values) { return OverheadSupportPose.placement(OverheadSupportAdjustment.of(values)); }
+    /** Standalone SOUTH-facing placement; actual edits use the target block's heading below. */
+    static Matrix4f placement(float[] values) { return placement(90, values); }
+    private static Matrix4f placement(int stateYaw, float[] values) {
+        // Reuse the world's T(offsetXYZ) * Ry(-stateYaw + editYaw), removing only its block center.
+        // Offsets remain in world XYZ and are never rotated or swapped separately from the model.
+        return new Matrix4f().translation(-.5f, 0, -.5f)
+                .mul(OverheadSupportPose.placement(stateYaw, OverheadSupportAdjustment.of(values)));
+    }
     static void pose(ModelInstance instance, float[] values) { OverheadSupportPose.pose(instance, OverheadSupportAdjustment.of(values)); }
     static Vector3f goalPosition(ModelInstance instance, String name) { return OverheadSupportPose.goalPosition(instance, name); }
+
+    /** The same root used by the snapshot, exposed without requiring a GPU render. */
+    Matrix4f previewPlacement() { return placement(stateYaw, values); }
+
+    /** Keep the former initial model view while aligning the preview axes to the placed block. */
+    float initialYaw(float canonicalYaw) {
+        return canonicalYaw + (float) Math.toRadians(stateYaw - 90);
+    }
 
     @Override
     public Snapshot snapshot(LayerLayout layout, float partialTick) {
@@ -88,7 +108,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             double radius = Math.max(Math.hypot(b.minX(), b.minZ()), Math.hypot(b.maxX(), b.maxZ())) + 1;
             framing = new ModelBounds(-radius, b.minY() - 1, -radius, radius, b.maxY() + 1, radius);
         }
-        var root = placement(values);
+        var root = previewPlacement();
         return new Snapshot(framing, List.of(new Part("overhead-support-" + type.name(), 0, framing, context -> {
             context.pose().pushPose();
             try {

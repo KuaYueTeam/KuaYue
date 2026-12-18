@@ -48,7 +48,9 @@ OverheadSupportPose 抽出预览和世界共用的纯计算。geometry 用 KsgBb
 
 实机发现自动渲染 tick 持续迭代 IK 会让 goal3 偏离服务端的一次性计算。因此求解完成后 freeze 将 evaluated local corrections 深拷贝为骨骼的本地姿态，再关闭持续求解；后续渲染只采样固定结果。每次新参数或资源实例变化都会重新启用 7 链、从统一默认状态求解并固定。预览和物品同样使用这一处理，保证历史操作顺序和渲染帧数不改变应用后的锚点。
 
-模型局部 +X 为前、+Z 为右、+Y 为上。预览的 0° 朝 +Z，矩阵为 T(offsetXYZ) * Ry(rotationY - 90°)。放置模型尊重方块朝向：EAST / SOUTH / WEST / NORTH 的 stateYaw 分别为 0 / 90 / 180 / 270，根矩阵为 T(0.5 + offsetX, offsetY, 0.5 + offsetZ) * Ry(-stateYaw + rotationY)。SOUTH 放置的 0° 与预览一致，正旋转绕 +Y 右手；整体偏移沿方块/世界 XYZ，不再使用旧模型偏移轴重排。世界位置的整数部分在最后用 double 相加，不进入 float 矩阵。
+模型局部 +X 为前、+Z 为右、+Y 为上。无目标的开发 demo 使用 SOUTH 朝向，0° 朝 +Z；有目标的 UI 使用 Open 数据中的实际方块朝向。EAST / SOUTH / WEST / NORTH 的 stateYaw 分别为 0 / 90 / 180 / 270，世界根矩阵为 T(0.5 + offsetX, offsetY, 0.5 + offsetZ) * Ry(-stateYaw + rotationY)。预览直接复用该矩阵，只在左侧减去方块中心 (0.5,0,0.5)，因此整体 X/Y/Z 偏移与应用后的世界模型完全一致；模型和两个 goal 框使用同一个根矩阵。整体偏移沿方块/世界 XYZ，不再使用旧模型偏移轴重排。世界位置的整数部分在最后用 double 相加，不进入 float 矩阵。
+
+UI 初始相机 yaw 在原值上增加 `(stateYaw - 90)` 度，抵消目标朝向导致的初始模型外观变化；重置视角恢复该目标专属初值。此前预览固定 SOUTH 朝向而忽略目标 state，使 EAST 方块的 X 位移在模型基底中变成 −Z、Z 位移变成 +X；此问题已由预览/世界根矩阵回归测试重现并修复，服务端参数与世界放置逻辑保持原语义。详细诊断见 `support-preview-offset-fix.md`。
 
 data-driven 注册中仅 A1/A2 的 model 与 item_model 改为对应 bbmodel，model_yaw 改为 0，model_offset 改为 [0,0,0]；D 型和其他模型不变。OverheadModelRenderer 保留 McModelHandle、vanilla schedule、每实体/每层缓存、资源重载释放和 floating origin；变更时重算固定姿态并设置相同放置矩阵。物品渲染新增 bbmodel 路径，使用原生 MCBackend 渲染固定默认 IK 姿态，沿用 item JSON 已提供的 display 矩阵，避免二次缩放/旋转；旧 OBJ 物品仍走原路径。资源重载释放两种 A 型物品句柄并在下次绘制重新挂载。
 
@@ -91,7 +93,7 @@ UUID 只关联一次性请求与回复，不是 token 或 revision。滑块、�
 | 验证 | 结果 |
 | --- | --- |
 | :modules:overhead_line:compileJava | 成功，实际 Create 6.0.10 / LDLib2 2.2.1 |
-| :modules:overhead_line:test | 全量 52 个测试通过，含 8 个调整/预览测试 |
+| :modules:overhead_line:test | 功能接入时全量 52 个测试通过；本次坐标修复的 6 个预览与 6 个调整/世界锚点测试通过，包含 192 组朝向/旋转/正负偏移回归 |
 | 规格与 NBT | A1 保持区间，A2 独立区间，逐参数拒绝 NaN / Infinity / 上下界越界 / 类型不匹配，NBT 往返、缺省 0、错误类型与非法回落 |
 | 真模型 IK | A1/A2 默认 7 链 SATISFIED / diagnostics 空；两型连接点 16 个边界组合有限，无 BACKEND_ERROR；复用与新实例的 goal3 差小于 0.0002 方块 |
 | 变换与锚点 | 4 个放置朝向、组合平移/37° 旋转、模型/方块/OverheadLineAnchors 别名桥接、3000 万坐标 float/double 分离；固定姿态经过 40 次 update/sample 后保持一致 |

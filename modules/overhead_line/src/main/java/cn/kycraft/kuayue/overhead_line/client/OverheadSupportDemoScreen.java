@@ -250,7 +250,8 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         private final UIElement root;
         private final ModularUI ui;
         private OverheadSupportDemoScreen screen;
-        private float yaw = DEFAULT_YAW;
+        private final float initialYaw;
+        private float yaw;
         private float pitch = DEFAULT_PITCH;
         private float zoom = DEFAULT_ZOOM;
         private float panX = DEFAULT_PAN_X;
@@ -258,7 +259,9 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
 
         private Editor(OverheadSupportType type, float[] initial, OverheadSupportEditNetwork.Open target) {
             this.type = type; this.target = target;
-            source = new OverheadSupportPreviewSource(type);
+            source = new OverheadSupportPreviewSource(type, target == null ? null : target.state());
+            initialYaw = source.initialYaw(DEFAULT_YAW);
+            yaw = initialYaw;
             preview = new GuiModelPreview(source);
             previewTitle = new Label().setText(tr("model", type.name())).textStyle(style -> style.adaptiveWidth(false));
             var controls = new UIElement().lss("gap", 1, INLINE);
@@ -342,7 +345,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
 
         private void resetView() {
             if (screen != null) screen.dragButton = -1;
-            yaw = DEFAULT_YAW;
+            yaw = initialYaw;
             pitch = DEFAULT_PITCH;
             zoom = DEFAULT_ZOOM;
             panX = DEFAULT_PAN_X;
