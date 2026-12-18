@@ -61,44 +61,6 @@
       }
     },
     {
-      "id": "kuayue:overhead_line_support_c1",
-      "type": "support",
-      "properties": {
-        "strength": [2.0, 3.0],
-        "no_occlusion": true
-      },
-      "params": {
-        "model": "kuayue:models/block/overhead_line/overhead_line_support_c1.bbmodel",
-        "item_model": "kuayue:models/block/overhead_line/overhead_line_support_c1.bbmodel",
-        "model_yaw": 0,
-        "model_offset": [0, 0, 0],
-        "connection_points": [[0,0,-1]],
-        "connection_max": 8
-      },
-      "item_properties": {
-        "tab": "kuayue:power_grid"
-      }
-    },
-    {
-      "id": "kuayue:overhead_line_support_c2",
-      "type": "support",
-      "properties": {
-        "strength": [2.0, 3.0],
-        "no_occlusion": true
-      },
-      "params": {
-        "model": "kuayue:models/block/overhead_line/overhead_line_support_c2.bbmodel",
-        "item_model": "kuayue:models/block/overhead_line/overhead_line_support_c2.bbmodel",
-        "model_yaw": 0,
-        "model_offset": [0, 0, 0],
-        "connection_points": [[0,0,-1]],
-        "connection_max": 8
-      },
-      "item_properties": {
-        "tab": "kuayue:power_grid"
-      }
-    },
-    {
       "id": "kuayue:overhead_line_support_b",
       "type": "support",
       "properties": {
@@ -106,10 +68,10 @@
         "no_occlusion": true
       },
       "params": {
-        "model": "kuayue:models/block/overhead_line/overhead_line_grid_c.geo.obj",
-        "item_model": "kuayue:models/block/overhead_line/overhead_line_grid_c.geo.obj",
-        "model_yaw": 270,
-        "model_offset": [0.75, -0.5, 0],
+        "model": "kuayue:models/block/overhead_line/overhead_line_support_b1.bbmodel",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_support_b1.bbmodel",
+        "model_yaw": 0,
+        "model_offset": [0, 0, 0],
         "connection_points": [[0,0,-1]],
         "connection_max": 8
       },
@@ -125,10 +87,10 @@
         "no_occlusion": true
       },
       "params": {
-        "model": "kuayue:models/block/overhead_line/overhead_line_grid_c2.geo.obj",
-        "item_model": "kuayue:models/block/overhead_line/overhead_line_grid_c2.geo.obj",
-        "model_yaw": 270,
-        "model_offset": [0.75, -0.5, 0],
+        "model": "kuayue:models/block/overhead_line/overhead_line_support_b2.bbmodel",
+        "item_model": "kuayue:models/block/overhead_line/overhead_line_support_b2.bbmodel",
+        "model_yaw": 0,
+        "model_offset": [0, 0, 0],
         "connection_points": [[0,0,-1]],
         "connection_max": 8
       },

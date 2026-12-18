@@ -49,20 +49,46 @@ class OverheadSupportAdjustmentTest {
         assertNotEquals(OverheadSupportType.A1.max(1), OverheadSupportType.A2.max(1));
         assertEquals(7, OverheadSupportType.A1.chainCount());
         assertEquals(7, OverheadSupportType.A2.chainCount());
-        assertEquals(5, OverheadSupportType.C1.chainCount());
-        assertEquals(5, OverheadSupportType.C2.chainCount());
+        assertEquals(5, OverheadSupportType.B1.chainCount());
+        assertEquals(5, OverheadSupportType.B2.chainCount());
+        assertEquals("kuayue:overhead_line_support_b", OverheadSupportType.B1.blockId().toString());
+        assertEquals("kuayue:overhead_line_support_b2", OverheadSupportType.B2.blockId().toString());
+        assertEquals("kuayue:models/block/overhead_line/overhead_line_support_b1.bbmodel",
+                OverheadSupportType.B1.model().toString());
+        assertEquals("kuayue:models/block/overhead_line/overhead_line_support_b2.bbmodel",
+                OverheadSupportType.B2.model().toString());
+        for (var type : new OverheadSupportType[]{OverheadSupportType.B1, OverheadSupportType.B2}) {
+            assertEquals(-.08f, type.min(2), "b/b2 contact x min");
+            assertEquals(.15f, type.max(2), "b/b2 contact x max");
+            assertEquals(-.15f, type.min(3), "b/b2 contact y min");
+            assertEquals(.15f, type.max(3), "b/b2 contact y max");
+            assertEquals(-.4f, type.min(0));
+            assertEquals(.4f, type.max(0));
+            assertEquals(-.4f, type.min(1));
+            assertEquals(.4f, type.max(1));
+            var contactLow = new float[]{0, 0, -.08f, -.15f, 0, 0, 0, 0};
+            var contactHigh = new float[]{0, 0, .15f, .15f, 0, 0, 0, 0};
+            var contactTooLow = new float[]{0, 0, -.09f, 0, 0, 0, 0, 0};
+            var contactTooHigh = new float[]{0, 0, .16f, 0, 0, 0, 0, 0};
+            assertTrue(type.accepts(type.blockId(), OverheadSupportAdjustment.of(contactLow)));
+            assertTrue(type.accepts(type.blockId(), OverheadSupportAdjustment.of(contactHigh)));
+            assertFalse(type.accepts(type.blockId(), OverheadSupportAdjustment.of(contactTooLow)));
+            assertFalse(type.accepts(type.blockId(), OverheadSupportAdjustment.of(contactTooHigh)));
+        }
+        for (var type : OverheadSupportType.values())
+            assertFalse(type.name().equals("C1") || type.name().equals("C2"), "no C1/C2 support types remain");
         assertEquals("goal1", OverheadSupportType.A1.primaryGoal());
         assertEquals("goal3", OverheadSupportType.A1.secondaryGoal());
-        assertEquals("goal_arm", OverheadSupportType.C1.primaryGoal());
-        assertEquals("goal", OverheadSupportType.C1.secondaryGoal());
+        assertEquals("goal_arm", OverheadSupportType.B1.primaryGoal());
+        assertEquals("goal", OverheadSupportType.B1.secondaryGoal());
         assertEquals("messenger_x", OverheadSupportType.A1.captionKey(0));
         assertEquals("messenger_y", OverheadSupportType.A2.captionKey(1));
-        assertEquals("control_x", OverheadSupportType.C1.captionKey(0));
-        assertEquals("control_y", OverheadSupportType.C1.captionKey(1));
-        assertEquals("contact_x", OverheadSupportType.C1.captionKey(2));
-        assertEquals("contact_y", OverheadSupportType.C2.captionKey(3));
-        assertEquals("offset_z", OverheadSupportType.C1.captionKey(6));
-        assertEquals("rotation_y", OverheadSupportType.C2.captionKey(7));
+        assertEquals("control_x", OverheadSupportType.B1.captionKey(0));
+        assertEquals("control_y", OverheadSupportType.B1.captionKey(1));
+        assertEquals("contact_x", OverheadSupportType.B1.captionKey(2));
+        assertEquals("contact_y", OverheadSupportType.B2.captionKey(3));
+        assertEquals("offset_z", OverheadSupportType.B1.captionKey(6));
+        assertEquals("rotation_y", OverheadSupportType.B2.captionKey(7));
         for (var type : OverheadSupportType.values()) {
             assertEquals("messenger_x", type.key(0));
             assertEquals("contact_y", type.key(3));
@@ -77,7 +103,7 @@ class OverheadSupportAdjustmentTest {
         }
     }
     @Test void nbtRoundTripAndOldOrCorruptSaves() {
-        var value = new OverheadSupportAdjustment(.1f,.2f,-.1f,.05f,.25f,-.5f,.75f,90);
+        var value = new OverheadSupportAdjustment(.1f,.2f,-.05f,.05f,.25f,-.5f,.75f,90);
         for (var type : OverheadSupportType.values()) {
             assertEquals(value, OverheadSupportAdjustment.load(value.save(), type));
             assertEquals(OverheadSupportAdjustment.ZERO, OverheadSupportAdjustment.load(new CompoundTag(), type));
@@ -150,7 +176,7 @@ class OverheadSupportAdjustmentTest {
                     "electronicwire1").orElseThrow());
             assertTrue(OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
                     "not_a_real_bone").isEmpty());
-            if (type == OverheadSupportType.C1 || type == OverheadSupportType.C2) {
+            if (type == OverheadSupportType.B1 || type == OverheadSupportType.B2) {
                 assertEquals(primary, OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
                         "arm_goal").orElseThrow(), type + " target id alias");
                 assertTrue(OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,

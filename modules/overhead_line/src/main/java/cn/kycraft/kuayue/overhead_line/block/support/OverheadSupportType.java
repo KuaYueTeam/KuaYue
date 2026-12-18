@@ -6,19 +6,20 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** Shared UI and authoritative validation specification. Distances are blocks, yaw is degrees. */
 public enum OverheadSupportType {
-    A1("a1", 7, "goal1", "goal3",
+    A1("a1", "a1", 7, "goal1", "goal3",
             new float[]{-.4f, -.1f, -.2f, -.1f, -1, -1, -1, -180},
             new float[]{.3f, .5f, .1f, .1f, 1, 1, 1, 180}),
     // Longer A2 contact arm: conservative trial envelope, checked against the actual seven-chain rig.
-    A2("a2", 7, "goal1", "goal3",
+    A2("a2", "a2", 7, "goal1", "goal3",
             new float[]{-.3f, -.1f, -.15f, -.08f, -1, -1, -1, -180},
             new float[]{.2f, .3f, .08f, .08f, 1, 1, 1, 180}),
-    // C-type five-chain rigs: slot pair 0/1 drives goal_arm (support control point), 2/3 drives goal (contact).
-    C1("c1", 5, "goal_arm", "goal",
-            new float[]{-.4f, -.4f, -.15f, -.15f, -1, -1, -1, -180},
+    // B-type five-chain rigs: legacy b/b2 block IDs use the new b1/b2 bbmodel geometry.
+    // Slot pair 0/1 drives goal_arm (support control point), 2/3 drives goal (contact).
+    B1("b", "b1", 5, "goal_arm", "goal",
+            new float[]{-.4f, -.4f, -.08f, -.15f, -1, -1, -1, -180},
             new float[]{.4f, .4f, .15f, .15f, 1, 1, 1, 180}),
-    C2("c2", 5, "goal_arm", "goal",
-            new float[]{-.4f, -.4f, -.15f, -.15f, -1, -1, -1, -180},
+    B2("b2", "b2", 5, "goal_arm", "goal",
+            new float[]{-.4f, -.4f, -.08f, -.15f, -1, -1, -1, -180},
             new float[]{.4f, .4f, .15f, .15f, 1, 1, 1, 180});
 
     private static final String[] KEYS = {"messenger_x", "messenger_y", "contact_x", "contact_y",
@@ -29,11 +30,11 @@ public enum OverheadSupportType {
     private final String primaryGoal, secondaryGoal;
     private final float[] min, max;
 
-    OverheadSupportType(String suffix, int chainCount, String primaryGoal, String secondaryGoal,
-                         float[] min, float[] max) {
-        blockId = ResourceLocation.fromNamespaceAndPath("kuayue", "overhead_line_support_" + suffix);
+    OverheadSupportType(String blockSuffix, String modelSuffix, int chainCount,
+                         String primaryGoal, String secondaryGoal, float[] min, float[] max) {
+        blockId = ResourceLocation.fromNamespaceAndPath("kuayue", "overhead_line_support_" + blockSuffix);
         model = ResourceLocation.fromNamespaceAndPath("kuayue",
-                "models/block/overhead_line/overhead_line_support_" + suffix + ".bbmodel");
+                "models/block/overhead_line/overhead_line_support_" + modelSuffix + ".bbmodel");
         this.chainCount = chainCount;
         this.primaryGoal = primaryGoal;
         this.secondaryGoal = secondaryGoal;
@@ -49,7 +50,7 @@ public enum OverheadSupportType {
     public String secondaryGoal() { return secondaryGoal; }
     /** Persisted NBT/network storage key, shared with A1/A2 saves for every type. */
     public String key(int index) { return KEYS[index]; }
-    /** Localized parameter caption key; C-type pair 0/1 is the support control point. */
+    /** Localized parameter caption key; five-chain pair 0/1 is its control point. */
     public String captionKey(int index) {
         if (index < 2 && "goal_arm".equals(primaryGoal)) return index == 0 ? "control_x" : "control_y";
         return KEYS[index];

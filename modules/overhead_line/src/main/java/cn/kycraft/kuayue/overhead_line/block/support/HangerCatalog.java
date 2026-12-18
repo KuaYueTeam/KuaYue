@@ -9,7 +9,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** Explicit display-letter families: the legacy b/b2 registry IDs are the D-type hangers. */
+/** Explicit display-letter families: legacy b/b2 registry IDs are now five-chain B-type supports. */
 public final class HangerCatalog {
     public record Variant(String family, String code, ResourceLocation blockId) {
         public Block block() { return BuiltInRegistries.BLOCK.get(blockId); }
@@ -22,8 +22,7 @@ public final class HangerCatalog {
         return ResourceLocation.fromNamespaceAndPath("kuayue", "overhead_line_support_" + suffix);
     }
     public static final List<Variant> VARIANTS = List.of(
-            new Variant("A", "A1", id("a1")), new Variant("A", "A2", id("a2")),
-            new Variant("D", "D1", id("b")), new Variant("D", "D2", id("b2")));
+            new Variant("A", "A1", id("a1")), new Variant("A", "A2", id("a2")));
 
     private HangerCatalog() {}
 

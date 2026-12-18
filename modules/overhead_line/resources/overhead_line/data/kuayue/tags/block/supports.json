@@ -7,8 +7,6 @@
         "kuayue:overhead_line_insulator_a",
         "kuayue:overhead_line_insulator_a_wall",
         "kuayue:overhead_line_insulator_b",
-        "kuayue:overhead_line_insulator_b_wall",
-        "kuayue:overhead_line_support_c1",
-        "kuayue:overhead_line_support_c2"
+        "kuayue:overhead_line_insulator_b_wall"
     ]
 }

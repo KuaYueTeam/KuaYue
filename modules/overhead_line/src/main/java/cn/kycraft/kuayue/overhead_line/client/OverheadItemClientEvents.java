@@ -23,8 +23,6 @@ public final class OverheadItemClientEvents {
     private static final ResourceLocation[] MODELLED_SUPPORTS = {
             id("overhead_line_support_a1"),
             id("overhead_line_support_a2"),
-            id("overhead_line_support_c1"),
-            id("overhead_line_support_c2"),
             id("overhead_line_support_b"),
             id("overhead_line_support_b2"),
             id("overhead_line_insulator_a"),
