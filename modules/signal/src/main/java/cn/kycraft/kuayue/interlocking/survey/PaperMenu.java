@@ -18,8 +18,9 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 
-import java.util.*;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.*;
 
 public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
     public static final ResourceLocation PLAN = ResourceLocation.parse("kuayue:station_plan"),
@@ -341,8 +342,9 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     private String field(ServerPlayer player, StationSheet sheet, String op, String arg) {
 
-        if (StockSurvey.active(player, owner) || sheet.mode() == Mode.TRACK || sheet.mode() == Mode.ROUTE)
-            return "请使用手持图纸工具栏编辑股道或正线";
+        if (StockSurvey.active(player, owner)
+                || sheet.mode() == Mode.TRACK
+                || sheet.mode() == Mode.ROUTE) return "请使用手持图纸工具栏编辑股道或正线";
         if (target == null || target.reference() == null || target.mode() != sheet.mode())
             return "";
         var point = target.point();
@@ -370,8 +372,8 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
             if (device == null || !device.getType().getId().toString().equals(target.kind()))
                 return "机柱已变动，请重新点选";
         } else {
-            if (point.xyz().distanceTo(player.getEyePosition())
-                    > player.blockInteractionRange()) return "测点已经离开操作范围";
+            if (point.xyz().distanceTo(player.getEyePosition()) > player.blockInteractionRange())
+                return "测点已经离开操作范围";
             var ref = target.reference();
             loc =
                     Create.RAILWAYS.trackNetworks.values().stream()
@@ -380,7 +382,7 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
                             .findFirst()
                             .orElse(null);
         }
-        if (loc == null || !PaperNetwork.matches(SurveyRails.Point.of(loc), target.point()))
+        if (loc == null || !PaperNetwork.matches(CreateSurveyRails.point(loc), target.point()))
             return "现场钢轨已变动，请重新点轨";
         sheet.selectVisitAt(point);
         if (sheet.mode() == Mode.SURVEY && op.equals("station")) {

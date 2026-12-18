@@ -1,11 +1,15 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
+
 import io.micronaut.context.annotation.Context;
+
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+
 import lib.kasuga.registration.Registry;
+
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
@@ -14,7 +18,7 @@ import net.neoforged.neoforge.event.AddReloadListenerEvent;
  * Tech tree bootstrap.
  *
  * <p>Order matters: the table (the tree's only entry point), the RPC endpoints and the player
- * attachment are registered before the first resource reload resolves any {@code tech_tree} json.</p>
+ * attachment are registered before the first resource reload resolves any {@code tech_tree} json.
  */
 @Context
 public class TechTreeModule {
@@ -28,10 +32,10 @@ public class TechTreeModule {
         TechTreeAttachments.init(modEventBus);
         TechTreeRpc.register(TechTreeSystem.REGISTRY);
         BlueprintTableRegistry.init();
-        TechTreeRegistryRoot.attach(modEventBus);
         NeoForge.EVENT_BUS.addListener(this::onAddReloadListener);
         NeoForge.EVENT_BUS.register(AdvancementProgressListener.class);
-        if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
+        if (net.neoforged.fml.loading.FMLEnvironment.dist
+                == net.neoforged.api.distmarker.Dist.CLIENT) {
             TechTreeClientEvents.register();
         }
         TechTreeSystem.LOGGER.info("KuaYue tech tree ready.");

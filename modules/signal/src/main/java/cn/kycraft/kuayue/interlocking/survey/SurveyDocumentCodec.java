@@ -397,6 +397,7 @@ public final class SurveyDocumentCodec {
 
     public static CompoundTag encode(SurveyDocument d) {
         var t = new CompoundTag();
+        t.putInt("Version", 1);
         uuid(t, "SheetId", d.id);
         uuid(t, "StationId", d.station);
         if (!d.name.isEmpty()) t.putString("Name", d.name);
@@ -431,6 +432,9 @@ public final class SurveyDocumentCodec {
     }
 
     public static SurveyDocument decode(CompoundTag t) {
+        if (t.getInt("Version") != 1)
+            throw new IllegalArgumentException(
+                    "Unsupported survey document version " + t.getInt("Version"));
         var d = new SurveyDocument();
         d.id = uuid(t, "SheetId");
         d.station = uuid(t, "StationId");

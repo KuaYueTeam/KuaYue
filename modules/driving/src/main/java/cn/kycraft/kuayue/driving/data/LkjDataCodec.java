@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.driving.data;
 
-import cn.kycraft.kuayue.storage.WorkFiles;
-
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
+
+import cn.kycraft.kuayue.storage.WorkFiles;
 
 import net.minecraft.nbt.*;
 
@@ -190,7 +190,11 @@ public final class LkjDataCodec {
     }
 
     public static StationPoint readStationPoint(CompoundTag t) {
-        return new StationPoint(uuid(t, "stationId"), number(t, "at"), number(t, "alignmentAt"), optionalUuid(t, "alignmentSignalId"));
+        return new StationPoint(
+                uuid(t, "stationId"),
+                number(t, "at"),
+                number(t, "alignmentAt"),
+                optionalUuid(t, "alignmentSignalId"));
     }
 
     public static CompoundTag writeBoundary(Boundary v) {
@@ -320,8 +324,12 @@ public final class LkjDataCodec {
     }
 
     public static Journey readJourney(CompoundTag t) {
-        return new Journey(uuid(t, "id"), integer(t, "number"), string(t, "name"),
-                optionalUuid(t, "upRouteId"), optionalUuid(t, "downRouteId"));
+        return new Journey(
+                uuid(t, "id"),
+                integer(t, "number"),
+                string(t, "name"),
+                optionalUuid(t, "upRouteId"),
+                optionalUuid(t, "downRouteId"));
     }
 
     private static UUID optionalUuid(CompoundTag t, String key) {
@@ -348,20 +356,32 @@ public final class LkjDataCodec {
         if (v.exitTurnoutAt() != null) t.putDouble("exitTurnoutAt", v.exitTurnoutAt());
         if (v.entryDistance() != null) t.putDouble("entryDistance", v.entryDistance());
         if (v.exitDistance() != null) t.putDouble("exitDistance", v.exitDistance());
-        if (v.correctionDistance() != null) t.putDouble("correctionDistance", v.correctionDistance());
+        if (v.correctionDistance() != null)
+            t.putDouble("correctionDistance", v.correctionDistance());
         if (v.from() != null) t.putDouble("from", v.from());
         if (v.to() != null) t.putDouble("to", v.to());
         return t;
     }
 
     public static Track readTrack(CompoundTag t) {
-        return new Track(uuid(t, "id"), uuid(t, "stockId"), uuid(t, "stationId"),
-                integer(t, "number"), string(t, "name"), bool(t, "mainLine"),
-                optionalUuid(t, "entrySignalId"), optionalUuid(t, "exitSignalId"),
-                optionalUuid(t, "mainExitSignalId"), optionalNumber(t, "entryTurnoutAt"),
-                optionalNumber(t, "exitTurnoutAt"), optionalNumber(t, "entryDistance"),
-                optionalNumber(t, "exitDistance"), optionalNumber(t, "correctionDistance"),
-                optionalNumber(t, "from"), optionalNumber(t, "to"), optionalUuid(t, "pathRouteId"));
+        return new Track(
+                uuid(t, "id"),
+                uuid(t, "stockId"),
+                uuid(t, "stationId"),
+                integer(t, "number"),
+                string(t, "name"),
+                bool(t, "mainLine"),
+                optionalUuid(t, "entrySignalId"),
+                optionalUuid(t, "exitSignalId"),
+                optionalUuid(t, "mainExitSignalId"),
+                optionalNumber(t, "entryTurnoutAt"),
+                optionalNumber(t, "exitTurnoutAt"),
+                optionalNumber(t, "entryDistance"),
+                optionalNumber(t, "exitDistance"),
+                optionalNumber(t, "correctionDistance"),
+                optionalNumber(t, "from"),
+                optionalNumber(t, "to"),
+                optionalUuid(t, "pathRouteId"));
     }
 
     public static CompoundTag writeCombinedChoice(CombinedChoice v) {
@@ -376,8 +396,12 @@ public final class LkjDataCodec {
     }
 
     public static CombinedChoice readCombinedChoice(CompoundTag t) {
-        return new CombinedChoice(uuid(t, "switchSignalId"), uuid(t, "branchChoiceId"),
-                uuid(t, "sidingChoiceId"), uuid(t, "routeId"), number(t, "entryAt"),
+        return new CombinedChoice(
+                uuid(t, "switchSignalId"),
+                uuid(t, "branchChoiceId"),
+                uuid(t, "sidingChoiceId"),
+                uuid(t, "routeId"),
+                number(t, "entryAt"),
                 Direction.valueOf(string(t, "direction")));
     }
 
@@ -430,13 +454,17 @@ public final class LkjDataCodec {
                 list(t, "facilities", LkjDataCodec::readFacility),
                 list(t, "corrections", LkjDataCodec::readCorrection),
                 list(t, "connections", LkjDataCodec::readConnection),
-                uuid(t, "journeyId"), LineDirection.valueOf(string(t, "lineDirection")),
-                uuid(t, "lineId"), string(t, "lineName"), list(t, "tracks", LkjDataCodec::readTrack),
+                uuid(t, "journeyId"),
+                LineDirection.valueOf(string(t, "lineDirection")),
+                uuid(t, "lineId"),
+                string(t, "lineName"),
+                list(t, "tracks", LkjDataCodec::readTrack),
                 list(t, "combinations", LkjDataCodec::readCombinedChoice));
     }
 
     public static CompoundTag writeProject(Project v) {
         var t = new CompoundTag();
+        t.putInt("version", 1);
         t.putUUID("id", v.id());
         t.putString("name", v.name());
         t.putString("outputDirectory", v.outputDirectory());
@@ -447,6 +475,9 @@ public final class LkjDataCodec {
     }
 
     public static Project readProject(CompoundTag t) {
+        if (t.getInt("version") != 1)
+            throw new IllegalArgumentException(
+                    "Unsupported LKJ project version " + t.getInt("version"));
         return new Project(
                 uuid(t, "id"),
                 string(t, "name"),
@@ -539,8 +570,15 @@ public final class LkjDataCodec {
             var journeys = list(tags.get(1), "journeys", LkjDataCodec::readJourney);
             if (!journeys.equals(list(tags.get(2), "journeys", LkjDataCodec::readJourney)))
                 throw new IllegalArgumentException("交路入口索引不一致");
-            var issues = LkjValidator.check(new Project(
-                    UUID.randomUUID(), "loaded", "output", stations, routes, journeys));
+            var issues =
+                    LkjValidator.check(
+                            new Project(
+                                    UUID.randomUUID(),
+                                    "loaded",
+                                    "output",
+                                    stations,
+                                    routes,
+                                    journeys));
             if (issues.stream().anyMatch(i -> i.severity() == Severity.ERROR))
                 return new LoadResult(null, issues);
             return new LoadResult(new LoadedData(batch, stations, routes, journeys), issues);

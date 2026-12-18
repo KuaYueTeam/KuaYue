@@ -9,6 +9,11 @@ import java.util.function.Predicate;
 
 /** The same mapping is used by the trial, printed relay plan and dispatch readout. */
 record DepartureDisplay(List<Page> indicated, Map<Page, String> exits, int directions) {
+    DepartureDisplay {
+        indicated = List.copyOf(indicated);
+        exits = RelayPlan.ordered(exits);
+    }
+
     static final DepartureDisplay EMPTY = new DepartureDisplay(List.of(), Map.of(), 0);
 
     record Selection(String outlet, int selected, boolean conflict) {

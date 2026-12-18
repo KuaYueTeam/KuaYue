@@ -1,69 +1,3 @@
-def featurePaths = [':modules:signal', ':modules:interlocking', ':modules:driving']
-gradle.projectsEvaluated {
-    def core = project(':modules:core')
-    def features = featurePaths.collect { project(it) }
-    core.neoForge.mods.named(core.mod_id) {
-        features.each { sourceSet(it.sourceSets.main) }
-        sourceSet(features.find { it.name == 'signal' }.sourceSets.contentTesting)
-    }
-    def gameTestMod = core.neoForge.mods.findByName('kuayueCircuitGameTest')
-    if (gameTestMod != null) {
-        features.each { feature -> gameTestMod.sourceSet(feature.sourceSets.main) }
-    }
-    core.tasks.named('processResources') {
-        features.each { feature ->
-            from(feature.sourceSets.main.resources) {
-                exclude 'assets/kuayue/sounds.json', 'assets/kuayue/models/model_proxy.json'
-            }
-        }
-        inputs.files(features.collect { it.sourceSets.main.resources }).withPropertyName('featureResources')
-        doLast {
-            ['assets/kuayue/sounds.json', 'assets/kuayue/models/model_proxy.json'].each { path ->
-                def combined = [:]
-                features.each { feature ->
-                    def input = feature.file("src/main/resources/$path")
-                    if (input.exists()) {
-                        new groovy.json.JsonSlurper().parse(input).each { key, value ->
-                            combined[key] = combined[key] instanceof List ? (combined[key] + value).unique() : value
-                        }
-                    }
-                }
-                def output = new File(destinationDir, path)
-                output.parentFile.mkdirs()
-                output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(combined))
-            }
-        }
-    }
-    core.tasks.named('shadowJar') {
-        features.each { feature ->
-            from(feature.sourceSets.main.output.classesDirs)
-        }
-    }
-    if (core.sourceSets.findByName('circuitGameTest') != null) {
-        core.sourceSets.circuitGameTest {
-            features.each { feature ->
-                compileClasspath += feature.sourceSets.main.output
-                runtimeClasspath += feature.sourceSets.main.output
-            }
-        }
-    }
-    // Existing executable modules include features without changing the core compile classpath.
-    subprojects.findAll { it != core && !featurePaths.contains(it.path) && it.extensions.extraProperties.has('useModProject') }.each { consumer ->
-        consumer.tasks.named('processResources') { from(core.tasks.named('processResources')) }
-        features.each { feature ->
-            consumer.dependencies.add('implementation', project(feature.path))
-            consumer.neoForge.mods.named(consumer.mod_id) {
-                sourceSet(feature.sourceSets.main)
-                if (feature.sourceSets.findByName('contentTesting') != null) {
-                    sourceSet(feature.sourceSets.contentTesting)
-                }
-            }
-            consumer.tasks.matching { it.name == 'shadowJar' }.configureEach { from(feature.sourceSets.main.output.classesDirs) }
-        }
-    }
-}
-
-
 def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
     def rules = [
         core: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking', 'cn.kycraft.kuayue.signal'],
@@ -71,17 +5,51 @@ def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
         interlocking: ['cn.kycraft.kuayue.driving'],
         driving: ['cn.kycraft.kuayue.interlocking.design']
     ]
-    inputs.files(rules.keySet().collect { fileTree("modules/$it/src/main/java") }).withPropertyName('featureSources')
+    rules.keySet().each { dependsOn(":modules:$it:classes") }
+    def classTrees = rules.keySet().collectEntries { module ->
+        [(module): project(":modules:$module").sourceSets.main.output.classesDirs.asFileTree.matching { include '**/*.class' }]
+    }
+    inputs.files(classTrees.values()).withPropertyName('featureClasses')
     doLast {
         def violations = []
         rules.each { module, forbidden ->
-            fileTree("modules/$module/src/main/java").matching { include '**/*.java' }.each { source ->
-                forbidden.each { namespace ->
-                    if (source.text.contains(namespace + '.')) violations.add("$module -> $namespace in $source.name")
-                }
+            classTrees[module].each { file ->
+                // JVM class constants include descriptors, annotations, signatures and method handles.
+                def input = new DataInputStream(new ByteArrayInputStream(file.bytes))
+                try {
+                    if (input.readInt() != (int) 0xCAFEBABE) throw new GradleException("Invalid class $file")
+                    input.readUnsignedShort(); input.readUnsignedShort()
+                    int count = input.readUnsignedShort()
+                    for (int i = 1; i < count; i++) {
+                        int tag = input.readUnsignedByte()
+                        switch (tag) {
+                            case 1:
+                                def value = input.readUTF()
+                                forbidden.each { namespace ->
+                                    if (value.contains(namespace.replace('.', '/') + '/'))
+                                        violations.add("$module references $namespace in $file.name")
+                                }
+                                break
+                            case 3: case 4: input.skipNBytes(4); break
+                            case 5: case 6: input.skipNBytes(8); i++; break
+                            case 7: case 8: case 16: case 19: case 20: input.skipNBytes(2); break
+                            case 9: case 10: case 11: case 12: case 17: case 18: input.skipNBytes(4); break
+                            case 15: input.skipNBytes(3); break
+                            default: throw new GradleException("Invalid constant pool tag $tag in $file")
+                        }
+                    }
+                } finally { input.close() }
             }
         }
-        if (!violations.isEmpty()) throw new GradleException(violations.join('\n'))
+        if (!violations.isEmpty()) throw new GradleException(violations.unique().join('\n'))
     }
 }
 tasks.named('check') { dependsOn(checkFeatureBoundaries) }
+
+gradle.projectsEvaluated {
+    def parts = project(':modules:train-parts')
+    parts.neoForge.mods.named(parts.mod_id) {
+        project(':distribution').releaseModules.findAll { it != parts }.each { sourceSet(it.sourceSets.main) }
+        sourceSet(project(':distribution').sourceSets.main)
+    }
+}

@@ -21,7 +21,7 @@ class ExecutionParityTest {
     }
 
     @Test
-    void stateScriptsAgreeForAllConflictsInterruptionsUnknownAndChangedDelay() {
+    void stateScriptsAgreeForAllConflictsInterruptionsAndUnknown() {
         for (var conflict : Conflict.values()) {
             var p =
                     new InterlockingProject(
@@ -44,8 +44,6 @@ class ExecutionParityTest {
             for (int tick = 0; tick < 160; tick++) {
                 var s = tick < 8 ? Value.ON : Value.values()[random.nextInt(3)];
                 var r = tick < 8 ? Value.OFF : Value.values()[random.nextInt(3)];
-                if (tick == 60) out.setDelayTicks = 4;
-                if (tick == 100) out.resetDelayTicks = 0;
                 trial.set(set, "按下", s);
                 trial.set(reset, "按下", r);
                 runtime.input(set, "按下", s);

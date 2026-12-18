@@ -74,7 +74,15 @@ class LkjWorkspaceTest {
             long sequence,
             LkjWorkspace.Operation operation,
             String... values) {
-        workspace.execute(new LkjWorkspace.Request(sequence, operation, null, List.of(values)));
+        workspace.execute(
+                new LkjWorkspace.Request(
+                        sequence,
+                        workspace.snapshot().revision(),
+                        operation,
+                        null,
+                        List.of(values),
+                        null,
+                        null));
     }
 
     @Test
@@ -91,7 +99,7 @@ class LkjWorkspaceTest {
     }
 
     @Test
-    void saveAndOpenRetainTheExistingProjectFormat() throws Exception {
+    void saveAndOpenRoundTripTheCurrentProjectFormat() throws Exception {
         var host = new Host();
         var first = new LkjWorkspace(host, false);
         act(first, 1, NEW, "Saved", "saved/project.nbt");
@@ -184,8 +192,10 @@ class LkjWorkspaceTest {
         assertTrue(workspace.snapshot().failed());
         assertEquals("lkj/default/output", workspace.snapshot().directory());
     }
+
     @Test
-    void namedEditCommandsExecuteAndRejectMalformedDraftsWithoutChangingTheProject() throws Exception {
+    void namedEditCommandsExecuteAndRejectMalformedDraftsWithoutChangingTheProject()
+            throws Exception {
         var host = new Host();
         var project = LkjFilePipelineTest.project();
         new LkjProjectService(host.volume).save("named/project.nbt", project);
@@ -193,18 +203,136 @@ class LkjWorkspaceTest {
         act(workspace, 1, OPEN, "named/project.nbt");
         var route = project.routes().getFirst().id();
         var fields = new LinkedHashMap<String, String>();
-        fields.put("kmh", "45"); fields.put("to", "450"); fields.put("from", "0");
-        workspace.execute(new LkjWorkspace.Request(2, EDIT, route,
-                LkjRecordSchema.encode(LkjProjectEdits.Kind.LIMIT, 0, fields)));
+        fields.put("kmh", "45");
+        fields.put("to", "450");
+        fields.put("from", "0");
+        var row =
+                LkjProjectEdits.rows(project, route).stream()
+                        .filter(it -> it.kind() == LkjProjectEdits.Kind.LIMIT)
+                        .findFirst()
+                        .orElseThrow();
+        workspace.execute(
+                new LkjWorkspace.Request(
+                        2,
+                        workspace.snapshot().revision(),
+                        EDIT,
+                        route,
+                        List.of(),
+                        new LkjWorkspace.RecordChange(
+                                row.kind(), LkjRecordIdentity.of(project, route, row), fields),
+                        null));
         assertFalse(workspace.snapshot().failed());
-        assertEquals(45, workspace.snapshot().project().routes().getFirst().limits().getFirst().kmh());
+        assertEquals(
+                45, workspace.snapshot().project().routes().getFirst().limits().getFirst().kmh());
         var accepted = workspace.snapshot().project();
         fields.put("kmh", "NaN");
-        workspace.execute(new LkjWorkspace.Request(3, EDIT, route,
-                LkjRecordSchema.encode(LkjProjectEdits.Kind.LIMIT, 0, fields)));
+        workspace.execute(
+                new LkjWorkspace.Request(
+                        3,
+                        workspace.snapshot().revision(),
+                        EDIT,
+                        route,
+                        List.of(),
+                        new LkjWorkspace.RecordChange(
+                                row.kind(),
+                                LkjRecordIdentity.of(
+                                        accepted,
+                                        route,
+                                        LkjProjectEdits.rows(accepted, route).stream()
+                                                .filter(
+                                                        it ->
+                                                                it.kind() == row.kind()
+                                                                        && it.index()
+                                                                                == row.index())
+                                                .findFirst()
+                                                .orElseThrow()),
+                                fields),
+                        null));
         assertTrue(workspace.snapshot().failed());
         assertEquals(accepted, workspace.snapshot().project());
         var text = (TranslatableContents) workspace.snapshot().status().getContents();
         assertEquals("workspace.kuayue.error.field_value", text.getKey());
+    }
+
+    @Test
+    void staleFormIsRejectedAndUndoAlwaysAdvancesRevision() throws Exception {
+        var host = new Host();
+        var original = LkjFilePipelineTest.project();
+        new LkjProjectService(host.volume).save("revision/project.nbt", original);
+        var workspace = new LkjWorkspace(host, false);
+        var sent = new ArrayList<LkjWorkspace.Request>();
+        var client = new cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient(sent::add);
+        act(workspace, 1, OPEN, "revision/project.nbt");
+        client.accept(workspace.snapshot());
+        var route = original.routes().getFirst().id();
+        var row =
+                LkjProjectEdits.rows(original, route).stream()
+                        .filter(r -> r.kind() == LkjProjectEdits.Kind.LIMIT)
+                        .findFirst()
+                        .orElseThrow();
+        var target = client.target(route, row);
+        long openedRevision = workspace.snapshot().revision();
+        act(workspace, 2, OUTPUT, "revision/other");
+        assertEquals(openedRevision + 1, workspace.snapshot().revision());
+        var accepted = workspace.snapshot().project();
+        client.accept(workspace.snapshot());
+        client.change(EDIT, target, Map.of("from", "0", "to", "450", "kmh", "45"));
+        var stale = sent.getFirst();
+        assertEquals(openedRevision, stale.revision());
+        assertTrue(stale.values().isEmpty());
+        workspace.execute(stale);
+        assertTrue(workspace.snapshot().failed());
+        assertTrue(workspace.snapshot().conflict());
+        assertEquals(accepted, workspace.snapshot().project());
+        act(workspace, 4, UNDO);
+        assertFalse(workspace.snapshot().failed());
+        assertEquals(original, workspace.snapshot().project());
+        assertEquals(openedRevision + 2, workspace.snapshot().revision());
+        client.accept(workspace.snapshot());
+        var current = client.target(route, row);
+        client.change(EDIT, current, Map.of("from", "0", "to", "450", "kmh", "45"));
+        workspace.execute(sent.getLast());
+        assertFalse(workspace.snapshot().failed());
+        assertFalse(workspace.snapshot().conflict());
+        assertNotEquals(original, workspace.snapshot().project());
+        assertEquals(openedRevision + 3, workspace.snapshot().revision());
+    }
+
+    @Test
+    void stableIdentitiesSurviveReorderingAndNativeEditsAndRejectMissingTargets() {
+        var project = LkjFilePipelineTest.project();
+        var route = project.routes().getFirst().id();
+        var rows = LkjProjectEdits.rows(project, route);
+        var limit =
+                rows.stream()
+                        .filter(r -> r.kind() == LkjProjectEdits.Kind.LIMIT && r.index() == 2)
+                        .findFirst()
+                        .orElseThrow();
+        var identity = LkjRecordIdentity.of(project, route, limit);
+        var removed = LkjProjectEdits.delete(project, route, LkjProjectEdits.Kind.LIMIT, 0);
+        assertEquals(1, LkjRecordIdentity.resolve(removed, route, limit.kind(), identity));
+        var signal =
+                rows.stream()
+                        .filter(r -> r.kind() == LkjProjectEdits.Kind.SIGNAL)
+                        .findFirst()
+                        .orElseThrow();
+        var signalId = LkjRecordIdentity.of(project, route, signal);
+        var draft =
+                new LinkedHashMap<>(LkjRecordSchema.displayFields(signal.kind(), signal.values()));
+        draft.put("number", "Renamed");
+        var edited = LkjProjectEdits.edit(project, route, signal.kind(), signal.index(), draft);
+        assertEquals(0, LkjRecordIdentity.resolve(edited, route, signal.kind(), signalId));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        LkjRecordIdentity.resolve(
+                                removed, route, limit.kind(), UUID.randomUUID().toString()));
+    }
+
+    @Test
+    void unsupportedLkjProjectVersionIsRejected() {
+        var file = LkjDataCodec.writeProject(LkjFilePipelineTest.project());
+        file.putInt("version", 999);
+        assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readProject(file));
     }
 }

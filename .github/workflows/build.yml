@@ -47,3 +47,10 @@ jobs:
       - name: Build with Gradle
         working-directory: KuaYue
         run: ./gradlew build
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: kuayue-distribution
+          path: KuaYue/distribution/build/libs/*.jar
+          if-no-files-found: error

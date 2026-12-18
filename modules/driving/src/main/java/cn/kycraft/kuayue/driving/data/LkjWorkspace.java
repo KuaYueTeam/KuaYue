@@ -34,10 +34,65 @@ public final class LkjWorkspace {
         CANCEL
     }
 
-    public record Request(long sequence, Operation operation, UUID route, List<String> values) {
+    public record RecordChange(
+            LkjProjectEdits.Kind kind, String identity, Map<String, String> fields) {
+        public RecordChange {
+            Objects.requireNonNull(kind);
+            Objects.requireNonNull(identity);
+            fields = Map.copyOf(fields);
+            if (identity.length() > 64
+                    || fields.size() > 64
+                    || fields.entrySet().stream()
+                            .anyMatch(
+                                    e -> e.getKey().length() > 64 || e.getValue().length() > 2048))
+                throw new IllegalArgumentException("Invalid record fields");
+        }
+    }
+
+    public enum BranchAction {
+        APPLY,
+        UPDATE,
+        DELETE
+    }
+
+    public record BranchChange(
+            BranchAction action, List<UUID> tracks, UUID choice, LkjBranchEdits.Draft draft) {
+        public BranchChange {
+            Objects.requireNonNull(action);
+            tracks = List.copyOf(tracks);
+            if (tracks.isEmpty()
+                    || tracks.size() > 1024
+                    || new HashSet<>(tracks).size() != tracks.size())
+                throw new IllegalArgumentException("Invalid branch selection");
+            if (action != BranchAction.APPLY && (tracks.size() != 1 || choice == null))
+                throw new IllegalArgumentException("Invalid branch target");
+            if (action != BranchAction.DELETE) {
+                Objects.requireNonNull(draft);
+                if (draft.number().length() > 64
+                        || draft.journey().length() > 64
+                        || draft.direction().length() > 64)
+                    throw new IllegalArgumentException("Invalid branch fields");
+            }
+        }
+    }
+
+    public record Request(
+            long sequence,
+            long revision,
+            Operation operation,
+            UUID route,
+            List<String> values,
+            RecordChange record,
+            BranchChange branch) {
         public Request {
             Objects.requireNonNull(operation);
             values = List.copyOf(values);
+            boolean editsRecord = operation == Operation.EDIT || operation == Operation.DELETE;
+            if (editsRecord != (record != null) || editsRecord && !values.isEmpty())
+                throw new IllegalArgumentException("Invalid typed record command");
+            if ((operation == Operation.BRANCH) != (branch != null)
+                    || branch != null && !values.isEmpty())
+                throw new IllegalArgumentException("Invalid typed branch command");
             if (values.size() > 1024 || values.stream().anyMatch(v -> v.length() > 2048))
                 throw new IllegalArgumentException("Invalid workspace arguments");
         }
@@ -47,6 +102,8 @@ public final class LkjWorkspace {
 
     public record Snapshot(
             long sequence,
+            long revision,
+            boolean conflict,
             Operation operation,
             boolean failed,
             LkjData.Project project,
@@ -92,7 +149,12 @@ public final class LkjWorkspace {
         sequence = request.sequence();
         operation = request.operation();
         failed = false;
+        conflict = false;
         try {
+            if (changesProject(request.operation()) && request.revision() != revision) {
+                conflict = true;
+                throw new IllegalArgumentException("文档已更新，请核对最新内容后重试");
+            }
             act(request);
         } catch (Exception failure) {
             failed = true;
@@ -125,6 +187,8 @@ public final class LkjWorkspace {
         }
         return new Snapshot(
                 sequence,
+                revision,
+                conflict,
                 operation,
                 failed,
                 project,
@@ -168,7 +232,8 @@ public final class LkjWorkspace {
     LkjData.Project project = LkjData.Project.empty("");
     String projectPath = "lkj/default/project.nbt", directory = "lkj/default/output";
     Component status = Component.empty();
-    long sequence;
+    long sequence, revision;
+    boolean conflict;
     Operation operation;
     boolean failed;
     int completed, total;
@@ -284,57 +349,51 @@ public final class LkjWorkspace {
                 status = Component.translatable("workspace.kuayue.output_set");
             }
             case EDIT -> {
-                project = LkjProjectEdits.edit(project, q.route(), LkjRecordSchema.decode(v));
+                var change = Objects.requireNonNull(q.record(), "Missing typed record command");
+                int index =
+                        LkjRecordIdentity.resolve(
+                                project, q.route(), change.kind(), change.identity());
+                project =
+                        LkjProjectEdits.edit(
+                                project, q.route(), change.kind(), index, change.fields());
                 status = Component.translatable("workspace.kuayue.edited");
             }
             case BRANCH -> {
-                // One request configures every selected stock; a conflict on any of them
-                // refuses the whole batch instead of leaving a partially edited project.
-                var action = v.get(0);
-                String choiceId = v.size() > 2 ? v.get(2) : "";
-                List<UUID> tracks = new ArrayList<>();
-                for (String id : v.get(1).split(","))
-                    if (!id.isBlank()) tracks.add(UUID.fromString(id.strip()));
-                var draft =
-                        new LkjBranchEdits.Draft(
-                                v.size() > 3 ? v.get(3) : "",
-                                v.size() > 4 ? v.get(4) : "",
-                                v.size() > 5 ? v.get(5) : "",
-                                v.size() > 6 && !v.get(6).isBlank()
-                                        ? UUID.fromString(v.get(6))
-                                        : null);
+                var change = Objects.requireNonNull(q.branch());
                 var result =
-                        switch (action) {
-                            case "apply" -> LkjBranchEdits.apply(project, q.route(), tracks, draft);
-                            case "update" ->
+                        switch (change.action()) {
+                            case APPLY ->
+                                    LkjBranchEdits.apply(
+                                            project, q.route(), change.tracks(), change.draft());
+                            case UPDATE ->
                                     LkjBranchEdits.update(
                                             project,
                                             q.route(),
-                                            tracks.getFirst(),
-                                            UUID.fromString(choiceId),
-                                            draft);
-                            case "delete" ->
+                                            change.tracks().getFirst(),
+                                            change.choice(),
+                                            change.draft());
+                            case DELETE ->
                                     LkjBranchEdits.delete(
                                             project,
                                             q.route(),
-                                            tracks.getFirst(),
-                                            UUID.fromString(choiceId));
-                            default ->
-                                    throw new Failure(
-                                            Component.translatable(
-                                                    "workspace.kuayue.error.invalid_branch_operation"));
+                                            change.tracks().getFirst(),
+                                            change.choice());
                         };
                 if (!result.accepted()) throw new IllegalArgumentException(result.problem());
                 project = result.project();
                 status = Component.translatable("workspace.kuayue.branch_edited");
             }
             case DELETE -> {
+                var change = Objects.requireNonNull(q.record(), "Missing typed record command");
+                if (change.identity().isEmpty())
+                    throw new IllegalArgumentException("Missing record identity");
                 project =
                         LkjProjectEdits.delete(
                                 project,
                                 q.route(),
-                                LkjProjectEdits.Kind.valueOf(v.get(0)),
-                                Integer.parseInt(v.get(1)));
+                                change.kind(),
+                                LkjRecordIdentity.resolve(
+                                        project, q.route(), change.kind(), change.identity()));
                 status = Component.translatable("workspace.kuayue.deleted");
             }
             case UNDO -> {
@@ -390,11 +449,19 @@ public final class LkjWorkspace {
                     throw new Failure(
                             Component.translatable("workspace.kuayue.error.unsupported_operation"));
         }
+        if (project != previousProject) revision++;
         if (q.operation() == Operation.NEW || q.operation() == Operation.OPEN) undo.clear();
         else if (project != previousProject && q.operation() != Operation.UNDO) {
             undo.push(previousProject);
             while (undo.size() > 50) undo.removeLast();
         }
+    }
+
+    private static boolean changesProject(Operation operation) {
+        return switch (operation) {
+            case NEW, OPEN, SAVE, COMPILE, IMPORT, OUTPUT, EDIT, BRANCH, DELETE, UNDO -> true;
+            default -> false;
+        };
     }
 
     public void step() {

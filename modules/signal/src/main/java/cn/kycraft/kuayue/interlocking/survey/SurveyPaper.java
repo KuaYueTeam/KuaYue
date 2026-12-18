@@ -87,55 +87,92 @@ public final class SurveyPaper extends lib.kasuga.core.saved.ExternalSaveItem {
         var session = StockSurvey.get(player);
         if (session.action(player)) return;
         if (session.tool == SurveyToolState.Tool.VIEW) {
-            open(player, stack, pos != null && level.hasChunkAt(pos)
-                    && player.canInteractWithBlock(pos, 0) && level.getBlockState(pos).is(Blocks.CARTOGRAPHY_TABLE));
+            open(
+                    player,
+                    stack,
+                    pos != null
+                            && level.hasChunkAt(pos)
+                            && player.canInteractWithBlock(pos, 0)
+                            && level.getBlockState(pos).is(Blocks.CARTOGRAPHY_TABLE));
             return;
         }
-        if (pos == null || !level.hasChunkAt(pos) || !level.mayInteract(player, pos)
+        if (pos == null
+                || !level.hasChunkAt(pos)
+                || !level.mayInteract(player, pos)
                 || curve == null && !player.canInteractWithBlock(pos, 0)) return;
         var state = level.getBlockState(pos);
         var be = level.getBlockEntity(pos);
-        var target = be instanceof SmartBlockEntity smart ? smart.getBehaviour(TrackTargetingBehaviour.TYPE) : null;
+        var target =
+                be instanceof SmartBlockEntity smart
+                        ? smart.getBehaviour(TrackTargetingBehaviour.TYPE)
+                        : null;
         TrackGraphLocation loc = null;
         if (curve != null && be instanceof TrackBlockEntity track) {
             var conn = track.getConnections().get(curve.curveTarget());
             if (conn != null && curve.segment() >= 0 && curve.segment() < conn.getSegmentCount())
-                loc = TrackGraphHelper.getBezierGraphLocationAt(level, pos, Direction.AxisDirection.POSITIVE, curve);
+                loc =
+                        TrackGraphHelper.getBezierGraphLocationAt(
+                                level, pos, Direction.AxisDirection.POSITIVE, curve);
             if (loc == null) return;
-            var p = SurveyRails.Point.of(loc).xyz();
+            var p = CreateSurveyRails.point(loc).xyz();
             if (player.getEyePosition().distanceTo(p) > player.blockInteractionRange()
-                    || !level.hasChunkAt(BlockPos.containing(p)) || !level.mayInteract(player, BlockPos.containing(p))) return;
-        } else if (target != null && level.hasChunkAt(target.getGlobalPosition()) && target.hasValidTrack())
-            loc = target.determineGraphLocation();
+                    || !level.hasChunkAt(BlockPos.containing(p))
+                    || !level.mayInteract(player, BlockPos.containing(p))) return;
+        } else if (target != null
+                && level.hasChunkAt(target.getGlobalPosition())
+                && target.hasValidTrack()) loc = target.determineGraphLocation();
         else if (state.getBlock() instanceof ITrackBlock track) {
             var axis = track.getNearestTrackAxis(level, pos, state, player.getLookAngle());
-            loc = TrackGraphHelper.getGraphLocationAt(level, pos, axis.getSecond(), axis.getFirst());
+            loc =
+                    TrackGraphHelper.getGraphLocationAt(
+                            level, pos, axis.getSecond(), axis.getFirst());
         }
         if (loc == null) return;
         var sheet = StationSheet.of(stack);
         String result;
         try {
             var device = target == null ? null : target.getEdgePoint();
-            var live = SurveyRails.Point.of(loc);
-            var point = sheet.measured() ? sheet.map().rebind(live,
-                    loc.graph.getConnection(loc.edge.map(loc.graph::locateNode)).getDirectionAt(loc.position)) : live;
+            var live = CreateSurveyRails.point(loc);
+            var point =
+                    sheet.measured()
+                            ? sheet.map()
+                                    .rebind(
+                                            live,
+                                            loc.graph
+                                                    .getConnection(
+                                                            loc.edge.map(loc.graph::locateNode))
+                                                    .getDirectionAt(loc.position))
+                            : live;
             if (session.tool == SurveyToolState.Tool.SURVEY && !sheet.measured()) {
-                result = sheet.survey(loc); sheet.save(stack);
+                result = sheet.survey(loc);
+                sheet.save(stack);
             } else if (point == null || !sheet.measured()) result = "未测绘";
-            else if (session.draft != null || session.tool == SurveyToolState.Tool.STOCK || session.tool == SurveyToolState.Tool.MAINLINE)
+            else if (session.draft != null
+                    || session.tool == SurveyToolState.Tool.STOCK
+                    || session.tool == SurveyToolState.Tool.MAINLINE)
                 result = session.select(player, sheet, point);
             else if (session.tool == SurveyToolState.Tool.SURVEY) {
-                var gates = sheet.map().gates.stream().filter(g -> device != null
-                        && g.id().equals(device.getId())).toList();
+                var gates =
+                        sheet.map().gates.stream()
+                                .filter(g -> device != null && g.id().equals(device.getId()))
+                                .toList();
                 var offhand = player.getOffhandItem();
                 var other = isSheet(offhand) ? PaperArchive.get(offhand) : null;
-                if (gates.size() == 1 && !stationPairing(device instanceof StationEntry, other == null ? null : other.sheet)) {
-                    var gate = gates.getFirst(); session.signal(gate.id(), gate.number()); return;
+                if (gates.size() == 1
+                        && !stationPairing(
+                                device instanceof StationEntry,
+                                other == null ? null : other.sheet)) {
+                    var gate = gates.getFirst();
+                    session.signal(gate.id(), gate.number());
+                    return;
                 }
-                sheet.mode(StationSheet.Mode.SURVEY); sheet.save(stack);
-                openField(player, sheet, loc, pos, device); return;
+                sheet.mode(StationSheet.Mode.SURVEY);
+                sheet.save(stack);
+                openField(player, sheet, loc, pos, device);
+                return;
             } else {
-                PaperMenu.resume(player, sheet); sheet.selectVisitAt(point);
+                PaperMenu.resume(player, sheet);
+                sheet.selectVisitAt(point);
                 sheet.mode(StationSheet.Mode.MILEAGE);
                 if (session.tool == SurveyToolState.Tool.CENTRE) {
                     result =
@@ -147,10 +184,14 @@ public final class SurveyPaper extends lib.kasuga.core.saved.ExternalSaveItem {
                                     player.getLookAngle());
                     sheet.save(stack);
                 } else {
-                    sheet.save(stack); openField(player, sheet, loc, pos, device); return;
+                    sheet.save(stack);
+                    openField(player, sheet, loc, pos, device);
+                    return;
                 }
             }
-        } catch (IllegalArgumentException e) { result = e.getMessage(); }
+        } catch (IllegalArgumentException e) {
+            result = e.getMessage();
+        }
         session.report(result);
     }
 
@@ -169,7 +210,7 @@ public final class SurveyPaper extends lib.kasuga.core.saved.ExternalSaveItem {
         var point =
                 sheet.map()
                         .rebind(
-                                SurveyRails.Point.of(loc),
+                                CreateSurveyRails.point(loc),
                                 loc.graph
                                         .getConnection(loc.edge.map(loc.graph::locateNode))
                                         .getDirectionAt(loc.position));

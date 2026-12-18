@@ -1,8 +1,10 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import cn.kycraft.kuayue.storage.PlayerWorkVolumes;
+import cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation;
+import cn.kycraft.kuayue.interlocking.design.DesignApplication.Snapshot;
 import cn.kycraft.kuayue.interlocking.signal.SignalModule;
 import cn.kycraft.kuayue.interlocking.survey.*;
+import cn.kycraft.kuayue.storage.PlayerWorkVolumes;
 
 import com.lowdragmc.lowdraglib2.gui.factory.PlayerUIMenuType;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
@@ -30,55 +32,7 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
     public static final ResourceLocation ID = ResourceLocation.parse("kuayue:interlocking");
     static final UUID VIEW_ID = new UUID(0, 1);
     static final ExternalNbtView<Snapshot> VIEW =
-            new ExternalNbtView<>(ID, (tag, r) -> Snapshot.read(tag));
-
-    enum Operation {
-        LIST,
-        IMPORT,
-        OPEN,
-        UPDATE,
-        APPLY,
-        SAVE,
-        PRINT,
-        CANCEL,
-        STORE_TEMPLATE,
-        EXPORT_TEMPLATE,
-        DELETE_TEMPLATE,
-        LIBRARY
-    }
-
-    record Snapshot(
-            String name,
-            String message,
-            List<String> files,
-            InterlockingProject project,
-            boolean imported,
-            boolean error,
-            boolean update,
-            boolean saved,
-            boolean applied,
-            boolean cancelled,
-            TemplateLibrary.Catalog catalog,
-            boolean stored) {
-        static Snapshot read(CompoundTag tag) {
-            return new Snapshot(
-                    tag.getString("Name"),
-                    tag.getString("Message"),
-                    tag.getList("Files", Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
-                    tag.contains("Project") ? DesignFiles.decode(tag.getCompound("Project")) : null,
-                    tag.getBoolean("Imported"),
-                    tag.getBoolean("Error"),
-                    tag.getBoolean("Update"),
-                    tag.getBoolean("Saved"),
-                    tag.getBoolean("Applied"),
-                    tag.getBoolean("Cancelled"),
-                    tag.contains("Library")
-                            ? TemplateLibrary.decode(
-                                    tag.getByteArray("Library"), TemplateLibrary.Catalog.class)
-                            : null,
-                    tag.getBoolean("Stored"));
-        }
-    }
+            new ExternalNbtView<>(ID, (tag, r) -> DesignWorkspaceCodec.read(tag));
 
     private record Request(
             int menu, Operation op, String name, boolean first, boolean last, byte[] chunk)
@@ -93,8 +47,7 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
     private final ItemStack original;
     private final UUID archive;
     private final int slot;
-    private InterlockingProject current, pending;
-    private String name = "";
+    private DesignApplication workspace;
     private ByteArrayOutputStream upload;
     private String uploadName;
     private Operation uploadOp;
@@ -216,131 +169,64 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
         return docs;
     }
 
+    private DesignApplication workspace(ServerPlayer p) {
+        if (workspace == null)
+            workspace =
+                    new DesignApplication(
+                            new DesignApplication.Host() {
+                                public cn.kycraft.kuayue.storage.WorkVolume volume() {
+                                    return PlayerWorkVolumes.open(p.server, p.getUUID());
+                                }
+
+                                public List<SurveyDocument> survey() {
+                                    return source(p);
+                                }
+
+                                public Map<String, CombinationTemplate.Pack> builtin()
+                                        throws IOException {
+                                    return TemplateLibrary.builtin(p.server.getResourceManager());
+                                }
+
+                                public String print(String name, InterlockingProject project) {
+                                    return RelayEquipment.print(p, name, project);
+                                }
+                            });
+        return workspace;
+    }
+
     private void handle(ServerPlayer p, Request r) {
-        // @TODO: Replacing with computer block
-        var volume = PlayerWorkVolumes.open(p.server, p.getUUID());
-        var disk = new DesignFiles(volume);
-        // @TODO: Replacing with computer block
-        var library = new TemplateLibrary(volume);
-        var tag = new CompoundTag();
         try {
-            InterlockingProject send = null;
-            String message;
             if (r.op != uploadOp) upload = null;
-            switch (r.op) {
-                case LIST -> message = "导入手中铁路路网图，或打开已保存工程";
-                case IMPORT, UPDATE -> {
-                    boolean update = r.op == Operation.UPDATE;
-                    var replacement =
-                            new InterlockingProject(source(p), new InterlockingProject.Edits());
-                    if (update) {
-                        pending = replacement;
-                        tag.putBoolean("Update", true);
-                    } else {
-                        tag.putBoolean("Imported", true);
-                        current = replacement;
-                        pending = null;
-                        name = "";
-                    }
-                    send = replacement;
-                    message = update ? "请核对底图差异" : "已导入 " + replacement.sheets.size() + " 幅图";
-                }
-                case APPLY -> {
-                    if (pending == null) throw new IllegalArgumentException("请重新预览底图");
-                    current = pending;
-                    pending = null;
-                    tag.putBoolean("Applied", true);
-                    message = "已应用底图，保存后生效";
-                }
-                case CANCEL -> {
-                    pending = null;
-                    tag.putBoolean("Cancelled", true);
-                    message = "已取消更新";
-                }
-                case OPEN -> {
-                    send = disk.open(r.name);
-                    name = r.name;
-                    current = send;
-                    pending = null;
-                    message = "已打开 " + name;
-                }
-                case LIBRARY -> message = "组合库已刷新";
-                case DELETE_TEMPLATE -> {
-                    library.delete(r.name);
-                    message = "已从个人库移除";
-                }
-                case SAVE, PRINT, STORE_TEMPLATE, EXPORT_TEMPLATE -> {
-                    if ((r.op == Operation.SAVE || r.op == Operation.PRINT)
-                            && (current == null || pending != null))
-                        throw new IllegalArgumentException("请先导入或完成底图更新");
-                    if (r.first) {
-                        upload = new ByteArrayOutputStream();
-                        uploadName = r.name;
-                        uploadOp = r.op;
-                    }
-                    if (upload == null
-                            || !r.name.equals(uploadName)
-                            || upload.size() + r.chunk.length > 8 << 20)
-                        throw new IllegalArgumentException("保存未完成，请重试");
-                    upload.writeBytes(r.chunk);
-                    if (!r.last) return;
-                    if (r.op != Operation.SAVE && r.op != Operation.PRINT) {
-                        var pack =
-                                TemplateLibrary.decode(
-                                        upload.toByteArray(), CombinationTemplate.Pack.class);
-                        boolean exchange = r.op == Operation.EXPORT_TEMPLATE;
-                        library.save(pack, exchange);
-                        upload = null;
-                        tag.putBoolean("Stored", !exchange);
-                        message =
-                                exchange
-                                        ? "已导出到组合交换/" + pack.root() + ".nbt"
-                                        : "已保存模板 " + pack.main().name;
-                        break;
-                    }
-                    var edits = DesignFiles.decodeEdits(upload.toByteArray());
-                    if (edits.draft != null) throw new IllegalArgumentException("模板不能覆盖站场工程");
-                    upload = null;
-                    var toSave = new InterlockingProject(current.sheets, edits);
-                    if (r.op == Operation.PRINT) {
-                        message = RelayEquipment.print(p, name, toSave);
-                        break;
-                    }
-                    disk.save(r.name, toSave);
-                    current = toSave;
-                    name = r.name;
-                    message = "已保存 " + name;
-                    tag.putBoolean("Saved", true);
-                }
-                default -> throw new IllegalArgumentException();
-            }
+            byte[] data = new byte[0];
             if (switch (r.op) {
-                case LIST, LIBRARY, STORE_TEMPLATE, EXPORT_TEMPLATE, DELETE_TEMPLATE -> true;
+                case SAVE, PRINT, STORE_TEMPLATE, EXPORT_TEMPLATE -> true;
                 default -> false;
-            })
-                tag.putByteArray(
-                        "Library",
-                        TemplateLibrary.encode(
-                                new TemplateLibrary.Catalog(
-                                        TemplateLibrary.builtin(p.server.getResourceManager()),
-                                        library.list(false),
-                                        library.list(true))));
-            var names = new ListTag();
-            disk.list().forEach(n -> names.add(StringTag.valueOf(n)));
-            tag.put("Files", names);
-            tag.putString("Name", name);
-            tag.putString("Message", message);
-            if (send != null) tag.put("Project", DesignFiles.encode(send));
-        } catch (IOException | RuntimeException ex) {
+            }) {
+                if (r.first) {
+                    upload = new ByteArrayOutputStream();
+                    uploadName = r.name;
+                    uploadOp = r.op;
+                }
+                if (upload == null
+                        || !r.name.equals(uploadName)
+                        || upload.size() + r.chunk.length > 8 << 20)
+                    throw new IllegalArgumentException("上传未完成，请重试");
+                upload.writeBytes(r.chunk);
+                if (!r.last) return;
+                data = upload.toByteArray();
+                upload = null;
+            }
+            VIEW.send(
+                    p,
+                    r.menu,
+                    VIEW_ID,
+                    DesignWorkspaceCodec.write(workspace(p).execute(r.op, r.name, data)));
+        } catch (RuntimeException failure) {
             upload = null;
-            tag = new CompoundTag();
+            var tag = new CompoundTag();
             tag.putBoolean("Error", true);
-            tag.putString(
-                    "Message",
-                    ex instanceof IllegalArgumentException && ex.getMessage() != null
-                            ? ex.getMessage()
-                            : "工程读写失败，请检查工作盘");
+            tag.putString("Message", Objects.toString(failure.getMessage(), "工程操作失败"));
+            VIEW.send(p, r.menu, VIEW_ID, tag);
         }
-        VIEW.send(p, r.menu, VIEW_ID, tag);
     }
 }

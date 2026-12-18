@@ -205,7 +205,7 @@ final class RelayPlant {
             if (u.kind == Kind.RACK) sim.islands[u.number] = parts.get(u.id);
         var active = new HashSet<Integer>();
         for (int group : sim.islands) if (group >= 0) active.add(group);
-        for (var k : plan.project.panelElements.keySet()) sim.input(k, "按下", Value.UNKNOWN);
+        for (var k : plan.panelElements.keySet()) sim.input(k, "按下", Value.UNKNOWN);
         for (var u : units.values())
             if (u.kind == Kind.DESK && active.contains(parts.get(u.id)))
                 plan.panels
@@ -331,7 +331,7 @@ final class RelayPlant {
         if (console) {
             shownLights.clear();
             shownLights.putAll(sim.panel);
-            buttons.update(plan.project.panelElements, sim.panel, now);
+            buttons.update(plan.panelElements, sim.panel, now);
         }
         return true;
     }
@@ -341,7 +341,7 @@ final class RelayPlant {
         tag.putUUID("Id", id);
         tag.putString("Name", name);
         tag.putString("Dimension", dimension);
-        tag.put("Design", DesignFiles.encode(plan.project));
+        tag.put("Definition", RelayPlanCodec.encode(plan));
         var cabinets = new ListTag();
         for (var u : units.values()) {
             var t = new CompoundTag();
@@ -375,7 +375,8 @@ final class RelayPlant {
         sim.memory.forEach((key, v) -> values.putBoolean(key, v == Value.ON));
         tag.put("Values", values);
         var delay = new CompoundTag();
-        sim.pending.forEach((key, v) -> delay.putLong(key, v.target() == Value.ON ? v.due() : ~v.due()));
+        sim.pending.forEach(
+                (key, v) -> delay.putLong(key, v.target() == Value.ON ? v.due() : ~v.due()));
         tag.put("Delays", delay);
         var retained = new CompoundTag();
         pressed.forEach(
@@ -393,7 +394,7 @@ final class RelayPlant {
                         tag.getUUID("Id"),
                         tag.getString("Name"),
                         tag.getString("Dimension"),
-                        new RelayPlan(DesignFiles.decode(tag.getCompound("Design"))));
+                        RelayPlanCodec.decode(tag.getCompound("Definition")));
         tag.getList("Units", Tag.TAG_COMPOUND)
                 .forEach(
                         v -> {
@@ -427,12 +428,16 @@ final class RelayPlant {
             var winding = plant.plan.coils.get(InterlockingProject.Page.parse(k));
             if (winding != null) {
                 var out = winding.out();
-                plant.sim.pending.put(k, new LogicExecution.Pending(Value.of(due >= 0),
-                        due >= 0 ? out.setDelayTicks : out.resetDelayTicks, due >= 0 ? due : ~due));
+                plant.sim.pending.put(
+                        k,
+                        new LogicExecution.Pending(
+                                Value.of(due >= 0),
+                                due >= 0 ? out.setDelayTicks() : out.resetDelayTicks(),
+                                due >= 0 ? due : ~due));
             }
         }
         for (var key : tag.getCompound("Retained").getAllKeys()) {
-            var button = plant.plan.project.panelElements.get(key);
+            var button = plant.plan.panelElements.get(key);
             if (button != null && button.maintained()) plant.pressed.put(key, Long.MAX_VALUE);
         }
         plant.field.load(tag.getCompound("Light"));

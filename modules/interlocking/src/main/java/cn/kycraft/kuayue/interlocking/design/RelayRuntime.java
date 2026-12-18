@@ -100,19 +100,19 @@ final class RelayRuntime {
             if (old != null) return old;
             if (!busy.add(k))
                 throw new IllegalStateException(
-                        "电路循环 " + plan.project.name(k.owner()) + " · " + plan.title(k));
+                        "电路循环 " + plan.name(k.owner()) + " · " + plan.title(k));
             Value value;
             var w = plan.coils.get(k);
             if (w != null)
                 value =
-                        w.out().op == Op.STATE
-                                ? memory.getOrDefault(k.id(), Value.of(w.out().initial))
+                        w.out().op() == Op.STATE
+                                ? memory.getOrDefault(k.id(), Value.of(w.out().initial()))
                                 : eval(w.rows().getFirst());
             else if (plan.logic.containsKey(k)) value = eval(plan.logic.get(k));
             else if (CircuitBoard.isTap(k.member())) {
                 value = taps.get(k);
                 if (value == null)
-                    value = plan.project.bus.network.solve(k, this::drive, taps, this::connected);
+                    value = plan.network.solve(k, this::drive, taps, this::connected);
             } else {
                 String observed = InterlockingProject.observedPort(k.member());
                 value =
@@ -126,8 +126,10 @@ final class RelayRuntime {
         }
 
         Value eval(Expr e) {
-            return e.op() == Op.READ ? e.ref() == null ? UNKNOWN : read(e.ref(), e.group())
-                    : LogicExecution.evaluate(e.op(), e.parts().size(), i -> eval(e.parts().get(i)));
+            return e.op() == Op.READ
+                    ? e.ref() == null ? UNKNOWN : read(e.ref(), e.group())
+                    : LogicExecution.evaluate(
+                            e.op(), e.parts().size(), i -> eval(e.parts().get(i)));
         }
 
         boolean on(String owner, String port) {
@@ -137,16 +139,15 @@ final class RelayRuntime {
         void output(Winding w) {
             var n = w.out();
             String owner = w.page().owner();
-            if (n.op == Op.POINTS) {
+            if (n.op() == Op.POINTS) {
                 points.put(owner, LogicExecution.mask(4, i -> eval(w.rows().get(i))));
-            } else if (n.op.rules()) {
-                var bands = OutputTypes.select(n, i -> eval(w.rows().get(i)));
-                var command = OutputTypes.of(n).command(plan.project.schema(owner), bands);
+            } else if (n.op().rules()) {
+                var bands = n.select(i -> eval(w.rows().get(i)));
+                var command = n.outputType().command(plan.schemas.get(owner), bands);
                 outputs.put(owner, command);
-                if (n.op == Op.LAMP)
-                    lamps.put(owner, command.fields());
-                if (n.op == Op.CODE)
-                    for (String track : plan.project.codeRecipients(owner))
+                if (n.op() == Op.LAMP) lamps.put(owner, command.fields());
+                if (n.op() == Op.CODE)
+                    for (String track : plan.recipients.getOrDefault(owner, List.of()))
                         if (island(track) == island) codes.put(track, command.fields());
             }
         }
@@ -186,10 +187,17 @@ final class RelayRuntime {
                     }
                 var w = plan.coils.get(k);
                 var n = w.out();
-                if (old == UNKNOWN || n.op != Op.STATE) continue;
-                var result = LogicExecution.transition(now, old,
-                        f.eval(w.rows().get(0)), f.eval(w.rows().get(1)), n.conflict,
-                        n.setDelayTicks, n.resetDelayTicks, pending.get(k.id()));
+                if (old == UNKNOWN || n.op() != Op.STATE) continue;
+                var result =
+                        LogicExecution.transition(
+                                now,
+                                old,
+                                f.eval(w.rows().get(0)),
+                                f.eval(w.rows().get(1)),
+                                n.conflict(),
+                                n.setDelayTicks(),
+                                n.resetDelayTicks(),
+                                pending.get(k.id()));
                 if (result.pending() != null) {
                     next.put(k.id(), result.pending());
                     due = Math.min(due, result.pending().due());
@@ -201,9 +209,10 @@ final class RelayRuntime {
             }
             for (var w : plan.outputs.values()) {
                 String owner = w.page().owner();
-                if (w.out().op == Op.CODE) {
+                if (w.out().op() == Op.CODE) {
                     var parts = new HashSet<Integer>();
-                    for (String id : plan.project.codeRecipients(owner)) parts.add(island(id));
+                    for (String id : plan.recipients.getOrDefault(owner, List.of()))
+                        parts.add(island(id));
                     for (int part : parts) if (frames.containsKey(part)) frames.get(part).output(w);
                 } else if (frames.containsKey(island(owner))) frames.get(island(owner)).output(w);
             }
@@ -216,10 +225,10 @@ final class RelayRuntime {
                         if (pick != DepartureDisplay.Selection.NONE) departures.put(owner, pick);
                         if (pick.selected() != 0) selections.put(owner, pick.selected());
                     });
-            for (String owner : plan.project.panelElements.keySet()) {
+            for (String owner : plan.panelElements.keySet()) {
                 var f = frames.get(island(owner));
                 if (f == null) continue;
-                if (plan.project.panelElements.get(owner).maintained()
+                if (plan.panelElements.get(owner).maintained()
                         && endpoints.containsKey(owner)
                         && f.on(owner, "鸣铃")) ringing.add(owner);
                 boolean red = f.on(owner, "红光");

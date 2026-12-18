@@ -1,15 +1,14 @@
 package cn.kycraft.kuayue.interlocking.survey;
-import cn.kycraft.kuayue.interlocking.design.StationDiff;
-import cn.kycraft.kuayue.interlocking.design.Departure6502;
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
-import cn.kycraft.kuayue.interlocking.design.Station6502;
-import cn.kycraft.kuayue.interlocking.design.StationDesign;
 
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.design.*;
+import cn.kycraft.kuayue.interlocking.design.Departure6502;
+import cn.kycraft.kuayue.interlocking.design.Station6502;
+import cn.kycraft.kuayue.interlocking.design.StationDesign;
+import cn.kycraft.kuayue.interlocking.design.StationDiff;
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 
@@ -46,7 +45,8 @@ public class Station6502Test {
 
     private static SurveyDocument sheet(String name) throws Exception {
         var file = Path.of("src/test/resources/fixtures/qinghe/" + name + ".nbt");
-        return DesignFiles.decode(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()))
+        return cn.kycraft.kuayue.interlocking.design.HistoricalDesignFixture.read(
+                        NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()))
                 .sheets
                 .getFirst();
     }

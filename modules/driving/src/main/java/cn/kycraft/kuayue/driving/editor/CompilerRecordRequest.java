@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.driving.editor;
 
 import java.util.function.LongSupplier;
 
-/** An index-based edit must finish before another edit can use the displayed record indices. */
+/** Tracks the pending form action so its progress and result can be displayed. */
 final class CompilerRecordRequest {
     private long sequence = -1;
 

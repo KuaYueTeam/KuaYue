@@ -301,11 +301,11 @@ public final class StationSheet {
 
     String survey(TrackGraphLocation loc) {
         if (measured()) return "已保存底图，请先手动清空后再测";
-        var next = SurveySignalNumbers.initialise(document.map, SurveyRails.capture(loc));
+        var next = SurveySignalNumbers.initialise(document.map, CreateSurveyRails.capture(loc));
         if (next.rails.isEmpty()) return "此处没有可测钢轨";
         id();
         document.dimension = loc.edge.getFirst().dimension.location().toString();
-        document.seed = Point.of(loc);
+        document.seed = CreateSurveyRails.point(loc);
         document.map = next;
         revalidate(next);
         return name()
@@ -320,11 +320,11 @@ public final class StationSheet {
             Mark action, TrackGraphLocation loc, TrackEdgePoint device, String text, Vec3 look) {
         var snap = map();
         var edge = loc.graph.getConnection(loc.edge.map(loc.graph::locateNode));
-        var point = snap.rebind(Point.of(loc), edge.getDirectionAt(loc.position));
+        var point = snap.rebind(CreateSurveyRails.point(loc), edge.getDirectionAt(loc.position));
         if (point == null) return "所点钢轨在已保存的底图范围外";
         selectVisitAt(point);
         if (action == Mark.START || action == Mark.END)
-            if (!SurveyRails.cutsSurvey(device) || !snap.boundaryAt(point))
+            if (!CreateSurveyRails.cutsSurvey(device) || !snap.boundaryAt(point))
                 return "请点进站或分管信号机设置正线" + (action == Mark.START ? "起点" : "终点");
         if (action == Mark.REBIND) {
             var matches =
@@ -343,7 +343,7 @@ public final class StationSheet {
             var mark = matches.getFirst();
             boolean endpoint =
                     document.routes.stream().anyMatch(r -> mark == r.start() || mark == r.end());
-            if (endpoint && (!SurveyRails.cutsSurvey(device) || !snap.boundaryAt(point)))
+            if (endpoint && (!CreateSurveyRails.cutsSurvey(device) || !snap.boundaryAt(point)))
                 return "请点替代的进站或分管信号机";
             locate(mark, point, snap);
             if (mark instanceof Stock stock) {

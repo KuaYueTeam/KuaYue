@@ -24,7 +24,7 @@ final class RelayField {
     static final String LOST = "线束有些松动，请检查设备是否存在或连接是否紧密";
     private final RelayPlant plant;
     private final RelayRuntime sim;
-    private final InterlockingProject p;
+    private final RelayPlan p;
     private final Set<String> changing = new HashSet<>(), flashing = new HashSet<>();
     private final Map<String, LampFeed> feeds = new HashMap<>();
     private final Map<String, Object> bound = new HashMap<>();
@@ -35,7 +35,7 @@ final class RelayField {
     RelayField(RelayPlant plant) {
         this.plant = plant;
         sim = plant.sim;
-        p = plant.plan.project;
+        p = plant.plan;
     }
 
     static boolean ok(int percent) {
@@ -85,8 +85,9 @@ final class RelayField {
                         sites.add(
                                 new Site(
                                         point,
-                                        SurveyRails.point(edge, point.getLocationOn(edge)),
-                                        point.isPrimary(edge.node2) == SurveyRails.positive(edge),
+                                        CreateSurveyRails.point(edge, point.getLocationOn(edge)),
+                                        point.isPrimary(edge.node2)
+                                                == CreateSurveyRails.positive(edge),
                                         edge.node1.getLocation().getLocation(),
                                         edge.node2.getLocation().getLocation()));
                         if (point instanceof TrackInsulator)
@@ -104,11 +105,12 @@ final class RelayField {
     }
 
     private Object resolve(String key, Index index) {
-        var d = p.plan.devices.get(key);
+        var siteDefinition = p.sites.get(key);
+        var d = siteDefinition.device();
         if (d.kind() == InterlockingPlan.Kind.TRACK) {
             var ids = new HashSet<UUID>();
             UUID segment = null;
-            for (var end : p.plan.jointEnds(key)) {
+            for (var end : siteDefinition.ends()) {
                 var joint = resolve(end.joint(), index);
                 if (!(joint instanceof TrackInsulator t)) return null;
                 var site = index.insulators.get(t.id);
@@ -120,7 +122,7 @@ final class RelayField {
             if (segment == null || !ids.equals(index.joints.get(segment))) return null;
             return index.segments.get(segment);
         }
-        var gate = p.plan.signals.get(key);
+        var gate = siteDefinition.gate();
         var pos = d.point();
         if (pos == null) return null;
         Object found = null;
@@ -148,14 +150,14 @@ final class RelayField {
                 if (!(tep instanceof LogicalTurnout t)
                         || !t.active()
                         || t.site.getLocation().distanceToSqr(pos) > 1e-6) continue;
-                var drive = t.drive(p.plan.machineSlots.getOrDefault(key, 0));
+                var drive = t.drive(siteDefinition.machineSlot());
                 if (drive == null) continue;
                 if (found != null) return null;
                 found = drive;
                 continue;
             } else {
                 if (!(tep instanceof TrackInsulator) || !exact) continue;
-                var mark = p.plan.jointLocations.get(key);
+                var mark = siteDefinition.joint();
                 if (mark != null
                         && !mark.address().isEmpty()
                         && !mark.address().equals(site.position.address())) continue;
@@ -248,7 +250,7 @@ final class RelayField {
         }
         if (!levels.equals(signal.levels())) signal.levels(levels);
         if (wired) {
-            var contacts = p.schema(key).signalFeedback(live);
+            var contacts = p.schemas.get(key).signalFeedback(live);
             if (!LampFeed.matches(command, live)) contacts.put("开放", false);
             contacts.forEach((k, v) -> sim.input(key, k, Value.of(v)));
             feedbackIndicator(sim, key, levels);
@@ -323,7 +325,7 @@ final class RelayField {
                         sim.input(key, "有效", Value.ON);
                     }
                     if (endpoint instanceof LogicalTurnout.Drive t) {
-                        boolean flip = p.inverted(key);
+                        boolean flip = p.sites.get(key).inverted();
                         t.motor.feedback(
                                 (pin, state) ->
                                         sim.input(key, flip ? swap(pin) : pin, Value.of(state)));
@@ -342,7 +344,11 @@ final class RelayField {
     }
 
     static int command(InterlockingProject p, String key, int mask) {
-        return p.inverted(key) ? (mask & 12) | ((mask & 1) << 1) | ((mask & 2) >> 1) : mask;
+        return command(p.inverted(key), mask);
+    }
+
+    private static int command(boolean inverted, int mask) {
+        return inverted ? (mask & 12) | ((mask & 1) << 1) | ((mask & 2) >> 1) : mask;
     }
 
     void publish() {
@@ -354,7 +360,9 @@ final class RelayField {
                     if (endpoint instanceof LogicalTurnout.Drive t) {
                         t.motor.command(
                                 t.active() && sim.endpoints.containsKey(key)
-                                        ? command(p, key, sim.points.getOrDefault(key, 0))
+                                        ? command(
+                                                p.sites.get(key).inverted(),
+                                                sim.points.getOrDefault(key, 0))
                                         : 0);
                     }
                 });

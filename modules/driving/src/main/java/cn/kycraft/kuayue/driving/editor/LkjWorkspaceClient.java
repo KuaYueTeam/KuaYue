@@ -28,11 +28,59 @@ public final class LkjWorkspaceClient {
     public long action(LkjWorkspace.Operation operation, UUID route, List<String> values) {
         if (view == null) return -1;
         long submitted = ++sequence;
-        sender.accept(new LkjWorkspace.Request(submitted, operation, route, values));
+        if (operation == LkjWorkspace.Operation.EDIT
+                || operation == LkjWorkspace.Operation.DELETE
+                || operation == LkjWorkspace.Operation.BRANCH)
+            throw new IllegalArgumentException("Record operations require a captured target");
+        sender.accept(
+                new LkjWorkspace.Request(
+                        submitted, view.revision(), operation, route, values, null, null));
+        return submitted;
+    }
+
+    public record Target(UUID route, LkjProjectEdits.Kind kind, String identity, long revision) {}
+
+    public Target target(UUID route, LkjProjectEdits.Row row) {
+        if (view == null) throw new IllegalStateException("Workspace not loaded");
+        return new Target(
+                route, row.kind(), LkjRecordIdentity.of(project, route, row), view.revision());
+    }
+
+    public long change(
+            LkjWorkspace.Operation operation, Target target, Map<String, String> fields) {
+        if (view == null) return -1;
+        if (operation != LkjWorkspace.Operation.EDIT && operation != LkjWorkspace.Operation.DELETE)
+            throw new IllegalArgumentException("Invalid record operation");
+        long submitted = ++sequence;
+        sender.accept(
+                new LkjWorkspace.Request(
+                        submitted,
+                        target.revision(),
+                        operation,
+                        target.route(),
+                        List.of(),
+                        new LkjWorkspace.RecordChange(target.kind(), target.identity(), fields),
+                        null));
+        return submitted;
+    }
+
+    public long branch(UUID route, long revision, LkjWorkspace.BranchChange change) {
+        if (view == null) return -1;
+        long submitted = ++sequence;
+        sender.accept(
+                new LkjWorkspace.Request(
+                        submitted,
+                        revision,
+                        LkjWorkspace.Operation.BRANCH,
+                        route,
+                        List.of(),
+                        null,
+                        change));
         return submitted;
     }
 
     public void accept(LkjWorkspace.Snapshot snapshot) {
+        if (view != null && snapshot.sequence() < view.sequence()) return;
         view = snapshot;
         project = snapshot.project();
         sequence = Math.max(sequence, snapshot.sequence());

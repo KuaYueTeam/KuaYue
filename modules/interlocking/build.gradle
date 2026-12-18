@@ -1,5 +1,6 @@
 plugins {
     id 'java-library'
+    id 'java-test-fixtures'
     id 'net.neoforged.moddev'
 }
 apply from: rootProject.file('gradle/feature-module.gradle')
@@ -7,3 +8,10 @@ apply from: rootProject.file('gradle/feature-module.gradle')
 dependencies { api project(':modules:signal') }
 
 dependencies { testImplementation(testFixtures(project(':modules:signal'))) }
+
+dependencies { testFixturesImplementation(testFixtures(project(':modules:signal'))) }
+
+sourceSets.testFixtures {
+    compileClasspath += sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.runtimeClasspath
+}

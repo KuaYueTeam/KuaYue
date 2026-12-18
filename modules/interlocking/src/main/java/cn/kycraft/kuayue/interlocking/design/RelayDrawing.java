@@ -126,7 +126,7 @@ final class RelayDrawing extends UIElement {
             mode = t.getString("Mode");
             name = t.getString("Name");
             p = DesignFiles.decode(t.getCompound("Design"));
-            plan = new RelayPlan(p);
+            plan = RelayPlanCodec.decode(t.getCompound("Definition"));
             tab(mode.equals("desk") ? 4 : mode.equals("frame") ? 3 : 0);
         }
     }

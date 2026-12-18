@@ -1,19 +1,15 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import cn.kycraft.kuayue.storage.WorkVolume;
 import cn.kycraft.kuayue.interlocking.survey.*;
-
-import com.google.gson.Gson;
+import cn.kycraft.kuayue.storage.WorkVolume;
 
 import net.minecraft.nbt.*;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public final class DesignFiles {
     private static final String DIR = "联锁设计";
-    private static final Gson JSON = new Gson();
     private final WorkVolume volume;
 
     public DesignFiles(WorkVolume volume) {
@@ -38,17 +34,16 @@ public final class DesignFiles {
     }
 
     public static byte[] edits(InterlockingProject.Edits e) {
-        return JSON.toJson(e).getBytes(StandardCharsets.UTF_8);
+        return AuthoringCodec.edits(e);
     }
 
     public static InterlockingProject.Edits decodeEdits(byte[] data) {
-        return Objects.requireNonNull(
-                JSON.fromJson(
-                        new String(data, StandardCharsets.UTF_8), InterlockingProject.Edits.class));
+        return AuthoringCodec.edits(data);
     }
 
     public static CompoundTag encode(InterlockingProject project) {
         var root = new CompoundTag();
+        root.putInt("Version", 1);
         var sheets = new ListTag();
         for (var paper : project.sheets) sheets.add(SurveyDocumentCodec.encode(paper));
         root.put("Survey", sheets);
@@ -57,6 +52,9 @@ public final class DesignFiles {
     }
 
     public static InterlockingProject decode(CompoundTag root) {
+        if (root.getInt("Version") != 1)
+            throw new IllegalArgumentException(
+                    "Unsupported interlocking project version " + root.getInt("Version"));
         var papers =
                 root.getList("Survey", Tag.TAG_COMPOUND).stream()
                         .map(t -> SurveyDocumentCodec.decode((CompoundTag) t))

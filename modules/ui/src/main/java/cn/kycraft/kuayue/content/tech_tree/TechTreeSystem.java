@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.content.tech_tree;
 
 import lib.kasuga.registration.Registry;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -9,17 +10,18 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Content is loaded from {@code data/<namespace>/tech_tree/*.json} (one file per group), the
  * player's unlock state lives in a per-player NBT attachment, and every client/server exchange goes
- * through {@link cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc} (KasugaLibNext RPC).</p>
+ * through {@link cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc} (KasugaLibNext RPC).
  */
 public final class TechTreeSystem {
 
-    /** Own registry root: the scheduling module has no shared KuaYue registry object on its classpath. */
-    public static final Registry REGISTRY = new Registry("kuayue");
+    /**
+     * Shared mod registry, dispatched once by the distribution after application initialization.
+     */
+    public static final Registry REGISTRY = cn.kycraft.kuayue.KuaYue.REGISTRY;
 
     public static final Logger LOGGER = LoggerFactory.getLogger("KuaYue/TechTree");
 
-    private TechTreeSystem() {
-    }
+    private TechTreeSystem() {}
 
     static void logInfo(String message, Object... args) {
         LOGGER.info(message, args);

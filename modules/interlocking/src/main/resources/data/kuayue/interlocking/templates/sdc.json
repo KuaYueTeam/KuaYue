@@ -1,337 +1,619 @@
 {
-  "uuid": "ae335fb6-6a01-523c-8aa6-621e455e7a06",
-  "id": "SDC",
-  "name": "双动道岔",
-  "category": "道岔",
-  "description": "两端共用操纵请求，分别反馈定位、反位和锁闭。",
-  "roles": {
-    "A": {
-      "id": "A",
-      "name": "一号端",
-      "kind": "POINTS",
-      "template": "",
-      "x": 24,
-      "y": 164
+  "format": "kuayue:template",
+  "version": 1,
+  "data": {
+    "uuid": "ae335fb6-6a01-523c-8aa6-621e455e7a06",
+    "id": "SDC",
+    "name": "双动道岔",
+    "category": "道岔",
+    "description": "两端共用操纵请求，分别反馈定位、反位和锁闭。",
+    "roles": {
+      "A": {
+        "id": "A",
+        "name": "一号端",
+        "kind": "POINTS",
+        "template": "",
+        "x": 24,
+        "y": 164
+      },
+      "B": {
+        "id": "B",
+        "name": "二号端",
+        "kind": "POINTS",
+        "template": "",
+        "x": 242,
+        "y": 164
+      }
     },
-    "B": {
-      "id": "B",
-      "name": "二号端",
-      "kind": "POINTS",
-      "template": "",
-      "x": 242,
-      "y": 164
-    }
-  },
-  "inputs": {
-    "self/#n": {
-      "id": "n",
-      "name": "定位请求",
-      "all": false,
-      "initial": false,
-      "hidden": false
+    "inputs": {
+      "self/#n": {
+        "id": "n",
+        "name": "定位请求",
+        "all": false,
+        "initial": false,
+        "hidden": false
+      },
+      "self/#r": {
+        "id": "r",
+        "name": "反位请求",
+        "all": false,
+        "initial": false,
+        "hidden": false
+      },
+      "self/#lock": {
+        "id": "lock",
+        "name": "锁闭请求",
+        "all": false,
+        "initial": false,
+        "hidden": false
+      },
+      "self/#unlock": {
+        "id": "unlock",
+        "name": "解锁请求",
+        "all": false,
+        "initial": false,
+        "hidden": false
+      }
     },
-    "self/#r": {
-      "id": "r",
-      "name": "反位请求",
-      "all": false,
-      "initial": false,
-      "hidden": false
+    "definitions": {
+      "self/@DB": {
+        "key": "@DB",
+        "id": "DB",
+        "name": "定位表示",
+        "type": "RESULT",
+        "hidden": false
+      },
+      "self/@FB": {
+        "key": "@FB",
+        "id": "FB",
+        "name": "反位表示",
+        "type": "RESULT",
+        "hidden": false
+      },
+      "self/@SJ": {
+        "key": "@SJ",
+        "id": "SJ",
+        "name": "锁闭表示",
+        "type": "RESULT",
+        "hidden": false
+      },
+      "self/@SB": {
+        "key": "@SB",
+        "id": "SB",
+        "name": "失表示",
+        "type": "RESULT",
+        "hidden": false
+      }
     },
-    "self/#lock": {
-      "id": "lock",
-      "name": "锁闭请求",
-      "all": false,
-      "initial": false,
-      "hidden": false
-    },
-    "self/#unlock": {
-      "id": "unlock",
-      "name": "解锁请求",
-      "all": false,
-      "initial": false,
-      "hidden": false
-    }
-  },
-  "definitions": {
-    "self/@DB": {
-      "key": "@DB",
-      "id": "DB",
-      "name": "定位表示",
-      "type": "RESULT",
-      "hidden": false
-    },
-    "self/@FB": {
-      "key": "@FB",
-      "id": "FB",
-      "name": "反位表示",
-      "type": "RESULT",
-      "hidden": false
-    },
-    "self/@SJ": {
-      "key": "@SJ",
-      "id": "SJ",
-      "name": "锁闭表示",
-      "type": "RESULT",
-      "hidden": false
-    },
-    "self/@SB": {
-      "key": "@SB",
-      "id": "SB",
-      "name": "失表示",
-      "type": "RESULT",
-      "hidden": false
-    }
-  },
-  "graphs": {
-    "A/output": {
-      "nodes": [
-        {
-          "id": 1,
-          "op": "READ",
-          "x": 12,
-          "y": 40,
-          "target": "self",
-          "port": "#n",
-          "reader": "INPUT",
-          "extra": {
-            "2": "#r",
-            "3": "#lock",
-            "4": "#unlock"
+    "graphs": {
+      "A/output": {
+        "nodes": [
+          {
+            "id": 1,
+            "op": "READ",
+            "x": 12,
+            "y": 40,
+            "target": "self",
+            "port": "#n",
+            "reader": "INPUT",
+            "extra": {
+              "2": "#r",
+              "3": "#lock",
+              "4": "#unlock"
+            },
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 5,
+            "op": "POINTS",
+            "x": 236,
+            "y": 58,
+            "target": "A",
+            "port": "output",
+            "sources": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
           }
-        },
-        {
-          "id": 5,
-          "op": "POINTS",
-          "x": 236,
-          "y": 58,
-          "target": "A",
-          "port": "output",
-          "sources": [
-            1,
-            2,
-            3,
-            4
-          ]
-        }
-      ],
-      "last": 5
-    },
-    "B/output": {
-      "nodes": [
-        {
-          "id": 1,
-          "op": "READ",
-          "x": 12,
-          "y": 40,
-          "target": "self",
-          "port": "#n",
-          "reader": "INPUT",
-          "extra": {
-            "2": "#r",
-            "3": "#lock",
-            "4": "#unlock"
+        ],
+        "sequence": 5
+      },
+      "B/output": {
+        "nodes": [
+          {
+            "id": 1,
+            "op": "READ",
+            "x": 12,
+            "y": 40,
+            "target": "self",
+            "port": "#n",
+            "reader": "INPUT",
+            "extra": {
+              "2": "#r",
+              "3": "#lock",
+              "4": "#unlock"
+            },
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 5,
+            "op": "POINTS",
+            "x": 236,
+            "y": 58,
+            "target": "B",
+            "port": "output",
+            "sources": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
           }
-        },
-        {
-          "id": 5,
-          "op": "POINTS",
-          "x": 236,
-          "y": 58,
-          "target": "B",
-          "port": "output",
-          "sources": [
-            1,
-            2,
-            3,
-            4
-          ]
-        }
-      ],
-      "last": 5
+        ],
+        "sequence": 5
+      },
+      "self/@DB": {
+        "nodes": [
+          {
+            "id": 1,
+            "op": "READ",
+            "x": 12,
+            "y": 12,
+            "target": "A",
+            "port": "定位表示",
+            "reader": "POINTS",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 2,
+            "op": "READ",
+            "x": 12,
+            "y": 108,
+            "target": "B",
+            "port": "定位表示",
+            "reader": "POINTS",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 3,
+            "op": "AND",
+            "x": 198,
+            "y": 60,
+            "target": "",
+            "port": "",
+            "sources": [
+              1,
+              2
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 4,
+            "op": "RESULT",
+            "x": 362,
+            "y": 68,
+            "target": "self",
+            "port": "@DB",
+            "sources": [
+              3
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          }
+        ],
+        "sequence": 4
+      },
+      "self/@FB": {
+        "nodes": [
+          {
+            "id": 1,
+            "op": "READ",
+            "x": 12,
+            "y": 12,
+            "target": "A",
+            "port": "反位表示",
+            "reader": "POINTS",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 2,
+            "op": "READ",
+            "x": 12,
+            "y": 108,
+            "target": "B",
+            "port": "反位表示",
+            "reader": "POINTS",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 3,
+            "op": "AND",
+            "x": 198,
+            "y": 60,
+            "target": "",
+            "port": "",
+            "sources": [
+              1,
+              2
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 4,
+            "op": "RESULT",
+            "x": 362,
+            "y": 68,
+            "target": "self",
+            "port": "@FB",
+            "sources": [
+              3
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          }
+        ],
+        "sequence": 4
+      },
+      "self/@SJ": {
+        "nodes": [
+          {
+            "id": 1,
+            "op": "READ",
+            "x": 12,
+            "y": 12,
+            "target": "A",
+            "port": "锁闭表示",
+            "reader": "POINTS",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 2,
+            "op": "READ",
+            "x": 12,
+            "y": 108,
+            "target": "B",
+            "port": "锁闭表示",
+            "reader": "POINTS",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 3,
+            "op": "AND",
+            "x": 198,
+            "y": 60,
+            "target": "",
+            "port": "",
+            "sources": [
+              1,
+              2
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 4,
+            "op": "RESULT",
+            "x": 362,
+            "y": 68,
+            "target": "self",
+            "port": "@SJ",
+            "sources": [
+              3
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          }
+        ],
+        "sequence": 4
+      },
+      "self/@SB": {
+        "nodes": [
+          {
+            "id": 1,
+            "op": "READ",
+            "x": 12,
+            "y": 12,
+            "target": "A",
+            "port": "失表示",
+            "reader": "POINTS",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 2,
+            "op": "READ",
+            "x": 12,
+            "y": 108,
+            "target": "B",
+            "port": "失表示",
+            "reader": "POINTS",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 3,
+            "op": "OR",
+            "x": 198,
+            "y": 60,
+            "target": "",
+            "port": "",
+            "sources": [
+              1,
+              2
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 4,
+            "op": "RESULT",
+            "x": 362,
+            "y": 68,
+            "target": "self",
+            "port": "@SB",
+            "sources": [
+              3
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          }
+        ],
+        "sequence": 4
+      }
     },
-    "self/@DB": {
-      "nodes": [
-        {
-          "id": 1,
-          "op": "READ",
-          "x": 12,
-          "y": 12,
-          "target": "A",
-          "port": "定位表示",
-          "reader": "POINTS"
-        },
-        {
-          "id": 2,
-          "op": "READ",
-          "x": 12,
-          "y": 108,
-          "target": "B",
-          "port": "定位表示",
-          "reader": "POINTS"
-        },
-        {
-          "id": 3,
-          "op": "AND",
-          "x": 198,
-          "y": 60,
-          "target": "",
-          "port": "",
-          "sources": [
-            1,
-            2
-          ]
-        },
-        {
-          "id": 4,
-          "op": "RESULT",
-          "x": 362,
-          "y": 68,
-          "target": "self",
-          "port": "@DB",
-          "sources": [
-            3
-          ]
-        }
-      ],
-      "last": 4
+    "board": {
+      "terminals": {},
+      "circuits": {}
     },
-    "self/@FB": {
-      "nodes": [
-        {
-          "id": 1,
-          "op": "READ",
-          "x": 12,
-          "y": 12,
-          "target": "A",
-          "port": "反位表示",
-          "reader": "POINTS"
-        },
-        {
-          "id": 2,
-          "op": "READ",
-          "x": 12,
-          "y": 108,
-          "target": "B",
-          "port": "反位表示",
-          "reader": "POINTS"
-        },
-        {
-          "id": 3,
-          "op": "AND",
-          "x": 198,
-          "y": 60,
-          "target": "",
-          "port": "",
-          "sources": [
-            1,
-            2
-          ]
-        },
-        {
-          "id": 4,
-          "op": "RESULT",
-          "x": 362,
-          "y": 68,
-          "target": "self",
-          "port": "@FB",
-          "sources": [
-            3
-          ]
-        }
-      ],
-      "last": 4
-    },
-    "self/@SJ": {
-      "nodes": [
-        {
-          "id": 1,
-          "op": "READ",
-          "x": 12,
-          "y": 12,
-          "target": "A",
-          "port": "锁闭表示",
-          "reader": "POINTS"
-        },
-        {
-          "id": 2,
-          "op": "READ",
-          "x": 12,
-          "y": 108,
-          "target": "B",
-          "port": "锁闭表示",
-          "reader": "POINTS"
-        },
-        {
-          "id": 3,
-          "op": "AND",
-          "x": 198,
-          "y": 60,
-          "target": "",
-          "port": "",
-          "sources": [
-            1,
-            2
-          ]
-        },
-        {
-          "id": 4,
-          "op": "RESULT",
-          "x": 362,
-          "y": 68,
-          "target": "self",
-          "port": "@SJ",
-          "sources": [
-            3
-          ]
-        }
-      ],
-      "last": 4
-    },
-    "self/@SB": {
-      "nodes": [
-        {
-          "id": 1,
-          "op": "READ",
-          "x": 12,
-          "y": 12,
-          "target": "A",
-          "port": "失表示",
-          "reader": "POINTS"
-        },
-        {
-          "id": 2,
-          "op": "READ",
-          "x": 12,
-          "y": 108,
-          "target": "B",
-          "port": "失表示",
-          "reader": "POINTS"
-        },
-        {
-          "id": 3,
-          "op": "OR",
-          "x": 198,
-          "y": 60,
-          "target": "",
-          "port": "",
-          "sources": [
-            1,
-            2
-          ]
-        },
-        {
-          "id": 4,
-          "op": "RESULT",
-          "x": 362,
-          "y": 68,
-          "target": "self",
-          "port": "@SB",
-          "sources": [
-            3
-          ]
-        }
-      ],
-      "last": 4
-    }
+    "master": "",
+    "parentRole": "",
+    "interfaces": {},
+    "searches": [],
+    "opposite": [],
+    "samples": {}
   }
 }

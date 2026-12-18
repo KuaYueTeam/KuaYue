@@ -392,7 +392,7 @@ class ObjectSchemaTest {
         out.rule("", "L", or.id);
         p.edits.graphs.put(slot + "/output", g);
         p.edits.draft.sample(slot, Preset.ENTRY.configuration());
-        p.rebuild();
+        p.normalize();
         int u1 =
                 n.extra.entrySet().stream()
                         .filter(e -> e.getValue().equals("U1"))
@@ -400,10 +400,10 @@ class ObjectSchemaTest {
                         .orElseThrow()
                         .getKey();
         g.wire(u1, or, 0);
-        p.rebuild();
+        p.normalize();
         assertTrue(n.owns(u));
         g.wire(u1, or, 1);
-        p.rebuild();
+        p.normalize();
         assertFalse(n.owns(u));
         assertEquals(List.of(u1, u1), or.sources);
         assertTrue(p.check().isEmpty(), () -> p.check().toString());

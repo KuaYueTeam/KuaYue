@@ -62,11 +62,11 @@ public final class RelayDispatch {
         var result = new ArrayList<Station>();
         for (var plant : RelayWorld.get(level).plants.values()) {
             if (plant.units.isEmpty()) continue;
-            var project = plant.plan.project;
+            var project = plant.plan;
             Map<String, List<Signal>> bySheet = new LinkedHashMap<>();
             for (var id : plant.plan.terminals) {
-                if (!project.plan.signals.containsKey(id)) continue;
-                var sheet = project.plan.devices.get(id).area();
+                if (project.sites.get(id).gate() == null) continue;
+                var sheet = project.sites.get(id).device().area();
                 bySheet.computeIfAbsent(sheet, ignored -> new ArrayList<>())
                         .add(sample(plant, id, plant.field.signalLevels(id)));
             }
@@ -79,7 +79,7 @@ public final class RelayDispatch {
                                 plant.id,
                                 sheet.id(),
                                 sheet.stationId(),
-                                project.name(sheet.id().toString()),
+                                sheet.name(),
                                 plant.name,
                                 signals));
             }
@@ -87,13 +87,13 @@ public final class RelayDispatch {
         return List.copyOf(result);
     }
 
-    private static String number(InterlockingProject p, String id) {
-        String number = p.plan.signals.get(id).number();
+    private static String number(RelayPlan p, String id) {
+        String number = p.sites.get(id).gate().number();
         return number.isBlank() ? p.name(id) : number;
     }
 
     static Signal sample(RelayPlant plant, String id, Map<String, Integer> levels) {
-        var p = plant.plan.project;
+        var p = plant.plan;
         var sim = plant.sim;
         var display = plant.plan.departures.getOrDefault(id, DepartureDisplay.EMPTY);
         var exits = new ArrayList<Outlet>();
@@ -111,13 +111,15 @@ public final class RelayDispatch {
         else if (levels == null || plant.field.missing.contains(id)) loss = Status.MISSING;
         else if (!sim.endpoints.containsKey(id)) loss = Status.DISCONNECTED;
         else if (!sim.fault.isEmpty()) loss = Status.FAULT;
-        var gate = p.plan.signals.get(id);
+        var gate = p.sites.get(id).gate();
         if (loss != null)
             return new Signal(
                     id, number(p, id), gate.kind(), loss, List.of(), exits, Optional.empty(), 0, 0);
 
         var main =
-                p.lamps(id).stream().filter(k -> RelayField.ok(levels.getOrDefault(k, 0))).toList();
+                p.schemas.get(id).lamps().stream()
+                        .filter(k -> RelayField.ok(levels.getOrDefault(k, 0)))
+                        .toList();
         int lit = 0;
         for (int i = 0; i < RouteIndicator.LENSES; i++)
             if (RelayField.ok(levels.getOrDefault(RouteIndicator.lens(i), 0))) lit |= 1 << i;
@@ -127,7 +129,7 @@ public final class RelayDispatch {
         // main lists instantaneous light levels. A proved flashing aspect retains its
         // indication during the planned dark half, but never invents a first proof.
         var proved =
-                p.lamps(id).stream()
+                p.schemas.get(id).lamps().stream()
                         .filter(k -> plant.field.proved(id, k, levels.getOrDefault(k, 0)))
                         .toList();
         var command = sim.lamps.get(id);

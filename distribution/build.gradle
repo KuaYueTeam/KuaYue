@@ -1,0 +1,139 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.neoforged.moddev'
+    id 'com.gradleup.shadow' version '9.0.2'
+}
+apply from: rootProject.file('gradle/minecraft-library.gradle')
+base { archivesName = mod_id }
+// The release composition is deliberately explicit. Previews join development runs only.
+def modulePaths = ['core', 'signal', 'interlocking', 'driving', 'train-parts', 'scheduling', 'ui', 'provisions']
+ext.releaseModules = modulePaths.collect { project(":modules:$it") }
+releaseModules.each { evaluationDependsOn(it.path) }
+configurations { bundled }
+dependencies {
+    releaseModules.each { compileOnly project(it.path) }
+    bundled 'org.jgrapht:jgrapht-core:1.5.2'
+}
+neoForge {
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+            releaseModules.each { sourceSet(it.sourceSets.main) }
+            ['signal', 'train-parts', 'scheduling'].each {
+                sourceSet(project(":modules:$it").sourceSets.contentTesting)
+            }
+        }
+    }
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+        data {
+            data()
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources').absolutePath
+        }
+        configureEach {
+            logLevel = org.slf4j.event.Level.INFO
+            if (System.getenv('KUAYUE_RUN_DIR')) gameDirectory = file(System.getenv('KUAYUE_RUN_DIR'))
+        }
+    }
+}
+def metadata = tasks.register('generateModMetadata', ProcessResources) {
+    def keys = ['minecraft_version', 'minecraft_version_range', 'neo_version', 'loader_version_range',
+                'mod_id', 'mod_name', 'mod_license', 'mod_version', 'ldlib2_version', 'mod_authors', 'mod_description']
+    def values = keys.collectEntries { [(it): project.property(it)] }
+    inputs.properties values
+    expand values
+    from 'src/main/templates'
+    into layout.buildDirectory.dir('generated/modMetadata')
+}
+sourceSets.main.resources.srcDir metadata
+neoForge.ideSyncTask metadata
+apply from: rootProject.file('gradle/distribution-resources.gradle')
+tasks.named('jar') { enabled = false }
+tasks.named('shadowJar') {
+    archiveClassifier = ''
+    configurations = [project.configurations.bundled]
+    releaseModules.each { from(it.sourceSets.main.output.classesDirs) }
+    from(rootProject.file('modules/core/src/shadow/licenses')) { into 'META-INF/licenses/kuayue/bundled' }
+    mergeServiceFiles()
+    zip64 = true
+}
+tasks.named('assemble') { dependsOn tasks.named('shadowJar') }
+publishing {
+    publications {
+        mod(MavenPublication) { artifact tasks.named('shadowJar') }
+    }
+}
+if (providers.gradleProperty('kuayueCircuitGameTests').isPresent()) {
+    apply from: 'circuit-gametest.gradle'
+}
+
+// Inspect the same archive that is published. Libraries never declare standalone mod metadata.
+def checkDistribution = tasks.register('checkDistribution') {
+    dependsOn tasks.named('shadowJar')
+    def archiveFile = tasks.named('shadowJar').flatMap { it.archiveFile }
+    def libraries = releaseModules.collect { module ->
+        def resources = module.sourceSets.main.output.resourcesDir
+        [name: module.path, roots: module.sourceSets.main.output.classesDirs,
+         classes: module.sourceSets.main.output.classesDirs.asFileTree.matching { include '**/*.class' },
+         resources: resources,
+         metadata: fileTree(resources).matching { include 'META-INF/micronaut/**' }]
+    }
+    inputs.file archiveFile
+    inputs.files(libraries.collectMany { [it.classes, it.metadata] })
+    doLast {
+        def archive = new java.util.zip.ZipFile(archiveFile.get().asFile)
+        try {
+            def entries = archive.entries().toList()
+            def names = entries.collect { it.name }
+            def repeated = names.groupBy { it }.findAll { key, values -> values.size() > 1 }.keySet()
+            if (repeated) throw new GradleException("Duplicate distribution entries $repeated")
+            def required = ['META-INF/neoforge.mods.toml', 'cn/kycraft/kuayue/distribution/KuaYueMod.class']
+            required.each { if (!names.contains(it)) throw new GradleException("Distribution is missing $it") }
+            def fixtures = names.findAll { it.endsWith('.class') && (it.contains('HistoricalDesignFixture') || it.contains('HistoricalSurveyFixture') || it.contains('GameTest') || it.contains('contentTesting/')) }
+            if (fixtures) throw new GradleException("Test fixtures leaked into distribution $fixtures")
+            def foreign = ['net/minecraft/', 'net/neoforged/', 'com/simibubi/', 'com/lowdragmc/', 'lib/kasuga/']
+            def shaded = names.findAll { name -> name.endsWith('.class') && foreign.any { name.startsWith(it) } }
+            if (shaded) throw new GradleException("Unexpected external mod classes $shaded")
+            libraries.each { library ->
+                library.classes.each { file ->
+                    def base = library.roots.files.find { file.toPath().startsWith(it.toPath()) }
+                    def name = base.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+                    if (!names.contains(name)) throw new GradleException("Distribution is missing $name from $library.name")
+                }
+                if (library.resources.toPath().resolve('META-INF/neoforge.mods.toml').toFile().exists())
+                    throw new GradleException("Library $library.name declares standalone mod metadata")
+                library.metadata.each { file ->
+                    def name = library.resources.toPath().relativize(file.toPath()).toString()
+                    if (!names.contains(name)) throw new GradleException("Missing bean metadata $name")
+                }
+            }
+            entries.findAll { it.name.endsWith('.mixins.json') }.each { entry ->
+                def json = new groovy.json.JsonSlurper().parse(archive.getInputStream(entry))
+                ['mixins', 'client', 'server'].each { side ->
+                    (json[side] ?: []).each { mixin ->
+                        def name = "${json.package}.$mixin".replace('.', '/') + '.class'
+                        if (!names.contains(name)) throw new GradleException("Mixin $name is missing")
+                    }
+                }
+            }
+            def modMetadata = archive.getInputStream(archive.getEntry('META-INF/neoforge.mods.toml')).getText('UTF-8')
+            def ldlib = modMetadata.split(/\[\[dependencies\.[^\]]+\]\]/).find { section ->
+                section =~ /modId\s*=\s*"ldlib2"/
+            }
+            if (ldlib == null || !(ldlib =~ /type\s*=\s*"required"/) || !(ldlib =~ /side\s*=\s*"BOTH"/))
+                throw new GradleException('LDLib must be required on both client and server')
+            (modMetadata =~ /config\s*=\s*"([^"]+\.json)"/).each { match ->
+                if (!names.contains(match[1])) throw new GradleException("Missing declared Mixin config ${match[1]}")
+            }
+            logger.lifecycle("Verified distribution with ${names.size()} entries and all release modules")
+        } finally { archive.close() }
+    }
+}
+tasks.named('check') { dependsOn checkDistribution }
+rootProject.tasks.named('check') { dependsOn checkDistribution }

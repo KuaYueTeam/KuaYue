@@ -69,7 +69,7 @@ public final class DesignEditSession {
         boolean wasModified = modified;
         try {
             operation.accept(project);
-            if (rebuild) project.rebuild();
+            if (rebuild) project.normalize();
         } catch (RuntimeException failure) {
             restore(before);
             modified = wasModified;

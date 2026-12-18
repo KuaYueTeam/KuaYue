@@ -46,7 +46,11 @@ public record Td5Layout(
         }
     }
 
-    public record Strip(String element, String track, List<XY> path) {}
+    public record Strip(String element, String track, List<XY> path) {
+        public Strip {
+            path = List.copyOf(path);
+        }
+    }
 
     /** Only the first lens of a signal symbol carries the signed offset to its post, in mm. */
     public record Fixture(String element, XY pos, Hue color, double radius, double post) {
@@ -86,7 +90,13 @@ public record Td5Layout(
             XY pos,
             List<String> directions,
             List<List<XY>> arcs,
-            Map<Integer, XY> exitTips) {}
+            Map<Integer, XY> exitTips) {
+        public Junction {
+            directions = List.copyOf(directions);
+            arcs = arcs.stream().map(List::copyOf).toList();
+            exitTips = Map.copyOf(exitTips);
+        }
+    }
 
     public record Cut(XY pos, double angle) {}
 

@@ -139,8 +139,20 @@ public final class LogicGraph {
         private transient List<String> pinNames;
         private final Map<String, Integer> hiddenWires = new LinkedHashMap<>();
 
-        public void bind(Map<String, CombinationTemplate.Input> pins) {
-            if (op != Op.BIND) throw new IllegalArgumentException("绑定图输出类型不符");
+        Map<String, Integer> hiddenWires() {
+            return Map.copyOf(hiddenWires);
+        }
+
+        void hiddenWires(Map<String, Integer> wires) {
+            hiddenWires.clear();
+            hiddenWires.putAll(wires);
+        }
+
+        boolean bindingChanges(Map<String, CombinationTemplate.Input> pins) {
+            return !bindingKeys(pins).equals(bindings);
+        }
+
+        private List<String> bindingKeys(Map<String, CombinationTemplate.Input> pins) {
             var keys = new ArrayList<String>();
             pins.forEach(
                     (key, in) -> {
@@ -151,6 +163,12 @@ public final class LogicGraph {
                 if (!pins.containsKey(key) && sources.get(i) != 0 && !keys.contains(key))
                     keys.add(key);
             }
+            return keys;
+        }
+
+        public void bind(Map<String, CombinationTemplate.Input> pins) {
+            if (op != Op.BIND) throw new IllegalArgumentException("绑定图输出类型不符");
+            var keys = bindingKeys(pins);
             pinNames =
                     keys.stream()
                             .map(
@@ -282,6 +300,14 @@ public final class LogicGraph {
         }
     }
 
+    int sequence() {
+        return last;
+    }
+
+    void sequence(int value) {
+        last = value;
+    }
+
     public final List<Node> nodes = new ArrayList<>();
     private int last;
 
@@ -408,8 +434,15 @@ public final class LogicGraph {
                     var ports = OutputTypes.of(n).ports().apply(n, List.of());
                     for (var row : n.rows)
                         if (!ports.accepts(row.band(), row.code()))
-                            out.add("#" + n.id + " " + OutputTypes.message("choice", row.band(), row.code()));
-                } catch (IllegalArgumentException ex) { out.add("#" + n.id + " " + ex.getMessage()); }
+                            out.add(
+                                    "#"
+                                            + n.id
+                                            + " "
+                                            + OutputTypes.message(
+                                                    "choice", row.band(), row.code()));
+                } catch (IllegalArgumentException ex) {
+                    out.add("#" + n.id + " " + ex.getMessage());
+                }
             }
             for (int j = 0; j < n.sources.size(); j++) {
                 int source = n.sources.get(j);
@@ -434,10 +467,14 @@ public final class LogicGraph {
             Map<String, String> carrierCodes,
             Map<String, String> lampModes,
             Map<String, String> outputFields) {
-        public Preview(Map<Integer, Value> values, Map<Integer, String> results,
-                Map<String, String> carrierCodes, Map<String, String> lampModes) {
+        public Preview(
+                Map<Integer, Value> values,
+                Map<Integer, String> results,
+                Map<String, String> carrierCodes,
+                Map<String, String> lampModes) {
             this(values, results, carrierCodes, lampModes, Map.of());
         }
+
         public Preview(
                 Map<Integer, Value> values,
                 Map<Integer, String> results,
@@ -466,14 +503,16 @@ public final class LogicGraph {
             }
             Value v = value(node.id, reads, values);
             if (node.op.rules()) {
-                var selected = OutputTypes.select(node,
-                        i -> values.getOrDefault(node.sources.get(i), Value.UNKNOWN));
+                var selected =
+                        OutputTypes.select(
+                                node, i -> values.getOrDefault(node.sources.get(i), Value.UNKNOWN));
                 if (node.op == Op.OUTPUT) outputFields.putAll(selected);
                 var lines = new ArrayList<String>();
-                selected.forEach((band, code) -> {
-                    if (node.op == Op.CODE) carrierCodes.put(band, code);
-                    lines.add(node.op == Op.LAMP ? code : band + " " + code);
-                });
+                selected.forEach(
+                        (band, code) -> {
+                            if (node.op == Op.CODE) carrierCodes.put(band, code);
+                            lines.add(node.op == Op.LAMP ? code : band + " " + code);
+                        });
                 results.put(node.id, String.join(" · ", lines));
             } else if (node.op == Op.POINTS || node.op == Op.STATE) {
                 var active = new ArrayList<String>();
@@ -482,7 +521,12 @@ public final class LogicGraph {
                 results.put(node.id, active.isEmpty() ? "无请求" : String.join(" · ", active));
             } else if (node.op == Op.RESULT) results.put(node.id, v.label);
         }
-        return new Preview(Map.copyOf(values), results, Collections.unmodifiableMap(carrierCodes), Map.of(), Collections.unmodifiableMap(outputFields));
+        return new Preview(
+                Map.copyOf(values),
+                results,
+                Collections.unmodifiableMap(carrierCodes),
+                Map.of(),
+                Collections.unmodifiableMap(outputFields));
     }
 
     // A binding has independent outputs. Reading one input must not pull its siblings.
@@ -497,11 +541,16 @@ public final class LogicGraph {
         if (n == null) return Value.UNKNOWN;
         memo.put(id, Value.UNKNOWN);
         var in = n.sources.stream().map(s -> value(s, reads, memo)).toList();
-        Value result = n.op == Op.READ ? reads.apply(n, n.state(id))
-                : LogicExecution.evaluate(switch (n.op) {
-                    case CODE, LAMP, OUTPUT, POINTS, STATE, BIND -> Op.OR;
-                    default -> n.op;
-                }, in.size(), in::get);
+        Value result =
+                n.op == Op.READ
+                        ? reads.apply(n, n.state(id))
+                        : LogicExecution.evaluate(
+                                switch (n.op) {
+                                    case CODE, LAMP, OUTPUT, POINTS, STATE, BIND -> Op.OR;
+                                    default -> n.op;
+                                },
+                                in.size(),
+                                in::get);
         memo.put(id, result);
         return result;
     }

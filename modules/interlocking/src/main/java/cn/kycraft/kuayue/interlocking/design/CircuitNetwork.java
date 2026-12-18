@@ -11,20 +11,52 @@ import java.util.function.Function;
 final class CircuitNetwork {
     record Source(String owner, String circuit, int node) {}
 
-    private record Path(Page to, Source control, boolean inverted) {}
+    record Path(Page to, Source control, boolean inverted) {}
 
     private final Map<Page, List<Path>> edges = new LinkedHashMap<>();
     private final Map<Page, List<Source>> feeds = new LinkedHashMap<>();
 
-    void terminal(Page at) { edges.computeIfAbsent(at, k -> new ArrayList<>()); }
+    record Topology(Map<Page, List<Path>> edges, Map<Page, List<Source>> feeds) {
+        Topology {
+            edges = RelayPlan.lists(edges);
+            feeds = RelayPlan.lists(feeds);
+        }
+    }
 
-    boolean contains(Page at) { return edges.containsKey(at); }
+    private boolean frozen;
+
+    Topology topology() {
+        return new Topology(edges, feeds);
+    }
+
+    static CircuitNetwork frozen(Topology topology) {
+        var network = new CircuitNetwork();
+        network.edges.putAll(topology.edges());
+        network.feeds.putAll(topology.feeds());
+        network.frozen = true;
+        return network;
+    }
+
+    private void editable() {
+        if (frozen) throw new UnsupportedOperationException("Compiled topology is immutable");
+    }
+
+    void terminal(Page at) {
+        editable();
+        edges.computeIfAbsent(at, k -> new ArrayList<>());
+    }
+
+    boolean contains(Page at) {
+        return edges.containsKey(at);
+    }
 
     void feed(Page at, Source source) {
+        editable();
         feeds.computeIfAbsent(at, k -> new ArrayList<>()).add(source);
     }
 
     boolean join(Page a, Page b, Source control, boolean inverted) {
+        editable();
         if (!edges.containsKey(a) || !edges.containsKey(b)) return false;
         edges.get(a).add(new Path(b, control, inverted));
         edges.get(b).add(new Path(a, control, inverted));

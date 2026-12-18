@@ -46,7 +46,7 @@ public final class BusModel {
             pairs.put(first, second);
             pairs.put(second, first);
         }
-        p.rebuild();
+        p.normalize();
     }
 
     public String create(String title) {
@@ -55,7 +55,7 @@ public final class BusModel {
         var bus = new StationBus(title);
         bus.bundle("十五线", fields(FIFTEEN));
         p.edits.buses.put(id, bus);
-        p.rebuild();
+        p.normalize();
         return id;
     }
 
@@ -171,7 +171,7 @@ public final class BusModel {
                 n++;
             }
         }
-        p.rebuild();
+        p.normalize();
     }
 
     public void removeTerminal(String owner, String id) {
@@ -203,10 +203,10 @@ public final class BusModel {
                 if (!t.master.isEmpty()) i.children().put(t.master, Link.pending());
             }
         }
-        p.rebuild();
+        p.normalize();
     }
 
-    void rebuild() {
+    void rebuild(boolean normalize) {
         boards.clear();
         ports.clear();
         neighbors.clear();
@@ -219,7 +219,19 @@ public final class BusModel {
                     if (p.objects.containsKey(id)) boards.put(id, b);
                 });
         p.edits.buses.forEach(
-                (busId, bus) -> {
+                (busId, source) -> {
+                    var bus = source;
+                    if (!normalize) {
+                        bus = new StationBus(source.name);
+                        bus.bundles.putAll(source.bundles);
+                        for (var entry : source.children.entrySet()) {
+                            var original = entry.getValue();
+                            var copy = new StationBus.Mount(original.host, original.site);
+                            copy.leg = original.leg;
+                            copy.mapping.putAll(original.mapping);
+                            bus.children.put(entry.getKey(), copy);
+                        }
+                    }
                     for (var e : bus.children.entrySet()) {
                         String owner = e.getKey();
                         var m = e.getValue();
@@ -238,7 +250,11 @@ public final class BusModel {
                         for (var spec : bus.bundles.entrySet()) {
                             var c = board.circuits.get(spec.getKey());
                             if (c == null) {
-                                board = edit(owner);
+                                board =
+                                        normalize
+                                                ? edit(owner)
+                                                : JSON.fromJson(
+                                                        JSON.toJson(board), CircuitBoard.class);
                                 board.add(spec.getKey(), spec.getValue());
                                 boards.put(owner, board);
                             } else if (!c.bundle

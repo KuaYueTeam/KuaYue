@@ -48,8 +48,24 @@ public final class CombinationModel {
         return !edits.graphs.containsKey(page.id()) && !inherited.containsKey(page);
     }
 
-    void refreshReaders() {
-        for (var g : edits.graphs.values()) refresh(g);
+    private final Map<LogicGraph, LogicGraph> derivedGraphs = new IdentityHashMap<>();
+
+    void refreshReaders(boolean normalize) {
+        derivedGraphs.clear();
+        edits.graphs.forEach(
+                (id, original) -> {
+                    var graph =
+                            normalize
+                                    ? original
+                                    : JSON.fromJson(JSON.toJson(original), LogicGraph.class);
+                    boolean changed = refresh(graph);
+                    var choices = bindingPins.get(Page.parse(id));
+                    if (choices != null) {
+                        changed |= graph.output().bindingChanges(choices);
+                        graph.output().bind(choices);
+                    }
+                    if (!normalize && changed) derivedGraphs.put(original, graph);
+                });
         for (var g : inherited.values()) refresh(g);
     }
 
@@ -87,7 +103,7 @@ public final class CombinationModel {
         instances.put(owner, new Instance(t.uuid, children));
     }
 
-    void prepare() {
+    void prepare(boolean normalize) {
         samples.clear();
         stubs.clear();
         inherited.clear();
@@ -107,7 +123,15 @@ public final class CombinationModel {
             p.objects.put(SELF, new Device(SELF, Kind.COMBINATION, "", t.name, null));
             bench(SELF, t, true);
         } else {
-            instances.putAll(edits.instances);
+            edits.instances.forEach(
+                    (id, instance) ->
+                            instances.put(
+                                    id,
+                                    normalize
+                                            ? instance
+                                            : new Instance(
+                                                    instance.template(),
+                                                    new LinkedHashMap<>(instance.children()))));
             for (var id : edits.templates.keySet()) collect(id, edits.templates);
         }
         if (edits.draft == null) refreshSearches();
@@ -406,7 +430,7 @@ public final class CombinationModel {
                                                 && e.getValue().id().equals(value.id())))
             throw new IllegalArgumentException("输入已接管或 ID 重复");
         edits.inputs.put(page.id(), value);
-        p.rebuild();
+        p.normalize();
     }
 
     public boolean canEdit(Page page) {
@@ -438,13 +462,20 @@ public final class CombinationModel {
 
     public LogicGraph graph(Page page) {
         var manual = edits.graphs.get(page.id());
-        var graph = manual != null && canEdit(page) ? manual : inherited.get(page);
+        var graph =
+                manual != null && canEdit(page)
+                        ? derivedGraphs.getOrDefault(manual, manual)
+                        : inherited.get(page);
         var choices = bindingPins.get(page);
         if (choices != null) {
             if (graph == null) {
                 graph = new LogicGraph();
                 graph.add(Op.BIND, page.owner(), page.member(), 240, 40);
                 inherited.put(page, graph);
+            }
+            if (graph == manual && graph.output().bindingChanges(choices)) {
+                graph = JSON.fromJson(JSON.toJson(graph), LogicGraph.class);
+                derivedGraphs.put(manual, graph);
             }
             graph.output().bind(choices);
         }
@@ -466,7 +497,7 @@ public final class CombinationModel {
                     .get(owner.owner())
                     .children()
                     .put(owner.member(), new Link(child, true));
-        p.rebuild();
+        p.normalize();
     }
 
     public void install(Pack pack, boolean update) {
@@ -662,6 +693,6 @@ public final class CombinationModel {
         edits.instances.putAll(all);
         edits.groups.clear();
         edits.groups.putAll(groups);
-        p.rebuild();
+        p.normalize();
     }
 }

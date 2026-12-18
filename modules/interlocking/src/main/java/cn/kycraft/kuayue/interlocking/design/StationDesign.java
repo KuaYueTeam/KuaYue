@@ -1,8 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.survey.*;
-
-import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
 import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Way;
 
@@ -88,18 +86,24 @@ public final class StationDesign {
     private record Service(UUID line, boolean up, boolean incoming) {}
 
     public StationDesign(InterlockingProject p) {
+        this(p, false);
+    }
+
+    StationDesign(InterlockingProject p, boolean initialize) {
         this.p = p;
         data = p.edits.station;
+        if (!initialize && data.routes == null)
+            throw new IllegalStateException("Station source must be initialized before derivation");
         for (var s : p.sheets) {
             String id = s.id().toString();
             sheets.put(id, s);
             if (s.stationId() != null) areas.put(id, s.name());
         }
-        if (!areas.containsKey(data.area))
+        if (initialize && !areas.containsKey(data.area))
             data.area = areas.keySet().stream().findFirst().orElse("");
         for (String area : areas.keySet()) discover(sheets.get(area));
         flanks = new StationFlanks(p);
-        if (data.routes == null) {
+        if (initialize && data.routes == null) {
             data.routes = new LinkedHashMap<>();
             for (var w : p.plan.ways.values())
                 if (!w.block() && allowed(w)) data.routes.put(w.id(), flanks.suggest(w));

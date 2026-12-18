@@ -1,0 +1,184 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import cn.kycraft.kuayue.interlocking.survey.SurveyDocument;
+import cn.kycraft.kuayue.storage.WorkVolume;
+
+import java.io.IOException;
+import java.util.*;
+
+/** Application workflow for one design session, independent of menus and players. */
+public final class DesignApplication {
+    public enum Operation {
+        LIST,
+        IMPORT,
+        OPEN,
+        UPDATE,
+        APPLY,
+        SAVE,
+        PRINT,
+        CANCEL,
+        STORE_TEMPLATE,
+        EXPORT_TEMPLATE,
+        DELETE_TEMPLATE,
+        LIBRARY
+    }
+
+    public record Snapshot(
+            String name,
+            String message,
+            List<String> files,
+            InterlockingProject project,
+            boolean imported,
+            boolean error,
+            boolean update,
+            boolean saved,
+            boolean applied,
+            boolean cancelled,
+            TemplateLibrary.Catalog catalog,
+            boolean stored) {}
+
+    public interface Host {
+        WorkVolume volume();
+
+        List<SurveyDocument> survey() throws IOException;
+
+        Map<String, CombinationTemplate.Pack> builtin() throws IOException;
+
+        String print(String name, InterlockingProject project) throws IOException;
+    }
+
+    private final Host host;
+    private final DesignFiles disk;
+    private final TemplateLibrary library;
+    private final DesignEditSession session = new DesignEditSession();
+    private InterlockingProject pending;
+    private String name = "";
+
+    public DesignApplication(Host host) {
+        this.host = Objects.requireNonNull(host);
+        disk = new DesignFiles(host.volume());
+        library = new TemplateLibrary(host.volume());
+    }
+
+    public InterlockingProject current() {
+        return session.project();
+    }
+
+    public Snapshot execute(Operation operation, String target, byte[] data) {
+        InterlockingProject send = null;
+        boolean imported = false,
+                update = false,
+                saved = false,
+                applied = false,
+                cancelled = false,
+                stored = false;
+        TemplateLibrary.Catalog catalog = null;
+        try {
+            String message;
+            switch (operation) {
+                case LIST -> message = "导入手中铁路路网图，或打开已保存工程";
+                case IMPORT, UPDATE -> {
+                    var replacement =
+                            new InterlockingProject(host.survey(), new InterlockingProject.Edits());
+                    update = operation == Operation.UPDATE;
+                    if (update) pending = replacement;
+                    else {
+                        session.open(replacement, true);
+                        pending = null;
+                        name = "";
+                        imported = true;
+                    }
+                    send = replacement;
+                    message = update ? "请核对底图差异" : "已导入 " + replacement.sheets.size() + " 幅图";
+                }
+                case APPLY -> {
+                    if (pending == null) throw new IllegalArgumentException("请重新预览底图");
+                    session.open(pending, true);
+                    pending = null;
+                    applied = true;
+                    message = "已应用底图，保存后生效";
+                }
+                case CANCEL -> {
+                    pending = null;
+                    cancelled = true;
+                    message = "已取消更新";
+                }
+                case OPEN -> {
+                    var replacement = disk.open(target);
+                    session.open(replacement, false);
+                    name = target;
+                    pending = null;
+                    send = replacement;
+                    message = "已打开 " + name;
+                }
+                case LIBRARY -> message = "组合库已刷新";
+                case DELETE_TEMPLATE -> {
+                    library.delete(target);
+                    message = "已从个人库移除";
+                }
+                case STORE_TEMPLATE, EXPORT_TEMPLATE -> {
+                    var pack = TemplateLibrary.decode(data, CombinationTemplate.Pack.class);
+                    boolean exchange = operation == Operation.EXPORT_TEMPLATE;
+                    library.save(pack, exchange);
+                    stored = !exchange;
+                    message =
+                            exchange
+                                    ? "已导出到组合交换/" + pack.root() + ".nbt"
+                                    : "已保存模板 " + pack.main().name;
+                }
+                case SAVE, PRINT -> {
+                    if (current() == null || pending != null)
+                        throw new IllegalArgumentException("请先导入或完成底图更新");
+                    var edits = DesignFiles.decodeEdits(data);
+                    if (edits.draft != null) throw new IllegalArgumentException("模板不能覆盖站场工程");
+                    var replacement = new InterlockingProject(current().sheets, edits);
+                    if (operation == Operation.PRINT) message = host.print(name, replacement);
+                    else {
+                        disk.save(target, replacement);
+                        session.open(replacement, false);
+                        name = target;
+                        saved = true;
+                        message = "已保存 " + name;
+                    }
+                }
+                default -> throw new IllegalArgumentException("无此工程操作");
+            }
+            if (switch (operation) {
+                case LIST, LIBRARY, STORE_TEMPLATE, EXPORT_TEMPLATE, DELETE_TEMPLATE -> true;
+                default -> false;
+            })
+                catalog =
+                        new TemplateLibrary.Catalog(
+                                host.builtin(), library.list(false), library.list(true));
+            return new Snapshot(
+                    name,
+                    message,
+                    disk.list(),
+                    send,
+                    imported,
+                    false,
+                    update,
+                    saved,
+                    applied,
+                    cancelled,
+                    catalog,
+                    stored);
+        } catch (IOException | RuntimeException failure) {
+            return new Snapshot(
+                    name,
+                    failure instanceof IllegalArgumentException && failure.getMessage() != null
+                            ? failure.getMessage()
+                            : "工程读写失败，请检查工作盘",
+                    List.of(),
+                    null,
+                    false,
+                    true,
+                    false,
+                    false,
+                    false,
+                    false,
+                    null,
+                    false);
+        }
+    }
+}

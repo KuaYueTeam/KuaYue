@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.design.StationDesign.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
-import cn.kycraft.kuayue.interlocking.design.StationDesign.*;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
 
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
@@ -639,8 +639,36 @@ final class StationDesk {
                 if (focus.equals(k)) {
                     ui.button(
                             "改为" + (reverse ? "定位" : "反位"),
-                            () -> changePoints(id, () -> map.put(k, !reverse)));
-                    ui.button("移除", () -> changePoints(id, () -> map.remove(k)));
+                            () ->
+                                    changePoints(
+                                            id,
+                                            () ->
+                                                    DesignOperations.routePoints(
+                                                            p(),
+                                                            id,
+                                                            k,
+                                                            guard
+                                                                    ? DesignOperations.RoutePoints
+                                                                            .GUARDS
+                                                                    : DesignOperations.RoutePoints
+                                                                            .FOLLOWERS,
+                                                            !reverse)));
+                    ui.button(
+                            "移除",
+                            () ->
+                                    changePoints(
+                                            id,
+                                            () ->
+                                                    DesignOperations.routePoints(
+                                                            p(),
+                                                            id,
+                                                            k,
+                                                            guard
+                                                                    ? DesignOperations.RoutePoints
+                                                                            .GUARDS
+                                                                    : DesignOperations.RoutePoints
+                                                                            .FOLLOWERS,
+                                                            null)));
                 }
             }
             String mode = guard ? "防护" : "带动";
@@ -704,7 +732,7 @@ final class StationDesk {
                                 .filter(k -> !k.equals(p.normal(point)))
                                 .findFirst()
                                 .orElseThrow();
-                ui.edit(() -> p.edits.normal.put(point, arm));
+                ui.edit(() -> DesignOperations.setNormal(p, point, arm));
             }
             ui.select(point);
             highlight = Set.of(span);
@@ -724,11 +752,15 @@ final class StationDesk {
                             .anyMatch(c -> id.equals(c.point()) && c.reverse());
             changePoints(
                     ui.selected,
-                    () -> {
-                        r.guards().remove(id);
-                        r.followers().remove(id);
-                        map.put(id, reverse);
-                    });
+                    () ->
+                            DesignOperations.routePoints(
+                                    p(),
+                                    ui.selected,
+                                    id,
+                                    pick.equals("防护")
+                                            ? DesignOperations.RoutePoints.GUARDS
+                                            : DesignOperations.RoutePoints.FOLLOWERS,
+                                    reverse));
             focus = id;
             highlight = approach(w, id);
             ui.status(p.name(w.id()) + " · " + pick + " " + p.name(id) + (reverse ? " 反位" : " 定位"));
@@ -801,7 +833,7 @@ final class StationDesk {
             ui.button(
                     "新增进路",
                     () -> {
-                        ui.edit(() -> p.station.add(way.id()));
+                        ui.edit(() -> DesignOperations.addRoute(p(), way.id()));
                         ui.select(way.id());
                     });
         ui.button(

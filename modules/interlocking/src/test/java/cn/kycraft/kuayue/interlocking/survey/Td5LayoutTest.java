@@ -1,5 +1,5 @@
 package cn.kycraft.kuayue.interlocking.survey;
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+
 
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
@@ -42,7 +42,8 @@ class Td5LayoutTest {
         for (String name : List.of("清河列车进路", "清河调车与二方向")) {
             var file = Path.of("src/test/resources/fixtures/qinghe/" + name + ".nbt");
             var project =
-                    DesignFiles.decode(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
+                    cn.kycraft.kuayue.interlocking.design.HistoricalDesignFixture.read(
+                            NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
             var sheet = project.sheets.getFirst();
             var board =
                     Td5Layout.generate(
@@ -97,7 +98,9 @@ class Td5LayoutTest {
     @Test
     void independentGuideButtonsPerEntry() throws Exception {
         var file = Path.of("src/test/resources/fixtures/qinghe/清河列车进路.nbt");
-        var p = DesignFiles.decode(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
+        var p =
+                cn.kycraft.kuayue.interlocking.design.HistoricalDesignFixture.read(
+                        NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
         var sheet = p.sheets.getFirst();
         var board = Td5Layout.generate(sheet, p.plan, p.edits.names, p.edits.paired);
         var guides = new HashMap<String, String>();

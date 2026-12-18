@@ -1,6 +1,7 @@
 plugins {
     id 'java-library'
     id 'net.neoforged.moddev'
+    id 'builder.kasuga.resource-compiler'
 }
 apply from: rootProject.file('gradle/feature-module.gradle')
 
@@ -9,3 +10,5 @@ dependencies { api project(':modules:signal') }
 dependencies { testImplementation project(':modules:interlocking') }
 
 dependencies { testImplementation(testFixtures(project(':modules:signal'))) }
+
+sourceSets.main.resources.srcDir 'src/compiled/resources'

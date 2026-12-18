@@ -27,12 +27,54 @@ public final class TemplateLibrary {
         }
     }
 
-    static byte[] encode(Object object) {
-        return JSON.toJson(object).getBytes(StandardCharsets.UTF_8);
+    record CatalogData(
+            Map<String, String> builtin,
+            Map<String, String> personal,
+            Map<String, String> exchange) {}
+
+    private static Map<String, String> packData(Map<String, Pack> packs) {
+        var result = new LinkedHashMap<String, String>();
+        packs.forEach(
+                (id, pack) ->
+                        result.put(
+                                id,
+                                Base64.getEncoder().encodeToString(AuthoringCodec.template(pack))));
+        return result;
     }
 
-    static <T> T decode(byte[] data, Class<T> type) {
-        return JSON.fromJson(new String(data, StandardCharsets.UTF_8), type);
+    private static Map<String, Pack> packModels(Map<String, String> packs) {
+        var result = new LinkedHashMap<String, Pack>();
+        packs.forEach(
+                (id, bytes) ->
+                        result.put(id, AuthoringCodec.template(Base64.getDecoder().decode(bytes))));
+        return result;
+    }
+
+    static byte[] encode(Object object) {
+        if (object instanceof Pack pack) return AuthoringCodec.template(pack);
+        var catalog = (Catalog) object;
+        return JSON.toJson(
+                        new CatalogData(
+                                packData(catalog.builtin()),
+                                packData(catalog.personal()),
+                                packData(catalog.exchange())))
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    static <T> T decode(byte[] bytes, Class<T> type) {
+        if (type == Pack.class) return type.cast(AuthoringCodec.template(bytes));
+        if (type != Catalog.class)
+            throw new IllegalArgumentException("Unsupported library snapshot");
+        var data = JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), CatalogData.class);
+        return type.cast(
+                new Catalog(
+                        packModels(data.builtin),
+                        packModels(data.personal),
+                        packModels(data.exchange)));
+    }
+
+    public static CombinationTemplate readTemplate(java.io.Reader reader) {
+        return AuthoringCodec.template(reader).toModel();
     }
 
     public static Map<String, Pack> builtin(ResourceManager resources) throws IOException {
@@ -43,7 +85,7 @@ public final class TemplateLibrary {
                                 "interlocking/templates", id -> id.getPath().endsWith(".json"))
                         .entrySet()) {
             try (var reader = entry.getValue().openAsReader()) {
-                var t = JSON.fromJson(reader, CombinationTemplate.class);
+                var t = readTemplate(reader);
                 definitions.put(t.uuid, t);
             }
         }

@@ -16,7 +16,9 @@ import java.util.*;
 class RelayPlantTest {
     static InterlockingProject station(String name) throws Exception {
         var file = Path.of("src/test/resources/fixtures/qinghe/" + name + ".nbt");
-        var p = DesignFiles.decode(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
+        var p =
+                cn.kycraft.kuayue.interlocking.design.HistoricalDesignFixture.read(
+                        NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
         var panel = Td5Layout.generate(p.sheets.getFirst(), p.plan, p.edits.names, p.edits.paired);
         p.edits.panels.put(panel.area(), panel);
         return new InterlockingProject(p.sheets, p.edits);

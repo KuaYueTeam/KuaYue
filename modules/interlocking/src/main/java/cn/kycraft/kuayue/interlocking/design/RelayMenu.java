@@ -106,7 +106,8 @@ final class RelayMenu implements PlayerUIMenuType.PlayerUIHolder {
     void handle(ServerPlayer p, Action a) {
         var reply = new CompoundTag();
         if (a.key.isEmpty()) {
-            reply.put("Design", DesignFiles.encode(plant.plan.project));
+            reply.put("Design", plant.plan.source());
+            reply.put("Definition", RelayPlanCodec.encode(plant.plan));
             reply.putString("Name", plant.name);
             reply.putString("Mode", type);
         } else if (frame != null && !a.key.equals("?")) {

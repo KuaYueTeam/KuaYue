@@ -88,12 +88,16 @@ public final class InterlockingProject {
         plan = edits.draft == null ? InterlockingPlan.build(sheets) : new InterlockingPlan();
         combinations = new CombinationModel(this);
         bus = new BusModel(this);
-        rebuild();
+        normalize();
         for (var e : edits.graphs.entrySet()) {
             Page page = Page.parse(e.getKey());
             Member m = definition(page);
-            if (m != null && (!e.getValue().validOutput(m.type, page.owner, page.member)
-                    || m.type == Op.OUTPUT && !Objects.equals(edits.outputs.get(page.owner), e.getValue().output().outputType)))
+            if (m != null
+                    && (!e.getValue().validOutput(m.type, page.owner, page.member)
+                            || m.type == Op.OUTPUT
+                                    && !Objects.equals(
+                                            edits.outputs.get(page.owner),
+                                            e.getValue().output().outputType)))
                 throw new IllegalArgumentException("成员输出不匹配 " + m.name);
         }
     }
@@ -106,16 +110,9 @@ public final class InterlockingProject {
 
     private final Map<String, ObjectSchema> schemas = new HashMap<>();
 
-    public void rebuild() {
-        schemas.clear();
-        departures.clear();
-        objects.clear();
-        objects.putAll(plan.devices);
-        station = new StationDesign(this);
-        enabledRoutes.clear();
-        for (var route : plan.of(Kind.ROUTE))
-            if (edits.station.routes.containsKey(route)) enabledRoutes.add(route);
-            else objects.remove(route);
+    /** Explicit source normalization at document creation and transaction commit. */
+    public void normalize() {
+        rebuild(true);
         edits.basic
                 .entrySet()
                 .removeIf(
@@ -123,6 +120,23 @@ public final class InterlockingProject {
                                 plan.ways.containsKey(e.getValue())
                                         && !edits.station.routes.containsKey(e.getValue()));
         for (var route : enabledRoutes) edits.basic.putIfAbsent(endpoints(route), route);
+        rebuild();
+    }
+
+    public void rebuild() {
+        rebuild(false);
+    }
+
+    private void rebuild(boolean initialize) {
+        schemas.clear();
+        departures.clear();
+        objects.clear();
+        objects.putAll(plan.devices);
+        station = new StationDesign(this, initialize);
+        enabledRoutes.clear();
+        for (var route : plan.of(Kind.ROUTE))
+            if (edits.station.routes.containsKey(route)) enabledRoutes.add(route);
+            else objects.remove(route);
         automatic.clear();
         buttons.clear();
         partWays.clear();
@@ -228,7 +242,7 @@ public final class InterlockingProject {
                                                 null));
                             });
         }
-        combinations.prepare();
+        combinations.prepare(initialize);
         definitions.clear();
         defaults.clear();
         for (var d : objects.values()) {
@@ -280,12 +294,13 @@ public final class InterlockingProject {
                 default -> {}
             }
         }
-        edits.outputs.forEach((owner, type) -> {
-            OutputTypes.require(type);
-            if (!objects.containsKey(owner) || plan.external.contains(owner))
-                throw new IllegalArgumentException(OutputTypes.message("owner", owner));
-            builtin(objects.get(owner), "output", Op.OUTPUT);
-        });
+        edits.outputs.forEach(
+                (owner, type) -> {
+                    OutputTypes.require(type);
+                    if (!objects.containsKey(owner) || plan.external.contains(owner))
+                        throw new IllegalArgumentException(OutputTypes.message("owner", owner));
+                    builtin(objects.get(owner), "output", Op.OUTPUT);
+                });
         combinations.resolve();
         edits.definitions.forEach(
                 (id, m) -> {
@@ -308,8 +323,8 @@ public final class InterlockingProject {
                             .put(m.key, m);
                 });
         combinations.bindings();
-        combinations.refreshReaders();
-        bus.rebuild();
+        combinations.refreshReaders(initialize);
+        bus.rebuild(initialize);
     }
 
     void install(Page page, Member m) {
@@ -325,7 +340,20 @@ public final class InterlockingProject {
         if (!k.equals("output") && edits.removed.contains(new Page(d.id(), k).id())) return;
         definitions
                 .computeIfAbsent(d.id(), a -> new LinkedHashMap<>())
-                .put(k, new Member(k, k, k.equals("output") ? type == Op.OUTPUT ? net.minecraft.network.chat.Component.translatable(type.title).getString() : type.title : k, type, false));
+                .put(
+                        k,
+                        new Member(
+                                k,
+                                k,
+                                k.equals("output")
+                                        ? type == Op.OUTPUT
+                                                ? net.minecraft.network.chat.Component.translatable(
+                                                                type.title)
+                                                        .getString()
+                                                : type.title
+                                        : k,
+                                type,
+                                false));
     }
 
     public Collection<Member> fields(String owner) {

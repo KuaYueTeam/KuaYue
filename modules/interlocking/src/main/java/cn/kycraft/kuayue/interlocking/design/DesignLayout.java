@@ -1,10 +1,9 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import static cn.kycraft.kuayue.interlocking.design.DesignMenu.Operation.*;
+import static cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
 import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
-import cn.kycraft.kuayue.interlocking.design.StationDiff;
 
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
 import com.lowdragmc.lowdraglib2.gui.ui.*;
@@ -41,7 +40,7 @@ final class DesignLayout {
     String filter = "", start = "", currentFile = "";
 
     private List<String> files = List.of();
-    private DesignMenu.Snapshot last;
+    private DesignApplication.Snapshot last;
     InterlockingProject update;
     List<String> report;
     InterlockingProject project;
@@ -316,7 +315,7 @@ final class DesignLayout {
         ask(CANCEL, "");
     }
 
-    private void ask(DesignMenu.Operation op, String name) {
+    private void ask(DesignApplication.Operation op, String name) {
         if (waiting) throw new IllegalArgumentException("正在读写工程");
         if ((op == SAVE || op == UPDATE || op == PRINT) && project == null)
             throw new IllegalArgumentException("请先导入或打开工程");
@@ -334,7 +333,7 @@ final class DesignLayout {
         send(op, name);
     }
 
-    private void send(DesignMenu.Operation op, String name) {
+    private void send(DesignApplication.Operation op, String name) {
         if (flow != null) flow.sync();
         DesignMenu.request(player, op, name, op == SAVE || op == PRINT ? project.edits : null);
         waiting = true;
@@ -481,32 +480,56 @@ final class DesignLayout {
                         || root.current.source.equals(TemplatePanel.EXCHANGE));
     }
 
-    DesignEditSession session() { return root.current.session; }
-    boolean modified() { return session().modified(); }
-    void modified(boolean value) { session().modified(value); }
+    DesignEditSession session() {
+        return root.current.session;
+    }
+
+    boolean modified() {
+        return session().modified();
+    }
+
+    void modified(boolean value) {
+        session().modified(value);
+    }
+
     private void writable() {
         if (waiting || update != null) throw new IllegalArgumentException("请先完成工作盘操作");
         if (readOnly()) throw new IllegalArgumentException("只读模板，请另存到个人库");
     }
+
     void edit(Runnable action) {
         writable();
-        try { session().edit(p -> action.run()); }
-        catch (RuntimeException failure) { project = session().project(); resetContext(); throw failure; }
-        finally {
+        try {
+            session().edit(p -> action.run());
+        } catch (RuntimeException failure) {
+            project = session().project();
+            resetContext();
+            throw failure;
+        } finally {
             project = session().project();
             root.refreshTabs(false);
             dirtyTree = dirtyInspector = true;
         }
     }
-    void undo() { restoreSnapshot(false); }
-    void redo() { restoreSnapshot(true); }
+
+    void undo() {
+        restoreSnapshot(false);
+    }
+
+    void redo() {
+        restoreSnapshot(true);
+    }
+
     private void restoreSnapshot(boolean forward) {
         if (waiting || update != null || readOnly()) return;
         if (!(forward ? session().redo() : session().undo())) return;
         project = session().project();
-        desk.reset(); trial.retain(project); panel.refresh(false);
+        desk.reset();
+        trial.retain(project);
+        panel.refresh(false);
         if (!project.objects.containsKey(selected)) select(primary());
-        root.refreshTabs(false); dirtyTree = dirtyInspector = true;
+        root.refreshTabs(false);
+        dirtyTree = dirtyInspector = true;
     }
 
     void changedGraph() {
@@ -519,10 +542,21 @@ final class DesignLayout {
 
     void mutateGraph(Runnable action) {
         writable();
-        try { session().editGraph(p -> { action.run(); changedGraph(); }); }
-        catch (RuntimeException failure) { project = session().project(); resetContext(); throw failure; }
+        try {
+            session()
+                    .editGraph(
+                            p -> {
+                                action.run();
+                                changedGraph();
+                            });
+        } catch (RuntimeException failure) {
+            project = session().project();
+            resetContext();
+            throw failure;
+        }
         dirtyInspector = true;
     }
+
     void graphEdit(Runnable action) {
         if (flow != null) flow.sync();
         mutateGraph(action);
@@ -860,7 +894,7 @@ final class DesignLayout {
                                                             .findFirst()
                                                             .orElseThrow()
                                                             .id()),
-                            arm -> edit(() -> p.edits.normal.put(id, arm)));
+                            arm -> edit(() -> DesignOperations.setNormal(p, id, arm)));
                 var value = p.edits.frog.getOrDefault(id, 0);
                 button(
                         "辙叉号数 · " + (value == 0 ? "未填" : value),
@@ -1014,7 +1048,7 @@ final class DesignLayout {
         attempt(
                 () -> {
                     String start = project.plan.ways.get(id).from();
-                    edit(() -> project.station.delete(id));
+                    edit(() -> DesignOperations.removeRoute(project, id));
                     select(start);
                     this.start = start;
                     desk.fromSignal();

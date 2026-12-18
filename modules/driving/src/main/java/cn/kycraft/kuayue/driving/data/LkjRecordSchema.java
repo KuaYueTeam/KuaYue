@@ -822,30 +822,4 @@ public final class LkjRecordSchema {
                         Component.translatable("workspace.kuayue.error.field_kind"));
         }
     }
-
-    /** Named field payload carried by the existing LDLib menu request. */
-    public static List<String> encode(Kind kind, int index, Map<String, String> values) {
-        var result = new ArrayList<>(List.of(kind.name(), Integer.toString(index)));
-        values.forEach(
-                (id, value) -> {
-                    field(kind, id);
-                    result.add(id);
-                    result.add(value);
-                });
-        return List.copyOf(result);
-    }
-
-    public static Edit decode(List<String> payload) {
-        if (payload.size() < 2 || payload.size() % 2 != 0)
-            throw new LkjWorkspace.Failure(
-                    Component.translatable("workspace.kuayue.error.field_payload"));
-        var kind = Kind.valueOf(payload.get(0));
-        int index = Integer.parseInt(payload.get(1));
-        var named = new LinkedHashMap<String, String>();
-        for (int i = 2; i < payload.size(); i += 2)
-            if (named.putIfAbsent(payload.get(i), payload.get(i + 1)) != null)
-                throw new LkjWorkspace.Failure(
-                        Component.translatable("workspace.kuayue.error.field_duplicate"));
-        return new Edit(kind, index, parse(kind, named));
-    }
 }

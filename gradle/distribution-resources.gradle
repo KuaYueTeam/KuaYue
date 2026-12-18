@@ -1,0 +1,44 @@
+// Merge processed module resources once, keeping source modules independent of assembly.
+def merge = tasks.register('mergeModuleResources') {
+    def resourceDirectories = releaseModules.collect { it.sourceSets.main.output.resourcesDir }
+    dependsOn releaseModules.collect { it.tasks.named('processResources') }
+    inputs.files(resourceDirectories)
+    def target = layout.buildDirectory.dir('merged-resources')
+    outputs.dir target
+    def fileSystem = services.get(org.gradle.api.file.FileSystemOperations)
+    def resourceTrees = resourceDirectories.collect { directory -> [root: directory, tree: fileTree(directory)] }
+    doLast {
+        def destination = target.get().asFile
+        fileSystem.delete { delete destination }
+        def buckets = [:].withDefault { [] }
+        resourceTrees.each { resources ->
+            resources.tree.each { file ->
+                def path = resources.root.toPath().relativize(file.toPath()).toString()
+                if (!(path in ['META-INF/neoforge.mods.toml', 'META-INF/mods.toml'])) buckets[path] << file
+            }
+        }
+        def deepMerge
+        deepMerge = { a, b ->
+            if (a instanceof Map && b instanceof Map) {
+                def result = new LinkedHashMap(a)
+                b.each { k, v -> result[k] = result.containsKey(k) ? deepMerge(result[k], v) : v }
+                return result
+            }
+            if (a instanceof List && b instanceof List) return (a + b).unique()
+            if (a != b) throw new GradleException("Conflicting resource values: $a / $b")
+            return a
+        }
+        buckets.each { path, files ->
+            def output = new File(destination, path)
+            output.parentFile.mkdirs()
+            if (files.size() == 1 || files.every { java.util.Arrays.equals(it.bytes, files[0].bytes) }) {
+                output.bytes = files[0].bytes
+            } else if (path.endsWith('.json')) {
+                def json = new groovy.json.JsonSlurper()
+                def merged = files.collect { json.parse(it) }.inject { a, b -> deepMerge(a, b) }
+                output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(merged))
+            } else throw new GradleException("Conflicting resource $path in $files")
+        }
+    }
+}
+tasks.named('processResources') { from merge }

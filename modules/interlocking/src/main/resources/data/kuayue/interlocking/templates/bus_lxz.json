@@ -1,122 +1,243 @@
 {
-  "uuid": "9345b9e2-a735-43fe-a510-3e13af0609e4",
-  "id": "LXZ",
-  "name": "信号检查",
-  "category": "6502 · 十一线练习",
-  "description": "从 A.11 取电，试算绿灯和红灯的选择。仅演示点灯，未编制其他联锁条件。",
-  "master": "host",
-  "roles": {
-    "host": {
-      "id": "host",
-      "name": "信号机",
-      "kind": "SIGNAL",
-      "template": "",
-      "x": 120,
-      "y": 150
-    }
-  },
-  "graphs": {
-    "host/output": {
-      "nodes": [
-        {
-          "id": 1,
-          "op": "READ",
-          "x": 10,
-          "y": 16,
-          "target": "self",
-          "port": "%十五线:A:11",
-          "reader": "CIRCUIT"
-        },
-        {
-          "id": 2,
-          "op": "TRUE",
-          "x": 10,
-          "y": 120,
-          "target": "",
-          "port": ""
-        },
-        {
-          "id": 3,
-          "op": "LAMP",
-          "x": 232,
-          "y": 38,
-          "target": "host",
-          "port": "output",
-          "sources": [
-            1,
-            2
-          ],
-          "rows": [
-            {
-              "key": "L",
-              "band": "",
-              "code": "L"
-            },
-            {
-              "key": "H",
-              "band": "",
-              "code": "H"
-            }
-          ]
-        }
-      ],
-      "last": 3
-    }
-  },
-  "board": {
-    "terminals": {
-      "A": {
-        "name": "A",
-        "right": false
-      },
-      "B": {
-        "name": "B",
-        "right": true
+  "format": "kuayue:template",
+  "version": 1,
+  "data": {
+    "uuid": "9345b9e2-a735-43fe-a510-3e13af0609e4",
+    "id": "LXZ",
+    "name": "信号检查",
+    "category": "6502 · 十一线练习",
+    "description": "从 A.11 取电，试算绿灯和红灯的选择。仅演示点灯，未编制其他联锁条件。",
+    "master": "host",
+    "roles": {
+      "host": {
+        "id": "host",
+        "name": "信号机",
+        "kind": "SIGNAL",
+        "template": "",
+        "x": 120,
+        "y": 150
       }
     },
-    "circuits": {
-      "十五线": {
-        "bundle": true,
-        "fields": [
-          "01",
-          "02",
-          "03",
-          "04",
-          "05",
-          "06",
-          "07",
-          "08",
-          "09",
-          "10",
-          "11",
-          "12",
-          "13",
-          "14",
-          "15"
+    "graphs": {
+      "host/output": {
+        "nodes": [
+          {
+            "id": 1,
+            "op": "READ",
+            "x": 10,
+            "y": 16,
+            "target": "self",
+            "port": "%十五线:A:11",
+            "reader": "CIRCUIT",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 2,
+            "op": "TRUE",
+            "x": 10,
+            "y": 120,
+            "target": "",
+            "port": "",
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "sources": [],
+            "rows": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          },
+          {
+            "id": 3,
+            "op": "LAMP",
+            "x": 232,
+            "y": 38,
+            "target": "host",
+            "port": "output",
+            "sources": [
+              1,
+              2
+            ],
+            "rows": [
+              {
+                "key": "L",
+                "band": "",
+                "code": "L"
+              },
+              {
+                "key": "H",
+                "band": "",
+                "code": "H"
+              }
+            ],
+            "range": "",
+            "combine": "",
+            "outputType": "",
+            "merged": false,
+            "extra": {},
+            "also": [],
+            "bindings": [],
+            "hiddenWires": {},
+            "initial": false,
+            "setDelayTicks": 0,
+            "resetDelayTicks": 0,
+            "conflict": "RESET"
+          }
         ],
-        "points": {},
-        "wires": [
-          {"a": "A:01", "b": "B:01", "control": 0, "inverted": false},
-          {"a": "A:02", "b": "B:02", "control": 0, "inverted": false},
-          {"a": "A:03", "b": "B:03", "control": 0, "inverted": false},
-          {"a": "A:04", "b": "B:04", "control": 0, "inverted": false},
-          {"a": "A:05", "b": "B:05", "control": 0, "inverted": false},
-          {"a": "A:06", "b": "B:06", "control": 0, "inverted": false},
-          {"a": "A:07", "b": "B:07", "control": 0, "inverted": false},
-          {"a": "A:08", "b": "B:08", "control": 0, "inverted": false},
-          {"a": "A:09", "b": "B:09", "control": 0, "inverted": false},
-          {"a": "A:10", "b": "B:10", "control": 0, "inverted": false},
-          {"a": "A:12", "b": "B:12", "control": 0, "inverted": false},
-          {"a": "A:13", "b": "B:13", "control": 0, "inverted": false},
-          {"a": "A:14", "b": "B:14", "control": 0, "inverted": false},
-          {"a": "A:15", "b": "B:15", "control": 0, "inverted": false}
-        ],
-        "feeds": [],
-        "logic": {
-          "nodes": [],
-          "last": 0
+        "sequence": 3
+      }
+    },
+    "board": {
+      "terminals": {
+        "A": {
+          "name": "A",
+          "right": false
+        },
+        "B": {
+          "name": "B",
+          "right": true
+        }
+      },
+      "circuits": {
+        "十五线": {
+          "bundle": true,
+          "fields": [
+            "01",
+            "02",
+            "03",
+            "04",
+            "05",
+            "06",
+            "07",
+            "08",
+            "09",
+            "10",
+            "11",
+            "12",
+            "13",
+            "14",
+            "15"
+          ],
+          "points": {},
+          "wires": [
+            {
+              "a": "A:01",
+              "b": "B:01",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:02",
+              "b": "B:02",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:03",
+              "b": "B:03",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:04",
+              "b": "B:04",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:05",
+              "b": "B:05",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:06",
+              "b": "B:06",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:07",
+              "b": "B:07",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:08",
+              "b": "B:08",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:09",
+              "b": "B:09",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:10",
+              "b": "B:10",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:12",
+              "b": "B:12",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:13",
+              "b": "B:13",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:14",
+              "b": "B:14",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "A:15",
+              "b": "B:15",
+              "control": 0,
+              "inverted": false
+            }
+          ],
+          "feeds": [],
+          "logic": {
+            "nodes": [],
+            "sequence": 0
+          }
         }
       }
-    }
+    },
+    "parentRole": "",
+    "interfaces": {},
+    "searches": [],
+    "opposite": [],
+    "samples": {},
+    "definitions": {},
+    "inputs": {}
   }
 }

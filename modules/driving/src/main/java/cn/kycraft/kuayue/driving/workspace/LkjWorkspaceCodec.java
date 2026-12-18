@@ -13,6 +13,33 @@ public final class LkjWorkspaceCodec {
     public static CompoundTag writeRequest(LkjWorkspace.Request request) {
         var tag = new CompoundTag();
         tag.putLong("sequence", request.sequence());
+        tag.putLong("revision", request.revision());
+        if (request.record() != null) {
+            var change = new CompoundTag();
+            change.putString("kind", request.record().kind().name());
+            change.putString("identity", request.record().identity());
+            var fields = new CompoundTag();
+            request.record().fields().forEach(fields::putString);
+            change.put("fields", fields);
+            tag.put("record", change);
+        }
+        if (request.branch() != null) {
+            var branch = request.branch();
+            var value = new CompoundTag();
+            value.putString("action", branch.action().name());
+            var tracks = new ListTag();
+            branch.tracks().forEach(id -> tracks.add(StringTag.valueOf(id.toString())));
+            value.put("tracks", tracks);
+            if (branch.choice() != null) value.putUUID("choice", branch.choice());
+            if (branch.draft() != null) {
+                value.putString("number", branch.draft().number());
+                value.putString("journey", branch.draft().journey());
+                value.putString("direction", branch.draft().direction());
+                if (branch.draft().signalId() != null)
+                    value.putUUID("signal", branch.draft().signalId());
+            }
+            tag.put("branch", value);
+        }
         tag.putString("operation", request.operation().name());
         if (request.route() != null) tag.putUUID("route", request.route());
         var values = new ListTag();
@@ -27,14 +54,56 @@ public final class LkjWorkspaceCodec {
             throw new IllegalArgumentException("Too many workspace arguments");
         return new LkjWorkspace.Request(
                 tag.getLong("sequence"),
+                tag.getLong("revision"),
                 LkjWorkspace.Operation.valueOf(tag.getString("operation")),
                 tag.hasUUID("route") ? tag.getUUID("route") : null,
-                values.stream().map(Tag::getAsString).toList());
+                values.stream().map(Tag::getAsString).toList(),
+                readRecord(tag),
+                readBranch(tag));
+    }
+
+    private static LkjWorkspace.BranchChange readBranch(CompoundTag tag) {
+        if (!tag.contains("branch")) return null;
+        var value = tag.getCompound("branch");
+        var action = LkjWorkspace.BranchAction.valueOf(value.getString("action"));
+        var tracks = value.getList("tracks", Tag.TAG_STRING);
+        if (tracks.size() > 1024) throw new IllegalArgumentException("Too many branch tracks");
+        return new LkjWorkspace.BranchChange(
+                action,
+                tracks.stream().map(v -> UUID.fromString(v.getAsString())).toList(),
+                value.hasUUID("choice") ? value.getUUID("choice") : null,
+                action == LkjWorkspace.BranchAction.DELETE
+                        ? null
+                        : new LkjBranchEdits.Draft(
+                                value.getString("number"),
+                                value.getString("journey"),
+                                value.getString("direction"),
+                                value.hasUUID("signal") ? value.getUUID("signal") : null));
+    }
+
+    private static LkjWorkspace.RecordChange readRecord(CompoundTag tag) {
+        if (!tag.contains("record")) return null;
+        var record = tag.getCompound("record");
+        var fields = new LinkedHashMap<String, String>();
+        var values = record.getCompound("fields");
+        if (values.size() > 64) throw new IllegalArgumentException("Too many record fields");
+        for (String key : values.getAllKeys()) {
+            String value = values.getString(key);
+            if (key.length() > 64 || value.length() > 2048)
+                throw new IllegalArgumentException("Record field too long");
+            fields.put(key, value);
+        }
+        return new LkjWorkspace.RecordChange(
+                LkjProjectEdits.Kind.valueOf(record.getString("kind")),
+                record.getString("identity"),
+                fields);
     }
 
     public static CompoundTag writeSnapshot(LkjWorkspace.Snapshot view) {
         var tag = new CompoundTag();
         tag.putLong("sequence", view.sequence());
+        tag.putLong("revision", view.revision());
+        tag.putBoolean("conflict", view.conflict());
         if (view.operation() != null) tag.putString("operation", view.operation().name());
         tag.putBoolean("failed", view.failed());
         tag.put("project", LkjDataCodec.writeProject(view.project()));
@@ -90,6 +159,8 @@ public final class LkjWorkspaceCodec {
         }
         return new LkjWorkspace.Snapshot(
                 tag.getLong("sequence"),
+                tag.getLong("revision"),
+                tag.getBoolean("conflict"),
                 tag.contains("operation")
                         ? LkjWorkspace.Operation.valueOf(tag.getString("operation"))
                         : null,

@@ -19,6 +19,7 @@ import java.util.*;
 
 final class RelayWorld extends SavedData {
     final Map<UUID, RelayPlant> plants = new LinkedHashMap<>();
+    private final List<CompoundTag> rejected = new ArrayList<>();
 
     static RelayWorld get(ServerLevel level) {
         return level.getDataStorage()
@@ -26,11 +27,23 @@ final class RelayWorld extends SavedData {
                         new Factory<>(RelayWorld::new, RelayWorld::load), "kuayue_relay_plants");
     }
 
-    private static RelayWorld load(CompoundTag tag, HolderLookup.Provider registry) {
+    static RelayWorld load(CompoundTag tag, HolderLookup.Provider registry) {
         var world = new RelayWorld();
         for (var entry : tag.getList("Plants", Tag.TAG_COMPOUND)) {
-            var plant = RelayPlant.load((CompoundTag) entry);
-            world.plants.put(plant.id, plant);
+            var record = (CompoundTag) entry;
+            try {
+                var plant = RelayPlant.load(record);
+                if (world.plants.putIfAbsent(plant.id, plant) != null)
+                    throw new IllegalArgumentException("Duplicate relay installation " + plant.id);
+            } catch (RuntimeException failure) {
+                world.rejected.add(record.copy());
+                org.slf4j.LoggerFactory.getLogger(RelayWorld.class)
+                        .error(
+                                "Cannot load relay installation '{}'. Keeping its original data"
+                                    + " without activating it.",
+                                record.getString("Name"),
+                                failure);
+            }
         }
         return world;
     }
@@ -39,6 +52,7 @@ final class RelayWorld extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registry) {
         var records = new ListTag();
         plants.values().forEach(plant -> records.add(plant.save()));
+        rejected.forEach(record -> records.add(record.copy()));
         tag.put("Plants", records);
         return tag;
     }

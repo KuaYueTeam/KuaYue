@@ -7,11 +7,9 @@ import static cn.kycraft.kuayue.interlocking.survey.SurveyFixtures.station;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.kycraft.kuayue.storage.PathWorkVolume;
 import cn.kycraft.kuayue.interlocking.design.*;
 import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
-
-import com.google.gson.Gson;
+import cn.kycraft.kuayue.storage.PathWorkVolume;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,12 +23,9 @@ class CombinationLibraryTest {
         try (var in =
                 CombinationLibraryTest.class.getResourceAsStream(
                         "/data/kuayue/interlocking/templates/" + name + ".json")) {
-            return new Gson()
-                    .fromJson(
-                            new InputStreamReader(
-                                    Objects.requireNonNull(in),
-                                    java.nio.charset.StandardCharsets.UTF_8),
-                            CombinationTemplate.class);
+            return TemplateLibrary.readTemplate(
+                    new InputStreamReader(
+                            Objects.requireNonNull(in), java.nio.charset.StandardCharsets.UTF_8));
         }
     }
 

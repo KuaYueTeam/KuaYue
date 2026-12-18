@@ -33,6 +33,12 @@ public final class DesignOperations {
         p.edits.inputs.keySet().removeIf(k -> k.startsWith(id + "/"));
         p.edits.groups.remove(id);
         p.edits.names.remove(id);
+        p.edits.outputs.remove(id);
+        p.edits.paired.entrySet().removeIf(e -> e.getKey().equals(id) || e.getValue().equals(id));
+        p.edits.normal.remove(id);
+        p.edits.frog.remove(id);
+        p.edits.removed.remove(id);
+        p.edits.enemies.removeIf(pair -> pair.startsWith(id + "/") || pair.endsWith("/" + id));
         p.edits.definitions.keySet().removeIf(k -> k.startsWith(id + "/"));
         p.edits.graphs.keySet().removeIf(k -> k.startsWith(id + "/"));
         p.edits.placement.remove(id);
@@ -94,6 +100,94 @@ public final class DesignOperations {
         }
         project.edits.graphs.put(page.id(), graph);
         project.refreshSchema(page.owner());
+    }
+
+    public static void removeTemplate(InterlockingProject p, String root) {
+        if (!p.edits.templates.containsKey(root)) throw new IllegalArgumentException("模板已移除");
+        if (p.edits.instances.values().stream().anyMatch(i -> i.template().equals(root))
+                || p.edits.templates.values().stream()
+                        .flatMap(t -> t.roles.values().stream())
+                        .anyMatch(r -> r.template().equals(root)))
+            throw new IllegalArgumentException("模板仍被引用");
+        p.edits.templates.remove(root);
+    }
+
+    public static void refreshTemplateChild(InterlockingProject p, CombinationTemplate.Pack pack) {
+        var draft = Objects.requireNonNull(p.edits.draft, "请先打开模板");
+        var next = new LinkedHashMap<>(p.edits.templates);
+        pack.checked()
+                .templates()
+                .forEach(
+                        (id, template) -> {
+                            if (id.equals(pack.root()) || !next.containsKey(id))
+                                next.put(id, template.copy());
+                        });
+        next.put(draft.uuid, draft);
+        var checked = CombinationTemplate.collect(draft.uuid, next);
+        p.edits.templates.clear();
+        checked.templates()
+                .forEach(
+                        (id, template) -> {
+                            if (!id.equals(checked.root())) p.edits.templates.put(id, template);
+                        });
+    }
+
+    public static void removeTemplateRole(InterlockingProject p, String role) {
+        var draft = Objects.requireNonNull(p.edits.draft, "请先打开模板");
+        if (!draft.roles.containsKey(role)) throw new IllegalArgumentException("角色已移除");
+        draft.roles.remove(role);
+        draft.samples.remove(role);
+        if (draft.master.equals(role)) draft.master = "";
+        draft.searches.remove(role);
+        draft.opposite.remove(role);
+        draft.interfaces.remove(role);
+        if (draft.parentRole.equals(role)) draft.parentRole = "";
+        p.edits
+                .graphs
+                .keySet()
+                .removeIf(
+                        path ->
+                                path.startsWith(role + "/")
+                                        || path.equals(
+                                                CombinationTemplate.SELF
+                                                        + "/"
+                                                        + CombinationTemplate.binding(role)));
+        p.edits.inputs.keySet().removeIf(path -> path.startsWith(role + "/"));
+        p.edits.definitions.keySet().removeIf(path -> path.startsWith(role + "/"));
+    }
+
+    public enum RoutePoints {
+        GUARDS,
+        FOLLOWERS
+    }
+
+    public static void addRoute(InterlockingProject p, String route) {
+        p.station.add(route);
+    }
+
+    public static void removeRoute(InterlockingProject p, String route) {
+        if (!p.station.data.routes.containsKey(route)) throw new IllegalArgumentException("进路已移除");
+        p.station.delete(route);
+    }
+
+    public static void routePoints(
+            InterlockingProject p, String route, String points, RoutePoints role, Boolean reverse) {
+        var way = p.plan.ways.get(route);
+        var data = p.station.data.routes.get(route);
+        if (way == null || data == null) throw new IllegalArgumentException("进路已移除");
+        if (!p.plan.arms.containsKey(points) || way.points().containsKey(points))
+            throw new IllegalArgumentException("请选择进路外道岔");
+        data.guards().remove(points);
+        data.followers().remove(points);
+        if (reverse != null)
+            (role == RoutePoints.GUARDS ? data.guards() : data.followers()).put(points, reverse);
+    }
+
+    public static void setNormal(InterlockingProject p, String points, String arm) {
+        requireObject(p, points);
+        var options = p.plan.arms.getOrDefault(points, List.of());
+        if (!options.contains(arm)) throw new IllegalArgumentException("请选择有效的道岔方向");
+        p.edits.normal.put(points, arm);
     }
 
     private static void requireEditablePage(

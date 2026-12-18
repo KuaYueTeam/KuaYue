@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
-import static cn.kycraft.kuayue.interlocking.design.DesignMenu.Operation.*;
+import static cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation.*;
 
 import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
 
@@ -107,7 +107,7 @@ final class TemplatePanel {
         };
     }
 
-    private void send(DesignMenu.Operation op, String name, byte[] data) {
+    private void send(DesignApplication.Operation op, String name, byte[] data) {
         if (ui.busy()) throw new IllegalArgumentException("请等待当前操作完成");
         DesignMenu.send(ui.player, op, name, data);
         ui.waiting = true;
@@ -117,7 +117,7 @@ final class TemplatePanel {
         ui.attempt(() -> send(LIBRARY, "", new byte[0]));
     }
 
-    void received(DesignMenu.Snapshot result) {
+    void received(DesignApplication.Snapshot result) {
         if (result.catalog() != null) {
             catalog = result.catalog();
             preview = false;
@@ -237,24 +237,11 @@ final class TemplatePanel {
                                             send(DELETE_TEMPLATE, pack.root(), new byte[0]);
                                         else {
                                             var p = station();
-                                            if (p.edits.instances.values().stream()
-                                                            .anyMatch(
-                                                                    i ->
-                                                                            i.template()
-                                                                                    .equals(
-                                                                                            pack
-                                                                                                    .root()))
-                                                    || p.edits.templates.values().stream()
-                                                            .flatMap(t -> t.roles.values().stream())
-                                                            .anyMatch(
-                                                                    r ->
-                                                                            r.template()
-                                                                                    .equals(
-                                                                                            pack
-                                                                                                    .root())))
-                                                throw new IllegalArgumentException("模板仍被引用");
                                             ui.root.openDocument(ui.root.home);
-                                            ui.edit(() -> p.edits.templates.remove(pack.root()));
+                                            ui.edit(
+                                                    () ->
+                                                            DesignOperations.removeTemplate(
+                                                                    p, pack.root()));
                                         }
                                     }));
         }
@@ -262,26 +249,7 @@ final class TemplatePanel {
     }
 
     private void refreshChild(Pack pack) {
-        var edits = ui.project.edits;
-        var next = new LinkedHashMap<>(edits.templates);
-        pack.checked()
-                .templates()
-                .forEach(
-                        (id, t) -> {
-                            if (id.equals(pack.root()) || !next.containsKey(id))
-                                next.put(id, t.copy());
-                        });
-        next.put(edits.draft.uuid, edits.draft);
-        var checked = collect(edits.draft.uuid, next);
-        ui.edit(
-                () -> {
-                    edits.templates.clear();
-                    checked.templates()
-                            .forEach(
-                                    (id, t) -> {
-                                        if (!id.equals(checked.root())) edits.templates.put(id, t);
-                                    });
-                });
+        ui.edit(() -> DesignOperations.refreshTemplateChild(ui.project, pack));
         ui.status("已更新子组合 " + pack.main().name);
     }
 
@@ -509,35 +477,7 @@ final class TemplatePanel {
                         "移除角色",
                         () -> {
                             ui.select(SELF);
-                            ui.edit(
-                                    () -> {
-                                        t.roles.remove(key);
-                                        t.samples.remove(key);
-                                        if (t.master.equals(key)) t.master = "";
-                                        t.searches.remove(key);
-                                        t.opposite.remove(key);
-                                        t.interfaces.remove(key);
-                                        if (t.parentRole.equals(key)) t.parentRole = "";
-                                        p.edits
-                                                .graphs
-                                                .keySet()
-                                                .removeIf(
-                                                        path ->
-                                                                path.startsWith(key + "/")
-                                                                        || path.equals(
-                                                                                SELF
-                                                                                        + "/"
-                                                                                        + binding(
-                                                                                                key)));
-                                        p.edits
-                                                .inputs
-                                                .keySet()
-                                                .removeIf(path -> path.startsWith(key + "/"));
-                                        p.edits
-                                                .definitions
-                                                .keySet()
-                                                .removeIf(path -> path.startsWith(key + "/"));
-                                    });
+                            ui.edit(() -> DesignOperations.removeTemplateRole(p, key));
                         });
             }
         }
