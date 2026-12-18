@@ -1,8 +1,0 @@
-{
-  "kuayue": [
-    "models/block/drive/*.geo.json",
-    "models/block/seats/double_driver_seat.geo.json",
-    "models/semaphore/semaphore_*.bbmodel",
-    "models/semaphore/bulb/semaphore_*.bbmodel"
-  ]
-}

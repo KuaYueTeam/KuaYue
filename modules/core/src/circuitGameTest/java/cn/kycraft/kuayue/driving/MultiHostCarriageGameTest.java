@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.storage.WorkFiles;
+
 import cn.kycraft.kuayue.driving.data.*;
 
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
@@ -64,7 +66,7 @@ public final class MultiHostCarriageGameTest {
         CarriageContraptionEntity entity;
         TrainDeviceManager manager;
         MonitorDeviceSystem monitors;
-        LkjFileArea[] loadedFiles;
+        WorkFiles[] loadedFiles;
 
         Example(GameTestHelper helper) {
             h = helper;
@@ -270,7 +272,7 @@ public final class MultiHostCarriageGameTest {
 
         void downloadAndRestart() {
             try {
-                loadedFiles = new LkjFileArea[] {routeFiles(1, 4, 100), routeFiles(2, 8, 200)};
+                loadedFiles = new WorkFiles[] {routeFiles(1, 4, 100), routeFiles(2, 8, 200)};
             } catch (IOException e) {
                 throw new IllegalStateException(e);
             }
@@ -593,7 +595,7 @@ public final class MultiHostCarriageGameTest {
     }
 
     /** Independent example data for a future tutorial; no world position enters the runtime. */
-    public static LkjFileArea routeFiles(int number, double limit, double alignment)
+    public static WorkFiles routeFiles(int number, double limit, double alignment)
             throws IOException {
         UUID a = UUID.randomUUID(), b = UUID.randomUUID(), route = UUID.randomUUID();
         var data =

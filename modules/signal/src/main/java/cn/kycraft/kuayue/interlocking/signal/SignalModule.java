@@ -1,0 +1,152 @@
+package cn.kycraft.kuayue.interlocking.signal;
+
+import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.interlocking.signal.passing.*;
+import cn.kycraft.kuayue.interlocking.signal.shunt.*;
+import cn.kycraft.kuayue.interlocking.signal.turnout.*;
+import cn.kycraft.kuayue.interlocking.survey.*;
+import lib.kasuga.registration.minecraft.item.ItemReg;
+import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounter;
+import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounterBlock;
+import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounterBlockEntity;
+import cn.kycraft.kuayue.interlocking.signal.circuit.*;
+import cn.kycraft.kuayue.interlocking.signal.entry.StationEntry;
+import cn.kycraft.kuayue.interlocking.signal.entry.StationEntryBlock;
+import cn.kycraft.kuayue.interlocking.signal.entry.StationEntryBlockEntity;
+import cn.kycraft.kuayue.interlocking.signal.platform.StationExit;
+import cn.kycraft.kuayue.interlocking.signal.platform.StationExitBlock;
+import cn.kycraft.kuayue.interlocking.signal.platform.StationExitBlockEntity;
+import io.micronaut.context.annotation.Context;
+import jakarta.annotation.PostConstruct;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
+import lib.kasuga.create.content.train.device.TrainDeviceRegistry;
+import lib.kasuga.create.content.train.device.TrainDeviceSystemType;
+import lib.kasuga.create.content.train.signal.BoundarySegmentRegistry;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+
+import java.util.Optional;
+
+@Context()
+public class SignalModule {
+    public static SignalDeviceRegistry<StationEntryBlock, StationEntryBlockEntity, StationEntry> STATION_ENTRY =
+            new SignalDeviceRegistry<>(
+                    "station_entry",
+                    StationEntryBlock::new,
+                    StationEntryBlockEntity::new,
+                    StationEntry::new
+            ).setParent(KuaYue.REGISTRY);
+
+    public static SignalDeviceRegistry<StationExitBlock, StationExitBlockEntity, StationExit> STATION_EXIT =
+            new SignalDeviceRegistry<>(
+                    "station_exit",
+                    StationExitBlock::new,
+                    StationExitBlockEntity::new,
+                    StationExit::new
+            ).setParent(KuaYue.REGISTRY);
+
+    public static SignalDeviceRegistry<TrackInsulatorBlock, TrackInsulatorBlockEntity, TrackInsulator> INSULATOR =
+            new SignalDeviceRegistry<>(
+                    "track_insulator",
+                    TrackInsulatorBlock::new,
+                    TrackInsulatorBlockEntity::new,
+                    TrackInsulator::new
+            ).setParent(KuaYue.REGISTRY);
+
+    public static final SignalDeviceRegistry<LogicalTurnoutBlock, LogicalTurnoutBlockEntity, LogicalTurnout> LOGICAL_TURNOUT =
+            new SignalDeviceRegistry<>("logical_turnout", LogicalTurnoutBlock::new, LogicalTurnoutBlockEntity::new,
+                    LogicalTurnout::new,TurnoutItem::new).setParent(KuaYue.REGISTRY);
+
+    public static final SignalDeviceRegistry<PassingSignalBlock, PassingSignalBlockEntity, PassingSignal> PASSING_SIGNAL =
+            new SignalDeviceRegistry<>("passing_signal", PassingSignalBlock::new, PassingSignalBlockEntity::new,
+                    PassingSignal::new).setParent(KuaYue.REGISTRY);
+
+    public static final SignalDeviceRegistry<ShuntSignalBlock, ShuntSignalBlockEntity, ShuntSignal> SHUNT_SIGNAL =
+            new SignalDeviceRegistry<>("shunt_signal", ShuntSignalBlock::new, ShuntSignalBlockEntity::new,
+                    ShuntSignal::new).setParent(KuaYue.REGISTRY);
+
+    public static final SignalDeviceRegistry<AxleCounterBlock, AxleCounterBlockEntity, AxleCounter> AXLE_COUNTER =
+            new SignalDeviceRegistry<>("axle_counter", AxleCounterBlock::new, AxleCounterBlockEntity::new,
+                    AxleCounter::new).setParent(KuaYue.REGISTRY);
+
+    public static final ItemReg<Item> CRANK =
+            ItemReg.of("turnout_crank", properties -> new Item(properties.stacksTo(1))).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
+
+    public static final ItemReg<SurveyPaper> STATION_PLAN =
+            ItemReg.of("station_plan", SurveyPaper::new).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
+    public static final ItemReg<SurveyPaper> RAILWAY_ATLAS =
+            ItemReg.of("railway_atlas", SurveyPaper::new).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
+
+    public static final ItemReg<LineApproval> LINE_APPROVAL =
+            ItemReg.of("line_approval", LineApproval::draft).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
+    public static final ItemReg<LineApproval> BLANK_LINE_CARD =
+            ItemReg.of("blank_line_card", LineApproval::new).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
+    public static final ItemReg<LineApproval> PENDING_LINE_CARD =
+            ItemReg.of("pending_line_card", LineApproval::new).setParent(KuaYue.REGISTRY);
+    public static final ItemReg<LineApproval> LINE_CARD =
+            ItemReg.of("line_card", LineApproval::new).setParent(KuaYue.REGISTRY);
+    public static final ItemReg<Item> SEAL =
+            ItemReg.of("seal", properties -> new Item(properties.stacksTo(1))).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
+
+    public static ResourceLocation INSULATOR_SEGMENT_ID =  ResourceLocation.tryBuild(KuaYue.MODID, "track_circuit");
+
+    @Inject() @Named("modEventBus")
+    IEventBus eventBus;
+    @Inject @Named("forgeEventBus")
+    IEventBus forgeEventBus;
+    @Inject
+    Optional<SurveyDesignEditor> designEditor;
+
+    @PostConstruct
+    public void init() {
+        eventBus.addListener(RegisterPayloadHandlersEvent.class, SurveyInput::register);
+        eventBus.addListener(RegisterPayloadHandlersEvent.class, PaperPacket::register);
+        eventBus.addListener(RegisterPayloadHandlersEvent.class, TurnoutItem::register);
+        eventBus.addListener(RegisterPayloadHandlersEvent.class, SignalConfigurationPackets::register);
+        this.eventBus.addListener(this::onFMLCommonSetupEvent);
+        this.eventBus.addListener(RegisterEvent.class, e->e.register(Registries.SOUND_EVENT, registry->
+                registry.register(LogicalTurnoutBlockEntity.MOTOR.getLocation(),LogicalTurnoutBlockEntity.MOTOR)));
+        this.eventBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
+            if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+                event.accept(SHUNT_SIGNAL.getBlock().getEntry());
+                event.accept(LOGICAL_TURNOUT.getBlock().getEntry());
+            }
+        });
+        this.eventBus.addListener(RegisterEvent.class, event -> event.register(Registries.RECIPE_SERIALIZER,
+                ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "copy_survey_document"), () -> CopySurveyDocument.SERIALIZER));
+        PaperMenu.register(designEditor.orElse(null));
+        SignalConfigurationMenu.register();
+        forgeEventBus.addListener(SignalConfigurationMenu::tick);
+        forgeEventBus.addListener(PaperMenu::sync);
+        forgeEventBus.addListener(PaperMenu::close);
+        forgeEventBus.addListener(LineApproval::updateAnvil);
+        forgeEventBus.addListener(TrainSignalCollector::collectPhysicalContacts);
+        forgeEventBus.addListener(TrainSignalCollector::publishChanges);
+    }
+
+    public TrainDeviceSystemType<BogeyCircuitConnectorDevice> BOGEY_CIRCUIT_CONNECTOR =
+            new TrainDeviceSystemType<>(BogeyCircuitConnectorDevice::new);
+
+    public void onFMLCommonSetupEvent(FMLCommonSetupEvent event) {
+        BoundarySegmentRegistry.register(
+                INSULATOR_SEGMENT_ID,
+                INSULATOR.getEdgePoint().getEntry(),
+                TrackCircuitSegment::new
+        );
+
+        TrainDeviceRegistry.register(
+                ResourceLocation.tryBuild(KuaYue.MODID, "bogey_circuit_connector"),
+                BOGEY_CIRCUIT_CONNECTOR,
+                true
+        );
+    }
+
+}

@@ -1,4 +1,5 @@
 package cn.kycraft.kuayue.interlocking.survey;
+import cn.kycraft.kuayue.driving.survey.LkjSurveyImport;
 
 import cn.kycraft.kuayue.driving.data.LkjData;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
@@ -111,7 +112,7 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
                         && combined.configuration().equals(SignalConfiguration.Preset.EXIT_SHUNT.configuration()),
                 "出站兼调车仍属出站，改回普通出站后存档图纸保留月白灯");
         var project =
-                LkjSurveyImport.extract(
+                cn.kycraft.kuayue.driving.survey.SurveyImportGameTestAccess.extract(
                         LkjData.Project.empty("通过信号快照提取"),
                         List.of(restored),
                         restored.routes().stream()

@@ -1,0 +1,433 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import cn.kycraft.kuayue.interlocking.survey.*;
+
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
+import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+/** Diff two automatic projections. User route membership is never used as the old projection. */
+public final class StationDiff {
+    public enum Type {
+        ADD("新增", 0xff70d596),
+        CHANGE("修改", 0xffedb563),
+        REMOVE("移除", 0xffe16f76),
+        CONFLICT("冲突", 0xffc495eb);
+        public final String title;
+        public final int color;
+
+        Type(String title, int color) {
+            this.title = title;
+            this.color = color;
+        }
+    }
+
+    public record Fact(String id, String name, String field, String value, String display) {
+        String key() {
+            return id + "/" + field;
+        }
+    }
+
+    public record Change(
+            String key, Type type, Fact before, Fact after, String current, boolean optional) {
+        public Fact subject() {
+            return after == null ? before : after;
+        }
+
+        public String description() {
+            return subject().name
+                    + " · "
+                    + subject().field
+                    + "  "
+                    + (before == null ? "—" : before.display)
+                    + " → "
+                    + (after == null ? "—" : after.display)
+                    + (current.isEmpty() ? "" : "  · " + current);
+        }
+    }
+
+    public final List<Change> changes = new ArrayList<>();
+    public final Set<String> selected = new LinkedHashSet<>();
+    private final Set<String> retained = new HashSet<>();
+    private final InterlockingProject next;
+    private final Map<String, Fact> proposed;
+    private static final String ROUTE = "进路", PROTECT = "防护道岔";
+
+    private static String name(InterlockingProject p, String id) {
+        var d = p.plan.devices.get(id);
+        return p.edits.names.getOrDefault(
+                id, d == null ? "已移除 " + id.substring(0, Math.min(6, id.length())) : d.title());
+    }
+
+    private static void put(
+            Map<String, Fact> map,
+            String id,
+            String name,
+            String field,
+            String value,
+            String text) {
+        var f = new Fact(id, name, field, value, text);
+        map.put(f.key(), f);
+    }
+
+    private static String show(InterlockingProject p, Map<String, Boolean> points) {
+        return points.isEmpty()
+                ? "无"
+                : points.entrySet().stream()
+                        .map(e -> name(p, e.getKey()) + (e.getValue() ? "反" : "定"))
+                        .sorted()
+                        .collect(Collectors.joining("、"));
+    }
+
+    private static String encode(Map<String, Boolean> points) {
+        return new TreeMap<>(points)
+                .entrySet().stream()
+                        .map(e -> e.getKey() + (e.getValue() ? "-" : "+"))
+                        .collect(Collectors.joining(","));
+    }
+
+    static Map<String, Fact> facts(InterlockingProject p, StationDesign s) {
+        var map = new LinkedHashMap<String, Fact>();
+        for (var d : p.plan.devices.values()) {
+            String id = d.id(), name = name(p, id);
+            switch (d.kind()) {
+                case SIGNAL -> {
+                    var g = p.plan.signals.get(id);
+                    String lamps = String.join(" ", p.lamps(id));
+                    int indicator = g.configuration() == null ? 0 : g.configuration().indicator();
+                    put(
+                            map,
+                            id,
+                            name,
+                            "信号机",
+                            g.kind() + "/" + g.number() + "/" + g.configuration(),
+                            name
+                                    + " "
+                                    + lamps
+                                    + " 表示器 "
+                                    + (indicator == 0 ? "自动" : indicator < 0 ? "无" : indicator));
+                }
+                case POINTS -> {
+                    String paired = p.edits.paired.getOrDefault(id, "");
+                    var arm = p.normal(id);
+                    var fork = s.flanks.forks.get(id);
+                    String pos =
+                            fork == null
+                                    ? "定位 " + (p.plan.arms.get(id).indexOf(arm) + 1)
+                                    : "定位通向 "
+                                            + name(
+                                                    p,
+                                                    p.plan.spans.get(fork.normal().span()).track());
+                    put(
+                            map,
+                            id,
+                            name,
+                            "定位与双动",
+                            arm + "/" + paired + "/" + p.edits.frog.get(id),
+                            pos + " · " + (paired.isEmpty() ? "单动" : name(p, paired) + " 双动"));
+                }
+                case STOCK -> {
+                    var members = p.plan.members.getOrDefault(id, List.of());
+                    String use = s.stockUse.getOrDefault(id, "");
+                    put(
+                            map,
+                            id,
+                            name,
+                            "股道边界",
+                            name + "/" + members + "/" + use,
+                            name
+                                    + " "
+                                    + use
+                                    + " "
+                                    + members.stream()
+                                            .map(k -> name(p, k))
+                                            .collect(Collectors.joining("、")));
+                }
+                default -> {}
+            }
+        }
+        for (var e : s.ends.values()) {
+            String id = e.gate();
+            var a = s.profile(id);
+            String detail =
+                    s.title(id)
+                            + " "
+                            + s.use(id).title
+                            + " "
+                            + a.block().title
+                            + (a.reverse() ? " 可反向" : "")
+                            + (a.minor() ? " 次要线路" : "");
+            put(
+                    map,
+                    id,
+                    name(p, id),
+                    "线路制式",
+                    s.line(id) + "/" + s.use(id) + "/" + a + "/" + e.service() + "/" + e.side(),
+                    detail);
+            put(
+                    map,
+                    id,
+                    name(p, id),
+                    "区间衔接",
+                    e.interval() + "/" + e.neighbor() + "/" + e.issue(),
+                    e.issue().isEmpty()
+                            ? (e.interval().isEmpty()
+                                    ? "未测绘"
+                                    : name(p, e.interval())
+                                            + " → "
+                                            + (e.neighbor().isEmpty()
+                                                    ? "邻站未测绘"
+                                                    : name(p, e.neighbor())))
+                            : e.issue());
+        }
+        var outward = new LinkedHashMap<String, List<Way>>();
+        for (var w : p.plan.ways.values()) {
+            if (w.block() || !s.allowed(w)) continue;
+            if (s.ends.containsKey(w.to())
+                    && p.plan.signals.get(w.from()).kind() == SurveyRails.SignalKind.EXIT)
+                outward.computeIfAbsent(w.from(), unused -> new ArrayList<>()).add(w);
+            String id = w.id(), name = name(p, id);
+            put(map, id, name, ROUTE, w.from() + "/" + w.to(), name);
+            var pos = positions(p, w);
+            put(
+                    map,
+                    id,
+                    name,
+                    "经由",
+                    encode(pos) + "/" + w.tracks(),
+                    show(p, pos)
+                            + " "
+                            + w.tracks().stream()
+                                    .map(k -> name(p, k))
+                                    .collect(Collectors.joining("、")));
+            var guards = s.flanks.suggest(w).guards();
+            put(map, id, name, PROTECT, encode(guards), show(p, guards));
+            if (s.ends.containsKey(w.to())) {
+                var profile = s.profile(w.to());
+                put(
+                        map,
+                        id,
+                        name,
+                        "发车显示",
+                        profile + "/" + s.use(w.to()) + "/" + s.line(w.to()),
+                        s.title(w.to())
+                                + " "
+                                + profile.block().title
+                                + (s.use(w.to()) == StationDesign.Use.IN ? " 反向" : " 正向"));
+            }
+        }
+        for (var entry : outward.entrySet()) {
+            String signal = entry.getKey();
+            var ways = entry.getValue();
+            String text;
+            try {
+                var gen = new Departure6502(p, ways.getFirst().area());
+                var display = gen.classify(signal, ways, s);
+                text =
+                        (display.dual() ? "2LXF" : "1LXF")
+                                + " · "
+                                + ways.stream()
+                                        .map(Way::to)
+                                        .distinct()
+                                        .sorted()
+                                        .map(
+                                                k ->
+                                                        p.plan.signals.get(k).number()
+                                                                + " "
+                                                                + display.aspect(k)
+                                                                + (display.outlets().contains(k)
+                                                                        ? " 白灯"
+                                                                        : ""))
+                                        .collect(Collectors.joining("、"));
+            } catch (IllegalArgumentException ex) {
+                text = ex.getMessage();
+            }
+            put(map, signal, name(p, signal), "主体与表示器", text, text);
+        }
+        return map;
+    }
+
+    public StationDiff(InterlockingProject next) {
+        this.next = next;
+        var s = next.station;
+        var data = s.data;
+        var old = data.baseline;
+        proposed = facts(next, s);
+        // If one path disappears and a different one appears between the same signals,
+        // neither the endpoint labels nor the order of the rows identifies a replacement.
+        var replaced = new HashSet<String>();
+        for (var entry : old.entrySet())
+            if (ROUTE.equals(entry.getValue().field) && !proposed.containsKey(entry.getKey()))
+                replaced.add(entry.getValue().value);
+        var introduced = new HashSet<String>();
+        for (var entry : proposed.entrySet())
+            if (ROUTE.equals(entry.getValue().field) && !old.containsKey(entry.getKey()))
+                introduced.add(entry.getValue().value);
+        replaced.retainAll(introduced);
+        var keys = new LinkedHashSet<>(old.keySet());
+        keys.addAll(proposed.keySet());
+        for (String key : keys) {
+            Fact a = old.get(key), b = proposed.get(key);
+            if (a != null && b != null && a.value.equals(b.value)) continue;
+            Fact f = b == null ? a : b;
+            String id = f.id;
+            boolean route = ROUTE.equals(f.field);
+            boolean guard = PROTECT.equals(f.field);
+            var manual = data.routes.get(id);
+            boolean existed = old.containsKey(id + "/" + ROUTE),
+                    willExist = proposed.containsKey(id + "/" + ROUTE);
+            if (!route && (existed || willExist) && (existed != willExist || manual == null))
+                continue;
+            if (route && (manual != null) == willExist) continue;
+            Type type = a == null ? Type.ADD : b == null ? Type.REMOVE : Type.CHANGE;
+            String local = "";
+            if (guard && manual != null) {
+                if (b != null && encode(manual.guards()).equals(b.value)) continue;
+                if (a != null && !encode(manual.guards()).equals(a.value)) {
+                    type = Type.CONFLICT;
+                    local = show(next, manual.guards());
+                }
+            }
+            if (route && manual != null && b == null) {
+                Fact prior = old.get(id + "/" + PROTECT);
+                if (!manual.followers().isEmpty()
+                        || prior != null && !prior.value.equals(encode(manual.guards()))) {
+                    type = Type.CONFLICT;
+                    local = "有人工道岔条件";
+                }
+            }
+            if (route && replaced.contains(f.value) && (a == null || b == null)) {
+                type = Type.CONFLICT;
+                local = "始终端相同，经由改变，请核对" + (local.isEmpty() ? "" : " · " + local);
+            }
+            if (s.ends.containsKey(id)) {
+                String problem = s.problem(id);
+                if (!problem.isBlank()
+                        && (problem.contains("冲突")
+                                || problem.startsWith("区间") && f.field.equals("区间衔接"))) {
+                    type = Type.CONFLICT;
+                    local = problem;
+                }
+            }
+            changes.add(new Change(key, type, a, b, local, guard || route));
+            if (type != Type.CONFLICT) selected.add(key);
+        }
+    }
+
+    public void keep(Change c) {
+        if (c.type != Type.CONFLICT || !c.optional) return;
+        selected.remove(c.key);
+        if (!retained.add(c.key)) retained.remove(c.key);
+    }
+
+    public boolean keeping(Change c) {
+        return retained.contains(c.key);
+    }
+
+    public void toggle(Change c) {
+        retained.remove(c.key);
+        if (c.optional && !selected.remove(c.key)) selected.add(c.key);
+    }
+
+    /** Only materialize a route preview when the player opens a detail row. */
+    public List<String> impacts(String id) {
+        var rows = new LinkedHashSet<String>();
+        var w = next.plan.ways.get(id);
+        var affected = new LinkedHashSet<String>();
+        affected.add(id);
+        if (w != null && !w.block()) {
+            affected.add(w.from());
+            affected.add(w.to());
+            affected.addAll(w.points().keySet());
+            affected.addAll(w.tracks());
+            var manual = next.station.data.routes.get(id);
+            var suggested = next.station.flanks.suggest(w);
+            var route = manual == null ? suggested : manual;
+            if (selected.contains(id + "/" + PROTECT))
+                route = new StationDesign.Route(suggested.guards(), route.followers());
+            var changesToRoute = selected.contains(id + "/" + ROUTE);
+            if (changesToRoute && manual != null) rows.add("移除进路及其组成员、整条敌对");
+            rows.add((next.basic(id) ? "基本" : "经由") + " · " + show(next, positions(next, w)));
+            rows.add("防护 " + show(next, route.guards()));
+            rows.add("带动 " + show(next, route.followers()));
+            affected.addAll(route.guards().keySet());
+            affected.addAll(route.followers().keySet());
+            next.edits.groups.forEach(
+                    (k, g) -> {
+                        if (g.members().contains(id)) rows.add("组 · " + next.name(k));
+                    });
+            var conflicts = next.conflicts(id, route);
+            conflicts.forEach(
+                    (k, reasons) -> rows.add(next.name(k) + " · " + String.join("、", reasons)));
+        }
+        for (var e : next.panelElements.values())
+            if (affected.contains(e.source())) rows.add("盘面 · " + e.name());
+        next.edits.instances.forEach(
+                (k, instance) -> {
+                    if (instance.children().values().stream()
+                            .anyMatch(link -> affected.contains(link.target())))
+                        rows.add("组合 · " + next.name(k));
+                });
+        for (var bus : next.edits.buses.values())
+            bus.children.forEach(
+                    (k, m) -> {
+                        if (affected.contains(m.host))
+                            rows.add(
+                                    bus.name
+                                            + " · "
+                                            + next.name(k)
+                                            + " 接点 "
+                                            + String.join("、", m.mapping.keySet()));
+                    });
+        for (var r : next.references(id, null)) rows.add("引用 · " + r.title());
+        return List.copyOf(rows);
+    }
+
+    private static Map<String, Boolean> positions(InterlockingProject p, Way w) {
+        var pos = new LinkedHashMap<String, Boolean>();
+        w.points().forEach((k, v) -> pos.put(k, !p.normal(k).equals(v)));
+        return pos;
+    }
+
+    public void apply() {
+        var s = next.station;
+        var data = s.data;
+        var baseline = new LinkedHashMap<>(proposed);
+        for (var c : changes) {
+            var f = c.subject();
+            if (!selected.contains(c.key)) {
+                if (c.type == Type.CONFLICT && !retained.contains(c.key)) {
+                    if (c.before == null) baseline.remove(c.key);
+                    else baseline.put(c.key, c.before);
+                    if (f.field.equals(ROUTE)) {
+                        // Keep the original protection evidence for a deferred removal.
+                        // A manually deleted old path may have no removal row of its own.
+                        for (var old : data.baseline.values())
+                            if (ROUTE.equals(old.field)
+                                    && f.value.equals(old.value)
+                                    && !proposed.containsKey(old.key())
+                                    && !selected.contains(old.key())) {
+                                baseline.put(old.key(), old);
+                                var protection = data.baseline.get(old.id + "/" + PROTECT);
+                                if (protection != null) baseline.put(protection.key(), protection);
+                            }
+                    }
+                }
+                continue;
+            }
+            if (f.field.equals(ROUTE)) {
+                if (c.after == null) s.delete(f.id);
+                else s.add(f.id);
+            } else if (f.field.equals(PROTECT) && data.routes.containsKey(f.id)) {
+                var map = data.routes.get(f.id).guards();
+                map.clear();
+                map.putAll(s.flanks.suggest(next.plan.ways.get(f.id)).guards());
+            }
+        }
+        data.baseline.clear();
+        data.baseline.putAll(baseline);
+        next.rebuild();
+    }
+}

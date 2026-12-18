@@ -223,7 +223,7 @@ public final class QingheTurnoutGameTest {
     }
 
     private void run(boolean disconnected) throws Exception {
-        var file = Path.of("../../../../examples/6502/qinghe/player/联锁设计/清河列车进路.nbt");
+        var file = Path.of("../../../../modules/interlocking/src/test/resources/fixtures/qinghe/清河列车进路.nbt");
         var source = DesignFiles.decode(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
         var board =
                 Td5Layout.generate(

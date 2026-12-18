@@ -1,0 +1,111 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import cn.kycraft.kuayue.interlocking.survey.*;
+
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
+import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
+import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
+import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Way;
+
+import java.util.*;
+
+/** Route selection precedes aspect selection. Installed lenses can only validate the result. */
+public final class Departure6502 {
+    public record Display(
+            int aspects, Set<String> alternate, Set<String> reverse, Set<String> outlets) {
+        public boolean dual() {
+            return !alternate.isEmpty();
+        }
+
+        public String aspect(String id) {
+            if (alternate.contains(id)) return "LL";
+            return switch (aspects) {
+                case 4 -> "L / LU / U";
+                case 3 -> "L / U";
+                default -> "L";
+            };
+        }
+    }
+
+    private final InterlockingProject project;
+    private final String area;
+
+    public Departure6502(InterlockingProject project, String area) {
+        this.project = project;
+        this.area = area;
+    }
+
+    public List<Way> ways(String s) {
+        return project.plan.ways.values().stream()
+                .filter(
+                        w ->
+                                w.area().equals(area)
+                                        && !w.block()
+                                        && w.from().equals(s)
+                                        && project.enabledRoutes.contains(w.id())
+                                        && project.station.ends.containsKey(w.to()))
+                .toList();
+    }
+
+    public Display classify(String signal, List<Way> ways) {
+        return classify(signal, ways, project.station);
+    }
+
+    Display classify(String signal, List<Way> ways, StationDesign station) {
+        var exits = ways.stream().map(Way::to).distinct().toList();
+        var gate = project.plan.signals.get(signal);
+        int installed =
+                gate.configuration() == null
+                        ? SignalConfiguration.AUTO
+                        : gate.configuration().indicator();
+        for (String id : exits) {
+            String reason = station.problem(id);
+            if (!reason.isEmpty())
+                throw new IllegalArgumentException(project.name(id) + " · " + reason);
+        }
+        boolean auto = exits.stream().anyMatch(id -> station.profile(id).block().automatic());
+        boolean four =
+                exits.stream()
+                        .anyMatch(id -> station.profile(id).block() == StationDesign.Block.FOUR);
+        Set<String> alternate = new LinkedHashSet<>(),
+                reverse = new LinkedHashSet<>(),
+                indicate = new LinkedHashSet<>();
+        var groups = new LinkedHashMap<Boolean, List<String>>();
+        for (var id : exits) {
+            var profile = station.profile(id);
+            boolean secondary = !profile.block().automatic() && (auto || profile.minor());
+            groups.computeIfAbsent(secondary, k -> new ArrayList<>()).add(id);
+            if (station.use(id) == StationDesign.Use.IN) reverse.add(id);
+        }
+        if (groups.containsKey(true) && groups.containsKey(false))
+            alternate.addAll(groups.get(true));
+        for (var members : groups.values()) {
+            long lines = members.stream().map(station::line).distinct().count();
+            if (lines > 1 || members.stream().filter(k -> !reverse.contains(k)).count() > 1)
+                indicate.addAll(members);
+        }
+        indicate.addAll(reverse);
+        var lamps = project.lamps(signal);
+        if (!alternate.isEmpty() && !lamps.containsAll(List.of("L1", "L2")))
+            throw new IllegalArgumentException(
+                    "开往 " + names(alternate) + " 需要双绿，实装灯位 " + lamps + " 缺少 L1 / L2");
+        if (auto && lamps.stream().noneMatch(l -> l.startsWith("U")))
+            throw new IllegalArgumentException("自动闭塞发车需要黄灯，实装灯位 " + lamps);
+        if (indicate.size() > RouteIndicator.MAX_DIRECTIONS)
+            throw new IllegalArgumentException("进路表示器最多区分七个方向");
+        if (installed != SignalConfiguration.AUTO && Math.max(0, installed) != indicate.size())
+            throw new IllegalArgumentException(
+                    "进路表示器设置为 "
+                            + Math.max(0, installed)
+                            + " 方向，需 "
+                            + indicate.size()
+                            + " 方向 "
+                            + names(indicate));
+        return new Display(
+                four || exits.isEmpty() ? 4 : auto ? 3 : 2, alternate, reverse, indicate);
+    }
+
+    private String names(Collection<String> ids) {
+        return String.join("、", ids.stream().map(project::name).toList());
+    }
+}

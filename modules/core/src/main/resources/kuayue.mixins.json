@@ -1,26 +1,19 @@
 {
-    "required": true,
-    "minVersion": "0.8",
-    "package": "cn.kycraft.kuayue.mixins",
-    "compatibilityLevel": "JAVA_21",
-    "mixins": [
-        "ApprovalAnvilMixin",
-        "ApprovalBookEditMixin",
-        "BogeyStyleMessageMixin",
-        "BucketItemMixin",
-        "ConfigurationInitializationMixin",
-        "SignalBoundaryMixin",
-        "DriverSeatContraptionMixin",
-        "DriverSeatPassengerMixin"
-    ],
-    "client": [
-        "client.CreativeModeInventoryScreenAccessor",
-        "client.CreativeModeInventoryScreenMixin",
-        "client.WorldOpenPackHistoryMixin",
-        "client.SurveyToolboxMixin",
-        "client.TurnoutCurveMixin"
-    ],
-    "injectors": {
-        "defaultRequire": 1
-    }
+  "required": true,
+  "minVersion": "0.8",
+  "package": "cn.kycraft.kuayue.mixins",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "BogeyStyleMessageMixin",
+    "BucketItemMixin",
+    "ConfigurationInitializationMixin"
+  ],
+  "client": [
+    "client.CreativeModeInventoryScreenAccessor",
+    "client.CreativeModeInventoryScreenMixin",
+    "client.WorldOpenPackHistoryMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

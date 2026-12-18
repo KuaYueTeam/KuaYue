@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "cn.kycraft.kuayue.mixins",
+  "compatibilityLevel": "JAVA_21",
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "mixins": [
+    "ApprovalAnvilMixin",
+    "ApprovalBookEditMixin",
+    "SignalBoundaryMixin"
+  ],
+  "client": [
+    "client.SurveyToolboxMixin",
+    "client.TurnoutCurveMixin"
+  ]
+}

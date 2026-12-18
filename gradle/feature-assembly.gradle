@@ -1,0 +1,83 @@
+def featurePaths = [':modules:signal', ':modules:interlocking', ':modules:driving']
+gradle.projectsEvaluated {
+    def core = project(':modules:core')
+    def features = featurePaths.collect { project(it) }
+    core.neoForge.mods.named(core.mod_id) {
+        features.each { sourceSet(it.sourceSets.main) }
+        sourceSet(features.find { it.name == 'signal' }.sourceSets.contentTesting)
+    }
+    core.tasks.named('processResources') {
+        features.each { feature ->
+            from(feature.sourceSets.main.resources) {
+                exclude 'assets/kuayue/sounds.json', 'assets/kuayue/models/model_proxy.json'
+            }
+        }
+        inputs.files(features.collect { it.sourceSets.main.resources }).withPropertyName('featureResources')
+        doLast {
+            ['assets/kuayue/sounds.json', 'assets/kuayue/models/model_proxy.json'].each { path ->
+                def combined = [:]
+                features.each { feature ->
+                    def input = feature.file("src/main/resources/$path")
+                    if (input.exists()) {
+                        new groovy.json.JsonSlurper().parse(input).each { key, value ->
+                            combined[key] = combined[key] instanceof List ? (combined[key] + value).unique() : value
+                        }
+                    }
+                }
+                def output = new File(destinationDir, path)
+                output.parentFile.mkdirs()
+                output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(combined))
+            }
+        }
+    }
+    core.tasks.named('shadowJar') {
+        features.each { feature ->
+            from(feature.sourceSets.main.output.classesDirs)
+        }
+    }
+    if (core.sourceSets.findByName('circuitGameTest') != null) {
+        core.sourceSets.circuitGameTest {
+            features.each { feature ->
+                compileClasspath += feature.sourceSets.main.output + feature.sourceSets.main.compileClasspath
+                runtimeClasspath += feature.sourceSets.main.output + feature.sourceSets.main.runtimeClasspath
+            }
+        }
+    }
+    // Existing executable modules include features without changing the core compile classpath.
+    subprojects.findAll { it != core && !featurePaths.contains(it.path) && it.extensions.extraProperties.has('useModProject') }.each { consumer ->
+        consumer.tasks.named('processResources') { from(core.tasks.named('processResources')) }
+        features.each { feature ->
+            consumer.dependencies.add('implementation', project(feature.path))
+            consumer.neoForge.mods.named(consumer.mod_id) {
+                sourceSet(feature.sourceSets.main)
+                if (feature.sourceSets.findByName('contentTesting') != null) {
+                    sourceSet(feature.sourceSets.contentTesting)
+                }
+            }
+            consumer.tasks.matching { it.name == 'shadowJar' }.configureEach { from(feature.sourceSets.main.output.classesDirs) }
+        }
+    }
+}
+
+
+def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
+    def rules = [
+        core: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking', 'cn.kycraft.kuayue.signal'],
+        signal: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking.design'],
+        interlocking: ['cn.kycraft.kuayue.driving'],
+        driving: ['cn.kycraft.kuayue.interlocking.design']
+    ]
+    inputs.files(rules.keySet().collect { fileTree("modules/$it/src/main/java") }).withPropertyName('featureSources')
+    doLast {
+        def violations = []
+        rules.each { module, forbidden ->
+            fileTree("modules/$module/src/main/java").matching { include '**/*.java' }.each { source ->
+                forbidden.each { namespace ->
+                    if (source.text.contains(namespace + '.')) violations.add("$module -> $namespace in $source.name")
+                }
+            }
+        }
+        if (!violations.isEmpty()) throw new GradleException(violations.join('\n'))
+    }
+}
+tasks.named('check') { dependsOn(checkFeatureBoundaries) }

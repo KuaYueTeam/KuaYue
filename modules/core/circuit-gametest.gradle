@@ -1,6 +1,5 @@
 // Only the GameTest server sees these fixtures and the optional train mods.
 def fixtures = sourceSets.create('circuitGameTest') {
-    java.srcDir(rootProject.file('examples/6502/qinghe/checks/td5'))
     compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
     runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
 }
@@ -25,6 +24,7 @@ dependencies {
 def gameTestMod = neoForge.mods.create('kuayueCircuitGameTest') {
     sourceSet(sourceSets.main)
     sourceSet(fixtures)
+    ['signal', 'interlocking', 'driving'].each { sourceSet(project(":modules:$it").sourceSets.main) }
 }
 neoForge.runs.configureEach {
     if (name == 'gameTestServer') {

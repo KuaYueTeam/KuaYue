@@ -248,3 +248,16 @@ tasks.shadowJar {
 if (providers.gradleProperty('kuayueCircuitGameTests').isPresent()) {
     apply from: 'circuit-gametest.gradle'
 }
+
+// Compile the resource-compiler inputs owned by core and the extracted feature modules together.
+def stageResourceModules = tasks.register('stageResourceModules', Sync) {
+    from('resources')
+    from(rootProject.file('modules/driving/resources'))
+    into(layout.buildDirectory.dir('resource-modules'))
+}
+tasks.named('compileResources', JavaExec) {
+    dependsOn(stageResourceModules)
+    inputs.dir(rootProject.file('modules/driving/resources')).withPropertyName('drivingResourceSources')
+    setArgs([layout.buildDirectory.dir('resource-modules').get().asFile.absolutePath,
+             file('src/compiled/resources').absolutePath, project.mod_id])
+}
