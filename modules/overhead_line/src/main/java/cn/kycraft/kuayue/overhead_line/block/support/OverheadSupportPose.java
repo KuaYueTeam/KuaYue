@@ -31,6 +31,8 @@ public final class OverheadSupportPose {
     public static final float MODEL_PIVOT_X = 7f / 16f;
     public static final float MODEL_PIVOT_Y = 0f;
     public static final float MODEL_PIVOT_Z = 0f;
+    /** Shared world +Z alignment of the 2.0 A1/A2 contact-line support models, in blocks. */
+    public static final float MODEL_BASE_Z_OFFSET = 0.23f;
     private OverheadSupportPose() {}
 
     /** Uniform model scaling around the root-group pivot, before placement translation and heading. */
@@ -53,7 +55,7 @@ public final class OverheadSupportPose {
     }
 
     public static Matrix4f placement(OverheadSupportAdjustment value) {
-        return new Matrix4f().translation(value.offsetX(), value.offsetY(), value.offsetZ())
+        return new Matrix4f().translation(value.offsetX(), value.offsetY(), value.offsetZ() + MODEL_BASE_Z_OFFSET)
                 .rotateY((float) Math.toRadians(value.rotationY() - 90))
                 .mul(modelScale());
     }
@@ -61,7 +63,7 @@ public final class OverheadSupportPose {
     /** Block heading is the legacy state yaw; edits use right-handed +Y and block/world offset axes. */
     public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value) {
         return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f + value.offsetX(),
-                value.offsetY(), .5f + value.offsetZ()), -stateYaw + value.rotationY())
+                value.offsetY(), .5f + MODEL_BASE_Z_OFFSET + value.offsetZ()), -stateYaw + value.rotationY())
                 .mul(modelScale());
     }
 

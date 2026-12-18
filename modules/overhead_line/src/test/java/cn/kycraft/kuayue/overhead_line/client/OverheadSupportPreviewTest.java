@@ -160,12 +160,12 @@ class OverheadSupportPreviewTest {
         var placed = OverheadSupportPreviewSource.placement(values).transformPosition(new Vector3f(1, 0, 0));
         assertEquals(.5f, placed.x, .0001f);
         assertEquals(-.25f, placed.y, .0001f);
-        assertEquals(.75f + scaledX, placed.z, .0001f);
+        assertEquals(.75f + OverheadSupportPose.MODEL_BASE_Z_OFFSET + scaledX, placed.z, .0001f);
         values[7] = 90;
         placed = OverheadSupportPreviewSource.placement(values).transformPosition(new Vector3f(1, 0, 0));
         assertEquals(.5f + scaledX, placed.x, .0001f);
         assertEquals(-.25f, placed.y, .0001f);
-        assertEquals(.75f, placed.z, .0001f);
+        assertEquals(.75f + OverheadSupportPose.MODEL_BASE_Z_OFFSET, placed.z, .0001f);
         assertEquals(.15f, OverheadSupportPreviewSource.GOAL_SIZE, 0.000001f);
         assertEquals(2.4f, OverheadSupportPreviewSource.GOAL_SIZE * 16, .0001f);
     }
@@ -180,7 +180,8 @@ class OverheadSupportPreviewTest {
             double scale = OverheadSupportPose.MODEL_SCALE;
             for (var adjustment : new OverheadSupportAdjustment[]{zero, edit}) {
                 var bounds = OverheadSupportPose.bounds(type, 0, adjustment);
-                double ox = .5 + adjustment.offsetX(), oy = adjustment.offsetY(), oz = .5 + adjustment.offsetZ();
+                double ox = .5 + adjustment.offsetX(), oy = adjustment.offsetY(),
+                        oz = .5 + OverheadSupportPose.MODEL_BASE_Z_OFFSET + adjustment.offsetZ();
                 assertEquals(ox + pivotX + scale * (raw.minX() - pivotX) - .15,
                         bounds.minX, 2e-4, type + " minX " + adjustment);
                 assertEquals(ox + pivotX + scale * (raw.maxX() - pivotX) + .15,
@@ -197,7 +198,36 @@ class OverheadSupportPreviewTest {
                     .transformPosition(new Vector3f(OverheadSupportPose.MODEL_PIVOT_X, 0, 0));
             assertEquals(.5 + pivotX, pivot.x, 1e-5f, type + " base pivot must not drift");
             assertEquals(0, pivot.y, 1e-5f);
-            assertEquals(.5, pivot.z, 1e-5f);
+            assertEquals(.5 + OverheadSupportPose.MODEL_BASE_Z_OFFSET, pivot.z, 1e-5f);
+        }
+    }
+
+    @Test
+    void defaultPlacementShiftsWorldZBySharedBaseOffset() {
+        var point = new Vector3f(.3f, .4f, -.2f);
+        var previous = new Matrix4f().translation(.5f, 0, .5f).mul(OverheadSupportPose.modelScale())
+                .transformPosition(new Vector3f(point));
+        var placed = OverheadSupportPose.placement(0, OverheadSupportAdjustment.ZERO)
+                .transformPosition(new Vector3f(point));
+        assertEquals(0, placed.x - previous.x, 1e-5f);
+        assertEquals(0, placed.y - previous.y, 1e-5f);
+        assertEquals(OverheadSupportPose.MODEL_BASE_Z_OFFSET, placed.z - previous.z, 1e-5f);
+        assertEquals(.23f, OverheadSupportPose.MODEL_BASE_Z_OFFSET, 1e-6f);
+        var pos = new net.minecraft.core.BlockPos(4, 64, -7);
+        for (var type : OverheadSupportType.values()) {
+            try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
+                OverheadSupportPose.pose(instance, OverheadSupportAdjustment.ZERO);
+                var goal = OverheadSupportPose.goalPosition(instance, "goal1");
+                var anchor = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                        "overheadlinewirepoint").orElseThrow();
+                var local = new Vector3f((float) (anchor.x - pos.getX()), (float) (anchor.y - pos.getY()),
+                        (float) (anchor.z - pos.getZ()));
+                var unshifted = new Matrix4f().translation(.5f, 0, .5f).mul(OverheadSupportPose.modelScale())
+                        .transformPosition(new Vector3f(goal));
+                assertEquals(0, local.x - unshifted.x, 2e-4, type + " anchor x");
+                assertEquals(0, local.y - unshifted.y, 2e-4, type + " anchor y");
+                assertEquals(.23f, local.z - unshifted.z, 2e-4, type + " anchor z");
+            }
         }
     }
 
