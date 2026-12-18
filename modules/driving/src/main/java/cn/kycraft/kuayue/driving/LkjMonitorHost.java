@@ -4,10 +4,10 @@ import cn.kycraft.kuayue.storage.WorkFiles;
 
 import cn.kycraft.kuayue.driving.data.*;
 
-import lib.kasuga.create.content.train.circuit.TrainCircuitSystem;
-import lib.kasuga.create.content.train.device.TrainDeviceLocation;
-import lib.kasuga.create.content.train.drive.TrainGradeModel;
-import lib.kasuga.create.content.train.security.*;
+import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation;
+import cn.kycraft.lattice.create.content.train.drive.TrainGradeModel;
+import cn.kycraft.lattice.create.content.train.security.*;
 
 import net.minecraft.nbt.*;
 

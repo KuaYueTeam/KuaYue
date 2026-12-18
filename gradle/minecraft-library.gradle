@@ -18,7 +18,7 @@ repositories {
 configurations {
     ldlib2Runtime { canBeConsumed = false }
     matching { it.name.startsWith('runtimeClasspath') || it.name == 'additionalRuntimeClasspath' }.configureEach {
-        exclude group: 'lib.kasuga', module: 'utils'
+        exclude group: 'cn.kycraft.lattice', module: 'utils'
     }
 }
 dependencies {
@@ -26,11 +26,11 @@ dependencies {
     additionalRuntimeClasspath('io.micronaut:micronaut-inject:4.9.10') { exclude group: 'org.slf4j', module: 'slf4j-api' }
     additionalRuntimeClasspath('io.micronaut:micronaut-aop:4.9.10') { exclude group: 'org.slf4j', module: 'slf4j-api' }
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
-    implementation('lib.kasuga:kasuga_lib:1.0.0') {
-        attributes { attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.SHADOWED)) }
+    implementation(latticeLibraryDependency) {
+        useBundle(delegate)
         transitive = false
     }
-    implementation('lib.kasuga:inject:1.0.0') { transitive = false }
+    implementation("cn.kycraft.lattice:inject:${latticeVersion}") { transitive = false }
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
     implementation("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }
     ldlib2Runtime("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }

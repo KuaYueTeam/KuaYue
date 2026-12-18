@@ -2,9 +2,9 @@ package cn.kycraft.kuayue.driving;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import lib.kasuga.create.content.train.circuit.TrainCircuitSystem;
-import lib.kasuga.create.content.train.drive.TrainGradeModel;
-import lib.kasuga.create.content.train.security.TrainSignalProvider;
+import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
+import cn.kycraft.lattice.create.content.train.drive.TrainGradeModel;
+import cn.kycraft.lattice.create.content.train.security.TrainSignalProvider;
 
 import org.junit.jupiter.api.Test;
 

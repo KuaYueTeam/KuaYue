@@ -23,8 +23,8 @@ import com.simibubi.create.content.trains.track.TrackBlock;
 import com.simibubi.create.content.trains.track.TrackShape;
 import com.simibubi.create.content.trains.track.TrackTargetingBehaviour;
 
-import lib.kasuga.create.compat.drive.LoconauticsDriveAdapter;
-import lib.kasuga.create.content.train.drive.CabCommand;
+import cn.kycraft.lattice.create.compat.drive.LoconauticsDriveAdapter;
+import cn.kycraft.lattice.create.content.train.drive.CabCommand;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -160,7 +160,7 @@ public class LoconauticsAxleCounterGameTest {
                     LoconauticsDriveAdapter.controls(train[0]).orElseThrow().release();
                     NativeTestControls.mode(
                             train[0],
-                            lib.kasuga.create.content.train.circuit.TrainCircuitSystem.TractionMode
+                            cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem.TractionMode
                                     .NATIVE);
                 });
         helper.runAtTickTime(
@@ -196,7 +196,7 @@ public class LoconauticsAxleCounterGameTest {
                     if (!coasting[0]) {
                         NativeTestControls.mode(
                                 cart,
-                                lib.kasuga.create.content.train.circuit.TrainCircuitSystem
+                                cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem
                                         .TractionMode.KASUGA);
                         controls.submit(cab, new CabCommand(CabCommand.Reverser.NEUTRAL, 0, 4, 4));
                         controls.select(cab);
@@ -220,7 +220,7 @@ public class LoconauticsAxleCounterGameTest {
                         controls.release();
                         NativeTestControls.mode(
                                 cart,
-                                lib.kasuga.create.content.train.circuit.TrainCircuitSystem
+                                cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem
                                         .TractionMode.NATIVE);
                         for (int side : new int[] {-2, 2})
                             level.removeBlock(start.north(48).east(side).above(), false);

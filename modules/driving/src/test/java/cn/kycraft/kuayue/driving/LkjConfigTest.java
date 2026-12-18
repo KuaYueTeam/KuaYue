@@ -95,8 +95,8 @@ class LkjConfigTest {
     void createFamilyUsesExecutedPhysicsWhileExternalCollectorsKeepTheirOwnModel() {
         for (var kind : java.util.List.of(MonitorEquipmentBlock.Kind.CREATE, MonitorEquipmentBlock.Kind.KASUGA)) {
             var collector = new SignalCollector(java.util.UUID.randomUUID(), kind);
-            assertEquals(lib.kasuga.create.content.train.drive.TrainGradeModel.create(), collector.gradeModel(false));
-            assertEquals(lib.kasuga.create.content.train.drive.TrainGradeModel.kasuga(), collector.gradeModel(true));
+            assertEquals(cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.create(), collector.gradeModel(false));
+            assertEquals(cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.kasuga(), collector.gradeModel(true));
         }
         for (var kind : java.util.List.of(MonitorEquipmentBlock.Kind.SIMURAIL, MonitorEquipmentBlock.Kind.LOCONAUTICS)) {
             var collector = new SignalCollector(java.util.UUID.randomUUID(), kind);
@@ -111,7 +111,7 @@ class LkjConfigTest {
         load(values);
         try {
             assertEquals(0, LkjConfig.gradeModel(MonitorEquipmentBlock.Kind.CREATE).contribution(20));
-            assertEquals(lib.kasuga.create.content.train.drive.TrainGradeModel.kasuga(),
+            assertEquals(cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.kasuga(),
                     LkjConfig.gradeModel(MonitorEquipmentBlock.Kind.KASUGA));
             assertEquals(11, LkjConfig.gradeModel(MonitorEquipmentBlock.Kind.SIMURAIL).downwardGravityMps2());
             values.set("simurailDownwardGravityMps2", 7D);

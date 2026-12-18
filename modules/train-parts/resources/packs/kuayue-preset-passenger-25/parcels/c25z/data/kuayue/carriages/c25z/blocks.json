@@ -60,56 +60,237 @@
     },
     {
       "id": "kuayue:door_25z",
-      "type": "custom_rendered_door",
-      "params": {
-        "left_models": [
-          "kuayue:carriage/carriage25z/door/original_25z_door_bottom_hinge",
-          "kuayue:carriage/carriage25z/door/original_25z_door_top_hinge"
-        ],
-        "right_models": [
-          "kuayue:carriage/carriage25z/door/original_25z_door_bottom",
-          "kuayue:carriage/carriage25z/door/original_25z_door_top"
-        ],
-        "open_offset": [
-          0.0,
-          0.0,
-          -0.07
-        ]
-      },
-      "registry_group": "kuayue:c25z_panels"
+      "type": "train_panel_clip_door",
+      "params": {},
+      "registry_group": "kuayue:c25z_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage25z/door/door_25z_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage25z/door/door_25z_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:end_face_25z_1",
-      "type": "custom_rendered_end_face",
+      "type": "train_panel_clip_end_face",
       "params": {
-        "door_type": "slide_3",
-        "left_model": "carriage/carriage25z/end_face/end_face_door_sliding_original_25z_right",
-        "right_model": "carriage/carriage25z/end_face/end_face_door_sliding_original_25z_left",
-        "frame_model": "carriage/carriage25z/end_face/end_face_original_25z_1"
+        "door_type": "slide_3"
       },
-      "registry_group": "kuayue:c25z_panels"
+      "registry_group": "kuayue:c25z_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "default": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage25z/end_face/end_face_25z_1.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        0,
+                        0,
+                        0.55
+                      ]
+                    },
+                    {
+                      "rotate": [
+                        0,
+                        90,
+                        0
+                      ]
+                    },
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame",
+                  "model": "kuayue:models/block/carriage/carriage25z/end_face/end_face_original_25z_1.obj",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        1,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "default_model": "default"
+        }
+      }
     },
     {
       "id": "kuayue:end_face_25z_2",
-      "type": "custom_rendered_end_face",
+      "type": "train_panel_clip_end_face",
       "params": {
-        "door_type": "slide_3",
-        "left_model": "carriage/carriage25z/end_face/end_face_door_sliding_original_25z_right",
-        "right_model": "carriage/carriage25z/end_face/end_face_door_sliding_original_25z_left",
-        "frame_model": "carriage/carriage25z/end_face/end_face_original_25z_2"
+        "door_type": "slide_3"
       },
-      "registry_group": "kuayue:c25z_panels"
+      "registry_group": "kuayue:c25z_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "default": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage25z/end_face/end_face_25z_2.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        0,
+                        0,
+                        0.55
+                      ]
+                    },
+                    {
+                      "rotate": [
+                        0,
+                        90,
+                        0
+                      ]
+                    },
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame",
+                  "model": "kuayue:models/block/carriage/carriage25z/end_face/end_face_original_25z_2.obj",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        1,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "default_model": "default"
+        }
+      }
     },
     {
       "id": "kuayue:end_face_25z_3",
-      "type": "custom_rendered_end_face",
+      "type": "train_panel_clip_end_face",
       "params": {
-        "door_type": "slide_3",
-        "left_model": "carriage/carriage25z/end_face/end_face_door_sliding_original_25z_right",
-        "right_model": "carriage/carriage25z/end_face/end_face_door_sliding_original_25z_left",
-        "frame_model": "carriage/carriage25z/end_face/end_face_original_25z_3"
+        "door_type": "slide_3"
       },
-      "registry_group": "kuayue:c25z_panels"
+      "registry_group": "kuayue:c25z_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "default": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage25z/end_face/end_face_25z_3.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        0,
+                        0,
+                        0.55
+                      ]
+                    },
+                    {
+                      "rotate": [
+                        0,
+                        90,
+                        0
+                      ]
+                    },
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame",
+                  "model": "kuayue:models/block/carriage/carriage25z/end_face/end_face_original_25z_3.obj",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        1,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "default_model": "default"
+        }
+      }
     },
     {
       "id": "kuayue:floor_25z",

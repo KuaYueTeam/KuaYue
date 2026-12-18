@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import com.simibubi.create.content.trains.entity.Train;
-import lib.kasuga.create.content.train.signal.CustomTrackSegment;
-import lib.kasuga.create.content.train.event.RailContactOwner;
+import cn.kycraft.lattice.create.content.train.signal.CustomTrackSegment;
+import cn.kycraft.lattice.create.content.train.event.RailContactOwner;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.common.NeoForge;
 

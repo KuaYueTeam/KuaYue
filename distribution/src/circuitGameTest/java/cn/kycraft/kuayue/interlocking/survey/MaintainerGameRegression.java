@@ -9,8 +9,8 @@ import cn.kycraft.kuayue.interlocking.signal.SignalModule;
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyBlockEntity;
 import com.mojang.authlib.GameProfile;
 
-import lib.kasuga.core.saved.ScopedNbtSavedData;
-import lib.kasuga.create.content.train.drive.CabCommand;
+import cn.kycraft.lattice.core.saved.ScopedNbtSavedData;
+import cn.kycraft.lattice.create.content.train.drive.CabCommand;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -109,7 +109,7 @@ public class MaintainerGameRegression {
                             nativeBrake == 1,
                             "precondition: vanilla Simurail redstone brake is fully applied");
                     var ownership =
-                            lib.kasuga.create.compat.drive.ExternalTrainCarriers.ownership(bogey);
+                            cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(bogey);
                     h.assertTrue(ownership != null, "Native physical carriage ownership required");
                     var controls = ownership.getFirst().drivingControl().at(ownership.getSecond());
                     var cab = UUID.randomUUID();

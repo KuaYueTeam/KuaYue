@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuayue:block/dfh2/head_ii"
+    },
+    "facing=east": {
+      "model": "kuayue:block/dfh2/head_ii",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/dfh2/head_ii",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/dfh2/head_ii",
+      "y": 270
+    }
+  }
+}

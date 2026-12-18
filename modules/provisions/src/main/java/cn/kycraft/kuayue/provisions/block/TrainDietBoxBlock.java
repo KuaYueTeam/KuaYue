@@ -7,7 +7,6 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -55,9 +54,14 @@ public class TrainDietBoxBlock extends PlacementFoodBlock {
         if (!player.canEat(true)) {
             return InteractionResult.PASS;
         }
-        if (!state.getValue(EMPTY)) {
-            ItemStack stack = foodStack(state);
-            player.eat(level, stack);
+        boolean empty = state.getValue(EMPTY);
+        if (!empty && !consumeFood(level, player, foodStack(state))) {
+            return InteractionResult.PASS;
+        }
+        if (level.isClientSide()) {
+            return InteractionResult.SUCCESS;
+        }
+        if (!empty) {
             level.gameEvent(player, GameEvent.EAT, pos);
             BlockState changed = state.setValue(EMPTY, true);
             level.setBlock(pos, changed, 11);

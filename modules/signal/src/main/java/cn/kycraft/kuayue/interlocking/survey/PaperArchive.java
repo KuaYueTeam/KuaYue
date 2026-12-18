@@ -2,11 +2,11 @@ package cn.kycraft.kuayue.interlocking.survey;
 
 import com.mojang.datafixers.DataFixer;
 
-import lib.kasuga.KasugaLib;
-import lib.kasuga.core.saved.CustomSavedDataManager;
-import lib.kasuga.core.saved.ExternalNbtView;
-import lib.kasuga.core.saved.SavedSystem;
-import lib.kasuga.core.saved.ScopedNbtSavedData;
+import cn.kycraft.lattice.Lattice;
+import cn.kycraft.lattice.core.saved.CustomSavedDataManager;
+import cn.kycraft.lattice.core.saved.ExternalNbtView;
+import cn.kycraft.lattice.core.saved.SavedSystem;
+import cn.kycraft.lattice.core.saved.ScopedNbtSavedData;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -55,7 +55,7 @@ public final class PaperArchive extends ScopedNbtSavedData<PaperArchive.Document
     }
 
     static PaperArchive archive() {
-        return KasugaLib.getBean(CustomSavedDataManager.class)
+        return Lattice.getBean(CustomSavedDataManager.class)
                 .get(PaperArchive.class, PaperArchive::new);
     }
 

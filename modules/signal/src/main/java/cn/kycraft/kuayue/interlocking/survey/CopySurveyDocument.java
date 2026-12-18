@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.interlocking.survey;
 
 import cn.kycraft.kuayue.interlocking.signal.SignalModule;
 
-import lib.kasuga.core.saved.SavedSystem;
+import cn.kycraft.lattice.core.saved.SavedSystem;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;

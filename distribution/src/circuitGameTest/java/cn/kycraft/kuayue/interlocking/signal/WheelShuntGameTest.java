@@ -25,10 +25,10 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 
-import lib.kasuga.KasugaLib;
-import lib.kasuga.create.content.train.event.RailContactOwner;
-import lib.kasuga.create.content.train.graph.RailwayManager;
-import lib.kasuga.create.content.train.signal.CustomSegmentUtil;
+import cn.kycraft.lattice.Lattice;
+import cn.kycraft.lattice.create.content.train.event.RailContactOwner;
+import cn.kycraft.lattice.create.content.train.graph.RailwayManager;
+import cn.kycraft.lattice.create.content.train.signal.CustomSegmentUtil;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -193,7 +193,7 @@ public class WheelShuntGameTest {
         Consumer<TrackCircuitOccupancyChangedEvent> listener =
                 event -> {
                     var segment =
-                            KasugaLib.getBean(RailwayManager.class)
+                            Lattice.getBean(RailwayManager.class)
                                     .getData()
                                     .getSegment(SignalModule.INSULATOR_SEGMENT_ID, event.circuitId);
                     if (event.server == level.getServer() && segment == watched[0])
@@ -450,7 +450,7 @@ public class WheelShuntGameTest {
         helper.assertTrue(common.size() == 1, "expected one circuit between joints");
         var circuit =
                 (TrackCircuitSegment)
-                        KasugaLib.getBean(RailwayManager.class)
+                        Lattice.getBean(RailwayManager.class)
                                 .getData()
                                 .getSegment(
                                         SignalModule.INSULATOR_SEGMENT_ID,
@@ -471,7 +471,7 @@ public class WheelShuntGameTest {
             int spacing,
             TrackCircuitSegment circuit,
             boolean inside) {
-        var lookup = KasugaLib.getBean(CustomSegmentUtil.class);
+        var lookup = Lattice.getBean(CustomSegmentUtil.class);
         var type = SignalModule.INSULATOR.getEdgePoint().getEntry();
         for (var offset : new int[] {0, spacing}) {
             var bogey = bogey(helper.getLevel(), body, offset);
@@ -493,7 +493,7 @@ public class WheelShuntGameTest {
                     if (boundary.getType() != type) continue;
                     var joint = (TrackInsulator) boundary;
                     var expected =
-                            KasugaLib.getBean(RailwayManager.class)
+                            Lattice.getBean(RailwayManager.class)
                                     .getData()
                                     .getSegment(
                                             SignalModule.INSULATOR_SEGMENT_ID,

@@ -19,7 +19,7 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 
-public final class SurveyPaper extends lib.kasuga.core.saved.ExternalSaveItem {
+public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSaveItem {
     public SurveyPaper(Properties properties) {
         super(properties.stacksTo(1));
     }

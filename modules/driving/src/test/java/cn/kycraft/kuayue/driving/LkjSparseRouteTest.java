@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.driving;
 
 import static org.junit.jupiter.api.Assertions.*;
 import cn.kycraft.kuayue.driving.data.LkjData.*;
-import lib.kasuga.create.content.train.drive.TrainGradeModel;
+import cn.kycraft.lattice.create.content.train.drive.TrainGradeModel;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 

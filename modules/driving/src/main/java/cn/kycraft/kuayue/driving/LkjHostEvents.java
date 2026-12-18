@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.content.train.security.CarriageEventBus;
+import cn.kycraft.lattice.create.content.train.security.CarriageEventBus;
 
 import net.minecraft.resources.ResourceLocation;
 

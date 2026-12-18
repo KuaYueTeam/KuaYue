@@ -11,7 +11,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.*;
 import com.simibubi.create.content.trains.track.*;
 
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.*;

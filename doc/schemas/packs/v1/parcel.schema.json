@@ -17,7 +17,7 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "pattern": "^data/[a-z0-9_.-]+/kasuga_lib/data_driven/[a-z0-9_.-]+(?:/[a-z0-9_.-]+)*\\.json$"
+        "pattern": "^data/[a-z0-9_.-]+/lattice/data_driven/[a-z0-9_.-]+(?:/[a-z0-9_.-]+)*\\.json$"
       }
     }
   },

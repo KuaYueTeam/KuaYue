@@ -6,9 +6,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import com.mojang.logging.LogUtils;
 
-import lib.kasuga.rendering.models.mc.backend.ui.GuiRenderScope;
-import lib.kasuga.rendering.models.mc.backend.ui.WorldUiFramebuffer;
-import lib.kasuga.rendering.output.FrameTexture;
+import cn.kycraft.lattice.rendering.models.mc.backend.ui.GuiRenderScope;
+import cn.kycraft.lattice.rendering.models.mc.backend.ui.WorldUiFramebuffer;
+import cn.kycraft.lattice.rendering.output.FrameTexture;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;

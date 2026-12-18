@@ -7,7 +7,7 @@ import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 
-import lib.kasuga.inject.class_loader.BeanOnlyIn;
+import cn.kycraft.lattice.inject.class_loader.BeanOnlyIn;
 
 import net.neoforged.fml.ModContainer;
 

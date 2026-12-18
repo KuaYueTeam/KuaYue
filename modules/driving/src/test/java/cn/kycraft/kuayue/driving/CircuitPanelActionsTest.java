@@ -2,18 +2,18 @@ package cn.kycraft.kuayue.driving;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import lib.kasuga.create.content.train.circuit.TrainCircuitSystem;
-import lib.kasuga.create.content.train.drive.CabCommand;
-import lib.kasuga.create.content.train.security.TrainSecuritySystem;
-import lib.kasuga.create.content.train.security.TrainSignalProvider;
+import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
+import cn.kycraft.lattice.create.content.train.drive.CabCommand;
+import cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem;
+import cn.kycraft.lattice.create.content.train.security.TrainSignalProvider;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
 
 class CircuitPanelActionsTest {
-    private static lib.kasuga.create.content.train.device.TrainDeviceLocation location() {
-        return new lib.kasuga.create.content.train.device.TrainDeviceLocation(
+    private static cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation location() {
+        return new cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation(
                 UUID.randomUUID(), 0, UUID.randomUUID(), net.minecraft.core.BlockPos.ZERO);
     }
 

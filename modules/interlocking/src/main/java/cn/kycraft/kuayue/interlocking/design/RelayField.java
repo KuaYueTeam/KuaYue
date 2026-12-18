@@ -12,8 +12,8 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.signal.TrackEdgePoint;
 
-import lib.kasuga.KasugaLib;
-import lib.kasuga.create.content.train.graph.RailwayManager;
+import cn.kycraft.lattice.Lattice;
+import cn.kycraft.lattice.create.content.train.graph.RailwayManager;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.phys.Vec3;
@@ -56,7 +56,7 @@ final class RelayField {
         final Map<UUID, Set<UUID>> joints = new HashMap<>();
 
         Index(String dimension) {
-            var data = KasugaLib.getBean(RailwayManager.class).getData();
+            var data = Lattice.getBean(RailwayManager.class).getData();
             if (data != null)
                 for (var segment : data.getSegments(INSULATOR_SEGMENT_ID))
                     if (segment instanceof TrackCircuitSegment s) segments.put(s.id(), s);

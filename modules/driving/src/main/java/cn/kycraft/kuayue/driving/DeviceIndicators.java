@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -62,7 +62,7 @@ final class DeviceIndicators {
             BlockPos position = entry.localPos();
             if (entry.entity() == null) {
                 for (var carrier :
-                        lib.kasuga.create.compat.drive.ExternalTrainCarriers.carriers(manager))
+                        cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(manager))
                     if (carrier.location(BlockPos.ZERO).carriageId().equals(entry.carriageId())) {
                         position = carrier.origin().offset(entry.localPos());
                         break;
@@ -92,7 +92,7 @@ final class DeviceIndicators {
         } else if (entry.level() instanceof ServerLevel level) {
             var location = position.getCenter();
             for (var carrier :
-                    lib.kasuga.create.compat.drive.ExternalTrainCarriers.carriers(manager))
+                    cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(manager))
                 if (carrier.location(BlockPos.ZERO).carriageId().equals(entry.carriageId())) {
                     location = carrier.worldPosition(position);
                     break;

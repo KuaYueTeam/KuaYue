@@ -305,8 +305,8 @@ def generateRuntime = tasks.register("generateKuaYueRuntimeResources", JavaExec)
     inputs.dir(runtimeInput)
     outputs.dir(runtimeOutput)
     classpath = configurations.resourceCompilerDependency
-    mainClass = "lib.kasuga.resource.ResourceCompilerMain"
-    // KasugaLibNext is compiled for Java 21 (class file 65), so launch with the project toolchain
+    mainClass = "cn.kycraft.lattice.resource.ResourceCompilerMain"
+    // Lattice is compiled for Java 21 (class file 65), so launch with the project toolchain
     // instead of the daemon JVM — the same launcher the resource-compiler plugin configures.
     javaLauncher.set(project.javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(21)

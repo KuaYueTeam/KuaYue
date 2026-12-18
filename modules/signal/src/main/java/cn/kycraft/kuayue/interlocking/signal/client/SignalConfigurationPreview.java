@@ -9,7 +9,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 
-import lib.kasuga.rendering.models.mc.backend.GuiModelPreview;
+import cn.kycraft.lattice.rendering.models.mc.backend.GuiModelPreview;
 
 import net.minecraft.client.Minecraft;
 

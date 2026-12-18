@@ -74,11 +74,11 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
             var external =
                     physical == null
                             ? null
-                            : lib.kasuga.create.compat.drive.ExternalTrainCarriers.ownership(
+                            : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(
                                     physical);
             if (external != null)
                 for (var carrier :
-                        lib.kasuga.create.compat.drive.ExternalTrainCarriers.carriers(
+                        cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(
                                 external.getFirst()))
                     if (carrier.location(BlockPos.ZERO)
                             .carriageId()
@@ -96,20 +96,20 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                 || be instanceof PassingSignalBlockEntity;
     }
 
-    private lib.kasuga.structure.Pair<
-                    lib.kasuga.create.content.train.device.TrainDeviceManager,
-                    lib.kasuga.create.content.train.device.TrainDeviceLocation>
+    private cn.kycraft.lattice.structure.Pair<
+                    cn.kycraft.lattice.create.content.train.device.TrainDeviceManager,
+                    cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation>
             equipmentContext() {
         if (entity < 0) {
             var be = owner.level().getBlockEntity(pos);
             return be == null
                     ? null
-                    : lib.kasuga.create.compat.drive.ExternalTrainCarriers.ownership(be);
+                    : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(be);
         }
         if (owner.level().getEntity(entity)
                 instanceof
                 com.simibubi.create.content.trains.entity.CarriageContraptionEntity carriage)
-            return lib.kasuga.create.content.train.device.TrainDeviceManager.getManager(
+            return cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(
                     carriage, pos);
         return null;
     }

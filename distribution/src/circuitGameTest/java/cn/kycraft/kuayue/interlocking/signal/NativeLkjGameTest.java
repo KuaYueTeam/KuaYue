@@ -19,9 +19,9 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 
-import lib.kasuga.create.compat.createconsist.CarriageIdentity;
-import lib.kasuga.create.compat.drive.ActualTrainSpeed;
-import lib.kasuga.create.compat.drive.ExternalTrainCarriers;
+import cn.kycraft.lattice.create.compat.createconsist.CarriageIdentity;
+import cn.kycraft.lattice.create.compat.drive.ActualTrainSpeed;
+import cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers;
 
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -48,7 +48,7 @@ public class NativeLkjGameTest {
         var trainIds = new UUID[2];
         var bodyChunks = new HashSet<net.minecraft.world.level.ChunkPos>();
         var oldPort =
-                new lib.kasuga.create.content.train.security.TrainSecuritySystem.DeviceConnection
+                new cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem.DeviceConnection
                         [1];
         for (int i = 0; i < 2; i++) {
             var p = origin.offset(i * 24, 0, 0);
@@ -136,7 +136,7 @@ public class NativeLkjGameTest {
                                                 .selected()
                                         == (i == 0),
                                 "Source selection crossed body boundary");
-                        var saved = body.getUserDataTag().getCompound("KasugaCarriageCarrier");
+                        var saved = body.getUserDataTag().getCompound("LatticeCarriageCarrier");
                         helper.assertTrue(
                                 saved.getUUID("CarriageId").equals(body.getUniqueId()),
                                 "Native identity not serialized");
@@ -153,7 +153,7 @@ public class NativeLkjGameTest {
                                     .register(
                                             oldOwn.getSecond(),
                                             UUID.randomUUID(),
-                                            lib.kasuga.create.content.train.security
+                                            cn.kycraft.lattice.create.content.train.security
                                                     .TrainSecuritySystem.Capability.endpoint(
                                                     "old lifetime"));
                     var savedBody =
@@ -261,7 +261,7 @@ public class NativeLkjGameTest {
                     var shadow = CreateTrainShadow.of(cart.id());
                     helper.assertTrue(shadow != null, "Native Create mirror missing");
                     var manager =
-                            lib.kasuga.create.content.train.device.TrainDeviceManager.getManager(
+                            cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(
                                     shadow);
                     var carriers = ExternalTrainCarriers.carriers(manager);
                     helper.assertTrue(carriers.size() == 1, "Native body not linked to mirror");
@@ -272,7 +272,7 @@ public class NativeLkjGameTest {
                                     .carriageId()
                                     .equals(
                                             ((CarriageIdentity) carrier.carriage())
-                                                    .kasuga$carriageId()),
+                                                    .lattice$carriageId()),
                             "Native source invented second carriage identity");
                     helper.assertTrue(
                             manager.getSystem(MonitorModule.DEVICE).collectors().size() == 1,
@@ -293,7 +293,7 @@ public class NativeLkjGameTest {
                     var cart = train[0];
                     var shadow = CreateTrainShadow.of(cart.id());
                     var manager =
-                            lib.kasuga.create.content.train.device.TrainDeviceManager.getManager(
+                            cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(
                                     shadow);
                     var carrier = ExternalTrainCarriers.carriers(manager).getFirst();
                     var sample =
@@ -337,7 +337,7 @@ public class NativeLkjGameTest {
         var body = new ServerSubLevel[1];
         var pulses =
                 new ArrayList<
-                        lib.kasuga.create.content.train.security.TrainInputEvents.JointPassage>();
+                        cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JointPassage>();
         var forced = new HashSet<net.minecraft.world.level.ChunkPos>();
         for (int x = -16; x <= 32; x++) {
             var rail = origin.offset(x, -1, 0);
@@ -434,11 +434,11 @@ public class NativeLkjGameTest {
                                     .register(
                                             location,
                                             display,
-                                            lib.kasuga.create.content.train.security
+                                            cn.kycraft.lattice.create.content.train.security
                                                     .TrainSecuritySystem.Capability.endpoint(
                                                     "joint observer"));
                     observer.subscribe(
-                            lib.kasuga.create.content.train.security.TrainInputEvents.JOINT,
+                            cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JOINT,
                             m -> pulses.add(m.payload()));
                 });
         helper.runAtTickTime(

@@ -87,50 +87,169 @@
     },
     {
       "id": "kuayue:door_marshalled_cr200j",
-      "type": "custom_rendered_door",
-      "params": {
-        "left_models": [
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_bottom_lh",
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_top_lh"
-        ],
-        "right_models": [
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_bottom",
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_top"
-        ]
-      },
-      "registry_group": "kuayue:cr200j_panels"
+      "type": "train_panel_clip_door",
+      "params": {},
+      "registry_group": "kuayue:cr200j_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage_marshalled_cr200j/door/door_marshalled_cr200j_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage_marshalled_cr200j/door/door_marshalled_cr200j_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:door_marshalled_cr200j_2",
-      "type": "custom_rendered_door",
+      "type": "train_panel_clip_door",
       "params": {
-        "left_models": [
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_bottom_lh_2",
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_top_lh"
-        ],
-        "right_models": [
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_bottom_2",
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_top"
-        ],
         "is_slide_door": true
       },
-      "registry_group": "kuayue:cr200j_panels"
+      "registry_group": "kuayue:cr200j_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage_marshalled_cr200j/door/door_marshalled_cr200j_2_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage_marshalled_cr200j/door/door_marshalled_cr200j_2_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:door_cabin_marshalled_cr200j",
-      "type": "custom_rendered_door",
+      "type": "train_panel_clip_door",
       "params": {
-        "left_models": [
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_bottom_lh",
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_top_lh_2"
-        ],
-        "right_models": [
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_bottom",
-          "kuayue:carriage/carriage_marshalled_cr200j/door/door_top_2"
-        ],
         "is_slide_door": true
       },
-      "registry_group": "kuayue:cr200j_panels"
+      "registry_group": "kuayue:cr200j_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage_marshalled_cr200j/door/door_cabin_marshalled_cr200j_left.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/carriage_marshalled_cr200j/door/door_cabin_marshalled_cr200j_right.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          },
+          "default_model": "left"
+        }
+      }
     },
     {
       "id": "kuayue:end_face_marshalled_cr200j",

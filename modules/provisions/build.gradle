@@ -1,8 +1,8 @@
 plugins {
     id 'java-library'
     id 'net.neoforged.moddev'
-    id 'builder.kasuga.generator'
-    id 'builder.kasuga.resource-compiler'
+    id 'builder.lattice.generator'
+    id 'builder.lattice.resource-compiler'
 }
 apply from: rootProject.file('gradle/feature-module.gradle')
 useGenerator(project)

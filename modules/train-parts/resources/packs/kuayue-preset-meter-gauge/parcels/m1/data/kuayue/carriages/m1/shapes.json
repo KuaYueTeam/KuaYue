@@ -71,6 +71,12 @@
     {"id":"kuayue:m1/shapes/oil_tank_facing_east","nodes":{"m1_oil_tank_facing_east_bounds":[-2.619,-7.913,-8.0,17.0,8.0,16.0]},"output":"m1_oil_tank_facing_east_bounds"},
     {"id":"kuayue:m1/shapes/underbody_equipment_2_facing_south","nodes":{"m1_underbody_equipment_2_facing_south_bounds":[-16.0,-4.207,-12.369,32.0,8.0,28.009]},"output":"m1_underbody_equipment_2_facing_south_bounds"},
     {"id":"kuayue:m1/shapes/door_end_face_facing_north","nodes":{"m1_door_end_face_facing_north_bounds":[-15.978,-8.0,13.931,31.972,32.0,23.904]},"output":"m1_door_end_face_facing_north_bounds"},
-    {"id":"kuayue:m1/shapes/empty_geometry","nodes":{"empty_geometry":[]},"output":"empty_geometry"}
+    {"id":"kuayue:m1/shapes/empty_geometry","nodes":{"empty_geometry":[]},"output":"empty_geometry"},
+    {"id":"kuayue:m1/shapes/middle_end_face_closed","nodes":{"result":[-15.0,-8.0,13.0,31.0,29.0,15.0]},"output":"result"},
+    {"id":"kuayue:m1/shapes/middle_end_face_open","nodes":{"result":{"op":"union","args":[
+      [16.0,-8.0,13.0,31.0,29.0,15.0],
+      [-15.0,-8.0,13.0,0.0,29.0,15.0],
+      [0.0,26.0,13.0,16.0,29.0,15.0]
+    ]}},"output":"result"}
   ]
 }

@@ -10,7 +10,7 @@ import com.lowdragmc.lowdraglib2.gui.factory.PlayerUIMenuType;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import com.lowdragmc.lowdraglib2.gui.ui.*;
 
-import lib.kasuga.core.saved.ExternalNbtView;
+import cn.kycraft.lattice.core.saved.ExternalNbtView;
 
 import net.minecraft.commands.Commands;
 import net.minecraft.nbt.*;

@@ -2,8 +2,8 @@ package cn.kycraft.kuayue.train;
 
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
-import lib.kasuga.registration.data_driven.TypeHandlerRegistry;
-import lib.kasuga.registration.data_driven.pipeline.DataDrivenBuildHooks;
+import cn.kycraft.lattice.registration.data_driven.TypeHandlerRegistry;
+import cn.kycraft.lattice.registration.data_driven.pipeline.DataDrivenBuildHooks;
 
 /**
  * Installs the train handler and compiles a catalog after all registration phases complete.

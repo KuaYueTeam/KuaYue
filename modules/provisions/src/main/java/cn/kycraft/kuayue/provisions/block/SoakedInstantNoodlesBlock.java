@@ -93,10 +93,12 @@ public class SoakedInstantNoodlesBlock extends Block {
                 return InteractionResult.SUCCESS;
             }
             case OPENING -> {
-                if (!player.canEat(true)) {
+                if (!PlacementFoodBlock.consumeFood(level, player, asItem().getDefaultInstance())) {
                     return InteractionResult.PASS;
                 }
-                player.eat(level, state.getBlock().asItem().getDefaultInstance());
+                if (level.isClientSide()) {
+                    return InteractionResult.SUCCESS;
+                }
                 level.gameEvent(player, GameEvent.EAT, pos);
                 level.setBlock(pos, state.setValue(NOODLES_STATE, NoodlesState.FINISH_EATING), 11);
                 level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(player, state));

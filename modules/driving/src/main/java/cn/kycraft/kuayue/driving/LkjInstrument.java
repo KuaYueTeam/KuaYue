@@ -35,11 +35,11 @@ public final class LkjInstrument implements InstrumentRuntime {
         return id;
     }
 
-    private lib.kasuga.create.content.train.device.TrainDeviceManager manager() {
+    private cn.kycraft.lattice.create.content.train.device.TrainDeviceManager manager() {
         return context == null ? null : context.manager();
     }
 
-    private lib.kasuga.create.content.train.device.TrainDeviceLocation location() {
+    private cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation location() {
         return context == null ? null : context.location();
     }
 

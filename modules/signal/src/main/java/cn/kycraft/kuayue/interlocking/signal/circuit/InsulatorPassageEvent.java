@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal.circuit;
 
-import lib.kasuga.create.content.train.device.AxleReference;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.AxleReference;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import net.neoforged.bus.api.Event;
 import java.util.UUID;
 

@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.storage;
 
-import lib.kasuga.core.vfs.backend.DirectoryVfs;
+import cn.kycraft.lattice.core.vfs.backend.DirectoryVfs;
 
 import java.io.*;
 import java.nio.file.Path;

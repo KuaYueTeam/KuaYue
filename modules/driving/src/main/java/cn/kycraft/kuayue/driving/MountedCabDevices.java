@@ -2,8 +2,8 @@ package cn.kycraft.kuayue.driving;
 
 import com.simibubi.create.content.trains.entity.*;
 
-import lib.kasuga.create.compat.createconsist.CarriageIdentity;
-import lib.kasuga.create.content.train.device.*;
+import cn.kycraft.lattice.create.compat.createconsist.CarriageIdentity;
+import cn.kycraft.lattice.create.content.train.device.*;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -120,8 +120,8 @@ public final class MountedCabDevices {
         var observed = new HashSet<UUID>();
         for (var carriage : manager.getTrain().carriages) {
             if (!(carriage instanceof CarriageIdentity identity)
-                    || identity.kasuga$carriageId() == null) continue;
-            var carriageId = identity.kasuga$carriageId();
+                    || identity.lattice$carriageId() == null) continue;
+            var carriageId = identity.lattice$carriageId();
             carriages.add(carriageId);
             carriage.forEachPresentEntity(
                     entity -> {
@@ -167,7 +167,7 @@ public final class MountedCabDevices {
                         }
                     });
         }
-        for (var carrier : lib.kasuga.create.compat.drive.ExternalTrainCarriers.carriers(manager)) {
+        for (var carrier : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(manager)) {
             var carriageId = carrier.location(BlockPos.ZERO).carriageId();
             carriages.add(carriageId);
             observed.add(carriageId);

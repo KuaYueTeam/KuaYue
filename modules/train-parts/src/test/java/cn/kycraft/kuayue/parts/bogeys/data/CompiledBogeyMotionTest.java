@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.parts.bogeys.data;
 
 import cn.kycraft.kuayue.parts.bogeys.core.BogeyModelPlan;
-import lib.kasuga.rendering.models.mc.proxies.ModelPart;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ModelPart;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

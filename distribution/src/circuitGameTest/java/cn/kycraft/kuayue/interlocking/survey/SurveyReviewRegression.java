@@ -91,7 +91,7 @@ public final class SurveyReviewRegression {
                 revision.document.routes.size() == first.document.routes.size(),
                 "same interval revision replaces once");
         var output = items.get(1).copy();
-        output.remove(lib.kasuga.core.saved.SavedSystem.ITEM_SAVE_ID.getEntry());
+        output.remove(cn.kycraft.lattice.core.saved.SavedSystem.ITEM_SAVE_ID.getEntry());
         joined.save(output);
         var saved = PaperArchive.read(test.getLevel(), PaperArchive.id(output)).orElseThrow();
         check(
@@ -124,7 +124,7 @@ public final class SurveyReviewRegression {
 
         var broken = items.get(1).copy();
         var missingId = UUID.randomUUID();
-        broken.set(lib.kasuga.core.saved.SavedSystem.ITEM_SAVE_ID.getEntry(), missingId);
+        broken.set(cn.kycraft.lattice.core.saved.SavedSystem.ITEM_SAVE_ID.getEntry(), missingId);
         var damaged = new ArrayList<>(items);
         damaged.set(1, broken);
         var absent = new ArrayList<>(items);

@@ -5,10 +5,10 @@ import cn.kycraft.kuayue.packs.bootstrap.KuaYueContentRegistrationProvider;
 import cn.kycraft.kuayue.packs.bootstrap.KuaYuePackBootstrap;
 import cn.kycraft.kuayue.packs.network.PackSetConfigurationGate;
 
-import lib.kasuga.KasugaLib;
-import lib.kasuga.core.resource.ResourceSystem;
-import lib.kasuga.inject.ModApplicationContext;
-import lib.kasuga.registration.data_driven.DataDrivenRegistrationProviders;
+import cn.kycraft.lattice.Lattice;
+import cn.kycraft.lattice.core.resource.ResourceSystem;
+import cn.kycraft.lattice.inject.ModApplicationContext;
+import cn.kycraft.lattice.registration.data_driven.DataDrivenRegistrationProviders;
 
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -41,7 +41,7 @@ public final class KuaYueMod {
                 AddPackFindersEvent.class,
                 event ->
                         KuaYuePackBootstrap.installResources(
-                                KasugaLib.getBean(ResourceSystem.class)));
+                                Lattice.getBean(ResourceSystem.class)));
         // Keep the setup hook for launch paths that do not build a PackRepository.
         modEventBus.addListener(
                 FMLCommonSetupEvent.class,
@@ -49,6 +49,6 @@ public final class KuaYueMod {
                         event.enqueueWork(
                                 () ->
                                         KuaYuePackBootstrap.installResources(
-                                                KasugaLib.getBean(ResourceSystem.class))));
+                                                Lattice.getBean(ResourceSystem.class))));
     }
 }

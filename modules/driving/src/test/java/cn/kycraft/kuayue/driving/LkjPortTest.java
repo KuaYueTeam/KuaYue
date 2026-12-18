@@ -80,14 +80,14 @@ class LkjPortTest {
         state.control(3, 6);
         var input = state.input();
         assertEquals(
-                lib.kasuga.create.content.train.drive.CabCommand.Reverser.FORWARD,
+                cn.kycraft.lattice.create.content.train.drive.CabCommand.Reverser.FORWARD,
                 input.reverser());
         assertEquals(1, input.traction());
         assertEquals(3 / 8d, input.brakeI());
         assertEquals(6 / 8d, input.brakeD());
         state.control(1, 2);
         assertEquals(
-                lib.kasuga.create.content.train.drive.CabCommand.Reverser.REVERSE,
+                cn.kycraft.lattice.create.content.train.drive.CabCommand.Reverser.REVERSE,
                 state.input().reverser());
         assertEquals(3 / 8d, state.input().brakeI());
         assertEquals(6 / 8d, state.input().brakeD());

@@ -38,7 +38,7 @@ public class StationSurveyGameTest {
             var chest =
                     (net.minecraft.world.level.block.entity.ChestBlockEntity)
                             level.getBlockEntity(atlasPos);
-            var key = lib.kasuga.core.saved.SavedSystem.ITEM_SAVE_ID.getEntry();
+            var key = cn.kycraft.lattice.core.saved.SavedSystem.ITEM_SAVE_ID.getEntry();
             var atlas = chest.getItem(0);
             var documents =
                     cn.kycraft.kuayue.interlocking.survey.PaperArchive.contents(

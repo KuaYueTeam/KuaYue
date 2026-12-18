@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
-import lib.kasuga.core.saved.ExternalNbtView;
+import cn.kycraft.lattice.core.saved.ExternalNbtView;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;

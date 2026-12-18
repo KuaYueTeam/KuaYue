@@ -101,7 +101,7 @@ public final class CircuitSwitchPanel extends UIElement {
         text(g, "−", WIDTH - 17, 5, 0xffffffff);
         var v = state.get();
         text(g, "牵引系统", 10, 26, 0xffc4d2df);
-        button(g, "KasugaLib", 10, 40, 108, v.kasugaTraction(), v.connected());
+        button(g, "Lattice", 10, 40, 108, v.kasugaTraction(), v.connected());
         button(g, "原始牵引", 126, 40, 108, !v.kasugaTraction(), v.connected());
         fill(g, 10, 68, WIDTH - 20, 1, 0xff53606b);
         button(g, v.master() ? "本端：主控" : "本端：非主控", 10, 77, 146, v.master(), v.connected());

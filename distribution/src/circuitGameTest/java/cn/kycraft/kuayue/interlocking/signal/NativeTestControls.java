@@ -3,11 +3,11 @@ package cn.kycraft.kuayue.interlocking.signal;
 import com.lycoris.loconautics.trainphysics.SableTrain;
 import com.lycoris.loconautics.trainphysics.state.CreateTrainShadow;
 
-import lib.kasuga.create.compat.createconsist.CarriageIdentity;
-import lib.kasuga.create.content.train.circuit.TrainCircuitSystem;
-import lib.kasuga.create.content.train.device.TrainDeviceLocation;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.drive.TrainDrivingControl;
+import cn.kycraft.lattice.create.compat.createconsist.CarriageIdentity;
+import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.drive.TrainDrivingControl;
 
 import net.minecraft.core.BlockPos;
 
@@ -26,7 +26,7 @@ final class NativeTestControls {
                 return new TrainDeviceLocation(
                         train.id,
                         i,
-                        ((CarriageIdentity) train.carriages.get(i)).kasuga$carriageId(),
+                        ((CarriageIdentity) train.carriages.get(i)).lattice$carriageId(),
                         BlockPos.ZERO);
         }
         throw new IllegalStateException("Native carriage ownership unavailable");

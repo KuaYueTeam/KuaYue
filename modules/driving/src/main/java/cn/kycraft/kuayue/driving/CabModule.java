@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.driving;
 
 import com.simibubi.create.api.behaviour.movement.MovementBehaviour;
 
-import lib.kasuga.create.content.train.device.*;
+import cn.kycraft.lattice.create.content.train.device.*;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;

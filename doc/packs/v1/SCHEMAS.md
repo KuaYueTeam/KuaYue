@@ -7,7 +7,7 @@
 | `pack.json` | [`../../schemas/packs/v1/pack.schema.json`](../../schemas/packs/v1/pack.schema.json) |
 | `parcel.json` | [`../../schemas/packs/v1/parcel.schema.json`](../../schemas/packs/v1/parcel.schema.json) |
 | 实例 `kuayue/config.json` | [`../../schemas/packs/v1/config.schema.json`](../../schemas/packs/v1/config.schema.json) |
-| `data/<namespace>/kasuga_lib/data_driven/*.json` | [`../../schemas/data-driven/v1/index.schema.json`](../../schemas/data-driven/v1/index.schema.json) |
+| `data/<namespace>/lattice/data_driven/*.json` | [`../../schemas/data-driven/v1/index.schema.json`](../../schemas/data-driven/v1/index.schema.json) |
 | `on_register` 指向的联合内容 | [`../../schemas/data-driven/v1/content.schema.json`](../../schemas/data-driven/v1/content.schema.json) |
 | 只含 `shapes` 的形状资源 | [`../../schemas/data-driven/v1/shapes.schema.json`](../../schemas/data-driven/v1/shapes.schema.json) |
 | 单一注册类型 | `data-driven/v1/*.schema.json` 中的对应文件 |
@@ -55,7 +55,7 @@ kuayue-preset-running-gear
   "id": "sample_train:c22",
   "name_key": "parcel.sample_train.c22.name",
   "indexes": [
-    "data/sample_train/kasuga_lib/data_driven/c22.json"
+    "data/sample_train/lattice/data_driven/c22.json"
   ]
 }
 ```
@@ -63,7 +63,7 @@ kuayue-preset-running-gear
 `description_key` 和 `icon` 可选。`indexes` 必须是非重复字符串数组，但可以为空。每个索引必须匹配：
 
 ```text
-data/<namespace>/kasuga_lib/data_driven/...json
+data/<namespace>/lattice/data_driven/...json
 ```
 
 namespace 必须在同一包的 `pack.json.namespaces` 中声明。Schema 检查路径形状；运行时还检查 parcel ID 的 namespace、图标 namespace 和索引文件是否真实存在。
@@ -148,9 +148,9 @@ Schema 能检查数组形状和路径格式，主要运行时检查包括：
 内置预设包把索引放在具体 parcel：
 
 ```text
-kuayue-packs/kuayue-preset-passenger-22/parcels/c22/data/kuayue/kasuga_lib/data_driven/c22.json
-kuayue-packs/kuayue-preset-ss/parcels/ss3/data/kuayue/kasuga_lib/data_driven/ss3.json
-kuayue-packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driven/bogeys.json
+kuayue-packs/kuayue-preset-passenger-22/parcels/c22/data/kuayue/lattice/data_driven/c22.json
+kuayue-packs/kuayue-preset-ss/parcels/ss3/data/kuayue/lattice/data_driven/ss3.json
+kuayue-packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/lattice/data_driven/bogeys.json
 ```
 
 外部包同样推荐把车型索引放进对应 parcel。`main` 根仍受平台包根索引发现规则支持，但车型内容不应借此绕过 parcel 组织。
@@ -187,7 +187,7 @@ kuayue-packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/da
 parcels/c22/
 ├── parcel.json
 └── data/mytrain/
-    ├── kasuga_lib/data_driven/c22.json
+    ├── lattice/data_driven/c22.json
     └── c22/
         ├── shapes.json
         └── blocks.json
@@ -209,10 +209,10 @@ parcels/c22/
 `format_version`。定义使用 `nodes` + string `output`，节点表达式中的运算必须写成
 `{"op":"union|intersection|difference","args":[...]}`。旧运算数组不合法。
 
-`shapes.schema.json` 检查字段封闭、Box6 数量与原始范围。KasugaLib 编译器还会检查
+`shapes.schema.json` 检查字段封闭、Box6 数量与原始范围。Lattice 编译器还会检查
 output/parent/ref 目标、局部和跨形状循环、float32 窄化、依赖可见性及 geometry 预算。
 `content.schema.json` 同时约束 `blocks[*].params.shape_bindings` 的槽、状态键和转换字段。
-只有在 KuaYue 实际依赖的 KasugaLib 已包含形状 handler 时才把该格式视为可用。
+只有在 KuaYue 实际依赖的 Lattice 已包含形状 handler 时才把该格式视为可用。
 
 ## 7. 动画剪辑
 
@@ -222,7 +222,7 @@ output/parent/ref 目标、局部和跨形状循环、float32 窄化、依赖可
 animation_clips/<file>.json
 ```
 
-使用 `animation-clips.schema.json` 校验。KasugaLib 状态机支持目录 glob，但 KuaYue 当前没有状态机数据，因此没有对应的 KuaYue 专用状态机 Schema。
+使用 `animation-clips.schema.json` 校验。Lattice 状态机支持目录 glob，但 KuaYue 当前没有状态机数据，因此没有对应的 KuaYue 专用状态机 Schema。
 
 `on_reload` 内容会在启动预检阶段解码，避免等到第一次 `/reload` 才发现静态格式错误。预检成功不会让 reload 内容新增 registry 对象。
 
@@ -313,7 +313,7 @@ VS Code 可设置：
       "url": "./doc/schemas/packs/v1/parcel.schema.json"
     },
     {
-      "fileMatch": ["**/kasuga_lib/data_driven/*.json"],
+      "fileMatch": ["**/lattice/data_driven/*.json"],
       "url": "./doc/schemas/data-driven/v1/index.schema.json"
     },
     {
@@ -347,7 +347,7 @@ Schema 不能证明：
 2. 目录包隔离启动；
 3. 同内容 ZIP 包隔离启动；
 4. 检查 `startup.json` 无阻塞诊断；
-5. 检查日志中的 `Prepared`、`Applied` 与 `kasuga/...` 资源层；
+5. 检查日志中的 `Prepared`、`Applied` 与 `lattice/...` 资源层；
 6. 关闭全部非必选预设包，再测自包含外部包。
 
 目录与 ZIP 使用同一 Schema、清单映射和固定来源管线；压缩方式不会改变 JSON 契约。

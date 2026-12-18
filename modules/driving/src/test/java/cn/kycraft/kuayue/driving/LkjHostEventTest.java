@@ -6,9 +6,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.driving.data.*;
 
-import lib.kasuga.create.content.train.circuit.TrainCircuitSystem;
-import lib.kasuga.create.content.train.device.TrainDeviceLocation;
-import lib.kasuga.create.content.train.security.*;
+import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation;
+import cn.kycraft.lattice.create.content.train.security.*;
 
 import net.minecraft.core.BlockPos;
 
@@ -69,8 +69,8 @@ class LkjHostEventTest {
         TrainInputEvents.CabReference reference = new TrainInputEvents.CabReference(a, frame, 1);
         Map<UUID, String> deviceErrors = Map.of();
         long tick;
-        lib.kasuga.create.content.train.drive.TrainGradeModel model =
-                lib.kasuga.create.content.train.drive.TrainGradeModel.create();
+        cn.kycraft.lattice.create.content.train.drive.TrainGradeModel model =
+                cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.create();
 
         Rig() throws Exception {
             this(files());
@@ -146,7 +146,7 @@ class LkjHostEventTest {
         assertFalse(rig.results.getLast().accepted());
         assertEquals("采集器动力坡道模型不可用", rig.results.getLast().reason());
         assertFalse(rig.host.runtime().positioned());
-        rig.model = lib.kasuga.create.content.train.drive.TrainGradeModel.create();
+        rig.model = cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.create();
         rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
         rig.cycle(0);
         assertTrue(rig.results.getLast().accepted());
@@ -440,7 +440,7 @@ class LkjHostEventTest {
         assertEquals(453.2, rig.host.runtime().trainLength(), 1e-9);
         rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
         rig.cycle(0);
-        rig.model = lib.kasuga.create.content.train.drive.TrainGradeModel.kasuga();
+        rig.model = cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.kasuga();
         rig.cycle(0);
         assertTrue(rig.results.getLast().accepted());
         assertTrue(rig.host.runtime().positioned());

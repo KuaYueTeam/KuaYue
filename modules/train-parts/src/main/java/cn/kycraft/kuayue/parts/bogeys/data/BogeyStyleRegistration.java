@@ -5,11 +5,11 @@ import cn.kycraft.kuayue.parts.bogeys.core.CommonBogeyBlock;
 import cn.kycraft.kuayue.parts.bogeys.core.KuaYueBogeyModels;
 import cn.kycraft.kuayue.parts.bogeys.core.KuaYueBogeyRenderers;
 import com.simibubi.create.content.trains.bogey.BogeyStyle;
-import lib.kasuga.create.registration.bogey.BogeyBlockReg;
-import lib.kasuga.create.registration.bogey.BogeyGroupReg;
-import lib.kasuga.create.registration.bogey.BogeySizeReg;
-import lib.kasuga.registration.data_driven.context.JsonRegistryGroup;
-import lib.kasuga.registration.data_driven.context.RegBuildContext;
+import cn.kycraft.lattice.create.registration.bogey.BogeyBlockReg;
+import cn.kycraft.lattice.create.registration.bogey.BogeyGroupReg;
+import cn.kycraft.lattice.create.registration.bogey.BogeySizeReg;
+import cn.kycraft.lattice.registration.data_driven.context.JsonRegistryGroup;
+import cn.kycraft.lattice.registration.data_driven.context.RegBuildContext;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;

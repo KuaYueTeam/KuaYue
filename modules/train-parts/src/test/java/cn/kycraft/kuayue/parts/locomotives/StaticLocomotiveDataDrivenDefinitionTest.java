@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.locomotives;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -21,7 +21,7 @@ class StaticLocomotiveDataDrivenDefinitionTest {
     private static final Map<String, Integer> EXPECTED_COUNTS = Map.of(
             "df5", 31,
             "df11", 23,
-            "df11g", 36,
+            "df11g", 38,
             "df21", 14,
             "ss3", 17,
             "ss8", 19,
@@ -34,7 +34,7 @@ class StaticLocomotiveDataDrivenDefinitionTest {
             String model = entry.getKey();
             Path root = modelRoot(model);
             JsonObject index = readJson(root.resolve(
-                    "data/kuayue/kasuga_lib/data_driven/" + model + ".json"
+                    "data/kuayue/lattice/data_driven/" + model + ".json"
             ));
             List<String> expectedIndexes = new ArrayList<>(List.of(
                     "locomotives/" + model + "/groups.json",
@@ -97,7 +97,7 @@ class StaticLocomotiveDataDrivenDefinitionTest {
         for (String model : EXPECTED_COUNTS.keySet()) {
             JsonObject parcel = readJson(modelRoot(model).resolve("parcel.json"));
             assertEquals(
-                    List.of("data/kuayue/kasuga_lib/data_driven/" + model + ".json"),
+                    List.of("data/kuayue/lattice/data_driven/" + model + ".json"),
                     strings(parcel.getAsJsonArray("indexes")),
                     model
             );

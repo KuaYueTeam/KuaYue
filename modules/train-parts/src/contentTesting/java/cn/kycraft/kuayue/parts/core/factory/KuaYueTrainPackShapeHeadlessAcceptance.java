@@ -6,7 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapeBindings;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -38,7 +38,7 @@ import java.util.Map;
 /**
  * Opt-in headless acceptance for the migrated meter-gauge preset shapes.
  *
- * <p>This runs after the real client has loaded KuaYue and the Kasuga Create adapter, then uses the
+ * <p>This runs after the real client has loaded KuaYue and the Lattice Create adapter, then uses the
  * Minecraft block-state caches exactly as gameplay and rendering do.
  */
 @EventBusSubscriber(modid = KuaYue.MODID, value = Dist.CLIENT)
@@ -79,7 +79,7 @@ public final class KuaYueTrainPackShapeHeadlessAcceptance {
 
         report.put("status", failure == null ? "PASS" : "FAIL");
         report.put("pack", PACK_ID);
-        report.put("headlessBackend", System.getProperty("kasuga.headless"));
+        report.put("headlessBackend", System.getProperty("lattice.headless"));
         report.put("gameDirectory", minecraft.gameDirectory.getAbsolutePath());
         report.put("coveredBlockStateCases", coverage);
         report.put("failure", failure == null ? "" : failure.toString());

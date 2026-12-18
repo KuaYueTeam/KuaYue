@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.compat.createconsist.CarriageDeviceState;
-import lib.kasuga.create.content.train.device.*;
+import cn.kycraft.lattice.create.compat.createconsist.CarriageDeviceState;
+import cn.kycraft.lattice.create.content.train.device.*;
 
 import net.minecraft.core.*;
 import net.minecraft.nbt.*;
@@ -63,7 +63,7 @@ public final class MonitorDeviceSystem extends TrainDeviceSystem {
             throw new IllegalArgumentException("设备不属于本车厢");
         devices.remove(id).removed();
         mounted.remove(id);
-        ((CarriageDeviceState) entry.carriage()).kasuga$deviceState().remove("Device/" + id);
+        ((CarriageDeviceState) entry.carriage()).lattice$deviceState().remove("Device/" + id);
     }
 
     public void flush(UUID id) {
@@ -105,9 +105,9 @@ public final class MonitorDeviceSystem extends TrainDeviceSystem {
             var old = mounted.put(id, entry);
             if (old != null && !old.type().id().equals(entry.type().id())) {
                 devices.remove(id).removed();
-                ((CarriageDeviceState) old.carriage()).kasuga$deviceState().remove("Device/" + id);
+                ((CarriageDeviceState) old.carriage()).lattice$deviceState().remove("Device/" + id);
             }
-            var store = ((CarriageDeviceState) entry.carriage()).kasuga$deviceState();
+            var store = ((CarriageDeviceState) entry.carriage()).lattice$deviceState();
             DeviceRuntime runtime =
                     store.get(
                             "Device/" + id,
@@ -129,7 +129,7 @@ public final class MonitorDeviceSystem extends TrainDeviceSystem {
             if (observation.observedCarriages().contains(entry.carriageId())) {
                 runtime.removed();
                 ((CarriageDeviceState) entry.carriage())
-                        .kasuga$deviceState()
+                        .lattice$deviceState()
                         .remove("Device/" + id);
             } else if (!observation.carriages().contains(entry.carriageId())) runtime.detach();
             else runtime.close();

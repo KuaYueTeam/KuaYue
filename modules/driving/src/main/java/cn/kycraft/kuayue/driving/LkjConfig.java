@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
-import lib.kasuga.create.content.train.drive.TrainGradeModel;
+import cn.kycraft.lattice.create.content.train.drive.TrainGradeModel;
 
 /** Server configuration, synchronized by NeoForge; never a per-host player parameter. */
 public final class LkjConfig {

@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.content.train.security.JointTransition;
-import lib.kasuga.create.content.train.security.TrainSignalMessage;
-import lib.kasuga.create.content.train.security.TrainSignalProvider;
+import cn.kycraft.lattice.create.content.train.security.JointTransition;
+import cn.kycraft.lattice.create.content.train.security.TrainSignalMessage;
+import cn.kycraft.lattice.create.content.train.security.TrainSignalProvider;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,8 +23,8 @@ public final class SignalCollector implements TrainSignalProvider {
     private Optional<Boolean> insulatedJoint = Optional.empty();
     private final List<TrainSignalMessage> transitions = new ArrayList<>();
     private long transitionSequence;
-    private lib.kasuga.create.content.train.drive.TrainGradeModel publishedModel;
-    private lib.kasuga.create.content.train.security.TrainInputEvents.Speed motion;
+    private cn.kycraft.lattice.create.content.train.drive.TrainGradeModel publishedModel;
+    private cn.kycraft.lattice.create.content.train.security.TrainInputEvents.Speed motion;
 
     public SignalCollector(UUID id, MonitorEquipmentBlock.Kind kind) {
         this.id = Objects.requireNonNull(id);
@@ -88,12 +88,12 @@ public final class SignalCollector implements TrainSignalProvider {
                         insulatedJoint);
     }
 
-    private lib.kasuga.create.content.train.security.TrainSecuritySystem.DeviceConnection
+    private cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem.DeviceConnection
             connection;
 
     public void connect(
-            lib.kasuga.create.content.train.security.TrainSecuritySystem security,
-            lib.kasuga.create.content.train.device.TrainDeviceLocation location) {
+            cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem security,
+            cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation location) {
         if (connection != null
                 && connection.active()
                 && connection.location().sameRouting(location)) return;
@@ -102,16 +102,16 @@ public final class SignalCollector implements TrainSignalProvider {
                 security.register(
                         location,
                         id,
-                        new lib.kasuga.create.content.train.security.TrainSecuritySystem.Capability(
+                        new cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem.Capability(
                                 label(), this));
         resetTransientInput();
     }
 
     public void publish(com.simibubi.create.content.trains.entity.Train train, long tick) {
         if (connection == null || !connection.active()) return;
-        var manager = lib.kasuga.create.content.train.device.TrainDeviceManager.getManager(train);
+        var manager = cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(train);
         var actual =
-                lib.kasuga.create.compat.drive.ActualTrainSpeed.input(
+                cn.kycraft.lattice.create.compat.drive.ActualTrainSpeed.input(
                         train,
                         connection.location(),
                         kind.name(),
@@ -124,19 +124,19 @@ public final class SignalCollector implements TrainSignalProvider {
                 gradeModel(
                         execution.controlled()
                                 && execution.mode()
-                                        == lib.kasuga.create.content.train.circuit
+                                        == cn.kycraft.lattice.create.content.train.circuit
                                                 .TrainCircuitSystem.TractionMode.KASUGA);
         if (!model.equals(publishedModel)) {
             connection.emit(
-                    lib.kasuga.create.content.train.security.TrainInputEvents.MODEL,
-                    new lib.kasuga.create.content.train.security.TrainInputEvents.Model(model),
+                    cn.kycraft.lattice.create.content.train.security.TrainInputEvents.MODEL,
+                    new cn.kycraft.lattice.create.content.train.security.TrainInputEvents.Model(model),
                     tick);
             publishedModel = model;
         }
         motion = actual.orElse(null);
         if (actual.isPresent()) {
             connection.emit(
-                    lib.kasuga.create.content.train.security.TrainInputEvents.SPEED,
+                    cn.kycraft.lattice.create.content.train.security.TrainInputEvents.SPEED,
                     actual.get(),
                     tick);
             input =
@@ -151,14 +151,14 @@ public final class SignalCollector implements TrainSignalProvider {
         } else input = Input.unavailable();
         if (insulatedJoint.isPresent())
             connection.emit(
-                    lib.kasuga.create.content.train.security.TrainInputEvents.JOINT_LEVEL,
-                    new lib.kasuga.create.content.train.security.TrainInputEvents.JointLevel(
+                    cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JOINT_LEVEL,
+                    new cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JointLevel(
                             insulatedJoint.get()),
                     tick);
         transitions.clear();
     }
 
-    lib.kasuga.create.content.train.drive.TrainGradeModel gradeModel(boolean kasugaExecution) {
+    cn.kycraft.lattice.create.content.train.drive.TrainGradeModel gradeModel(boolean kasugaExecution) {
         var backend = kind;
         if (kind == MonitorEquipmentBlock.Kind.CREATE || kind == MonitorEquipmentBlock.Kind.KASUGA)
             backend =
@@ -171,11 +171,11 @@ public final class SignalCollector implements TrainSignalProvider {
 
     /** Both physical end references remain distinguishable for independently positioned hosts. */
     public void referenceBogiePassed(
-            UUID eventId, lib.kasuga.create.content.train.device.AxleReference axle) {
+            UUID eventId, cn.kycraft.lattice.create.content.train.device.AxleReference axle) {
         if (connection != null && connection.active() && motion != null && motion.frame() != null)
             connection.emit(
-                    lib.kasuga.create.content.train.security.TrainInputEvents.JOINT,
-                    new lib.kasuga.create.content.train.security.TrainInputEvents.JointPassage(
+                    cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JOINT,
+                    new cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JointPassage(
                             eventId,
                             axle.direction(),
                             motion.frame(),

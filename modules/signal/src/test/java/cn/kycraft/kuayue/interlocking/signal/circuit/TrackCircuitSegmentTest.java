@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import org.junit.jupiter.api.Test;
-import lib.kasuga.create.content.train.event.RailContactOwner;
+import cn.kycraft.lattice.create.content.train.event.RailContactOwner;
 
 import java.util.UUID;
 

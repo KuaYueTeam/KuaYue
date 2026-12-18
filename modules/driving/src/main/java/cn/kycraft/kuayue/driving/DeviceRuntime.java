@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.content.train.device.*;
+import cn.kycraft.lattice.create.content.train.device.*;
 
 import net.minecraft.nbt.CompoundTag;
 

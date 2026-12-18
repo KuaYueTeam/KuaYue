@@ -1,0 +1,106 @@
+import java.net.URI
+import org.gradle.api.attributes.Bundling
+
+enum LatticeDependencyMode {
+    ON, OFF, AUTO;
+
+    static LatticeDependencyMode parse(String value) {
+        def normalized = value.trim().toLowerCase(Locale.ROOT)
+        if (normalized == 'local') return ON
+        switch (normalized) {
+            case 'on': return ON
+            case 'off': return OFF
+            case 'auto': return AUTO
+            default:
+                throw new GradleException("Invalid latticeDependencyMode '${value}'; use on, off or auto (local is an alias for on).")
+        }
+    }
+}
+
+def mode = LatticeDependencyMode.parse(providers.gradleProperty('latticeDependencyMode').getOrElse('auto'))
+def candidates = ['Lattice', 'KasugaLibNext'].collect { new File(settings.settingsDir.parentFile, it) }
+def localDirectory = candidates.find { new File(it, 'settings.gradle').isFile() } ?: candidates.first()
+def localAvailable = ['settings.gradle', 'modules/library/build.gradle', 'modules/gradle-plugin/settings.gradle'].every {
+    new File(localDirectory, it).isFile()
+}
+if (mode == LatticeDependencyMode.ON && !localAvailable) {
+    throw new GradleException("latticeDependencyMode=on requires a complete sibling Lattice source checkout at ${localDirectory}.")
+}
+def useLocal = mode == LatticeDependencyMode.ON || (mode == LatticeDependencyMode.AUTO && localAvailable)
+def useMavenLocal = providers.gradleProperty('latticeMavenLocal').getOrElse('false').toBoolean()
+def mavenUrl = providers.gradleProperty('latticeMavenUrl').getOrElse('').trim()
+def allowInsecure = providers.gradleProperty('latticeMavenAllowInsecureProtocol').getOrElse('false').toBoolean()
+def version = providers.gradleProperty('latticeVersion').getOrElse('1.0.0')
+def pluginVersion = providers.gradleProperty('latticeGradlePluginVersion').getOrElse(version)
+
+if (!useLocal && !useMavenLocal) {
+    if (!mavenUrl) {
+        throw new GradleException('Remote Lattice mode requires latticeMavenUrl; for example -PlatticeMavenUrl=https://maven.kycraft.cn/release/. No local-source fallback will be used.')
+    }
+    def uri
+    try {
+        uri = new URI(mavenUrl)
+    } catch (Exception error) {
+        throw new GradleException('latticeMavenUrl must be a valid HTTP(S) Maven repository URL.', error)
+    }
+    if (!(uri.scheme in ['https', 'http']) || !uri.host) {
+        throw new GradleException('latticeMavenUrl must be an absolute HTTP(S) Maven repository URL.')
+    }
+    if (uri.scheme == 'http' && !allowInsecure) {
+        throw new GradleException('HTTP Lattice repositories require explicit -PlatticeMavenAllowInsecureProtocol=true; HTTPS is enabled by default.')
+    }
+}
+
+def libraryDependency = "cn.kycraft.lattice:lattice:${version}".toString()
+settings.ext.latticeDependency = [
+        mode: mode.name().toLowerCase(Locale.ROOT),
+        useLocal: useLocal,
+        mavenLocal: useMavenLocal,
+        localDirectory: localDirectory,
+        mavenUrl: mavenUrl,
+        allowInsecure: allowInsecure,
+        pluginModule: "lattice.build:gradle-plugin:${pluginVersion}".toString()
+]
+
+if (useLocal) {
+    includeBuild(localDirectory) {
+        dependencySubstitution {
+            substitute module('cn.kycraft.lattice:lattice') using project(':modules:library')
+            substitute module('cn.kycraft.lattice:inject') using project(':modules:inject')
+            substitute module('cn.kycraft.lattice:generator') using project(':modules:generator')
+            substitute module('cn.kycraft.lattice:resource-compiler') using project(':modules:resource-compiler')
+            substitute module('cn.kycraft.lattice:formula') using project(':modules:formula')
+        }
+    }
+}
+
+// Resolve once in Settings; all consumer projects use the same source choice.
+gradle.beforeProject { p ->
+    p.ext.latticeUseLocal = useLocal
+    p.ext.latticeLibraryDependency = libraryDependency
+    p.ext.useBundle = { dependency ->
+        if (useLocal) {
+            dependency.attributes {
+                attribute(Bundling.BUNDLING_ATTRIBUTE, p.objects.named(Bundling, Bundling.SHADOWED))
+            }
+        }
+    }
+    if (!useLocal) {
+        p.repositories.exclusiveContent {
+            forRepository {
+                if (useMavenLocal) {
+                    p.repositories.mavenLocal()
+                } else {
+                    p.repositories.maven {
+                        name = 'Lattice'
+                        url = mavenUrl
+                        allowInsecureProtocol = allowInsecure
+                    }
+                }
+            }
+            filter { includeGroupByRegex('cn\\.kycraft\\.lattice(\\..*)?') }
+        }
+    }
+}
+
+logger.lifecycle("Lattice dependency mode: ${mode.name().toLowerCase(Locale.ROOT)} -> ${useLocal ? localDirectory : (useMavenLocal ? 'Maven Local' : mavenUrl)} (${libraryDependency})")

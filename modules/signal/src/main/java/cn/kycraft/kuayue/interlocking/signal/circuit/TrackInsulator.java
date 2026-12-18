@@ -2,8 +2,8 @@ package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import net.neoforged.neoforge.common.NeoForge;
 
-import lib.kasuga.create.content.train.device.*;
-import lib.kasuga.create.content.train.signal.CustomBoundary;
+import cn.kycraft.lattice.create.content.train.device.*;
+import cn.kycraft.lattice.create.content.train.signal.CustomBoundary;
 
 /** Physical insulation passage; no signal aspect or location is inferred from occupancy. */
 public class TrackInsulator extends CustomBoundary implements AxlePassageSensor {

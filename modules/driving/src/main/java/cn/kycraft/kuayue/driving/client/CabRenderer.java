@@ -6,10 +6,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.simibubi.create.content.contraptions.behaviour.MovementContext;
 import com.simibubi.create.content.contraptions.render.ContraptionMatrices;
 
-import lib.kasuga.rendering.models.mc.Constants;
-import lib.kasuga.rendering.models.mc.api.McModelHandle;
-import lib.kasuga.rendering.models.mc.api.item.ItemModelRenderers;
-import lib.kasuga.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.rendering.models.mc.Constants;
+import cn.kycraft.lattice.rendering.models.mc.api.McModelHandle;
+import cn.kycraft.lattice.rendering.models.mc.api.item.ItemModelRenderers;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;

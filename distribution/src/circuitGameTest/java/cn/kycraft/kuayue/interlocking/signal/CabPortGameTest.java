@@ -8,7 +8,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.simibubi.create.content.trains.track.*;
 
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
@@ -42,7 +42,7 @@ public class CabPortGameTest {
         var cab = new CabDevice[1];
         var cabId = new UUID[1];
         var protection =
-                new lib.kasuga.create.content.train.circuit.TrainCircuitSystem.MonitorConnection[1];
+                new cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem.MonitorConnection[1];
         helper.startSequence()
                 .thenIdle(40)
                 .thenExecute(
@@ -111,7 +111,7 @@ public class CabPortGameTest {
                                     "cab power accelerates actual Create train");
                             // Keep the power handle open: protection must override it through TCS.
                             protection[0].drive(
-                                    new lib.kasuga.create.content.train.circuit.TrainCircuitSystem
+                                    new cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem
                                             .MonitorOutput(true, 1, false));
                         })
                 .thenWaitUntil(
@@ -141,7 +141,7 @@ public class CabPortGameTest {
                                             && restored.state(cabId[0]).brakeD == 0,
                                     "handles survive device serialization");
                             protection[0].drive(
-                                    lib.kasuga.create.content.train.circuit.TrainCircuitSystem
+                                    cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem
                                             .MonitorOutput.clear());
                             cab[0].control(cabId[0], 2, 0);
                             cab[0].control(cabId[0], 3, 0);
@@ -155,7 +155,7 @@ public class CabPortGameTest {
                                     train[0].speed < -.005, "reverse handle reverses actual train");
                             // Keep the power handle open: protection must override it through TCS.
                             protection[0].drive(
-                                    new lib.kasuga.create.content.train.circuit.TrainCircuitSystem
+                                    new cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem
                                             .MonitorOutput(true, 1, false));
                             for (var c : chunks) level.setChunkForced(c.x, c.z, false);
                             System.out.println(

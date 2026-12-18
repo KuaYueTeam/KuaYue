@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.Event;
-import lib.kasuga.create.content.train.event.RailContactOwner;
+import cn.kycraft.lattice.create.content.train.event.RailContactOwner;
 
 import java.util.Set;
 import java.util.UUID;

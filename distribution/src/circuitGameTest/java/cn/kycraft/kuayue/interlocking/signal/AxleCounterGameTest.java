@@ -11,9 +11,9 @@ import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.track.*;
 
-import lib.kasuga.create.compat.drive.LoconauticsDriveAdapter;
-import lib.kasuga.create.content.train.drive.CabCommand;
-import lib.kasuga.create.content.train.drive.TrainDrivingControl;
+import cn.kycraft.lattice.create.compat.drive.LoconauticsDriveAdapter;
+import cn.kycraft.lattice.create.content.train.drive.CabCommand;
+import cn.kycraft.lattice.create.content.train.drive.TrainDrivingControl;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;

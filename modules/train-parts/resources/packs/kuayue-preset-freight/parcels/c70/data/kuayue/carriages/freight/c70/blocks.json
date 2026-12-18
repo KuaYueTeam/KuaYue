@@ -29,14 +29,49 @@
     },
     {
       "id": "kuayue:freight_c70_door",
-      "type": "double_rotate_door",
+      "type": "train_panel_clip_double_rotate_door",
       "params": {
-        "door_type": "rotate_single_sided",
-        "left_model": "carriage/freight/c70/freight_c70_door_left",
-        "right_model": "carriage/freight/c70/freight_c70_door_right",
-        "frame_model": "carriage/freight/c70/freight_c70_door_frame"
+        "door_type": "rotate_single_sided"
       },
-      "registry_group": "kuayue:freight_panels"
+      "registry_group": "kuayue:freight_panels",
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model_groups": {
+            "default": {
+              "parts": [
+                {
+                  "id": "door",
+                  "model": "kuayue:models/block/carriage/freight/c70/freight_c70_door.bbmodel",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        0,
+                        0
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame",
+                  "model": "kuayue:models/block/carriage/freight/c70/freight_c70_door_frame.json",
+                  "local": [
+                    {
+                      "translate": [
+                        -0.5,
+                        1,
+                        -0.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "default_model": "default"
+        }
+      }
     }
   ]
 }

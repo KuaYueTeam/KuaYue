@@ -3,9 +3,9 @@ package cn.kycraft.kuayue.train;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.pipeline.PreparedContent;
-import lib.kasuga.registration.data_driven.pipeline.LocatedDefinition;
-import lib.kasuga.registration.data_driven.TypeHandler;
+import cn.kycraft.lattice.registration.data_driven.pipeline.PreparedContent;
+import cn.kycraft.lattice.registration.data_driven.pipeline.LocatedDefinition;
+import cn.kycraft.lattice.registration.data_driven.TypeHandler;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;

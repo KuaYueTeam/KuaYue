@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.driving;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import lib.kasuga.create.content.train.security.JointTransition;
+import cn.kycraft.lattice.create.content.train.security.JointTransition;
 
 import net.minecraft.core.BlockPos;
 

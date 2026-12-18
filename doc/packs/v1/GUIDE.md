@@ -4,7 +4,7 @@
 
 车包是 KuaYue 中可安装、启用和排序的车型内容单位。一个车包拥有稳定的 `id` 和 SemVer 版本，声明可用命名空间、宿主依赖、车包依赖以及一个或多个 parcel。
 
-parcel 是包内车型组织单位，拥有自己的 ID、名称键、可选图标和 KasugaLib 索引列表。新车型和外部车包必须按单个车型划分 parcel，例如 `c22`、`cr200j`、`df11`、`ss8` 或 `c70`。同一车型的车厢、机车或变体可以进入同一 parcel，但不能按“所有车厢”“所有机车”建立大类 parcel。多个车型真正共用的定义放在名为 `shared` 的 parcel。
+parcel 是包内车型组织单位，拥有自己的 ID、名称键、可选图标和 Lattice 索引列表。新车型和外部车包必须按单个车型划分 parcel，例如 `c22`、`cr200j`、`df11`、`ss8` 或 `c70`。同一车型的车厢、机车或变体可以进入同一 parcel，但不能按“所有车厢”“所有机车”建立大类 parcel。多个车型真正共用的定义放在名为 `shared` 的 parcel。
 
 目录包、ZIP 包和内置 `kuayue-preset-*` 预设包最终都转换为同一组逻辑输入：
 
@@ -106,7 +106,7 @@ ZIP 的 `pack.json` 必须直接位于压缩包根，不能多套一层 `<name>/
       "minecraft": ">=1.21.1",
       "neoforge": ">=21.1.203",
       "kuayue": ">=2.0.0",
-      "kasuga_lib": ">=1.0.0",
+      "lattice": ">=1.0.0",
       "create": ">=6.0.6"
     },
     "packs": {}
@@ -122,7 +122,7 @@ ZIP 的 `pack.json` 必须直接位于压缩包根，不能多套一层 `<name>/
 - `id` 使用 `[a-z][a-z0-9_-]*`；
 - `version` 必须是三段式 SemVer，例如 `1.2.3`；
 - `namespaces` 至少一项，parcel ID 与 parcel 图标命名空间必须属于声明集合；
-- `dependencies.mods` 必须完整提供 `minecraft`、`neoforge`、`kuayue`、`kasuga_lib`、`create`；
+- `dependencies.mods` 必须完整提供 `minecraft`、`neoforge`、`kuayue`、`lattice`、`create`；
 - `dependencies.packs` 只声明直接、必需的包依赖；
 - 车包图标固定为包根目录的 PNG 文件 `icon.png`，不是 `pack.json` 字段；文件可选，其他位置的同名文件不会作为车包图标；
 - `parcels` 至少一项，每项严格为 `parcels/<folder>/parcel.json`；
@@ -143,15 +143,15 @@ ZIP 的 `pack.json` 必须直接位于压缩包根，不能多套一层 `<name>/
   "description_key": "parcel.sample_train.demo.description",
   "icon": "sample_train:textures/pack_icon.png",
   "indexes": [
-    "data/sample_train/kasuga_lib/data_driven/demo.json"
+    "data/sample_train/lattice/data_driven/demo.json"
   ]
 }
 ```
 
-`id` 必须带 namespace，并使用声明的包 namespace。`indexes` 填合并视图中的逻辑资源路径，不带 `parcels/<folder>/` 前缀，且必须位于 `data/<namespace>/kasuga_lib/data_driven/`。物理文件对应：
+`id` 必须带 namespace，并使用声明的包 namespace。`indexes` 填合并视图中的逻辑资源路径，不带 `parcels/<folder>/` 前缀，且必须位于 `data/<namespace>/lattice/data_driven/`。物理文件对应：
 
 ```text
-parcels/demo/data/sample_train/kasuga_lib/data_driven/demo.json
+parcels/demo/data/sample_train/lattice/data_driven/demo.json
 ```
 
 `indexes` 可以为空，适合只提供模型、贴图、语言或配方的 parcel。注册内容必须由索引的 `on_register` 显式列出；reload 内容由 `on_reload` 列出。parcel 根内存在但未被索引声明的数据驱动文件仍属于普通资源，不会成为该 parcel 的注册入口。
@@ -176,7 +176,7 @@ sample-train/
     │   │   └── sample_train/
     │   └── data/
     │       └── sample_train/
-    │           ├── kasuga_lib/data_driven/c22.json
+    │           ├── lattice/data_driven/c22.json
     │           ├── trains/c22.json
     │           └── sample_train/c22/
     └── bogey-sw220k/
@@ -296,7 +296,7 @@ sample-train/
 
 | 字段 | 含义 |
 |---|---|
-| `environment` | Minecraft、NeoForge、KuaYue、KasugaLib、Create 版本 |
+| `environment` | Minecraft、NeoForge、KuaYue、Lattice、Create 版本 |
 | `installations[]` | 每个目录、ZIP 与内嵌包的扫描、请求、有效和合法状态 |
 | `installations[].diagnostic_codes` | 该安装物关联的发现、依赖或注册错误码 |
 | `effective_packs[]` | 当前最终生效包及其来源 |

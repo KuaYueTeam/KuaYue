@@ -1,22 +1,26 @@
 # 构建与分发
 
-正式模组由 `distribution` 项目装配。`core`、`signal`、`interlocking`、`driving`、`train-parts`、`scheduling`、`ui` 和 `provisions` 是库项目，使用同一模组身份。
+正式模组由 `distribution` 项目装配。`core`、`signal`、`interlocking`、`driving`、`train-parts`、`scheduling`、`ui`、`tech-tree`、`signage`、`coupling`、`update` 和 `provisions` 是库项目，使用同一模组身份。
 
 `distribution/build.gradle` 显式声明发行组成，负责 NeoForge 入口、启动顺序、开发运行、模组元数据、资源合并及发布。`contentTesting` 和 GameTest 夹具仅加入相应开发运行。
 
 ## 常用命令
 
-需要 JDK 21。相邻目录的 KasugaLibNext 通过 composite build 提供依赖。
+需要 JDK 21。构建自动检测相邻目录的 `Lattice` 或 `KasugaLibNext` 源码，通过 composite build 提供 Lattice 依赖。也可使用 `latticeDependencyMode=off` 和上游提供的 Maven 配置。
 
 ```bash
 ./gradlew :distribution:assemble
-./gradlew checkFeatureBoundaries :distribution:checkDistribution
+./gradlew :modules:build:check checkFeatureBoundaries
+./gradlew :distribution:validatePublishArtifact :distribution:publishedJarCheck
+./gradlew :distribution:integrationTest
 ./gradlew :distribution:runClient
 ./gradlew :distribution:runServer
 KUAYUE_DEVICE_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestServer
 ```
 
-发行 JAR 位于 `distribution/build/libs/`，名称为 `kuayue-<版本>.jar`。库项目的普通 JAR 用于模块依赖，安装游戏时使用 distribution 产物。Maven 的正式模组 publication 位于 `distribution`。
+发行 JAR 位于 `distribution/build/libs/`，名称为 `kuayue-<版本>.jar`。库项目的普通 JAR 用于模块依赖，安装游戏时使用 distribution 产物。Maven 的正式模组 publication 位于 `distribution`。`modules:build` 保留上游的聚合任务入口，委托 `distribution` 装配和发布。
+
+发行包包含 KuaYue 使用的 Micronaut 与 Lattice inject 运行时。Lattice 模组已重定位自己的注入框架，KuaYue 的这部分依赖继续随本模组打包。其他 Lattice 游戏模块、Create 和 LDLib 均由外部模组提供。
 
 `KUAYUE_RUN_DIR` 可指定普通开发运行的游戏目录。启用 `kuayueCircuitGameTests` 时，GameTest 使用 `distribution/build/circuit-game-test`，测试依赖和夹具不会进入发行 JAR。
 
@@ -25,6 +29,10 @@ KUAYUE_DEVICE_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTe
 `checkFeatureBoundaries` 读取编译后的 class 常量池，检查模块之间的禁止依赖。业务模块分别声明游戏 API、外部依赖和项目依赖。
 
 `checkDistribution` 检查实际发布的 JAR，覆盖重复条目、全部发行模块的类、Micronaut 元数据、Mixin 配置及其实现、外部模组误打包、测试夹具泄漏和库项目误声明独立模组。两个任务均接入根项目 `check`。
+
+`validatePublishArtifact` 校验发行版本、依赖声明和必要运行时类。`publishedJarCheck` 使用发行 JAR 和必需外部模组执行服务端初始化，并检查日志中的完成判据。生产包没有 GameTest，NeoForge 完成初始化后会报告 `No test functions were given!`。设备的真实世界验收使用上述 `kuayueCircuitGameTests` 命令。
+
+`integrationTest` 启动客户端，执行预设包形状验收并自动退出。在无显示器的 Linux 环境中可使用 `xvfb-run -a`。
 
 重复资源集中在装配时处理。相同资源直接复用，JSON 对象递归合并，数组去重，互相冲突的值使构建失败。
 

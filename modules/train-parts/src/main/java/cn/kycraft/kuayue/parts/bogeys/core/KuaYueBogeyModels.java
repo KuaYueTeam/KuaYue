@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.bogeys.core;
 
 import com.simibubi.create.content.trains.bogey.BogeySizes;
 import com.simibubi.create.content.trains.bogey.BogeyStyle;
-import lib.kasuga.create.proxy.BogeyModels;
+import cn.kycraft.lattice.create.proxy.BogeyModels;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,7 +37,8 @@ public final class KuaYueBogeyModels {
         Objects.requireNonNull(style, "style");
         Objects.requireNonNull(size, "size");
         Objects.requireNonNull(plan, "plan");
-        BogeyModels.register(style.id, size, plan.staticParts(), plan.yOffset());
+        BogeyModels.register(style.id, size,
+                new BogeyModels.Placement(plan.staticParts(), plan.yOffset(), BogeyHostAlignment.PLACED_YAW));
         PLANS.put(new Key(style.id, size.id()), plan);
     }
 

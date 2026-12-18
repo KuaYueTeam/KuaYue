@@ -1,0 +1,14 @@
+plugins { id 'base' }
+
+// Keep the existing aggregate task paths while the distribution owns the mod archive.
+def modules = ['core', 'signal', 'interlocking', 'driving', 'coupling', 'train-parts',
+               'ui', 'scheduling', 'tech-tree', 'signage', 'provisions', 'update']
+tasks.named('check') {
+    dependsOn ':distribution:check'
+    modules.each { dependsOn(":modules:$it:check") }
+}
+tasks.named('assemble') { dependsOn ':distribution:assemble' }
+['integrationTest', 'publishedJarCheck', 'runClient', 'runClientHeadless', 'runServer',
+ 'runGameTestServer', 'shadowJar', 'validatePublishArtifact', 'publish', 'publishToMavenLocal'].each { target ->
+    tasks.register(target) { dependsOn(":distribution:$target") }
+}

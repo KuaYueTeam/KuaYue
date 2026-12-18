@@ -4,17 +4,19 @@ import io.micronaut.context.annotation.Context;
 
 import jakarta.annotation.PostConstruct;
 
-import lib.kasuga.registration.data_driven.TypeHandlerRegistry;
-import lib.kasuga.registration.data_driven.context.RegBuildContext;
-import lib.kasuga.registration.data_driven.pipeline.DataDrivenBuildHooks;
-import lib.kasuga.registration.data_driven.property.JsonPropertyParser;
+import cn.kycraft.lattice.registration.data_driven.TypeHandlerRegistry;
+import cn.kycraft.lattice.registration.data_driven.context.RegBuildContext;
+import cn.kycraft.lattice.registration.data_driven.pipeline.DataDrivenBuildHooks;
+import cn.kycraft.lattice.registration.data_driven.property.JsonPropertyParser;
 
 import net.minecraft.world.level.block.SoundType;
 
 /** Registers the stage-one bogey schemas and their KuaYue-specific property extension. */
 @Context
 public final class BogeyDataDrivenModule {
-    /** Installs bogey type handlers before Kasuga processes the mod JSON index. */
+    /**
+     * Installs bogey type handlers before Lattice processes the mod JSON index.
+     */
     @PostConstruct
     public void init() {
         install();

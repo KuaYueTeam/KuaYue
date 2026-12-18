@@ -11,9 +11,9 @@ import com.simibubi.create.content.trains.entity.*;
 import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.simibubi.create.content.trains.track.*;
 
-import lib.kasuga.create.compat.createconsist.CarriageDeviceState;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.security.TrainSecuritySystem;
+import cn.kycraft.lattice.create.compat.createconsist.CarriageDeviceState;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem;
 
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
@@ -613,7 +613,7 @@ public final class MultiHostCarriageGameTest {
                             && displayState(1).display.status().hostId().equals(hosts[1].id()),
                     "host B display subscription remains active after removing A");
             var saved =
-                    ((CarriageDeviceState) train.carriages.getFirst()).kasuga$deviceState().write();
+                    ((CarriageDeviceState) train.carriages.getFirst()).lattice$deviceState().write();
             check(
                     !saved.contains("Device/" + hosts[0].id())
                             && saved.contains("Device/" + hosts[1].id()),

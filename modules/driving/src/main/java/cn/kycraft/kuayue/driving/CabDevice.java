@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.content.train.circuit.TrainCircuitSystem;
-import lib.kasuga.create.content.train.device.*;
+import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
+import cn.kycraft.lattice.create.content.train.device.*;
 
 import net.minecraft.nbt.*;
 import net.minecraft.world.level.Level;

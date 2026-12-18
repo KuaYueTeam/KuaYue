@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.netty.buffer.Unpooled;
 
-import lib.kasuga.create.content.train.drive.TrainGradeModel;
+import cn.kycraft.lattice.create.content.train.drive.TrainGradeModel;
 
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;

@@ -5,25 +5,25 @@ import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 import cn.kycraft.kuayue.interlocking.signal.SignalFlash;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
-import lib.kasuga.rendering.lighting.LightColor;
-import lib.kasuga.rendering.models.mc.backend.UmlPreviewSource;
-import lib.kasuga.rendering.models.mc.component.ModelComponents;
-import lib.kasuga.rendering.models.mc.component.ModelComponentsData;
-import lib.kasuga.rendering.models.mc.registry.PipelineRegistry;
-import lib.kasuga.rendering.models.mc.scene.LayerLayout;
-import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource;
-import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource.Part;
-import lib.kasuga.rendering.models.mc.scene.MinecraftModelSource.Snapshot;
-import lib.kasuga.rendering.models.mc.scene.ModelBounds;
-import lib.kasuga.rendering.models.mc.scene.display.ModelDisplayTarget;
-import lib.kasuga.rendering.models.mc.scene.display.WorldDisplayScene;
-import lib.kasuga.rendering.models.mc.scene.display.WorldDisplayTarget;
-import lib.kasuga.rendering.models.mc.scene.display.WorldLightTarget;
-import lib.kasuga.rendering.models.uml.dynamic.ModelInstance;
-import lib.kasuga.rendering.models.uml.math.QuaternionHelper;
-import lib.kasuga.rendering.models.uml.math.Transform;
-import lib.kasuga.rendering.models.uml.structure.Model;
-import lib.kasuga.scene.SceneModels;
+import cn.kycraft.lattice.rendering.lighting.LightColor;
+import cn.kycraft.lattice.rendering.models.mc.backend.UmlPreviewSource;
+import cn.kycraft.lattice.rendering.models.mc.component.ModelComponents;
+import cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData;
+import cn.kycraft.lattice.rendering.models.mc.registry.PipelineRegistry;
+import cn.kycraft.lattice.rendering.models.mc.scene.LayerLayout;
+import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSource;
+import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSource.Part;
+import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSource.Snapshot;
+import cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds;
+import cn.kycraft.lattice.rendering.models.mc.scene.display.ModelDisplayTarget;
+import cn.kycraft.lattice.rendering.models.mc.scene.display.WorldDisplayScene;
+import cn.kycraft.lattice.rendering.models.mc.scene.display.WorldDisplayTarget;
+import cn.kycraft.lattice.rendering.models.mc.scene.display.WorldLightTarget;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance;
+import cn.kycraft.lattice.rendering.models.uml.math.QuaternionHelper;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.rendering.models.uml.structure.Model;
+import cn.kycraft.lattice.scene.SceneModels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -47,7 +47,7 @@ import java.util.Map;
  *
  * <p>The models themselves are never loaded here: {@code assets/kuayue/models/model_proxy.json}
  * declares them, and Kasuga's resource pipeline parses and publishes them (including the
- * {@code kasuga_lib} light metadata inside {@code semaphore_light}). The light sources are taken
+ * {@code lattice} light metadata inside {@code semaphore_light}). The light sources are taken
  * from the published model data, and {@link SceneModels} automatically mounts, frames and removes
  * the resulting world lights.</p>
  *
@@ -311,7 +311,7 @@ public final class SemaphoreModel implements AutoCloseable {
     }
 
     /** Borrowed view for a GUI canvas: closing it never destroys the mounted assembly. */
-    public lib.kasuga.rendering.models.mc.scene.MinecraftModelSource borrowedSource() {
+    public cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSource borrowedSource() {
         return root.borrowedSource();
     }
 

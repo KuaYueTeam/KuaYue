@@ -17,10 +17,10 @@ import com.simibubi.create.content.trains.track.TrackBlock;
 import com.simibubi.create.content.trains.track.TrackShape;
 import com.simibubi.create.content.trains.track.TrackTargetingBehaviour;
 
-import lib.kasuga.create.compat.createconsist.TrainAssemblies;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.drive.CabCommand;
-import lib.kasuga.create.content.train.drive.TrainDynamicsSystem;
+import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblies;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.drive.CabCommand;
+import cn.kycraft.lattice.create.content.train.drive.TrainDynamicsSystem;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -229,7 +229,7 @@ public class CreateAxleCounterGameTest {
                             var cab = UUID.randomUUID();
                             tds.drivingControl()
                                     .at(
-                                            new lib.kasuga.create.content.train.device
+                                            new cn.kycraft.lattice.create.content.train.device
                                                     .TrainDeviceLocation(
                                                     cart.id,
                                                     0,
@@ -240,7 +240,7 @@ public class CreateAxleCounterGameTest {
                                             new CabCommand(CabCommand.Reverser.FORWARD, 4, 4, 4));
                             tds.drivingControl()
                                     .at(
-                                            new lib.kasuga.create.content.train.device
+                                            new cn.kycraft.lattice.create.content.train.device
                                                     .TrainDeviceLocation(
                                                     cart.id,
                                                     0,
@@ -269,7 +269,7 @@ public class CreateAxleCounterGameTest {
                             TrainDeviceManager.getManager(train[0])
                                     .drivingControl()
                                     .at(
-                                            new lib.kasuga.create.content.train.device
+                                            new cn.kycraft.lattice.create.content.train.device
                                                     .TrainDeviceLocation(
                                                     train[0].id,
                                                     0,

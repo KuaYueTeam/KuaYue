@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.interlocking.design;
 import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.storage.*;
-import lib.kasuga.core.vfs.*;
-import lib.kasuga.core.vfs.backend.*;
+import cn.kycraft.lattice.core.vfs.*;
+import cn.kycraft.lattice.core.vfs.backend.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;

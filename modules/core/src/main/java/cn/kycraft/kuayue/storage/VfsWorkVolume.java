@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.storage;
 
-import lib.kasuga.core.vfs.*;
+import cn.kycraft.lattice.core.vfs.*;
 
 import java.io.IOException;
 import java.util.*;

@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.device.TrainDeviceRegistry;
-import lib.kasuga.create.content.train.device.TrainDeviceSystemType;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceRegistry;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystemType;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;

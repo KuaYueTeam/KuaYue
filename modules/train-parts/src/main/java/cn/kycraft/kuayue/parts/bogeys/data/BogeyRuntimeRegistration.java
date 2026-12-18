@@ -5,11 +5,11 @@ import cn.kycraft.kuayue.packs.PackRuntimeIds;
 import cn.kycraft.kuayue.parts.bogeys.core.CommonBogeyBlock;
 import cn.kycraft.kuayue.parts.bogeys.core.CommonBogeyBlockEntity;
 import cn.kycraft.kuayue.parts.bogeys.core.KuaYueBogeyProxyComposition;
-import lib.kasuga.create.registration.bogey.BogeyBlockReg;
-import lib.kasuga.registration.data_driven.context.RegBuildContext;
-import lib.kasuga.registration.minecraft.block_entity.BlockEntityReg;
-import lib.kasuga.registration.minecraft.block.BlockSupplier;
-import lib.kasuga.rendering.models.mc.proxies.BlockEntityProxyDefinitions;
+import cn.kycraft.lattice.create.registration.bogey.BogeyBlockReg;
+import cn.kycraft.lattice.registration.data_driven.context.RegBuildContext;
+import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityReg;
+import cn.kycraft.lattice.registration.minecraft.block.BlockSupplier;
+import cn.kycraft.lattice.rendering.models.mc.proxies.BlockEntityProxyDefinitions;
 import java.util.List;
 
 /**

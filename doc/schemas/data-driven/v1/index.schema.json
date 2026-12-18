@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kuayue.example/schemas/data-driven/v1/index.schema.json",
-  "title": "KuaYue / KasugaLib registration index (v1)",
-  "description": "data/<namespace>/kasuga_lib/data_driven/*.json。路径相对 data/<namespace>/。",
+  "title": "KuaYue / Lattice registration index (v1)",
+  "description": "data/<namespace>/lattice/data_driven/*.json。路径相对 data/<namespace>/。",
   "type": "object",
   "minProperties": 1,
   "properties": {

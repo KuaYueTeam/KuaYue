@@ -6,8 +6,8 @@ import com.lowdragmc.lowdraglib2.gui.ui.*;
 import com.lowdragmc.lowdraglib2.math.Size;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 
-import lib.kasuga.create.content.train.circuit.TrainCircuitSystem;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -123,13 +123,13 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 : null;
     }
 
-    private lib.kasuga.structure.Pair<
-                    TrainDeviceManager, lib.kasuga.create.content.train.device.TrainDeviceLocation>
+    private cn.kycraft.lattice.structure.Pair<
+                    TrainDeviceManager, cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation>
             external() {
         return entity < 0
                         && pos != null
                         && owner.level().getBlockEntity(pos) instanceof CabBlockEntity be
-                ? lib.kasuga.create.compat.drive.ExternalTrainCarriers.ownership(be)
+                ? cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(be)
                 : null;
     }
 
@@ -155,18 +155,18 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 : null;
     }
 
-    private lib.kasuga.create.content.train.device.TrainDeviceLocation location() {
+    private cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation location() {
         var c = carriage();
         if (c == null) {
             var external = external();
             return external == null ? null : external.getSecond();
         }
         if (!(c.getCarriage()
-                instanceof lib.kasuga.create.compat.createconsist.CarriageIdentity identity))
+                instanceof cn.kycraft.lattice.create.compat.createconsist.CarriageIdentity identity))
             return null;
         var car = c.getCarriage();
-        return new lib.kasuga.create.content.train.device.TrainDeviceLocation(
-                car.train.id, car.train.carriages.indexOf(car), identity.kasuga$carriageId(), pos);
+        return new cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation(
+                car.train.id, car.train.carriages.indexOf(car), identity.lattice$carriageId(), pos);
     }
 
     private CircuitPanelState circuitView() {
@@ -234,7 +234,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
             var external = external();
             if (external != null)
                 for (var carrier :
-                        lib.kasuga.create.compat.drive.ExternalTrainCarriers.carriers(
+                        cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(
                                 external.getFirst()))
                     if (carrier.location(BlockPos.ZERO)
                             .carriageId()

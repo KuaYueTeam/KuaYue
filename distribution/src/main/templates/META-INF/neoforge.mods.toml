@@ -93,7 +93,7 @@ config="${mod_id}.mixins.json"
     side="BOTH"
 
 [[dependencies.${mod_id}]]
-    modId="kasuga_lib"
+    modId="lattice"
     type="required"
     ordering="NONE"
     side="BOTH"

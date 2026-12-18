@@ -1,19 +1,28 @@
 {
-  "required": true,
-  "minVersion": "0.8",
-  "package": "cn.kycraft.kuayue.mixins",
-  "compatibilityLevel": "JAVA_21",
-  "mixins": [
-    "BogeyStyleMessageMixin",
-    "BucketItemMixin",
-    "ConfigurationInitializationMixin"
-  ],
-  "client": [
-    "client.CreativeModeInventoryScreenAccessor",
-    "client.CreativeModeInventoryScreenMixin",
-    "client.WorldOpenPackHistoryMixin"
-  ],
-  "injectors": {
-    "defaultRequire": 1
-  }
+    "required": true,
+    "minVersion": "0.8",
+    "package": "cn.kycraft.kuayue.mixins",
+    "compatibilityLevel": "JAVA_21",
+    "mixins": [
+        "BogeyStyleMessageMixin",
+        "BucketItemMixin",
+        "ConfigurationInitializationMixin",
+        "SignalBoundaryMixin",
+        "CarriageBogeyAccessor",
+        "CarriageContraptionAccessor",
+        "ContraptionAccessor",
+        "TrainAccessor",
+        "TrainMixin",
+        "ScheduleItemMixin"
+    ],
+    "client": [
+        "client.CameraPoseMixin",
+        "client.CreativeModeInventoryScreenAccessor",
+        "client.CreativeModeInventoryScreenMixin",
+        "client.LatticeRailwayManagerClientMixin",
+        "client.WorldOpenPackHistoryMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
 }

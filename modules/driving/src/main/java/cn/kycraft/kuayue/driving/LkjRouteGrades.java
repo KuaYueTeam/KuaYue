@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.content.train.drive.TrainGradeModel;
+import cn.kycraft.lattice.create.content.train.drive.TrainGradeModel;
 
 import java.util.ArrayList;
 import java.util.Comparator;

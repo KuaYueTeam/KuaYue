@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuayue:block/dfh2/cab_rail"
+    },
+    "facing=east": {
+      "model": "kuayue:block/dfh2/cab_rail",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/dfh2/cab_rail",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/dfh2/cab_rail",
+      "y": 270
+    }
+  }
+}

@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.driving;
 
 import java.util.List;
 import java.util.Objects;
-import lib.kasuga.create.content.train.drive.TrainGradeModel;
+import cn.kycraft.lattice.create.content.train.drive.TrainGradeModel;
 import net.minecraft.resources.ResourceLocation;
 
 /** Server-owned live display inputs. Vehicle braking data is never inferred from actual speed. */

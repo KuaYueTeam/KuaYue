@@ -3,8 +3,8 @@ package cn.kycraft.kuayue.interlocking.signal.axle;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.signal.SingleBlockEntityEdgePoint;
-import lib.kasuga.create.content.train.device.AxlePassageSensor;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.AxlePassageSensor;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 

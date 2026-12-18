@@ -6,7 +6,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.*;
 import com.simibubi.create.content.trains.signal.SingleBlockEntityEdgePoint;
 
-import lib.kasuga.create.content.train.device.*;
+import cn.kycraft.lattice.create.content.train.device.*;
 
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.*;

@@ -1,0 +1,38 @@
+{
+  "registry_groups": [
+    {
+      "id": "kuayue:signage_items",
+      "properties": {},
+      "item_properties": {
+        "tab": "kuayue:signage_tab"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "kuayue:laquered_board_item",
+      "type": "laquered_board_item",
+      "registry_group": "kuayue:signage_items",
+      "properties": {
+        "tab": "kuayue:signage_tab"
+      }
+    },
+    {
+      "id": "kuayue:colored_brush",
+      "type": "colored_brush_item",
+      "registry_group": "kuayue:signage_items",
+      "properties": {
+        "tab": "kuayue:signage_tab",
+        "stacks_to": 1
+      }
+    },
+    {
+      "id": "kuayue:sticker",
+      "type": "sticker_item",
+      "registry_group": "kuayue:signage_items",
+      "properties": {
+        "tab": "kuayue:signage_tab"
+      }
+    }
+  ]
+}

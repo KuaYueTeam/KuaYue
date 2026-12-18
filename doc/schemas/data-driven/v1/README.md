@@ -6,7 +6,7 @@
 
 | 文件或内容 | 使用文件 |
 |---|---|
-| `data/<namespace>/kasuga_lib/data_driven/*.json` | `index.schema.json` |
+| `data/<namespace>/lattice/data_driven/*.json` | `index.schema.json` |
 | `on_register` 指向的联合内容文件 | `content.schema.json` |
 | 只含形状定义的注册期文件 | `shapes.schema.json` |
 | 只含 `registry_groups` | `registry-groups.schema.json` |
@@ -53,7 +53,7 @@
 内置预设包、外部车包和 runtime source 都使用同一索引布局：
 
 ```text
-data/<namespace>/kasuga_lib/data_driven/
+data/<namespace>/lattice/data_driven/
 ```
 
 路径相对 `data/<namespace>/`，必须带 `.json`，不能以 `/` 开头，不能包含反斜杠、空段、`.` 或 `..`：
@@ -77,14 +77,14 @@ data/<namespace>/kasuga_lib/data_driven/
 - 同一路径不能同时出现在两个数组中；
 - 注册期文件在启动注册前严格预检，reload 文件在预检时验证解码，在 `/reload` 时刷新；
 - `animation_clips/` 没有目录 glob，必须显式列入 `on_reload`；
-- KasugaLib 支持 `state_machines/` glob，但 KuaYue 当前没有对应数据，因此不维护 KuaYue 专用状态机 Schema。
+- Lattice 支持 `state_machines/` glob，但 KuaYue 当前没有对应数据，因此不维护 KuaYue 专用状态机 Schema。
 
 内置预设包中，数据驱动索引位于具体 parcel，例如：
 
 ```text
-packs/kuayue-preset-passenger-22/parcels/c22/data/kuayue/kasuga_lib/data_driven/c22.json
-packs/kuayue-preset-ss/parcels/ss3/data/kuayue/kasuga_lib/data_driven/ss3.json
-packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driven/bogeys.json
+packs/kuayue-preset-passenger-22/parcels/c22/data/kuayue/lattice/data_driven/c22.json
+packs/kuayue-preset-ss/parcels/ss3/data/kuayue/lattice/data_driven/ss3.json
+packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/lattice/data_driven/bogeys.json
 ```
 
 车型注册入口由车型 parcel 声明；`shared` 只保留跨车型共用的运行数据。外部包仍可遵循同一 parcel 布局。
@@ -135,6 +135,8 @@ packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driv
 | `hinge_slab` | 可选 `is_carport`、`width` |
 | `custom_rendered_door` | 必须提供 `params`，其中必填 `left_models`、`right_models`；可选 `offset`、`open_offset`、`render_shape`、`is_slide_door` |
 | `custom_rendered_end_face` | 可选 `door_type`、`left_model`、`right_model`、`frame_model` |
+| `train_panel_clip_door` | 使用 `train_panel_proxy_be`，按 `hinge` 选择门模型。可选 `is_slide_door`、`render_shape` |
+| `train_panel_clip_end_face`、`train_panel_clip_double_rotate_door` | 使用 `train_panel_proxy_be`，必填 `door_type`。把活动门扇作为模型组的第一个部件，固定门框作为后续部件 |
 | `double_rotate_door` | 可选 `door_type`、`left_model`、`right_model`、`frame_model` |
 | `freight_end_face` | 可选 `freight_type`：`c70` 或 `nx70`，缺省为 `c70` |
 | `meter_carriage_end_face` | 可选 `door_type`、`outside`、`left_model`、`right_model`、`frame_model` |
@@ -151,6 +153,7 @@ packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driv
 | `jy_maintenance_door` | KuaYue 专用 JY 工程车车门，使用 `train_panel_proxy_be`；支持左右模型、开关状态和 `door_open` 播放，选中与通行碰撞分开由 `params.shape_bindings` 提供 |
 | `jy_maintenance_panel` | KuaYue 专用 JY 工程车箱板，使用 `train_panel_proxy_be`；通过 `hinge` 选择左右模型，几何由 `params.shape_bindings` 提供 |
 | `jy_maintenance_tail` | KuaYue 专用 JY 工程车尾部，使用 `train_panel_proxy_be`；排除零高度辅助 cube 后的几何由状态化 `params.shape_bindings` 提供 |
+| `train_panel_proxy_clip` | 用作者剪辑代替换模型的开关面板：`params.clip` 指定剪辑名（可选 `clip_id_prefix`），开门正放、关门倒放、中途打断从当前帧继续——方向与打断策略固定实现在 `PanelBooleanClipProxy`，数据只提供剪辑名与 `params.shape_bindings` 的选中/碰撞几何。M1 内端面即用此类型 |
 | `diet_box` | 可选 `food_type`、`has_tooltip`、`remainder` |
 | `drink` | 可选 `food_type`、`drink`、`has_particle`、`remainder` |
 | `placement_food`、`dried_noodles` | 可选 `food_type`、`has_tooltip` |
@@ -227,7 +230,7 @@ packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driv
 }
 ```
 
-`block_entity` 结构为 `{"type": "...", "params": {...}}`。KasugaLibNext 提供的 `proxy_model` 工厂实现了 `StatefulBlockFactory`；与 `proxy_model_be` 配合时，可直接声明 `facing` 等状态属性并加载 `.bbmodel` 等运行时模型。KuaYue 专用 panel proxy 使用 `train_panel_proxy_be`，以保留 `TrainPanelBlock` 交互并在 KuaYue 侧提供 composition。声明中未使用 `facing` 时，模型保持默认朝向。
+`block_entity` 结构为 `{"type": "...", "params": {...}}`。Lattice 提供的 `proxy_model` 工厂实现了 `StatefulBlockFactory`；与 `proxy_model_be` 配合时，可直接声明 `facing` 等状态属性并加载 `.bbmodel` 等运行时模型。KuaYue 专用 panel proxy 使用 `train_panel_proxy_be`，以保留 `TrainPanelBlock` 交互并在 KuaYue 侧提供 composition。声明中未使用 `facing` 时，模型保持默认朝向。
 
 ```json
 {
@@ -309,7 +312,7 @@ packs/kuayue-preset-running-gear/parcels/shared/data/kuayue/kasuga_lib/data_driv
 
 ```text
 parcels/c22/data/mytrain/c22/shapes.json
-parcels/c22/data/mytrain/kasuga_lib/data_driven/c22.json
+parcels/c22/data/mytrain/lattice/data_driven/c22.json
 ```
 
 索引项是相对于 `data/mytrain/` 的 `c22/shapes.json`。文件顶层为
@@ -355,9 +358,9 @@ ShapeRef。ShapeRef 的封闭 `transform` 只允许 `scale`、`rotate_y`、`pivo
 命中的最具体规则，同样具体且同时命中的规则会报歧义。KuaYue 车辆绑定不接受内联
 `nodes`/`output`。
 
-`shapes.schema.json` 和 `content.schema.json` 验证结构；KasugaLib 严格预检还负责
+`shapes.schema.json` 和 `content.schema.json` 验证结构；Lattice 严格预检还负责
 有效 output、parent/局部/ShapeRef 循环、float32 退化、依赖可见性和 geometry
-预算。只有 KuaYue 实际依赖的 KasugaLib 已包含该 handler 和 Schema 时，车包才可发布
+预算。只有 KuaYue 实际依赖的 Lattice 已包含该 handler 和 Schema 时，车包才可发布
 这些字段。
 
 ## 5. 转向架与跨包样式贡献
@@ -489,8 +492,8 @@ kuayue:system/train/<train namespace>/<train path>
 provisions 不是新的顶层类型。实际文件 `provisions.json` 复用 `registry_groups`、`blocks`、`items`，外部布局为：
 
 ```text
-provisions/resources/provisions/data/kuayue/kasugalib/provisions.json
-provisions/resources/provisions/data/kuayue/kasuga_lib/data_driven/provisions.json
+provisions/resources/provisions/data/kuayue/lattice_content/provisions.json
+provisions/resources/provisions/data/kuayue/lattice/data_driven/provisions.json
 ```
 
 其方块 factory 收窄为 `diet_box`、`drink`、`placement_food`、`dried_noodles`、`soaked_noodles`，物品 factory 为 `simple_item`。这些限制来自 `ProvisionsFactories`。

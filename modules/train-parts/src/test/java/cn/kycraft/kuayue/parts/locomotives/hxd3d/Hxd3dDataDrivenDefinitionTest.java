@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.locomotives.hxd3d;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -21,7 +21,7 @@ class Hxd3dDataDrivenDefinitionTest {
             "resources/packs/kuayue-preset-hxd/parcels/hxd3d"
     );
     private static final Path INDEX = ROOT.resolve(
-            "data/kuayue/kasuga_lib/data_driven/hxd3d.json"
+            "data/kuayue/lattice/data_driven/hxd3d.json"
     );
     private static final Path GROUPS = ROOT.resolve(
             "data/kuayue/locomotives/hxd3d/groups.json"
@@ -30,7 +30,7 @@ class Hxd3dDataDrivenDefinitionTest {
             "data/kuayue/locomotives/hxd3d/blocks.json"
     );
     private static final Map<String, String> EXPECTED_TYPES = Map.ofEntries(
-            Map.entry("door_cabin_hxd3d", "custom_rendered_door"),
+            Map.entry("door_cabin_hxd3d", "train_panel_clip_door"),
             Map.entry("floor_hxd3d", "height_slab"),
             Map.entry("head_hxd3d", "full_shape_directional"),
             Map.entry("hxd3d_cowcatcher", "hxd3d_cowcatcher"),

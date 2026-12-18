@@ -18,14 +18,14 @@ public final class CabState {
         return true;
     }
 
-    public lib.kasuga.create.content.train.circuit.TrainCircuitSystem.CabInput input() {
+    public cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem.CabInput input() {
         var reverser =
                 switch (direction) {
-                    case 0 -> lib.kasuga.create.content.train.drive.CabCommand.Reverser.FORWARD;
-                    case 2 -> lib.kasuga.create.content.train.drive.CabCommand.Reverser.REVERSE;
-                    default -> lib.kasuga.create.content.train.drive.CabCommand.Reverser.NEUTRAL;
+                    case 0 -> cn.kycraft.lattice.create.content.train.drive.CabCommand.Reverser.FORWARD;
+                    case 2 -> cn.kycraft.lattice.create.content.train.drive.CabCommand.Reverser.REVERSE;
+                    default -> cn.kycraft.lattice.create.content.train.drive.CabCommand.Reverser.NEUTRAL;
                 };
-        return new lib.kasuga.create.content.train.circuit.TrainCircuitSystem.CabInput(
+        return new cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem.CabInput(
                 reverser, power / 8d, brakeI / 8d, brakeD / 8d, false);
     }
 }

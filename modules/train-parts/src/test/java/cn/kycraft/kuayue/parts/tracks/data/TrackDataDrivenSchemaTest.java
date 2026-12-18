@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.tracks.data;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -22,7 +22,7 @@ class TrackDataDrivenSchemaTest {
 
     private static final Path DATA = Path.of(
             "resources/packs/kuayue-preset-running-gear/parcels/tracks/"
-                    + "data/kuayue/kasuga_lib/data_driven/tracks.json"
+                    + "data/kuayue/lattice/data_driven/tracks.json"
     );
     private static final Path CONTENT = Path.of(
             "resources/packs/kuayue-preset-running-gear/parcels/tracks/"

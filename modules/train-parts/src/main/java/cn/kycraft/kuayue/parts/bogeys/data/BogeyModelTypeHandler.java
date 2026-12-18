@@ -2,13 +2,13 @@ package cn.kycraft.kuayue.parts.bogeys.data;
 
 import cn.kycraft.kuayue.parts.bogeys.core.BogeyModelPlan;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.TypeHandler;
-import lib.kasuga.registration.data_driven.context.BuildContext;
-import lib.kasuga.registration.data_driven.dedup.EffectiveId;
-import lib.kasuga.registration.data_driven.pipeline.DefinitionKey;
-import lib.kasuga.registration.data_driven.pipeline.HandlerCapability;
-import lib.kasuga.registration.data_driven.validation.ValidationContext;
-import lib.kasuga.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.registration.data_driven.TypeHandler;
+import cn.kycraft.lattice.registration.data_driven.context.BuildContext;
+import cn.kycraft.lattice.registration.data_driven.dedup.EffectiveId;
+import cn.kycraft.lattice.registration.data_driven.pipeline.DefinitionKey;
+import cn.kycraft.lattice.registration.data_driven.pipeline.HandlerCapability;
+import cn.kycraft.lattice.registration.data_driven.validation.ValidationContext;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -51,7 +51,7 @@ public final class BogeyModelTypeHandler implements TypeHandler<BogeyModelDefini
             ResourceLocation model = ResourceLocation.parse(part.model());
             if (!context.resourceExists(ValidationContext.ResourceDomain.ASSETS, model)) {
                 context.error(
-                        lib.kasuga.registration.data_driven.pipeline.BuildDiagnostic.Code
+                        cn.kycraft.lattice.registration.data_driven.pipeline.BuildDiagnostic.Code
                                 .MISSING_REFERENCE,
                         "/parts/" + index + "/model",
                         "Model asset '" + model + "' is not visible in the prepared source",

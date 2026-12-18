@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
-import lib.kasuga.create.content.train.device.TrainDeviceLocation;
-import lib.kasuga.create.content.train.security.TrainSecuritySystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation;
+import cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem;
 
 import java.util.*;
 

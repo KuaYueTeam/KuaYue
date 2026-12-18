@@ -47,9 +47,16 @@ def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
 tasks.named('check') { dependsOn(checkFeatureBoundaries) }
 
 gradle.projectsEvaluated {
-    def parts = project(':modules:train-parts')
-    parts.neoForge.mods.named(parts.mod_id) {
-        project(':distribution').releaseModules.findAll { it != parts }.each { sourceSet(it.sourceSets.main) }
-        sourceSet(project(':distribution').sourceSets.main)
+    // FML-backed library tests load the same mod composition as the published distribution.
+    ['train-parts', 'signage'].each { name ->
+        def module = project(":modules:$name")
+        module.neoForge.mods.named(module.mod_id) {
+            def distribution = project(':distribution')
+            def existingModules = name == 'signage' ? ['signage', 'core', 'ui'] : [name]
+            distribution.releaseModules.findAll { !existingModules.contains(it.name) }.each {
+                sourceSet(it.sourceSets.main)
+            }
+            sourceSet(distribution.sourceSets.main)
+        }
     }
 }
