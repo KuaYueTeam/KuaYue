@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
+import cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds;
 import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
 import cn.kycraft.kuayue.overhead_line.block.decorating.OverheadPillarBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
@@ -351,7 +352,7 @@ class OverheadSupportPreviewTest {
 
     @Test
     void initialFramingCoversFixedPillarReferenceBlocks() {
-        var support = new cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds(-.5, 0, -.5, .5, 1, .5);
+        var support = new ModelBounds(-.5, 0, -.5, .5, 1, .5);
         var framing = OverheadSupportPreviewSource.initialFraming(support, OverheadSupportPreviewSource.PILLAR_BOUNDS);
         assertTrue(framing.minX() <= -.5);
         assertTrue(framing.maxX() >= .5);
@@ -359,5 +360,99 @@ class OverheadSupportPreviewTest {
         assertTrue(framing.maxY() >= 2);
         assertTrue(framing.minZ() <= .5);
         assertTrue(framing.maxZ() >= 1.5);
+    }
+
+    private record ExpectedPillar(Direction facing, float centerX, float centerZ,
+                                  float minX, float maxX, float minZ, float maxZ) {}
+
+    private static ExpectedPillar expectedPillar(Direction supportFacing) {
+        return switch (supportFacing) {
+            // The pillar reference keeps the support's relative layout: SOUTH is the +Z canonical cell,
+            // other headings turn the same cell around the support block center.
+            case EAST -> new ExpectedPillar(Direction.NORTH, 1, 0, .5f, 1.5f, -.5f, .5f);
+            case SOUTH -> new ExpectedPillar(Direction.EAST, 0, 1, -.5f, .5f, .5f, 1.5f);
+            case WEST -> new ExpectedPillar(Direction.SOUTH, -1, 0, -1.5f, -.5f, -.5f, .5f);
+            case NORTH -> new ExpectedPillar(Direction.WEST, 0, -1, -.5f, .5f, -1.5f, -.5f);
+            default -> throw new IllegalArgumentException("Unexpected support facing " + supportFacing);
+        };
+    }
+
+    @Test
+    void concretePillarReferencesFollowSupportHeadingAcrossAllTypesAndFacings() {
+        var expectedModel = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
+                "kuayue", "models/block/overhead_line/overhead_square_pillar_concrete_punching_middle.json");
+        var supportBounds = new ModelBounds(-.5, 0, -.5, .5, 1, .5);
+        for (var type : OverheadSupportType.values()) {
+            var supportBlock = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
+            for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH}) {
+                var state = supportBlock.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, facing);
+                int stateYaw = supportBlock.modelYaw(state);
+                var expected = expectedPillar(facing);
+                try (var source = new OverheadSupportPreviewSource(type, state)) {
+                    var layers = source.pillars();
+                    assertEquals(2, layers.size(), type + " " + facing + " two stacked cells");
+                    for (int i = 0; i < layers.size(); i++) {
+                        var layer = layers.get(i);
+                        var label = type + " " + facing + " layer " + i;
+                        assertEquals(i, layer.layer(), label);
+                        assertEquals(expected.facing(), layer.state().getValue(OverheadPillarBlock.FACING),
+                                label + " pillar block facing");
+                        assertEquals(OverheadPillarBlock.VerticalType.MIDDLE,
+                                layer.state().getValue(OverheadPillarBlock.VERTICAL_TYPE), label);
+                        assertEquals(expectedModel, layer.model(), label);
+                        var center = layer.root().transformPosition(new Vector3f(.5f, .5f, .5f));
+                        assertEquals(0f, center.distance(new Vector3f(expected.centerX(), i + .5f,
+                                expected.centerZ())), 1e-5f, label + " root center " + center);
+                        var placed = new ModelBounds(0, 0, 0, 1, 1, 1).transform(layer.root());
+                        assertEquals(expected.minX(), placed.minX(), 1e-5, label + " minX");
+                        assertEquals(expected.maxX(), placed.maxX(), 1e-5, label + " maxX");
+                        assertEquals(expected.minZ(), placed.minZ(), 1e-5, label + " minZ");
+                        assertEquals(expected.maxZ(), placed.maxZ(), 1e-5, label + " maxZ");
+                        assertEquals(i, placed.minY(), 1e-5, label + " minY");
+                        assertEquals(i + 1, placed.maxY(), 1e-5, label + " maxY");
+                    }
+                    var bounds = source.pillarBounds();
+                    assertEquals(expected.minX(), bounds.minX(), 1e-5, type + " " + facing + " bounds minX");
+                    assertEquals(expected.maxX(), bounds.maxX(), 1e-5, type + " " + facing + " bounds maxX");
+                    assertEquals(expected.minZ(), bounds.minZ(), 1e-5, type + " " + facing + " bounds minZ");
+                    assertEquals(expected.maxZ(), bounds.maxZ(), 1e-5, type + " " + facing + " bounds maxZ");
+                    assertEquals(0, bounds.minY(), 1e-5, type + " " + facing + " bounds minY");
+                    assertEquals(2, bounds.maxY(), 1e-5, type + " " + facing + " bounds maxY");
+                    assertEquals(bounds, OverheadSupportPreviewSource.pillarBoundsFor(stateYaw),
+                            type + " " + facing + " per-yaw bounds");
+                    var framing = OverheadSupportPreviewSource.initialFraming(supportBounds, bounds);
+                    assertTrue(framing.minX() <= bounds.minX() + 1e-5, type + " " + facing + " framing minX");
+                    assertTrue(framing.maxX() >= bounds.maxX() - 1e-5, type + " " + facing + " framing maxX");
+                    assertTrue(framing.minY() <= bounds.minY() + 1e-5, type + " " + facing + " framing minY");
+                    assertTrue(framing.maxY() >= bounds.maxY() - 1e-5, type + " " + facing + " framing maxY");
+                    assertTrue(framing.minZ() <= bounds.minZ() + 1e-5, type + " " + facing + " framing minZ");
+                    assertTrue(framing.maxZ() >= bounds.maxZ() - 1e-5, type + " " + facing + " framing maxZ");
+                }
+            }
+        }
+    }
+
+    @Test
+    void concretePillarRootsDoNotFollowSliderAdjustmentsOrScale() {
+        for (var type : OverheadSupportType.values()) {
+            var supportBlock = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
+            for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH}) {
+                var state = supportBlock.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, facing);
+                try (var source = new OverheadSupportPreviewSource(type, state)) {
+                    var before = source.pillars().stream()
+                            .map(layer -> layer.root().transformPosition(new Vector3f(.5f, .5f, .5f)))
+                            .toList();
+                    source.setValues(new float[]{.4f, .25f, .1f, -.15f, .9f, -.9f, .9f, 135});
+                    var after = source.pillars().stream()
+                            .map(layer -> layer.root().transformPosition(new Vector3f(.5f, .5f, .5f)))
+                            .toList();
+                    assertEquals(before.size(), after.size());
+                    for (int i = 0; i < before.size(); i++) {
+                        assertEquals(0f, before.get(i).distance(after.get(i)), 0f,
+                                type + " " + facing + " pillar " + i + " must stay fixed for edit controls");
+                    }
+                }
+            }
+        }
     }
 }

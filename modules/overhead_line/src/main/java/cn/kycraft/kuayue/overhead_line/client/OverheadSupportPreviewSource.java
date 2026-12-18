@@ -43,12 +43,13 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     public static final float GOAL_SIZE = .15f;
     static final ResourceLocation PILLAR_ID = ResourceLocation.fromNamespaceAndPath(
             "kuayue", "overhead_square_pillar_concrete_punching");
-    /** Fixed world blocks at +Z from the support, drawn at the support preview's block origin. */
+    /** Canonical SOUTH-facing world blocks at +Z from the support; other headings turn around its origin. */
     static final ModelBounds PILLAR_BOUNDS = new ModelBounds(-.5, 0, .5, .5, 2, 1.5);
     private final OverheadSupportType type;
     private final int stateYaw;
     private final UmlPreviewSource source;
     private final List<PillarLayer> pillarLayers;
+    private final ModelBounds pillarBounds;
     private final Map<ResourceLocation, UmlPreviewSource> pillarSources = new LinkedHashMap<>();
     public OverheadSupportPreviewSource() { this(OverheadSupportType.A1); }
     public OverheadSupportPreviewSource(OverheadSupportType type) {
@@ -62,7 +63,8 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             var publication = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(type.model(), null));
             return publication == null ? null : publication.pipeline().getModel(publication.key());
         });
-        pillarLayers = pillarLayers();
+        pillarLayers = pillarLayers(stateYaw);
+        pillarBounds = pillarBoundsOf(pillarLayers);
         for (var layer : pillarLayers) {
             pillarSources.computeIfAbsent(layer.model(), model -> new UmlPreviewSource(() -> {
                 var publication = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(model, null));
@@ -71,24 +73,30 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         }
     }
 
-    /** The real pillar states and layers used as fixed +Z reference blocks in the preview. */
+    /** The canonical SOUTH-facing reference layout. */
     static List<PillarLayer> pillarLayers() {
+        return pillarLayers(90);
+    }
+
+    /** The real pillar states and layers used as fixed reference blocks beside the support heading. */
+    static List<PillarLayer> pillarLayers(int stateYaw) {
         var block = BuiltInRegistries.BLOCK.get(PILLAR_ID);
         if (!(block instanceof OverheadPillarBlock pillar)) {
             throw new IllegalStateException("Missing overhead pillar block " + PILLAR_ID);
         }
+        Direction facing = pillarFacing(stateYaw);
         // Both fixed references render only the plain middle column model, without the bottom base.
         BlockState lower = pillar.defaultBlockState()
-                .setValue(OverheadPillarBlock.FACING, Direction.EAST)
+                .setValue(OverheadPillarBlock.FACING, facing)
                 .setValue(OverheadPillarBlock.VERTICAL_TYPE, OverheadPillarBlock.VerticalType.MIDDLE);
         BlockState upper = pillar.defaultBlockState()
-                .setValue(OverheadPillarBlock.FACING, Direction.EAST)
+                .setValue(OverheadPillarBlock.FACING, facing)
                 .setValue(OverheadPillarBlock.VERTICAL_TYPE, OverheadPillarBlock.VerticalType.MIDDLE);
         var result = new ArrayList<PillarLayer>();
         int layerIndex = 0;
         for (var stacked : List.of(
-                new StackedPillar("overhead-pillar-bottom", lower, new Matrix4f().translation(-.5f, 0, .5f)),
-                new StackedPillar("overhead-pillar-top", upper, new Matrix4f().translation(-.5f, 1, .5f)))) {
+                new StackedPillar("overhead-pillar-bottom", lower, pillarTranslation(stateYaw, 0)),
+                new StackedPillar("overhead-pillar-top", upper, pillarTranslation(stateYaw, 1)))) {
             for (var layer : OverheadModelLayer.forState(stacked.state(), OverheadModelPose.Adjustment.IDENTITY)) {
                 result.add(new PillarLayer(stacked.id() + "-" + layerIndex, stacked.state(), layerIndex,
                         layer.model(), new Matrix4f(stacked.translation()).mul(layer.transform())));
@@ -96,6 +104,41 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             }
         }
         return List.copyOf(result);
+    }
+
+    /** Block facing whose model turn (FACING.toYRot() + 90) matches the pillar reference heading. */
+    static Direction pillarFacing(int stateYaw) {
+        // Pillar FACING.EAST model yaw is 0; the reference turns with the support by 90 - stateYaw.
+        return Direction.fromYRot(stateYaw - 180);
+    }
+
+    /** Rotates the canonical +Z neighbour cell around the support origin by the same turn as the support model. */
+    private static Matrix4f pillarTranslation(int stateYaw, int layerY) {
+        var center = OverheadModelLayer.rotateY(new Matrix4f(), 90 - stateYaw)
+                .transformPosition(new Vector3f(0, 0, 1));
+        return new Matrix4f().translation(center.x - .5f, layerY, center.z - .5f);
+    }
+
+    static ModelBounds pillarBoundsOf(List<PillarLayer> layers) {
+        ModelBounds result = null;
+        for (var layer : layers) {
+            var placed = new ModelBounds(0, 0, 0, 1, 1, 1).transform(layer.root());
+            result = result == null ? placed : result.union(placed);
+        }
+        if (result == null) throw new IllegalStateException("Missing concrete pillar layers");
+        return result;
+    }
+
+    static ModelBounds pillarBoundsFor(int stateYaw) {
+        return pillarBoundsOf(pillarLayers(stateYaw));
+    }
+
+    List<PillarLayer> pillars() {
+        return pillarLayers;
+    }
+
+    ModelBounds pillarBounds() {
+        return pillarBounds;
     }
 
     static ModelBounds initialFraming(ModelBounds support, ModelBounds pillars) {
@@ -174,7 +217,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         if (frame == null) return null;
         var root = previewPlacement();
         var pillarFrames = new LinkedHashMap<ResourceLocation, Snapshot>();
-        var pillarBounds = PILLAR_BOUNDS;
+        var pillarBounds = this.pillarBounds;
         var parts = new ArrayList<Part>();
         for (var pillar : pillarLayers) {
             var pillarFrame = pillarFrames.get(pillar.model());
