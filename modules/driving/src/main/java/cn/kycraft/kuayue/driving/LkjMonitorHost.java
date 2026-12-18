@@ -330,7 +330,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     }
 
     /**
-     * Explicit project starter model: one 40t car and 120kN brake rating, same as Kasuga's game
+     * Explicit project starter model: one 40t car and 120kN brake rating, same as Lattice's game
      * vehicle.
      */
     private void configureGameVehicle() {

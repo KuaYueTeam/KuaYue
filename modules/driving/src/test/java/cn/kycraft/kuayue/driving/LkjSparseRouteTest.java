@@ -9,15 +9,15 @@ import org.junit.jupiter.api.Test;
 class LkjSparseRouteTest {
     @Test void omittedGradesAreFlatOnlyInsideExplicitCoverage() {
         var grades = LkjRouteGrades.covered(100, 500, List.of(new LkjRouteGrades.Segment(200, 300, 10)));
-        var profile = grades.ahead(0, 1, 600, TrainGradeModel.kasuga());
+        var profile = grades.ahead(0, 1, 600, TrainGradeModel.lattice());
         assertEquals(0, profile.work(100, 200).orElseThrow());
         assertTrue(profile.work(100, 500).isPresent());
         assertTrue(profile.work(99, 200).isEmpty());
         assertTrue(profile.work(400, 501).isEmpty());
         assertTrue(LkjRouteGrades.covered(100, 500, List.of()).ahead(0, 1, 600,
-                TrainGradeModel.kasuga()).work(100, 500).isPresent());
+                TrainGradeModel.lattice()).work(100, 500).isPresent());
         assertTrue(new LkjRouteGrades(List.of()).ahead(0, 1, 600,
-                TrainGradeModel.kasuga()).work(100, 500).isEmpty());
+                TrainGradeModel.lattice()).work(100, 500).isEmpty());
     }
 
     static Route tracks(Route r, List<Track> tracks) {
@@ -65,7 +65,7 @@ class LkjSparseRouteTest {
         assertEquals(List.of("stock3","stock3"),marks.stream().map(LkjRuntime.Mark::name).toList());
         assertEquals(List.of(550d,700d),marks.stream().map(LkjRuntime.Mark::from).toList());
         assertEquals(800,runtime.snapshot().signals().stream().filter(s->s.id().equals(next)).findFirst().orElseThrow().at());
-        var grades=runtime.grades().ahead(0,1,1400,TrainGradeModel.kasuga());
+        var grades=runtime.grades().ahead(0,1,1400,TrainGradeModel.lattice());
         assertEquals(0,grades.work(0,450).orElseThrow());
         assertTrue(grades.work(450,550).isPresent());
         assertEquals(0,grades.work(550,1300).orElseThrow());

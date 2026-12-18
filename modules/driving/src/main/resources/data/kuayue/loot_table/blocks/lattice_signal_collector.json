@@ -6,7 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "kuayue:kasuga_signal_collector"
+          "name": "kuayue:lattice_signal_collector"
         }
       ],
       "conditions": [

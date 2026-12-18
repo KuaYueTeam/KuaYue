@@ -77,6 +77,6 @@ class CircuitPanelActionsTest {
         CircuitPanelActions.apply(circuit, security, location, null, "tcs_bypass:not-an-id", 0);
         CircuitPanelActions.apply(circuit, security, location, null, "tcs_mode", 8);
         assertTrue(security.providers(location).getFirst().bypassed());
-        assertEquals(TrainCircuitSystem.TractionMode.KASUGA, circuit.tractionMode(location));
+        assertEquals(TrainCircuitSystem.TractionMode.LATTICE, circuit.tractionMode(location));
     }
 }

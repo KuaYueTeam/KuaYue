@@ -21,7 +21,7 @@ import net.neoforged.neoforge.client.event.*;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
-/** A single Kasuga scene for visible signal blocks in the current level. */
+/** A single Lattice scene for visible signal blocks in the current level. */
 @EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
 public final class SignalInstallationRenderer<T extends SmartBlockEntity>
         implements BlockEntityRenderer<T> {

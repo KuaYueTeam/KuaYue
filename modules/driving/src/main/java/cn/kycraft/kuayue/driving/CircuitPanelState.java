@@ -8,7 +8,7 @@ import java.util.UUID;
 /** Server-owned switch positions and device roster, separate from LKJ display data. */
 public record CircuitPanelState(
         boolean connected,
-        boolean kasugaTraction,
+        boolean latticeTraction,
         boolean master,
         boolean emergency,
         String status,
@@ -42,7 +42,7 @@ public record CircuitPanelState(
 
     public void write(RegistryFriendlyByteBuf buffer) {
         buffer.writeBoolean(connected);
-        buffer.writeBoolean(kasugaTraction);
+        buffer.writeBoolean(latticeTraction);
         buffer.writeBoolean(master);
         buffer.writeBoolean(emergency);
         buffer.writeUtf(status, 256);
@@ -59,7 +59,7 @@ public record CircuitPanelState(
     }
 
     public static CircuitPanelState read(RegistryFriendlyByteBuf buffer) {
-        boolean connected = buffer.readBoolean(), kasuga = buffer.readBoolean();
+        boolean connected = buffer.readBoolean(), lattice = buffer.readBoolean();
         boolean master = buffer.readBoolean(), emergency = buffer.readBoolean();
         String status = buffer.readUtf(256);
         int size = buffer.readVarInt();
@@ -75,6 +75,6 @@ public record CircuitPanelState(
                             buffer.readBoolean(),
                             buffer.readBoolean(),
                             buffer.readBoolean()));
-        return new CircuitPanelState(connected, kasuga, master, emergency, status, devices);
+        return new CircuitPanelState(connected, lattice, master, emergency, status, devices);
     }
 }

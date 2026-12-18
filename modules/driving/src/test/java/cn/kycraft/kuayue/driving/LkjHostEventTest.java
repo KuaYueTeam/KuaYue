@@ -440,7 +440,7 @@ class LkjHostEventTest {
         assertEquals(453.2, rig.host.runtime().trainLength(), 1e-9);
         rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
         rig.cycle(0);
-        rig.model = cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.kasuga();
+        rig.model = cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.lattice();
         rig.cycle(0);
         assertTrue(rig.results.getLast().accepted());
         assertTrue(rig.host.runtime().positioned());

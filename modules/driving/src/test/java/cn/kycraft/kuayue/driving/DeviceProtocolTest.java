@@ -11,6 +11,31 @@ import java.util.*;
 
 class DeviceProtocolTest {
     @Test
+    void latticeCollectorUsesMatchingRegistrationAndResources() throws Exception {
+        assertEquals(ResourceLocation.parse("kuayue:lattice_collector_board"), BuiltinDevices.LATTICE.id());
+        var root = java.nio.file.Path.of("src/main/resources");
+        for (String resource : List.of(
+                "assets/kuayue/blockstates/lattice_signal_collector.json",
+                "assets/kuayue/models/block/lattice_signal_collector.json",
+                "assets/kuayue/models/item/lattice_signal_collector.json",
+                "assets/kuayue/models/item/lattice_collector_board.json",
+                "data/kuayue/loot_table/blocks/lattice_signal_collector.json")) {
+            assertTrue(java.nio.file.Files.isRegularFile(root.resolve(resource)), resource);
+        }
+        var state = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(
+                root.resolve("assets/kuayue/blockstates/lattice_signal_collector.json"))).getAsJsonObject();
+        assertEquals("kuayue:block/lattice_signal_collector", state.getAsJsonObject("variants")
+                .getAsJsonObject("").get("model").getAsString());
+        for (String language : List.of("en_us", "zh_cn")) {
+            var text = java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "resources/system/driving/lang", language + ".json"));
+            var translations = com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+            assertTrue(translations.has("item.kuayue.lattice_collector_board"));
+            assertTrue(translations.has("block.kuayue.lattice_signal_collector"));
+        }
+    }
+
+    @Test
     void identifiedChildViewsRoundTripIndependently() {
         var lkj = new CompoundTag();
         lkj.putString("OnlyLkj", "parameters");

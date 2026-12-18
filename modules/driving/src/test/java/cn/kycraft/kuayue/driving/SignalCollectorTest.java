@@ -21,7 +21,7 @@ class SignalCollectorTest {
             collector.updateExistingSpeed(-.5);
             var input = collector.sample();
             if (kind == MonitorEquipmentBlock.Kind.CREATE
-                    || kind == MonitorEquipmentBlock.Kind.KASUGA)
+                    || kind == MonitorEquipmentBlock.Kind.LATTICE)
                 assertEquals(-36, input.speedKph().orElseThrow());
             else assertTrue(input.speedKph().isEmpty());
             assertTrue(input.distanceMeters().isEmpty());

@@ -1,6 +1,6 @@
 Rail integration dependencies
 
-The signal module uses Create track edge points, track targeting behaviours and block entity APIs, and receives wheel contacts from KasugaLib. Server GameTests use Loconautics trains and schedules, Simurail bogeys, Sable sub-level assembly and Sable Companion geometry with Aeronautics installed. The Loconautics test cart is resolved from the installed mod by its resource ID. The axle counter model references Minecraft textures by name.
+The signal module uses Create track edge points, track targeting behaviours and block entity APIs, and receives wheel contacts from Lattice. Server GameTests use Loconautics trains and schedules, Simurail bogeys, Sable sub-level assembly and Sable Companion geometry with Aeronautics installed. The Loconautics test cart is resolved from the installed mod by its resource ID. The axle counter model references Minecraft textures by name.
 
 Upstream versions and license sources
 

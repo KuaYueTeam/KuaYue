@@ -48,7 +48,7 @@ public final class SignalCollector implements TrainSignalProvider {
     public String label() {
         return switch (kind) {
             case CREATE -> "Create采集箱";
-            case KASUGA -> "Kasuga采集箱";
+            case LATTICE -> "Lattice采集箱";
             case LOCONAUTICS -> "Loconautics采集箱";
             case SIMURAIL -> "Simurail采集箱";
             case HOST -> throw new IllegalStateException("host is not a collector");
@@ -75,7 +75,7 @@ public final class SignalCollector implements TrainSignalProvider {
         double speedKph = trainSpeed * 72;
         var speed =
                 (kind == MonitorEquipmentBlock.Kind.CREATE
-                                        || kind == MonitorEquipmentBlock.Kind.KASUGA)
+                                        || kind == MonitorEquipmentBlock.Kind.LATTICE)
                                 && Double.isFinite(speedKph)
                         ? OptionalDouble.of(speedKph)
                         : OptionalDouble.empty();
@@ -118,14 +118,14 @@ public final class SignalCollector implements TrainSignalProvider {
                         manager.circuit().selectedCab(connection.location()),
                         manager.circuit().cabPlacements(connection.location()));
         // CreateDriveAdapter uses this same resolved execution to decide whether the fixed
-        // Kasuga integrator replaces Create physics. A collector label is not the drive mode.
+        // Lattice integrator replaces Create physics. A collector label is not the drive mode.
         var execution = manager.circuit().resolution();
         var model =
                 gradeModel(
                         execution.controlled()
                                 && execution.mode()
                                         == cn.kycraft.lattice.create.content.train.circuit
-                                                .TrainCircuitSystem.TractionMode.KASUGA);
+                                                .TrainCircuitSystem.TractionMode.LATTICE);
         if (!model.equals(publishedModel)) {
             connection.emit(
                     cn.kycraft.lattice.create.content.train.security.TrainInputEvents.MODEL,
@@ -158,12 +158,12 @@ public final class SignalCollector implements TrainSignalProvider {
         transitions.clear();
     }
 
-    cn.kycraft.lattice.create.content.train.drive.TrainGradeModel gradeModel(boolean kasugaExecution) {
+    cn.kycraft.lattice.create.content.train.drive.TrainGradeModel gradeModel(boolean latticeExecution) {
         var backend = kind;
-        if (kind == MonitorEquipmentBlock.Kind.CREATE || kind == MonitorEquipmentBlock.Kind.KASUGA)
+        if (kind == MonitorEquipmentBlock.Kind.CREATE || kind == MonitorEquipmentBlock.Kind.LATTICE)
             backend =
-                    kasugaExecution
-                            ? MonitorEquipmentBlock.Kind.KASUGA
+                    latticeExecution
+                            ? MonitorEquipmentBlock.Kind.LATTICE
                             : MonitorEquipmentBlock.Kind.CREATE;
         // External integrations retain their own physics under TCS handle control.
         return LkjConfig.gradeModel(backend);

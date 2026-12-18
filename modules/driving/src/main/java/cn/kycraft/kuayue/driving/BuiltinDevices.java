@@ -14,8 +14,8 @@ public final class BuiltinDevices {
             type("lkj_host_board", "LKJ 主机板", DeviceType.Role.EQUIPMENT, HostDevice::new);
     public static final DeviceType CREATE =
             collector("create_collector_board", "Create 采集板", MonitorEquipmentBlock.Kind.CREATE);
-    public static final DeviceType KASUGA =
-            collector("kasuga_collector_board", "Kasuga 采集板", MonitorEquipmentBlock.Kind.KASUGA);
+    public static final DeviceType LATTICE =
+            collector("lattice_collector_board", "Lattice 采集板", MonitorEquipmentBlock.Kind.LATTICE);
     public static final DeviceType LOCONAUTICS =
             collector(
                     "loconautics_collector_board",

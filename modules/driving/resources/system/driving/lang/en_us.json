@@ -14,7 +14,7 @@
   "block.kuayue.double_driver_seat": "Double Driver Seat",
   "block.kuayue.lkj_monitor_host": "LKJ Monitor Host",
   "block.kuayue.create_signal_collector": "Create Signal Collector",
-  "block.kuayue.kasuga_signal_collector": "Kasuga Signal Collector",
+  "block.kuayue.lattice_signal_collector": "Lattice Signal Collector",
   "block.kuayue.loconautics_signal_collector": "Loconautics Signal Collector",
   "block.kuayue.simurail_signal_collector": "Simurail Signal Collector",
   "block.kuayue.shunt_signal": "Shunting Signal",
@@ -661,7 +661,7 @@
   "item.kuayue.cir_radio": "CIR radio terminal",
   "item.kuayue.lkj_host_board": "LKJ host board",
   "item.kuayue.create_collector_board": "Create signal collector board",
-  "item.kuayue.kasuga_collector_board": "Kasuga signal collector board",
+  "item.kuayue.lattice_collector_board": "Lattice signal collector board",
   "item.kuayue.loconautics_collector_board": "Loconautics signal collector board",
   "item.kuayue.simurail_collector_board": "Simurail signal collector board"
 }

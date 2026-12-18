@@ -34,7 +34,7 @@ class LkjGradeProfileTest {
 
     @Test void equalOppositeSlopesCancelForNativeAndSimurailButLoconauticsKeepsDownhill() {
         var grades = new LkjRouteGrades(List.of(slope(0, 50, 100), slope(50, 100, -100)));
-        assertEquals(0, grades.ahead(0, 1, 100, TrainGradeModel.kasuga()).average(0, 100).orElseThrow(), EPS);
+        assertEquals(0, grades.ahead(0, 1, 100, TrainGradeModel.lattice()).average(0, 100).orElseThrow(), EPS);
         var simu = TrainGradeModel.vertical(TrainGradeModel.Backend.SIMURAIL, 0, -4, 0);
         var loco = TrainGradeModel.vertical(TrainGradeModel.Backend.LOCONAUTICS, 0, -4, 0);
         assertEquals(0, grades.ahead(0, 1, 100, simu).average(0, 100).orElseThrow(), EPS);
@@ -44,7 +44,7 @@ class LkjGradeProfileTest {
 
     @Test void clippingTranslationAndReverseTravelRetainSlopePositionsAndSigns() {
         var data = new LkjRouteGrades(List.of(slope(1000, 1100, 20), slope(1100, 1200, -30)));
-        var model = TrainGradeModel.kasuga();
+        var model = TrainGradeModel.lattice();
         var forward = data.ahead(1050, 1, 100, model);
         var shifted = new LkjRouteGrades(List.of(slope(0, 100, 20), slope(100, 200, -30)))
                 .ahead(50, 1, 100, model);
@@ -156,15 +156,15 @@ class LkjGradeProfileTest {
         for (int i = 0; i < 1000; i++) sections.add(slope(i, i + 1, i % 2 == 0 ? 10 : -10));
         var grades = new LkjRouteGrades(sections);
         assertEquals(1, grades.ahead(200, 1, 500, TrainGradeModel.create()).segments().size());
-        assertEquals(10, grades.ahead(200, 1, 10, TrainGradeModel.kasuga()).segments().size());
-        assertThrows(IllegalArgumentException.class, () -> grades.ahead(200, 1, 500, TrainGradeModel.kasuga()));
+        assertEquals(10, grades.ahead(200, 1, 10, TrainGradeModel.lattice()).segments().size());
+        assertThrows(IllegalArgumentException.class, () -> grades.ahead(200, 1, 500, TrainGradeModel.lattice()));
     }
 
     @Test void fractionalLargeCoordinatesShareExactWireEndpointsWithoutMaskingGaps() {
         double origin = 1e12 + .1, end = origin + 123.4567;
         var state = new LkjCurveState();
         state.configure(LkjCurveTest.vehicle(1), route(origin, end, 1, null, LkjCurveTest.CONTEXT),
-                new LkjRouteGrades(List.of(slope(origin - 1, end, 10))), TrainGradeModel.kasuga());
+                new LkjRouteGrades(List.of(slope(origin - 1, end, 10))), TrainGradeModel.lattice());
         var input = LkjCurveIntegrationTest.roundTrip(state.snapshot(true));
         assertEquals(end - origin, input.runtime().gradeProfile().segments().getLast().endMeters());
         assertEquals(state.view(true), new LkjCurveCalculators.Cache().view(input));
@@ -187,7 +187,7 @@ class LkjGradeProfileTest {
         var state = new LkjCurveState();
         state.configure(LkjCurveTest.vehicle(1), route(0, 500, 1, null, LkjCurveTest.CONTEXT),
                 new LkjRouteGrades(List.of(slope(0, 100, 10), slope(100, 120, -30), slope(120, 500, 0))),
-                TrainGradeModel.kasuga());
+                TrainGradeModel.lattice());
         var sender = new LkjCurveSync.Sender();
         var first = LkjCurveIntegrationTest.buffer();
         var running = LkjCurveIntegrationTest.buffer();

@@ -14,7 +14,7 @@
   "block.kuayue.internal_combustion_drive_controller": "内燃机车驾驶台",
   "block.kuayue.lkj_monitor_host": "LKJ监控运行主机",
   "block.kuayue.create_signal_collector": "Create信号采集箱",
-  "block.kuayue.kasuga_signal_collector": "Kasuga信号采集箱",
+  "block.kuayue.lattice_signal_collector": "Lattice信号采集箱",
   "block.kuayue.loconautics_signal_collector": "Loconautics信号采集箱（接口预留）",
   "block.kuayue.simurail_signal_collector": "Simurail信号采集箱（接口预留）",
   "block.kuayue.shunt_signal": "调车信号机",
@@ -661,7 +661,7 @@
   "item.kuayue.cir_radio": "CIR 无线通信终端",
   "item.kuayue.lkj_host_board": "LKJ 主机板",
   "item.kuayue.create_collector_board": "Create 信号采集板",
-  "item.kuayue.kasuga_collector_board": "Kasuga 信号采集板",
+  "item.kuayue.lattice_collector_board": "Lattice 信号采集板",
   "item.kuayue.loconautics_collector_board": "Loconautics 信号采集板",
   "item.kuayue.simurail_collector_board": "Simurail 信号采集板"
 }

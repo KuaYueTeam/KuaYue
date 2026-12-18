@@ -43,10 +43,10 @@ import java.util.Map;
  * Combines the shipped semaphore models ({@code semaphore_basis}, {@code semaphore_basis_wide},
  * {@code semaphore_ctrl_box}, {@code semaphore_ctrl_box2}, {@code semaphore_ctrl_box3},
  * {@code semaphore_light} and the four {@code semaphore_bulb_*} variants) into one world-space
- * assembly through Kasuga's scene API.
+ * assembly through Lattice's scene API.
  *
  * <p>The models themselves are never loaded here: {@code assets/kuayue/models/model_proxy.json}
- * declares them, and Kasuga's resource pipeline parses and publishes them (including the
+ * declares them, and Lattice's resource pipeline parses and publishes them (including the
  * {@code lattice} light metadata inside {@code semaphore_light}). The light sources are taken
  * from the published model data, and {@link SceneModels} automatically mounts, frames and removes
  * the resulting world lights.</p>
@@ -475,7 +475,7 @@ public final class SemaphoreModel implements AutoCloseable {
     }
 
     /**
-     * Attaches the Kasuga light configured in the model for the given state. Definitions come from
+     * Attaches the Lattice light configured in the model for the given state. Definitions come from
      * the published model's own component data; matching by authored light color keeps the state
      * correct even if the model reorders its lights.
      */

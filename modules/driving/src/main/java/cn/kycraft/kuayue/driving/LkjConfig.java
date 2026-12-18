@@ -35,7 +35,7 @@ public final class LkjConfig {
     public static TrainGradeModel gradeModel(MonitorEquipmentBlock.Kind kind) {
         return switch (kind) {
             case CREATE -> TrainGradeModel.create();
-            case KASUGA -> TrainGradeModel.kasuga();
+            case LATTICE -> TrainGradeModel.lattice();
             case LOCONAUTICS -> new TrainGradeModel(TrainGradeModel.Backend.LOCONAUTICS, value(LOCONAUTICS_GRAVITY));
             case SIMURAIL -> new TrainGradeModel(TrainGradeModel.Backend.SIMURAIL, value(SIMURAIL_GRAVITY));
             case HOST -> throw new IllegalArgumentException("A host is not an acquisition device");

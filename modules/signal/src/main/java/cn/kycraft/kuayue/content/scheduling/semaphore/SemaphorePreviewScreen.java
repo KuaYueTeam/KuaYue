@@ -433,7 +433,7 @@ public final class SemaphorePreviewScreen extends ModularUIScreen {
 
     // --- model view ---------------------------------------------------------------------------
 
-    /** Renders the mounted assembly into a Kasuga GUI preview; drag orbits, wheel zooms. */
+    /** Renders the mounted assembly into a Lattice GUI preview; drag orbits, wheel zooms. */
     private final class ModelPreview extends UIElement {
 
         /** Shows the back of the model (yaw 180°) so the front turns 45° toward the viewer. */

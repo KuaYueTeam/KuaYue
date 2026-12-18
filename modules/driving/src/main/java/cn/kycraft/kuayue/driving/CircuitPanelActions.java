@@ -23,7 +23,7 @@ final class CircuitPanelActions {
                 circuit.setTractionMode(
                         location,
                         value == 1
-                                ? TrainCircuitSystem.TractionMode.KASUGA
+                                ? TrainCircuitSystem.TractionMode.LATTICE
                                 : TrainCircuitSystem.TractionMode.NATIVE);
         } else if (action.equals("tcs_master")) {
             if (here == null) return;

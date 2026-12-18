@@ -71,7 +71,7 @@ public final class MonitorModule {
             CIR = device(BuiltinDevices.CIR),
             HOST_BOARD = device(BuiltinDevices.HOST),
             CREATE_BOARD = device(BuiltinDevices.CREATE),
-            KASUGA_BOARD = device(BuiltinDevices.KASUGA),
+            LATTICE_BOARD = device(BuiltinDevices.LATTICE),
             LOCONAUTICS_BOARD = device(BuiltinDevices.LOCONAUTICS),
             SIMURAIL_BOARD = device(BuiltinDevices.SIMURAIL);
 
@@ -79,8 +79,8 @@ public final class MonitorModule {
             block("lkj_monitor_host", MonitorEquipmentBlock.Kind.HOST);
     public static final DeferredBlock<MonitorEquipmentBlock> CREATE_BOX =
             block("create_signal_collector", MonitorEquipmentBlock.Kind.CREATE);
-    public static final DeferredBlock<MonitorEquipmentBlock> KASUGA_BOX =
-            block("kasuga_signal_collector", MonitorEquipmentBlock.Kind.KASUGA);
+    public static final DeferredBlock<MonitorEquipmentBlock> LATTICE_BOX =
+            block("lattice_signal_collector", MonitorEquipmentBlock.Kind.LATTICE);
     public static final DeferredBlock<MonitorEquipmentBlock> LOCONAUTICS_BOX =
             block("loconautics_signal_collector", MonitorEquipmentBlock.Kind.LOCONAUTICS);
     public static final DeferredBlock<MonitorEquipmentBlock> SIMURAIL_BOX =
@@ -95,7 +95,7 @@ public final class MonitorModule {
                                                     MonitorEquipmentBlockEntity::new,
                                                     HOST.get(),
                                                     CREATE_BOX.get(),
-                                                    KASUGA_BOX.get(),
+                                                    LATTICE_BOX.get(),
                                                     LOCONAUTICS_BOX.get(),
                                                     SIMURAIL_BOX.get())
                                             .build(null));
@@ -146,7 +146,7 @@ public final class MonitorModule {
                                                     CABINET.get(),
                                                     HOST.get(),
                                                     CREATE_BOX.get(),
-                                                    KASUGA_BOX.get(),
+                                                    LATTICE_BOX.get(),
                                                     LOCONAUTICS_BOX.get(),
                                                     SIMURAIL_BOX.get()))
                                         com.simibubi.create.api.behaviour.movement.MovementBehaviour

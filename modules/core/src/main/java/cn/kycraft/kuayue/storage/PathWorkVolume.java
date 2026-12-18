@@ -6,7 +6,7 @@ import java.io.*;
 import java.nio.file.Path;
 import java.util.UUID;
 
-/** Directory-backed work disk. All file operations use Kasuga VFS. */
+/** Directory-backed work disk. All file operations use Lattice VFS. */
 public final class PathWorkVolume extends VfsWorkVolume {
     public PathWorkVolume(UUID id, Path root) {
         super(id, open(id, root));

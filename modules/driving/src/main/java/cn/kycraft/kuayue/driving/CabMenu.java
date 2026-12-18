@@ -206,7 +206,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                         : result.tractionBlocked() ? "牵引封锁 / 制动作用" : master ? "本端主控" : "本端非主控";
         return new CircuitPanelState(
                 true,
-                circuit.tractionMode(location()) == TrainCircuitSystem.TractionMode.KASUGA,
+                circuit.tractionMode(location()) == TrainCircuitSystem.TractionMode.LATTICE,
                 master,
                 result.emergency(),
                 status,

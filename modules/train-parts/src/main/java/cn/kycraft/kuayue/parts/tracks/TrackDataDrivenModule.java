@@ -34,7 +34,7 @@ public final class TrackDataDrivenModule {
                     .displayItems((params, output) -> {})
                     .setParent(KuaYueTrainPanelModule.RUNTIME_REGISTRY_GROUP);
 
-    /** Registers the {@code tracks} handler before Kasuga processes the mod's JSON index. */
+    /** Registers the {@code tracks} handler before Lattice processes the mod's JSON index. */
     @PostConstruct
     public void registerHandler() {
         install();

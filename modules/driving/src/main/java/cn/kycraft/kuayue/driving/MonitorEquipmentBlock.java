@@ -14,7 +14,7 @@ public final class MonitorEquipmentBlock extends Block
     public enum Kind {
         HOST,
         CREATE,
-        KASUGA,
+        LATTICE,
         LOCONAUTICS,
         SIMURAIL
     }

@@ -197,7 +197,7 @@ public class LoconauticsAxleCounterGameTest {
                         NativeTestControls.mode(
                                 cart,
                                 cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem
-                                        .TractionMode.KASUGA);
+                                        .TractionMode.LATTICE);
                         controls.submit(cab, new CabCommand(CabCommand.Reverser.NEUTRAL, 0, 4, 4));
                         controls.select(cab);
                         coasting[0] = true;
