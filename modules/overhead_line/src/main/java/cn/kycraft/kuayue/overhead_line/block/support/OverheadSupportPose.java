@@ -53,16 +53,20 @@ public final class OverheadSupportPose {
         });
     }
 
+    /** Standalone canonical SOUTH-facing placement at the block origin, without the block center. */
     public static Matrix4f placement(OverheadSupportAdjustment value) {
-        return new Matrix4f().translation(value.offsetX(), value.offsetY(), value.offsetZ() + MODEL_BASE_Z_OFFSET)
-                .rotateY((float) Math.toRadians(value.rotationY() - 90))
+        return OverheadModelLayer.rotateY(new Matrix4f().translation(0, 0, MODEL_BASE_Z_OFFSET),
+                value.rotationY() - 90)
+                .translate(value.offsetX(), value.offsetY(), value.offsetZ())
                 .mul(modelScale());
     }
 
-    /** Block heading is the legacy state yaw; edits use right-handed +Y and block/world offset axes. */
+    /** Block heading is the legacy state yaw; offsets are applied in the model's local frame, so they
+     * follow both the block facing and the overall rotation instead of fixed world axes. */
     public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value) {
-        return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f + value.offsetX(),
-                value.offsetY(), .5f + MODEL_BASE_Z_OFFSET + value.offsetZ()), -stateYaw + value.rotationY())
+        return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f, 0, .5f + MODEL_BASE_Z_OFFSET),
+                -stateYaw + value.rotationY())
+                .translate(value.offsetX(), value.offsetY(), value.offsetZ())
                 .mul(modelScale());
     }
 

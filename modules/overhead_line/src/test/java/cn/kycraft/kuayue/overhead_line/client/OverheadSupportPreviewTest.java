@@ -96,9 +96,7 @@ class OverheadSupportPreviewTest {
                     .sub(previewBase.transformPosition(new Vector3f(point)));
             var worldDelta = worldEdit.transformPosition(new Vector3f(point))
                     .sub(worldBase.transformPosition(new Vector3f(point)));
-            // Compare in each model's unchanged basis, independently of UI camera yaw/pan.
-            new Matrix4f(previewBase).invert().transformDirection(previewDelta);
-            new Matrix4f(worldBase).invert().transformDirection(worldDelta);
+            // Preview and world share the same root; displacement must match in the model's local frame.
             assertEquals(0, previewDelta.distance(worldDelta), .00001f,
                     type + " " + facing + " rotation " + rotation + " control " + control
                             + " preview displacement " + previewDelta + " applied displacement " + worldDelta);
@@ -203,9 +201,10 @@ class OverheadSupportPreviewTest {
         var scaledX = OverheadSupportPose.MODEL_PIVOT_X
                 + OverheadSupportPose.MODEL_SCALE * (1f - OverheadSupportPose.MODEL_PIVOT_X);
         var placed = OverheadSupportPreviewSource.placement(values).transformPosition(new Vector3f(1, 0, 0));
-        assertEquals(.5f, placed.x, .0001f);
+        // SOUTH-facing canonical root: Ry(-90) maps local (x, y, z) to world (-z, y, x).
+        assertEquals(-.75f, placed.x, .0001f);
         assertEquals(-.25f, placed.y, .0001f);
-        assertEquals(.75f + OverheadSupportPose.MODEL_BASE_Z_OFFSET + scaledX, placed.z, .0001f);
+        assertEquals(.5f + scaledX + OverheadSupportPose.MODEL_BASE_Z_OFFSET, placed.z, .0001f);
         values[7] = 90;
         placed = OverheadSupportPreviewSource.placement(values).transformPosition(new Vector3f(1, 0, 0));
         assertEquals(.5f + scaledX, placed.x, .0001f);

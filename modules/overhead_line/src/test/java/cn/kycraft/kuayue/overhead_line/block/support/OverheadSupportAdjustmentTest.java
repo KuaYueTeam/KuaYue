@@ -5,6 +5,7 @@ import cn.kycraft.lattice.rendering.models.uml.dynamic.ik.IkSolveStatus;
 import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -290,19 +291,82 @@ class OverheadSupportAdjustmentTest {
         assertEquals(pivot.z + OverheadSupportPose.MODEL_SCALE * (point.z - pivot.z), scaledPoint.z, 1e-6f);
         for (var type : OverheadSupportType.values()) {
             for (int heading : new int[]{0, 90, 180, 270}) {
+                var expected = expectedLocalOffset(heading, offset.offsetX(), offset.offsetY(), offset.offsetZ());
                 var from = OverheadSupportPose.placement(heading, OverheadSupportAdjustment.ZERO)
                         .transformPosition(new Vector3f(point));
                 var to = OverheadSupportPose.placement(heading, offset).transformPosition(new Vector3f(point));
-                assertEquals(.5f, to.x - from.x, 2e-4f, type + " point offset x");
-                assertEquals(-.25f, to.y - from.y, 2e-4f, type + " point offset y");
-                assertEquals(.75f, to.z - from.z, 2e-4f, type + " point offset z");
+                assertEquals(expected.x, to.x - from.x, 2e-4f, type + " point offset x " + heading);
+                assertEquals(expected.y, to.y - from.y, 2e-4f, type + " point offset y " + heading);
+                assertEquals(expected.z, to.z - from.z, 2e-4f, type + " point offset z " + heading);
                 for (var bone : new String[]{"overheadlinewirepoint", "contactwirepoint", "electronicwire"}) {
                     var base = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, heading, bone).orElseThrow();
                     var moved = OverheadSupportPose.anchor(type, offset, pos, heading, bone).orElseThrow();
-                    assertEquals(.5, moved.x - base.x, 2e-4, type + " " + bone + " " + heading);
-                    assertEquals(-.25, moved.y - base.y, 2e-4);
-                    assertEquals(.75, moved.z - base.z, 2e-4);
+                    assertEquals(expected.x, moved.x - base.x, 2e-4, type + " " + bone + " " + heading);
+                    assertEquals(expected.y, moved.y - base.y, 2e-4);
+                    assertEquals(expected.z, moved.z - base.z, 2e-4);
                 }
+            }
+        }
+    }
+
+    /** World displacement of a local offset after Ry(-headingDegrees). */
+    private static Vector3f expectedLocalOffset(float headingDegrees, float x, float y, float z) {
+        double radians = Math.toRadians(-headingDegrees);
+        double cos = Math.cos(radians);
+        double sin = Math.sin(radians);
+        return new Vector3f((float) (cos * x + sin * z), y, (float) (-sin * x + cos * z));
+    }
+
+    @Test void offsetsFollowFacingAndOverallRotationInTheLocalFrame() {
+        var blockFaces = new net.minecraft.core.Direction[]{
+                net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.SOUTH,
+                net.minecraft.core.Direction.WEST, net.minecraft.core.Direction.NORTH};
+        var point = new Vector3f(.3f, .4f, -.2f);
+        var zDirections = new java.util.ArrayList<Vector3f>();
+        for (var type : OverheadSupportType.values()) {
+            var block = (cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock)
+                    net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(type.blockId());
+            for (var facing : blockFaces) {
+                var state = block.defaultBlockState().setValue(
+                        cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock.FACING, facing);
+                int heading = block.modelYaw(state);
+                for (float rotation : new float[]{0, 37, 90, -135}) {
+                    for (int control : new int[]{4, 5, 6}) {
+                        var local = new Vector3f(control == 4 ? .25f : 0, control == 5 ? .25f : 0,
+                                control == 6 ? .25f : 0);
+                        var zero = new OverheadSupportAdjustment(0, 0, 0, 0, 0, 0, 0, rotation);
+                        var edit = new OverheadSupportAdjustment(0, 0, 0, 0, local.x, local.y, local.z, rotation);
+                        var baseRoot = OverheadSupportPose.placement(heading, zero);
+                        var editRoot = OverheadSupportPose.placement(heading, edit);
+                        var basePoint = baseRoot.transformPosition(new Vector3f(point));
+                        var worldDelta = editRoot.transformPosition(new Vector3f(point)).sub(basePoint);
+                        var expected = expectedLocalOffset(heading - rotation, local.x, local.y, local.z);
+                        assertEquals(0, worldDelta.distance(expected), 2e-4f,
+                                type + " " + facing + " heading " + heading + " rot " + rotation
+                                        + " control " + control + " delta " + worldDelta);
+                        // Undoing the heading/overall rotation returns the same local offset for every facing.
+                        var localDelta = new Matrix4f().rotationY((float) Math.toRadians(heading - rotation))
+                                .transformDirection(new Vector3f(worldDelta));
+                        assertEquals(0, localDelta.distance(local), 2e-4f,
+                                type + " " + facing + " heading " + heading + " rot " + rotation
+                                        + " local control " + control);
+                        if (rotation == 0 && control == 6) {
+                            var dir = new Vector3f(worldDelta).normalize();
+                            var modelAxis = new Matrix4f(baseRoot).transformDirection(new Vector3f(0, 0, 1)).normalize();
+                            assertEquals(0, dir.distance(modelAxis), 2e-4f,
+                                    type + " " + facing + " offset Z must follow the model axis");
+                            if (type == OverheadSupportType.A1) zDirections.add(dir);
+                        }
+                    }
+                }
+            }
+        }
+        // The same local +Z offset points in four distinct world directions across cardinals.
+        assertEquals(4, zDirections.size());
+        for (int facing = 0; facing < zDirections.size(); facing++) {
+            for (int other = facing + 1; other < zDirections.size(); other++) {
+                assertTrue(zDirections.get(facing).distance(zDirections.get(other)) > .5f,
+                        "offset Z must rotate with facing: " + zDirections);
             }
         }
     }
