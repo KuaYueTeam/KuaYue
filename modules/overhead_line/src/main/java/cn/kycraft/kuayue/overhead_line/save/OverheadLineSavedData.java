@@ -29,11 +29,13 @@ import net.minecraft.world.level.saveddata.SavedData;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 public final class OverheadLineSavedData extends SavedData {
@@ -330,6 +332,36 @@ public final class OverheadLineSavedData extends SavedData {
         connections.put(key, new StoredConnection(stored, refundStack));
         setDirty();
         return AddResult.ADDED;
+    }
+
+    /**
+     * Replaces only the {@link Installation} of existing connections, matching each replacement by
+     * its original {@link ConnectionKey}. Identity, material, wire diameter, straight mode, refund
+     * snapshot and insertion order are kept from the stored record so editing a hanger never
+     * changes the material transaction. The whole batch is validated before any record is changed:
+     * an unknown key, a duplicate key, missing installation or unreadable data leaves the table
+     * untouched and returns false.
+     */
+    public boolean replaceInstallations(List<OverheadLineConnection> replacements) {
+        if (unreadableData != null) return false;
+        var plan = new ArrayList<Map.Entry<ConnectionKey, Installation>>(replacements.size());
+        Set<ConnectionKey> seen = new HashSet<>();
+        for (var replacement : replacements) {
+            if (replacement == null || replacement.installation() == null) return false;
+            var stored = replacement.inDimension(Level.OVERWORLD);
+            var key = ConnectionKey.of(stored);
+            if (!connections.containsKey(key) || !seen.add(key)) return false;
+            plan.add(Map.entry(key, replacement.installation()));
+        }
+        for (var step : plan) {
+            var existing = connections.get(step.getKey());
+            var connection = existing.connection();
+            var updated = new OverheadLineConnection(connection.from(), connection.to(), connection.kind(),
+                    connection.material(), connection.straight(), connection.wireDia(), step.getValue());
+            connections.put(step.getKey(), new StoredConnection(updated, existing.refundStack()));
+        }
+        if (!plan.isEmpty()) setDirty();
+        return true;
     }
 
     /**

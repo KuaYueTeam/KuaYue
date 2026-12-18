@@ -33,12 +33,21 @@ public final class OverheadLineRenderEvents {
     private static final Map<OverheadLineConnection, RenderedWire> WIRES = new HashMap<>();
     private static ClientLevel renderedLevel;
     private static final java.util.Set<BlockPos> COMMITTED_HANGERS = new java.util.HashSet<>();
+    // Packet handlers may run off the render thread; the next client tick drops these entries
+    // before rendering, releasing both the old simulation and its generated mesh cache.
+    private static final java.util.Set<OverheadLineConnection> REPLACED_WIRES =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private OverheadLineRenderEvents() {}
 
     /** Called after a final world-BE snapshot, never by GUI draft/slider changes. */
     public static void hangerCommitted(Level level, BlockPos pos) {
         if (level == Minecraft.getInstance().level) COMMITTED_HANGERS.add(pos.immutable());
+    }
+
+    /** Called when the server replaces a connection's stored installation. */
+    public static void wireReplaced(OverheadLineConnection previous) {
+        REPLACED_WIRES.add(previous);
     }
 
     @SubscribeEvent
@@ -53,6 +62,10 @@ public final class OverheadLineRenderEvents {
 
         var connections = OverheadLineSync.clientConnections();
         WIRES.keySet().retainAll(connections);
+        if (!REPLACED_WIRES.isEmpty()) {
+            WIRES.keySet().removeAll(REPLACED_WIRES);
+            REPLACED_WIRES.clear();
+        }
         // Forget only spans attached to a committed support. Their next construction uses the
         // final bone anchors and the original immutable installation, with no drag velocities.
         if (!COMMITTED_HANGERS.isEmpty()) {
@@ -138,6 +151,7 @@ public final class OverheadLineRenderEvents {
     private static void clearGeometry() {
         WIRES.clear();
         COMMITTED_HANGERS.clear();
+        REPLACED_WIRES.clear();
         renderedLevel = null;
     }
 

@@ -14,11 +14,13 @@ record OverheadLineBatch(Action action, List<OverheadLineConnection> links) impl
     static final int MAX_LINKS = 128;
     static final Type<OverheadLineBatch> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "overhead_line_batch"));
 
-    enum Action { RESET, APPEND, REMOVE }
+    /** REPLACE stores alternating [previous, replacement] pairs in {@link #links}. */
+    enum Action { RESET, APPEND, REMOVE, REPLACE }
 
     OverheadLineBatch {
         links = List.copyOf(links);
-        if (links.size() > MAX_LINKS || (action == Action.RESET && !links.isEmpty())) {
+        if (links.size() > MAX_LINKS || (action == Action.RESET && !links.isEmpty())
+                || (action == Action.REPLACE && links.size() % 2 != 0)) {
             throw new IllegalArgumentException("Invalid overhead line batch size");
         }
     }
@@ -28,7 +30,8 @@ record OverheadLineBatch(Action action, List<OverheadLineConnection> links) impl
         public OverheadLineBatch decode(RegistryFriendlyByteBuf buf) {
             var action = buf.readEnum(Action.class);
             int size = buf.readVarInt();
-            if (size < 0 || size > MAX_LINKS || (action == Action.RESET && size != 0)) {
+            if (size < 0 || size > MAX_LINKS || (action == Action.RESET && size != 0)
+                    || (action == Action.REPLACE && size % 2 != 0)) {
                 throw new IllegalArgumentException("Invalid overhead line batch size: " + size);
             }
             var links = new ArrayList<OverheadLineConnection>(size);

@@ -1,9 +1,13 @@
 package cn.kycraft.kuayue.overhead_line.wire;
 
+import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
@@ -85,6 +89,10 @@ public final class OverheadLineAnchors {
 
     public static @Nullable Resolved resolve(BlockGetter level, BlockState state, OverheadLineEndpoint endpoint,
                                              OverheadLineWireKind kind) {
+        return resolve(level, state, endpoint);
+    }
+
+    private static @Nullable Resolved resolve(BlockGetter level, BlockState state, OverheadLineEndpoint endpoint) {
         if (!(state.getBlock() instanceof NormalOverheadSupportBlock support)) return null;
         BlockPos pos = endpoint.blockPos();
         if (!endpoint.named()) {
@@ -100,6 +108,55 @@ public final class OverheadLineAnchors {
             if (contact == null || contact.distanceToSqr(primary) < 1.0e-8) return null;
         }
         return new Resolved(primary, contact, support.getConnectionMax());
+    }
+
+    /** Resolves this support's post-edit anchors for an A1/A2 adjustment before it is committed. */
+    public static @Nullable Resolved resolveEdited(ModelledOverheadSupportBlock support, BlockPos pos,
+                                                   BlockState state, OverheadLineEndpoint endpoint,
+                                                   OverheadSupportAdjustment adjustment) {
+        if (!endpoint.named()) return null;
+        var main = support.resolveEditedAnchor(pos, state, endpoint.bone(), adjustment);
+        if (main.isEmpty()) return null;
+        Vec3 contact = null;
+        if (endpoint.contactBone() != null) {
+            var resolved = support.resolveEditedAnchor(pos, state, endpoint.contactBone(), adjustment);
+            if (resolved.isEmpty() || resolved.get().distanceToSqr(main.get()) < 1.0e-8) return null;
+            contact = resolved.get();
+        }
+        return new Resolved(main.get(), contact, support.getConnectionMax());
+    }
+
+    /** Resolves this support's post-edit anchors for a legacy hanger edit before it is committed. */
+    public static @Nullable Resolved resolveEdited(ModelledOverheadSupportBlock support, BlockPos pos,
+                                                   BlockState state, OverheadLineEndpoint endpoint,
+                                                   OverheadModelPose.Adjustment root, HangerAdjustment edit) {
+        if (!endpoint.named()) return null;
+        var main = support.resolveEditedAnchor(pos, state, endpoint.bone(), root, edit);
+        if (main.isEmpty()) return null;
+        Vec3 contact = null;
+        if (endpoint.contactBone() != null) {
+            var resolved = support.resolveEditedAnchor(pos, state, endpoint.contactBone(), root, edit);
+            if (resolved.isEmpty() || resolved.get().distanceToSqr(main.get()) < 1.0e-8) return null;
+            contact = resolved.get();
+        }
+        return new Resolved(main.get(), contact, support.getConnectionMax());
+    }
+
+    /**
+     * Resolves an endpoint of the other support for a server-side wire edit. Loading its chunk
+     * synchronously keeps the stored length authoritative instead of silently keeping a stale one
+     * when the neighbour chunk is unloaded. A failed or unavailable load resolves to null so the
+     * caller can reject the edit without changing the world.
+     */
+    public static @Nullable Resolved resolveServer(ServerLevel level, OverheadLineEndpoint endpoint) {
+        if (!level.dimension().equals(endpoint.dimension())) return null;
+        BlockPos pos = endpoint.blockPos();
+        try {
+            level.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+        return resolve(level, level.getBlockState(pos), endpoint);
     }
 
     public record Resolved(Vec3 primary, @Nullable Vec3 contact, int connectionMax) {}

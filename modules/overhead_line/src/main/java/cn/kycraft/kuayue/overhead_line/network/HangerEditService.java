@@ -8,7 +8,10 @@ import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
-import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineRecalculator;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineRecalculator.Replacement;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -26,6 +29,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -108,12 +112,15 @@ public final class HangerEditService {
                 reject(player, session, "调节参数超出型号允许范围"); return;
             }
             BlockState next = entity.getBlockState();
-            String connectionError = connectionError(level, session.pos, support, next, session.root, request.adjustment());
-            if (connectionError != null) { reject(player, session, connectionError); return; }
+            Prepared prepared = prepareConnectionUpdate(level, session.pos, support, next, session.root, request.adjustment());
+            if (prepared.failed()) { reject(player, session, prepared.error()); return; }
             // Validate composed lift before committing.
             new OverheadModelPose.Adjustment(session.root.translation().add(0, request.adjustment().lift(), 0),
                     session.root.yawDegrees(), session.root.scale());
             entity.applyHangerEdit(session.root, request.adjustment(), next);
+            if (!OverheadLineSync.replaceAll(level, prepared.replacements())) {
+                reject(player, session, "线路存档暂不可编辑"); return;
+            }
             session.variant = request.variant(); session.adjustment = entity.hangerAdjustment();
             session.state = entity.getBlockState();
             send(player, session, true, "已保存");
@@ -122,29 +129,35 @@ public final class HangerEditService {
         }
     }
 
-    private static String connectionError(ServerLevel level, BlockPos pos, ModelledOverheadSupportBlock target,
-                                           BlockState state, OverheadModelPose.Adjustment root, HangerAdjustment edit) {
-        var data = OverheadLineSavedData.STORAGE.get(level.dimension());
-        if (!data.isReadable()) return "线路存档暂不可编辑";
-        var links = data.connections(level.dimension())
-                .filter(link -> link.from().blockPos().equals(pos) || link.to().blockPos().equals(pos)).toList();
-        if (links.size() > target.getConnectionMax()) return "目标型号的接线容量不足";
-        for (var link : links) {
-            var endpoint = link.from().blockPos().equals(pos) ? link.from() : link.to();
-            if (!validAnchor(target, state, pos, endpoint, root, edit)) return "目标型号不支持已有接线挂点";
+    private record Prepared(String error, List<Replacement> replacements) {
+        static Prepared rejected(String error) {
+            return new Prepared(error, List.of());
         }
-        return null;
+
+        boolean failed() {
+            return error != null;
+        }
     }
 
-    private static boolean validAnchor(ModelledOverheadSupportBlock target, BlockState state, BlockPos pos,
-                                        OverheadLineEndpoint endpoint, OverheadModelPose.Adjustment root,
-                                        HangerAdjustment edit) {
-        if (!endpoint.named()) return false;
-        var main = target.resolveEditedAnchor(pos, state, endpoint.bone(), root, edit);
-        if (main.isEmpty()) return false;
-        if (endpoint.contactBone() == null) return true;
-        var contact = target.resolveEditedAnchor(pos, state, endpoint.contactBone(), root, edit);
-        return contact.isPresent() && contact.get().distanceToSqr(main.get()) >= 1.0e-8;
+    private static Prepared prepareConnectionUpdate(ServerLevel level, BlockPos pos, ModelledOverheadSupportBlock target,
+                                                     BlockState state, OverheadModelPose.Adjustment root,
+                                                     HangerAdjustment edit) {
+        var data = OverheadLineSavedData.STORAGE.get(level.dimension());
+        if (!data.isReadable()) return Prepared.rejected("线路存档暂不可编辑");
+        var links = data.connections(level.dimension())
+                .filter(link -> link.from().blockPos().equals(pos) || link.to().blockPos().equals(pos)).toList();
+        if (links.size() > target.getConnectionMax()) return Prepared.rejected("目标型号的接线容量不足");
+        var outcome = OverheadLineRecalculator.recalculate(links, pos,
+                endpoint -> OverheadLineAnchors.resolveEdited(target, pos, state, endpoint, root, edit),
+                endpoint -> OverheadLineAnchors.resolveServer(level, endpoint));
+        if (outcome.failed()) {
+            return Prepared.rejected(switch (outcome.error()) {
+                case OverheadLineRecalculator.ERROR_ANCHOR -> "目标型号不支持已有接线挂点";
+                case OverheadLineRecalculator.ERROR_REMOTE -> "连接另一端挂架不可用或区块未加载";
+                default -> "调整后线路长度超出允许范围";
+            });
+        }
+        return new Prepared(null, outcome.replacements());
     }
 
     public static BlockState copyProperties(BlockState from, BlockState target) {

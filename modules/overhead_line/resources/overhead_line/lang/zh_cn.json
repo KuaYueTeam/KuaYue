@@ -143,5 +143,7 @@
     "gui.kuayue.overhead_support_demo.rejected.changed": "接触网架已变化，请重新打开",
     "gui.kuayue.overhead_support_demo.rejected.invalid_parameters": "型号或调整参数无效",
     "gui.kuayue.overhead_support_demo.rejected.wire_unavailable": "线路存档暂不可用",
-    "gui.kuayue.overhead_support_demo.rejected.wire_anchor": "已有线路挂点不可用"
+    "gui.kuayue.overhead_support_demo.rejected.wire_anchor": "已有线路挂点不可用",
+    "gui.kuayue.overhead_support_demo.rejected.wire_remote": "连接另一端挂架不可用或区块未加载",
+    "gui.kuayue.overhead_support_demo.rejected.wire_length": "调整后线路长度超出允许范围"
 }

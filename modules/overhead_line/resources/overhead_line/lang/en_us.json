@@ -143,5 +143,7 @@
     "gui.kuayue.overhead_support_demo.rejected.changed": "Support changed; reopen the editor",
     "gui.kuayue.overhead_support_demo.rejected.invalid_parameters": "Type or parameters are invalid",
     "gui.kuayue.overhead_support_demo.rejected.wire_unavailable": "Wire save data is unavailable",
-    "gui.kuayue.overhead_support_demo.rejected.wire_anchor": "Existing wire anchor is unavailable"
+    "gui.kuayue.overhead_support_demo.rejected.wire_anchor": "Existing wire anchor is unavailable",
+    "gui.kuayue.overhead_support_demo.rejected.wire_remote": "Connected support on the other end is unavailable or its chunk is not loaded",
+    "gui.kuayue.overhead_support_demo.rejected.wire_length": "Adjusted wire length is outside the supported range"
 }

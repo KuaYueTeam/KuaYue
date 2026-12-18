@@ -26,5 +26,6 @@ public final class HangerEditClientBootstrap {
         });
         HangerEditNetwork.setClientHandlers(HangerEditClient::open, HangerEditClient::state);
         OverheadModelBlockEntity.onHangerCommit(OverheadLineRenderEvents::hangerCommitted);
+        cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync.onReplaced(OverheadLineRenderEvents::wireReplaced);
     }
 }
