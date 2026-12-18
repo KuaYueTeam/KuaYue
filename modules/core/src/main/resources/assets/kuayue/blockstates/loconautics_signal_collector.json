@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "kuayue:block/loconautics_signal_collector"
+    }
+  }
+}

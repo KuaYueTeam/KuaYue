@@ -1,0 +1,202 @@
+package cn.kycraft.kuayue.interlocking.signal.turnout;
+
+import static cn.kycraft.kuayue.interlocking.signal.turnout.TurnoutLogic.*;
+
+import net.minecraft.nbt.CompoundTag;
+
+import java.util.function.BiConsumer;
+
+/**
+ * The two locks have different lifetimes. A seated switch stays mechanically locked after the route
+ * lock is released. Only completed seating gives proof.
+ */
+public final class PointMachine {
+    public enum Phase {
+        SEATED,
+        UNLOCKING,
+        TRAVELLING,
+        CHECKING,
+        STOPPED,
+        DAMAGED
+    }
+
+    public static final int END = 80, UNLOCK_TICKS = 5, LOCK_TICKS = 5;
+    private int stroke, remaining, command;
+    private boolean reversing, routeLock, crank, singleLock;
+    private Phase phase = Phase.SEATED;
+    private int hand;
+
+    public Phase phase() {
+        return phase;
+    }
+
+    public int stroke() {
+        return stroke;
+    }
+
+    public boolean damaged() {
+        return phase == Phase.DAMAGED;
+    }
+
+    public boolean cranked() {
+        return crank;
+    }
+
+    public boolean reversing() {
+        return reversing;
+    }
+
+    public boolean locked() {
+        return routeLock;
+    }
+
+    public boolean moving() {
+        return phase == Phase.UNLOCKING || phase == Phase.TRAVELLING || phase == Phase.CHECKING;
+    }
+
+    public boolean motor() {
+        return moving() && !crank;
+    }
+
+    public Position physical() {
+        return stroke == 0 ? Position.NORMAL : stroke == END ? Position.REVERSE : Position.UNKNOWN;
+    }
+
+    public Position proof() {
+        return phase == Phase.SEATED ? physical() : Position.UNKNOWN;
+    }
+
+    public void command(int mask) {
+        command = mask & 15;
+    }
+
+    void disconnect() {
+        command = hand = 0;
+        if (moving()) phase = Phase.STOPPED;
+    }
+
+    public void singleLock(boolean lock) {
+        singleLock = lock;
+    }
+
+    public void crank(boolean insert) {
+        if (crank == insert) return;
+        if (moving()) phase = Phase.STOPPED;
+        if (insert) reversing = stroke == 0 || stroke != END && reversing;
+        crank = insert;
+        hand = 0;
+        command = 0;
+    }
+
+    public void turnHandle(boolean reverse) {
+        if (crank) hand = reverse ? 2 : 1;
+    }
+
+    public void runThrough(boolean reverse) {
+        phase = Phase.DAMAGED;
+        stroke = reverse ? END : 0;
+        remaining = 0;
+        hand = 0;
+    }
+
+    public void repair() {
+        if (damaged() && crank) phase = Phase.STOPPED;
+    }
+
+    /** Prepare every machine before resolving mechanical interference. */
+    int propose() {
+        int lock = command & 12;
+        if (lock == 8) routeLock = false;
+        if (lock == 4 && phase == Phase.SEATED) routeLock = true;
+        int direction = crank ? hand : command & 3;
+        hand = 0;
+        if (damaged()) return stroke;
+        if (direction != 1 && direction != 2
+                || !crank && (singleLock || lock == 12 || lock == 4 || routeLock)) {
+            if (moving()) phase = Phase.STOPPED;
+            return stroke;
+        }
+        boolean reverse = direction == 2;
+        int end = reverse ? END : 0;
+        if (phase == Phase.SEATED) {
+            if (stroke == end) return stroke;
+            phase = Phase.UNLOCKING;
+            remaining = UNLOCK_TICKS;
+        } else if (phase == Phase.STOPPED || reversing != reverse) {
+            if (stroke == end) {
+                phase = Phase.CHECKING;
+                remaining = LOCK_TICKS;
+            } else if (stroke == 0 || stroke == END) {
+                phase = Phase.UNLOCKING;
+                remaining = UNLOCK_TICKS;
+            } else phase = Phase.TRAVELLING;
+        }
+        reversing = reverse;
+        if (phase == Phase.UNLOCKING) {
+            if (--remaining == 0) phase = Phase.TRAVELLING;
+            return stroke;
+        }
+        if (phase == Phase.CHECKING) {
+            if (--remaining == 0) phase = Phase.SEATED;
+            return stroke;
+        }
+        int speed = crank ? 1 : 2;
+        return reverse ? Math.min(END, stroke + speed) : Math.max(0, stroke - speed);
+    }
+
+    void commit(int value) {
+        if (phase != Phase.TRAVELLING) return;
+        stroke = value;
+        if (stroke == (reversing ? END : 0)) {
+            phase = Phase.CHECKING;
+            remaining = LOCK_TICKS;
+        }
+    }
+
+    public void tick() {
+        commit(propose());
+    }
+
+    public void feedback(BiConsumer<String, Boolean> input) {
+        Position p = proof();
+        input.accept("定位表示", p == Position.NORMAL);
+        input.accept("反位表示", p == Position.REVERSE);
+        // The relay hold circuit must never take a hand stroke for powered motion.
+        input.accept("转换中", motor());
+        input.accept("静止", !moving());
+        input.accept("失表示", p == Position.UNKNOWN && !motor());
+        input.accept("锁闭表示", routeLock);
+        input.accept("解锁表示", !routeLock);
+        input.accept("锁闭未知", false);
+        input.accept("反馈有效", true);
+        input.accept("操纵受限", damaged() || crank || singleLock);
+        input.accept("定位请求", (command & 1) != 0);
+        input.accept("反位请求", (command & 2) != 0);
+        input.accept("未指定", (command & 3) == 0);
+        input.accept("锁闭请求", (command & 4) != 0);
+        input.accept("单锁", singleLock);
+    }
+
+    public CompoundTag save() {
+        CompoundTag t = new CompoundTag();
+        t.putInt("Stroke", stroke);
+        t.putInt("Remaining", remaining);
+        t.putString("Phase", phase.name());
+        t.putBoolean("Reverse", reversing);
+        t.putBoolean("RouteLock", routeLock);
+        t.putBoolean("Crank", crank);
+        t.putBoolean("Single", singleLock);
+        return t;
+    }
+
+    public void load(CompoundTag t) {
+        phase = Phase.valueOf(t.getString("Phase"));
+        stroke = Math.clamp(t.getInt("Stroke"), 0, END);
+        remaining = t.getInt("Remaining");
+        routeLock = t.getBoolean("RouteLock");
+        reversing = t.getBoolean("Reverse");
+        crank = t.getBoolean("Crank");
+        singleLock = t.getBoolean("Single");
+        command = hand = 0;
+    }
+}

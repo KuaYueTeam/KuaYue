@@ -1,3 +1,26 @@
 {
-    "block.kuayue.internal_combustion_drive_controller": "Common Drive Controller of Internal Combustion Trains"
+  "sounds.kuayue.relay.pickup": "Relays pick up",
+  "sounds.kuayue.relay.release": "Relays drop away",
+  "block.kuayue.relay_rack": "Relay rack",
+  "block.kuayue.distribution_frame": "Distribution frame",
+  "block.kuayue.signal_console": "Control console",
+  "item.kuayue.relay_normal": "Relay",
+  "item.kuayue.relay_delay": "Time-delay relay",
+  "item.kuayue.relay_hold": "Latching relay",
+  "item.kuayue.relay_harness": "Wiring harness",
+  "item.kuayue.relay_blueprint": "6502 indoor relay equipment drawing",
+  "item.kuayue.console_blueprint": "6502 control console drawing",
+  "block.kuayue.internal_combustion_drive_controller": "Diesel Driving Console",
+  "block.kuayue.double_driver_seat": "Double Driver Seat",
+  "block.kuayue.lkj_monitor_host": "LKJ Monitor Host",
+  "block.kuayue.create_signal_collector": "Create Signal Collector",
+  "block.kuayue.kasuga_signal_collector": "Kasuga Signal Collector",
+  "block.kuayue.loconautics_signal_collector": "Loconautics Signal Collector",
+  "block.kuayue.simurail_signal_collector": "Simurail Signal Collector",
+  "block.kuayue.shunt_signal": "Shunting Signal",
+  "block.kuayue.passing_signal": "Passing signal",
+  "block.kuayue.logical_turnout": "Point machine",
+  "item.kuayue.turnout_crank": "Switch crank",
+  "block.kuayue.equipment_cabinet": "Onboard equipment cabinet",
+  "item.kuayue.lkj_ic_card": "LKJ IC card"
 }

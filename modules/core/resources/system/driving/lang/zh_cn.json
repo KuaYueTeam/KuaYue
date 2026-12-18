@@ -1,4 +1,26 @@
 {
-    "block.kuayue.double_driver_seat": "双驾驶座",
-    "block.kuayue.internal_combustion_drive_controller": "内燃机通用驾驶台"
+  "sounds.kuayue.relay.pickup": "继电器吸起",
+  "sounds.kuayue.relay.release": "继电器落下",
+  "block.kuayue.relay_rack": "组合架",
+  "block.kuayue.distribution_frame": "分线盘",
+  "block.kuayue.signal_console": "控制盘",
+  "item.kuayue.relay_normal": "普通继电器",
+  "item.kuayue.relay_delay": "缓吸缓放继电器",
+  "item.kuayue.relay_hold": "保持型继电器",
+  "item.kuayue.relay_harness": "线束",
+  "item.kuayue.relay_blueprint": "6502 电气集中联锁室内继电设备图纸",
+  "item.kuayue.console_blueprint": "6502 电气集中联锁控制盘图纸",
+  "block.kuayue.double_driver_seat": "双驾驶座",
+  "block.kuayue.internal_combustion_drive_controller": "内燃机车驾驶台",
+  "block.kuayue.lkj_monitor_host": "LKJ监控运行主机",
+  "block.kuayue.create_signal_collector": "Create信号采集箱",
+  "block.kuayue.kasuga_signal_collector": "Kasuga信号采集箱",
+  "block.kuayue.loconautics_signal_collector": "Loconautics信号采集箱（接口预留）",
+  "block.kuayue.simurail_signal_collector": "Simurail信号采集箱（接口预留）",
+  "block.kuayue.shunt_signal": "调车信号机",
+  "block.kuayue.passing_signal": "通过信号机",
+  "block.kuayue.logical_turnout": "转辙机",
+  "item.kuayue.turnout_crank": "手摇把",
+  "block.kuayue.equipment_cabinet": "车载设备机柜",
+  "item.kuayue.lkj_ic_card": "LKJ IC 卡"
 }

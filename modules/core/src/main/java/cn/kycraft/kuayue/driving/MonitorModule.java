@@ -1,0 +1,141 @@
+package cn.kycraft.kuayue.driving;
+
+import lib.kasuga.create.content.train.device.TrainDeviceManager;
+import lib.kasuga.create.content.train.device.TrainDeviceRegistry;
+import lib.kasuga.create.content.train.device.TrainDeviceSystemType;
+
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Registration entry point. Only scanned host blocks count as installed monitors. */
+public final class MonitorModule {
+    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("kuayue");
+    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("kuayue");
+    private static final DeferredRegister<BlockEntityType<?>> ENTITIES =
+            DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, "kuayue");
+    private static final List<DeferredHolder<net.minecraft.world.item.Item, BlockItem>>
+            EQUIPMENT_ITEMS = new ArrayList<>();
+
+    public static final net.neoforged.neoforge.registries.DeferredItem<
+                    cn.kycraft.kuayue.driving.card.LkjCardItem>
+            LKJ_CARD =
+                    ITEMS.register(
+                            "lkj_ic_card",
+                            () ->
+                                    new cn.kycraft.kuayue.driving.card.LkjCardItem(
+                                            new Item.Properties().stacksTo(1)));
+    public static final DeferredBlock<EquipmentCabinetBlock> CABINET =
+            BLOCKS.register(
+                    "equipment_cabinet",
+                    () -> new EquipmentCabinetBlock(BlockBehaviour.Properties.of().strength(3)));
+    public static final net.neoforged.neoforge.registries.DeferredItem<BlockItem> CABINET_ITEM =
+            ITEMS.registerSimpleBlockItem(CABINET);
+    public static final DeferredHolder<
+                    BlockEntityType<?>, BlockEntityType<EquipmentCabinetBlockEntity>>
+            CABINET_ENTITY =
+                    ENTITIES.register(
+                            "equipment_cabinet",
+                            () ->
+                                    BlockEntityType.Builder.of(
+                                                    EquipmentCabinetBlockEntity::new, CABINET.get())
+                                            .build(null));
+
+    public static MonitorEquipmentBlock blockFor(MonitorEquipmentBlock.Kind kind) {
+        return switch (kind) {
+            case HOST -> HOST.get();
+            case CREATE -> CREATE_BOX.get();
+            case KASUGA -> KASUGA_BOX.get();
+            case LOCONAUTICS -> LOCONAUTICS_BOX.get();
+            case SIMURAIL -> SIMURAIL_BOX.get();
+        };
+    }
+
+    public static final DeferredBlock<MonitorEquipmentBlock> HOST =
+            block("lkj_monitor_host", MonitorEquipmentBlock.Kind.HOST);
+    public static final DeferredBlock<MonitorEquipmentBlock> CREATE_BOX =
+            block("create_signal_collector", MonitorEquipmentBlock.Kind.CREATE);
+    public static final DeferredBlock<MonitorEquipmentBlock> KASUGA_BOX =
+            block("kasuga_signal_collector", MonitorEquipmentBlock.Kind.KASUGA);
+    public static final DeferredBlock<MonitorEquipmentBlock> LOCONAUTICS_BOX =
+            block("loconautics_signal_collector", MonitorEquipmentBlock.Kind.LOCONAUTICS);
+    public static final DeferredBlock<MonitorEquipmentBlock> SIMURAIL_BOX =
+            block("simurail_signal_collector", MonitorEquipmentBlock.Kind.SIMURAIL);
+    public static final DeferredHolder<
+                    BlockEntityType<?>, BlockEntityType<MonitorEquipmentBlockEntity>>
+            BLOCK_ENTITY =
+                    ENTITIES.register(
+                            "monitor_equipment",
+                            () ->
+                                    BlockEntityType.Builder.of(
+                                                    MonitorEquipmentBlockEntity::new,
+                                                    HOST.get(),
+                                                    CREATE_BOX.get(),
+                                                    KASUGA_BOX.get(),
+                                                    LOCONAUTICS_BOX.get(),
+                                                    SIMURAIL_BOX.get())
+                                            .build(null));
+    public static final TrainDeviceSystemType<MonitorDeviceSystem> DEVICE =
+            new TrainDeviceSystemType<>(MonitorDeviceSystem::new);
+
+    private MonitorModule() {}
+
+    private static DeferredBlock<MonitorEquipmentBlock> block(
+            String id, MonitorEquipmentBlock.Kind kind) {
+        var block =
+                BLOCKS.register(
+                        id,
+                        () ->
+                                new MonitorEquipmentBlock(
+                                        BlockBehaviour.Properties.of().strength(2), kind));
+        EQUIPMENT_ITEMS.add(ITEMS.registerSimpleBlockItem(block));
+        return block;
+    }
+
+    public static void register(IEventBus bus) {
+        BLOCKS.register(bus);
+        ITEMS.register(bus);
+        ENTITIES.register(bus);
+        bus.addListener(
+                (BuildCreativeModeTabContentsEvent event) -> {
+                    if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+                        EQUIPMENT_ITEMS.forEach(item -> event.accept(item.get()));
+                        event.accept(CABINET_ITEM);
+                        event.accept(LKJ_CARD);
+                    }
+                });
+        bus.addListener(
+                (FMLCommonSetupEvent event) ->
+                        event.enqueueWork(
+                                () ->
+                                        TrainDeviceRegistry.register(
+                                                ResourceLocation.parse("kuayue:monitor_equipment"),
+                                                DEVICE,
+                                                true)));
+    }
+
+    public static LkjMonitorHost getHost(
+            TrainDeviceManager manager, java.util.UUID carriageId, java.util.UUID hostId) {
+        var system = manager == null ? null : manager.getSystem(DEVICE);
+        return system == null ? null : system.host(carriageId, hostId);
+    }
+
+    public static List<LkjMonitorHost> hosts(
+            TrainDeviceManager manager, java.util.UUID carriageId) {
+        var system = manager == null ? null : manager.getSystem(DEVICE);
+        return system == null ? List.of() : system.hosts(carriageId);
+    }
+}

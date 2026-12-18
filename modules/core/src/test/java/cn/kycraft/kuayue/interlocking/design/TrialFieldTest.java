@@ -1,0 +1,184 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import cn.kycraft.kuayue.interlocking.survey.*;
+
+import org.junit.jupiter.api.*;
+
+import java.util.*;
+
+class TrialFieldTest {
+    private static InterlockingProject p;
+    private static String x, six, eight, track;
+    private DesignTrial trial;
+
+    @BeforeAll
+    static void generate() throws Exception {
+        var source =
+                new InterlockingProject(
+                        RelayPlantTest.station("清河列车进路").sheets, new InterlockingProject.Edits());
+        var packs = Station6502Test.standardPacks();
+        var issue =
+                assertThrows(Station6502.Problem.class, () -> Station6502.generate(source, packs));
+        assertTrue(source.station.ends.containsKey(issue.device), issue.getMessage());
+        for (String gate : source.station.ends.keySet()) {
+            String number = source.plan.signals.get(gate).number();
+            source.station.data.uses.put(
+                    gate, number.endsWith("F") ? StationDesign.Use.OUT : StationDesign.Use.IN);
+            source.station.configure(
+                    gate, new StationDesign.Profile(StationDesign.Block.FOUR, false, false));
+        }
+        x = signal(source, "X");
+        var way =
+                source.plan.ways.values().stream()
+                        .filter(w -> w.from().equals(x) && w.to().equals(signal(source, "X3")))
+                        .findFirst()
+                        .orElseThrow();
+        track = way.tracks().getLast();
+        var stock =
+                source.plan.of(InterlockingPlan.Kind.STOCK).stream()
+                        .filter(s -> source.plan.members.get(s).contains(track))
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(
+                Set.of(signal(source, "X3"), signal(source, "S3")),
+                Set.copyOf(source.station.stockSignals(stock)));
+        var routes = source.station.stockRoutes(stock);
+        assertTrue(routes.contains(way));
+        assertTrue(
+                routes.stream()
+                        .anyMatch(
+                                w ->
+                                        w.from().equals(signal(source, "S3"))
+                                                && !w.tracks().contains(track)));
+        assertFalse(routes.stream().anyMatch(w -> w.from().equals(signal(source, "SI"))));
+        six = point(source, "6号岔");
+        eight = point(source, "8号岔");
+        source.station.data.routes.get(way.id()).guards().put(eight, true);
+        // Rejecting incompatible routes is an explicit design operation. Never mutate on
+        // generation.
+        assertThrows(Station6502.Problem.class, () -> Station6502.generate(source, packs));
+        int count = source.enabledRoutes.size();
+        var diff = new StationDiff(source);
+        assertTrue(diff.changes.size() > 0);
+        assertEquals(count, source.enabledRoutes.size());
+        diff.apply();
+        assertTrue(source.station.data.routes.get(way.id()).guards().get(eight));
+        p = Station6502.generate(source, packs).project();
+    }
+
+    private static String point(InterlockingProject project, String name) {
+        return project.plan.arms.keySet().stream()
+                .filter(k -> project.name(k).equals(name))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static String signal(InterlockingProject project, String name) {
+        return project.plan.signals.keySet().stream()
+                .filter(k -> project.plan.signals.get(k).number().equals(name))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private void step(int n) {
+        while (n-- > 0) {
+            var result = trial.advance(p, "", null);
+            assertTrue(result.conflicts().isEmpty(), () -> result.conflicts().toString());
+        }
+    }
+
+    private void click(String name) {
+        String button =
+                p.panelElements.entrySet().stream()
+                        .filter(e -> e.getValue().name().equals(name + " LA"))
+                        .findFirst()
+                        .orElseThrow()
+                        .getKey();
+        trial.button(button, true);
+        trial.button(button, false);
+    }
+
+    @BeforeEach
+    void start() {
+        trial = new DesignTrial(p);
+        click("X");
+        click("S3");
+    }
+
+    @Test
+    void pausedClicksDriveMotorsAndLightsWithoutManualFeedback() {
+        assertTrue(trial.queued().contains("X"));
+        step(1);
+        assertTrue(trial.keyLog().contains("已采到"), trial.keyLog());
+        step(2);
+        assertTrue(trial.keyLog().contains("S3"), trial.keyLog());
+        step(22);
+        assertEquals(ON, trial.get(six, "转换中"));
+        assertEquals(OFF, trial.get(six, "反位表示"));
+        assertNotNull(trial.waiting());
+        assertEquals(OFF, trial.get(x, "开放"));
+        step(125);
+        for (String id : List.of(six, eight)) {
+            assertEquals(ON, trial.get(id, "反位表示"));
+            assertEquals(ON, trial.get(id, "锁闭表示"));
+        }
+        assertEquals(ON, trial.get(x, "U1"));
+        assertEquals(ON, trial.get(x, "U2"));
+        assertEquals(OFF, trial.get(x, "H"));
+        assertEquals(ON, trial.get(x, "开放"));
+        var panel = p.edits.panels.values().iterator().next();
+        var lights = trial.lights(p, panel);
+        var stock = panel.strips().stream().filter(s -> track.equals(s.track())).toList();
+        assertFalse(stock.isEmpty());
+        for (var strip : stock)
+            assertEquals(1, lights.getOrDefault(strip.element(), 0), p.name(strip.element()));
+        trial.signal(p, x, List.of());
+        step(6);
+        assertTrue(trial.manual(x));
+        assertEquals(OFF, trial.get(x, "有效"));
+        trial.follow(x);
+        step(16);
+        assertEquals(ON, trial.get(x, "有效"));
+    }
+
+    @Test
+    void lossOfProtectionClosesTheSignalAndRestoringFeedbackDoesNotReopenIt() {
+        step(145);
+        assertEquals(ON, trial.get(x, "开放"));
+        trial.position(eight, DesignTrial.Position.LOST);
+        step(35);
+        assertEquals(ON, trial.get(x, "H"));
+        assertEquals(ON, trial.get(six, "反位表示"));
+        assertEquals(ON, trial.get(six, "锁闭表示"));
+        trial.follow(eight);
+        step(40);
+        assertEquals(ON, trial.get(eight, "反位表示"));
+        assertEquals(ON, trial.get(x, "H"));
+        assertEquals(OFF, trial.get(x, "开放"));
+    }
+
+    @Test
+    void oneFailedMotorCanReturnToServiceWithoutResettingTheRest() {
+        trial.position(eight, DesignTrial.Position.LOST);
+        step(95);
+        assertEquals(ON, trial.get(eight, "失表示"));
+        assertEquals(OFF, trial.get(x, "开放"));
+        assertFalse(trial.manual(six));
+        assertTrue(trial.manual(eight));
+        trial.follow(eight);
+        step(140);
+        assertEquals(ON, trial.get(eight, "反位表示"));
+        assertEquals(ON, trial.get(x, "开放"));
+        trial.reset();
+        assertTrue(trial.queued().isEmpty());
+        assertEquals(ON, trial.get(eight, "定位表示"));
+        assertEquals(ON, trial.get(x, "H"));
+        trial.occupation(track, ON);
+        step(10);
+        assertEquals(ON, trial.get(track, "占用"));
+    }
+}

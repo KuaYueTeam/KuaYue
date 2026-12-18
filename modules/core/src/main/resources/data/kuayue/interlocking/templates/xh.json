@@ -1,0 +1,75 @@
+{
+  "uuid": "48114e2e-b61d-5429-9542-6ede57469d1c",
+  "id": "XH",
+  "name": "信号机组合",
+  "category": "信号",
+  "description": "点灯示例。允许时显示绿灯，其他情况显示红灯。",
+  "roles": {
+    "X": {
+      "id": "X",
+      "name": "信号机",
+      "kind": "SIGNAL",
+      "template": "",
+      "x": 130,
+      "y": 164
+    }
+  },
+  "inputs": {
+    "self/#open": {
+      "id": "open",
+      "name": "允许开放",
+      "all": false,
+      "initial": false,
+      "hidden": false
+    }
+  },
+  "definitions": {},
+  "graphs": {
+    "X/output": {
+      "nodes": [
+        {
+          "id": 1,
+          "op": "READ",
+          "x": 10,
+          "y": 16,
+          "target": "self",
+          "port": "#open",
+          "reader": "INPUT"
+        },
+        {
+          "id": 2,
+          "op": "TRUE",
+          "x": 10,
+          "y": 120,
+          "target": "",
+          "port": ""
+        },
+        {
+          "id": 3,
+          "op": "LAMP",
+          "x": 232,
+          "y": 38,
+          "target": "X",
+          "port": "output",
+          "sources": [
+            1,
+            2
+          ],
+          "rows": [
+            {
+              "key": "L",
+              "band": "",
+              "code": "L"
+            },
+            {
+              "key": "H",
+              "band": "",
+              "code": "H"
+            }
+          ]
+        }
+      ],
+      "last": 3
+    }
+  }
+}

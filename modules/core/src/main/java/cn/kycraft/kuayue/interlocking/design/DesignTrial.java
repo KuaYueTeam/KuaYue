@@ -1,0 +1,580 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
+import static cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.key;
+
+import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
+
+import java.util.*;
+
+/**
+ * A scratch pad for testing author drafts. Only explicit steps commit memory. Simulated field
+ * equipment and test inputs stay local to this document, independent of world devices.
+ */
+public final class DesignTrial {
+    private final Map<String, Value> inputs = new HashMap<>(), memory = new HashMap<>();
+
+    public static final int TICKS_PER_SECOND = 20;
+
+    // Keyed by the instance's page, even when instances use the same template.
+    private record Pending(Value target, int duration, long due) {}
+
+    private final Map<String, Pending> pending = new HashMap<>();
+
+    public long remainingTicks(InterlockingProject.Page page) {
+        var wait = pending.get(page.id());
+        return wait == null ? 0 : Math.max(0, wait.due - step);
+    }
+
+    public static String seconds(long ticks) {
+        return java.math.BigDecimal.valueOf(ticks)
+                .divide(java.math.BigDecimal.valueOf(TICKS_PER_SECOND))
+                .stripTrailingZeros()
+                .toPlainString();
+    }
+
+    static int delayTicks(String seconds) {
+        try {
+            int ticks =
+                    new java.math.BigDecimal(seconds)
+                            .multiply(java.math.BigDecimal.valueOf(TICKS_PER_SECOND))
+                            .intValueExact();
+            if (ticks >= 0) return ticks;
+        } catch (ArithmeticException | NumberFormatException ignored) {
+            // Report both malformed input and fractional ticks in the editor.
+        }
+        throw new IllegalArgumentException("延时请输入非负秒数，最小步长 0.05 秒");
+    }
+
+    private InterlockingProject station;
+    private final TrialField field = new TrialField();
+
+    private record KeyEvent(String id, boolean down) {}
+
+    private final Deque<KeyEvent> keys = new ArrayDeque<>();
+    private final Set<String> held = new HashSet<>();
+    private String keyLog = "";
+
+    // A click wholly between two ticks is still one press followed by a release.
+    // Do not merge a paused sequence of start and end buttons into simultaneous inputs.
+    void button(String id, boolean down) {
+        keys.addLast(new KeyEvent(id, down));
+    }
+
+    String keyLog() {
+        return keyLog;
+    }
+
+    String queued() {
+        if (keys.isEmpty()) return "";
+        var e = keys.peekFirst();
+        return (e.down() ? "待按下 " : "待松开 ") + station.name(e.id());
+    }
+
+    TrialField.Wait waiting() {
+        return station == null ? null : field.waiting(station, this);
+    }
+
+    boolean manual(String id) {
+        return field.manual(id);
+    }
+
+    void follow(String id) {
+        field.override(id, false);
+    }
+
+    private void clearKeys() {
+        for (String id : held) observe(id, "按下", Value.OFF);
+        held.clear();
+        keys.clear();
+        keyLog = "";
+    }
+
+    private long step;
+    private final Map<InterlockingProject.Page, String> requests = new HashMap<>();
+
+    public DesignTrial() {}
+
+    public DesignTrial(InterlockingProject p) {
+        reset(p);
+    }
+
+    public long step() {
+        return step;
+    }
+
+    /** Raw graph tests may have no station. Editor sessions always supply the open document. */
+    public void reset(InterlockingProject p) {
+        station = p;
+        reset();
+    }
+
+    public void reset() {
+        field.reset();
+        resetMemory();
+        inputs.clear();
+        if (station == null) return;
+        for (var device : station.objects.values()) {
+            if (station.partWays.containsKey(device.id())) continue;
+            switch (device.kind()) {
+                case POINTS, TRACK, SIGNAL -> restoreDevice(station, device.id());
+                default -> {}
+            }
+        }
+    }
+
+    void retain(InterlockingProject replacement) {
+        clearKeys();
+        field.retain(replacement);
+        station = replacement;
+        pending.clear();
+        inputs.keySet()
+                .removeIf(
+                        key ->
+                                !replacement.objects.containsKey(
+                                        InterlockingProject.Page.parse(key).owner()));
+        memory.keySet()
+                .removeIf(
+                        key -> {
+                            var member =
+                                    replacement.definition(InterlockingProject.Page.parse(key));
+                            return member == null || !member.state();
+                        });
+    }
+
+    public void resetMemory() {
+        clearKeys();
+        field.begin();
+        memory.clear();
+        pending.clear();
+        requests.clear();
+        step = 0;
+    }
+
+    private void feedback(String owner, Map<String, Boolean> values) {
+        values.forEach((key, value) -> set(owner, key, Value.of(value)));
+    }
+
+    public void restoreDevice(InterlockingProject p, String owner) {
+        for (String port : p.inputs(owner)) inputs.remove(owner + "/" + port);
+        p.schema(owner)
+                .initialFeedback()
+                .forEach((key, value) -> observe(owner, key, Value.of(value)));
+        field.restore(owner);
+    }
+
+    public void signal(InterlockingProject p, String owner, Collection<String> lamps) {
+        feedback(owner, p.schema(owner).signalFeedback(lamps));
+    }
+
+    public void occupation(String owner, Value occupied) {
+        set(owner, "占用", occupied);
+        set(owner, "空闲", occupied.inverse());
+        set(owner, "接收有效", Value.of(occupied != Value.UNKNOWN));
+        set(owner, "有效", Value.of(occupied != Value.UNKNOWN));
+    }
+
+    public enum Position {
+        NORMAL,
+        REVERSE,
+        MOVING,
+        LOST
+    }
+
+    public void position(String owner, Position value) {
+        set(owner, "定位表示", Value.of(value == Position.NORMAL));
+        set(owner, "反位表示", Value.of(value == Position.REVERSE));
+        set(owner, "失表示", Value.of(value == Position.LOST));
+        set(owner, "转换中", Value.of(value == Position.MOVING));
+        set(owner, "静止", Value.of(value != Position.MOVING));
+        set(owner, "反馈有效", Value.ON);
+    }
+
+    public void lock(String owner, Value locked) {
+        set(owner, "锁闭表示", locked == Value.UNKNOWN ? Value.OFF : locked);
+        set(owner, "解锁表示", Value.of(locked == Value.OFF));
+        set(owner, "锁闭未知", Value.of(locked == Value.UNKNOWN));
+    }
+
+    /** One frame for the entire hover card, without committing any State. */
+    public Map<String, Value> attributes(InterlockingProject p, String owner) {
+        var values = new LinkedHashMap<String, Value>();
+        var frame = new Frame(p);
+        for (var m : p.fields(owner))
+            if (m.type() == Op.RESULT && !m.hidden())
+                values.put(m.name() + "  " + m.id(), frame.lookup(owner, owner, m.key()));
+        return values;
+    }
+
+    public Value get(String owner, String port) {
+        if (station != null
+                && station.panelElements.containsKey(owner)
+                && ("按下".equals(port) || "按下已知".equals(port)))
+            return port.equals("按下已知") ? Value.ON : inputs.getOrDefault(owner + "/按下", Value.OFF);
+        var observed = InterlockingProject.observedPort(port);
+        if (observed != null) return Value.of(inputs.containsKey(owner + "/" + observed));
+        return inputs.getOrDefault(
+                owner + "/" + port, memory.getOrDefault(owner + "/" + port, Value.UNKNOWN));
+    }
+
+    public void set(String owner, String port, Value value) {
+        if (InterlockingProject.observedPort(port) != null) return;
+        if (station != null
+                && (station.plan.signals.containsKey(owner)
+                        || station.plan.arms.containsKey(owner))) field.override(owner, true);
+        observe(owner, port, value);
+    }
+
+    void observe(String owner, String port, Value value) {
+        String key = owner + "/" + port;
+        if (value == Value.UNKNOWN) inputs.remove(key);
+        else inputs.put(key, value);
+    }
+
+    public Value read(InterlockingProject p, Node n) {
+        return new Frame(p).read(n.target, n, n.port);
+    }
+
+    Map<String, Integer> lights(
+            InterlockingProject p, cn.kycraft.kuayue.interlocking.survey.Td5Layout panel) {
+        var result = new HashMap<String, Integer>();
+        var frame = new Frame(p);
+        for (var id : panel.elements().keySet()) {
+            if (!p.edits.graphs.containsKey(id + "/点亮")
+                    && !p.edits.graphs.containsKey(id + "/红光")
+                    && !p.edits.graphs.containsKey(id + "/白光")) continue;
+            boolean red = frame.lookup(id, id, "红光") == Value.ON;
+            if (red
+                    || frame.lookup(id, id, "白光") == Value.ON
+                    || frame.lookup(id, id, "点亮") == Value.ON)
+                result.put(id, (red ? 3 : 1) + (frame.lookup(id, id, "闪光") == Value.ON ? 1 : 0));
+        }
+        return result;
+    }
+
+    public Value current(InterlockingProject p, InterlockingProject.Page page) {
+        return new Frame(p).lookup(page.owner(), page.owner(), page.member());
+    }
+
+    public Preview preview(InterlockingProject p, String page, LogicGraph graph) {
+        var frame = new Frame(p);
+        frame.visible = page;
+        frame.draft = graph;
+        return frame.evaluate(InterlockingProject.Page.parse(page));
+    }
+
+    public List<String> cycles(InterlockingProject p) {
+        var frame = new Frame(p);
+        p.pages().forEach(frame::evaluate);
+        frame.allCircuits();
+        return List.copyOf(frame.issues);
+    }
+
+    public record CircuitSample(Map<String, Value> levels, Map<Integer, Value> digital) {}
+
+    public CircuitSample sample(InterlockingProject p, String owner, String circuit) {
+        var frame = new Frame(p);
+        var levels = new LinkedHashMap<String, Value>();
+        for (String point : p.bus.taps(owner).keySet())
+            if (point.startsWith("%" + circuit + ":"))
+                levels.put(point, frame.lookup(owner, owner, point));
+        var nodes = new HashMap<Integer, Value>();
+        for (var n : p.bus.board(owner).circuits.get(circuit).logic.nodes)
+            nodes.put(n.id, frame.digital(new CircuitNetwork.Source(owner, circuit, n.id)));
+        return new CircuitSample(levels, nodes);
+    }
+
+    public Map<String, Value> levels(InterlockingProject p, String owner) {
+        var frame = new Frame(p);
+        var levels = new LinkedHashMap<String, Value>();
+        for (String point : p.bus.taps(owner).keySet())
+            levels.put(point, frame.lookup(owner, owner, point));
+        return levels;
+    }
+
+    public record Step(
+            List<String> actions,
+            List<String> conflicts,
+            Map<String, Map<String, String>> trackCodes,
+            List<String> changedRequests) {}
+
+    // Count the first qualifying sample as one tick. An interrupted request
+    // cannot borrow elapsed time from a previous one, including a HOLD conflict.
+    private Value transition(
+            String key, Node out, Value old, Value set, Value reset, Map<String, Pending> next) {
+        var target = out.conflict.next(old, set, reset);
+        if (target == old) return old;
+        int delay = target == Value.ON ? out.setDelayTicks : out.resetDelayTicks;
+        if (delay <= 1) return target;
+        var wait = pending.get(key);
+        if (wait == null || wait.target != target || wait.duration != delay)
+            wait = new Pending(target, delay, step + delay);
+        if (step + 1 >= wait.due) return target;
+        next.put(key, wait);
+        return old;
+    }
+
+    public Step advance(InterlockingProject p, String page, LogicGraph graph) {
+        var frame = new Frame(p);
+        frame.visible = page;
+        frame.draft = graph;
+        var event = keys.pollFirst();
+        keyLog = "";
+        if (event != null && p.panelElements.containsKey(event.id())) {
+            if (event.down()) held.add(event.id());
+            else held.remove(event.id());
+            observe(event.id(), "按下", Value.of(event.down()));
+            frame.button = event.id();
+        }
+        boolean simulate = station == p && p.edits.draft == null;
+        field.begin();
+        var changes = new HashMap<String, Value>();
+        var nextPending = new HashMap<String, Pending>();
+        var actions = new ArrayList<String>();
+        var changed = new ArrayList<String>();
+        var previous = new HashMap<>(requests);
+        requests.clear();
+        var trackCodes = new LinkedHashMap<String, Map<String, String>>();
+        for (var k : p.pages()) {
+            var preview = frame.evaluate(k);
+            var out = frame.graph(k).output();
+            if (simulate && k.member().equals("output")) {
+                if (out.op == Op.POINTS && p.plan.arms.containsKey(k.owner()))
+                    field.points(k.owner(), out, preview);
+                if (out.op == Op.LAMP && p.plan.signals.containsKey(k.owner()))
+                    field.light(k.owner(), preview, frame.departure(k.owner()).selected());
+            }
+            if (out.op == Op.CODE) {
+                var codes = Map.copyOf(preview.carrierCodes());
+                for (var track : p.codeRecipients(k.owner())) trackCodes.put(track, codes);
+            }
+            if (out.op == Op.STATE) {
+                Value old = frame.state(k);
+                Value set = preview.values().getOrDefault(out.sources.get(0), Value.OFF);
+                Value reset = preview.values().getOrDefault(out.sources.get(1), Value.OFF);
+                changes.put(k.id(), transition(k.id(), out, old, set, reset, nextPending));
+            } else if (out.op != Op.RESULT && out.op != Op.BIND) {
+                String result = preview.results().get(out.id);
+                if (result == null || result.isBlank() || result.equals("无请求")) continue;
+                requests.put(k, result);
+                var action = p.name(k.owner()) + " " + result;
+                actions.add(action);
+                if (!result.equals(previous.remove(k))) changed.add(action);
+            }
+        }
+        for (var k : previous.keySet())
+            if (p.objects.containsKey(k.owner())) changed.add(p.name(k.owner()) + " 无请求");
+        frame.allCircuits();
+        pending.clear();
+        pending.putAll(nextPending);
+        memory.putAll(changes);
+        if (simulate) field.advance(p, this);
+        if (event != null && event.down() && !frame.button.isEmpty())
+            keyLog = p.name(event.id()) + (frame.readButton ? " 已采到" : " 未被逻辑读取");
+        step++;
+        return new Step(
+                List.copyOf(actions),
+                List.copyOf(frame.issues),
+                Map.copyOf(trackCodes),
+                List.copyOf(changed));
+    }
+
+    /** One evaluation snapshot. A state read never enters the graph that writes that state. */
+    DepartureDisplay.Selection departure(InterlockingProject p, String signal) {
+        return new Frame(p).departure(signal);
+    }
+
+    private final class Frame {
+        private DepartureDisplay.Selection departure(String signal) {
+            return project.departure(signal)
+                    .select(page -> lookup(signal, signal, page.member()) == Value.ON);
+        }
+
+        final InterlockingProject project;
+        final Map<InterlockingProject.Page, Value> pins = new HashMap<>();
+        final Map<InterlockingProject.Page, Preview> cache = new HashMap<>();
+        final Set<InterlockingProject.Page> stack = new LinkedHashSet<>(), cyclic = new HashSet<>();
+        final Set<String> issues = new LinkedHashSet<>();
+        String visible = "", button = "";
+        boolean readButton;
+        LogicGraph draft;
+
+        Frame(InterlockingProject p) {
+            project = p;
+        }
+
+        LogicGraph graph(InterlockingProject.Page k) {
+            return k.id().equals(visible) ? draft : project.graph(k);
+        }
+
+        Value state(InterlockingProject.Page k) {
+            return memory.getOrDefault(k.id(), Value.of(graph(k).output().initial));
+        }
+
+        String describe(InterlockingProject.Page k) {
+            return project.name(k.owner()) + " · " + project.portName(k.owner(), k.member());
+        }
+
+        boolean enter(InterlockingProject.Page k) {
+            if (stack.add(k)) return true;
+            var path = stack.stream().dropWhile(a -> !a.equals(k)).toList();
+            cyclic.addAll(path);
+            issues.add(
+                    "循环引用 "
+                            + String.join(" → ", path.stream().map(this::describe).toList())
+                            + " → "
+                            + describe(k));
+            return false;
+        }
+
+        Preview evaluate(InterlockingProject.Page k) {
+            var cached = cache.get(k);
+            if (cached != null) return cached;
+            if (!enter(k)) return new Preview(Map.of(), Map.of());
+            var g = graph(k);
+            var result = g.preview((n, port) -> read(project.combinations.scope(k), n, port));
+            var out = g.output();
+            if (out.op == Op.LAMP) {
+                // Keep the requested aspect for inspection even if the fitted lenses cannot display
+                // it.
+                var code = result.results().get(out.id);
+                if (code != null) {
+                    var modes = project.schema(k.owner()).resolveLamps(code);
+                    result =
+                            new Preview(
+                                    result.values(),
+                                    result.results(),
+                                    Map.of(),
+                                    modes.orElse(Map.of()));
+                }
+            }
+            stack.remove(k);
+            if (cyclic.contains(k)) result = new Preview(Map.of(), Map.of(g.output().id, "循环引用"));
+            cache.put(k, result);
+            return result;
+        }
+
+        final Map<CircuitNetwork.Source, Value> digital = new HashMap<>();
+
+        void allCircuits() {
+            for (String owner : project.bus.boards.keySet())
+                for (String port : project.bus.taps(owner).keySet()) lookup(owner, owner, port);
+        }
+
+        Value digital(CircuitNetwork.Source s) {
+            if (digital.containsKey(s)) return digital.get(s);
+            var node = new InterlockingProject.Page(s.owner(), s.circuit() + " #" + s.node());
+            if (!enter(node)) return Value.UNKNOWN;
+            var g = project.bus.board(s.owner()).circuits.get(s.circuit()).logic;
+            var v =
+                    g.contribution(
+                            s.node(),
+                            (n, port) ->
+                                    readTarget(
+                                            s.owner(),
+                                            n,
+                                            project.combinations.mapped(s.owner(), n.target, port),
+                                            project.bus.target(s.owner(), n.target)));
+            stack.remove(node);
+            if (cyclic.contains(node)) v = Value.UNKNOWN;
+            digital.put(s, v);
+            return v;
+        }
+
+        Value lookup(String owner, String target, String port) {
+            if (!project.readable(owner, target, port)) return Value.UNKNOWN;
+            var k = new InterlockingProject.Page(target, port);
+            if (port.equals("按下") && target.equals(button)) readButton = true;
+            int lens = RouteIndicator.feedbackIndex(port);
+            if (lens >= 0) {
+                if (inputs.containsKey(k.id())) return get(target, port);
+                if (pins.containsKey(k)) return pins.get(k);
+                if (!enter(k)) return Value.UNKNOWN;
+                var display = project.departure(target);
+                int mask = RouteIndicator.lit(display.directions(), departure(target).selected());
+                stack.remove(k);
+                var value =
+                        cyclic.contains(k) ? Value.UNKNOWN : Value.of((mask & (1 << lens)) != 0);
+                pins.put(k, value);
+                return value;
+            }
+            if (CircuitBoard.isTap(port)) {
+                if (pins.containsKey(k)) return pins.get(k);
+                if (!enter(k)) return Value.UNKNOWN;
+                var v = project.bus.network.solve(k, this::digital, pins);
+                stack.remove(k);
+                if (cyclic.contains(k)) pins.put(k, v = Value.UNKNOWN);
+                return v;
+            }
+            var m = project.definition(k);
+            var pin = project.combinations.inputs.get(k.id());
+            if (pin != null) {
+                if (pins.containsKey(k)) return pins.get(k);
+                if (!enter(k)) return Value.UNKNOWN;
+                var values = new ArrayList<Value>();
+                for (var source : project.combinations.drivers.getOrDefault(k, List.of())) {
+                    var out = graph(source).output();
+                    var i = out.bindings.indexOf(port);
+                    if (i < 0 || out.sources.get(i) == 0) continue;
+                    values.add(
+                            graph(source)
+                                    .contribution(
+                                            out.sources.get(i),
+                                            (n, state) -> read(source.owner(), n, state)));
+                }
+                var result =
+                        values.isEmpty()
+                                ? inputs.getOrDefault(k.id(), Value.of(pin.initial()))
+                                : pin.all() ? and(values) : or(values);
+                stack.remove(k);
+                if (cyclic.contains(k)) result = Value.UNKNOWN;
+                pins.put(k, result);
+                return result;
+            }
+            if (m == null
+                    && project.objects.get(target).kind()
+                            == cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind
+                                    .SIGNAL_SECTION) {
+                var values =
+                        project.members(target).stream()
+                                .map(
+                                        track ->
+                                                project.objects.containsKey(track)
+                                                        ? get(track, port)
+                                                        : Value.UNKNOWN)
+                                .toList();
+                return switch (port) {
+                    case "空闲", "有效", "接收有效", "解锁" -> and(values);
+                    default -> or(values);
+                };
+            }
+            if (m == null || project.combinations.placeholder(k)) return get(target, port);
+            if (m.state()) return state(k);
+            return evaluate(k).values().getOrDefault(graph(k).output().id, Value.UNKNOWN);
+        }
+
+        private Value read(String owner, Node n, String state) {
+            return readTarget(owner, n, state, n.target);
+        }
+
+        private Value readTarget(String owner, Node n, String state, String target) {
+            if (!project.objects.containsKey(target)) return Value.UNKNOWN;
+            if (!project.grouped(n, state)) return lookup(owner, target, state);
+            boolean all = n.combine.equals("全部") || n.combine.isEmpty() && state.equals("空闲");
+            var values = new ArrayList<Value>();
+            String way = project.partWays.getOrDefault(target, target);
+            for (var member : project.scope(target, n.range)) {
+                if (n.range.equals("仍持有的区段")) {
+                    Value held = get(key("part/" + way + "/" + member), "持有");
+                    if (held == Value.UNKNOWN) return Value.UNKNOWN;
+                    if (held == Value.OFF) continue;
+                }
+                var conditions = new ArrayList<Value>();
+                conditions.add(lookup(owner, member, state));
+                for (String other : n.also) conditions.add(lookup(owner, member, other));
+                values.add(and(conditions));
+            }
+            return all ? and(values) : or(values);
+        }
+    }
+}

@@ -25,7 +25,15 @@ public class KuaYue {
 
     public static final Registry REGISTRY = KasugaLibRegistry.getRegistryOf(MODID);
     public KuaYue(IEventBus modEventBus, ModContainer modContainer) {
+        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.SERVER,
+                cn.kycraft.kuayue.driving.LkjConfig.SPEC, "kuayue-lkj-server.toml");
+        cn.kycraft.kuayue.driving.CabModule.register(modEventBus);
         modEventBus.addListener(RegisterPayloadHandlersEvent.class, PackSetConfigurationGate::registerPayloads);
+        modEventBus.addListener(RegisterPayloadHandlersEvent.class, cn.kycraft.kuayue.interlocking.survey.SurveyInput::register);
+        modEventBus.addListener(RegisterPayloadHandlersEvent.class, cn.kycraft.kuayue.interlocking.signal.turnout.TurnoutItem::register);
+        modEventBus.addListener(RegisterPayloadHandlersEvent.class, cn.kycraft.kuayue.interlocking.survey.PaperPacket::register);
+        modEventBus.addListener(RegisterPayloadHandlersEvent.class, cn.kycraft.kuayue.interlocking.design.DesignMenu::register);
+        modEventBus.addListener(RegisterPayloadHandlersEvent.class, cn.kycraft.kuayue.interlocking.signal.SignalConfigurationPackets::register);
         KuaYuePackBootstrap.initialize(FMLPaths.GAMEDIR.get(), modContainer, modEventBus);
         DataDrivenRegistrationProviders.install(
                 MODID,

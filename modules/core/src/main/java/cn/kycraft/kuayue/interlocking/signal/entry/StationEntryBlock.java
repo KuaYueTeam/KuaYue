@@ -1,17 +1,13 @@
 package cn.kycraft.kuayue.interlocking.signal.entry;
 
+import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignalBlock;
 import cn.kycraft.kuayue.interlocking.signal.SignalModule;
-import com.simibubi.create.foundation.block.IBE;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.RenderShape;
-import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.minecraft.world.level.block.state.BlockState;
 
-public class StationEntryBlock extends Block implements IBE<StationEntryBlockEntity> {
-    public StationEntryBlock(Properties pProperties) {
-        super(pProperties.noOcclusion());
+import net.minecraft.world.level.block.entity.BlockEntityType;
+
+public class StationEntryBlock extends ConfiguredSignalBlock<StationEntryBlockEntity> {
+    public StationEntryBlock(Properties properties) {
+        super(properties);
     }
 
     @Override
@@ -22,15 +18,5 @@ public class StationEntryBlock extends Block implements IBE<StationEntryBlockEnt
     @Override
     public BlockEntityType<StationEntryBlockEntity> getBlockEntityType() {
         return SignalModule.STATION_ENTRY.getBlockEntity().getEntry();
-    }
-
-    @Override
-    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        IBE.onRemove(state,level,pos,newState);
-    }
-
-    @Override
-    public RenderShape getRenderShape(BlockState pState) {
-        return RenderShape.ENTITYBLOCK_ANIMATED;
     }
 }

@@ -14,19 +14,14 @@ import java.util.function.Function;
 /**
  * 一台轨道电路设备维护的「本车当前占用哪些区段」集合。
  *
- * <p>三个阶段：</p>
+ * <p>两个阶段：</p>
  * <ol>
  *     <li>{@link #reseed(Collection)}：每 tick 用一次完整几何扫描的结果整体替换（列车编组增删、
  *     转向架数量变化、装车/读档、换维度后都靠这个重建，不会累积旧状态）；</li>
- *     <li>{@link #enter(UUID)} / {@link #leave(UUID)}：Create 风格的列车前端/后端监听器在车身
- *     越过绝缘节时即时补一手；</li>
  *     <li>{@link #apply(Function, Consumer)}：把集合落进区段表，逐个遍历（含最后一个），
  *     区段已经不存在的剔除。</li>
  * </ol>
  *
- * <p>旧实现在第 3 步用 {@code for (x = it.next(); it.hasNext(); x = it.next())} 遍历，
- * 条件与步进错位，集合里最后一个区段永远轮不到，只有一个区段时循环体一次都不执行。
- * 这里改为对快照做 for-each，遍历范围由集合本身决定。</p>
  */
 public final class CircuitOccupancy {
 
@@ -43,16 +38,6 @@ public final class CircuitOccupancy {
                 segments.add(segmentId);
             }
         }
-    }
-
-    /** 列车前端越过绝缘节，进入区段。 */
-    public boolean enter(UUID segmentId) {
-        return segmentId != null && segments.add(segmentId);
-    }
-
-    /** 列车后端离开区段。 */
-    public boolean leave(UUID segmentId) {
-        return segmentId != null && segments.remove(segmentId);
     }
 
     /** 只读视图，用于查询/测试。 */

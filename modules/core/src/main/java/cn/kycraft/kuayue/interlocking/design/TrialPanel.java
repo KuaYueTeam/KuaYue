@@ -1,0 +1,421 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
+
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
+import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
+import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
+import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+
+import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.*;
+
+import dev.vfyjxf.taffy.style.FlexDirection;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+
+import java.util.*;
+
+/**
+ * The virtual field runs only on a trial tick. Switching a feedback contact takes local control.
+ */
+final class TrialPanel {
+    private final DesignLayout ui;
+    private final Label step = new Label();
+    private final ScrollerView history = new ScrollerView();
+    private final Button run = new Button();
+    private final Button waiting = new Button();
+    private final Label pending = new Label();
+    private String focus = "";
+    private boolean raw;
+    static final int GREEN = 0xff6cd29c,
+            AMBER = 0xffffc16a,
+            RED = 0xffff7970,
+            BLUE = 0xff86caff,
+            GRAY = 0xffa8acb8;
+    private String details = "";
+    private DesignTrial session;
+
+    TrialPanel(DesignLayout ui) {
+        this.ui = ui;
+    }
+
+    static int lampColor(String lamp) {
+        return 0xff000000 | SignalConfiguration.Color.valueOf(lamp.substring(0, 1)).rgb;
+    }
+
+    private static UIElement line() {
+        return new UIElement().layout(l -> l.flexDirection(FlexDirection.ROW).gapAll(3));
+    }
+
+    void install() {
+        var panel = ui.root.modes.monitor;
+        panel.layout(l -> l.paddingAll(4).gapAll(4));
+        var buttons = line();
+        buttons.addChild(step.layout(l -> l.width(58).marginTop(4)));
+        buttons.addChild(
+                new Button()
+                        .setText("下一拍", false)
+                        .setOnClick(
+                                e -> {
+                                    if (ready()) ui.advance();
+                                })
+                        .layout(l -> l.width(51).height(17)));
+        run.setOnClick(
+                e -> {
+                    if (ready()) {
+                        ui.library.running = !ui.library.running;
+                        ui.dirtyInspector = true;
+                    }
+                });
+        buttons.addChild(run.setText("连续运行", false).layout(l -> l.width(60).height(17)));
+        buttons.addChild(
+                new Button()
+                        .setText("复位记忆", false)
+                        .setOnClick(e -> reset(false))
+                        .layout(l -> l.width(59).height(17)));
+        buttons.addChild(
+                new Button()
+                        .setText("重置试算", false)
+                        .setOnClick(e -> reset(true))
+                        .layout(l -> l.width(59).height(17)));
+        waiting.setOnClick(
+                e -> {
+                    if (ready() && !focus.isEmpty()) ui.select(focus);
+                });
+        buttons.addChild(waiting.layout(l -> l.height(17).paddingHorizontal(2)));
+        buttons.addChild(pending.layout(l -> l.flex(1).marginTop(4)));
+        panel.addChildren(
+                buttons.layout(l -> l.height(17).widthPercent(100)),
+                history.layout(l -> l.flex(1).widthPercent(100)));
+    }
+
+    private boolean ready() {
+        return ui.testing && ui.project != null && !ui.busy();
+    }
+
+    private void reset(boolean all) {
+        if (!ready()) return;
+        ui.library.running = false;
+        if (all) ui.trial.reset(ui.project);
+        else ui.trial.resetMemory();
+        ui.root.current.trialLog.clear();
+        history.clearAllScrollViewChildren();
+        ui.evaluate();
+        ui.dirtyInspector = true;
+    }
+
+    private void refreshLog() {
+        session = ui.trial;
+        history.clearAllScrollViewChildren();
+        for (String s : ui.root.current.trialLog) {
+            var label = new Label();
+            label.setText(
+                    Component.literal(
+                            Minecraft.getInstance()
+                                    .font
+                                    .plainSubstrByWidth(s, ui.panelWidth(history))));
+            label.style(style -> style.tooltips(Component.literal(s)));
+            ui.row(history, label, 14);
+        }
+    }
+
+    String record(DesignTrial.Step result) {
+        var log = ui.root.current.trialLog;
+        boolean first = ui.trial.step() == 1;
+        if (first) log.clear();
+        String time = "第 " + ui.trial.step() + " 拍";
+        var events = new ArrayList<String>();
+        if (!ui.trial.keyLog().isEmpty()) events.add(ui.trial.keyLog());
+        if (!result.conflicts().isEmpty())
+            events.add("冲突  " + String.join("、", result.conflicts()));
+        if (first) events.add("初始请求  " + result.actions().size() + " 项");
+        else if (!result.changedRequests().isEmpty())
+            events.add(String.join("    ", result.changedRequests()));
+        if (events.isEmpty()) return time;
+        String entry = time + "    " + String.join("    ", events);
+        log.addFirst(entry);
+        if (log.size() > 64) log.removeLast();
+        refreshLog();
+        return entry;
+    }
+
+    private void edit(Runnable action) {
+        if (!ready()) return;
+        action.run();
+        ui.evaluate();
+        ui.dirtyInspector = true;
+    }
+
+    private void option(UIElement row, String title, int color, boolean active, Runnable action) {
+        var button =
+                new Button()
+                        .setText(
+                                Component.literal(title)
+                                        .withColor(active ? 0x101820 : color & 0xffffff))
+                        .setOnClick(e -> edit(action));
+        button.buttonStyle(
+                style ->
+                        style.baseTexture(new ColorRectTexture(active ? color : 0xff2a2932))
+                                .hoverTexture(new ColorRectTexture(active ? color : 0xff444351))
+                                .pressedTexture(new ColorRectTexture(0xff708695)));
+        row.addChild(button.layout(l -> l.flex(1).height(17).paddingHorizontal(0)));
+    }
+
+    private void add(UIElement row) {
+        ui.row(ui.inspector, row, 20);
+    }
+
+    private void caption(String name, int color) {
+        var label = new Label();
+        label.setText(
+                Component.literal(
+                                Minecraft.getInstance()
+                                        .font
+                                        .plainSubstrByWidth(name, ui.panelWidth(ui.inspector)))
+                        .withColor(color & 0xffffff));
+        label.style(s -> s.tooltips(Component.literal(name)));
+        ui.row(ui.inspector, label, 15);
+    }
+
+    private boolean on(String id, String port) {
+        return ui.trial.get(id, port) == Value.ON;
+    }
+
+    private void signal(String id, String request) {
+        var p = ui.project;
+        var lamps = p.lamps(id);
+        var lit = new LinkedHashSet<String>();
+        for (String lamp : lamps) if (on(id, lamp)) lit.add(lamp);
+        var row = line();
+        for (int i = 0; i < lamps.size(); i++) {
+            String lamp = lamps.get(i);
+            if (i > 0 && i % 5 == 0) {
+                add(row);
+                row = line();
+            }
+            option(
+                    row,
+                    lamp,
+                    lampColor(lamp),
+                    lit.contains(lamp),
+                    () -> {
+                        var next = new LinkedHashSet<>(lit);
+                        if (!next.remove(lamp)) next.add(lamp);
+                        ui.trial.signal(p, id, next);
+                    });
+        }
+        if (!lamps.isEmpty()) add(row);
+        row = line();
+        var schema = p.schema(id);
+        var stop = schema.stopLamp();
+        if (stop.isPresent())
+            option(
+                    row,
+                    "关闭",
+                    lampColor(stop.get()),
+                    lit.equals(Set.of(stop.get())),
+                    () -> ui.trial.signal(p, id, List.of(stop.get())));
+        option(row, "全灭", GRAY, lit.isEmpty(), () -> ui.trial.signal(p, id, List.of()));
+        boolean loss = on(id, "主灯丝断丝");
+        option(row, "主丝断", RED, loss, () -> ui.trial.set(id, "主灯丝断丝", LogicGraph.Value.of(!loss)));
+        var requested = schema.resolveLamps(request);
+        if (requested.isPresent()) {
+            var expected =
+                    lamps.stream().filter(key -> !"灭".equals(requested.get().get(key))).toList();
+            option(row, "按请求反馈", BLUE, false, () -> ui.trial.signal(p, id, expected));
+        }
+        add(row);
+        caption(
+                on(id, "关闭") ? "关闭" : on(id, "开放") ? "开放" : "无灯光",
+                on(id, "关闭") ? RED : on(id, "开放") ? GREEN : GRAY);
+        var display = p.departure(id);
+        if (!display.exits().isEmpty()) {
+            var pick = ui.trial.departure(p, id);
+            String name =
+                    pick.conflict()
+                            ? "出口冲突"
+                            : pick.outlet().isEmpty() ? "—" : p.name(pick.outlet());
+            caption("发车口  " + name, pick.conflict() ? RED : GRAY);
+            if (display.directions() > 0) {
+                int mask = RouteIndicator.lit(display.directions(), pick.selected());
+                var labels = new ArrayList<String>();
+                for (int i = 0; i < RouteIndicator.LENSES; i++)
+                    if ((mask & 1 << i) != 0) labels.add(RouteIndicator.name(i));
+                caption(
+                        "进路表示  " + (labels.isEmpty() ? "灭" : String.join(" + ", labels)),
+                        mask == 0 ? GRAY : GREEN);
+            }
+        }
+    }
+
+    private void points(String id) {
+        var row = line();
+        var names = List.of("定位", "反位", "转换", "失表示");
+        var keys = List.of("定位表示", "反位表示", "转换中", "失表示");
+        int[] colors = {GREEN, AMBER, BLUE, RED};
+        for (var state : DesignTrial.Position.values()) {
+            int i = state.ordinal();
+            option(
+                    row,
+                    names.get(i),
+                    colors[i],
+                    on(id, keys.get(i)),
+                    () -> ui.trial.position(id, state));
+        }
+        add(row);
+        row = line();
+        option(row, "解锁", GREEN, on(id, "解锁表示"), () -> ui.trial.lock(id, Value.OFF));
+        option(row, "锁闭", AMBER, on(id, "锁闭表示"), () -> ui.trial.lock(id, Value.ON));
+        option(row, "未知", GRAY, on(id, "锁闭未知"), () -> ui.trial.lock(id, Value.UNKNOWN));
+        add(row);
+    }
+
+    private void section(String id) {
+        var row = line();
+        option(row, "空闲", GREEN, on(id, "空闲"), () -> ui.trial.occupation(id, Value.OFF));
+        option(row, "占用", RED, on(id, "占用"), () -> ui.trial.occupation(id, Value.ON));
+        option(
+                row,
+                "未知",
+                GRAY,
+                ui.trial.get(id, "占用") == Value.UNKNOWN,
+                () -> ui.trial.occupation(id, Value.UNKNOWN));
+        add(row);
+    }
+
+    private boolean driven(Page page) {
+        for (var source : ui.project.combinations.drivers.getOrDefault(page, List.of())) {
+            var out = ui.project.graph(source).output();
+            int index = out.bindings.indexOf(page.member());
+            if (index >= 0 && out.sources.get(index) != 0) return true;
+        }
+        return false;
+    }
+
+    private void pin(String id, String key, String title) {
+        var page = new Page(id, key);
+        var value = ui.trial.current(ui.project, page);
+        if (driven(page)) {
+            caption(title + "   " + value.label + "  ·  绑定", GRAY);
+            return;
+        }
+        var row = line();
+        option(
+                row,
+                title + "    " + value.label,
+                GREEN,
+                value == Value.ON,
+                () -> ui.trial.set(id, key, Value.of(value != Value.ON)));
+        add(row);
+    }
+
+    void inspect() {
+        var p = ui.project;
+        String id = ui.selected;
+        if (session != ui.trial || ui.trial.step() == 0) refreshLog();
+        step.setText(Component.literal("第 " + ui.trial.step() + " 拍"));
+        run.setText(ui.library.running ? "暂停" : "连续运行", false);
+        var status = ui.trial.waiting();
+        focus = status == null ? "" : status.device();
+        waiting.setDisplay(status != null);
+        if (status != null) waiting.setText(Component.literal(status.text()).withColor(AMBER));
+        String queue = ui.trial.queued();
+        pending.setText(
+                Component.literal(queue.isEmpty() ? (ui.library.running ? "" : "已暂停") : queue)
+                        .withColor(queue.isEmpty() ? GRAY : BLUE));
+        if (!details.equals(id)) {
+            raw = false;
+            details = id;
+        }
+        ui.wiring.testing();
+        var device = p.objects.get(id);
+        if (device == null) return;
+        var kind = device.kind();
+        boolean physical =
+                kind == Kind.POINTS
+                        || kind == Kind.SIGNAL
+                        || kind == Kind.TRACK && !p.partWays.containsKey(id);
+        if (p.panelElements.containsKey(id)
+                && p.panelElements.get(id).role()
+                        == cn.kycraft.kuayue.interlocking.survey.Td5Layout.Role.BUTTON
+                && ui.trial.step() == 0
+                && p.edits.graphs.isEmpty()
+                && p.edits.instances.isEmpty()) caption("尚未编制 · 可从盘面生成组合图", AMBER);
+        if (kind == Kind.BUS) {
+            var bus = p.edits.buses.get(id);
+            caption(bus.children.size() + " 个组合", BLUE);
+            for (var child : bus.children.keySet())
+                ui.button(p.name(child), () -> ui.select(child));
+        }
+        if (physical) {
+            var page = new Page(id, "output");
+            String request = "—";
+            if (p.definition(page) != null) {
+                var graph = p.graph(page);
+                var command = ui.trial.preview(p, page.id(), graph);
+                request = command.results().getOrDefault(graph.output().id, "—");
+                caption("请求    " + request, BLUE);
+            }
+            if (kind == Kind.TRACK) caption("区段占用 · 手动", GRAY);
+            else if (ui.trial.manual(id))
+                ui.button("手动接管中 · 恢复跟随", () -> edit(() -> ui.trial.follow(id)));
+            else caption("设备跟随 · 点选反馈接管", GREEN);
+            switch (kind) {
+                case SIGNAL -> signal(id, request);
+                case POINTS -> points(id);
+                case TRACK -> section(id);
+                default -> {}
+            }
+            var row = line();
+            option(row, "复原设备", BLUE, false, () -> ui.trial.restoreDevice(p, id));
+            option(
+                    row,
+                    "单项反馈",
+                    GRAY,
+                    raw,
+                    () -> {
+                        raw = !raw;
+                    });
+            add(row);
+        }
+        if (ui.graph != null) new NodeInspector(ui).build();
+        for (var entry : p.combinations.pins(id).entrySet())
+            pin(id, entry.getKey(), entry.getValue().name());
+        if (!physical || raw) {
+            for (String input : p.inputs(id))
+                if (p.derivedInput(id, input))
+                    ui.label(input + "   " + ui.trial.current(p, new Page(id, input)).label);
+                else
+                    ui.button(
+                            input + "   " + ui.trial.get(id, input).label,
+                            () -> ui.test(id, input));
+        }
+        if (physical) {
+            for (var target : p.edits.instances.keySet())
+                if (id.equals(p.combinations.master(target)))
+                    ui.button(p.name(target), () -> ui.select(target));
+        }
+        for (var m : p.fields(id)) {
+            if (m.device() || m.type() == Op.BIND || m.hidden()) continue;
+            var page = new Page(id, m.key());
+            if (p.combinations.placeholder(page))
+                ui.button(
+                        m.name() + "   " + ui.trial.get(id, m.key()).label,
+                        () -> ui.test(id, m.key()));
+            else if (m.state() || kind != Kind.COMBINATION || !p.bus.parents.containsKey(id)) {
+                var result = ui.trial.current(p, page);
+                String title =
+                        m.state() && !m.id().equals(m.name()) ? m.id() + "  " + m.name() : m.name();
+                long remaining = ui.trial.remainingTicks(page);
+                String countdown =
+                        remaining == 0 ? "" : "   " + DesignTrial.seconds(remaining) + " 秒";
+                caption(
+                        result.label + "   " + title + countdown,
+                        result == Value.ON ? GREEN : GRAY);
+            }
+        }
+    }
+}

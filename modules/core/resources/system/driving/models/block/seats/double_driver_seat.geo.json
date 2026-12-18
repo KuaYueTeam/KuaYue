@@ -1,4 +1,5 @@
 {
+	"textures": {"root": "kuayue:block/seats/double_driver_seat"},
 	"format_version": "1.12.0",
 	"minecraft:geometry": [
 		{
@@ -11,8 +12,10 @@
 				"visible_bounds_offset": [0, 0.75, 0]
 			},
 			"bones": [
+				{"name": "seats", "pivot": [0, 0, 0]},
 				{
 					"name": "group2",
+					"parent": "seats",
 					"pivot": [1, 8, -12],
 					"cubes": [
 						{
@@ -153,6 +156,7 @@
 				},
 				{
 					"name": "group",
+					"parent": "seats",
 					"pivot": [1, 8, -12],
 					"cubes": [
 						{

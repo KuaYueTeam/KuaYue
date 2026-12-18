@@ -1,0 +1,75 @@
+package cn.kycraft.kuayue.interlocking.signal;
+
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterGameTestsEvent;
+
+@EventBusSubscriber(modid = "kuayue", bus = EventBusSubscriber.Bus.MOD)
+public class RailGameTests {
+    @SubscribeEvent
+    public static void register(RegisterGameTestsEvent event) {
+        if ("1".equals(System.getenv("KUAYUE_TURNOUT_TESTS"))) {
+            event.register(cn.kycraft.kuayue.interlocking.design.QingheTurnoutGameTest.class);
+            event.register(cn.kycraft.kuayue.interlocking.signal.turnout.TurnoutGroupGameTest.class);
+            return;
+        }
+        if ("1".equals(System.getenv("KUAYUE_SIGNAL_INSTALLATION_TESTS"))) {
+            event.register(SignalInsulatorCoexistenceGameTest.class);
+            event.register(PassingSignalSurveyGameTest.class);
+            return;
+        }
+        if ("1".equals(System.getenv("KUAYUE_LKJ_REVIEW_TESTS"))) {
+            event.register(SignalInsulatorCoexistenceGameTest.class);
+            event.register(cn.kycraft.kuayue.driving.MultiHostCarriageGameTest.class);
+            try {
+                event.register(cn.kycraft.kuayue.interlocking.survey.MaintainerGameRegression.class
+                        .getDeclaredMethod("heldFileDraftPausesAndLogoutDiscardsOnlyTheDraft",
+                                net.minecraft.gametest.framework.GameTestHelper.class));
+            } catch (NoSuchMethodException e) {
+                throw new IllegalStateException("Missing survey lifecycle GameTest", e);
+            }
+            return;
+        }
+        if ("1".equals(System.getenv("KUAYUE_LKJ_MULTIHOST_TESTS"))) {
+            event.register(cn.kycraft.kuayue.driving.MultiHostCarriageGameTest.class);
+            return;
+        }
+        if ("1".equals(System.getenv("KUAYUE_LKJ_SURVEY_TESTS"))) {
+            event.register(PassingSignalSurveyGameTest.class);
+            return;
+        }
+        if ("1".equals(System.getenv("KUAYUE_LKJ_NATIVE_TESTS"))) {
+            event.register(NativeLkjGameTest.class);
+            return;
+        }
+        if ("1".equals(System.getenv("KUAYUE_CHANGZHU_DEMO"))) {
+            event.register(
+                    "1".equals(System.getenv("KUAYUE_DATUO_SURVEY"))
+                            ? DatuopuSurveyGameTest.class
+                            : ChangZhuGameTest.class);
+            return;
+        }
+        ModList mods = ModList.get();
+        if ("1".equals(System.getenv("KUAYUE_SURVEY_REOPEN"))) {
+            event.register(StationSurveyGameTest.class);
+            return;
+        }
+        event.register(cn.kycraft.kuayue.driving.MultiHostCarriageGameTest.class);
+        event.register(CabPortGameTest.class);
+        event.register(CreateAxleCounterGameTest.class);
+        event.register(cn.kycraft.kuayue.interlocking.survey.MaintainerGameRegression.class);
+        event.register(LineApprovalGameTest.class);
+        event.register(StationPlanGameTest.class);
+        event.register(SignalInsulatorCoexistenceGameTest.class);
+        event.register(PassingSignalSurveyGameTest.class);
+        event.register(cn.kycraft.kuayue.interlocking.survey.AtlasPagesGameTest.class);
+        if (mods.isLoaded("loconautics")) {
+            event.register(AxleCounterGameTest.class);
+            event.register(LoconauticsAxleCounterGameTest.class);
+            if (mods.isLoaded("simurail")) {
+                event.register(WheelShuntGameTest.class);
+            }
+        }
+    }
+}

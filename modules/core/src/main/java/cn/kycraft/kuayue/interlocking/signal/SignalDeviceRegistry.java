@@ -12,6 +12,9 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 import java.util.function.Function;
+import java.util.function.BiFunction;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.BlockItem;
 import java.util.function.Supplier;
 
 public class SignalDeviceRegistry<B extends Block, E extends BlockEntity, P extends TrackEdgePoint> extends Reg<SignalDeviceRegistry<B, E, P>, Void> {
@@ -27,8 +30,14 @@ public class SignalDeviceRegistry<B extends Block, E extends BlockEntity, P exte
             Supplier<P> edgePointSupplier
 
     ) {
+        this(boundaryName,blockSupplier,blockEntitySupplier,edgePointSupplier,null);
+    }
+
+    public SignalDeviceRegistry(String boundaryName,Function<BlockBehaviour.Properties,B> blockSupplier,
+            BlockEntityType.BlockEntitySupplier<E> blockEntitySupplier,Supplier<P> edgePointSupplier,
+            BiFunction<Block,Item.Properties,BlockItem> item){
         this.edgePoint = new TrackEdgePointReg<>(boundaryName, edgePointSupplier).setParent(this);
-        this.block = BlockReg.of(boundaryName, blockSupplier).withBlockItem(boundaryName, edgePoint::getBlockItemFactory).setParent(this);
+        this.block = BlockReg.of(boundaryName, blockSupplier).withBlockItem(boundaryName, item==null?edgePoint::getBlockItemFactory:()->item).setParent(this);
         this.blockEntity = BlockEntityReg.of(boundaryName + "_tile", blockEntitySupplier).validBlocks(block::getEntry).setParent(this);
     }
 

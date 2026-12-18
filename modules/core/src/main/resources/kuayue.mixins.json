@@ -4,15 +4,21 @@
     "package": "cn.kycraft.kuayue.mixins",
     "compatibilityLevel": "JAVA_21",
     "mixins": [
+        "ApprovalAnvilMixin",
+        "ApprovalBookEditMixin",
         "BogeyStyleMessageMixin",
         "BucketItemMixin",
         "ConfigurationInitializationMixin",
-        "SignalBoundaryMixin"
+        "SignalBoundaryMixin",
+        "DriverSeatContraptionMixin",
+        "DriverSeatPassengerMixin"
     ],
     "client": [
         "client.CreativeModeInventoryScreenAccessor",
         "client.CreativeModeInventoryScreenMixin",
-        "client.WorldOpenPackHistoryMixin"
+        "client.WorldOpenPackHistoryMixin",
+        "client.SurveyToolboxMixin",
+        "client.TurnoutCurveMixin"
     ],
     "injectors": {
         "defaultRequire": 1

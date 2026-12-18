@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import org.junit.jupiter.api.Test;
+import lib.kasuga.create.content.train.event.RailContactOwner;
 
 import java.util.UUID;
 
@@ -20,26 +21,38 @@ class TrackCircuitSegmentTest {
     void severalTrainsCanOccupyOneSegment() {
         TrackCircuitSegment segment = new TrackCircuitSegment(UUID.randomUUID());
 
-        segment.occupy(TRAIN_A);
-        segment.occupy(TRAIN_B);
-        segment.occupy(TRAIN_A);
+        segment.occupy(RailContactOwner.create(TRAIN_A));
+        segment.occupy(RailContactOwner.create(TRAIN_B));
+        segment.occupy(RailContactOwner.create(TRAIN_A));
 
         assertTrue(segment.hasOccupied());
-        assertEquals(2, segment.getOccupyTrainIds().size());
-        assertTrue(segment.getOccupyTrainIds().contains(TRAIN_A));
-        assertTrue(segment.getOccupyTrainIds().contains(TRAIN_B));
+        assertEquals(2, segment.getOwners().size());
+        assertTrue(segment.getOwners().contains(RailContactOwner.create(TRAIN_A)));
+        assertTrue(segment.getOwners().contains(RailContactOwner.create(TRAIN_B)));
     }
 
     @Test
     void globalTickClearIsIdempotent() {
         TrackCircuitSegment segment = new TrackCircuitSegment(UUID.randomUUID());
-        segment.occupy(TRAIN_A);
+        segment.occupy(RailContactOwner.create(TRAIN_A));
         assertTrue(segment.hasOccupied());
 
         segment.onEarlyGlobalTick();
         segment.onEarlyGlobalTick();
 
         assertFalse(segment.hasOccupied());
-        assertTrue(segment.getOccupyTrainIds().isEmpty());
+        assertTrue(segment.getOwners().isEmpty());
+    }
+
+    @Test
+    void equalUuidsFromDifferentBackendsRemainDistinctAndSnapshotsAreStable() {
+        var segment = new TrackCircuitSegment(UUID.randomUUID());
+        segment.occupy(RailContactOwner.create(TRAIN_A));
+        segment.occupy(RailContactOwner.simurail(TRAIN_A));
+        var previous = segment.getOwners();
+        assertEquals(2, previous.size());
+        segment.onEarlyGlobalTick();
+        assertEquals(2, previous.size());
+        assertTrue(segment.getOwners().isEmpty());
     }
 }

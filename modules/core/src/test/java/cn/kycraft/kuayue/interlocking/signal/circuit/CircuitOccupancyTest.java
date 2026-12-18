@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.interlocking.signal.circuit;
 
 import lib.kasuga.create.content.train.signal.CustomTrackSegment;
 import org.junit.jupiter.api.Test;
+import lib.kasuga.create.content.train.event.RailContactOwner;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,7 +39,7 @@ class CircuitOccupancyTest {
         table.put(SEGMENT_A, segment);
 
         occupancy.reseed(Set.of(SEGMENT_A));
-        int applied = occupancy.apply(table::get, circuit -> circuit.occupy(TRAIN_ID));
+        int applied = occupancy.apply(table::get, circuit -> circuit.occupy(RailContactOwner.create(TRAIN_ID)));
 
         assertEquals(1, applied);
         assertTrue(segment.hasOccupied(), "单区段时也必须产生占用");
@@ -57,7 +58,7 @@ class CircuitOccupancyTest {
         table.put(SEGMENT_C, segments.get(2));
 
         occupancy.reseed(Set.of(SEGMENT_A, SEGMENT_B, SEGMENT_C));
-        int applied = occupancy.apply(table::get, circuit -> circuit.occupy(TRAIN_ID));
+        int applied = occupancy.apply(table::get, circuit -> circuit.occupy(RailContactOwner.create(TRAIN_ID)));
 
         assertEquals(3, applied);
         for (TrackCircuitSegment segment : segments) {
@@ -72,7 +73,7 @@ class CircuitOccupancyTest {
         table.put(SEGMENT_A, new TrackCircuitSegment(SEGMENT_A));
 
         occupancy.reseed(Set.of(SEGMENT_A, SEGMENT_B));
-        int applied = occupancy.apply(table::get, circuit -> circuit.occupy(TRAIN_ID));
+        int applied = occupancy.apply(table::get, circuit -> circuit.occupy(RailContactOwner.create(TRAIN_ID)));
 
         assertEquals(1, applied);
         assertEquals(Set.of(SEGMENT_A), occupancy.segments());
@@ -85,15 +86,15 @@ class CircuitOccupancyTest {
         Map<UUID, CustomTrackSegment> table = Map.of(SEGMENT_A, segment);
 
         occupancy.reseed(Set.of(SEGMENT_A));
-        occupancy.apply(table::get, circuit -> circuit.occupy(TRAIN_ID));
+        occupancy.apply(table::get, circuit -> circuit.occupy(RailContactOwner.create(TRAIN_ID)));
         assertTrue(segment.hasOccupied());
 
         // 列车拆解/换维度/卸载后几何扫描返回空集
         occupancy.reseed(Set.of());
-        occupancy.apply(table::get, circuit -> circuit.occupy(TRAIN_ID));
+        occupancy.apply(table::get, circuit -> circuit.occupy(RailContactOwner.create(TRAIN_ID)));
 
         assertTrue(occupancy.isEmpty());
-        assertEquals(0, occupancy.apply(table::get, circuit -> circuit.occupy(TRAIN_ID)));
+        assertEquals(0, occupancy.apply(table::get, circuit -> circuit.occupy(RailContactOwner.create(TRAIN_ID))));
         assertTrue(occupancy.segments().isEmpty());
     }
 
@@ -124,21 +125,6 @@ class CircuitOccupancyTest {
     }
 
     @Test
-    void frontEnterAndBackLeaveMirrorCreateListeners() {
-        CircuitOccupancy occupancy = new CircuitOccupancy();
-
-        assertTrue(occupancy.enter(SEGMENT_A));
-        assertFalse(occupancy.enter(SEGMENT_A), "重复进入同一区段不应重复计数");
-        assertTrue(occupancy.enter(SEGMENT_B));
-        assertEquals(Set.of(SEGMENT_A, SEGMENT_B), occupancy.segments());
-
-        assertTrue(occupancy.leave(SEGMENT_A));
-        assertFalse(occupancy.leave(SEGMENT_A), "重复离开不做二次删除");
-        assertFalse(occupancy.enter(null), "未分裂的区段不占用");
-        assertEquals(Set.of(SEGMENT_B), occupancy.segments());
-    }
-
-    @Test
     void applyIsIdempotentWithinOneTick() {
         CircuitOccupancy occupancy = new CircuitOccupancy();
         TrackCircuitSegment segment = new TrackCircuitSegment(SEGMENT_A);
@@ -147,15 +133,15 @@ class CircuitOccupancyTest {
 
         occupancy.reseed(Set.of(SEGMENT_A));
         occupancy.apply(table::get, circuit -> {
-            circuit.occupy(TRAIN_ID);
+            circuit.occupy(RailContactOwner.create(TRAIN_ID));
             landings.incrementAndGet();
         });
         occupancy.apply(table::get, circuit -> {
-            circuit.occupy(TRAIN_ID);
+            circuit.occupy(RailContactOwner.create(TRAIN_ID));
             landings.incrementAndGet();
         });
 
         assertEquals(2, landings.get());
-        assertEquals(1, segment.getOccupyTrainIds().size(), "同一区段重复落库只保留一条列车占用");
+        assertEquals(1, segment.getOwners().size(), "同一区段重复落库只保留一条列车占用");
     }
 }
