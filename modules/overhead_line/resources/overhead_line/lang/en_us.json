@@ -113,7 +113,7 @@
     "kuayue.overhead_line.wire.first_full": "The first support has reached its connection limit (%s); select again",
     "kuayue.overhead_line.wire.second_full": "The second support has reached its connection limit (%s); select a different second support",
     "gui.kuayue.overhead_support_demo.title": "Catenary adjustment",
-    "gui.kuayue.overhead_support_demo.model": "Catenary support A1",
+    "gui.kuayue.overhead_support_demo.model": "Catenary support %s",
     "gui.kuayue.overhead_support_demo.camera_hint": "Drag rotate · RMB pan · Wheel zoom",
     "gui.kuayue.overhead_support_demo.reset_view": "Reset view",
     "gui.kuayue.overhead_support_demo.reset_parameter": "Reset %s",
@@ -133,8 +133,15 @@
     "gui.kuayue.overhead_support_demo.saved": "Current settings saved",
     "gui.kuayue.overhead_support_demo.preference_saved": "Preference saved",
     "gui.kuayue.overhead_support_demo.preference_applied": "Preference applied",
-    "gui.kuayue.overhead_support_demo.unsaved": "Unsaved",
+    "gui.kuayue.overhead_support_demo.unsaved": "Preview only",
     "gui.kuayue.overhead_support_demo.invalid_number": "Enter a valid number",
-    "gui.kuayue.overhead_support_demo.loading": "Loading A1 model…",
-    "gui.kuayue.overhead_support_demo.preview_error": "Preview error: %s"
+    "gui.kuayue.overhead_support_demo.loading": "Loading model…",
+    "gui.kuayue.overhead_support_demo.preview_error": "Preview error: %s",
+    "gui.kuayue.overhead_support_demo.apply": "Apply",
+    "gui.kuayue.overhead_support_demo.applying": "Applying…",
+    "gui.kuayue.overhead_support_demo.rejected.permission": "Cannot edit: permission, range or wrench changed",
+    "gui.kuayue.overhead_support_demo.rejected.changed": "Support changed; reopen the editor",
+    "gui.kuayue.overhead_support_demo.rejected.invalid_parameters": "Type or parameters are invalid",
+    "gui.kuayue.overhead_support_demo.rejected.wire_unavailable": "Wire save data is unavailable",
+    "gui.kuayue.overhead_support_demo.rejected.wire_anchor": "Existing wire anchor is unavailable"
 }

@@ -5,6 +5,7 @@ import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupp
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -82,7 +83,7 @@ public final class OverheadLineAnchors {
         return chunk == null ? null : resolve(level, chunk.getBlockState(pos), endpoint, kind);
     }
 
-    public static @Nullable Resolved resolve(Level level, BlockState state, OverheadLineEndpoint endpoint,
+    public static @Nullable Resolved resolve(BlockGetter level, BlockState state, OverheadLineEndpoint endpoint,
                                              OverheadLineWireKind kind) {
         if (!(state.getBlock() instanceof NormalOverheadSupportBlock support)) return null;
         BlockPos pos = endpoint.blockPos();

@@ -1,6 +1,12 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.lattice.rendering.models.mc.backend.GuiModelPreview;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
+import cn.kycraft.kuayue.overhead_line.network.OverheadSupportEditNetwork;
+import net.neoforged.neoforge.network.PacketDistributor;
+import java.util.EnumMap;
+import java.util.UUID;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
@@ -22,7 +28,7 @@ import java.util.Locale;
 
 import static com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin.INLINE;
 
-/** Client-only, session-local preferences; this demo never edits a world block. */
+/** Private preview edits; only Apply sends one authoritative world edit. */
 public final class OverheadSupportDemoScreen extends ModularUIScreen {
     // Add 180° around Y to the former initial view without changing the model's slider zero heading.
     private static final float DEFAULT_YAW = 1f + (float) Math.PI;
@@ -31,15 +37,19 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
     // Shift the initial view left by 15% of the viewport to center the support's visual mass.
     private static final float DEFAULT_PAN_X = -.15f;
     private static final float PITCH_LIMIT = (float) (Math.PI / 2);
-    private static float[] savedPreferences = new float[8];
+    private static final EnumMap<OverheadSupportType, float[]> PREFERENCES = new EnumMap<>(OverheadSupportType.class);
     private static float[] savedValues = new float[8];
     private final Editor editor;
     private boolean initialized;
     private boolean resizing;
     private boolean released;
     private int dragButton = -1;
+    private UUID pending;
 
-    public OverheadSupportDemoScreen() { this(new Editor()); }
+    public OverheadSupportDemoScreen() { this(new Editor(OverheadSupportType.A1, savedValues, null)); }
+    public OverheadSupportDemoScreen(OverheadSupportEditNetwork.Open target) {
+        this(new Editor(OverheadSupportType.fromId(target.variant()), target.adjustment().values(), target));
+    }
 
     private OverheadSupportDemoScreen(Editor editor) {
         super(editor.ui, tr("title"));
@@ -48,6 +58,34 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
     }
 
     public static void open() { Minecraft.getInstance().setScreen(new OverheadSupportDemoScreen()); }
+
+    private void apply() {
+        if (pending != null) return;
+        editor.stopSliderDrag();
+        if (editor.target == null) {
+            savedValues = editor.values();
+            editor.status.setText(tr("saved"));
+            return;
+        }
+        pending = UUID.randomUUID();
+        editor.buttons[0].setActive(false);
+        editor.buttons[1].setActive(false);
+        editor.status.setText(tr("applying"));
+        var target = editor.target;
+        PacketDistributor.sendToServer(new OverheadSupportEditNetwork.Apply(target.pos(), target.dimension(), target.variant(),
+                OverheadSupportAdjustment.of(editor.values()), target.state(), pending));
+    }
+
+    public void acceptResult(OverheadSupportEditNetwork.Result result) {
+        if (!result.requestId().equals(pending)) return;
+        pending = null;
+        if (result.accepted()) { onClose(); return; }
+        editor.buttons[0].setActive(true);
+        editor.buttons[1].setActive(true);
+        editor.status.setText(tr("rejected." + result.message()));
+    }
+
+    @Override public void onClose() { if (pending == null) super.onClose(); }
 
     @Override public void init() {
         detachUi();
@@ -194,21 +232,18 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
     }
 
     private static final class Editor {
-        private static final String[] NAMES = {
-                "messenger_x", "messenger_y", "contact_x", "contact_y",
-                "offset_x", "offset_y", "offset_z", "rotation_y"};
-        private static final float[] MIN = {-.4f, -.1f, -.2f, -.1f, -1, -1, -1, -180};
-        private static final float[] MAX = {.3f, .5f, .1f, .1f, 1, 1, 1, 180};
+        private final OverheadSupportType type;
+        private final OverheadSupportEditNetwork.Open target;
         private final SteppedScroller[] sliders = new SteppedScroller[8];
         private final TextElement[] captions = new TextElement[8];
         private final TextField[] fields = new TextField[8];
         private final Button[] resets = new Button[8];
         private final TextElement status = new Label().setText(Component.empty());
-        private final TextElement previewTitle = label("model");
+        private final TextElement previewTitle;
         private final TextElement parameterTitle = label("title");
         private final TextElement hint = label("camera_hint");
-        private final OverheadSupportPreviewSource source = new OverheadSupportPreviewSource();
-        private final GuiModelPreview preview = new GuiModelPreview(source);
+        private final OverheadSupportPreviewSource source;
+        private final GuiModelPreview preview;
         private final PreviewElement viewport = new PreviewElement(this);
         private final Button[] buttons = new Button[4];
         private final Button resetViewButton = resetIcon(tr("reset_view"));
@@ -221,25 +256,29 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         private float panX = DEFAULT_PAN_X;
         private float panY;
 
-        private Editor() {
+        private Editor(OverheadSupportType type, float[] initial, OverheadSupportEditNetwork.Open target) {
+            this.type = type; this.target = target;
+            source = new OverheadSupportPreviewSource(type);
+            preview = new GuiModelPreview(source);
+            previewTitle = new Label().setText(tr("model", type.name())).textStyle(style -> style.adaptiveWidth(false));
             var controls = new UIElement().lss("gap", 1, INLINE);
             controls.layout(layout -> layout.flex(1));
             for (int i = 0; i < sliders.length; i++) {
                 final int index = i;
-                sliders[i] = new SteppedScroller(MIN[i], MAX[i], i == 7 ? .5f : .01f);
-                sliders[i].setValue(savedValues[i], false);
+                sliders[i] = new SteppedScroller(type.min(i), type.max(i), type.step(i));
+                sliders[i].setValue(initial[i], false);
                 sliders[i].setOnValueChanged(value -> changed());
                 sliders[i].lss("height", 10, INLINE).lss("min-width", 0, INLINE);
                 sliders[i].layout(layout -> layout.flex(1));
                 sliders[i].setScrollBarSize(8);
                 sliders[i].setFocusable(true);
-                captions[i] = label(NAMES[i]);
+                captions[i] = label(type.key(i));
                 fields[i] = new TextField();
                 // Keep STRING mode: typing, wheel and blur must never apply a numeric value.
                 fields[i].lss("height", 12, INLINE).lss("padding", 1, INLINE).lss("flex-shrink", 0, INLINE);
                 fields[i].style(style -> style.tooltips(tr("input_hint")));
                 fields[i].addEventListener(UIEvents.BLUR, event -> syncField(index));
-                resets[i] = resetIcon(tr("reset_parameter", tr(NAMES[i]))).setOnClick(event -> {
+                resets[i] = resetIcon(tr("reset_parameter", tr(type.key(i)))).setOnClick(event -> {
                     stopSliderDrag();
                     sliders[index].setValue(0f, false);
                     changed();
@@ -253,21 +292,18 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 row.layout(layout -> layout.flex(1));
                 controls.addChild(row);
             }
-            buttons[0] = new Button().setText(tr("save")).setOnClick(event -> {
-                stopSliderDrag();
-                savedValues = values();
-                status.setText(tr("saved"));
-            });
+            buttons[0] = new Button().setText(tr("apply")).setOnClick(event -> screen.apply());
             buttons[1] = new Button().setText(tr("cancel")).setOnClick(event -> screen.onClose());
             buttons[2] = new Button().setText(tr("apply_preference")).setOnClick(event -> {
                 stopSliderDrag();
-                for (int i = 0; i < sliders.length; i++) sliders[i].setValue(savedPreferences[i], false);
+                var preference = PREFERENCES.getOrDefault(type, new float[8]);
+                for (int i = 0; i < sliders.length; i++) sliders[i].setValue(preference[i], false);
                 changed();
                 status.setText(tr("preference_applied"));
             });
             buttons[3] = new Button().setText(tr("save_preference")).setOnClick(event -> {
                 stopSliderDrag();
-                savedPreferences = values();
+                PREFERENCES.put(type, values());
                 status.setText(tr("preference_saved"));
             });
             for (var button : buttons) {
@@ -318,7 +354,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 double input = Double.parseDouble(fields[index].getText().trim());
                 if (Double.isNaN(input)) throw new NumberFormatException("NaN");
                 // Clamp to the closest endpoint, preserving typed precision independently of pointer step.
-                float value = (float) Math.clamp(input, (double) MIN[index], (double) MAX[index]);
+                float value = (float) Math.clamp(input, (double) type.min(index), (double) type.max(index));
                 stopSliderDrag();
                 sliders[index].setValue(value, false);
                 changed();

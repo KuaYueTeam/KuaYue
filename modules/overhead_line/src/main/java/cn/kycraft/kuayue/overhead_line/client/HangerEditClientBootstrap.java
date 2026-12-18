@@ -15,6 +15,15 @@ public final class HangerEditClientBootstrap {
 
     @SubscribeEvent
     public static void registerClientHandlers(RegisterPayloadHandlersEvent event) {
+        cn.kycraft.kuayue.overhead_line.network.OverheadSupportEditNetwork.setClientHandlers(data -> {
+            var client = net.minecraft.client.Minecraft.getInstance();
+            if (client.level != null && client.player != null && client.level.dimension().location().equals(data.dimension())
+                    && cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType.fromId(data.variant()) != null)
+                client.setScreen(new OverheadSupportDemoScreen(data));
+        }, data -> {
+            if (net.minecraft.client.Minecraft.getInstance().screen instanceof OverheadSupportDemoScreen screen)
+                screen.acceptResult(data);
+        });
         HangerEditNetwork.setClientHandlers(HangerEditClient::open, HangerEditClient::state);
         OverheadModelBlockEntity.onHangerCommit(OverheadLineRenderEvents::hangerCommitted);
     }

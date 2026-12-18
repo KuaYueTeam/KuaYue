@@ -19,6 +19,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
 
     private OverheadModelPose.Adjustment modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
     private HangerAdjustment hangerAdjustment = HangerAdjustment.IDENTITY;
+    private OverheadSupportAdjustment supportAdjustment = OverheadSupportAdjustment.ZERO;
     private long hangerCommitRevision;
     private Runnable releaseClientModel;
     private static java.util.function.BiConsumer<Level, BlockPos> hangerCommitListener = (level, pos) -> {};
@@ -51,6 +52,19 @@ public final class OverheadModelBlockEntity extends BlockEntity {
                 getBlockState().updateIndirectNeighbourShapes(level, worldPosition, Block.UPDATE_CLIENTS, 512);
             }
         }
+    }
+
+    public OverheadSupportAdjustment supportAdjustment() { return supportAdjustment; }
+
+    public void applySupportAdjustment(OverheadSupportAdjustment adjustment) {
+        var type = OverheadSupportType.find(getBlockState());
+        if (type == null || !type.accepts(type.blockId(), adjustment))
+            throw new IllegalArgumentException("Invalid support adjustment");
+        if (level != null && level.isClientSide || adjustment.equals(supportAdjustment)) return;
+        supportAdjustment = adjustment;
+        hangerCommitRevision = Math.max(1, hangerCommitRevision + 1);
+        setChanged();
+        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
     public HangerAdjustment hangerAdjustment() { return hangerAdjustment; }
@@ -96,10 +110,12 @@ public final class OverheadModelBlockEntity extends BlockEntity {
 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        var oldSupport = supportAdjustment;
         var oldRoot = modelAdjustment;
         var oldEdit = hangerAdjustment;
         long oldCommit = hangerCommitRevision;
         super.loadAdditional(tag, registries);
+        supportAdjustment = OverheadSupportAdjustment.load(tag.getCompound("SupportAdjustment"), OverheadSupportType.find(getBlockState()));
         hangerCommitRevision = Math.max(0, tag.getLong("HangerCommitRevision"));
         modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
         hangerAdjustment = tag.contains("HangerAdjustment", Tag.TAG_COMPOUND)
@@ -117,7 +133,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         }
         if (level != null && level.isClientSide
                 && (oldCommit != hangerCommitRevision || !oldRoot.equals(modelAdjustment)
-                || !oldEdit.equals(hangerAdjustment))) {
+                || !oldEdit.equals(hangerAdjustment) || !oldSupport.equals(supportAdjustment))) {
             hangerCommitListener.accept(level, worldPosition);
         }
     }
@@ -136,6 +152,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         value.putDouble("ScaleY", scale.y);
         value.putDouble("ScaleZ", scale.z);
         tag.put(ADJUSTMENT_KEY, value);
+        tag.put("SupportAdjustment", supportAdjustment.save());
         tag.put("HangerAdjustment", hangerAdjustment.save());
         tag.putLong("HangerCommitRevision", hangerCommitRevision);
     }

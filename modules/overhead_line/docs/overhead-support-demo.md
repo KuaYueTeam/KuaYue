@@ -1,107 +1,134 @@
-# 接触网架调整 UI demo
+# 接触网架调整（A1 / A2）
 
-新增独立的客户端 demo，使用 a1 bbmodel 的内嵌 IK 和 LDLib2 2.2.1 GDP 主题；现有 `kuayue_hanger_demo`、`HangerDemoScreen`、`HangerAdjustScreen` 保持原功能。全部改动限定于本 worktree 的 overhead_line 模块。
+A1/A2 已从独立 UI demo 接入已放置的游戏方块：Create 扳手打开 GDP 界面，编辑只改变私有预览，点击“应用”后服务端一次性提交 8 参数，持久化、世界模型和已连接线路随之更新。改动限定于 overhead_line 模块；不修改 Lattice 源码，不触碰其他 worktree。
 
-## 打开方式与布局
+## 1.0 源码对照
 
-开发客户端进入世界后，在聊天框执行 `/kuayue_overhead_support_demo`。命令通过 `RegisterClientCommandsEvent` 注册，沿用 `FMLLoader.isProduction()` / `ModList.isLoaded("ldlib2")` 守卫，通过 `Minecraft.tell(OverheadSupportDemoScreen::open)` 在聊天界面关闭后打开。
+参考目录是 /Users/lingshi/coding/minecraft/Kuayue-1-0/NeoKuayue，master e9892655。已阅读 OverheadLineSupportBlock、OverheadLineSupportBlockEntity、OverheadLineSupportAdjustScreen、OverheadLineSupportAdjustMenu 和 C2SOverheadLineSupportAdjustPacket。
 
-界面是 `ModularUIScreen`，根 `UIElement` 每次初始化取 GUI 宽高减 8；左右面板各占根内容宽度的 50%，无面板滚动条。右侧 8 行 flex 分配可用高度，每行标签下方是滑块、手动输入框和重置图标；底部单独的偏好行放在保存/取消行上方。左面板右上角有视角重置图标。小 GUI 使用较小字号和输入框，紧凑高度下也压缩标签行高，为新增偏好行保留空间。`UI.of(root, StylesheetManager.GDP)` 把 GDP stylesheet 应用到整棵 UI，根和调整面板使用 `panel_bg`，左面板使用 `preview_bg`；2.2.1 的 Button、TextField 和 Scroller 默认也使用 GDP `Sprites`。界面已去除 IK 启用和单位提示。
+1.0 的 use 在手持 Create 扳手时由服务端 NetworkHooks.openScreen 打开菜单；菜单读取方块位置并限制玩家距方块中心不超过 8 格。参数保存在 BlockEntity 的 x_offset / y_offset / z_offset / rotation，NBT 读写与 notifyUpdate 同步配套。setTransformParameters 同时调用 onConnectionModification，继而 updateConnectionToPosition 刷新相邻线路的端点；确认包在服务端再次检查距离，然后提交参数。
 
-全部 demo 标题、标签、按钮、提示、状态和加载/错误前缀均使用 `Component.translatable`，25 个 `gui.kuayue.overhead_support_demo.*` 键分别加入模块的 `lang/zh_cn.json` 和 `lang/en_us.json`，资源编译后位于 `assets/kuayue/lang/`。文本字号按当前语言的字体宽度和控件空间计算，按钮预算包含内边距及文字左右 margin。实机检查发现英文偏好保存文案超出按钮边界，已改用简洁的 “Save preference” 并收紧字号预算；中文文案保持“保存当前为偏好”。
+1.0 的屏幕拖动、输入、重置会直接调用客户端 BlockEntity.setTransformParameters，取消还会恢复原值。本实现没有保留这一行为，也没有沿用旧 HangerEdit 的 token / revision 编辑会话；仅借鉴扳手入口、服务端校验、BlockEntity 存储和提交后刷新线路。
 
-预览内容区先画蓝色 `0xFF78B9EE` 到白色的竖直渐变，再合成模型；scissor 限制在该内容区。Lattice 的 `GuiModelPreview` 输出透明 FBO，使用 premultiplied alpha 合成，实机截图确认没有黑色背景，也没有染色右侧面板。
+## 类型规格与 A2 取值依据
 
-## 模型发布与 IK
+OverheadSupportType 是通用包中的唯一规格表，Screen、持久化读档和服务端校验共用；不依赖客户端类。类型同时规定 blockId、bbmodel、参数 key、上下界和步长。两个模型分别是：
 
-资源编译器的 models category 把 `resources/overhead_line/models/...` 复制到 `assets/kuayue/models/...`。`assets/kuayue_overhead_line/models/model_proxy.json` 新增 a1、a2 两个精确 bbmodel 路径，供 Lattice 跨 namespace 扫描；文件本体保持复制后的内容。运行时模型 ID 分别为：
+- kuayue:models/block/overhead_line/overhead_line_support_a1.bbmodel
+- kuayue:models/block/overhead_line/overhead_line_support_a2.bbmodel
 
-```text
-kuayue:models/block/overhead_line/overhead_line_support_a1.bbmodel
-kuayue:models/block/overhead_line/overhead_line_support_a2.bbmodel
-```
-
-`OverheadSupportPreviewSource` 使用 `LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(MODEL, null))` 借用已发布资产，再以 `UmlPreviewSource` 持有私有 `ModelInstance`。原生 `KsgBbModelLoader` 调用 `ModelComponents.apply`；`EmbeddedIkReader.readComponents` 解析 `lattice.ik.asset`、UUID 角色绑定，并由 `IkRigBinder` 绑定到当前骨架。长度单位 pixel、角度 degree 在加载时转换一次为方块、弧度。
-
-实际依赖存在一处兼容问题：`IkRigBinder` 已接受拓扑有序的骨骼目标依赖，但首次 `Skeleton.addIkRig` 又调用旧规则的 `IkRigMerger`，抛出 `IK target dependency for chain 'h_arm2'`。本模块提供 `OverheadSupportIkMountMixin`：仅对没有既存 rig、拥有 7 条链及支持模型特征链/goal1/goal3 的骨架，使用 `Skeleton.setIkRig` 安装已经完成严格绑定的 rig；其他模型、后续合并继续原流程。没有修改 sibling Lattice 源码、模型的目标依赖关系或其他模块。模块的 `processResources` 在复制来的 core mixin 配置中追加此 mixin，core 原文件不变。
-
-预览调用 `setIkEnabled(chain.id(), true)` 启用全部 7 条链，使用 `ModelInstance.updateImmediate()` 显式执行 tick loop → `IkModule` → `evaluatePoseTarget` → `IkRuntime.evaluate`。连接点变化立即更新私有骨架；整体变换变化只更新 placement。相机包络在第一次资源快照后固定，不随滑块变化重新 framing。
-
-goal3 在被 IK 驱动的 h_arm2 子树内，因此先求解上游，再把模型坐标系的 x/y 偏移转换到当前 goal3 局部框架，随后再次求解；这样 goal3 既随上游姿态移动，又保留滑块的模型 +X/+Y 语义。
-
-数值测试使用打包的真实 a1 资源而非模型替身：7 条链均产生结果；默认 h_arm 末端相对关闭 IK 的绑定姿态移动 `0.028525807` 方块。goal1 的 x/y 输入 `0.25 / 0.125` 导致实际骨骼位置分别移动 `0.25 / 0.125` 方块；单独改变 goal3 为 `0.1 / -0.1` 也检查了对应轴位移及下游末端变化。测试和实机默认姿态的 7 条链均为 `SATISFIED`，无 solver diagnostics。
-
-## 8 个滑块与变换
-
-所有默认值为 0，连接点和偏移默认显示两位小数，旋转默认显示一位小数；手动输入的额外精度保留并显示。控件使用实际 2.2.1 API `Scroller.Horizontal` 的量化子类，包含拖动、轨道点击和端点按钮；没有依赖新版本的 Slider。
-
-| 标签 | 范围 | 步长 | 映射 |
+| 参数 | A1 | A2 | 步长 |
 | --- | --- | --- | --- |
-| 承力索连接点 x | −0.4 .. +0.3 | 0.01 | goal1 模型 +X 偏移 |
-| 承力索连接点 y | −0.1 .. +0.5 | 0.01 | goal1 模型 +Y 偏移 |
-| 接触线连接点 x | −0.2 .. +0.1 | 0.01 | goal3 模型 +X 偏移 |
-| 接触线连接点 y | −0.1 .. +0.1 | 0.01 | goal3 模型 +Y 偏移 |
-| 整体偏移 x | −1 .. +1 | 0.01 | 整体预览空间平移 X |
-| 整体偏移 y | −1 .. +1 | 0.01 | 整体预览空间平移 Y |
-| 整体偏移 z | −1 .. +1 | 0.01 | 整体预览空间平移 Z |
-| 整体旋转 y | −180 .. +180° | 0.5° | 整体绕 +Y 右手旋转 |
+| messenger_x | [-0.4, 0.3] | [-0.3, 0.2] | 0.01 |
+| messenger_y | [-0.1, 0.5] | [-0.1, 0.3] | 0.01 |
+| contact_x | [-0.2, 0.1] | [-0.15, 0.08] | 0.01 |
+| contact_y | [-0.1, 0.1] | [-0.08, 0.08] | 0.01 |
+| offset_x | [-1, 1] | [-1, 1] | 0.01 |
+| offset_y | [-1, 1] | [-1, 1] | 0.01 |
+| offset_z | [-1, 1] | [-1, 1] | 0.01 |
+| rotation_y | [-180, 180] | [-180, 180] | 0.5° |
 
-模型局部 +X 为前方、+Z 为右侧、+Y 为上方。旋转 0° 对应朝 +Z，因此根矩阵为 `T(offsetX, offsetY, offsetZ) * Ry(rotationY - 90°)`；正旋转使 +Z 朝向 +X。连接点偏移在整体变换之前求解，整体矩阵只作用一次，根平移使用预览空间坐标。一个滑块长度单位是一个方块，等价 16 个模型像素；模型加载器已经除以 16，运行时直接使用滑块方块值，避免再次缩放。
+A1 保持用户已微调的区间。A2 是可以后续继续调整的保守初始范围，并非声称每个组合都是所有关节的精确可达区域：其默认 goal1 为 (-1.65625, 0.940625, 0)，与 A1 相同；goal3 为 (-1.7375, 0.075, 0)，A1 为 (-1.275, 0.05, 0)，A2 的接触线点沿模型 X 额外伸出 0.4625 方块（7.4 像素），高度多 0.025 方块。较长的接触线支臂及现有关节限位是缩小连接点调整幅度的依据。
 
-手动输入使用 TextField 的 STRING 模式，打字、滚轮和失焦都不提交值；Enter 或数字键盘 Enter 才解析数值，将越界输入截到距离最近的区间端点，更新滑块位置、输入框和预览。手动精度不强制量化为拖动步长。空白、未完成的负号或 NaN 不改变当前参数，并显示有效数值提示。失焦丢弃尚未按回车的文本，每行的重置图标恢复该行的滑块/输入框为 0。
+真实 A2 资产已执行默认姿态和四个连接点参数的 16 个 min/max 组合；默认 7 链全部 SATISFIED 且 diagnostics 为空，边界坐标有限，无 BACKEND_ERROR。A1/A2 的部分边界链会 STALLED / REUSED_PREVIOUS；保留模型作者的 KEEP_LAST_VALID 策略，未为扩大范围删除限位。后续修改只需调整此规格表，并重新执行边界测试。
 
-## 胶水框与相机
+## 调整数据、存储与旧存档
 
-两个框从 `SkeletonInstance.getAbsoluteTransforms()` 获取当前 goal1、goal3 的实际位置，与模型共享根矩阵和相机。每个数学 AABB 边长 `0.15` 方块，即 `2.4` 模型像素。
+OverheadSupportAdjustment 是独立 record，依次存承力索 x/y、接触线 x/y、整体偏移 x/y/z、整体旋转 y；全部默认 0。距离单位是方块，旋转是度。构造保留网络原始 float，服务端用目标方块当前类型进行严格校验：NaN、Infinity、越界和声明类型不匹配均拒绝，不能通过客户端滑块范围绕过。
 
-直接复用 Create/Catnip 的 `AABBOutline.renderBoxFaces`、`renderBoxEdges`，使用 `AllSpecialTextures.GLUE` 面纹理、原生胶水高亮绿色 `0x68C586`、`disableLineNormals` 和细线 `1/64` 方块。仅省去世界选择框的额外 `1/128` 膨胀，保证 AABB 尺寸准确。未使用世界级 `Outliner` 注册，因为它的世界相机和生命周期不属于 GUI；`SuperRenderTypeBuffer` 适配器把原生 render types 送到 `GuiModelPreview` 的 `PreviewRenderBuffers`，由其绑定预览 FBO、处理透明 alpha 并统一 flush。
+OverheadModelBlockEntity 新增 supportAdjustment，使用独立 SupportAdjustment NBT compound；旧 ModelAdjustment、HangerAdjustment、HangerCommitRevision 仍保持各自语义。缺少新 key 的旧存档按全 0 读取；错误类型、非有限值和越界读档回落全 0。D1/D2 不读取这组参数，旧数据和原有 Hanger 调整继续工作。A1/A2 使用新参数和 bbmodel，旧 A 型 root / hanger 字段仍保存在存档中，但不叠加到新姿态。
 
-鼠标按下只在左侧预览内容区接管。左键拖动更新 yaw 和 pitch，pitch 截到 −90° .. +90°；右键把 dx / 预览宽度、dy / 预览高度累加到 `panX / panY`。预览区域内滚轮指数缩放，倍率限定为 0.25 .. 8；区域外滚轮不影响预览。初始 yaw 从原来的 1 弧度增加 π，相当于旧渲染姿态绕 Y 再转 180°，没有改动整体旋转滑块的 0° 语义。默认 `panX = -0.15`，沿预览横轴向后移动 15% 面板宽度，使架体的视觉重心接近面板中心。右上角重置视角按钮恢复初始 yaw、pitch `0.55`、zoom `2.5`、`panX = -0.15` 和 `panY = 0`，不改变 8 个参数。松开、resize 和关闭都结束拖动；`removed()` 关闭 FBO 和私有模型，resize 只 detach / re-init UI，保留预览。
+服务端 applySupportAdjustment 校验后才写字段，调用 setChanged、增加统一提交计数并发送 Block.UPDATE_CLIENTS。getUpdateTag / getUpdatePacket 使用标准方块实体同步；所有追踪该区块的客户端收到同一份最终状态。相同参数提交是幂等的，不产生多余世界更新。
 
-## 按钮语义
+## IK、世界放置与物品
 
-| 按钮 | 行为 |
+OverheadSupportPose 抽出预览和世界共用的纯计算。geometry 用 KsgBbModelLoader.loadGeometry 读取随模组打包的资产，不解码纹理、不访问客户端 atlas、不申请 GPU；ModelInstance.forSimulation 负责服务端锚点求解。模型只缓存 A1/A2 两份，局部锚点缓存有 256 项上限，计算实例用完即关闭。
+
+加载器把 Blockbench 像素和 IK 长度统一除以 16，运行时直接使用方块单位。所有 7 条内嵌链先启用，恢复同一个默认已满足姿态以替换历史 KEEP_LAST_VALID 状态，再给 goal1 施加模型 +X/+Y 偏移并求解。goal3 位于受上游 IK 驱动的 h_arm2 子树，随后将接触线的模型轴偏移转换到当前 goal3 局部框架，再求解一次。
+
+实机发现自动渲染 tick 持续迭代 IK 会让 goal3 偏离服务端的一次性计算。因此求解完成后 freeze 将 evaluated local corrections 深拷贝为骨骼的本地姿态，再关闭持续求解；后续渲染只采样固定结果。每次新参数或资源实例变化都会重新启用 7 链、从统一默认状态求解并固定。预览和物品同样使用这一处理，保证历史操作顺序和渲染帧数不改变应用后的锚点。
+
+模型局部 +X 为前、+Z 为右、+Y 为上。预览的 0° 朝 +Z，矩阵为 T(offsetXYZ) * Ry(rotationY - 90°)。放置模型尊重方块朝向：EAST / SOUTH / WEST / NORTH 的 stateYaw 分别为 0 / 90 / 180 / 270，根矩阵为 T(0.5 + offsetX, offsetY, 0.5 + offsetZ) * Ry(-stateYaw + rotationY)。SOUTH 放置的 0° 与预览一致，正旋转绕 +Y 右手；整体偏移沿方块/世界 XYZ，不再使用旧模型偏移轴重排。世界位置的整数部分在最后用 double 相加，不进入 float 矩阵。
+
+data-driven 注册中仅 A1/A2 的 model 与 item_model 改为对应 bbmodel，model_yaw 改为 0，model_offset 改为 [0,0,0]；D 型和其他模型不变。OverheadModelRenderer 保留 McModelHandle、vanilla schedule、每实体/每层缓存、资源重载释放和 floating origin；变更时重算固定姿态并设置相同放置矩阵。物品渲染新增 bbmodel 路径，使用原生 MCBackend 渲染固定默认 IK 姿态，沿用 item JSON 已提供的 display 矩阵，避免二次缩放/旋转；旧 OBJ 物品仍走原路径。资源重载释放两种 A 型物品句柄并在下次绘制重新挂载。
+
+A1/A2 的选择框使用 bbmodel 顶点包络加 0.15 方块余量，再施加已保存的整体偏移/旋转；这是保守包络，不是逐骨骼网格碰撞。原有物理碰撞策略保留。未验证所有 display context 的视觉居中或形变后的精细选择框。
+
+OverheadSupportIkMountMixin 保留原来的首次挂载兼容处理，A2 实际加载、绑定和 7 链求解均已通过；不修改已绑定的 IK 目标依赖或 sibling Lattice。
+
+## 线路锚点与提交刷新
+
+ModelledOverheadSupportBlock 的 resolveBoneAnchor(BlockGetter, ...) 读取当前 BlockEntity.supportAdjustment；新增 resolveEditedAnchor(..., OverheadSupportAdjustment) 用于提交前解析拟应用姿态。无 BlockEntity 时读取默认 0。OverheadLineAnchors.resolve 接受 BlockGetter，安装、拆除校验、已安装线路 tick 和服务端检查共用此路径。
+
+| 保存的骨名 | 新模型目标 |
 | --- | --- |
-| 保存当前为偏好 / Save preference | 把当前 8 值复制到独立的静态偏好，显示偏好已保存；不覆盖普通保存的设置 |
-| 应用偏好 / Apply preference | 把偏好值回填滑块并刷新预览，显示已应用状态；尚未保存过时回填全 0 |
-| 保存 / Save | 保存当前 8 值为本次客户端的 demo 设置，重新打开界面时恢复；不修改偏好、不关闭界面 |
-| 取消 / Cancel | 放弃未保存值并关闭；已保存设置和偏好均不改变 |
+| overheadlinewirepoint | goal1（承力索） |
+| contactwirepoint | goal3（接触线） |
+| electronicwire / electronicwire1 | goal3（接触线别名） |
 
-偏好行按“保存当前为偏好 / 应用偏好”横排，位于“保存 / 取消”行上方，两行都等宽使用 GDP 按钮。普通设置与偏好不写世界、不发送网络包，也不跨客户端重启持久化。实机验证分别保存设置 0.1、偏好 0.2，再修改为 −0.3：应用偏好恢复 0.2，取消后重新打开恢复普通设置 0.1，证明两种保存相互独立。
+局部点取实际求解后的骨骼 origin，不取旧静态 geo anchors，也不直接把输入增量加在世界坐标上；随后仅施加一次同世界模型的根矩阵和方块位置。旧 geo 模型继续使用 OverheadModelBoneOrigins + HangerRig，原 anchors 资源保持可读。
 
-## 验证
+线路存档仍以 dimension、blockPos、bone / contactBone 保存端点身份，安装长度和吊弦信息不重写，也不改变退款、容量或线路删除规则。Apply 前服务端检查已有线路的主/接触点仍可解析且不重合。最终 BlockEntity 更新通过原 onHangerCommit 监听通知 OverheadLineRenderEvents；涉及该位置的缓存 span 被删除，下一次 tick 从新锚点和原安装数据重建 WireSpanSimulation。已安装线路每 tick 也使用相同锚点解析。实机已检查提交前后 wire cache 实例确实被替换。
 
-| 验证 | 结果与边界 |
+## 交互、协议和 UI 语义
+
+Create 6.0.10 的 WrenchItem.useOn 将非潜行扳手交给 onWrenched，A1/A2 在此打开新界面；潜行仍走 NormalOverheadSupportBlock.onSneakWrenched，不覆盖原拆线/拆支架流程。A1/A2 空手不再打开旧 HangerEdit，其他物品交互继续 PASS；D1/D2 空手编辑路径保留。
+
+Open 和 Apply 都检查玩家存活、非旁观、mayBuild、距方块中心不超过 8 格、区块已加载、mayInteract、持有 Create 扳手，以及目标实际 registry ID / 类型确为 A1/A2。Apply 额外校验维度、当前 BlockState（含朝向）与打开时一致，以及类型参数范围；方块被替换或转向时拒绝，不覆盖新状态。并发同类型编辑采用最后合法提交生效，无实时编辑会话和服务器草稿。
+
+| 包 | 内容与时机 |
 | --- | --- |
-| `./gradlew :modules:overhead_line:compileJava` | 成功，使用 LDLib2 2.2.1、项目实际 Create 6.0.10 依赖；Create 6.0.11 源码作为样式参考 |
-| `./gradlew :modules:overhead_line:test --tests '*OverheadSupportPreviewTest'` | 2 个测试通过，真实资源包装、IK 姿态/连接点轴位移、根旋转零度与单位换算 |
-| 临时实机 probe + `runClient` | 从真实 TitleScreen 打开 demo；此次对半布局截图检查通过，面板实测宽度均为 204.5；调整后累计 308 帧且 `failure=null`；首次 demo 的 a2 publication 也已验证非空 |
-| 实机合成输入 | 首次 demo 已验证保存/应用偏好/取消；此次调整验证全部 8 组上下界、回车提交前后、输入框和滑块端点同步、每行重置、手动精度、非法输入、字符输入和数字键盘回车，以及滑块端点按钮 |
-| 视角交互 | 实机验证预览内/外滚轮、缩放上下限、pitch ±90°、松开停止旋转、右键平移、右上角重置及新初始 yaw |
-| 图标绘制 | 重置图标使用 LDLib2 `Icons.REPLAY`，在 GUI postRendering 阶段叠加，实机截图确认右上角和全部 8 行图标可见 |
-| 中英文与窗口 resize | 客户端实际切换并重载 `zh_cn` / `en_us`，分别在 GUI 427×240 和实际 GLFW resize 后的 320×240 检查文字宽高、按钮行位置并截图；四种情况均无溢出，验证后恢复语言与窗口大小 |
-| 默认视角与独立偏好 | 默认 panX 检查为 −0.15，中文/英文截图确认视觉重心改善；两种语言下均验证独立保存、保存偏好、应用偏好及取消后重新打开 |
-| 临时代码清理 | probe 已删除，重新 compileJava 和 2 个测试通过，编译输出中没有残留 probe class |
-| 无 probe 的最终启动 | `./gradlew --no-daemon :modules:overhead_line:runClient` 启动成功，日志出现 `Sound engine started`，没有 ERROR/FATAL；验证后主动 Ctrl-C 终止（退出码 130），该次 Gradle、单次 daemon、客户端三个 Java 进程均已退出 |
+| S2C Open | 位置、维度、类型、当前 8 参数和 BlockState，仅打开时发送 |
+| C2S Apply | 位置、维度、类型、拟提交 8 参数、打开时 BlockState、用于关联回复的 UUID，仅点击应用发送 |
+| S2C Result | UUID、accepted、拒绝原因 key；成功关闭，失败保留草稿并显示原因 |
 
-此次中英文验证日志为 `/tmp/overhead-support-languages-fixed.log`，清理 probe 后的编译/模型测试日志为 `/tmp/overhead-support-i18n-test-final.log`，最终无 probe 启动日志为 `/tmp/overhead-support-i18n-client-final.log`。中文截图是 `modules/overhead_line/run/screenshots/2026-12-18_11.02.33.png` 与 `2026-12-18_11.02.36.png`，英文截图是 `2026-12-18_11.02.43.png` 与 `2026-12-18_11.02.46.png`（同目录），分别对应普通与紧凑 GUI。上一轮输入/旋转验证日志为 `/tmp/overhead-support-adjust-final-probe.log`；这些运行文件和日志均不提交。
+UUID 只关联一次性请求与回复，不是 token 或 revision。滑块、输入、重置、视角变化不发增量包，也不改客户端世界方块。Apply 在途禁止重复发送并禁用应用/取消；Escape 同样等待结果，避免把已发送的提交误表示为取消。成功由标准 BlockEntity 同步刷新所有客户端，失败不改世界。
 
-没有在真实世界聊天框中输入命令，也没有穷举所有滑块组合的 IK 可达性；模型本身的关节限位和 `KEEP_LAST_VALID` 策略仍生效，极端组合可能无法完全命中目标。命令注册/延后打开已做代码核对，当前 UI、数值输入、视角控制和渲染则经过真实客户端运行。没有验证资源热重载后的完整交互。
+偏好按 A1/A2 分开存于客户端内存，保存当前为偏好和应用偏好均只影响预览，不跨客户端重启持久化。取消（尚未提交时）关闭并丢弃草稿；重新打开读取服务器已保存参数。Enter 提交输入、每行重置、GDP 双栏、相机和 i18n 仍沿用已微调 UI。开发命令 /kuayue_overhead_support_demo 保留无世界目标的 A1 预览，其“应用”仅保存 demo 设置；实际游戏功能从扳手打开目标方块。
 
-## 文件清单
+## 验证与边界（2026-12-18）
 
-下表路径均相对 `modules/overhead_line/`。
-
-| 类型 | 文件 |
+| 验证 | 结果 |
 | --- | --- |
-| 新增资源 | `resources/overhead_line/models/block/overhead_line/overhead_line_support_a1.bbmodel` |
-| 新增资源 | `resources/overhead_line/models/block/overhead_line/overhead_line_support_a2.bbmodel` |
-| 新增 UI | `src/main/java/cn/kycraft/kuayue/overhead_line/client/OverheadSupportDemoScreen.java` |
-| 新增预览 | `src/main/java/cn/kycraft/kuayue/overhead_line/client/OverheadSupportPreviewSource.java` |
-| 新增兼容修复 | `src/main/java/cn/kycraft/kuayue/mixins/overhead_line/OverheadSupportIkMountMixin.java` |
-| 新增测试 | `src/test/java/cn/kycraft/kuayue/overhead_line/client/OverheadSupportPreviewTest.java` |
-| 修改命令 | `src/main/java/cn/kycraft/kuayue/overhead_line/init/HangerDemoClientEvents.java` |
-| 修改扫描 | `src/main/resources/assets/kuayue_overhead_line/models/model_proxy.json` |
-| 修改本地化 | `resources/overhead_line/lang/zh_cn.json`、`resources/overhead_line/lang/en_us.json` |
-| 修改构建 | `build.gradle` |
-| 新增报告 | `docs/overhead-support-demo.md` |
+| :modules:overhead_line:compileJava | 成功，实际 Create 6.0.10 / LDLib2 2.2.1 |
+| :modules:overhead_line:test | 全量 52 个测试通过，含 8 个调整/预览测试 |
+| 规格与 NBT | A1 保持区间，A2 独立区间，逐参数拒绝 NaN / Infinity / 上下界越界 / 类型不匹配，NBT 往返、缺省 0、错误类型与非法回落 |
+| 真模型 IK | A1/A2 默认 7 链 SATISFIED / diagnostics 空；两型连接点 16 个边界组合有限，无 BACKEND_ERROR；复用与新实例的 goal3 差小于 0.0002 方块 |
+| 变换与锚点 | 4 个放置朝向、组合平移/37° 旋转、模型/方块/OverheadLineAnchors 别名桥接、3000 万坐标 float/double 分离；固定姿态经过 40 次 update/sample 后保持一致 |
+| 真实客户端临时 probe | 复制既有测试世界，放置 A1/A2 并安装实际承力索/接触线线路；经真实 Wrench useItemOn 打开，编辑后服务端/客户端 BE 均保持 0，经 GDP 应用按钮事件发送一次，二次调用被在途保护拦截，成功同步/关闭、NBT 保存、线路重建、重开恢复、取消不改世界 |
+| 实机渲染对应点 | 读取真实世界 McModelHandle 的 goal1 / goal3，与线路解析得到的世界点比较，两型均小于 0.0003 方块；实际默认 bbmodel 物品渲染调用无崩溃 |
+| 实机拒绝 | A1 类型不匹配请求、A2 NaN 请求经 C2S / S2C Result 拒绝，界面显示原因且保持打开，世界参数不变 |
+| 临时内容清理 | probe 源码、生成 class、复制的测试世界已删除；清理后再次 compileJava 和全量 test 成功 |
+| 无 probe 最终启动 | runClient 启动成功，出现 Sound engine started，无 ERROR / FATAL；随后主动 Ctrl-C 退出（130），本次 wrapper / 单次 daemon / 客户端进程均已退出 |
+
+最终全量测试日志在 /tmp/overhead-support-final-tests.log；完整实机 probe 成功日志在 /tmp/overhead-support-apply-probe-complete.log；无 probe 启动日志在 /tmp/overhead-support-final-client.log。日志、截图、临时 probe 和测试世界均不提交。
+
+世界加载时出现 3 条既有配方 ERROR：A2、D1、D2 的配方引用未注册的 kuayue:insulator；本次未改这些配方，调整和线路 probe 均完成。有一次额外启动在 NeoForge earlydisplay 的 UnionFileSystem 初始化中失败，重试后完整验证通过。这与无 probe 主界面启动的检查分别记录，不将“主界面无 ERROR”扩展为“进入世界无 ERROR”。
+
+权限/距离/区块/维度拒绝分支已静态核对，但未逐一进行实机恶意包验证；没有启动独立 dedicated server。GPU-free 求解与服务端实际集成服务器路径已验证。未穷举连续区间内所有关节姿态、所有物品视角、资源包替换几何或运行中的完整资源热重载；常规重载释放和重新挂载路径保留。极端关节组合可能保留默认合法关节姿态，不承诺效应器零残差。
+
+## 修改文件
+
+以下路径均相对 modules/overhead_line/，所有改动通过本地提交交付，不 push、不建 PR。
+
+| 文件 | 作用 |
+| --- | --- |
+| src/main/java/cn/kycraft/kuayue/overhead_line/block/support/OverheadSupportType.java | 共用类型、模型和 8 参数规格 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/block/support/OverheadSupportAdjustment.java | 新调整 record、严格范围与 NBT |
+| src/main/java/cn/kycraft/kuayue/overhead_line/block/support/OverheadSupportPose.java | 无 GPU IK、固定姿态、放置、锚点和包络 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/block/support/OverheadModelBlockEntity.java | 新字段、存储、最终世界同步与提交监听 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/block/support/variants/ModelledOverheadSupportBlock.java | 扳手入口、类型分流、锚点和选择框 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/network/OverheadSupportEditNetwork.java | Open / Apply / Result 独立协议 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/network/OverheadSupportEditService.java | 服务端权限、类型、状态、区间与已有线路校验 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/network/HangerEditService.java | 旧入口排除 A1/A2，保留 D1/D2 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/client/HangerEditClientBootstrap.java | 客户端新协议处理与原提交监听 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/client/OverheadSupportDemoScreen.java | 目标初值、类型区间、偏好、应用与在途/拒绝状态 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/client/OverheadSupportPreviewSource.java | A1/A2 资产、共用 IK、固定预览 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/client/OverheadModelRenderer.java | 世界 bbmodel / 已保存姿态 / floating origin |
+| src/main/java/cn/kycraft/kuayue/overhead_line/client/OverheadModelItemRenderer.java | 默认 bbmodel 物品及重载释放 |
+| src/main/java/cn/kycraft/kuayue/overhead_line/wire/OverheadLineAnchors.java | BlockGetter 通用解析桥接 |
+| resources/overhead_line/data/kuayue/lattice_content/overhead_line.json | A1/A2 model、item_model 和放置配置 |
+| resources/overhead_line/lang/zh_cn.json、en_us.json | 类型模型标题、应用/在途/拒绝文本 |
+| src/test/java/cn/kycraft/kuayue/overhead_line/block/support/OverheadSupportAdjustmentTest.java | 6 个规格、存储、模型、边界和锚点测试 |
+| src/test/java/cn/kycraft/kuayue/overhead_line/client/OverheadSupportPreviewTest.java | 2 个既有预览测试改读共用类型模型 |
+| docs/overhead-support-demo.md | 在原文档记录本次实现和验证边界 |

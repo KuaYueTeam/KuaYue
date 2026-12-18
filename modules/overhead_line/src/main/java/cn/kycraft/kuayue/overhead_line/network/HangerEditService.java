@@ -59,7 +59,7 @@ public final class HangerEditService {
         if (!canEdit(player, pos) || !player.getMainHandItem().isEmpty()
                 || !(level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity)) return;
         var variant = HangerCatalog.find(entity.getBlockState());
-        if (variant == null) return;
+        if (variant == null || cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType.find(entity.getBlockState()) != null) return;
         SESSIONS.entrySet().removeIf(entry -> !entry.getValue().dimension.equals(level.dimension())
                 ? false : level.getGameTime() - entry.getValue().touched > 36000);
         Session session = new Session(player, pos, entity, variant);

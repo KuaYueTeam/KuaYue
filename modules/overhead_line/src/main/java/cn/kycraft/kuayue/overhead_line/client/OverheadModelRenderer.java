@@ -5,6 +5,10 @@ import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelLayer;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerRig;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
+import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import com.mojang.blaze3d.vertex.PoseStack;
 import cn.kycraft.lattice.rendering.models.mc.api.McModelHandle;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance;
@@ -48,8 +52,11 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
             release(entity);
             return;
         }
-        List<OverheadModelLayer> modelLayers = OverheadModelLayer.forState(
-                entity.getBlockState(), entity.effectiveModelAdjustment());
+        var supportType = OverheadSupportType.find(entity.getBlockState());
+        List<OverheadModelLayer> modelLayers = supportType == null ? OverheadModelLayer.forState(
+                entity.getBlockState(), entity.effectiveModelAdjustment()) : List.of(new OverheadModelLayer(supportType.model(),
+                OverheadSupportPose.placement(((ModelledOverheadSupportBlock) entity.getBlockState().getBlock())
+                        .modelYaw(entity.getBlockState()), entity.supportAdjustment())));
         if (modelLayers.isEmpty()) {
             release(entity);
             return;
@@ -78,9 +85,17 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
                 skeleton.enableFloatingOrigin(new Vector3d(pos.getX(), pos.getY(), pos.getZ()));
                 transformChanged = true;
             }
+            if (supportType != null && (transformChanged || !entity.supportAdjustment().equals(layer.supportEdit)
+                    || !transform.equals(layer.transform))) {
+                OverheadSupportPose.pose(mounted, entity.supportAdjustment());
+                OverheadSupportPose.freeze(mounted);
+                layer.supportEdit = entity.supportAdjustment();
+                transformChanged = true;
+            }
             if (transformChanged || !transform.equals(layer.transform)) {
                 layer.handle.setPose(new Transform().set(transform));
                 layer.transform = transform;
+                if (supportType != null) mounted.updateImmediate();
             }
             HangerAdjustment edit = entity.hangerAdjustment();
             HangerRig rig = HangerRig.forModel(modelLayer.model());
@@ -105,6 +120,7 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
         event.registerReloadListener((ResourceManagerReloadListener) resources -> {
             INSTANCES.values().forEach(Instance::destroyAll);
             INSTANCES.clear();
+            OverheadModelItemRenderer.releaseSupportItems();
         });
     }
 
@@ -141,6 +157,7 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
         ModelInstance mounted;
         Matrix4f transform;
         HangerAdjustment edit;
+        OverheadSupportAdjustment supportEdit;
 
         Layer(ResourceLocation model) {
             ResourceLocation id = ResourceLocation.fromNamespaceAndPath(

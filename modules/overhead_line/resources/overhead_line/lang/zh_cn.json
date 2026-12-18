@@ -113,7 +113,7 @@
     "kuayue.overhead_line.wire.first_full": "第一个支架已达到连接上限（%s），请重新选点",
     "kuayue.overhead_line.wire.second_full": "第二个支架已达到连接上限（%s），请另选第二个支架",
     "gui.kuayue.overhead_support_demo.title": "接触网架调整",
-    "gui.kuayue.overhead_support_demo.model": "接触网挂架 a1",
+    "gui.kuayue.overhead_support_demo.model": "接触网架 %s",
     "gui.kuayue.overhead_support_demo.camera_hint": "左键旋转 · 右键平移 · 滚轮缩放",
     "gui.kuayue.overhead_support_demo.reset_view": "重置视角",
     "gui.kuayue.overhead_support_demo.reset_parameter": "重置%s",
@@ -133,8 +133,15 @@
     "gui.kuayue.overhead_support_demo.saved": "已保存当前设置",
     "gui.kuayue.overhead_support_demo.preference_saved": "已保存偏好",
     "gui.kuayue.overhead_support_demo.preference_applied": "已应用保存的偏好",
-    "gui.kuayue.overhead_support_demo.unsaved": "未保存",
+    "gui.kuayue.overhead_support_demo.unsaved": "预览中，尚未应用",
     "gui.kuayue.overhead_support_demo.invalid_number": "请输入有效数值",
-    "gui.kuayue.overhead_support_demo.loading": "正在加载 a1 模型…",
-    "gui.kuayue.overhead_support_demo.preview_error": "预览错误：%s"
+    "gui.kuayue.overhead_support_demo.loading": "正在加载模型…",
+    "gui.kuayue.overhead_support_demo.preview_error": "预览错误：%s",
+    "gui.kuayue.overhead_support_demo.apply": "应用",
+    "gui.kuayue.overhead_support_demo.applying": "应用中…",
+    "gui.kuayue.overhead_support_demo.rejected.permission": "无法编辑：权限、距离或扳手已变化",
+    "gui.kuayue.overhead_support_demo.rejected.changed": "接触网架已变化，请重新打开",
+    "gui.kuayue.overhead_support_demo.rejected.invalid_parameters": "型号或调整参数无效",
+    "gui.kuayue.overhead_support_demo.rejected.wire_unavailable": "线路存档暂不可用",
+    "gui.kuayue.overhead_support_demo.rejected.wire_anchor": "已有线路挂点不可用"
 }

@@ -7,6 +7,11 @@ import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerRig;
 import cn.kycraft.kuayue.overhead_line.network.HangerEditService;
+import cn.kycraft.kuayue.overhead_line.network.OverheadSupportEditService;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -162,6 +167,8 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     /** Resolves an exact native bone name using the registered pose and block state. */
     public Optional<Vec3> resolveBoneAnchor(BlockPos pos, BlockState state, String boneName) {
+        if (OverheadSupportType.find(state) != null)
+            return resolveEditedAnchor(pos, state, boneName, OverheadSupportAdjustment.ZERO);
         return resolveBoneAnchor(pos, state, boneName, OverheadModelPose.Adjustment.IDENTITY);
     }
 
@@ -169,13 +176,31 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     public Optional<Vec3> resolveBoneAnchor(BlockGetter level, BlockPos pos, BlockState state, String boneName) {
         if (level != null && level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity
                 && !entity.isRemoved() && entity.getBlockState().is(this)) {
+            if (OverheadSupportType.find(state) != null)
+                return resolveEditedAnchor(pos, state, boneName, entity.supportAdjustment());
             return resolveEditedAnchor(pos, state, boneName, entity.modelAdjustment(), entity.hangerAdjustment());
         }
         return resolveBoneAnchor(pos, state, boneName);
     }
 
+    public Optional<Vec3> resolveEditedAnchor(BlockPos pos, BlockState state, String bone,
+                                               OverheadSupportAdjustment adjustment) {
+        var type = OverheadSupportType.find(state);
+        return type == null ? Optional.empty() : OverheadSupportPose.anchor(type, adjustment, pos, modelYaw(state), bone);
+    }
+
+    @Override
+    public InteractionResult onWrenched(BlockState state, UseOnContext context) {
+        if (OverheadSupportType.find(state) == null || context.getPlayer() == null
+                || context.getPlayer().isShiftKeyDown()) return super.onWrenched(state, context);
+        if (context.getPlayer() instanceof ServerPlayer player) OverheadSupportEditService.open(player, context.getClickedPos());
+        return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
+    }
+
     public Optional<Vec3> resolveEditedAnchor(BlockPos pos, BlockState state, String boneName,
                                              OverheadModelPose.Adjustment root, HangerAdjustment edit) {
+        if (OverheadSupportType.find(state) != null)
+            return resolveEditedAnchor(pos, state, boneName, OverheadSupportAdjustment.ZERO);
         var effective = new OverheadModelPose.Adjustment(root.translation().add(0, edit.lift(), 0),
                 root.yawDegrees(), root.scale());
         HangerRig rig = HangerRig.forModel(model);
@@ -187,7 +212,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                                                 Player player, BlockHitResult hit) {
-        if (!player.getMainHandItem().isEmpty()
+        if (OverheadSupportType.find(state) != null || !player.getMainHandItem().isEmpty()
                 || cn.kycraft.kuayue.overhead_line.block.support.HangerCatalog.find(state) == null) {
             return InteractionResult.PASS;
         }
@@ -250,6 +275,12 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        var type = OverheadSupportType.find(state);
+        if (type != null) {
+            var edit = level != null && level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity
+                    ? entity.supportAdjustment() : OverheadSupportAdjustment.ZERO;
+            return Shapes.create(OverheadSupportPose.bounds(type, modelYaw(state), edit));
+        }
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         // Full-block supports retain their unit-cube interaction shape.
         if (isDiagonal(state) && getTrussShape() != TrussShape.FULL_BLOCK) {

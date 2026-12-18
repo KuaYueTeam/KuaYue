@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.ik.IkSolveStatus;
 import cn.kycraft.lattice.rendering.models.uml.math.Transform;
@@ -14,10 +15,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class OverheadSupportPreviewTest {
     @Test
     void packagedModelSolvesAndBothAnchorsMoveInBlocks() throws Exception {
-        String path = "assets/kuayue/" + OverheadSupportPreviewSource.MODEL.getPath();
+        String path = "assets/kuayue/" + OverheadSupportType.A1.model().getPath();
         try (var stream = getClass().getClassLoader().getResourceAsStream(path)) {
             assertNotNull(stream, "resource compiler must package the bbmodel");
-            var model = KsgBbModelLoader.loadGeometry(OverheadSupportPreviewSource.MODEL,
+            var model = KsgBbModelLoader.loadGeometry(OverheadSupportType.A1.model(),
                     new String(stream.readAllBytes(), StandardCharsets.UTF_8));
             assertTrue(model.getVertices().length > 0);
             assertNotNull(model.getSkeleton().getIkRig());

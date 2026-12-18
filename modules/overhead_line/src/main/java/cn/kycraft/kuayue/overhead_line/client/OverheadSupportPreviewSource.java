@@ -1,20 +1,21 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.lattice.rendering.models.mc.api.McModelAssemblies;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
 import cn.kycraft.lattice.rendering.models.mc.backend.UmlPreviewSource;
 import cn.kycraft.lattice.rendering.models.mc.dynamic.fsm.LatticeModelPipelines;
 import cn.kycraft.lattice.rendering.models.mc.scene.LayerLayout;
 import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSource;
 import cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance;
-import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.simibubi.create.AllSpecialTextures;
 import net.createmod.catnip.outliner.AABBOutline;
 import net.createmod.catnip.render.SuperRenderTypeBuffer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -26,15 +27,19 @@ import java.util.List;
 
 /** Private IK instance; never changes the shared asset or an installed wire. */
 public final class OverheadSupportPreviewSource implements MinecraftModelSource {
-    public static final ResourceLocation MODEL = ResourceLocation.fromNamespaceAndPath("kuayue",
-            "models/block/overhead_line/overhead_line_support_a1.bbmodel");
     private static final Logger LOGGER = LoggerFactory.getLogger(OverheadSupportPreviewSource.class);
     // UML, IK and Create outlines all use blocks: 0.15 blocks = 2.4 Blockbench pixels.
     public static final float GOAL_SIZE = .15f;
-    private final UmlPreviewSource source = new UmlPreviewSource(() -> {
-        var publication = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(MODEL, null));
-        return publication == null ? null : publication.pipeline().getModel(publication.key());
-    });
+    private final OverheadSupportType type;
+    private final UmlPreviewSource source;
+    public OverheadSupportPreviewSource() { this(OverheadSupportType.A1); }
+    public OverheadSupportPreviewSource(OverheadSupportType type) {
+        this.type = type;
+        source = new UmlPreviewSource(() -> {
+            var publication = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(type.model(), null));
+            return publication == null ? null : publication.pipeline().getModel(publication.key());
+        });
+    }
     private final AABBOutline messenger = glueBox();
     private final AABBOutline contact = glueBox();
     private final float[] values = new float[8];
@@ -54,44 +59,9 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     /** Model +X is forward, +Z right, +Y up. Zero heading points +Z.
      * Positive yaw is right handed about +Y (+Z turns toward +X).
      * Solve local anchors first, then place the whole model once: T * Ry(yaw - 90°). */
-    static Matrix4f placement(float[] values) {
-        return new Matrix4f().translation(values[4], values[5], values[6])
-                .rotateY((float) Math.toRadians(values[7] - 90));
-    }
-
-    /** Explicitly evaluates embedded BONE targets, including the upstream parent of goal3. */
-    static void pose(ModelInstance instance, float[] values) {
-        var skeleton = instance.getSkeletonInstance();
-        var rig = instance.getModel().getSkeleton().getIkRig();
-        if (rig == null || rig.chains().size() != 7)
-            throw new IllegalStateException("a1 embedded IK rig is missing or incomplete");
-        for (var chain : rig.chains()) {
-            if (!skeleton.setIkEnabled(chain.id(), true))
-                throw new IllegalStateException("Cannot enable IK chain: " + chain.id());
-        }
-        // An authored displacement is values * 16 pixels. The loader already divided all
-        // skeleton/IK lengths by 16, so the corresponding runtime displacement is values blocks.
-        skeleton.transform("goal1", new Transform().translate(new Vector3f(values[0], values[1], 0)));
-        skeleton.transform("goal3", new Transform());
-        instance.updateImmediate();
-        // goal3 belongs to h_arm2, itself driven by IK. Express its requested model-axis offset
-        // in the CURRENT goal frame, so moving x/y remains +X/+Y after the upstream arm rotates.
-        var goal = instance.getModel().getSkeleton().getBoneMap().get("goal3");
-        var absolute = skeleton.getAbsoluteTransforms().get(goal);
-        if (absolute == null) throw new IllegalStateException("Missing goal3 bone");
-        var localDelta = new Matrix4f(absolute.transform()).invert()
-                .transformDirection(new Vector3f(values[2], values[3], 0));
-        skeleton.transform(goal, new Transform().translate(localDelta));
-        instance.updateImmediate();
-        if (skeleton.ikResults().size() != 7) throw new IllegalStateException("IK was not evaluated");
-    }
-
-    static Vector3f goalPosition(ModelInstance instance, String name) {
-        var bone = instance.getModel().getSkeleton().getBoneMap().get(name);
-        var absolute = instance.getSkeletonInstance().getAbsoluteTransforms().get(bone);
-        if (absolute == null) throw new IllegalStateException("Missing goal bone: " + name);
-        return new Vector3f(absolute.getPosition());
-    }
+    static Matrix4f placement(float[] values) { return OverheadSupportPose.placement(OverheadSupportAdjustment.of(values)); }
+    static void pose(ModelInstance instance, float[] values) { OverheadSupportPose.pose(instance, OverheadSupportAdjustment.of(values)); }
+    static Vector3f goalPosition(ModelInstance instance, String name) { return OverheadSupportPose.goalPosition(instance, name); }
 
     @Override
     public Snapshot snapshot(LayerLayout layout, float partialTick) {
@@ -105,9 +75,10 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             if (!logged) {
                 logged = true;
                 LOGGER.info("Overhead support demo IK evaluated: model={}, chains={}, goal1={}, goal3={}, results={}",
-                        MODEL, instance.getSkeletonInstance().ikResults().size(), goalPosition(instance, "goal1"),
+                        type.model(), instance.getSkeletonInstance().ikResults().size(), goalPosition(instance, "goal1"),
                         goalPosition(instance, "goal3"), instance.getSkeletonInstance().ikResults());
             }
+            OverheadSupportPose.freeze(instance);
         }
         var frame = source.snapshot(layout, partialTick);
         if (frame == null) return null;
@@ -118,7 +89,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             framing = new ModelBounds(-radius, b.minY() - 1, -radius, radius, b.maxY() + 1, radius);
         }
         var root = placement(values);
-        return new Snapshot(framing, List.of(new Part("overhead-support-a1", 0, framing, context -> {
+        return new Snapshot(framing, List.of(new Part("overhead-support-" + type.name(), 0, framing, context -> {
             context.pose().pushPose();
             try {
                 context.pose().mulPose(root);

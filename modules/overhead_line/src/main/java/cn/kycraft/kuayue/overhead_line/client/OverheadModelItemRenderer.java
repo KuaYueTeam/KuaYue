@@ -1,6 +1,15 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.lattice.rendering.models.mc.api.McModelHandle;
+import cn.kycraft.lattice.rendering.models.mc.backend.MCBackendContext;
+import cn.kycraft.lattice.rendering.models.mc.backend.schedule.ModelRenderScheduler;
+import cn.kycraft.lattice.rendering.models.mc.backend.schedule.RenderScheduleMode;
+import com.mojang.blaze3d.systems.RenderSystem;
+import java.util.EnumMap;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import cn.kycraft.lattice.rendering.models.mc.java_and_bedrock.data.MCTextureData;
@@ -24,6 +33,13 @@ import org.joml.Vector2f;
 import org.joml.Vector3f;
 
 public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRenderer {
+    private static final EnumMap<OverheadSupportType, McModelHandle> SUPPORT_ITEMS = new EnumMap<>(OverheadSupportType.class);
+    private static final EnumMap<OverheadSupportType, cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance> POSED_ITEMS = new EnumMap<>(OverheadSupportType.class);
+    public static void releaseSupportItems() {
+        SUPPORT_ITEMS.values().forEach(McModelHandle::destroy);
+        SUPPORT_ITEMS.clear();
+        POSED_ITEMS.clear();
+    }
     public OverheadModelItemRenderer() {
         super(Minecraft.getInstance().getBlockEntityRenderDispatcher(), Minecraft.getInstance().getEntityModels());
     }
@@ -31,6 +47,10 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
     @Override
     public void renderByItem(ItemStack stack, ItemDisplayContext context, PoseStack poses,
                              MultiBufferSource buffers, int light, int overlay) {
+        if (stack.getItem() instanceof BlockItem supportItem && supportItem.getBlock() instanceof ModelledOverheadSupportBlock support) {
+            var type = OverheadSupportType.fromModel(support.itemModel());
+            if (type != null) { renderSupportItem(type, context, poses, buffers, light, overlay); return; }
+        }
         if (!(stack.getItem() instanceof BlockItem item)
                 || !(item.getBlock() instanceof ModelledOverheadSupportBlock block)
                 || !block.itemModel().getPath().endsWith(".obj") || !PipelineRegistry.isInitialized()) {
@@ -86,6 +106,34 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
                 }
             }
         }
+    }
+
+    private static void renderSupportItem(OverheadSupportType type, ItemDisplayContext context, PoseStack poses,
+                                          MultiBufferSource buffers, int light, int overlay) {
+        if (!PipelineRegistry.isInitialized() || PipelineRegistry.backend() == null) return;
+        var handle = SUPPORT_ITEMS.computeIfAbsent(type, key -> McModelHandle.of(key.model(), null,
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("kuayue", "support_item/" + key.name().toLowerCase(java.util.Locale.ROOT)), null)
+                .scheduleVanillaRenderer());
+        if (!handle.mount()) return;
+        var instance = handle.instance();
+        // Two item instances, default IK pose; no per-stack edits or world origin.
+        if (POSED_ITEMS.get(type) != instance) {
+            OverheadSupportPose.pose(instance, OverheadSupportAdjustment.ZERO);
+            OverheadSupportPose.freeze(instance);
+            POSED_ITEMS.put(type, instance);
+        }
+        poses.pushPose();
+        try {
+            // Vanilla already applies the authored item-model display transform to this stack.
+            var client = Minecraft.getInstance();
+            var backendContext = new MCBackendContext(null, poses, client.renderBuffers(),
+                    buffers instanceof MultiBufferSource.BufferSource source ? source : null, null, null,
+                    RenderSystem.getModelViewMatrix(), RenderSystem.getProjectionMatrix(), 0, client.getTimer(), client.level)
+                    .withItemLighting(light, overlay);
+            ModelRenderScheduler.setMode(instance, RenderScheduleMode.ALWAYS);
+            try { PipelineRegistry.backend().renderInstance(instance, backendContext); }
+            finally { ModelRenderScheduler.setMode(instance, RenderScheduleMode.VANILLA_RENDERER); }
+        } finally { poses.popPose(); }
     }
 
     private static void emit(VertexConsumer out, PoseStack.Pose pose, Vertex vertex, Mesh face,
