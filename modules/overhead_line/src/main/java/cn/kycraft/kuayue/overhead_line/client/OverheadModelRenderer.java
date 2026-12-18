@@ -87,7 +87,7 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
             }
             if (supportType != null && (transformChanged || !entity.supportAdjustment().equals(layer.supportEdit)
                     || !transform.equals(layer.transform))) {
-                OverheadSupportPose.pose(mounted, entity.supportAdjustment());
+                OverheadSupportPose.pose(mounted, supportType, entity.supportAdjustment());
                 OverheadSupportPose.freeze(mounted);
                 layer.supportEdit = entity.supportAdjustment();
                 transformChanged = true;

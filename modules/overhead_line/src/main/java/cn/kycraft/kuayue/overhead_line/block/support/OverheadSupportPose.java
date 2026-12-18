@@ -66,11 +66,12 @@ public final class OverheadSupportPose {
                 .mul(modelScale());
     }
 
-    /** Solve at the origin, then place once; goal3 inherits the solved upstream h_arm2 frame. */
-    public static void pose(ModelInstance instance, OverheadSupportAdjustment value) {
+    /** Solve at the origin, then place once; the second target inherits the solved upstream frame. */
+    public static void pose(ModelInstance instance, OverheadSupportType type, OverheadSupportAdjustment value) {
         var skeleton = instance.getSkeletonInstance();
         var rig = instance.getModel().getSkeleton().getIkRig();
-        if (rig == null || rig.chains().size() != 7) throw new IllegalStateException("Incomplete support IK rig");
+        if (rig == null || rig.chains().size() != type.chainCount())
+            throw new IllegalStateException("Incomplete support IK rig for " + type);
         skeleton.resetAll();
         skeleton.resetRoot();
         for (var chain : rig.chains()) {
@@ -79,17 +80,18 @@ public final class OverheadSupportPose {
         // Replace KEEP_LAST_VALID history with the same satisfied default on every edit.
         // A cached server solve and a reused preview/world instance must not depend on edit order.
         instance.updateImmediate();
-        skeleton.transform("goal1", new Transform().translate(new Vector3f(value.messengerX(), value.messengerY(), 0)));
-        skeleton.transform("goal3", new Transform());
+        String primary = type.primaryGoal(), secondary = type.secondaryGoal();
+        skeleton.transform(primary, new Transform().translate(new Vector3f(value.messengerX(), value.messengerY(), 0)));
+        skeleton.transform(secondary, new Transform());
         instance.updateImmediate();
-        var goal = instance.getModel().getSkeleton().getBoneMap().get("goal3");
-        var absolute = skeleton.getAbsoluteTransforms().get(goal);
-        if (absolute == null) throw new IllegalStateException("Missing goal3");
+        var goal = instance.getModel().getSkeleton().getBoneMap().get(secondary);
+        var absolute = goal == null ? null : skeleton.getAbsoluteTransforms().get(goal);
+        if (absolute == null) throw new IllegalStateException("Missing " + secondary);
         var delta = new Matrix4f(absolute.transform()).invert()
                 .transformDirection(new Vector3f(value.contactX(), value.contactY(), 0));
         skeleton.transform(goal, new Transform().translate(delta));
         instance.updateImmediate();
-        if (skeleton.ikResults().size() != 7) throw new IllegalStateException("IK was not evaluated");
+        if (skeleton.ikResults().size() != type.chainCount()) throw new IllegalStateException("IK was not evaluated");
     }
 
     public static Vector3f goalPosition(ModelInstance instance, String name) {
@@ -100,7 +102,7 @@ public final class OverheadSupportPose {
     }
 
     /** Bake the solved local corrections before scheduling a static model. Automatic render ticks
-     * must not keep iterating the IK solver and move goal3 away from the authoritative one-shot pose. */
+     * must not keep iterating the IK solver and move the goal targets away from the authoritative one-shot pose. */
     public static void freeze(ModelInstance instance) {
         var skeleton = instance.getSkeletonInstance();
         var local = new java.util.IdentityHashMap<cn.kycraft.lattice.rendering.models.uml.structure.skeleton.Bone, Transform>();
@@ -113,22 +115,23 @@ public final class OverheadSupportPose {
 
     public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustment value,
                                         BlockPos pos, int stateYaw, String bone) {
-        String goal = switch (bone) {
-            case "overheadlinewirepoint", "goal1" -> "goal1";
-            case "contactwirepoint", "electronicwire", "electronicwire1", "goal3" -> "goal3";
-            default -> null;
-        };
-        if (goal == null) return Optional.empty();
+        if (bone == null) return Optional.empty();
+        boolean primary = bone.equals("overheadlinewirepoint") || bone.equals(type.primaryGoal())
+                || ("goal_arm".equals(type.primaryGoal()) && bone.equals("arm_goal"));
+        boolean contact = !primary && (bone.equals("contactwirepoint") || bone.equals("electronicwire")
+                || bone.equals("electronicwire1") || bone.equals(type.secondaryGoal()));
+        if (!primary && !contact) return Optional.empty();
         Goals goals;
         synchronized (GOALS) {
             goals = GOALS.computeIfAbsent(new Key(type, value), key -> {
                 try (var instance = ModelInstance.forSimulation(geometry(type), new Transform())) {
-                    pose(instance, value);
-                    return new Goals(vec(goalPosition(instance, "goal1")), vec(goalPosition(instance, "goal3")));
+                    pose(instance, type, value);
+                    return new Goals(vec(goalPosition(instance, type.primaryGoal())),
+                            vec(goalPosition(instance, type.secondaryGoal())));
                 }
             });
         }
-        Vec3 local = goal.equals("goal1") ? goals.messenger : goals.contact;
+        Vec3 local = primary ? goals.messenger : goals.contact;
         var point = placement(stateYaw, value).transformPosition((float) local.x, (float) local.y, (float) local.z, new Vector3f());
         return Optional.of(Vec3.atLowerCornerOf(pos).add(point.x, point.y, point.z));
     }

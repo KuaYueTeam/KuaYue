@@ -15,9 +15,14 @@ public abstract class OverheadSupportIkMountMixin {
     @Inject(method = "addIkRig", at = @At("HEAD"), cancellable = true)
     private void kuayue$mountSupportRig(BoundIkRig rig, CallbackInfo callback) {
         var skeleton = (Skeleton) (Object) this;
-        if (rig != null && skeleton.getIkRig() == null && rig.chains().size() == 7
+        boolean sevenChain = rig != null && rig.chains().size() == 7
                 && rig.chain("h_arm2_tube3_conn").isPresent() && rig.chain("h_arm2_i_cantilever2").isPresent()
-                && skeleton.getBoneMap().containsKey("goal1") && skeleton.getBoneMap().containsKey("goal3")) {
+                && skeleton.getBoneMap().containsKey("goal1") && skeleton.getBoneMap().containsKey("goal3");
+        boolean fiveChain = rig != null && rig.chains().size() == 5
+                && rig.chain("h_cantilever").isPresent() && rig.chain("h_arm_tube").isPresent()
+                && rig.chain("h_arm_cantilever").isPresent()
+                && skeleton.getBoneMap().containsKey("goal_arm") && skeleton.getBoneMap().containsKey("goal");
+        if (skeleton.getIkRig() == null && (sevenChain || fiveChain)) {
             skeleton.setIkRig(rig);
             callback.cancel();
         }

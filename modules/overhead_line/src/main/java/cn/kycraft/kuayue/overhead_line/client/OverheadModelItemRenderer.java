@@ -119,7 +119,7 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
         var instance = handle.instance();
         // Two item instances, default IK pose; no per-stack edits or world origin.
         if (POSED_ITEMS.get(type) != instance) {
-            OverheadSupportPose.pose(instance, OverheadSupportAdjustment.ZERO);
+            OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.ZERO);
             OverheadSupportPose.freeze(instance);
             // Same base-pivot model scale as the world/UI; vanilla item display JSON still applies outside.
             instance.getSkeletonInstance().transformRoot(

@@ -141,7 +141,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         return new Matrix4f().translation(-.5f, 0, -.5f)
                 .mul(OverheadSupportPose.placement(stateYaw, OverheadSupportAdjustment.of(values)));
     }
-    static void pose(ModelInstance instance, float[] values) { OverheadSupportPose.pose(instance, OverheadSupportAdjustment.of(values)); }
+    static void pose(ModelInstance instance, OverheadSupportType type, float[] values) { OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.of(values)); }
     static Vector3f goalPosition(ModelInstance instance, String name) { return OverheadSupportPose.goalPosition(instance, name); }
 
     /** The same root used by the snapshot, exposed without requiring a GPU render. */
@@ -158,14 +158,15 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         var instance = source.prepareInstance();
         if (instance == null) return null;
         if (dirty || posedInstance != instance) {
-            pose(instance, values);
+            pose(instance, type, values);
             posedInstance = instance;
             dirty = false;
             if (!logged) {
                 logged = true;
-                LOGGER.info("Overhead support demo IK evaluated: model={}, chains={}, goal1={}, goal3={}, results={}",
-                        type.model(), instance.getSkeletonInstance().ikResults().size(), goalPosition(instance, "goal1"),
-                        goalPosition(instance, "goal3"), instance.getSkeletonInstance().ikResults());
+                LOGGER.info("Overhead support demo IK evaluated: model={}, chains={}, {}={}, {}={}, results={}",
+                        type.model(), instance.getSkeletonInstance().ikResults().size(), type.primaryGoal(),
+                        goalPosition(instance, type.primaryGoal()), type.secondaryGoal(),
+                        goalPosition(instance, type.secondaryGoal()), instance.getSkeletonInstance().ikResults());
             }
             OverheadSupportPose.freeze(instance);
         }
@@ -205,8 +206,8 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
                 context.pose().mulPose(root);
                 frame.render(context);
                 // Actual evaluated group origins; the same root and camera apply to both boxes.
-                renderGoal(messenger, goalPosition(instance, "goal1"), context);
-                renderGoal(contact, goalPosition(instance, "goal3"), context);
+                renderGoal(messenger, goalPosition(instance, type.primaryGoal()), context);
+                renderGoal(contact, goalPosition(instance, type.secondaryGoal()), context);
             } finally {
                 context.pose().popPose();
             }

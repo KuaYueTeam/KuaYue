@@ -275,13 +275,13 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 sliders[i].layout(layout -> layout.flex(1));
                 sliders[i].setScrollBarSize(8);
                 sliders[i].setFocusable(true);
-                captions[i] = label(type.key(i));
+                captions[i] = label(type.captionKey(i));
                 fields[i] = new TextField();
                 // Keep STRING mode: typing, wheel and blur must never apply a numeric value.
                 fields[i].lss("height", 12, INLINE).lss("padding", 1, INLINE).lss("flex-shrink", 0, INLINE);
                 fields[i].style(style -> style.tooltips(tr("input_hint")));
                 fields[i].addEventListener(UIEvents.BLUR, event -> syncField(index));
-                resets[i] = resetIcon(tr("reset_parameter", tr(type.key(i)))).setOnClick(event -> {
+                resets[i] = resetIcon(tr("reset_parameter", tr(type.captionKey(i)))).setOnClick(event -> {
                     stopSliderDrag();
                     sliders[index].setValue(0f, false);
                     changed();

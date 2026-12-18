@@ -34,7 +34,7 @@ class OverheadSupportAdjustmentTest {
                 assertEquals(block.resolveBoneAnchor(getter,pos,state,"overheadlinewirepoint").orElseThrow(), wire.primary());
                 assertEquals(block.resolveBoneAnchor(getter,pos,state,"electronicwire").orElseThrow(), wire.contact());
                 var edit = new OverheadSupportAdjustment(.1f,.1f,.05f,-.05f,.3f,-.2f,.5f,37);
-                assertEquals(OverheadSupportPose.anchor(type,edit,pos,block.modelYaw(state),"goal3"),
+                assertEquals(OverheadSupportPose.anchor(type,edit,pos,block.modelYaw(state),type.secondaryGoal()),
                         block.resolveEditedAnchor(pos,state,"contactwirepoint",edit));
             }
         }
@@ -47,6 +47,26 @@ class OverheadSupportAdjustmentTest {
             assertEquals(a1Max[i], OverheadSupportType.A1.max(i));
         }
         assertNotEquals(OverheadSupportType.A1.max(1), OverheadSupportType.A2.max(1));
+        assertEquals(7, OverheadSupportType.A1.chainCount());
+        assertEquals(7, OverheadSupportType.A2.chainCount());
+        assertEquals(5, OverheadSupportType.C1.chainCount());
+        assertEquals(5, OverheadSupportType.C2.chainCount());
+        assertEquals("goal1", OverheadSupportType.A1.primaryGoal());
+        assertEquals("goal3", OverheadSupportType.A1.secondaryGoal());
+        assertEquals("goal_arm", OverheadSupportType.C1.primaryGoal());
+        assertEquals("goal", OverheadSupportType.C1.secondaryGoal());
+        assertEquals("messenger_x", OverheadSupportType.A1.captionKey(0));
+        assertEquals("messenger_y", OverheadSupportType.A2.captionKey(1));
+        assertEquals("control_x", OverheadSupportType.C1.captionKey(0));
+        assertEquals("control_y", OverheadSupportType.C1.captionKey(1));
+        assertEquals("contact_x", OverheadSupportType.C1.captionKey(2));
+        assertEquals("contact_y", OverheadSupportType.C2.captionKey(3));
+        assertEquals("offset_z", OverheadSupportType.C1.captionKey(6));
+        assertEquals("rotation_y", OverheadSupportType.C2.captionKey(7));
+        for (var type : OverheadSupportType.values()) {
+            assertEquals("messenger_x", type.key(0));
+            assertEquals("contact_y", type.key(3));
+        }
         for (var type : OverheadSupportType.values()) {
             assertTrue(type.accepts(type.blockId(), OverheadSupportAdjustment.ZERO));
             assertFalse(type.accepts(type == OverheadSupportType.A1 ? OverheadSupportType.A2.blockId() : OverheadSupportType.A1.blockId(), OverheadSupportAdjustment.ZERO));
@@ -69,17 +89,18 @@ class OverheadSupportAdjustmentTest {
             assertEquals(OverheadSupportAdjustment.ZERO, OverheadSupportAdjustment.load(corrupt, type));
         }
     }
-    @Test void bothAssetsSolveAllSevenChainsByDefault() {
+    @Test void allAssetsSolveExpectedChainsByDefault() {
         for (var type : OverheadSupportType.values()) try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
             assertTrue(instance.getModel().getVertices().length > 0);
-            OverheadSupportPose.pose(instance, OverheadSupportAdjustment.ZERO);
-            assertEquals(7, instance.getSkeletonInstance().ikResults().size());
+            assertEquals(type.chainCount(), instance.getModel().getSkeleton().getIkRig().chains().size());
+            OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.ZERO);
+            assertEquals(type.chainCount(), instance.getSkeletonInstance().ikResults().size());
             for (var result : instance.getSkeletonInstance().ikResults().values()) {
                 assertEquals(IkSolveStatus.SATISFIED, result.status(), type + " " + result);
                 assertTrue(result.diagnostics().isEmpty(), type + " " + result);
             }
-            System.out.println(type + " default goals: " + OverheadSupportPose.goalPosition(instance, "goal1")
-                    + " / " + OverheadSupportPose.goalPosition(instance, "goal3"));
+            System.out.println(type + " default goals: " + OverheadSupportPose.goalPosition(instance, type.primaryGoal())
+                    + " / " + OverheadSupportPose.goalPosition(instance, type.secondaryGoal()));
         }
     }
     @Test void typeBoundariesStayFiniteAndContactUsesCurrentUpstreamFrame() {
@@ -89,11 +110,12 @@ class OverheadSupportAdjustmentTest {
                 var values = new float[8];
                 for (int i = 0; i < 4; i++) values[i] = (mask & (1 << i)) == 0 ? type.min(i) : type.max(i);
                 try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
-                    OverheadSupportPose.pose(instance, OverheadSupportAdjustment.of(values));
-                    OverheadSupportPose.pose(reused, OverheadSupportAdjustment.of(values));
-                    assertTrue(OverheadSupportPose.goalPosition(reused, "goal3").distance(OverheadSupportPose.goalPosition(instance, "goal3")) < 2e-4, type + " path dependent mask " + mask);
-                    assertTrue(OverheadSupportPose.goalPosition(instance, "goal1").isFinite());
-                    assertTrue(OverheadSupportPose.goalPosition(instance, "goal3").isFinite());
+                    OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.of(values));
+                    OverheadSupportPose.pose(reused, type, OverheadSupportAdjustment.of(values));
+                    assertTrue(OverheadSupportPose.goalPosition(reused, type.secondaryGoal()).distance(OverheadSupportPose.goalPosition(instance, type.secondaryGoal())) < 2e-4, type + " path dependent mask " + mask);
+                    assertTrue(OverheadSupportPose.goalPosition(reused, type.primaryGoal()).distance(OverheadSupportPose.goalPosition(instance, type.primaryGoal())) < 2e-4, type + " primary path dependent mask " + mask);
+                    assertTrue(OverheadSupportPose.goalPosition(instance, type.primaryGoal()).isFinite());
+                    assertTrue(OverheadSupportPose.goalPosition(instance, type.secondaryGoal()).isFinite());
                     System.out.println(type + " corner " + mask + " " + instance.getSkeletonInstance().ikResults());
                     for (var result : instance.getSkeletonInstance().ikResults().values()) assertNotEquals(IkSolveStatus.BACKEND_ERROR, result.status());
                 }
@@ -101,31 +123,59 @@ class OverheadSupportAdjustmentTest {
             }
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
                 var upstream = new OverheadSupportAdjustment(.1f,.1f,0,0,0,0,0,0);
-                OverheadSupportPose.pose(instance, upstream);
-                var base = OverheadSupportPose.goalPosition(instance, "goal3");
+                OverheadSupportPose.pose(instance, type, upstream);
+                var base = OverheadSupportPose.goalPosition(instance, type.secondaryGoal());
                 var edit = new OverheadSupportAdjustment(.1f,.1f,.05f,-.05f,0,0,0,0);
-                OverheadSupportPose.pose(instance, edit);
-                var contact = OverheadSupportPose.goalPosition(instance, "goal3");
+                OverheadSupportPose.pose(instance, type, edit);
+                var contact = OverheadSupportPose.goalPosition(instance, type.secondaryGoal());
                 assertEquals(.05f, contact.x-base.x, 2e-4);
                 assertEquals(-.05f, contact.y-base.y, 2e-4);
             }
         }
     }
+    @Test void anchorAliasesFollowTypeTargets() {
+        var pos = new BlockPos(8, 64, -4);
+        for (var type : OverheadSupportType.values()) {
+            var primary = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                    "overheadlinewirepoint").orElseThrow();
+            var secondary = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                    "contactwirepoint").orElseThrow();
+            assertEquals(primary, OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                    type.primaryGoal()).orElseThrow(), type + " primary bone alias");
+            assertEquals(secondary, OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                    type.secondaryGoal()).orElseThrow(), type + " secondary bone alias");
+            assertEquals(secondary, OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                    "electronicwire").orElseThrow());
+            assertEquals(secondary, OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                    "electronicwire1").orElseThrow());
+            assertTrue(OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                    "not_a_real_bone").isEmpty());
+            if (type == OverheadSupportType.C1 || type == OverheadSupportType.C2) {
+                assertEquals(primary, OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                        "arm_goal").orElseThrow(), type + " target id alias");
+                assertTrue(OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                        "goal1").isEmpty(), type + " must not accept A primary bone");
+                assertTrue(OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
+                        "goal3").isEmpty(), type + " must not accept A secondary bone");
+            }
+        }
+    }
+
     @Test void wireAliasesMatchRenderedIkAfterHeadingTranslationAndYaw() {
         var pos = new BlockPos(30000000, 72, -30000000);
         var edit = new OverheadSupportAdjustment(.1f,.15f,.05f,-.05f,.3f,-.2f,.5f,37);
         for (var type : OverheadSupportType.values()) for (int heading : new int[]{0,90,180,270}) {
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
-                OverheadSupportPose.pose(instance, edit);
+                OverheadSupportPose.pose(instance, type, edit);
                 var root = OverheadSupportPose.placement(heading, edit);
-                var localMessenger = root.transformPosition(OverheadSupportPose.goalPosition(instance, "goal1"));
-                var localContact = root.transformPosition(OverheadSupportPose.goalPosition(instance, "goal3"));
+                var localMessenger = root.transformPosition(OverheadSupportPose.goalPosition(instance, type.primaryGoal()));
+                var localContact = root.transformPosition(OverheadSupportPose.goalPosition(instance, type.secondaryGoal()));
                 OverheadSupportPose.freeze(instance);
                 // The actual renderer places the root after local IK and evaluates again.
                 instance.getSkeletonInstance().transformRoot(new Transform().set(root));
                 for (int frame = 0; frame < 40; frame++) { instance.updateImmediate(); instance.sample(1); }
-                assertTrue(localMessenger.distance(OverheadSupportPose.goalPosition(instance, "goal1")) < 2e-4);
-                assertTrue(localContact.distance(OverheadSupportPose.goalPosition(instance, "goal3")) < 2e-4);
+                assertTrue(localMessenger.distance(OverheadSupportPose.goalPosition(instance, type.primaryGoal())) < 2e-4);
+                assertTrue(localContact.distance(OverheadSupportPose.goalPosition(instance, type.secondaryGoal())) < 2e-4);
                 for (var bone : new String[]{"overheadlinewirepoint","contactwirepoint","electronicwire"}) {
                     var actual = OverheadSupportPose.anchor(type, edit, pos, heading, bone).orElseThrow();
                     var expected = bone.equals("overheadlinewirepoint") ? localMessenger : localContact;
@@ -143,9 +193,9 @@ class OverheadSupportAdjustmentTest {
         var pos = new BlockPos(7, 72, -11);
         for (var type : OverheadSupportType.values()) {
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
-                OverheadSupportPose.pose(instance, OverheadSupportAdjustment.ZERO);
-                var baseGoal1 = OverheadSupportPose.goalPosition(instance, "goal1");
-                var baseGoal3 = OverheadSupportPose.goalPosition(instance, "goal3");
+                OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.ZERO);
+                var baseGoal1 = OverheadSupportPose.goalPosition(instance, type.primaryGoal());
+                var baseGoal3 = OverheadSupportPose.goalPosition(instance, type.secondaryGoal());
                 var baseAnchor = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
                         "overheadlinewirepoint").orElseThrow();
                 var baseWorld = OverheadSupportPose.placement(0, OverheadSupportAdjustment.ZERO)
@@ -163,8 +213,8 @@ class OverheadSupportAdjustmentTest {
 
                 for (int heading : new int[]{0, 90, 180, 270}) {
                     var messengerEdit = new OverheadSupportAdjustment(.1f, .05f, 0, 0, 0, 0, 0, 0);
-                    OverheadSupportPose.pose(instance, messengerEdit);
-                    var local = OverheadSupportPose.goalPosition(instance, "goal1").sub(baseGoal1);
+                    OverheadSupportPose.pose(instance, type, messengerEdit);
+                    var local = OverheadSupportPose.goalPosition(instance, type.primaryGoal()).sub(baseGoal1);
                     assertEquals(.1f, local.x, 2e-4);
                     assertEquals(.05f, local.y, 2e-4);
                     var axisX = OverheadSupportPose.placement(heading, OverheadSupportAdjustment.ZERO)
@@ -183,8 +233,8 @@ class OverheadSupportAdjustmentTest {
                     assertEquals(.05f * OverheadSupportPose.MODEL_SCALE, anchor.y - baseHeading.y, 2e-4);
 
                     var contactEdit = new OverheadSupportAdjustment(0, 0, .1f, -.05f, 0, 0, 0, 0);
-                    OverheadSupportPose.pose(instance, contactEdit);
-                    var contactLocal = OverheadSupportPose.goalPosition(instance, "goal3").sub(baseGoal3);
+                    OverheadSupportPose.pose(instance, type, contactEdit);
+                    var contactLocal = OverheadSupportPose.goalPosition(instance, type.secondaryGoal()).sub(baseGoal3);
                     assertEquals(.1f, contactLocal.x, 3e-4);
                     assertEquals(-.05f, contactLocal.y, 3e-4);
                     var contactAnchor = OverheadSupportPose.anchor(type, contactEdit, pos, heading,

@@ -106,50 +106,93 @@ class OverheadSupportPreviewTest {
 
     @Test
     void packagedModelSolvesAndBothAnchorsMoveInBlocks() throws Exception {
-        String path = "assets/kuayue/" + OverheadSupportType.A1.model().getPath();
-        try (var stream = getClass().getClassLoader().getResourceAsStream(path)) {
-            assertNotNull(stream, "resource compiler must package the bbmodel");
-            var model = KsgBbModelLoader.loadGeometry(OverheadSupportType.A1.model(),
-                    new String(stream.readAllBytes(), StandardCharsets.UTF_8));
-            assertTrue(model.getVertices().length > 0);
-            assertNotNull(model.getSkeleton().getIkRig());
-            assertEquals(7, model.getSkeleton().getIkRig().chains().size());
-            try (var instance = ModelInstance.forSimulation(model, new Transform())) {
-                var skeleton = instance.getSkeletonInstance();
-                for (var chain : model.getSkeleton().getIkRig().chains()) skeleton.setIkEnabled(chain.id(), false);
-                instance.updateImmediate();
-                var effector = model.getSkeleton().getIkRig().chain("h_arm").orElseThrow().effector();
-                var bindEffector = new Vector3f(skeleton.getAbsoluteTransforms().get(effector).getPosition());
-                OverheadSupportPreviewSource.pose(instance, new float[8]);
-                var first = OverheadSupportPreviewSource.goalPosition(instance, "goal1");
-                var third = OverheadSupportPreviewSource.goalPosition(instance, "goal3");
-                var solved = new Vector3f(skeleton.getAbsoluteTransforms().get(effector).getPosition());
-                assertTrue(bindEffector.distance(solved) > .001f, "IK must change the bind pose");
-                assertEquals(7, skeleton.ikResults().size());
-                for (var result : skeleton.ikResults().values()) {
-                    assertNotEquals(IkSolveStatus.DISABLED, result.status());
-                    assertNotEquals(IkSolveStatus.BACKEND_ERROR, result.status());
-                    assertTrue(result.positionResidualBlocks().isEmpty()
-                            || Double.isFinite(result.positionResidualBlocks().getAsDouble()));
+        for (var type : OverheadSupportType.values()) {
+            String path = "assets/kuayue/" + type.model().getPath();
+            try (var stream = getClass().getClassLoader().getResourceAsStream(path)) {
+                assertNotNull(stream, "resource compiler must package the bbmodel: " + path);
+                var model = KsgBbModelLoader.loadGeometry(type.model(),
+                        new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+                assertTrue(model.getVertices().length > 0, type + " vertices");
+                assertNotNull(model.getSkeleton().getIkRig(), type + " rig");
+                assertEquals(type.chainCount(), model.getSkeleton().getIkRig().chains().size(), type + " chains");
+                try (var instance = ModelInstance.forSimulation(model, new Transform())) {
+                    var skeleton = instance.getSkeletonInstance();
+                    for (var chain : model.getSkeleton().getIkRig().chains()) skeleton.setIkEnabled(chain.id(), false);
+                    instance.updateImmediate();
+                    var effector = model.getSkeleton().getIkRig().chain(
+                            type.chainCount() == 7 ? "h_arm" : "h_arm_tube").orElseThrow().effector();
+                    var bindEffector = new Vector3f(skeleton.getAbsoluteTransforms().get(effector).getPosition());
+                    OverheadSupportPreviewSource.pose(instance, type, new float[8]);
+                    var first = OverheadSupportPreviewSource.goalPosition(instance, type.primaryGoal());
+                    var third = OverheadSupportPreviewSource.goalPosition(instance, type.secondaryGoal());
+                    var solved = new Vector3f(skeleton.getAbsoluteTransforms().get(effector).getPosition());
+                    if (type.chainCount() == 7)
+                        assertTrue(bindEffector.distance(solved) > .001f, type + " IK must change the bind pose");
+                    assertEquals(type.chainCount(), skeleton.ikResults().size(), type + " results");
+                    for (var result : skeleton.ikResults().values()) {
+                        assertEquals(IkSolveStatus.SATISFIED, result.status(), type + " " + result);
+                        assertNotEquals(IkSolveStatus.DISABLED, result.status());
+                        assertNotEquals(IkSolveStatus.BACKEND_ERROR, result.status());
+                        assertTrue(result.positionResidualBlocks().isEmpty()
+                                || Double.isFinite(result.positionResidualBlocks().getAsDouble()));
+                    }
+                    OverheadSupportPreviewSource.pose(instance, type, new float[]{.25f, .125f, .1f, -.1f, 0, 0, 0, 0});
+                    var movedFirst = OverheadSupportPreviewSource.goalPosition(instance, type.primaryGoal());
+                    assertEquals(.25f, movedFirst.x - first.x, .0001f, type + " first x");
+                    assertEquals(.125f, movedFirst.y - first.y, .0001f, type + " first y");
+                    assertTrue(OverheadSupportPreviewSource.goalPosition(instance, type.secondaryGoal()).distance(third) > .1f,
+                            type + " primary slider must also carry the downstream secondary target");
+                    assertTrue(skeleton.getAbsoluteTransforms().get(effector).getPosition().distance(solved) > .01f,
+                            type + " primary slider must move IK effectors");
+                    OverheadSupportPreviewSource.pose(instance, type, new float[8]);
+                    var baseContact = OverheadSupportPreviewSource.goalPosition(instance, type.secondaryGoal());
+                    var contactChain = type.chainCount() == 7 ? "h_arm2_tube4" : "h_arm_tube";
+                    var contactEffector = model.getSkeleton().getIkRig().chain(contactChain).orElseThrow().effector();
+                    var baseContactEffector = new Vector3f(skeleton.getAbsoluteTransforms().get(contactEffector).getPosition());
+                    OverheadSupportPreviewSource.pose(instance, type, new float[]{0, 0, .1f, -.1f, 0, 0, 0, 0});
+                    var movedContact = OverheadSupportPreviewSource.goalPosition(instance, type.secondaryGoal());
+                    assertEquals(.1f, movedContact.x - baseContact.x, .0001f, type + " contact x");
+                    assertEquals(-.1f, movedContact.y - baseContact.y, .0001f, type + " contact y");
+                    assertTrue(skeleton.getAbsoluteTransforms().get(contactEffector).getPosition().distance(baseContactEffector) > .05f,
+                            type + " contact slider must move IK effectors");
+                    System.out.println("Support IK verification " + type + ": bind-to-solved=" + bindEffector.distance(solved)
+                            + ", " + type.primaryGoal() + " delta=" + new Vector3f(movedFirst).sub(first)
+                            + ", results=" + skeleton.ikResults());
                 }
-                OverheadSupportPreviewSource.pose(instance, new float[]{.25f, .125f, .1f, -.1f, 0, 0, 0, 0});
-                var movedFirst = OverheadSupportPreviewSource.goalPosition(instance, "goal1");
-                assertEquals(.25f, movedFirst.x - first.x, .0001f);
-                assertEquals(.125f, movedFirst.y - first.y, .0001f);
-                assertTrue(OverheadSupportPreviewSource.goalPosition(instance, "goal3").distance(third) > .1f);
-                assertTrue(skeleton.getAbsoluteTransforms().get(effector).getPosition().distance(solved) > .01f);
-                OverheadSupportPreviewSource.pose(instance, new float[8]);
-                var baseContact = OverheadSupportPreviewSource.goalPosition(instance, "goal3");
-                var contactEffector = model.getSkeleton().getIkRig().chain("h_arm2_tube4").orElseThrow().effector();
-                var baseContactEffector = new Vector3f(skeleton.getAbsoluteTransforms().get(contactEffector).getPosition());
-                OverheadSupportPreviewSource.pose(instance, new float[]{0, 0, .1f, -.1f, 0, 0, 0, 0});
-                var movedContact = OverheadSupportPreviewSource.goalPosition(instance, "goal3");
-                assertEquals(.1f, movedContact.x - baseContact.x, .0001f);
-                assertEquals(-.1f, movedContact.y - baseContact.y, .0001f);
-                assertTrue(skeleton.getAbsoluteTransforms().get(contactEffector).getPosition().distance(baseContactEffector) > .05f);
-                System.out.println("Support IK verification: bind-to-solved=" + bindEffector.distance(solved)
-                        + ", goal1 delta=" + new Vector3f(movedFirst).sub(first) + ", results=" + skeleton.ikResults());
             }
+        }
+    }
+
+    @Test
+    void packagedSupportBoundsAndDefaultAnchorsAreReasonable() {
+        for (var type : OverheadSupportType.values()) {
+            var model = OverheadSupportPose.geometry(type);
+            float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+            float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+            for (var vertex : model.getVertices()) {
+                var p = vertex.getPosition();
+                assertTrue(Float.isFinite(p.x) && Float.isFinite(p.y) && Float.isFinite(p.z), type + " finite vertex");
+                minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); minZ = Math.min(minZ, p.z);
+                maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); maxZ = Math.max(maxZ, p.z);
+            }
+            assertTrue(minX < -1f && maxX > 0f && maxX <= 1f, type + " horizontal extent " + minX + ".." + maxX);
+            assertTrue(minY > -1f && maxY > .5f && maxY < 3f, type + " vertical extent " + minY + ".." + maxY);
+            assertTrue(minZ >= -1f && maxZ <= 1f, type + " thickness " + minZ + ".." + maxZ);
+            try (var instance = ModelInstance.forSimulation(model, new Transform())) {
+                OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.ZERO);
+                for (var goal : new String[]{type.primaryGoal(), type.secondaryGoal()}) {
+                    var local = OverheadSupportPose.goalPosition(instance, goal);
+                    assertTrue(local.isFinite(), type + " " + goal + " finite");
+                    assertTrue(Math.abs(local.x) < 4f && Math.abs(local.y) < 2f && Math.abs(local.z) < 1f,
+                            type + " " + goal + " reasonable local anchor " + local);
+                    var world = OverheadSupportPose.placement(0, OverheadSupportAdjustment.ZERO)
+                            .transformPosition(new Vector3f(local));
+                    assertTrue(world.isFinite() && Math.abs(world.x) < 6f && Math.abs(world.y) < 3f && Math.abs(world.z) < 4f,
+                            type + " " + goal + " reasonable placed anchor " + world);
+                }
+            }
+            System.out.println("Support bounds " + type + ": [" + minX + ", " + minY + ", " + minZ
+                    + "] .. [" + maxX + ", " + maxY + ", " + maxZ + "]");
         }
     }
 
@@ -227,8 +270,8 @@ class OverheadSupportPreviewTest {
         var pos = new net.minecraft.core.BlockPos(4, 64, -7);
         for (var type : OverheadSupportType.values()) {
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
-                OverheadSupportPose.pose(instance, OverheadSupportAdjustment.ZERO);
-                var goal = OverheadSupportPose.goalPosition(instance, "goal1");
+                OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.ZERO);
+                var goal = OverheadSupportPose.goalPosition(instance, type.primaryGoal());
                 var anchor = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, 0,
                         "overheadlinewirepoint").orElseThrow();
                 var local = new Vector3f((float) (anchor.x - pos.getX()), (float) (anchor.y - pos.getY()),
@@ -250,9 +293,9 @@ class OverheadSupportPreviewTest {
             var adjustment = OverheadSupportAdjustment.of(values);
             var pos = new net.minecraft.core.BlockPos(12, 64, -9);
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
-                OverheadSupportPreviewSource.pose(instance, values);
-                var goal1 = OverheadSupportPreviewSource.goalPosition(instance, "goal1");
-                var goal3 = OverheadSupportPreviewSource.goalPosition(instance, "goal3");
+                OverheadSupportPreviewSource.pose(instance, type, values);
+                var goal1 = OverheadSupportPreviewSource.goalPosition(instance, type.primaryGoal());
+                var goal3 = OverheadSupportPreviewSource.goalPosition(instance, type.secondaryGoal());
                 Matrix4f previewRoot;
                 try (var source = new OverheadSupportPreviewSource(type)) {
                     source.setValues(values);
