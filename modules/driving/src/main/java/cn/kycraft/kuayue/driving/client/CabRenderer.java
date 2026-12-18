@@ -80,7 +80,12 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
                 .translate(-.5f, 0, -.5f - state.getValue(CabBlock.OFFSET) / 16f);
     }
 
-    private static void model(Object owner, Matrix4f matrix, CabPackets.View view) {
+    private static void model(
+            Object owner,
+            Matrix4f matrix,
+            LkjDisplayData.View view,
+            boolean lkjInstalled,
+            boolean cirInstalled) {
         var old = MODELS.get(owner);
         var handle =
                 old == null
@@ -101,17 +106,20 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
                         .rotateX((float) Math.toRadians(22.5))
                         .rotateY((float) Math.PI)
                         .scale(.00118f, -.00096f, 1);
-        Constants.UI_BACKEND.addRenderable(panel, placement);
+        if (lkjInstalled) Constants.UI_BACKEND.addRenderable(panel, placement);
+        else Constants.UI_BACKEND.removeRenderable(panel);
         var cir = old == null ? new WorldPanel(true) : old.cir;
         cir.view = view;
         // Adjacent original 5.5 × 4 model-unit plate (x=-4..1.5), beside the LKJ plate.
-        Constants.UI_BACKEND.addRenderable(
-                cir,
-                new Matrix4f(matrix)
-                        .translate(.247f, 1.115f, .426f)
-                        .rotateX((float) Math.toRadians(22.5))
-                        .rotateY((float) Math.PI)
-                        .scale(.00131f, -.00096f, 1));
+        if (cirInstalled)
+            Constants.UI_BACKEND.addRenderable(
+                    cir,
+                    new Matrix4f(matrix)
+                            .translate(.247f, 1.115f, .426f)
+                            .rotateX((float) Math.toRadians(22.5))
+                            .rotateY((float) Math.PI)
+                            .scale(.00131f, -.00096f, 1));
+        else Constants.UI_BACKEND.removeRenderable(cir);
         MODELS.put(owner, new Mounted(handle, panel, cir, tick));
     }
 
@@ -128,7 +136,9 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
         model(
                 be,
                 new Matrix4f().translation(p.getX(), p.getY(), p.getZ()).mul(local),
-                CabPackets.View.empty());
+                LkjDisplayData.View.empty(),
+                installed(be.devices(), BuiltinDevices.LKJ_DISPLAY),
+                installed(be.devices(), BuiltinDevices.CIR));
     }
 
     @Override
@@ -145,16 +155,29 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
                         .mul(matrices.getModel().last().pose())
                         .translate(p.getX(), p.getY(), p.getZ())
                         .mul(local);
-        var empty = CabPackets.View.empty();
+        var empty = LkjDisplayData.View.empty();
         // World decoration has no registered display subscription. Never manufacture LKJ
         // readings from Create's shared physical speed; the bound menu uses host events.
-        model(context, transform, empty);
+        var info = context.contraption.getBlocks().get(context.localPos);
+        var tag = info != null ? info.nbt() : context.blockEntityData;
+        var inventory = new DeviceInventory(4, DeviceType.Role.INSTRUMENT);
+        if (tag != null) inventory.read(tag.getCompound("Cab"), context.world.registryAccess());
+        model(
+                context,
+                transform,
+                empty,
+                installed(inventory, BuiltinDevices.LKJ_DISPLAY),
+                installed(inventory, BuiltinDevices.CIR));
+    }
+
+    private static boolean installed(DeviceInventory inventory, DeviceType type) {
+        return inventory.entries().stream().anyMatch(entry -> entry.type() == type);
     }
 
     private static final class WorldPanel
             implements net.minecraft.client.gui.components.Renderable,
                     net.minecraft.client.gui.layouts.LayoutElement {
-        CabPackets.View view = CabPackets.View.empty();
+        LkjDisplayData.View view = LkjDisplayData.View.empty();
         final LkjCurveCalculators.Cache curveCache = new LkjCurveCalculators.Cache();
         final boolean cir;
 
@@ -164,7 +187,7 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
 
         @Override
         public void render(GuiGraphics g, int mx, int my, float pt) {
-            if (cir) CirLayout.draw(g, view.cir());
+            if (cir) CirLayout.draw(g, CirSession.View.empty());
             else CabLayout.drawLkj(g, view, curveCache.view(view.curve()));
         }
 

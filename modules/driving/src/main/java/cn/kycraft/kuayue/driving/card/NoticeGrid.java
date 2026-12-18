@@ -173,26 +173,26 @@ final class NoticeGrid {
         int[] edge = edges();
         int left = 12 - horizontalOffset;
         p.box(left, 0, edge[20] - left, HEADER + 1, BLACK);
-        singleHeader(p, "命令号", edge[0], WIDTHS[0]);
-        singleHeader(p, "线路号", edge[1], WIDTHS[1]);
-        singleHeader(p, "行别", edge[2], WIDTHS[2]);
-        groupHeader(p, "揭示类型", "类型", "时间", edge[3], WIDTHS[3], WIDTHS[4]);
-        splitHeader(p, "起始公", "里标", edge[5], WIDTHS[5]);
-        groupHeader(p, "起始公里标序号", "长链", "序号", edge[6], WIDTHS[6], WIDTHS[7]);
-        splitHeader(p, "终止公", "里标", edge[8], WIDTHS[8]);
-        groupHeader(p, "终止公里标序号", "长链", "序号", edge[9], WIDTHS[9], WIDTHS[10]);
-        splitHeader(p, "限速长度", "（公里）", edge[11], WIDTHS[11]);
-        groupHeader(p, "开始", "日期", "时间", edge[12], WIDTHS[12], WIDTHS[13]);
-        groupHeader(p, "终止", "日期", "时间", edge[14], WIDTHS[14], WIDTHS[15]);
-        groupHeader(p, "限速", "客车", "货车", edge[16], WIDTHS[16], WIDTHS[17]);
-        splitHeader(p, "正/", "反向", edge[18], WIDTHS[18]);
-        splitHeader(p, "主/", "三线", edge[19], WIDTHS[19]);
+        singleHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.command"), edge[0], WIDTHS[0]);
+        singleHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.line"), edge[1], WIDTHS[1]);
+        singleHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.direction"), edge[2], WIDTHS[2]);
+        groupHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.notice_category"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.type"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.time"), edge[3], WIDTHS[3], WIDTHS[4]);
+        splitHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.start_mileage_first"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.mileage_second"), edge[5], WIDTHS[5]);
+        groupHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.start_mileage_sequence"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.long_chain"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.sequence"), edge[6], WIDTHS[6], WIDTHS[7]);
+        splitHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.end_mileage_first"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.mileage_second"), edge[8], WIDTHS[8]);
+        groupHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.end_mileage_sequence"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.long_chain"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.sequence"), edge[9], WIDTHS[9], WIDTHS[10]);
+        splitHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.restriction_length"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.kilometres"), edge[11], WIDTHS[11]);
+        groupHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.begins"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.date"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.time"), edge[12], WIDTHS[12], WIDTHS[13]);
+        groupHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.ends"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.date"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.time"), edge[14], WIDTHS[14], WIDTHS[15]);
+        groupHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.speed_limit"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.passenger"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.freight"), edge[16], WIDTHS[16], WIDTHS[17]);
+        splitHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.forward_first"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.reverse_second"), edge[18], WIDTHS[18]);
+        splitHeader(p, net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.main_first"), net.minecraft.client.resources.language.I18n.get("screen.kuayue.card.grid.third_second"), edge[19], WIDTHS[19]);
         var list = records.get();
         for (int visible = 0;
                 visible <= (height - HEADER - 17) / ROW && rowOffset + visible < list.size();
                 visible++) {
             int index = rowOffset + visible, ry = HEADER + visible * ROW;
-            var values = list.get(index).cells();
+            var values = displayCells(list.get(index));
             int color = readonly ? WHITE : index % 2 == 0 ? 0xff99ffcc : 0xffffcccc;
             p.fill(left, ry, edge[20] - left, ROW, color);
             for (int col = 0; col < WIDTHS.length; col++) {
@@ -283,24 +283,56 @@ final class NoticeGrid {
                     p.fill(0, 0, ew, ROW, WHITE);
                     p.box(0, 0, ew, ROW, SELECT);
                 });
-        editor.setValue(records.get().get(selected).cells().get(column), false);
+        editor.setValue(displayCells(records.get().get(selected)).get(column), false);
         editor.textFieldStyle(s -> s.textColor(BLACK));
         editor.setVisible(true);
         editor.setCursor(0);
         editor.focus();
     }
 
+    private static List<String> displayCells(IckglNotice notice) {
+        var cells = new java.util.ArrayList<>(notice.cells());
+        cells.set(2, translated("notice." + notice.direction().name().toLowerCase(java.util.Locale.ROOT)));
+        cells.set(3, translated("notice.temporary_speed_limit"));
+        cells.set(4, translated("notice.day_and_night"));
+        cells.set(6, notice.start().longChain() ? translated("notice.long_chain") : "");
+        cells.set(9, notice.end().longChain() ? translated("notice.long_chain") : "");
+        cells.set(18, translated(notice.reverse() ? "notice.reverse" : "notice.forward"));
+        cells.set(19, translated("notice.main_line"));
+        return cells;
+    }
+
+    private static String translated(String suffix) {
+        return net.minecraft.client.resources.language.I18n.get("screen.kuayue." + suffix);
+    }
+
+    private static String canonicalValue(int column, String input) {
+        String value = input.strip();
+        if (column == 2) {
+            for (var direction : IckglNotice.Direction.values()) {
+                if (translated("notice." + direction.name().toLowerCase(java.util.Locale.ROOT)).equals(value))
+                    return direction.label;
+            }
+        }
+        if ((column == 6 || column == 9) && translated("notice.long_chain").equals(value)) return "长链";
+        if (column == 18) {
+            if (translated("notice.forward").equals(value)) return "正向";
+            if (translated("notice.reverse").equals(value)) return "反向";
+        }
+        return value;
+    }
+
     boolean commit() {
         if (!editing || committing) return true;
         committing = true;
         try {
-            ui.session.edit(selected, column, editor.getRawText());
+            ui.session.edit(selected, column, canonicalValue(column, editor.getRawText()));
             editing = false;
             editor.setVisible(false);
             error = "";
             return true;
         } catch (IllegalArgumentException | IllegalStateException failure) {
-            error = failure.getMessage();
+            error = cn.kycraft.kuayue.driving.data.LkjWorkspace.failureText(failure).getString();
             editor.textFieldStyle(s -> s.textColor(0xffb00000));
             return false;
         } finally {

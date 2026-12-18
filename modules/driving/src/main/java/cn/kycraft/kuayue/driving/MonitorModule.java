@@ -54,15 +54,26 @@ public final class MonitorModule {
                                                     EquipmentCabinetBlockEntity::new, CABINET.get())
                                             .build(null));
 
-    public static MonitorEquipmentBlock blockFor(MonitorEquipmentBlock.Kind kind) {
-        return switch (kind) {
-            case HOST -> HOST.get();
-            case CREATE -> CREATE_BOX.get();
-            case KASUGA -> KASUGA_BOX.get();
-            case LOCONAUTICS -> LOCONAUTICS_BOX.get();
-            case SIMURAIL -> SIMURAIL_BOX.get();
-        };
+    private static final List<net.neoforged.neoforge.registries.DeferredItem<DeviceItem>>
+            DEVICE_ITEMS = new ArrayList<>();
+
+    private static net.neoforged.neoforge.registries.DeferredItem<DeviceItem> device(
+            DeviceType type) {
+        var item =
+                ITEMS.register(
+                        type.id().getPath(), () -> new DeviceItem(new Item.Properties(), type));
+        DEVICE_ITEMS.add(item);
+        return item;
     }
+
+    public static final net.neoforged.neoforge.registries.DeferredItem<DeviceItem>
+            LKJ_DISPLAY = device(BuiltinDevices.LKJ_DISPLAY),
+            CIR = device(BuiltinDevices.CIR),
+            HOST_BOARD = device(BuiltinDevices.HOST),
+            CREATE_BOARD = device(BuiltinDevices.CREATE),
+            KASUGA_BOARD = device(BuiltinDevices.KASUGA),
+            LOCONAUTICS_BOARD = device(BuiltinDevices.LOCONAUTICS),
+            SIMURAIL_BOARD = device(BuiltinDevices.SIMURAIL);
 
     public static final DeferredBlock<MonitorEquipmentBlock> HOST =
             block("lkj_monitor_host", MonitorEquipmentBlock.Kind.HOST);
@@ -112,6 +123,7 @@ public final class MonitorModule {
         bus.addListener(
                 (BuildCreativeModeTabContentsEvent event) -> {
                     if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+                        DEVICE_ITEMS.forEach(item -> event.accept(item.get()));
                         EQUIPMENT_ITEMS.forEach(item -> event.accept(item.get()));
                         event.accept(CABINET_ITEM);
                         event.accept(LKJ_CARD);
@@ -125,6 +137,22 @@ public final class MonitorModule {
                                                 ResourceLocation.parse("kuayue:monitor_equipment"),
                                                 DEVICE,
                                                 true)));
+        bus.addListener(
+                (FMLCommonSetupEvent event) ->
+                        event.enqueueWork(
+                                () -> {
+                                    for (var block :
+                                            java.util.List.of(
+                                                    CABINET.get(),
+                                                    HOST.get(),
+                                                    CREATE_BOX.get(),
+                                                    KASUGA_BOX.get(),
+                                                    LOCONAUTICS_BOX.get(),
+                                                    SIMURAIL_BOX.get()))
+                                        com.simibubi.create.api.behaviour.movement.MovementBehaviour
+                                                .REGISTRY
+                                                .register(block, new EquipmentMovement());
+                                }));
     }
 
     public static LkjMonitorHost getHost(

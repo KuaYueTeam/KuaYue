@@ -291,6 +291,6 @@ public final class BusModel {
                                                         id + " · " + pt.x() + "," + pt.y()));
                             });
                 });
-        network = new CircuitNetwork(this);
+        network = CircuitNetworkBuilder.build(this);
     }
 }

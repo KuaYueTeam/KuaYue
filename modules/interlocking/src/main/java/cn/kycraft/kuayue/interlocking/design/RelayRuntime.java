@@ -16,10 +16,9 @@ final class RelayRuntime {
     final Map<Page, Value> inputs = new HashMap<>();
     final Map<String, Value> memory = new HashMap<>();
 
-    record Delay(boolean set, long due) {}
-
-    final Map<String, Delay> pending = new HashMap<>();
+    final Map<String, LogicExecution.Pending> pending = new HashMap<>();
     final Map<String, Map<String, String>> lamps = new HashMap<>(), codes = new HashMap<>();
+    final Map<String, OutputTypes.Command> outputs = new HashMap<>();
     final Map<String, DepartureDisplay.Selection> departures = new HashMap<>();
     final Map<String, Integer> selections = new HashMap<>();
     final Map<String, Integer> points = new HashMap<>(), panel = new HashMap<>();
@@ -127,26 +126,8 @@ final class RelayRuntime {
         }
 
         Value eval(Expr e) {
-            return switch (e.op()) {
-                case READ -> e.ref() == null ? UNKNOWN : read(e.ref(), e.group());
-                case NOT -> eval(e.parts().getFirst()).inverse();
-                case TRUE -> ON;
-                case FALSE -> OFF;
-                case AND, OR, XOR -> {
-                    Value result = e.op() == Op.AND ? ON : OFF;
-                    for (var child : e.parts()) {
-                        Value v = eval(child);
-                        if (v == OFF && e.op() == Op.AND || v == ON && e.op() == Op.OR) {
-                            result = v;
-                            break;
-                        }
-                        if (v == UNKNOWN) result = UNKNOWN;
-                        else if (e.op() == Op.XOR && v == ON) result = result.inverse();
-                    }
-                    yield result;
-                }
-                default -> UNKNOWN;
-            };
+            return e.op() == Op.READ ? e.ref() == null ? UNKNOWN : read(e.ref(), e.group())
+                    : LogicExecution.evaluate(e.op(), e.parts().size(), i -> eval(e.parts().get(i)));
         }
 
         boolean on(String owner, String port) {
@@ -157,32 +138,16 @@ final class RelayRuntime {
             var n = w.out();
             String owner = w.page().owner();
             if (n.op == Op.POINTS) {
-                int mask = 0;
-                for (int i = 0; i < 4; i++) if (eval(w.rows().get(i)) == ON) mask |= 1 << i;
-                points.put(owner, mask);
+                points.put(owner, LogicExecution.mask(4, i -> eval(w.rows().get(i))));
             } else if (n.op.rules()) {
-                var bands = new LinkedHashMap<String, String>();
-                n.ruleGroups()
-                        .forEach(
-                                (band, rows) -> {
-                                    String code = n.op == Op.LAMP ? "灭" : "无码";
-                                    for (int row : rows)
-                                        if (eval(w.rows().get(row)) == ON) {
-                                            code = n.rows.get(row).code();
-                                            break;
-                                        }
-                                    if (n.op == Op.LAMP)
-                                        lamps.put(
-                                                owner,
-                                                plan.project
-                                                        .schema(owner)
-                                                        .resolveLamps(code)
-                                                        .orElse(Map.of()));
-                                    else bands.put(band, code);
-                                });
+                var bands = OutputTypes.select(n, i -> eval(w.rows().get(i)));
+                var command = OutputTypes.of(n).command(plan.project.schema(owner), bands);
+                outputs.put(owner, command);
+                if (n.op == Op.LAMP)
+                    lamps.put(owner, command.fields());
                 if (n.op == Op.CODE)
                     for (String track : plan.project.codeRecipients(owner))
-                        if (island(track) == island) codes.put(track, bands);
+                        if (island(track) == island) codes.put(track, command.fields());
             }
         }
     }
@@ -192,6 +157,7 @@ final class RelayRuntime {
         evaluations++;
         due = Long.MAX_VALUE;
         fault = "";
+        outputs.clear();
         lamps.clear();
         selections.clear();
         departures.clear();
@@ -203,8 +169,9 @@ final class RelayRuntime {
         var frames = new HashMap<Integer, Frame>();
         // A rack carrying direct contacts may legitimately have no independent coils.
         for (int part : islands) if (part >= 0) frames.computeIfAbsent(part, Frame::new);
+        for (int part : endpoints.values()) if (part >= 0) frames.computeIfAbsent(part, Frame::new);
         var changes = new HashMap<String, Value>();
-        var next = new HashMap<String, Delay>();
+        var next = new HashMap<String, LogicExecution.Pending>();
         try {
             for (var entry : plan.sockets.entrySet()) {
                 var k = entry.getKey();
@@ -220,18 +187,16 @@ final class RelayRuntime {
                 var w = plan.coils.get(k);
                 var n = w.out();
                 if (old == UNKNOWN || n.op != Op.STATE) continue;
-                var value = n.conflict.next(old, f.eval(w.rows().get(0)), f.eval(w.rows().get(1)));
-                if (value == old) continue;
-                int delay = value == ON ? n.setDelayTicks : n.resetDelayTicks;
-                var wait = pending.get(k.id());
-                if (wait == null || wait.set != (value == ON))
-                    wait = new Delay(value == ON, now + delay - 1);
-                if (now >= wait.due) {
-                    changes.put(k.id(), value);
-                    due = now + 1;
-                } else {
-                    next.put(k.id(), wait);
-                    due = Math.min(due, wait.due);
+                var result = LogicExecution.transition(now, old,
+                        f.eval(w.rows().get(0)), f.eval(w.rows().get(1)), n.conflict,
+                        n.setDelayTicks, n.resetDelayTicks, pending.get(k.id()));
+                if (result.pending() != null) {
+                    next.put(k.id(), result.pending());
+                    due = Math.min(due, result.pending().due());
+                }
+                if (result.value() != old) {
+                    changes.put(k.id(), result.value());
+                    due = Math.min(due, now + 1);
                 }
             }
             for (var w : plan.outputs.values()) {
@@ -264,8 +229,9 @@ final class RelayRuntime {
             pending.clear();
             pending.putAll(next);
             memory.putAll(changes);
-        } catch (IllegalStateException invalid) {
+        } catch (IllegalStateException | IllegalArgumentException invalid) {
             fault = invalid.getMessage();
+            outputs.clear();
             lamps.clear();
             selections.clear();
             departures.clear();

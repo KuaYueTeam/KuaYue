@@ -1,7 +1,8 @@
 package cn.kycraft.kuayue.driving.editor;
 
-import static cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation.*;
+import static cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.*;
 import static cn.kycraft.kuayue.driving.editor.CompilerPaint.*;
+import static cn.kycraft.kuayue.driving.editor.CompilerWidgets.*;
 
 import cn.kycraft.kuayue.driving.data.*;
 import cn.kycraft.kuayue.driving.data.LkjProjectEdits.*;
@@ -16,6 +17,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 
 import org.lwjgl.glfw.GLFW;
 
@@ -40,40 +42,43 @@ final class CompilerLayout {
             DOCK_HEIGHT = 559 - DOCK_Y;
     private static final int TREE_ROW_HEIGHT = 16, TREE_CENTER_Y = 8;
     private static final int TREE_GUIDE = 0xff6d6d6d;
-    private static final int[] COLUMNS = {13, 47, 123, 187, 263, 381, 465, 548};
     private final UIElement root = new UIElement(),
             desktop = new cn.kycraft.kuayue.driving.client.render.SupersampledPanel("compiler");
     private final UIElement tree = new ClippedPanel(),
-            table = new ClippedPanel(),
             properties = new UIElement(),
             branchList = new ClippedPanel();
-    private final UIElement dialog = new UIElement();
+    private final CompilerTable table = new CompilerTable(new CompilerTable.Binding(this::rows,
+            () -> this.activeKind, this::tableHeaders, CompilerLayout::detailName, this::detailText, this::tableValues,
+            this::tableClicked, this::selectRow));
+    private final CompilerDialogs dialogs = new CompilerDialogs();
     private final TextField routeField = new TextField();
     private final Set<UUID> collapsed = new HashSet<>();
     private final CompilerRecordRequest recordRequest = new CompilerRecordRequest();
-    private int route = 0, selected = -1, treeOffset, offset;
+    private int route = 0, treeOffset;
     private UUID routeId, journeyId;
     private Kind activeKind;
     private boolean checkPending, importPending, importSubmitted;
     private String localStatus = "", lastError = "";
-    private boolean down, invalid, dialogVisible;
-    private String searchKind = "线路坡度";
+    private boolean down, invalid;
+    private String searchKind = I18n.get("screen.kuayue.compiler.track_gradient");
     /** Shift-clicked stock identities, kept in click order for one branch confirmation. */
     private final java.util.LinkedHashSet<UUID> selectedTracks = new java.util.LinkedHashSet<>();
     /** Per-stock scroll offset of the branch list panel. */
     private final java.util.Map<UUID, Integer> branchListOffset = new java.util.HashMap<>();
     private int branchListSelected = -1;
-    /** Each reference control's own selection state, so callers can resync it after a resize. */
-    private final java.util.Map<UIElement, Consumer<String>> selectionSetters = new java.util.IdentityHashMap<>();
     private UIElement searchPopup;
     private float scale = 1, offsetX, offsetY;
 
-    CompilerLayout() {}
+    private final LkjWorkspaceClient workspace;
+
+    CompilerLayout(LkjWorkspaceClient workspace) {
+        this.workspace = workspace;
+    }
 
     UI build() {
         root.layout(l -> l.widthPercent(100).heightPercent(100));
-        at(root, desktop, 0, 0, WIDTH, HEIGHT);
         desktop.setId("lkj_compiler");
+        at(root, desktop, 0, 0, WIDTH, HEIGHT);
         paint(desktop, this::background);
         menus();
         toolbar();
@@ -106,7 +111,7 @@ final class CompilerLayout {
         CompilerGlyphs.APPLICATION.draw(p, 0, 0);
         CompilerGlyphs.DOCUMENT.draw(p, 0, 21);
         p.text(
-                "LKJ基础数据编制软件2000 版本"
+                I18n.get("screen.kuayue.compiler.lkj_basic_data_editor_2000_version")
                         + CompilerReference.VERSION
                         + " - ["
                         + project().name()
@@ -135,16 +140,25 @@ final class CompilerLayout {
                 result,
                 880,
                 78,
-                result.startsWith("操作失败") || result.startsWith("错误") ? 0xffb00000 : BLUE);
+                workspace.view != null && workspace.view.failed() ? 0xffb00000 : BLUE);
     }
 
     private void menus() {
         String[] labels = {
-            "F文件", "Y用户设置", "E数据编辑", "S数据查找", "D数据显示", "V数据编译", "T数据导入", "W窗口", "H帮助"
+            I18n.get("screen.kuayue.compiler.f_file"),
+            I18n.get("screen.kuayue.compiler.y_preferences"),
+            I18n.get("screen.kuayue.compiler.e_edit_data"),
+            I18n.get("screen.kuayue.compiler.s_find_data"),
+            I18n.get("screen.kuayue.compiler.d_view_data"),
+            I18n.get("screen.kuayue.compiler.v_compile_data"),
+            I18n.get("screen.kuayue.compiler.t_import_data"),
+            I18n.get("screen.kuayue.compiler.w_window"),
+            I18n.get("screen.kuayue.compiler.h_help")
         };
         int[] xs = {23, 75, 148, 221, 294, 367, 440, 512, 563};
         for (int i = 0; i < labels.length; i++) {
             String label = labels[i];
+            int menuIndex = i;
             button(
                     desktop,
                     "menu_" + i,
@@ -154,14 +168,14 @@ final class CompilerLayout {
                     i >= 7 ? 48 : i == 0 ? 50 : 72,
                     19,
                     false,
-                    () -> unavailable(label.substring(1)));
+                    () -> menuAction(menuIndex, label));
         }
-        button(desktop, "minimize", "", 1226, 0, 45, 20, false, () -> unavailable("最小化"))
+        button(desktop, "minimize", "", 1226, 0, 45, 20, false, () -> unavailable(I18n.get("screen.kuayue.compiler.minimize")))
                 .style(
                         style ->
                                 style.overlayTexture(
                                         texture(p -> CompilerGlyphs.MINIMIZE.draw(p, 14, 1))));
-        button(desktop, "maximize", "", 1271, 0, 44, 20, false, () -> unavailable("窗口尺寸"))
+        button(desktop, "maximize", "", 1271, 0, 44, 20, false, () -> unavailable(I18n.get("screen.kuayue.compiler.window_size")))
                 .style(
                         style ->
                                 style.overlayTexture(
@@ -180,7 +194,11 @@ final class CompilerLayout {
                         style ->
                                 style.overlayTexture(
                                         texture(p -> CompilerGlyphs.CLOSE.draw(p, 17, 1))));
-        String[] documentActions = {"最小化文档", "还原文档窗口", "关闭文档"};
+        String[] documentActions = {
+            I18n.get("screen.kuayue.compiler.minimize_document"),
+            I18n.get("screen.kuayue.compiler.restore_document_window"),
+            I18n.get("screen.kuayue.compiler.close_document")
+        };
         CompilerGlyphs.Glyph[] documentGlyphs = {
             CompilerGlyphs.DOCUMENT_MINIMIZE,
             CompilerGlyphs.DOCUMENT_RESTORE,
@@ -207,7 +225,13 @@ final class CompilerLayout {
     }
 
     private void toolbar() {
-        String[] names = {"打开", "保存", "剪切", "复制", "粘贴"};
+        String[] names = {
+            I18n.get("screen.kuayue.compiler.open"),
+            I18n.get("screen.kuayue.compiler.save"),
+            I18n.get("screen.kuayue.compiler.cut"),
+            I18n.get("screen.kuayue.compiler.copy"),
+            I18n.get("screen.kuayue.compiler.paste")
+        };
         int[] xs = {3, 28, 62, 92, 122};
         int[] glyphX = {3, 3, 4, 3, 4};
         CompilerGlyphs.Glyph[] glyphs = {
@@ -229,7 +253,15 @@ final class CompilerLayout {
                             22,
                             22,
                             false,
-                            () -> unavailable(names[icon]));
+                            () -> {
+                                if (icon == 0)
+                                    pathDialog(
+                                            I18n.get("screen.kuayue.compiler.open_project"),
+                                            path(),
+                                            v -> send(OPEN, null, v));
+                                else if (icon == 1) send(SAVE, null);
+                                else unavailable(names[icon]);
+                            });
             control.style(
                     s -> s.overlayTexture(texture(p -> glyphs[icon].draw(p, glyphX[icon], 3))));
         }
@@ -242,7 +274,9 @@ final class CompilerLayout {
                     p.fill(53, 1, 1, 24, SHADOW);
                     p.fill(54, 1, 1, 24, WHITE);
                 });
-        button(desktop, "delete", "删除", 154, 44, 32, 22, true, () -> unavailable("删除记录"));
+        button(desktop, "delete",
+                I18n.get("screen.kuayue.compiler.delete"), 154, 44, 32, 22, true,
+                this::deleteSelected);
         button(
                         desktop,
                         "undo",
@@ -258,8 +292,10 @@ final class CompilerLayout {
                 .style(
                         style ->
                                 style.overlayTexture(
-                                        texture(p -> p.center("撤消", 0, 5, 32, BLACK))));
-        label(desktop, "交路", 229, 48, BLACK);
+                                        texture(p -> p.center(
+                                                                I18n.get(
+                                                                        "screen.kuayue.compiler.undo"), 0, 5, 32, BLACK))));
+        label(desktop, I18n.get("screen.kuayue.compiler.journey"), 229, 48, BLACK);
         input(routeField, "route_number", "", 257, 45, 27, 20, desktop);
         routeField.setTextValidator(s -> s.matches("[0-9]{0,3}"));
         button(desktop, "route_up", "", 285, 45, 14, 10, true, () -> changeRoute(1))
@@ -283,13 +319,15 @@ final class CompilerLayout {
                                 texture(
                                         p -> {
                                             p.fill(304 - 302, 2, 27, 15, SELECT);
-                                            p.text(down ? "下行" : "上行", 3, 3, WHITE);
+                                            p.text(down ? I18n.get(
+                                                                    "screen.kuayue.compiler.down")
+                                                            : I18n.get("screen.kuayue.compiler.up"), 3, 3, WHITE);
                                             p.arrow(41, 8, false, BLACK);
                                         })));
         button(
                 desktop,
                 "show_route",
-                "显交路",
+                I18n.get("screen.kuayue.compiler.show_journey"),
                 357,
                 44,
                 61,
@@ -302,8 +340,10 @@ final class CompilerLayout {
                         routeField.setValue(Integer.toString(route), false);
                     }
                 });
-        button(desktop, "check_up", "上查错", 424, 44, 53, 23, true, () -> unavailable("上查错"));
-        button(desktop, "check_down", "下查错", 479, 44, 55, 23, true, () -> unavailable("下查错"));
+        button(desktop, "check_up",
+                I18n.get("screen.kuayue.compiler.check_up"), 424, 44, 53, 23, true, () -> send(CHECK, null));
+        button(desktop, "check_down",
+                I18n.get("screen.kuayue.compiler.check_down"), 479, 44, 55, 23, true, () -> send(CHECK, null));
         var kind =
                 button(
                         desktop,
@@ -324,12 +364,25 @@ final class CompilerLayout {
                                             p.text(searchKind, 3, 3, WHITE);
                                             p.arrow(83, 8, false, BLACK);
                                         })));
-        button(desktop, "search_previous", "上查", 643, 44, 30, 23, true, () -> search(-1));
-        button(desktop, "search_next", "下查", 675, 44, 30, 23, true, () -> search(1));
+        button(desktop, "search_previous",
+                I18n.get("screen.kuayue.compiler.previous"), 643, 44, 30, 23, true, () -> search(-1));
+        button(desktop, "search_next",
+                I18n.get("screen.kuayue.compiler.next"), 675, 44, 30, 23, true, () -> search(1));
         searchPopup = new UIElement();
         at(desktop, searchPopup, 546, 65, 95, 200);
         searchPopup.style(s -> s.zIndex(50));
-        String[] kinds = {"线路坡度", "区段限速", "股道信息", "车站信息", "坐标突变", "曲线", "桥梁", "隧道", "语音提示", "注释"};
+        String[] kinds = {
+            I18n.get("screen.kuayue.compiler.track_gradient"),
+            I18n.get("screen.kuayue.compiler.speed_restriction"),
+            I18n.get("screen.kuayue.compiler.track_information"),
+            I18n.get("screen.kuayue.compiler.station_information"),
+            I18n.get("screen.kuayue.compiler.mileage_change"),
+            I18n.get("screen.kuayue.compiler.curve"),
+            I18n.get("screen.kuayue.compiler.bridge"),
+            I18n.get("screen.kuayue.compiler.tunnel"),
+            I18n.get("screen.kuayue.compiler.voice_prompt"),
+            I18n.get("screen.kuayue.compiler.comment")
+        };
         for (int i = 0; i < kinds.length; i++) {
             String value = kinds[i];
             button(
@@ -351,10 +404,19 @@ final class CompilerLayout {
     }
 
     private void tabs() {
-        String[] labels = {"基本信息", "限速信息", "标志信息", "站名站号表", "信号制式", "机务段", "曲线显示"};
+        String[] labels = {
+            I18n.get("screen.kuayue.compiler.basic_information"),
+            I18n.get("screen.kuayue.compiler.speed_restrictions"),
+            I18n.get("screen.kuayue.compiler.signals"),
+            I18n.get("screen.kuayue.compiler.station_codes"),
+            I18n.get("screen.kuayue.compiler.signalling_system"),
+            I18n.get("screen.kuayue.compiler.locomotive_depot"),
+            I18n.get("screen.kuayue.compiler.curve_view")
+        };
         int x = 169;
         for (int i = 0; i < labels.length; i++) {
             String value = labels[i];
+            int tabIndex = i;
             int w = i == 3 ? 72 : i == 5 ? 48 : 59;
             button(
                     desktop,
@@ -367,25 +429,28 @@ final class CompilerLayout {
                     true,
                     () -> {
                         if (recordRequest.pending()) return;
-                        if (value.equals("信号制式") || value.equals("机务段")) {
-                            message(value, "暂不可用。");
+                        if (tabIndex == 4 || tabIndex == 5) {
+                            message(value,
+                                    I18n.get("screen.kuayue.compiler.is_currently_unavailable"));
                             return;
                         }
                         activeKind =
-                                switch (value) {
-                                    case "限速信息" -> Kind.LIMIT;
-                                    case "标志信息" -> Kind.SIGNAL;
-                                    case "站名站号表" -> Kind.STATION;
-                                    case "曲线显示" -> Kind.CURVE;
+                                switch (tabIndex) {
+                                    case 1 -> Kind.LIMIT;
+                                    case 2 -> Kind.SIGNAL;
+                                    case 3 -> Kind.STATION;
+                                    case 6 -> Kind.CURVE;
                                     default -> null;
                                 };
-                        selected = -1;
-                        offset = 0;
+                        table.clearSelection();
+                        table.offset(0);
                     });
             x += w;
         }
-        button(desktop, "tmis", "TMIS站号", 685, 73, 65, 23, true, () -> unavailable("TMIS站号"));
-        button(desktop, "track_number", "工务线路号", 781, 73, 81, 23, true, () -> unavailable("工务线路号"));
+        button(desktop, "tmis",
+                I18n.get("screen.kuayue.compiler.tmis_station_code"), 685, 73, 65, 23, true, () -> unavailable(I18n.get("screen.kuayue.compiler.tmis_station_code")));
+        button(desktop, "track_number",
+                I18n.get("screen.kuayue.compiler.engineering_line_code"), 781, 73, 81, 23, true, () -> unavailable(I18n.get("screen.kuayue.compiler.engineering_line_code")));
     }
 
     private record TreeLine(UUID journeyId, int route, int direction) {}
@@ -438,8 +503,9 @@ final class CompilerLayout {
                         glyph.draw(p, item.direction < 0 ? 19 : 38, y);
                         p.text(
                                 item.direction < 0
-                                        ? item.route + "号交路"
-                                        : item.direction == 0 ? "上行" : "下行",
+                                        ? item.route + I18n.get("screen.kuayue.compiler.journey_53")
+                                        : item.direction == 0 ? I18n.get("screen.kuayue.compiler.up")
+                                                : I18n.get("screen.kuayue.compiler.down"),
                                 item.direction < 0 ? 40 : 59,
                                 y + 2,
                                 BLACK);
@@ -472,108 +538,30 @@ final class CompilerLayout {
     }
 
     private void table() {
-        var header = new UIElement();
-        at(desktop, header, 170, 98, 548, 20);
-        paint(
-                header,
-                p -> {
-                    p.frame(0, 0, 548, 20, false);
-                    String[] titles = tableHeaders();
-                    for (int i = 0; i < 7; i++) {
-                        p.fill(COLUMNS[i], 0, 1, 20, BLACK);
-                        p.centerLarge(titles[i], COLUMNS[i], 2, COLUMNS[i + 1] - COLUMNS[i], BLUE);
-                    }
-                    p.line(0, 19, 548, BLACK);
-                });
-        at(desktop, table, 170, 118, 548, 527);
-        table.setFocusable(true);
-        paint(
-                table,
-                p -> {
-                    p.fill(0, 0, 548, 527, WHITE);
-                    var rows = rows();
-                    for (int row = 0; row < 31 && row + offset < rows.size(); row++) {
-                        int index = row + offset;
-                        var data = rows.get(index);
-                        int y = row * 17;
-                        if (index == selected) p.fill(13, y, 535, 17, SELECT);
-                        p.fill(0, y, 12, 17, FACE);
-                        if (activeKind == null && data.kind() != Kind.SIGNAL) {
-                            for (int col : new int[] {13, 47, 123, 548})
-                                p.fill(col, y, 1, 17, GRID);
-                            p.text(detailName(data), 50, y + 2,
-                                    index == selected ? WHITE : data.kind() == Kind.STATION ? BLUE : BLACK);
-                            p.text(detailText(data), 126, y + 2, index == selected ? WHITE : BLACK);
-                        } else {
-                            for (int col : COLUMNS) p.fill(col, y, 1, 17, GRID);
-                            var columns = tableValues(data);
-                            for (int col = 0; col < columns.length; col++)
-                                p.centerLarge(
-                                        columns[col],
-                                        COLUMNS[col],
-                                        y + 2,
-                                        COLUMNS[col + 1] - COLUMNS[col],
-                                        index == selected ? WHITE : data.kind() == Kind.SIGNAL ? 0xffff0000 : BLACK);
-                        }
-                        if (index == selected)
-                            for (int i = 0; i < 5; i++)
-                                p.fill(3 + i, y + 3 + i, 1, 11 - 2 * i, BLACK);
-                        p.line(0, y + 16, 548, GRID);
-                    }
-                    p.fill(0, 0, 1, 527, BLACK);
-                    p.fill(12, 0, 1, 527, BLACK);
-                });
-        table.setOverflowVisible(false);
-        table.addEventListener(
-                UIEvents.MOUSE_DOWN,
-                e -> {
-                    var mouse = table.getLocalMouse(e.x, e.y);
-                    int index = (int) ((mouse.y - table.getPositionY()) / 17) + offset;
-                    var rows = rows();
-                    var clicked = index >= 0 && index < rows.size() ? trackOf(rows.get(index)) : null;
-                    // A plain stock click makes that stock the sole member, so a later Shift click
-                    // extends from it. Shift toggles into the existing set without dropping the base.
-                    var next = CompilerBranches.clickSelection(
-                            List.copyOf(selectedTracks), clicked == null ? null : clicked.id(),
-                            e.isShiftDown());
-                    selectedTracks.clear();
-                    selectedTracks.addAll(next);
-                    selectRow(index);
-                    table.focus();
-                    e.stopPropagation();
-                });
-        table.addEventListener(
-                UIEvents.KEY_DOWN,
-                e -> {
-                    if (e.keyCode == GLFW.GLFW_KEY_UP || e.keyCode == GLFW.GLFW_KEY_DOWN) {
-                        selectRow(selected + (e.keyCode == GLFW.GLFW_KEY_UP ? -1 : 1));
-                        e.stopPropagation();
-                    }
-                });
-        table.addEventListener(
-                UIEvents.MOUSE_WHEEL,
-                e -> {
-                    offset =
-                            Math.clamp(
-                                    offset + (e.deltaY > 0 ? -3 : 3),
-                                    0,
-                                    Math.max(0, rows().size() - 31));
-                    e.stopPropagation();
-                });
+        table.mount(desktop);
         scrollbar(719, 98, 559, false);
+    }
+    private void tableClicked(int index, boolean shift) {
+        var rows = rows();
+        var clicked = index >= 0 && index < rows.size() ? trackOf(rows.get(index)) : null;
+        var next = CompilerBranches.clickSelection(List.copyOf(selectedTracks),
+                clicked == null ? null : clicked.id(), shift);
+        selectedTracks.clear();
+        selectedTracks.addAll(next);
+        selectRow(index);
     }
 
     private void scrollbar(int x, int y, int height, boolean treeBar) {
         var bar = new UIElement();
-        at(desktop, bar, x, y, 18, height);
         bar.setId(treeBar ? "tree_scrollbar" : "table_scrollbar");
+        at(desktop, bar, x, y, 18, height);
         bar.setFocusable(true);
         int visible = treeBar ? 38 : 31;
         Supplier<CompilerScroll> geometry = () -> CompilerScroll.of(height,
-                treeBar ? treeLines().size() : rows().size(), visible, treeBar ? treeOffset : offset);
+                treeBar ? treeLines().size() : rows().size(), visible, treeBar ? treeOffset : table.offset());
         java.util.function.IntConsumer setOffset = value -> {
             if (treeBar) treeOffset = value;
-            else offset = value;
+            else table.offset(value);
         };
         boolean[] dragging = {false};
         float[] grab = {0};
@@ -631,20 +619,24 @@ final class CompilerLayout {
 
     private void properties() {
         at(desktop, properties, 741, 98, 614, 559);
-        label(properties, "请选择记录查看或编辑属性", 12, 12, SHADOW);
+        label(properties,
+                I18n.get("screen.kuayue.compiler.select_a_record_to_view_or_edit_its_properties"), 12, 12, SHADOW);
     }
 
     /**
      * The 支 button sits on the main window, not only inside the edit menu, so the branch workflow
-     * is reachable while a stock is selected. Shift-selected stocks are the batch targets.
+     * is reachable while a stock is table.selected(). Shift-selected stocks are the batch targets.
      */
     private void branchEntry() {
         // The 支 entry lives in the free bottom-right band, right of the category strip and below
         // the properties panel. It must not share a hit area with the tabs or any record control.
-        button(desktop, "branch_entry", "支", 1010, 661, 34, 32, true, this::openBranchDialog);
-        button(desktop, "branch_list_open", "支线列表", 1050, 661, 90, 32, true, this::focusBranchListing);
-        button(desktop, "branch_tab", "支线", 1146, 661, 60, 32, true, this::openBranchDialog);
-        label(desktop, "选中股道后可用", 1212, 669, BLUE);
+        button(desktop, "branch_entry",
+                I18n.get("screen.kuayue.compiler.br"), 1010, 661, 34, 32, true, this::openBranchDialog);
+        button(desktop, "branch_list_open",
+                I18n.get("screen.kuayue.compiler.branch_list"), 1050, 661, 90, 32, true, this::focusBranchListing);
+        button(desktop, "branch_tab",
+                I18n.get("screen.kuayue.compiler.branch"), 1146, 661, 60, 32, true, this::openBranchDialog);
+        label(desktop, I18n.get("screen.kuayue.compiler.select_a_track_first"), 1212, 669, BLUE);
     }
 
     /**
@@ -666,13 +658,20 @@ final class CompilerLayout {
             p.frame(0, 0, 596, DOCK_HEIGHT, true);
             p.fill(1, 1, 594, 18, 0xffe8e8e8);
             if (stock == null) {
-                p.text("支线：选中股道后显示该股道支线", 6, 4, SHADOW);
+                p.text(
+                                I18n.get(
+                                        "screen.kuayue.compiler.branch_list_for_the_selected_track"), 6, 4, SHADOW);
                 return;
             }
             var items = CompilerBranches.rows(project(), stock);
-            p.text(fit("股道 " + stock.number() + " 道 " + stock.name() + " 支线", 470), 6, 4, BLACK);
+            p.text(fit(
+                                    I18n.get("screen.kuayue.compiler.track")
+                                            + stock.number() + I18n.get("screen.kuayue.compiler.track_61")
+                                            + stock.name() + I18n.get("screen.kuayue.compiler.branches"), 470), 6, 4, BLACK);
             if (items.isEmpty()) {
-                p.text("暂无支线；点「支」新增（00 本线记录隐藏）。", 6, 24, SHADOW);
+                p.text(
+                                I18n.get(
+                                        "screen.kuayue.compiler.no_branches_click_br_to_add_one_the_00_main_line_record_is_hidde"), 6, 24, SHADOW);
                 return;
             }
             int start = branchWindowStart(items.size(), stock);
@@ -682,8 +681,10 @@ final class CompilerLayout {
                 if (index == branchListSelected) p.fill(3, y, 560, 22, SELECT);
                 p.text(fit(CompilerBranches.rowText(project(), stock, items.get(index)), 470),
                         8, y + 3, index == branchListSelected ? WHITE : BLACK);
-                p.text("改", 512, y + 3, index == branchListSelected ? WHITE : BLUE);
-                p.text("删", 540, y + 3, index == branchListSelected ? WHITE : 0xffb00000);
+                p.text(
+                                I18n.get("screen.kuayue.compiler.edit"), 512, y + 3, index == branchListSelected ? WHITE : BLUE);
+                p.text(
+                                I18n.get("screen.kuayue.compiler.del"), 540, y + 3, index == branchListSelected ? WHITE : 0xffb00000);
             }
         });
         branchList.setOverflowVisible(false);
@@ -699,7 +700,10 @@ final class CompilerLayout {
             branchListSelected = start + slot;
             float localX = branchList.getLocalMouse(e.x, e.y).x - branchList.getPositionX();
             if (localX >= 532) {
-                confirm("删除支线", "删除后检查会指出相关无效引用。",
+                confirm(
+                                I18n.get("screen.kuayue.compiler.delete_branch"),
+                                I18n.get(
+                                        "screen.kuayue.compiler.validation_will_report_references_affected_by_this_deletion"),
                         () -> sendBranchEdit("delete", stock.id(), choice.id().toString()));
             } else {
                 branchDialog(stock.id().toString(), choice.id().toString());
@@ -708,8 +712,8 @@ final class CompilerLayout {
         });
         // A real scrollbar over this stock's own list, matching the table/tree bars.
         var bar = new UIElement();
-        at(branchList, bar, 596, 20, 18, DOCK_HEIGHT - 22);
         bar.setId("branch_scrollbar");
+        at(branchList, bar, 596, 20, 18, DOCK_HEIGHT - 22);
         bar.setFocusable(true);
         boolean[] dragging = {false};
         float[] grab = {0};
@@ -761,7 +765,10 @@ final class CompilerLayout {
     /** Focus the docked list for the selected stock instead of opening a separate window. */
     private void focusBranchListing() {
         if (branchStock() == null) {
-            message("支线列表", "请先选中一条股道记录（或该股道的支线记录）。");
+            message(
+                    I18n.get("screen.kuayue.compiler.branch_list"),
+                    I18n.get(
+                            "screen.kuayue.compiler.select_a_track_record_or_one_of_its_branch_records_first"));
             return;
         }
         branchList.setDisplay(true);
@@ -770,7 +777,7 @@ final class CompilerLayout {
 
     /** The stock whose independent list is docked; only stock-related selections qualify. */
     private LkjData.Track branchStock() {
-        return selected >= 0 && selected < rows().size() ? trackOf(rows().get(selected)) : null;
+        return table.selected() >= 0 && table.selected() < rows().size() ? trackOf(rows().get(table.selected())) : null;
     }
 
     /** Rows that fit the dock band without scrolling. */
@@ -785,8 +792,36 @@ final class CompilerLayout {
 
     private void categories() {
         String[] names = {
-            "进出", "出", "进", "通", "预", "容", "分割", "2预", "车", "股", "股扩", "坡", "语", "突变", "区段", "曲",
-            "桥", "隧", "道口", "分相", "地面", "支线", "交路", "调头", "标", "注释", "结束", "支扩", "点", "GPS", "预"
+            I18n.get("screen.kuayue.compiler.in_out"),
+            I18n.get("screen.kuayue.compiler.out"),
+            I18n.get("screen.kuayue.compiler.in"),
+            I18n.get("screen.kuayue.compiler.block"),
+            I18n.get("screen.kuayue.compiler.adv"),
+            I18n.get("screen.kuayue.compiler.perm"),
+            I18n.get("screen.kuayue.compiler.split"),
+            I18n.get("screen.kuayue.compiler.2adv"),
+            I18n.get("screen.kuayue.compiler.stn"),
+            I18n.get("screen.kuayue.compiler.trk"),
+            I18n.get("screen.kuayue.compiler.trk_79"),
+            I18n.get("screen.kuayue.compiler.grad"),
+            I18n.get("screen.kuayue.compiler.voice"),
+            I18n.get("screen.kuayue.compiler.mileage"),
+            I18n.get("screen.kuayue.compiler.speed"),
+            I18n.get("screen.kuayue.compiler.curve_84"),
+            I18n.get("screen.kuayue.compiler.brg"),
+            I18n.get("screen.kuayue.compiler.tun"),
+            I18n.get("screen.kuayue.compiler.crossing"),
+            I18n.get("screen.kuayue.compiler.neutral"),
+            I18n.get("screen.kuayue.compiler.ground"),
+            I18n.get("screen.kuayue.compiler.branch"),
+            I18n.get("screen.kuayue.compiler.journey"),
+            I18n.get("screen.kuayue.compiler.reverse"),
+            I18n.get("screen.kuayue.compiler.mark"),
+            I18n.get("screen.kuayue.compiler.comment"),
+            I18n.get("screen.kuayue.compiler.end"),
+            I18n.get("screen.kuayue.compiler.br_93"),
+            I18n.get("screen.kuayue.compiler.point"), "GPS",
+            I18n.get("screen.kuayue.compiler.adv")
         };
         int[] ends = {
             203, 227, 251, 275, 298, 321, 352, 377, 398, 420, 454, 474, 498, 531, 563, 587, 611,
@@ -795,6 +830,7 @@ final class CompilerLayout {
         int x = 170;
         for (int i = 0; i < names.length; i++) {
             String name = names[i];
+            int categoryIndex = i;
             int width = ends[i] - x;
             button(
                             desktop,
@@ -805,7 +841,7 @@ final class CompilerLayout {
                             width,
                             32,
                             true,
-                            () -> unavailable("记录类型：" + name))
+                            () -> categoryAction(categoryIndex, name))
                     .style(
                             s ->
                                     s.overlayTexture(
@@ -814,84 +850,87 @@ final class CompilerLayout {
         }
     }
 
-    private void dialog() {
-        at(desktop, dialog, 0, 0, WIDTH, HEIGHT);
-        dialog.style(s -> s.zIndex(100));
-        dialog.setDisplay(false);
-    }
+    private void dialog() { dialogs.mount(desktop); }
 
     private void unavailable(String title) {
-        if (recordRequest.pending()) return;
-        switch (title) {
-            case "文件" -> fileMenu();
-            case "用户设置" -> message("用户设置", "工作盘输出目录请在文件菜单中设置。");
-            case "打开" -> pathDialog("打开工程", path(), v -> send(OPEN, null, v));
-            case "保存" -> send(SAVE, null);
-            case "数据编译" -> compileMenu();
-            case "上查错", "下查错" -> send(CHECK, null);
-            case "数据导入" -> beginImport();
-            case "数据编辑" -> editMenu();
-            case "数据查找", "数据显示" -> message(title, "暂不可用。");
-            case "删除记录" -> {
-                if (selected >= 0 && selected < rows().size()) {
-                    var row = rows().get(selected);
+        message(title, I18n.get("screen.kuayue.compiler.is_currently_unavailable"));
+    }
+
+    private void deleteSelected() {
+        if (recordRequest.pending() || table.selected() < 0 || table.selected() >= rows().size()) return;
+        var row = rows().get(table.selected());
                     confirm(
-                            "删除记录",
-                            "删除后相关引用由检查定位。",
+                I18n.get("screen.kuayue.compiler.delete_record"),
+                I18n.get(
+                        "screen.kuayue.compiler.validation_will_locate_references_affected_by_this_deletion"),
                             () -> send(DELETE, routeId, row.kind().name(), "" + row.index()));
                 }
-            }
-            case "帮助" ->
+
+    private void menuAction(int index, String title) {
+        if (recordRequest.pending()) return;
+        switch (index) {
+            case 0 -> fileMenu();
+            case 1 ->
                     message(
-                            "编制流程",
-                            "新建/打开 → 导入时选择线路与起止站 → 核对上下行记录 → 保存、检查、编译。\n"
-                                    + "导入新增交路，保留工程其他交路；编译输出工程全部交路。\n"
-                                    + "编译先保存当前快照，检查失败保留旧输出。\n"
-                                    + "公里标单位km，位置/长度m，坡度‰，限速km/h。");
-            default -> {
-                if (title.startsWith("记录类型：")) {
-                    String category = title.substring(5);
-                    var kind = switch (category) {
-                        case "出", "进", "通" -> Kind.SIGNAL;
-                        case "车" -> Kind.STATION;
-                        case "股" -> Kind.TRACK;
-                        case "坡" -> Kind.GRADE;
-                        case "突变" -> Kind.MILEAGE;
-                        case "区段" -> Kind.LIMIT;
-                        case "曲" -> Kind.CURVE;
-                        case "桥", "隧", "道口" -> Kind.FACILITY;
-                        case "分相" -> Kind.NEUTRAL;
-                        case "支线" -> Kind.CONNECTION;
-                        case "交路" -> Kind.ROUTE;
-                        default -> null;
-                    };
-                    String subtype = switch (category) {
-                        case "出" -> "EXIT";
-                        case "进" -> "ENTRY";
-                        case "通" -> "BLOCK";
-                        case "桥" -> "BRIDGE";
-                        case "隧" -> "TUNNEL";
-                        case "道口" -> "CROSSING";
-                        default -> "";
-                    };
-                    if (kind != null) newRecord(kind, subtype);
-                    else message(title, "暂不可用。");
-                } else message(title, "暂不可用。");
-            }
+                            title,
+                            I18n.get(
+                                    "screen.kuayue.compiler.set_the_work_disk_output_directory_in_the_file_menu"));
+            case 2 -> editMenu();
+            case 5 -> compileMenu();
+            case 6 -> beginImport();
+            case 8 ->
+                    message(
+                            I18n.get("screen.kuayue.compiler.editing_workflow"),
+                            I18n.get(
+                                            "screen.kuayue.compiler.new_open_choose_a_line_and_endpoints_during_import_review_both_d")
+                                    + I18n.get(
+                                            "screen.kuayue.compiler.import_adds_a_journey_and_preserves_existing_journeys_compilatio")
+                                    + I18n.get(
+                                            "screen.kuayue.compiler.compilation_saves_the_current_snapshot_first_and_keeps_previous_")
+                                    + I18n.get(
+                                            "screen.kuayue.compiler.units_are_km_for_mileage_m_for_position_and_length_for_gradient_"));
+            default -> unavailable(title);
         }
     }
 
-    boolean dismissDialog() {
-        if (!dialogVisible) return false;
-        dialogVisible = false;
-        dialog.setDisplay(false);
-        return true;
+    private void categoryAction(int index, String title) {
+                if (recordRequest.pending()) return;
+                    var kind = switch (index) {
+                        case 1, 2, 3 -> Kind.SIGNAL;
+                        case 8 -> Kind.STATION;
+                        case 9 -> Kind.TRACK;
+                        case 11 -> Kind.GRADE;
+                        case 13 -> Kind.MILEAGE;
+                        case 14 -> Kind.LIMIT;
+                        case 15 -> Kind.CURVE;
+                        case 16, 17, 18 -> Kind.FACILITY;
+                        case 19 -> Kind.NEUTRAL;
+                        case 21 -> Kind.CONNECTION;
+                        case 22 -> Kind.ROUTE;
+                        default -> null;
+                    };
+                    String subtype = switch (index) {
+                        case 1 -> "EXIT";
+                        case 2 -> "ENTRY";
+                        case 3 -> "BLOCK";
+                        case 16 -> "BRIDGE";
+                        case 17 -> "TUNNEL";
+                        case 18 -> "CROSSING";
+                        default -> "";
+                    };
+                    if (kind != null) newRecord(kind, subtype);
+                    else unavailable(title);
     }
+
+    boolean dismissDialog() { return dialogs.dismiss(); }
 
     private void selectRoute(int value, boolean down) {
         var matches = project().journeys().stream().filter(r -> r.number() == value).toList();
         if (matches.size() != 1) {
-            if (matches.size() > 1) message("交路号重复", "请从交路树选择具体交路，并在数据编辑中修正重复号码。");
+            if (matches.size() > 1) message(
+                        I18n.get("screen.kuayue.compiler.duplicate_journey_number"),
+                        I18n.get(
+                                "screen.kuayue.compiler.select_the_journey_in_the_tree_and_correct_its_duplicate_number_"));
             return;
         }
         selectJourney(matches.getFirst().id(), down);
@@ -906,12 +945,13 @@ final class CompilerLayout {
         routeId = journey.routeId(down ? LkjData.LineDirection.DOWN : LkjData.LineDirection.UP);
         this.down = down;
         routeField.setValue(Integer.toString(route), false);
-        selected = -1;
-        offset = 0;
+        table.clearSelection();
+        table.offset(0);
         selectedTracks.clear();
         properties.clearAllChildren();
         properties.setDisplay(true);
-        if (routeId == null) label(properties, (down ? "下行" : "上行") + "资料尚未编制", 12, 12, SHADOW);
+        if (routeId == null) label(properties, (down ? I18n.get("screen.kuayue.compiler.down")
+                                    : I18n.get("screen.kuayue.compiler.up")) + I18n.get("screen.kuayue.compiler.data_has_not_been_prepared"), 12, 12, SHADOW);
     }
 
     private void changeRoute(int delta) {
@@ -927,20 +967,18 @@ final class CompilerLayout {
     private void selectRow(int value) {
         if (recordRequest.pending()) return;
         if (rows().isEmpty()) return;
-        selected = Math.clamp(value, 0, rows().size() - 1);
-        if (selected < offset) offset = selected;
-        else if (selected >= offset + 31) offset = selected - 30;
-        form(rows().get(selected));
+        table.select(value);
+        form(rows().get(table.selected()));
         branchList.setDisplay(branchStock() != null);
     }
 
     private void search(int direction) {
         var rows = rows();
         for (int i = 1; i <= rows.size(); i++) {
-            int at = Math.floorMod(selected + direction * i, rows.size());
+            int at = Math.floorMod(table.selected() + direction * i, rows.size());
             if (detailName(rows.get(at)).equals(searchKind)) {
                 selectRow(at);
-                offset = Math.max(0, at - 15);
+                table.offset(Math.max(0, at - 15));
                 return;
             }
         }
@@ -948,125 +986,6 @@ final class CompilerLayout {
 
     private void scrollTree(int delta) {
         treeOffset = Math.clamp(treeOffset + delta, 0, Math.max(0, treeLines().size() - 38));
-    }
-
-    private static void input(
-            TextField field,
-            String id,
-            String value,
-            int x,
-            int y,
-            int w,
-            int h,
-            UIElement parent) {
-        at(parent, field, x, y, w, h);
-        field.setId(id);
-        field.setValue(value, false);
-        float[] alignedWidth = {-1};
-        field.addEventListener(
-                UIEvents.TICK,
-                event -> {
-                    // Remeasure even when the text is unchanged: default-font metrics can change
-                    // when the player toggles Unicode fonts or reloads a resource pack.
-                    float textWidth = textWidth(field.getRawText());
-                    if (textWidth != alignedWidth[0]) {
-                        field.layout(
-                                l -> l.paddingLeft(Math.max(3, w - 3 - textWidth)).paddingRight(2));
-                        alignedWidth[0] = textWidth;
-                    }
-                });
-
-        // LDLib retains a previous horizontal scroll when a field becomes wider again.
-        // Re-evaluate both ends after right-aligned padding changes, preserving the selection.
-        field.addEventListener(
-                UIEvents.LAYOUT_CHANGED,
-                event -> {
-                    int cursor = field.getCursorPos();
-                    field.setCursor(0);
-                    field.setCursor(cursor);
-                });
-        field.layout(l -> l.paddingHorizontal(3).paddingVertical(2));
-        field.textFieldStyle(
-                s ->
-                        s.fontSize(FONT_SIZE)
-                                .textColor(BLACK)
-                                .textShadow(false)
-                                .cursorColor(BLACK)
-                                .focusOverlay(IGuiTexture.EMPTY));
-        field.style(
-                s ->
-                        s.backgroundTexture(
-                                texture(
-                                        p -> {
-                                            p.fill(0, 0, w, h, SHADOW);
-                                            p.fill(1, 1, w - 2, h - 2, WHITE);
-                                        })));
-    }
-
-    private static void label(UIElement parent, String text, int x, int y, int color) {
-        var label = new UIElement();
-        at(parent, label, x, y, text.length() * 12 + 5, 16);
-        label.setAllowHitTest(false);
-        paint(label, p -> p.text(text, 0, 0, color));
-    }
-
-    private static UIElement button(
-            UIElement parent,
-            String id,
-            String text,
-            int x,
-            int y,
-            int w,
-            int h,
-            boolean border,
-            Runnable action) {
-        var control = new UIElement();
-        at(parent, control, x, y, w, h);
-        control.setId(id);
-        control.setFocusable(true);
-        boolean[] pressed = {false};
-        paint(
-                control,
-                p -> {
-                    if (border || pressed[0]) p.frame(0, 0, w, h, pressed[0]);
-                    p.center(
-                            text,
-                            pressed[0] ? 1 : 0,
-                            (h - 12) / 2 + (pressed[0] ? 1 : 0),
-                            w,
-                            BLACK);
-                });
-        control.addEventListener(
-                UIEvents.MOUSE_DOWN,
-                e -> {
-                    if (e.button == 0) {
-                        pressed[0] = true;
-                        control.focus();
-                    }
-                    e.stopPropagation();
-                });
-        control.addEventListener(
-                UIEvents.MOUSE_UP,
-                e -> {
-                    pressed[0] = false;
-                    e.stopPropagation();
-                });
-        control.addEventListener(UIEvents.MOUSE_LEAVE, e -> pressed[0] = false);
-        control.addEventListener(
-                UIEvents.CLICK,
-                e -> {
-                    if (e.button == 0) action.run();
-                    e.stopPropagation();
-                });
-        control.addEventListener(
-                UIEvents.KEY_DOWN,
-                e -> {
-                    if (e.keyCode == GLFW.GLFW_KEY_ENTER || e.keyCode == GLFW.GLFW_KEY_SPACE) {
-                        action.run();
-                        e.stopPropagation();
-                    }
-                });
-        return control;
     }
 
     /** LDLib clips child contents, but a custom background texture needs its own clip. */
@@ -1084,26 +1003,8 @@ final class CompilerLayout {
         }
     }
 
-    private static void at(UIElement parent, UIElement child, int x, int y, int w, int h) {
-        child.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(w).height(h));
-        parent.addChild(child);
-    }
-
-    private static void paint(UIElement element, Consumer<CompilerPaint> draw) {
-        element.style(s -> s.backgroundTexture(texture(draw)));
-    }
-
-    private static IGuiTexture texture(Consumer<CompilerPaint> draw) {
-        return (g, mx, my, x, y, w, h, tick) -> {
-            g.pose().pushPose();
-            g.pose().translate(x, y, 0);
-            draw.accept(new CompilerPaint(g));
-            g.pose().popPose();
-        };
-    }
-
     private LkjData.Project project() {
-        return LkjWorkspaceClient.project;
+        return workspace.project;
     }
 
     private List<Row> rows() {
@@ -1115,55 +1016,58 @@ final class CompilerLayout {
     }
 
     private String path() {
-        return LkjWorkspaceClient.view == null
+        return workspace.view == null
                 ? "lkj/default/project.nbt"
-                : LkjWorkspaceClient.view.projectPath();
+                : workspace.view.projectPath();
     }
 
     private String directory() {
-        return LkjWorkspaceClient.view == null
+        return workspace.view == null
                 ? "lkj/default/output"
-                : LkjWorkspaceClient.view.directory();
+                : workspace.view.directory();
     }
 
     private String status() {
         return !localStatus.isEmpty()
                 ? localStatus
-                : LkjWorkspaceClient.view == null ? "等待服务端" : LkjWorkspaceClient.view.status();
+                : workspace.view == null ? I18n.get("screen.kuayue.compiler.waiting_for_the_server")
+                        : workspace.view.status().getString();
     }
 
-    private void send(LkjWorkspacePackets.Operation op, UUID target, String... values) {
+    private void send(LkjWorkspace.Operation op, UUID target, String... values) {
         if (recordRequest.pending()) return;
         localStatus = "";
         if (op == EDIT || op == DELETE || op == UNDO) {
-            if (recordRequest.submit(() -> LkjWorkspaceClient.action(op, target, values))) {
+            if (recordRequest.submit(() -> workspace.action(op, target, values))) {
                 // Preserve the draft for a failed request, but withdraw its stale indices.
                 properties.setDisplay(false);
-                localStatus = "正在处理记录…";
+                localStatus = I18n.get("screen.kuayue.compiler.processing_record");
             }
             return;
         }
         if (op == CHECK) checkPending = true;
         if (op == IMPORT) importSubmitted = true;
-        LkjWorkspaceClient.action(op, target, values);
+        workspace.action(op, target, values);
     }
 
     private void fileMenu() {
-        var panel = modal("文件", 440, 300);
-        button(panel, "file_new", "新建工程", 25, 45, 180, 32, this::newProject);
+        var panel = modal(I18n.get("screen.kuayue.compiler.file"), 440, 300);
+        button(panel, "file_new",
+                I18n.get("screen.kuayue.compiler.new_project"), 25, 45, 180, 32, this::newProject);
         button(
                 panel,
                 "file_open",
-                "打开工程",
+                I18n.get("screen.kuayue.compiler.open_project"),
                 230,
                 45,
                 180,
                 32,
-                () -> pathDialog("打开工程", path(), v -> send(OPEN, null, v)));
+                () -> pathDialog(
+                                I18n.get("screen.kuayue.compiler.open_project"), path(), v -> send(OPEN, null, v)));
         button(
                 panel,
                 "file_save",
-                "保存工程",
+                I18n.get("screen.kuayue.compiler.save_project"),
                 25,
                 95,
                 180,
@@ -1175,30 +1079,34 @@ final class CompilerLayout {
         button(
                 panel,
                 "file_save_as",
-                "另存工程",
+                I18n.get("screen.kuayue.compiler.save_project_as"),
                 230,
                 95,
                 180,
                 32,
-                () -> pathDialog("保存工程", path(), v -> send(SAVE, null, v)));
+                () -> pathDialog(
+                                I18n.get("screen.kuayue.compiler.save_project"), path(), v -> send(SAVE, null, v)));
         button(
                 panel,
                 "file_output",
-                "输出目录",
+                I18n.get("screen.kuayue.compiler.output_directory"),
                 25,
                 145,
                 180,
                 32,
-                () -> pathDialog("盘内输出目录", directory(), v -> send(OUTPUT, null, v)));
-        button(panel, "file_return", "返回", 230, 225, 180, 32, this::dismissDialog);
+                () -> pathDialog(
+                                I18n.get(
+                                        "screen.kuayue.compiler.output_directory_on_the_work_disk"), directory(), v -> send(OUTPUT, null, v)));
+        button(panel, "file_return",
+                I18n.get("screen.kuayue.compiler.back"), 230, 225, 180, 32, this::dismissDialog);
     }
 
     private void compileMenu() {
-        var panel = modal("数据编译", 420, 230);
+        var panel = modal(I18n.get("screen.kuayue.compiler.compile_data"), 420, 230);
         button(
                 panel,
                 "menu_check",
-                "检查工程",
+                I18n.get("screen.kuayue.compiler.validate_project"),
                 30,
                 55,
                 160,
@@ -1210,7 +1118,7 @@ final class CompilerLayout {
         button(
                 panel,
                 "menu_compile",
-                "保存并编译",
+                I18n.get("screen.kuayue.compiler.save_and_compile"),
                 220,
                 55,
                 170,
@@ -1219,45 +1127,60 @@ final class CompilerLayout {
                     dismissDialog();
                     send(COMPILE, null);
                 });
-        label(panel, "检查全部交路及其可选连接。", 25, 112, BLACK);
-        label(panel, "编译先保存当前快照，错误保留旧输出。", 25, 137, BLACK);
-        button(panel, "compile_return", "返回", 150, 175, 120, 30, this::dismissDialog);
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.validate_every_journey_and_its_optional_connections"), 25, 112, BLACK);
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.save_the_current_snapshot_before_compiling_keep_previous_output_"), 25, 137, BLACK);
+        button(panel, "compile_return",
+                I18n.get("screen.kuayue.compiler.back"), 150, 175, 120, 30, this::dismissDialog);
     }
 
     private void editMenu() {
-        var panel = modal("数据编辑", 510, 330);
-        button(panel, "edit_journey", "当前交路属性", 25, 50, 220, 32, () -> {
+        var panel = modal(I18n.get("screen.kuayue.compiler.edit_data"), 510, 330);
+        button(panel, "edit_journey",
+                I18n.get("screen.kuayue.compiler.current_journey_properties"), 25, 50, 220, 32, () -> {
             var routeRow = LkjProjectEdits.rows(project(), routeId).stream()
                     .filter(row -> row.kind() == Kind.ROUTE).findFirst();
             dismissDialog();
             routeRow.ifPresent(this::form);
         });
-        button(panel, "edit_new_journey", "新增交路", 265, 50, 220, 32,
+        button(panel, "edit_new_journey",
+                I18n.get("screen.kuayue.compiler.add_journey"), 265, 50, 220, 32,
                 () -> { dismissDialog(); newRecord(Kind.ROUTE); });
-        button(panel, "edit_connection", "新增分支分区", 25, 105, 220, 32,
+        button(panel, "edit_connection",
+                I18n.get("screen.kuayue.compiler.add_branch_section"), 25, 105, 220, 32,
                 () -> { dismissDialog(); newRecord(Kind.CONNECTION); });
-        button(panel, "edit_choice", "新增支线/侧线选项", 265, 105, 220, 32,
+        button(panel, "edit_choice",
+                I18n.get("screen.kuayue.compiler.add_branch_siding_option"), 265, 105, 220, 32,
                 () -> { dismissDialog(); newRecord(Kind.CHOICE); });
-        button(panel, "edit_correction", "新增校正点", 25, 160, 220, 32,
+        button(panel, "edit_correction",
+                I18n.get("screen.kuayue.compiler.add_correction_point"), 25, 160, 220, 32,
                 () -> { dismissDialog(); newRecord(Kind.CORRECTION); });
-        button(panel, "edit_combination", "支线与侧线组合", 265, 160, 220, 32,
+        button(panel, "edit_combination",
+                I18n.get("screen.kuayue.compiler.branch_and_siding_combinations"), 265, 160, 220, 32,
                 () -> { dismissDialog(); newRecord(Kind.COMBINATION); });
         // 支 entry: the confirmed branch target binds to every Shift-selected stock.
-        button(panel, "edit_branch", "支线（支）", 25, 215, 460, 32,
+        button(panel, "edit_branch",
+                I18n.get("screen.kuayue.compiler.branch_br"), 25, 215, 460, 32,
                 () -> { dismissDialog(); openBranchDialog(); });
-        button(panel, "edit_return", "返回", 355, 278, 130, 32, this::dismissDialog);
+        button(panel, "edit_return",
+                I18n.get("screen.kuayue.compiler.back"), 355, 278, 130, 32, this::dismissDialog);
     }
 
     private void newProject() {
-        var panel = modal("新建工程", 570, 260);
-        label(panel, "工程名称", 25, 52, BLACK);
-        var name = input(panel, "project_name", "新建工程", 155, 45, 380, 28);
-        label(panel, "盘内工程路径", 25, 104, BLACK);
+        var panel = modal(I18n.get("screen.kuayue.compiler.new_project"), 570, 260);
+        label(panel, I18n.get("screen.kuayue.compiler.project_name"), 25, 52, BLACK);
+        var name = input(panel, "project_name",
+                        I18n.get("screen.kuayue.compiler.new_project"), 155, 45, 380, 28);
+        label(panel,
+                I18n.get("screen.kuayue.compiler.project_path_on_the_work_disk"), 25, 104, BLACK);
         var path = input(panel, "project_path", path(), 155, 97, 380, 28);
         button(
                 panel,
                 "new_confirm",
-                "新建",
+                I18n.get("screen.kuayue.compiler.create"),
                 305,
                 195,
                 100,
@@ -1266,17 +1189,19 @@ final class CompilerLayout {
                     send(NEW, null, name.getValue(), path.getValue());
                     dismissDialog();
                 });
-        button(panel, "new_cancel", "取消", 430, 195, 100, 30, this::dismissDialog);
+        button(panel, "new_cancel",
+                I18n.get("screen.kuayue.compiler.cancel"), 430, 195, 100, 30, this::dismissDialog);
     }
 
     private void pathDialog(String title, String current, Consumer<String> accept) {
         var panel = modal(title, 620, 210);
-        label(panel, "工作盘内相对路径", 25, 50, BLACK);
+        label(panel,
+                I18n.get("screen.kuayue.compiler.relative_path_on_the_work_disk"), 25, 50, BLACK);
         var field = input(panel, "path", current, 25, 78, 570, 30);
         button(
                 panel,
                 "path_confirm",
-                "确定",
+                I18n.get("screen.kuayue.compiler.ok"),
                 350,
                 150,
                 110,
@@ -1285,7 +1210,8 @@ final class CompilerLayout {
                     accept.accept(field.getValue());
                     dismissDialog();
                 });
-        button(panel, "path_cancel", "取消", 480, 150, 110, 30, this::dismissDialog);
+        button(panel, "path_cancel",
+                I18n.get("screen.kuayue.compiler.cancel"), 480, 150, 110, 30, this::dismissDialog);
     }
 
     private String stationNumber(UUID id) {
@@ -1306,165 +1232,99 @@ final class CompilerLayout {
     }
 
     private void importDialog(ImportDraft draft) {
-        var options = LkjWorkspaceClient.view == null ? List.<cn.kycraft.kuayue.driving.survey.LkjSurveyImport.ImportOption>of()
-                : LkjWorkspaceClient.view.importOptions();
+        var options =
+                workspace.view == null ? List.<cn.kycraft.kuayue.driving.survey.LkjSurveyImport.ImportOption>of()
+                : workspace.view.importOptions();
         if (options.isEmpty()) {
-            message("导入当前测绘文件", "没有可导入的完整路线。请先保存线路、车站及相连的上下行测绘资料。");
+            message(
+                    I18n.get("screen.kuayue.compiler.import_the_bound_survey_document"),
+                    I18n.get(
+                            "screen.kuayue.compiler.no_complete_routes_are_available_save_the_line_stations_and_conn"));
             return;
         }
-        var panel = modal("导入当前测绘文件", 1000, 570);
-        label(panel, "选择线路、起止站和上下行实际路线，建立一个新交路。", 24, 42, BLACK);
-        label(panel, "上行线路", 24, 85, BLACK);
-        label(panel, "下行线路", 510, 85, BLACK);
+        var panel = modal(
+                        I18n.get("screen.kuayue.compiler.import_the_bound_survey_document"), 1000, 570);
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.choose_lines_endpoints_and_actual_routes_in_both_directions_to_c"), 24, 42, BLACK);
+        label(panel, I18n.get("screen.kuayue.compiler.up_line"), 24, 85, BLACK);
+        label(panel, I18n.get("screen.kuayue.compiler.down_line"), 510, 85, BLACK);
         var upLines = options.stream().filter(option -> option.direction() == LkjData.LineDirection.UP)
-                .map(option -> new ReferenceOption(option.lineId().toString(), option.lineName())).distinct().toList();
+                .map(option -> new CompilerReferencePicker.Option(option.lineId().toString(), option.lineName())).distinct().toList();
         var downLines = options.stream().filter(option -> option.direction() == LkjData.LineDirection.DOWN)
-                .map(option -> new ReferenceOption(option.lineId().toString(), option.lineName())).distinct().toList();
+                .map(option -> new CompilerReferencePicker.Option(option.lineId().toString(), option.lineName())).distinct().toList();
         referenceField(panel, "import_up_line", draft.upLine, upLines, 24, 106, 460, 27,
                 value -> { draft.upLine = value; draft.start = draft.end = draft.up = draft.down = ""; importDialog(draft); });
         referenceField(panel, "import_down_line", draft.downLine, downLines, 510, 106, 460, 27,
                 value -> { draft.downLine = value; draft.down = ""; importDialog(draft); });
         var upper = options.stream().filter(option -> option.direction() == LkjData.LineDirection.UP
                 && option.lineId().toString().equals(draft.upLine)).toList();
-        label(panel, "上行起始站", 24, 157, BLACK);
-        label(panel, "上行终到站", 510, 157, BLACK);
+        label(panel, I18n.get("screen.kuayue.compiler.up_origin_station"), 24, 157, BLACK);
+        label(panel, I18n.get("screen.kuayue.compiler.up_destination_station"), 510, 157, BLACK);
         referenceField(panel, "import_start", draft.start,
-                upper.stream().map(option -> new ReferenceOption(option.startStationId().toString(), option.startStationName())).distinct().toList(),
+                upper.stream().map(option -> new CompilerReferencePicker.Option(option.startStationId().toString(), option.startStationName())).distinct().toList(),
                 24, 178, 460, 27,
                 value -> { draft.start = value; draft.end = draft.up = draft.down = ""; importDialog(draft); });
         referenceField(panel, "import_end", draft.end,
                 upper.stream().filter(option -> option.startStationId().toString().equals(draft.start))
-                        .map(option -> new ReferenceOption(option.endStationId().toString(), option.endStationName())).distinct().toList(),
+                        .map(option -> new CompilerReferencePicker.Option(option.endStationId().toString(), option.endStationName())).distinct().toList(),
                 510, 178, 460, 27,
                 value -> { draft.end = value; draft.up = draft.down = ""; importDialog(draft); });
-        label(panel, "上行路线", 24, 229, BLACK);
-        label(panel, "下行路线（反向起止站）", 510, 229, BLACK);
+        label(panel, I18n.get("screen.kuayue.compiler.up_route"), 24, 229, BLACK);
+        label(panel,
+                I18n.get("screen.kuayue.compiler.down_route_with_reversed_endpoints"), 510, 229, BLACK);
         var upPaths = upper.stream().filter(option -> option.startStationId().toString().equals(draft.start)
                         && option.endStationId().toString().equals(draft.end))
-                .map(option -> new ReferenceOption(option.id().toString(), option.pathName() + " · " + number(option.length()) + "m")).toList();
+                .map(option -> new CompilerReferencePicker.Option(option.id().toString(), option.pathName() + " · " + number(option.length()) + "m")).toList();
         var downPaths = options.stream().filter(option -> option.direction() == LkjData.LineDirection.DOWN
                         && option.lineId().toString().equals(draft.downLine)
                         && option.startStationId().toString().equals(draft.end) && option.endStationId().toString().equals(draft.start))
-                .map(option -> new ReferenceOption(option.id().toString(), option.pathName() + " · " + number(option.length()) + "m")).toList();
+                .map(option -> new CompilerReferencePicker.Option(option.id().toString(), option.pathName() + " · " + number(option.length()) + "m")).toList();
         referenceField(panel, "import_up_path", draft.up, upPaths, 24, 250, 460, 27, value -> draft.up = value);
         referenceField(panel, "import_down_path", draft.down, downPaths, 510, 250, 460, 27, value -> draft.down = value);
-        label(panel, "新交路名称", 24, 312, BLACK);
+        label(panel, I18n.get("screen.kuayue.compiler.new_journey_name"), 24, 312, BLACK);
         var name = input(panel, "import_name", draft.name, 160, 305, 810, 28);
         name.addEventListener(UIEvents.TICK, event -> draft.name = name.getValue());
-        label(panel, "两行分别读取所选实际路线，既有交路与人工编辑保留。", 24, 370, BLACK);
-        label(panel, "编译时检查并导出工程全部交路，无需再次选择起止站。", 24, 398, BLACK);
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.read_each_selected_route_independently_and_preserve_existing_jou"), 24, 370, BLACK);
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.validation_and_export_include_every_journey_no_additional_endpoi"), 24, 398, BLACK);
         var error = new UIElement();
         at(panel, error, 24, 444, 940, 24);
         String[] problem = {""};
         paint(error, p -> p.text(problem[0], 0, 0, 0xffb00000));
-        button(panel, "import_confirm", "建立交路", 710, 510, 120, 32, () -> {
+        button(panel, "import_confirm",
+                I18n.get("screen.kuayue.compiler.create_journey"), 710, 510, 120, 32, () -> {
             if (draft.up.isBlank() || draft.down.isBlank()) {
-                problem[0] = "请选择上下行的完整路线。";
+                problem[0] =
+                                I18n.get(
+                                        "screen.kuayue.compiler.select_complete_routes_in_both_directions");
                 return;
             }
             send(IMPORT, null, draft.up, draft.down, name.getValue());
             dismissDialog();
         });
-        button(panel, "import_cancel", "取消", 850, 510, 120, 32, this::dismissDialog);
+        button(panel, "import_cancel",
+                I18n.get("screen.kuayue.compiler.cancel"), 850, 510, 120, 32, this::dismissDialog);
     }
 
-    private record ReferenceOption(String id, String label) {}
-
-    private Supplier<String> referenceField(
-            UIElement parent, String id, String value, List<ReferenceOption> options,
-            int x, int y, int w, int h) {
+    private CompilerReferencePicker referenceField(UIElement parent, String id, String value,
+            List<CompilerReferencePicker.Option> options, int x, int y, int w, int h) {
         return referenceField(parent, id, value, options, x, y, w, h, ignored -> {});
     }
-
-    /** Filtering changes the candidate list; only picking an explicit object changes the value. */
-    private Supplier<String> referenceField(
-            UIElement parent, String id, String value, List<ReferenceOption> options,
-            int x, int y, int w, int h, Consumer<String> changed) {
-        String[] selectedId = {value};
-        var popup = new UIElement();
-        int popupHeight = 204;
-        at(parent, popup, x, y + h, w, popupHeight);
-        popup.style(style -> style.zIndex(60));
-        paint(popup, p -> p.frame(0, 0, w, popupHeight, false));
-        var filter = input(popup, id + "_filter", "", 4, 4, w - 8, 25);
-        var results = new UIElement();
-        at(popup, results, 3, 33, w - 6, 168);
-        int[] page = {0};
-        String[] previous = {null};
-        Runnable redraw = () -> {
-            results.clearAllChildren();
-            String query = filter.getValue().strip().toLowerCase(java.util.Locale.ROOT);
-            var matches = options.stream().filter(option -> option.label().toLowerCase(java.util.Locale.ROOT).contains(query)).toList();
-            page[0] = Math.clamp(page[0], 0, Math.max(0, matches.size() - 7));
-            for (int i = 0; i < 7 && page[0] + i < matches.size(); i++) {
-                var option = matches.get(page[0] + i);
-                button(results, id + "_option_" + i, fit(option.label(), w - 14), 0, i * 24, w - 6, 24, false,
-                        () -> {
-                            selectedId[0] = option.id();
-                            popup.setDisplay(false);
-                            changed.accept(option.id());
-                        });
-            }
-            if (matches.isEmpty()) label(results, "没有匹配对象", 5, 5, SHADOW);
-        };
-        filter.addEventListener(UIEvents.TICK, event -> {
-            if (!filter.getValue().equals(previous[0])) {
-                previous[0] = filter.getValue();
-                page[0] = 0;
-                redraw.run();
-            }
-        });
-        results.addEventListener(UIEvents.MOUSE_WHEEL, event -> {
-            page[0] += event.deltaY > 0 ? -3 : 3;
-            redraw.run();
-            event.stopPropagation();
-        });
-        var control = button(parent, id, "", x, y, w, h, () -> {
-            popup.setDisplay(!popup.isDisplayed());
-            if (popup.isDisplayed()) { redraw.run(); filter.focus(); }
-        });
-        paint(control, p -> {
-            p.frame(0, 0, w, h, true);
-            String text = options.stream().filter(option -> option.id().equals(selectedId[0]))
-                    .map(ReferenceOption::label).findFirst()
-                    .orElse(selectedId[0].isBlank() ? "请选择…" : "引用已失效，请重新选择");
-            p.text(fit(text, w - 25), 5, (h - 14) / 2, BLACK);
-            p.arrow(w - 17, h / 2, false, BLACK);
-        });
-        popup.setDisplay(false);
-        // The control owns its selection state, so a caller that recomputes the candidate list must
-        // be able to push the resolved identity back in; returning only a getter left it stale.
-        control.setId(id);
-        selectionSetters.put(control, next -> {
-            selectedId[0] = next == null ? "" : next;
-            if (popup.isDisplayed()) redraw.run();
-        });
-        return () -> selectedId[0];
-    }
-
-    private UIElement referenceControl(UIElement parent, String id) {
-        for (var child : parent.getChildren()) if (id.equals(child.getId())) return child;
-        return null;
-    }
-
-    /** Push a resolved identity into a reference control without reopening its popup. */
-    private void setReference(UIElement control, String value) {
-        var setter = selectionSetters.get(control);
-        if (setter != null) setter.accept(value);
-    }
-
-    private static String fit(String text, int width) {
-        if (textWidth(text) <= width) return text;
-        while (!text.isEmpty() && textWidth(text + "…") > width) text = text.substring(0, text.length() - 1);
-        return text + "…";
+    private CompilerReferencePicker referenceField(UIElement parent, String id, String value,
+            List<CompilerReferencePicker.Option> options, int x, int y, int w, int h, Consumer<String> changed) {
+        return new CompilerReferencePicker(parent, id, value, options, x, y, w, h, changed);
     }
 
     private String signalLabel(UUID id) {
         var current = currentRoute();
-        if (current == null || id == null) return "未关联";
+        if (current == null || id == null) return I18n.get("screen.kuayue.compiler.unlinked");
         return current.signals().stream().filter(signal -> signal.id().equals(id))
                 .map(CompilerLayout::signalDescription)
-                .findFirst().orElse("引用已失效");
+                .findFirst().orElse(I18n.get("screen.kuayue.compiler.invalid_reference"));
     }
 
     private static String signalDescription(LkjData.Signal signal) {
@@ -1474,29 +1334,32 @@ final class CompilerLayout {
 
     private String signalLabel(String id) {
         try { return signalLabel(UUID.fromString(id)); }
-        catch (IllegalArgumentException ignored) { return "未关联"; }
+        catch (IllegalArgumentException ignored) { return I18n.get("screen.kuayue.compiler.unlinked"); }
     }
 
     private String choiceLabel(String id) {
         var current = currentRoute();
-        if (current == null) return "未关联";
+        if (current == null) return I18n.get("screen.kuayue.compiler.unlinked");
         return current.connections().stream().flatMap(connection -> connection.choices().stream())
                 .filter(choice -> choice.id().toString().equals(id)).map(choice -> choice.number() + " " + choice.name())
-                .findFirst().orElse("未关联");
+                .findFirst().orElse(I18n.get("screen.kuayue.compiler.unlinked"));
     }
 
     private String routeLabel(String id) {
         return project().routes().stream().filter(target -> target.id().toString().equals(id))
-                .map(target -> project().journeyFor(target.id()).map(journey -> journey.number() + "号交路 ").orElse("")
-                        + (target.lineDirection() == LkjData.LineDirection.UP ? "上行 " : "下行 ") + target.name())
-                .findFirst().orElse("未关联");
+                .map(target -> project().journeyFor(target.id()).map(journey -> journey.number() + I18n.get(
+                                                                                "screen.kuayue.compiler.journey_159")).orElse("")
+                        + (target.lineDirection() == LkjData.LineDirection.UP ? I18n.get("screen.kuayue.compiler.up_160")
+                                                : I18n.get("screen.kuayue.compiler.down_161")) + target.name())
+                .findFirst().orElse(I18n.get("screen.kuayue.compiler.unlinked"));
     }
 
     private String trackLabel(String id) {
         for (var route : project().routes())
             for (var track : route.tracks())
-                if (track.id().toString().equals(id)) return track.number() + "道 " + track.name();
-        return "股道引用已失效";
+                if (track.id().toString().equals(id)) return track.number() + I18n.get("screen.kuayue.compiler.track_162")
+                            + track.name();
+        return I18n.get("screen.kuayue.compiler.invalid_track_reference");
     }
 
     private LkjData.Track track(String id) {
@@ -1518,10 +1381,13 @@ final class CompilerLayout {
 
     /** The 支 button acts on the Shift-selected stocks, or on the currently selected record. */
     private void openBranchDialog() {
-        var selectedRow = selected >= 0 && selected < rows().size() ? rows().get(selected) : null;
+        var selectedRow = table.selected() >= 0 && table.selected() < rows().size() ? rows().get(table.selected()) : null;
         var fallback = selectedRow == null ? null : trackOf(selectedRow);
         if (selectedTracks.isEmpty() && fallback == null) {
-            message("支线配置", "请先选中一条股道记录，或用 Shift 多选股道后再进入支线。");
+            message(
+                    I18n.get("screen.kuayue.compiler.branch_configuration"),
+                    I18n.get(
+                            "screen.kuayue.compiler.select_a_track_record_or_shift_click_several_tracks_before_confi"));
             return;
         }
         // A single selected stock edits its own branch row when one is highlighted; otherwise the
@@ -1546,10 +1412,13 @@ final class CompilerLayout {
      */
     private void branchDialog(String trackId, String choiceId) {
         var track = track(trackId);
-        var panel = modal(choiceId.isBlank() ? "新增支线" : "编辑支线", 940, 510);
+        var panel = modal(choiceId.isBlank() ? I18n.get("screen.kuayue.compiler.add_branch")
+                                : I18n.get("screen.kuayue.compiler.edit_branch"), 940, 510);
         if (track == null) {
-            label(panel, "请先在股道记录中选择一条股道。", 25, 60, BLACK);
-            button(panel, "branch_return", "返回", 400, 400, 120, 32, this::dismissDialog);
+            label(panel,
+                    I18n.get("screen.kuayue.compiler.select_a_track_record_first"), 25, 60, BLACK);
+            button(panel, "branch_return",
+                    I18n.get("screen.kuayue.compiler.back"), 400, 400, 120, 32, this::dismissDialog);
             return;
         }
         var current = choiceId.isBlank()
@@ -1570,9 +1439,13 @@ final class CompilerLayout {
         String[] direction = {target == null ? (down ? "DOWN" : "UP") : target.lineDirection().name()};
         String[] signal = {current == null ? "" : signalIdOf(current, track)};
         var stocks = branchSelection(track);
-        label(panel, "来源股道：" + stocks.stream().map(id -> trackLabel(id.toString()))
+        label(panel,
+                I18n.get("screen.kuayue.compiler.source_tracks")
+                        + stocks.stream().map(id -> trackLabel(id.toString()))
                 .collect(java.util.stream.Collectors.joining("、")), 24, 38, BLACK);
-        label(panel, "支线号（正数；00 本线记录由软件自动保留，不在此填写）", 24, 78, BLACK);
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.branch_number_greater_than_zero_the_software_maintains_the_00_ma"), 24, 78, BLACK);
         var numberField = input(panel, "branch_number", number[0], 620, 72, 120, 26);
         numberField.setTextValidator(text -> text.matches("[0-9]{1,4}"));
         // Cross-stock repeats are only a hint, shown right under the number as it is typed.
@@ -1580,14 +1453,15 @@ final class CompilerLayout {
         at(panel, hint, 24, 98, 880, 18);
         String[] hintText = {""};
         paint(hint, p -> p.text(hintText[0], 0, 0, 0xffa06000));
-        label(panel, "目标交路号", 24, 124, BLACK);
+        label(panel, I18n.get("screen.kuayue.compiler.target_journey_number"), 24, 124, BLACK);
         var journeyField = input(panel, "branch_journey", journey[0], 620, 118, 120, 26);
         journeyField.setTextValidator(text -> text.matches("[0-9]{0,3}"));
-        label(panel, "目标行别（默认当前行别，可切换）", 24, 170, BLACK);
+        label(panel,
+                I18n.get("screen.kuayue.compiler.target_direction_initially_the_current_direction"), 24, 170, BLACK);
         var directionField = choice(panel, "branch_direction", direction[0], List.of("DOWN", "UP"),
                 620, 164, 120, 26);
-        label(panel, "目标出站信号机", 24, 216, BLACK);
-        var candidates = new ArrayList<ReferenceOption>();
+        label(panel, I18n.get("screen.kuayue.compiler.target_exit_signal"), 24, 216, BLACK);
+        var candidates = new ArrayList<CompilerReferencePicker.Option>();
         var signalField = referenceField(panel, "branch_signal", signal[0], candidates,
                 620, 210, 300, 26, value -> signal[0] = value);
         var problem = new UIElement();
@@ -1622,26 +1496,35 @@ final class CompilerLayout {
             } catch (RuntimeException ignored) {
                 /* Invalid input keeps the list empty and is reported on confirm. */
             }
-            // The displayed popup reads this live list, so replacing its contents is enough to
-            // refresh the visible candidates without rebuilding the control.
+                    // The displayed popup reads this live list, so replacing its contents is enough
+                    // to
+                    // refresh the visible candidates without rebuilding the control.
             candidates.clear();
-            for (var option : resolved) candidates.add(new ReferenceOption(option.id(), option.label()));
-            // A still-present choice wins; otherwise only the unique same-named target defaults,
-            // and several identical names (even at one coordinate) stay blank for an explicit pick.
-            var implicit = line == null
+            for (var option : resolved) candidates.add(new CompilerReferencePicker.Option(option.id(), option.label()));
+                    // A still-present choice wins; otherwise only the unique same-named target
+                    // defaults,
+                    // and several identical names (even at one coordinate) stay blank for an
+                    // explicit pick.
+                    var implicit = line == null
                     ? java.util.Optional.<LkjData.Signal>empty()
                     : LkjBranches.implicitTarget(project(), track, wanted, line);
             String chosen = CompilerBranches.nextSelection(signal[0], resolved, implicit);
             if (!chosen.equals(signal[0])) {
                 signal[0] = chosen;
-                var control = referenceControl(panel, "branch_signal");
-                if (control != null) setReference(control, chosen);
+                signalField.select(chosen);
             }
         });
-        label(panel, "同名信号机多于一个时不自动选择，必须手动指定。", 24, 262, BLUE);
-        label(panel, "目标必须是目标交路上的出站信号机，并与来源股道同站。", 24, 288, BLUE);
-        label(panel, "确认后一次绑定到全部选中股道；各股道之后可逐行编辑。", 24, 314, BLUE);
-        button(panel, "branch_confirm", "确定", 680, 440, 110, 32, () -> {
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.signals_with_duplicate_names_require_manual_selection"), 24, 262, BLUE);
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.the_target_must_be_an_exit_signal_on_the_target_journey_at_the_s"), 24, 288, BLUE);
+        label(panel,
+                I18n.get(
+                        "screen.kuayue.compiler.apply_to_all_selected_tracks_each_track_can_be_edited_independen"), 24, 314, BLUE);
+        button(panel, "branch_confirm",
+                I18n.get("screen.kuayue.compiler.ok"), 680, 440, 110, 32, () -> {
             number[0] = numberField.getValue();
             journey[0] = journeyField.getValue();
             direction[0] = directionField.get();
@@ -1651,7 +1534,9 @@ final class CompilerLayout {
                 draft = new LkjBranchEdits.Draft(number[0], journey[0], direction[0],
                         signal[0].isBlank() ? null : UUID.fromString(signal[0]));
             } catch (IllegalArgumentException invalid) {
-                message[0] = "目标出站信号机引用无效";
+                message[0] =
+                                I18n.get(
+                                        "screen.kuayue.compiler.invalid_target_exit_signal_reference");
                 return;
             }
             var result = choiceId.isBlank()
@@ -1665,7 +1550,8 @@ final class CompilerLayout {
             dismissDialog();
             sendBranch(choiceId.isBlank() ? "apply" : "update", stocks, choiceId, draft);
         });
-        button(panel, "branch_cancel", "取消", 800, 440, 110, 32, this::dismissDialog);
+        button(panel, "branch_cancel",
+                I18n.get("screen.kuayue.compiler.cancel"), 800, 440, 110, 32, this::dismissDialog);
     }
 
     /** Shift-selected stocks, or only this stock when the dialog was opened for one row. */
@@ -1693,11 +1579,12 @@ final class CompilerLayout {
     private void sendBranchEdit(String action, UUID trackId, String choiceId) {
         if (recordRequest.pending()) return;
         localStatus = "";
-        if (recordRequest.submit(() -> LkjWorkspaceClient.action(BRANCH, routeId,
+        if (recordRequest.submit(() ->
+                        workspace.action(BRANCH, routeId,
                 action, trackId.toString(), choiceId, "", "", "", ""))) {
             properties.setDisplay(false);
             branchListSelected = -1;
-            localStatus = "正在处理记录…";
+            localStatus = I18n.get("screen.kuayue.compiler.processing_record");
         }
     }
 
@@ -1709,67 +1596,32 @@ final class CompilerLayout {
         if (recordRequest.pending()) return;
         localStatus = "";
         var ids = tracks.stream().map(UUID::toString).collect(java.util.stream.Collectors.joining(","));
-        if (recordRequest.submit(() -> LkjWorkspaceClient.action(BRANCH, routeId,
+        if (recordRequest.submit(() ->
+                        workspace.action(BRANCH, routeId,
                 action, ids, choiceId, draft.number(), draft.journey(), draft.direction(),
                 draft.signalId() == null ? "" : draft.signalId().toString()))) {
             properties.setDisplay(false);
-            localStatus = "正在处理记录…";
+            localStatus = I18n.get("screen.kuayue.compiler.processing_record");
         }
     }
 
-    private List<ReferenceOption> references(Row row, int field, List<String> values) {
-        Kind kind = row.kind();
-        var current = currentRoute();
-        if (current == null) return List.of();
-        if (kind == Kind.TRACK && field == 5 && row.index() >= 0) {
-            var track = current.tracks().get(row.index());
-            var path = project().route(track.pathRouteId()).orElse(current);
-            return path.signals().stream().filter(signal -> signal.kind() == LkjData.SignalKind.EXIT)
-                    .filter(signal -> signal.direction() == path.direction())
-                    .filter(signal -> values.getFirst().equals(String.valueOf(signal.stationId())))
-                    .map(signal -> new ReferenceOption(signal.id().toString(), signalDescription(signal))).toList();
-        }
-        if (kind == Kind.CORRECTION && field == 0 || kind == Kind.CONNECTION && field < 2
-                || kind == Kind.COMBINATION && field == 0
-                || kind == Kind.TRACK && field >= 4 && field <= 6) {
-            return current.signals().stream()
-                    .filter(signal -> signal.direction() == current.direction())
-                    .filter(signal -> kind != Kind.TRACK
-                            || values.getFirst().equals(String.valueOf(signal.stationId())))
-                    .filter(signal -> kind != Kind.TRACK || field == 4 && signal.kind() == LkjData.SignalKind.ENTRY
-                            || field != 4 && signal.kind() == LkjData.SignalKind.EXIT)
-                    .map(signal -> new ReferenceOption(signal.id().toString(), signalDescription(signal))).toList();
-        }
-        if (kind == Kind.SIGNAL && field == 4 || kind == Kind.TRACK && field == 0 || kind == Kind.BOUNDARY && field == 0) {
-            var choices = new ArrayList<ReferenceOption>();
-            choices.add(new ReferenceOption("", "未关联车站"));
-            for (var station : project().stations()) choices.add(new ReferenceOption(station.id().toString(),
-                    station.number() + " · " + station.name() + " · " + station.id().toString().substring(0, 8)));
-            return choices;
-        }
-        if ((kind == Kind.CHOICE || kind == Kind.COMBINATION) && field == 3) {
-            return project().routes().stream().map(target -> new ReferenceOption(target.id().toString(),
-                    project().journeyFor(target.id()).map(journey -> journey.number() + "号交路 " + journey.name()).orElse(target.name())
-                            + " · " + (target.lineDirection() == LkjData.LineDirection.UP ? "上行" : "下行")
-                            + " · " + target.name() + " · " + number(target.length()) + "m")).toList();
-        }
-        if (kind == Kind.COMBINATION && (field == 1 || field == 2)) {
-            var wanted = field == 1 ? LkjData.ChoiceKind.BRANCH : LkjData.ChoiceKind.SIDING;
-            return current.connections().stream()
-                    .filter(connection -> connection.switchSignalId().toString().equals(values.getFirst()) && connection.kind() == wanted)
-                    .flatMap(connection -> connection.choices().stream())
-                    .map(option -> new ReferenceOption(option.id().toString(), option.number() + " · " + option.name()
-                            + " · " + option.id().toString().substring(0, 8))).toList();
-        }
-        if (kind == Kind.CHOICE && field == 0) {
-            var choices = new ArrayList<ReferenceOption>();
-            for (int i = 0; i < current.connections().size(); i++) {
-                var connection = current.connections().get(i);
-                choices.add(new ReferenceOption("" + (i + 1), signalLabel(connection.previousSignalId()) + " → " + signalLabel(connection.switchSignalId())));
-            }
-            return choices;
-        }
-        return List.of();
+    private List<CompilerReferencePicker.Option> references(Row row, String field, java.util.Map<String, String> values) {
+        return LkjRecordReferences.query(project(), routeId, row, field, values).stream()
+                .map(option -> new CompilerReferencePicker.Option(option.value(), referenceLabel(option)))
+                .toList();
+    }
+    private String referenceLabel(LkjRecordReferences.Option option) {
+        return switch (option.type()) {
+            case STATION -> project().stations().stream().filter(station -> station.id().toString().equals(option.value()))
+                    .map(station -> station.number() + " · " + station.name()).findFirst()
+                    .orElse(I18n.get("screen.kuayue.compiler.no_linked_station"));
+            case ROUTE -> routeLabel(option.value());
+            case SIGNAL -> project().routes().stream().flatMap(route -> route.signals().stream())
+                    .filter(signal -> signal.id().toString().equals(option.value())).map(CompilerLayout::signalDescription)
+                    .findFirst().orElse(option.value());
+            case CONNECTION -> option.description();
+            default -> choiceLabel(option.value());
+        };
     }
 
     private void newRecord(Kind kind) {
@@ -1778,23 +1630,15 @@ final class CompilerLayout {
 
     private void newRecord(Kind kind, String subtype) {
         if (recordRequest.pending()) return;
-        selected = -1;
-        offset = 0;
-        var values = new ArrayList<String>(Collections.nCopies(kind.fields.size(), ""));
-        for (int i = 0; i < kind.fields.size(); i++) {
-            String f = kind.fields.get(i);
-            if (f.contains("FORWARD")) values.set(i, currentRoute() == null ? "FORWARD" : currentRoute().direction().name());
-            if (f.contains("true/false")) values.set(i, "false");
+        table.clearSelection();
+        table.offset(0);
+        var values = new ArrayList<String>();
+        for (var field : LkjRecordSchema.fields(kind)) {
+            values.add(field.type() == LkjRecordSchema.Type.DIRECTION && currentRoute() != null
+                    ? currentRoute().direction().name() : field.initial());
         }
-        if (kind == Kind.SIGNAL) values.set(1, "BLOCK");
-        if (kind == Kind.CONNECTION) {
-            values.set(2, "BRANCH");
-            values.set(3, "0");
-        }
-        if (kind == Kind.FACILITY) values.set(0, "TUNNEL");
-        if (kind == Kind.MILEAGE) values.set(3, "1");
         if (!subtype.isBlank()) values.set(kind == Kind.SIGNAL ? 1 : 0, subtype);
-        form(new Row(kind, -1, "新增 " + kind.label, values));
+        form(new Row(kind, -1, I18n.get("screen.kuayue.compiler.add") + kindLabel(kind), values));
     }
 
     private void form(Row row) {
@@ -1814,29 +1658,40 @@ final class CompilerLayout {
     private void branchForm(Row row) {
         properties.clearAllChildren();
         var values = row.values();
-        label(properties, "支线记录", 12, 12, BLACK);
-        label(properties, fit(values.get(7), 570), 12, 34, BLUE);
-        label(properties, "来源股道：" + trackLabel(values.get(0)), 12, 66, BLACK);
-        label(properties, "支线号：" + values.get(2) + "　目标交路 " + values.get(3)
-                + "　" + (values.get(4).equals("UP") ? "上行" : "下行"), 12, 90, BLACK);
-        button(properties, "record_apply", "编辑支线", 230, SAVE_Y, 140, 30,
+        label(properties, I18n.get("screen.kuayue.compiler.branch_record"), 12, 12, BLACK);
+        label(properties, fit(branchDescription(row), 570), 12, 34, BLUE);
+        label(properties,
+                I18n.get("screen.kuayue.compiler.source_tracks") + trackLabel(values.get(0)), 12, 66, BLACK);
+        label(properties,
+                I18n.get("screen.kuayue.compiler.branch_number")
+                        + values.get(2) + I18n.get("screen.kuayue.compiler.target_journey")
+                        + values.get(3)
+                + "　" + (values.get(4).equals("UP") ? I18n.get("screen.kuayue.compiler.up")
+                                : I18n.get("screen.kuayue.compiler.down")), 12, 90, BLACK);
+        button(properties, "record_apply",
+                I18n.get("screen.kuayue.compiler.edit_branch"), 230, SAVE_Y, 140, 30,
                 () -> branchDialog(values.get(0), values.get(1)));
-        button(properties, "record_delete", "删除支线", 395, SAVE_Y, 140, 30,
-                () -> confirm("删除支线", "删除后检查会指出相关无效引用。",
+        button(properties, "record_delete",
+                I18n.get("screen.kuayue.compiler.delete_branch"), 395, SAVE_Y, 140, 30,
+                () -> confirm(
+                                I18n.get("screen.kuayue.compiler.delete_branch"),
+                                I18n.get(
+                                        "screen.kuayue.compiler.validation_will_report_references_affected_by_this_deletion"),
                         this::sendBranchDelete));
 
     }
 
     private void sendBranchDelete() {
         if (recordRequest.pending()) return;
-        var selectedRow = selected >= 0 && selected < rows().size() ? rows().get(selected) : null;
+        var selectedRow = table.selected() >= 0 && table.selected() < rows().size() ? rows().get(table.selected()) : null;
         if (selectedRow == null || selectedRow.kind() != Kind.BRANCH) return;
         var values = selectedRow.values();
         localStatus = "";
-        if (recordRequest.submit(() -> LkjWorkspaceClient.action(BRANCH, routeId, "delete",
+        if (recordRequest.submit(() ->
+                        workspace.action(BRANCH, routeId, "delete",
                 values.get(0), values.get(1), "", "", "", ""))) {
             properties.setDisplay(false);
-            localStatus = "正在处理记录…";
+            localStatus = I18n.get("screen.kuayue.compiler.processing_record");
         }
     }
 
@@ -1853,13 +1708,19 @@ final class CompilerLayout {
         String initialFrom = mappedFrom ? kilometre(number(from)) : number(from);
         String initialTo = mappedTo ? kilometre(number(to)) : number(to);
         String initialDistance = passedDistance(row);
-        label(properties, name + "起点" + (mappedFrom ? "公里标" : "位置(m)"), 12, 12, BLACK);
+        label(properties, name + I18n.get("screen.kuayue.compiler.start")
+                        + (mappedFrom ? I18n.get("screen.kuayue.compiler.mileage_184")
+                                : I18n.get("screen.kuayue.compiler.position_m")), 12, 12, BLACK);
         var start = input(properties, "facility_start", initialFrom, 25, 31, 75, 20);
-        label(properties, name + "终点" + (mappedTo ? "公里标" : "位置(m)"), 12, 61, BLACK);
+        label(properties, name + I18n.get("screen.kuayue.compiler.end_186")
+                        + (mappedTo ? I18n.get("screen.kuayue.compiler.mileage_184")
+                                : I18n.get("screen.kuayue.compiler.position_m")), 12, 61, BLACK);
         var end = input(properties, "facility_end", initialTo, 25, 78, 75, 20);
-        label(properties, "起点越过信号机距离", 12, 119, BLUE);
+        label(properties,
+                I18n.get("screen.kuayue.compiler.distance_from_start_to_passed_signal"), 12, 119, BLUE);
         var distance = input(properties, "facility_distance", initialDistance, 134, 117, 48, 20);
-        button(properties, "record_apply", "保存记录", 230, 430, 140, 32, () -> {
+        button(properties, "record_apply",
+                I18n.get("screen.kuayue.compiler.save_record"), 230, 430, 140, 32, () -> {
             try {
                 double startAt = start.getValue().equals(initialFrom) ? from
                         : mappedFrom ? CompilerRows.positionAtKilometre(current, Double.parseDouble(start.getValue()))
@@ -1868,214 +1729,189 @@ final class CompilerLayout {
                     double byDistance = from + current.direction().sign()
                             * (Double.parseDouble(distance.getValue()) - Double.parseDouble(initialDistance));
                     if (!start.getValue().equals(initialFrom) && Math.abs(startAt - byDistance) > 0.001)
-                        throw new IllegalArgumentException("起点与越过距离不一致，请核对。");
+                        throw new IllegalArgumentException(
+                                        I18n.get(
+                                                "screen.kuayue.compiler.start_position_and_passed_signal_distance_disagree_review_the_va"));
                     startAt = byDistance;
                 }
                 double endAt = end.getValue().equals(initialTo) ? to
                         : mappedTo ? CompilerRows.positionAtKilometre(current, Double.parseDouble(end.getValue()))
                         : Double.parseDouble(end.getValue());
                 if (!Double.isFinite(startAt) || !Double.isFinite(endAt))
-                    throw new IllegalArgumentException("位置必须为有效数值。");
-                send(EDIT, routeId, row.kind().name(), "" + row.index(), values.get(0), values.get(1),
-                        number(forward ? startAt : endAt), number(forward ? endAt : startAt));
+                    throw new IllegalArgumentException(
+                                    I18n.get(
+                                            "screen.kuayue.compiler.position_must_be_a_valid_number"));
+                var fields = java.util.Map.of("kind", values.get(0), "name", values.get(1),
+                        "from", number(forward ? startAt : endAt), "to", number(forward ? endAt : startAt));
+                send(EDIT, routeId, LkjRecordSchema.encode(row.kind(), row.index(), fields).toArray(String[]::new));
             } catch (IllegalArgumentException exception) {
-                message("记录未保存", exception instanceof NumberFormatException ? "请输入有效数值。" : exception.getMessage());
+                message(
+                                I18n.get("screen.kuayue.compiler.record_was_not_saved"), exception instanceof NumberFormatException ? I18n.get("screen.kuayue.compiler.enter_a_valid_number")
+                                        : exception.getMessage());
             }
         });
-        button(properties, "record_delete", "删除记录", 395, 430, 140, 32,
-                () -> confirm("删除记录", "删除后检查会指出相关无效引用。",
+        button(properties, "record_delete",
+                I18n.get("screen.kuayue.compiler.delete_record"), 395, 430, 140, 32,
+                () -> confirm(
+                                I18n.get("screen.kuayue.compiler.delete_record"),
+                                I18n.get(
+                                        "screen.kuayue.compiler.validation_will_report_references_affected_by_this_deletion"),
                         () -> send(DELETE, routeId, row.kind().name(), "" + row.index())));
     }
 
     private void form(Row row, List<String> values, int page) {
-        properties.clearAllChildren();
-        var formPanel = new UIElement();
-        at(properties, formPanel, 0, 0, 614, FIELD_ROWS_END);
-        var fields = new ArrayList<Supplier<String>>();
-        for (var value : values) fields.add(() -> value);
-        List<Integer> order = row.kind() == Kind.TRACK
-                ? List.of(1, 9, 10, 11, 4, 5, 6, 0, 2, 7, 8, 12, 13, 3)
-                : java.util.stream.IntStream.range(0, values.size()).boxed().toList();
-        int perPage = 7;
-        for (int slot = 0; slot < perPage && page * perPage + slot < order.size(); slot++) {
-            int i = order.get(page * perPage + slot);
-            var group = new UIElement();
-            at(formPanel, group, 0, FIELD_TOP + slot * FIELD_SLOT, 610, FIELD_SLOT);
-            var options = choices(row.kind(), i);
-            String labelText = fieldLabel(row.kind(), i);
-            label(group, labelText, 12, 0, BLACK);
-            if ((row.kind() == Kind.CHOICE || row.kind() == Kind.COMBINATION) && i == 5) {
-                label(group, "采用目标径路的经过方向", 25, 20, BLUE);
-                continue;
-            }
-            if (row.kind() == Kind.TRACK && i == 3) {
-                label(group, values.get(i).equals("true") ? "正线" : "侧线", 25, 20, BLUE);
-                continue;
-            }
-            if (isReference(row.kind(), i)) {
-                fields.set(i, referenceField(group, "record_field_" + i, values.get(i), references(row, i, values), 25, 18, 510, 24,
-                        value -> {
-                            if (row.kind() == Kind.COMBINATION && i == 0) {
-                                var changed = new ArrayList<String>();
-                                fields.forEach(field -> changed.add(field.get()));
-                                changed.set(0, value);
-                                changed.set(1, "");
-                                changed.set(2, "");
-                                form(row, changed, page);
-                            }
-                        }));
-            } else if (options.isEmpty()) {
-                var field = input(group, "record_field_" + i, values.get(i), 25, 18,
-                        row.kind() == Kind.SIGNAL && i == 0 || row.kind() == Kind.STATION && i == 1 ? 260 : 180, 24);
-                fields.set(i, field::getValue);
-            } else {
-                fields.set(i, choice(group, "record_field_" + i, values.get(i), options, 25, 18, 180, 24));
-            }
-            if (row.kind() == Kind.SIGNAL && i == 4) {
-                formPanel.addEventListener(UIEvents.TICK, event -> group.setDisplay(!fields.get(1).get().equals("BLOCK")));
-            }
-        }
-        Supplier<List<String>> edited = () -> {
-            var current = new ArrayList<String>();
-            fields.forEach(field -> current.add(field.get()));
-            if (row.kind() == Kind.SIGNAL && current.get(1).equals("BLOCK")) current.set(4, "");
-            if (row.kind() == Kind.CHOICE || row.kind() == Kind.COMBINATION) {
-                project().routes().stream().filter(target -> target.id().toString().equals(current.get(3)))
-                        .findFirst().ifPresent(target -> current.set(5, target.direction().name()));
-            }
-            return current;
-        };
-        if (row.kind() == Kind.TRACK && row.index() >= 0) {
-            var track = currentRoute().tracks().get(row.index());
-            label(properties, fit("股道位置所属径路：" + routeLabel(String.valueOf(track.pathRouteId())), 570), 14, FIELD_ROWS_END, SHADOW);
-        }
-        if (order.size() > perPage) {
-            label(properties, "股道属性 " + (page + 1) + "/" + ((order.size() + perPage - 1) / perPage), 14, PAGER_Y + 6, BLUE);
-            if (page > 0) button(properties, "properties_previous", "上一页", 240, PAGER_Y, 100, 26,
-                    () -> form(row, edited.get(), page - 1));
-            if ((page + 1) * perPage < order.size()) button(properties, "properties_next", "下一页", 355, PAGER_Y, 100, 26,
-                    () -> form(row, edited.get(), page + 1));
-        }
-        button(properties, "record_apply", "保存记录", 230, SAVE_Y, 140, 30, () -> {
-            var args = new ArrayList<String>();
-            args.add(row.kind().name());
-            args.add("" + row.index());
-            args.addAll(edited.get());
-            send(EDIT, routeId, args.toArray(String[]::new));
-        });
-        if (row.index() >= 0) button(properties, "record_delete", "删除记录", 395, SAVE_Y, 140, 30,
-                () -> confirm("删除记录", "删除后检查会指出相关无效引用。",
-                        () -> send(DELETE, routeId, row.kind().name(), "" + row.index())));
-
+        UUID targetRoute = routeId;
+        var context = new CompilerProperties.Context(project(), targetRoute, this::routeLabel,
+                (field, current) -> references(row, field, current),
+                current -> send(EDIT, targetRoute, LkjRecordSchema.encode(row.kind(), row.index(), current).toArray(String[]::new)),
+                () -> confirm(I18n.get("screen.kuayue.compiler.delete_record"),
+                        I18n.get("screen.kuayue.compiler.validation_will_report_references_affected_by_this_deletion"),
+                        () -> send(DELETE, targetRoute, row.kind().name(), Integer.toString(row.index()))));
+        new CompilerProperties(properties, context, row).show(LkjRecordSchema.displayFields(row.kind(), values), page);
     }
 
-    private static boolean isReference(Kind kind, int field) {
-        return kind == Kind.CORRECTION && field == 0 || kind == Kind.CONNECTION && field < 2
-                || kind == Kind.TRACK && (field == 0 || field >= 4 && field <= 6)
-                || kind == Kind.SIGNAL && field == 4 || kind == Kind.BOUNDARY && field == 0
-                || kind == Kind.CHOICE && (field == 0 || field == 3)
-                || kind == Kind.COMBINATION && field < 4;
+    private static String kindLabel(Kind kind) {
+        return I18n.get("screen.kuayue.compiler.kind." + kind.name().toLowerCase(java.util.Locale.ROOT));
     }
 
-    private static String fieldLabel(Kind kind, int field) {
-        if (kind == Kind.CORRECTION && field == 0) return "关联信号机";
-        if (kind == Kind.CONNECTION && field == 0) return "前一信号机";
-        if (kind == Kind.CONNECTION && field == 1) return "切换信号机";
-        if (kind == Kind.CHOICE && field == 0) return "所属分区";
-        if ((kind == Kind.CHOICE || kind == Kind.COMBINATION) && field == 3) return "接入径路";
-        if (kind == Kind.COMBINATION && field == 0) return "切换信号机";
-        if (kind == Kind.COMBINATION && field == 1) return "支线选项";
-        if (kind == Kind.COMBINATION && field == 2) return "侧线选项";
-        if (kind == Kind.SIGNAL && field == 4 || kind == Kind.BOUNDARY && field == 0) return "所属车站";
-        if (kind == Kind.TRACK) return new String[] {"所属车站", "股道号", "股道名称", "当前径路",
-                "进站信号机", "股道出站信号机", "正线出站信号机", "进岔位置(m)", "出岔位置(m)",
-                "进岔距离(m)", "出岔距离(m)", "修正距离(m)", "股道起点(m)", "股道终点(m)"}[field];
-        String label = kind.fields.get(field);
-        int bracket = label.indexOf('(');
-        return bracket >= 0 && !choices(kind, field).isEmpty() ? label.substring(0, bracket) : label;
-    }
-
-    private static List<String> choices(Kind kind, int field) {
-        String label = kind.fields.get(field);
-        if (label.contains("FORWARD")) return List.of("FORWARD", "REVERSE");
-        if (label.contains("true/false")) return List.of("false", "true");
-        if (label.contains("ENTRY/EXIT")) return List.of("ENTRY", "EXIT", "BLOCK", "CHAIN");
-        if (label.contains("CROSSING/BRIDGE")) return List.of("CROSSING", "BRIDGE", "TUNNEL");
-        if (label.contains("BRANCH/SIDING")) return List.of("BRANCH", "SIDING");
-        if (kind == Kind.MILEAGE && field == 3) return List.of("1", "-1");
-        return List.of();
-    }
-
-    private static String chinese(String value) {
+    static String chinese(String value) {
         return switch (value) {
-            case "FORWARD" -> "正向";
-            case "REVERSE" -> "反向";
-            case "ENTRY" -> "进站";
-            case "EXIT" -> "出站";
-            case "BLOCK" -> "通过";
-            case "CHAIN" -> "连锁";
-            case "CROSSING" -> "道口";
-            case "BRIDGE" -> "桥梁";
-            case "TUNNEL" -> "隧道";
-            case "BRANCH" -> "支线";
-            case "SIDING" -> "侧线";
-            case "true" -> "是";
-            case "false" -> "否";
-            case "1" -> "递增";
-            case "-1" -> "递减";
+            case "FORWARD" -> I18n.get("screen.kuayue.compiler.forward");
+            case "REVERSE" -> I18n.get("screen.kuayue.compiler.reverse_222");
+            case "ENTRY" -> I18n.get("screen.kuayue.compiler.entry");
+            case "EXIT" -> I18n.get("screen.kuayue.compiler.exit");
+            case "BLOCK" -> I18n.get("screen.kuayue.compiler.block_225");
+            case "CHAIN" -> I18n.get("screen.kuayue.compiler.interlocking");
+            case "CROSSING" -> I18n.get("screen.kuayue.compiler.crossing");
+            case "BRIDGE" -> I18n.get("screen.kuayue.compiler.bridge");
+            case "TUNNEL" -> I18n.get("screen.kuayue.compiler.tunnel");
+            case "BRANCH" -> I18n.get("screen.kuayue.compiler.branch");
+            case "SIDING" -> I18n.get("screen.kuayue.compiler.siding");
+            case "true" -> I18n.get("screen.kuayue.compiler.yes");
+            case "false" -> I18n.get("screen.kuayue.compiler.no");
+            case "1" -> I18n.get("screen.kuayue.compiler.increasing");
+            case "-1" -> I18n.get("screen.kuayue.compiler.decreasing");
             default -> value;
         };
     }
 
-    private static Supplier<String> choice(
-            UIElement parent,
-            String id,
-            String value,
-            List<String> options,
-            int x,
-            int y,
-            int w,
-            int h) {
-        int[] index = {Math.max(0, options.indexOf(value))};
-        var control =
-                button(
-                        parent,
-                        id,
-                        "",
-                        x,
-                        y,
-                        w,
-                        h,
-                        () -> index[0] = (index[0] + 1) % options.size());
-        paint(
-                control,
-                p -> {
-                    p.frame(0, 0, w, h, false);
-                    p.text(chinese(options.get(index[0])), 8, (h - 14) / 2, BLACK);
-                    p.arrow(w - 16, h / 2, false, BLACK);
-                });
-        return () -> options.get(index[0]);
-    }
-
     private String[] tableHeaders() {
         if (activeKind == null || activeKind == Kind.SIGNAL)
-            return new String[] {"站号", "站名", "类型", "编号", "制式", "公里标", "距离"};
+            return new String[] {
+                I18n.get("screen.kuayue.compiler.station_code"),
+                I18n.get("screen.kuayue.compiler.station_name"),
+                I18n.get("screen.kuayue.compiler.type"),
+                I18n.get("screen.kuayue.compiler.number"),
+                I18n.get("screen.kuayue.compiler.system"),
+                I18n.get("screen.kuayue.compiler.mileage_184"),
+                I18n.get("screen.kuayue.compiler.distance")
+            };
         return switch (activeKind) {
-            case ROUTE -> new String[] {"交路", "名称", "方向", "", "", "长度(m)", ""};
-            case STATION -> new String[] {"站号", "站名", "类型", "", "", "中心(m)", "基准(m)"};
-            case TRACK -> new String[] {"股道", "名称", "类型", "进岔(m)", "出岔(m)", "修正(m)", ""};
-            case GRADE -> new String[] {"序号", "类型", "起点(m)", "终点(m)", "坡度", "单位", ""};
-            case LIMIT -> new String[] {"序号", "类型", "起点(m)", "终点(m)", "限速", "单位", ""};
-            case MILEAGE -> new String[] {"序号", "类型", "起点(m)", "终点(m)", "方向", "公里标", ""};
-            case BOUNDARY -> new String[] {"序号", "站号", "类型", "方向", "", "位置(m)", ""};
-            case NEUTRAL -> new String[] {"序号", "类型", "方向", "", "起点(m)", "终点(m)", "提示(m)"};
-            case CURVE -> new String[] {"序号", "类型", "起点(m)", "终点(m)", "方向", "半径(m)", ""};
-            case FACILITY -> new String[] {"序号", "名称", "类型", "", "", "起点(m)", "终点(m)"};
-            case CORRECTION -> new String[] {"序号", "信号", "类型", "方向", "自动", "位置(m)", ""};
-            case CONNECTION -> new String[] {"序号", "前机", "后机", "类型", "默认", "", ""};
-            case CHOICE -> new String[] {"分区", "名称", "类型", "号码", "方向", "接入(m)", "交路"};
-            case COMBINATION -> new String[] {"序号", "切换信号", "支线", "侧线", "方向", "接入(m)", "径路"};
-            case BRANCH -> new String[] {"支线号", "来源股道", "类型", "目标行别", "", "支线目标", ""};
+            case ROUTE -> new String[] {
+                        I18n.get("screen.kuayue.compiler.journey"),
+                        I18n.get("screen.kuayue.compiler.name"),
+                        I18n.get("screen.kuayue.compiler.direction"), "", "",
+                        I18n.get("screen.kuayue.compiler.length_m"), ""};
+            case STATION -> new String[] {
+                        I18n.get("screen.kuayue.compiler.station_code"),
+                        I18n.get("screen.kuayue.compiler.station_name"),
+                        I18n.get("screen.kuayue.compiler.type"), "", "",
+                        I18n.get("screen.kuayue.compiler.centre_m"),
+                        I18n.get("screen.kuayue.compiler.reference_m")
+                    };
+            case TRACK -> new String[] {
+                        I18n.get("screen.kuayue.compiler.track_242"),
+                        I18n.get("screen.kuayue.compiler.name"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.entry_turnout_m"),
+                        I18n.get("screen.kuayue.compiler.exit_turnout_m"),
+                        I18n.get("screen.kuayue.compiler.correction_m"), ""};
+            case GRADE -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.start_m"),
+                        I18n.get("screen.kuayue.compiler.end_m"),
+                        I18n.get("screen.kuayue.compiler.gradient"),
+                        I18n.get("screen.kuayue.compiler.unit"), ""};
+            case LIMIT -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.start_m"),
+                        I18n.get("screen.kuayue.compiler.end_m"),
+                        I18n.get("screen.kuayue.compiler.speed_limit"),
+                        I18n.get("screen.kuayue.compiler.unit"), ""};
+            case MILEAGE -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.start_m"),
+                        I18n.get("screen.kuayue.compiler.end_m"),
+                        I18n.get("screen.kuayue.compiler.direction"),
+                        I18n.get("screen.kuayue.compiler.mileage_184"), ""};
+            case BOUNDARY -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.station_code"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.direction"), "",
+                        I18n.get("screen.kuayue.compiler.position_m"), ""};
+            case NEUTRAL -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.direction"), "",
+                        I18n.get("screen.kuayue.compiler.start_m"),
+                        I18n.get("screen.kuayue.compiler.end_m"),
+                        I18n.get("screen.kuayue.compiler.warning_m")
+                    };
+            case CURVE -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.start_m"),
+                        I18n.get("screen.kuayue.compiler.end_m"),
+                        I18n.get("screen.kuayue.compiler.direction"),
+                        I18n.get("screen.kuayue.compiler.radius_m"), ""};
+            case FACILITY -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.name"),
+                        I18n.get("screen.kuayue.compiler.type"), "", "",
+                        I18n.get("screen.kuayue.compiler.start_m"),
+                        I18n.get("screen.kuayue.compiler.end_m")
+                    };
+            case CORRECTION -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.signal"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.direction"),
+                        I18n.get("screen.kuayue.compiler.automatic"),
+                        I18n.get("screen.kuayue.compiler.position_m"), ""};
+            case CONNECTION -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.previous_signal_256"),
+                        I18n.get("screen.kuayue.compiler.next_signal"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.default"), "", ""};
+            case CHOICE -> new String[] {
+                        I18n.get("screen.kuayue.compiler.section_259"),
+                        I18n.get("screen.kuayue.compiler.name"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.number_260"),
+                        I18n.get("screen.kuayue.compiler.direction"),
+                        I18n.get("screen.kuayue.compiler.entry_m"),
+                        I18n.get("screen.kuayue.compiler.journey")
+                    };
+            case COMBINATION -> new String[] {
+                        I18n.get("screen.kuayue.compiler.no_246"),
+                        I18n.get("screen.kuayue.compiler.switching_signal_262"),
+                        I18n.get("screen.kuayue.compiler.branch"),
+                        I18n.get("screen.kuayue.compiler.siding"),
+                        I18n.get("screen.kuayue.compiler.direction"),
+                        I18n.get("screen.kuayue.compiler.entry_m"),
+                        I18n.get("screen.kuayue.compiler.route")
+                    };
+            case BRANCH -> new String[] {
+                        I18n.get("screen.kuayue.compiler.branch_number_264"),
+                        I18n.get("screen.kuayue.compiler.source_track"),
+                        I18n.get("screen.kuayue.compiler.type"),
+                        I18n.get("screen.kuayue.compiler.target_direction"), "",
+                        I18n.get("screen.kuayue.compiler.branch_target"), ""};
             default -> throw new IllegalStateException();
         };
     }
@@ -2088,11 +1924,11 @@ final class CompilerLayout {
                         .findFirst()
                         .orElseThrow()
                         .kilometre(at);
-        return Double.isFinite(km) ? String.format(java.util.Locale.ROOT, "%.3f", km) : "未编制";
+        return Double.isFinite(km) ? String.format(java.util.Locale.ROOT, "%.3f", km) : I18n.get("screen.kuayue.compiler.not_prepared");
     }
 
     private static String known(String value) {
-        if (value.isBlank()) return "未编制";
+        if (value.isBlank()) return I18n.get("screen.kuayue.compiler.not_prepared");
         // Table summaries fit the original row. Editing and serialization keep the source text.
         try {
             return new java.math.BigDecimal(value).setScale(3, java.math.RoundingMode.HALF_UP)
@@ -2126,47 +1962,79 @@ final class CompilerLayout {
             if (value.kind() == Kind.SIGNAL) origin = CompilerRows.position(current, value);
         }
         double position = CompilerRows.position(current, row);
-        return Double.isFinite(position) ? number(position - origin) : "未编制";
+        return Double.isFinite(position) ? number(position - origin) : I18n.get("screen.kuayue.compiler.not_prepared");
     }
 
     private static String detailName(Row row) {
         return switch (row.kind()) {
-            case STATION -> "车站信息";
-            case TRACK -> "股道信息";
-            case MILEAGE -> "坐标突变";
-            case LIMIT -> "区段限速";
-            case GRADE -> "线路坡度";
-            case CURVE -> "曲线";
+            case STATION -> I18n.get("screen.kuayue.compiler.station_information");
+            case TRACK -> I18n.get("screen.kuayue.compiler.track_information");
+            case MILEAGE -> I18n.get("screen.kuayue.compiler.mileage_change");
+            case LIMIT -> I18n.get("screen.kuayue.compiler.speed_restriction");
+            case GRADE -> I18n.get("screen.kuayue.compiler.track_gradient");
+            case CURVE -> I18n.get("screen.kuayue.compiler.curve");
             case FACILITY -> chinese(row.values().getFirst());
-            default -> row.kind().label;
+            default -> kindLabel(row.kind());
         };
     }
 
     private String detailRange(String from, String to) {
-        return "范围[" + kilometre(from) + "－" + kilometre(to) + "]";
+        return I18n.get("screen.kuayue.compiler.range")
+                + kilometre(from) + "－" + kilometre(to) + "]";
     }
 
     private String detailText(Row row) {
         var values = row.values();
-        String distance = "  越过距离：" + passedDistance(row);
+        String distance =
+                I18n.get("screen.kuayue.compiler.distance_past_signal") + passedDistance(row);
         return switch (row.kind()) {
             case STATION -> stationDetail(row);
-            case GRADE -> "坡度(" + values.get(2) + "‰，"
+            case GRADE ->
+                    I18n.get("screen.kuayue.compiler.gradient_271")
+                            + values.get(2) + "‰，"
                     + number(Double.parseDouble(values.get(1)) - Double.parseDouble(values.get(0))) + "m)" + distance;
-            case LIMIT -> detailRange(values.get(0), values.get(1)) + "  限速：" + values.get(2) + "km/h" + distance;
-            case CURVE -> detailRange(values.get(0), values.get(1)) + "  半径：" + values.get(2) + "m  "
-                    + (values.get(3).equals("true") ? "右曲线" : "左曲线") + distance;
+            case LIMIT -> detailRange(values.get(0), values.get(1)) + I18n.get("screen.kuayue.compiler.speed_limit_272")
+                            + values.get(2) + "km/h" + distance;
+            case CURVE -> detailRange(values.get(0), values.get(1)) + I18n.get("screen.kuayue.compiler.radius")
+                            + values.get(2) + "m  "
+                    + (values.get(3).equals("true") ? I18n.get("screen.kuayue.compiler.right_curve")
+                                    : I18n.get("screen.kuayue.compiler.left_curve")) + distance;
             case FACILITY -> detailRange(values.get(2), values.get(3)) + distance;
-            case TRACK -> values.get(1) + "道  道岔距离[进：" + known(values.get(9)) + " 出：" + known(values.get(10)) + "]  修正距离：" + known(values.get(11));
-            case MILEAGE -> "新标：" + values.get(2) + "  趋势：" + chinese(values.get(3)) + distance;
-            case CORRECTION -> "关联：" + signalLabel(values.get(0)) + "  自动校正：" + chinese(values.get(3)) + distance;
+            case TRACK -> values.get(1) + I18n.get("screen.kuayue.compiler.track_turnout_distances_entry")
+                            + known(values.get(9)) + I18n.get("screen.kuayue.compiler.exit_277")
+                            + known(values.get(10)) + I18n.get("screen.kuayue.compiler.correction_distance")
+                            + known(values.get(11));
+            case MILEAGE ->
+                    I18n.get("screen.kuayue.compiler.new_mileage")
+                            + values.get(2) + I18n.get("screen.kuayue.compiler.trend")
+                            + chinese(values.get(3)) + distance;
+            case CORRECTION ->
+                    I18n.get("screen.kuayue.compiler.linked")
+                            + signalLabel(values.get(0)) + I18n.get("screen.kuayue.compiler.automatic_correction")
+                            + chinese(values.get(3)) + distance;
             case CONNECTION -> signalLabel(values.get(0)) + " → " + signalLabel(values.get(1)) + "  " + chinese(values.get(2));
-            case CHOICE -> values.get(1) + "号 " + values.get(2) + " → " + routeLabel(values.get(3));
-            case COMBINATION -> "支线：" + choiceLabel(values.get(1)) + "  侧线：" + choiceLabel(values.get(2)) + " → " + routeLabel(values.get(3));
+            case CHOICE -> values.get(1) + I18n.get("screen.kuayue.compiler.no_283")
+                            + values.get(2) + " → " + routeLabel(values.get(3));
+            case COMBINATION ->
+                    I18n.get("screen.kuayue.compiler.branch_284")
+                            + choiceLabel(values.get(1)) + I18n.get("screen.kuayue.compiler.siding_285")
+                            + choiceLabel(values.get(2)) + " → " + routeLabel(values.get(3));
             // The left record list shows the agreed branch wording; the 00 continuation is hidden.
-            case BRANCH -> values.get(7);
+            case BRANCH -> branchDescription(row);
             default -> String.join("  ", values.stream().map(CompilerLayout::chinese).toList());
         };
+    }
+
+    private String branchDescription(Row row) {
+        var values = row.values();
+        var route = currentRoute();
+        if (route == null) return "";
+        var track = route.tracks().stream().filter(value -> value.id().toString().equals(values.get(0)))
+                .findFirst().orElse(null);
+        if (track == null) return "";
+        return CompilerBranches.rows(project(), track).stream()
+                .filter(value -> value.id().toString().equals(values.get(1)))
+                .map(value -> CompilerBranches.rowText(project(), track, value)).findFirst().orElse("");
     }
 
     private String stationDetail(Row row) {
@@ -2175,9 +2043,12 @@ final class CompilerLayout {
         UUID station = current.stations().get(row.index()).stationId();
         var tracks = current.tracks().stream().filter(track -> track.mainLine() && station.equals(track.stationId())).toList();
         String exit = tracks.size() == 1 && tracks.getFirst().exitDistance() != null
-                ? number(tracks.getFirst().exitDistance()) : "未编制";
-        return "车站中心：" + passedDistance(row) + "  出岔距离：" + exit
-                + "  出岔类型：[未编制]  调车限速：未编制";
+                ? number(tracks.getFirst().exitDistance()) : I18n.get("screen.kuayue.compiler.not_prepared");
+        return I18n.get("screen.kuayue.compiler.station_centre")
+                + passedDistance(row) + I18n.get("screen.kuayue.compiler.exit_turnout_distance")
+                + exit
+                + I18n.get(
+                        "screen.kuayue.compiler.exit_turnout_type_not_prepared_shunting_speed_limit_not_prepared");
     }
 
     private String[] tableValues(Row row) {
@@ -2189,9 +2060,11 @@ final class CompilerLayout {
             case STATION ->
                     activeKind == null
                             ? new String[] {
-                                v.get(0), v.get(1), "站中心", "", "", kilometre(v.get(2)), v.get(2)
+                                v.get(0), v.get(1),
+                                I18n.get("screen.kuayue.compiler.station_centre_289"), "", "", kilometre(v.get(2)), v.get(2)
                             }
-                            : new String[] {v.get(0), v.get(1), "站中心", "", "", v.get(2), v.get(3)};
+                            : new String[] {v.get(0), v.get(1),
+                                I18n.get("screen.kuayue.compiler.station_centre_289"), "", "", v.get(2), v.get(3)};
             case SIGNAL ->
                     new String[] {
                         project().stations().stream().filter(st -> st.id().toString().equals(v.get(4))).map(st -> "" + st.number()).findFirst().orElse(""),
@@ -2202,41 +2075,49 @@ final class CompilerLayout {
                                 .orElse(""),
                         chinese(v.get(1)),
                         v.get(0),
-                        "未编制",
+                        I18n.get("screen.kuayue.compiler.not_prepared"),
                         kilometre(v.get(3)),
                         signalDistance(row)
                     };
-            case TRACK -> new String[] {v.get(1), v.get(2), "股道", known(v.get(9)), known(v.get(10)), known(v.get(11)), ""};
-            case GRADE -> new String[] {n, "坡段", v.get(0), v.get(1), v.get(2), "‰", ""};
-            case LIMIT -> new String[] {n, "限速", v.get(0), v.get(1), v.get(2), "km/h", ""};
+            case TRACK -> new String[] {v.get(1), v.get(2),
+                        I18n.get("screen.kuayue.compiler.track_242"), known(v.get(9)), known(v.get(10)), known(v.get(11)), ""};
+            case GRADE -> new String[] {n,
+                        I18n.get("screen.kuayue.compiler.gradient_section"), v.get(0), v.get(1), v.get(2), "‰", ""};
+            case LIMIT -> new String[] {n,
+                        I18n.get("screen.kuayue.compiler.speed_limit"), v.get(0), v.get(1), v.get(2), "km/h", ""};
             case MILEAGE ->
                     new String[] {
                         n,
-                        "里程",
+                        I18n.get("screen.kuayue.compiler.mileage_291"),
                         v.get(0),
                         v.get(1),
-                        v.get(3).equals("1") ? "递增" : "递减",
+                        v.get(3).equals("1") ? I18n.get("screen.kuayue.compiler.increasing")
+                                : I18n.get("screen.kuayue.compiler.decreasing"),
                         v.get(2),
                         ""
                     };
-            case BOUNDARY -> new String[] {n, v.get(0), "站界", chinese(v.get(1)), "", v.get(2), ""};
+            case BOUNDARY -> new String[] {n, v.get(0),
+                        I18n.get("screen.kuayue.compiler.station_boundary"), chinese(v.get(1)), "", v.get(2), ""};
             case NEUTRAL ->
                     new String[] {
                         n,
-                        "分相",
+                        I18n.get("screen.kuayue.compiler.neutral"),
                         chinese(v.get(0)),
                         "",
-                        v.get(1).isEmpty() ? "未编制" : v.get(1),
-                        v.get(2).isEmpty() ? "未编制" : v.get(2),
+                        v.get(1).isEmpty() ? I18n.get("screen.kuayue.compiler.not_prepared")
+                                : v.get(1),
+                        v.get(2).isEmpty() ? I18n.get("screen.kuayue.compiler.not_prepared")
+                                : v.get(2),
                         v.get(3)
                     };
             case CURVE ->
                     new String[] {
                         n,
-                        "平面曲线",
+                        I18n.get("screen.kuayue.compiler.horizontal_curve"),
                         v.get(0),
                         v.get(1),
-                        v.get(3).equals("true") ? "右曲线" : "左曲线",
+                        v.get(3).equals("true") ? I18n.get("screen.kuayue.compiler.right_curve")
+                                : I18n.get("screen.kuayue.compiler.left_curve"),
                         v.get(2),
                         ""
                     };
@@ -2244,92 +2125,57 @@ final class CompilerLayout {
                     new String[] {n, v.get(1), chinese(v.get(0)), "", "", v.get(2), v.get(3)};
             case CORRECTION ->
                     new String[] {
-                        n, signalLabel(v.get(0)), "校正点", chinese(v.get(2)), chinese(v.get(3)), v.get(1), ""
+                        n, signalLabel(v.get(0)),
+                        I18n.get("screen.kuayue.compiler.correction_point"), chinese(v.get(2)), chinese(v.get(3)), v.get(1), ""
                     };
             case CONNECTION ->
                     new String[] {n, signalLabel(v.get(0)), signalLabel(v.get(1)), chinese(v.get(2)), v.get(3), "", ""};
             case COMBINATION -> new String[] {n, signalLabel(v.get(0)), choiceLabel(v.get(1)), choiceLabel(v.get(2)), chinese(v.get(5)), v.get(4), routeLabel(v.get(3))};
             case CHOICE ->
                     new String[] {
-                        v.get(0), v.get(2), "可选连接", v.get(1), chinese(v.get(5)), v.get(4), routeLabel(v.get(3))
+                        v.get(0), v.get(2),
+                        I18n.get("screen.kuayue.compiler.optional_connection"), v.get(1), chinese(v.get(5)), v.get(4), routeLabel(v.get(3))
                     };
             case BRANCH ->
-                    new String[] {v.get(2), trackLabel(v.get(0)), "支线", chinese(v.get(4)), "", v.get(7), ""};
+                    new String[] {v.get(2), trackLabel(v.get(0)),
+                        I18n.get("screen.kuayue.compiler.branch"), chinese(v.get(4)), "", v.get(7), ""};
         };
     }
 
-    private UIElement modal(String title, int width, int height) {
-        dialog.clearAllChildren();
-        dialog.setDisplay(true);
-        dialogVisible = true;
-        var panel = new UIElement();
-        at(dialog, panel, (WIDTH - width) / 2, (HEIGHT - height) / 2, width, height);
-        paint(
-                panel,
-                p -> {
-                    p.frame(0, 0, width, height, false);
-                    p.fill(3, 3, width - 6, 24, 0xff000080);
-                    p.text(title, 12, 7, WHITE);
-                });
-        dialog.addEventListener(UIEvents.MOUSE_DOWN, e -> e.stopPropagation());
-        return panel;
-    }
-
-    private void confirm(String title, String text, Runnable accept) {
-        var panel = modal(title, 800, 200);
-        label(panel, text, 20, 58, BLACK);
-        button(panel, "confirm_cancel", "取消", 530, 145, 110, 30, this::dismissDialog);
-        button(
-                panel,
-                "confirm_ok",
-                "确定",
-                660,
-                145,
-                110,
-                30,
-                () -> {
-                    dismissDialog();
-                    accept.run();
-                });
-    }
-
-    private void message(String title, String text) {
-        var panel = modal(title, 1100, 580);
-        String[] lines = text.split("\n");
-        for (int i = 0; i < Math.min(lines.length, 24); i++) {
-            String line = lines[i];
-            while (textWidth(line) > 1055 && line.length() > 1)
-                line = line.substring(0, line.length() - 1);
-            label(panel, line, 20, 42 + i * 20, BLACK);
-        }
-        button(panel, "message_ok", "确定", 950, 530, 120, 30, this::dismissDialog);
-    }
+    private UIElement modal(String title, int width, int height) { return dialogs.open(title, width, height); }
+    private void confirm(String title, String text, Runnable accept) { dialogs.confirm(title, text, accept); }
+    private void message(String title, String text) { dialogs.message(title, text); }
 
     void refresh() {
-        if (LkjWorkspaceClient.view != null && recordRequest.accept(LkjWorkspaceClient.view.sequence())) {
+        if (workspace.view != null && recordRequest.accept(workspace.view.sequence())) {
             localStatus = "";
             properties.setDisplay(true);
         }
         String state = status();
         if (checkPending) {
             checkPending = false;
-            message("检查结果", state);
+            message(I18n.get("screen.kuayue.compiler.validation_results"), state);
         }
-        if (!state.equals(lastError)
-                && (state.startsWith("操作失败")
-                        || state.startsWith("编译失败")
-                        || state.startsWith("错误 "))) {
+        boolean failed = workspace.view != null && workspace.view.failed();
+        var operation = workspace.view == null ? null : workspace.view.operation();
+        if (failed && !state.equals(lastError)) {
             lastError = state;
-            message("操作结果", state);
+            message(I18n.get("screen.kuayue.compiler.operation_result"), state);
         }
-        if (state.startsWith("记录已更新") || state.startsWith("记录已删除") || state.startsWith("已撤销")) {
-            selected = -1;
+        if (!failed
+                && (operation == EDIT
+                        || operation == BRANCH
+                        || operation == DELETE
+                        || operation == UNDO)) {
+            table.clearSelection();
             properties.clearAllChildren();
-            label(properties, "请选择记录查看或编辑属性", 12, 12, SHADOW);
+            label(properties,
+                    I18n.get(
+                            "screen.kuayue.compiler.select_a_record_to_view_or_edit_its_properties"), 12, 12, SHADOW);
         }
         if (importSubmitted) {
             importSubmitted = false;
-            if (state.startsWith("已新增") && !project().journeys().isEmpty())
+            if (!failed && operation == IMPORT && !project().journeys().isEmpty())
                 selectJourney(project().journeys().getLast().id(), false);
         }
         if (project().journeys().isEmpty()) {
@@ -2337,11 +2183,13 @@ final class CompilerLayout {
             journeyId = null;
             route = 0;
             down = false;
-            selected = -1;
-            offset = 0;
+            table.clearSelection();
+            table.offset(0);
             routeField.setValue("", false);
             properties.clearAllChildren();
-            label(properties, "尚无交路，可从测绘文件导入。", 12, 12, SHADOW);
+            label(properties,
+                    I18n.get(
+                            "screen.kuayue.compiler.no_journeys_yet_import_one_from_a_survey_document"), 12, 12, SHADOW);
         } else if (routeId == null || project().routes().stream().noneMatch(r -> r.id().equals(routeId))) {
             if (!project().journeys().isEmpty()) {
                 var journey = project().journey(journeyId).orElse(project().journeys().getFirst());
@@ -2358,21 +2206,9 @@ final class CompilerLayout {
         }
         if (importPending) {
             importPending = false;
-            if (!state.startsWith("操作失败")) importDialog(new ImportDraft());
+            if (!failed) importDialog(new ImportDraft());
         }
-        offset = Math.min(offset, Math.max(0, rows().size() - 31));
-    }
-
-    private static TextField input(
-            UIElement parent, String id, String value, int x, int y, int w, int h) {
-        var field = new TextField();
-        input(field, id, value, x, y, w, h, parent);
-        return field;
-    }
-
-    private static UIElement button(
-            UIElement parent, String id, String text, int x, int y, int w, int h, Runnable action) {
-        return button(parent, id, text, x, y, w, h, true, action);
+        table.offset(table.offset());
     }
 
     // Reference coordinates also used by the opt-in native client fixture.
@@ -2385,7 +2221,7 @@ final class CompilerLayout {
     }
 
     int selectedRow() {
-        return selected;
+        return table.selected();
     }
 
     int treeOffset() {

@@ -31,23 +31,12 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     private int entity = -1;
     private DriverSeatAccess.Seat seat;
     private final Player owner;
-    public LkjSession session = new LkjSession();
-    public CirSession cir = new CirSession();
-    public long viewEpoch;
     public long nextRequest;
     private long lastRequest = -1;
-    private long lastEpoch = -1;
     private boolean observer;
-    private CabState observedState;
     public CabPackets.View view = CabPackets.View.empty();
     private CabPackets.View last;
-    private final LkjCurveSync.Sender curveSender = new LkjCurveSync.Sender();
-    final LkjCurveSync.Receiver curveReceiver = new LkjCurveSync.Receiver();
-    private final LkjCurveCalculators.Cache curveCache = new LkjCurveCalculators.Cache();
-
-    public LkjCurve.View displayCurve() {
-        return curveCache.view(view.curve());
-    }
+    private final java.util.Map<UUID, InstrumentRuntime> observed = new java.util.HashMap<>();
 
     private CabMenu(Player owner) {
         this.owner = owner;
@@ -94,19 +83,37 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 b -> b.writeResourceLocation(ID));
     }
 
-    private void bindSession() {
-        var state = state();
-        if (state != null) {
-            if (observedState != state) {
-                releaseObserver();
-                observedState = state;
-                state.observers++;
-            }
-            session = state.session;
-            cir = state.cir;
-            var host = host();
-            if (location() != null) state.display.connect(host, location(), deviceId());
+    private List<DeviceInventory.Entry> installed() {
+        var access = DeviceAccess.find(owner, pos, entity);
+        return access == null ? List.of() : access.inventory().entries();
+    }
+
+    private InstrumentRuntime instrument(DeviceInventory.Entry item) {
+        var manager = manager();
+        if (manager != null) {
+            var system = manager.getSystem(MonitorModule.DEVICE);
+            return system != null && system.device(item.id()) instanceof InstrumentRuntime runtime
+                    ? runtime
+                    : null;
         }
+        var access = DeviceAccess.find(owner, pos, entity);
+        return access != null
+                        && access.inventory().stationaryRuntime(item.id())
+                                instanceof InstrumentRuntime runtime
+                ? runtime
+                : null;
+    }
+
+    private void observe(UUID id, InstrumentRuntime runtime) {
+        if (observed.get(id) == runtime) return;
+        var previous = observed.put(id, runtime);
+        if (previous != null) previous.releaseObserver((ServerPlayer) owner);
+        runtime.observe((ServerPlayer) owner);
+    }
+
+    private void releaseObserver() {
+        observed.values().forEach(runtime -> runtime.releaseObserver((ServerPlayer) owner));
+        observed.clear();
     }
 
     private CarriageContraptionEntity carriage() {
@@ -162,53 +169,6 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 car.train.id, car.train.carriages.indexOf(car), identity.kasuga$carriageId(), pos);
     }
 
-    private void releaseObserver() {
-        if (observedState != null && --observedState.observers <= 0) {
-            observedState.observers = 0;
-            observedState.display.release();
-            observedState.session.maintenance.observersClosed();
-        }
-        observedState = null;
-    }
-
-    private LkjMonitorHost host() {
-        var state = state();
-        var location = location();
-        var manager = manager();
-        if (manager == null || state == null || location == null) return null;
-        var system = manager.getSystem(MonitorModule.DEVICE);
-        if (system == null) return null;
-        var hosts = system.hosts(location.carriageId());
-        if (state.displayHostId == null && hosts.size() == 1)
-            state.displayHostId = hosts.getFirst().id();
-        var bound =
-                state.displayHostId == null
-                        ? null
-                        : system.host(location.carriageId(), state.displayHostId);
-        return bound != null && bound.online() ? bound : null;
-    }
-
-    private int observedSpeed() {
-        var state = state();
-        if (state == null || !state.display.ready() || !state.display.status().inputValid())
-            return -1;
-        return (int) Math.floor(Math.abs(state.display.status().signedSpeed()) * 3.6);
-    }
-
-    private CabState monitoringState() {
-        var physical = state();
-        if (physical == null) return new CabState();
-        var presentation = new CabState();
-        presentation.settings = physical.display.settings();
-        return presentation;
-    }
-
-    private void request(LkjHostEvents.Action action, int value, List<String> settings) {
-        var state = state();
-        if (state != null)
-            state.display.request(action, value, settings, owner.level().getGameTime());
-    }
-
     private CircuitPanelState circuitView() {
         var manager = manager();
         if (manager == null) return CircuitPanelState.disconnected();
@@ -244,20 +204,6 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 result.emergency()
                         ? "紧急制动保持"
                         : result.tractionBlocked() ? "牵引封锁 / 制动作用" : master ? "本端主控" : "本端非主控";
-        var system = manager.getSystem(MonitorModule.DEVICE);
-        if (system != null)
-            for (var hostDevice : system.hosts(location().carriageId()))
-                devices.add(
-                        new CircuitPanelState.Device(
-                                hostDevice.id(),
-                                "LKJ 主机 " + hostDevice.id().toString().substring(0, 8),
-                                false,
-                                false,
-                                false,
-                                Objects.equals(state().displayHostId, hostDevice.id()),
-                                true));
-        var host = host();
-        status += host == null ? " · 无监控主机" : " · " + host.displayStatus();
         return new CircuitPanelState(
                 true,
                 circuit.tractionMode(location()) == TrainCircuitSystem.TractionMode.KASUGA,
@@ -312,205 +258,84 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         return ModularUI.of(UI.of(root, List.of(), s -> Size.of(512, 300)), p);
     }
 
-    void action(String action, int value, long epoch, long request) {
-        bindSession();
-        if (request <= lastRequest) return;
+    void action(UUID device, String action, int value, long epoch, long request) {
+        if (request <= lastRequest || !(owner instanceof ServerPlayer player)) return;
         lastRequest = request;
-        if (epoch != session.epoch) {
+        if (device == null) {
+            if (observer && (action.startsWith("handle") || action.equals("tcs_master"))) return;
+            if (action.startsWith("tcs_")) circuitAction(action, value);
+            else if (action.matches("handle[0-3]")) {
+                var state = state();
+                if (state == null) return;
+                if (manager() == null) state.control(action.charAt(6) - '0', value);
+                else
+                    manager()
+                            .getOrCreateSystem(CabModule.DEVICE)
+                            .control(deviceId(), action.charAt(6) - '0', value);
+                if (entity < 0 && owner.level().getBlockEntity(pos) instanceof CabBlockEntity be)
+                    be.setChanged();
+            }
+            return;
+        }
+        var item = installed().stream().filter(e -> e.id().equals(device)).findFirst().orElse(null);
+        if (item == null) return;
+        var runtime = instrument(item);
+        if (runtime == null) return;
+        if (epoch != runtime.epoch()) {
             last = null;
             return;
         }
-        if (observer && (action.startsWith("handle") || action.equals("tcs_master"))) return;
-        String before = interactionContext();
-        applyAction(action, value);
-        if (!before.equals(interactionContext())
-                || action.equals("confirm")
-                || action.equals("cir_confirm")) session.epoch++;
+        observe(item.id(), runtime);
+        runtime.action(player, action, value);
+        persist(item.id(), runtime);
     }
 
-    private String interactionContext() {
-        var maintenance = session.maintenance.view();
-        var radio = cir.view();
-        return session.context()
-                + ":"
-                + maintenance.active()
-                + ":"
-                + maintenance.download()
-                + ":"
-                + maintenance.confirmation()
-                + ":"
-                + maintenance.confirmAccept()
-                + ":"
-                + maintenance.choosingFiles()
-                + ":"
-                + maintenance.focus()
-                + ":"
-                + radio.page()
-                + ":"
-                + radio.focus();
-    }
-
-    void action(String action, int value) {
-        action(action, value, session.epoch, lastRequest + 1);
-    }
-
-    private void applyAction(String action, int value) {
-        var state = state();
-        if (state == null) return;
-        if (action.startsWith("lkj_bind:")) {
-            var currentHost = host();
-            if (currentHost != null && !currentHost.deviceError(deviceId()).isEmpty()) {
-                session.panels.notice(currentHost.deviceError(deviceId()));
-                return;
-            }
-            try {
-                UUID id = UUID.fromString(action.substring(9));
-                var manager = manager();
-                if (manager == null) return;
-                var system = manager.getSystem(MonitorModule.DEVICE);
-                if (system != null && system.host(location().carriageId(), id) != null) {
-                    var target = system.host(location().carriageId(), id);
-                    if (!target.deviceError(deviceId()).isEmpty()) {
-                        session.panels.notice(target.deviceError(deviceId()));
-                        return;
-                    }
-                    var old = host();
-                    if (old != null) old.unbindDisplay(deviceId());
-                    state.displayHostId = id;
-                    state.display.close();
-                    bindSession();
-                }
-            } catch (IllegalArgumentException ignored) {
-            }
+    private void persist(UUID id, InstrumentRuntime runtime) {
+        if (manager() != null) {
+            manager().getSystem(MonitorModule.DEVICE).flush(id);
             return;
         }
-        var host = host();
-        if (session.maintenance.active()) {
-            if (host == null) {
-                session.panels.notice("主机离线");
-                return;
-            }
-            UUID physicalDisplay = deviceId();
-            session.maintenance.operationError(() -> host.deviceError(physicalDisplay));
-            session.maintenance.target(
-                    () ->
-                            host.online()
-                                    && state() != null
-                                    && Objects.equals(state().displayHostId, host.id()));
-            session.maintenance.action(
-                    action,
-                    value,
-                    (ServerPlayer) owner,
-                    host.fileArea(),
-                    host::filesChanged,
-                    () -> request(LkjHostEvents.Action.RESTART, 0, List.of()));
-            return;
+        var access = DeviceAccess.find(owner, pos, entity);
+        if (access != null) {
+            access.inventory().state(id, runtime.save());
+            access.save().accept(access.inventory());
         }
-        if (action.equals("store")) {
-            openMaintenance();
-            return;
-        }
-        if (action.equals("activate")) {
-            session.focus(value);
-            applyAction("confirm", 0);
-        } else if (action.equals("confirm")
-                && session.page == LkjSession.Page.SETTINGS
-                && session.focus == 24) {
-            var invalid = session.draft.invalidField();
-            session.invalid = invalid.isPresent();
-            if (invalid.isPresent()) session.focus = invalid.get().ordinal();
-            else request(LkjHostEvents.Action.SETTINGS, 0, session.draft.values());
-        } else if (session.panels.view().page() == LkjPanels.Page.ROUTE
-                && action.equals("confirm")) {
-            try {
-                state.display.requestRoute(session.panels.routeSelection(), owner.level().getGameTime());
-            } catch (IllegalArgumentException invalid) {
-                session.panels.notice("请输入有效进路号");
-            }
-        } else if (session.page == LkjSession.Page.MAIN
-                && !session.panels.active()
-                && action.matches("[1234678]")) {
-            switch (action) {
-                case "7" -> request(LkjHostEvents.Action.START, 0, List.of());
-                case "2" ->
-                        request(
-                                state.display.status() != null && state.display.status().shunting()
-                                        ? LkjHostEvents.Action.EXIT_SHUNTING
-                                        : LkjHostEvents.Action.ENTER_SHUNTING,
-                                0,
-                                List.of());
-                case "1", "3", "6", "8" ->
-                        request(
-                                LkjHostEvents.Action.CORRECT,
-                                action.equals("1") ? 1 : action.equals("6") ? -1 : 0,
-                                List.of());
-                case "4" -> {
-                    var runtime =
-                            state.display.status() == null
-                                    ? null
-                                    : state.display.status().runtime();
-                    boolean branch = false, siding = false;
-                    if (runtime != null)
-                        for (var permission : runtime.permissions()) {
-                            if (permission.kind()
-                                    == cn.kycraft.kuayue.driving.data.LkjData.ChoiceKind.BRANCH)
-                                branch = true;
-                            else siding = true;
-                        }
-                    session.panels.openRoute(runtime == null ? List.of() : runtime.permissions());
-                    if (!branch && !siding) {
-                        session.panels.open(LkjPanels.Page.MESSAGE);
-                        session.panels.notice("当前分区不允许支线／侧线输入");
-                    }
-                }
-            }
-        } else if (action.equals("choice")) {
-            if (session.selecting && session.focus < LkjSettings.Field.values().length) {
-                session.draft.set(
-                        LkjSettings.Field.values()[session.focus], Integer.toString(value));
-                session.selecting = false;
-            }
-        } else if (action.startsWith("tcs_")) {
-            circuitAction(action, value);
-        } else if (action.startsWith("handle")
-                && action.length() == 7
-                && action.charAt(6) >= '0'
-                && action.charAt(6) <= '3') {
-            var manager = manager();
-            if (manager == null) state.control(action.charAt(6) - '0', value);
-            else
-                manager.getOrCreateSystem(CabModule.DEVICE)
-                        .control(deviceId(), action.charAt(6) - '0', value);
-        } else if (action.equals("cir_focus")) cir.focus(value);
-        else if (action.startsWith("cir_")) cir.key(action.substring(4));
-        else if (action.equals("panel_focus")) session.panels.focus(value);
-        else if (action.equals("focus")) session.focus(value);
-        else {
-            session.speed = observedSpeed();
-            session.key(action, monitoringState());
-            if (session.panels.view().page() == LkjPanels.Page.SYSTEM_FILES) openMaintenance();
-        }
-        if (entity < 0 && owner.level().getBlockEntity(pos) instanceof CabBlockEntity be)
-            be.setChanged();
     }
 
     public void openMaintenance() {
-        bindSession();
-        var host = host();
-        if (host == null) {
-            session.panels.open(LkjPanels.Page.MESSAGE);
-            session.panels.notice("未绑定可用主机");
-            return;
+        if (!(owner instanceof ServerPlayer player)) return;
+        for (var item : installed())
+            if (instrument(item) instanceof LkjInstrument lkj) {
+                lkj.openMaintenance(player);
+                return;
+            }
+    }
+
+    private CabPackets.View snapshot(ServerPlayer player) {
+        var items = new ArrayList<CabPackets.Instrument>();
+        var present = new java.util.HashSet<UUID>();
+        for (var item : installed()) {
+            var runtime = instrument(item);
+            if (runtime == null) continue;
+            present.add(item.id());
+            observe(item.id(), runtime);
+            items.add(
+                    new CabPackets.Instrument(
+                            item.id(),
+                            item.type().id(),
+                            item.slot(),
+                            runtime.epoch(),
+                            runtime.snapshot(player),
+                            runtime.status()));
         }
-        session.maintenance.open((ServerPlayer) owner, host.fileArea());
-        UUID physicalDisplay = deviceId();
-        session.maintenance.operationError(() -> host.deviceError(physicalDisplay));
-        session.maintenance.target(
-                () ->
-                        host.online()
-                                && state() != null
-                                && Objects.equals(state().displayHostId, host.id()));
-        session.epoch++;
+        for (var id : java.util.Set.copyOf(observed.keySet()))
+            if (!present.contains(id)) {
+                observed.remove(id).releaseObserver((ServerPlayer) owner);
+            }
+        return new CabPackets.View(
+                state() == null ? CabPackets.Controls.empty() : CabPackets.Controls.of(state()),
+                circuitView(),
+                items);
     }
 
     public static void closed(PlayerContainerEvent.Close event) {
@@ -544,35 +369,11 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
             p.closeContainer();
             return;
         }
-        menu.bindSession();
-        var c = menu.carriage();
-        var state = menu.state();
-        if (state == null) return;
-        var next =
-                CabPackets.View.of(
-                                menu.monitoringState(),
-                                menu.session,
-                                menu.cir,
-                                menu.manager() != null,
-                                menu.observedSpeed())
-                        .withHandles(state)
-                        .withCircuit(menu.circuitView());
-        next =
-                new CabPackets.View(next.dashboard(), state.display.curve())
-                        .withDisplay(
-                                state.display
-                                        .route()
-                                        .withCorrection(
-                                                state.display.correction(
-                                                        p.serverLevel().getGameTime())),
-                                menu.session.maintenance.view());
-        if (!next.equals(menu.last) || menu.lastEpoch != menu.session.epoch) {
-            menu.lastEpoch = menu.session.epoch;
+        var next = menu.snapshot(p);
+        if (!next.equals(menu.last)) {
             menu.last = next;
-            PacketDistributor.sendToPlayer(
-                    p,
-                    new CabPackets.Snapshot(
-                            m.containerId, next, menu.curveSender, menu.session.epoch));
+            menu.view = next;
+            PacketDistributor.sendToPlayer(p, new CabPackets.Snapshot(m.containerId, next));
         }
     }
 }

@@ -38,7 +38,7 @@ public final class LkjSession {
         "1.地面信号确认", "2.绿色许可证", "3.路         票", "4.转入20km/h限速模式", "5.货车特殊前行", "0.返回"
     };
 
-    public void key(String key, CabState state) {
+    public void key(String key, LkjState state) {
         if (panels.active()) {
             panels.key(key, speed);
             return;
@@ -145,7 +145,7 @@ public final class LkjSession {
                 || page == Page.SPECIAL && index >= 0 && index < SPECIAL.length) focus = index;
     }
 
-    private void confirm(CabState state) {
+    private void confirm(LkjState state) {
         var error = draft.invalidField();
         invalid = error.isPresent();
         if (invalid) focus = error.get().ordinal();

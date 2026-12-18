@@ -107,10 +107,8 @@ final class TrialField {
     }
 
     void points(String id, Node out, Preview result) {
-        int command = 0;
-        for (int i = 0; i < out.sources.size(); i++)
-            if (result.values().get(out.sources.get(i)) == Value.ON) command |= 1 << i;
-        commands.put(id, command);
+        commands.put(id, LogicExecution.mask(out.sources.size(),
+                i -> result.values().getOrDefault(out.sources.get(i), Value.UNKNOWN)));
     }
 
     void light(String id, Preview result, int selection) {

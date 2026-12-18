@@ -71,7 +71,6 @@ public final class CabModule {
         RIDERS.register(bus);
         bus.addListener(CabPackets::register);
         bus.addListener(EquipmentPackets::register);
-        bus.addListener(cn.kycraft.kuayue.driving.data.LkjWorkspacePackets::register);
         bus.addListener(
                 (BuildCreativeModeTabContentsEvent e) -> {
                     if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
@@ -93,6 +92,7 @@ public final class CabModule {
                                             SEAT.get(), new DriverSeatMovement());
                                     CabMenu.register();
                                     EquipmentMenu.register();
+                                    cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu.register();
                                 }));
         NeoForge.EVENT_BUS.addListener(CommissioningCommands::register);
         NeoForge.EVENT_BUS.addListener(EquipmentMenu::tick);

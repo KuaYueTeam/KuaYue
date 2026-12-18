@@ -45,7 +45,9 @@ public final class CabDevice extends TrainDeviceSystem {
         int index = 0;
         var observation = MountedCabDevices.observe(manager, level);
         for (var equipment : observation.mounted()) {
-            if (!(equipment.state().getBlock() instanceof CabBlock)) continue;
+            if (equipment.type() != null
+                    || !(equipment.state().getBlock() instanceof DeviceContainer container)
+                    || !container.controls()) continue;
             UUID id = equipment.id();
             present.add(id);
             var previous = mounted.put(id, equipment);
@@ -65,9 +67,9 @@ public final class CabDevice extends TrainDeviceSystem {
                                             states.getOrDefault(
                                                     id,
                                                     CabPersistence.read(
-                                                            equipment.nbt().getCompound("Cab"))));
+                                                            equipment.nbt().getCompound("Cab"),
+                                                            level.registryAccess())));
             states.put(id, state);
-            equipment.write("Cab", CabPersistence.write(state));
             String label = "驾驶台 " + (++index);
             var connection =
                     connections.computeIfAbsent(
@@ -93,17 +95,6 @@ public final class CabDevice extends TrainDeviceSystem {
                                             .observedCarriages()
                                             .contains(previous.carriageId())) {
                                 var removed = states.remove(entry.getKey());
-                                if (removed != null) {
-                                    removed.display.close();
-                                    var system = manager.getSystem(MonitorModule.DEVICE);
-                                    if (system != null && removed.displayHostId != null) {
-                                        var host =
-                                                system.host(
-                                                        previous.carriageId(),
-                                                        removed.displayHostId);
-                                        if (host != null) host.unbindDisplay(entry.getKey());
-                                    }
-                                }
                                 var runtime = RUNTIME.get(previous.carriage());
                                 if (runtime != null) runtime.remove(entry.getKey());
                             }

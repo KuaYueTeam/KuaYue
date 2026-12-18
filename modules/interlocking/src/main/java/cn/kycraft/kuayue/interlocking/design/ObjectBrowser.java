@@ -99,10 +99,12 @@ final class ObjectBrowser {
                                         "新建组合",
                                         "",
                                         name -> {
-                                            ui.beforeEdit();
-                                            var id = ui.project.addGroup(Kind.COMBINATION, name);
-                                            if (!folder.isEmpty())
-                                                ui.project.edits.placement.put(id, folder);
+                                            String[] added = {""};
+                                            ui.edit(() -> {
+                                                added[0] = ui.project.addGroup(Kind.COMBINATION, name);
+                                                if (!folder.isEmpty()) ui.project.edits.placement.put(added[0], folder);
+                                            });
+                                            var id = added[0];
                                             expanded.add(
                                                     folders ? folder : Kind.COMBINATION.name());
                                             ui.select(id);
@@ -114,11 +116,12 @@ final class ObjectBrowser {
                                         "信号区段名称",
                                         "",
                                         name -> {
-                                            ui.beforeEdit();
-                                            String section =
-                                                    ui.project.addGroup(Kind.SIGNAL_SECTION, name);
-                                            if (!folder.isEmpty())
-                                                ui.project.edits.placement.put(section, folder);
+                                            String[] added = {""};
+                                            ui.edit(() -> {
+                                                added[0] = ui.project.addGroup(Kind.SIGNAL_SECTION, name);
+                                                if (!folder.isEmpty()) ui.project.edits.placement.put(added[0], folder);
+                                            });
+                                            String section = added[0];
                                             unfold(section);
                                             ui.select(section);
                                         }))

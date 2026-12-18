@@ -17,13 +17,13 @@ public final class DesignTrial {
     public static final int TICKS_PER_SECOND = 20;
 
     // Keyed by the instance's page, even when instances use the same template.
-    private record Pending(Value target, int duration, long due) {}
+    // A virtual clock supplies sample time to the same transition kernel used in the world.
 
-    private final Map<String, Pending> pending = new HashMap<>();
+    private final Map<String, LogicExecution.Pending> pending = new HashMap<>();
 
     public long remainingTicks(InterlockingProject.Page page) {
         var wait = pending.get(page.id());
-        return wait == null ? 0 : Math.max(0, wait.due - step);
+        return wait == null ? 0 : Math.max(0, wait.due() + 1 - step);
     }
 
     public static String seconds(long ticks) {
@@ -296,22 +296,17 @@ public final class DesignTrial {
             List<String> actions,
             List<String> conflicts,
             Map<String, Map<String, String>> trackCodes,
-            List<String> changedRequests) {}
+            List<String> changedRequests,
+            Map<String, OutputTypes.Command> outputs) {}
 
     // Count the first qualifying sample as one tick. An interrupted request
     // cannot borrow elapsed time from a previous one, including a HOLD conflict.
     private Value transition(
-            String key, Node out, Value old, Value set, Value reset, Map<String, Pending> next) {
-        var target = out.conflict.next(old, set, reset);
-        if (target == old) return old;
-        int delay = target == Value.ON ? out.setDelayTicks : out.resetDelayTicks;
-        if (delay <= 1) return target;
-        var wait = pending.get(key);
-        if (wait == null || wait.target != target || wait.duration != delay)
-            wait = new Pending(target, delay, step + delay);
-        if (step + 1 >= wait.due) return target;
-        next.put(key, wait);
-        return old;
+            String key, Node out, Value old, Value set, Value reset, Map<String, LogicExecution.Pending> next) {
+        var result = LogicExecution.transition(step, old, set, reset, out.conflict,
+                out.setDelayTicks, out.resetDelayTicks, pending.get(key));
+        if (result.pending() != null) next.put(key, result.pending());
+        return result.value();
     }
 
     public Step advance(InterlockingProject p, String page, LogicGraph graph) {
@@ -329,12 +324,13 @@ public final class DesignTrial {
         boolean simulate = station == p && p.edits.draft == null;
         field.begin();
         var changes = new HashMap<String, Value>();
-        var nextPending = new HashMap<String, Pending>();
+        var nextPending = new HashMap<String, LogicExecution.Pending>();
         var actions = new ArrayList<String>();
         var changed = new ArrayList<String>();
         var previous = new HashMap<>(requests);
         requests.clear();
         var trackCodes = new LinkedHashMap<String, Map<String, String>>();
+        var outputs = new LinkedHashMap<String, OutputTypes.Command>();
         for (var k : p.pages()) {
             var preview = frame.evaluate(k);
             var out = frame.graph(k).output();
@@ -344,8 +340,10 @@ public final class DesignTrial {
                 if (out.op == Op.LAMP && p.plan.signals.containsKey(k.owner()))
                     field.light(k.owner(), preview, frame.departure(k.owner()).selected());
             }
+            if (out.op == Op.OUTPUT)
+                outputs.put(k.owner(), OutputTypes.of(out).command(p.schema(k.owner()), preview.outputFields()));
             if (out.op == Op.CODE) {
-                var codes = Map.copyOf(preview.carrierCodes());
+                var codes = OutputTypes.of(out).command(p.schema(k.owner()), preview.carrierCodes()).fields();
                 for (var track : p.codeRecipients(k.owner())) trackCodes.put(track, codes);
             }
             if (out.op == Op.STATE) {
@@ -376,7 +374,7 @@ public final class DesignTrial {
                 List.copyOf(actions),
                 List.copyOf(frame.issues),
                 Map.copyOf(trackCodes),
-                List.copyOf(changed));
+                List.copyOf(changed), Map.copyOf(outputs));
     }
 
     /** One evaluation snapshot. A state read never enters the graph that writes that state. */
@@ -439,13 +437,13 @@ public final class DesignTrial {
                 // it.
                 var code = result.results().get(out.id);
                 if (code != null) {
-                    var modes = project.schema(k.owner()).resolveLamps(code);
+                    var modes = OutputTypes.of(out).command(project.schema(k.owner()), Map.of("", code)).fields();
                     result =
                             new Preview(
                                     result.values(),
                                     result.results(),
                                     Map.of(),
-                                    modes.orElse(Map.of()));
+                                    modes);
                 }
             }
             stack.remove(k);

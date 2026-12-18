@@ -43,7 +43,10 @@ final class CompilerPaint {
     }
 
     void center(String text, int x, int y, int w, int color) {
-        text(text, x + (w - textWidth(text)) / 2, y, color);
+        var font = Minecraft.getInstance().font;
+        float scale = Math.min(FONT_SIZE / font.lineHeight, Math.max(1, w - 4f) / Math.max(1, font.width(text)));
+        drawText(text, x + (w - font.width(text) * scale) / 2,
+                y + (FONT_SIZE - font.lineHeight * scale) / 2, color, scale);
     }
 
     void centerLarge(String text, int x, int y, int w, int color) {

@@ -14,10 +14,14 @@ public final class LkjCardItem extends Item {
 
     public static UUID identity(ItemStack stack, boolean create) {
         if (!(stack.getItem() instanceof LkjCardItem))
-            throw new IllegalArgumentException("请在主手持有 LKJ IC 卡");
+            throw new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
+                    net.minecraft.network.chat.Component.translatable(
+                            "workspace.kuayue.error.card_required"));
         var tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
         if (tag.hasUUID("LkjCardId")) return tag.getUUID("LkjCardId");
-        if (!create) throw new IllegalArgumentException("卡片身份无效");
+        if (!create) throw new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
+                    net.minecraft.network.chat.Component.translatable(
+                            "workspace.kuayue.error.card_identity_invalid"));
         var id = UUID.randomUUID();
         tag.putUUID("LkjCardId", id);
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));

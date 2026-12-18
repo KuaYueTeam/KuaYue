@@ -1,11 +1,10 @@
 package cn.kycraft.kuayue.driving.survey;
 
-import cn.kycraft.kuayue.interlocking.survey.*;
-import cn.kycraft.kuayue.interlocking.survey.SavedIntervalRoutes.Part;
-
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
 import cn.kycraft.kuayue.driving.data.LkjData;
+import cn.kycraft.kuayue.interlocking.survey.*;
+import cn.kycraft.kuayue.interlocking.survey.RailwaySnapshot.Part;
 
 import net.minecraft.server.level.ServerPlayer;
 
@@ -18,7 +17,7 @@ public final class LkjSurveyImport {
 
     public record Slot(UUID playerId, int slot, UUID documentId) {
         public static Slot bind(ServerPlayer player) {
-            //@TODO: Replacing with computer block
+            // @TODO: Replacing with computer block
             int slot = player.getInventory().selected;
             var id = PaperArchive.id(player.getInventory().getItem(slot));
             return new Slot(player.getUUID(), slot, id);
@@ -28,11 +27,16 @@ public final class LkjSurveyImport {
             if (!playerId.equals(player.getUUID())
                     || documentId == null
                     || !documentId.equals(PaperArchive.id(player.getInventory().getItem(slot))))
-                throw new IllegalArgumentException("打开时的测绘文件槽位已失效");
+                throw new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
+                        net.minecraft.network.chat.Component.translatable(
+                                "workspace.kuayue.error.survey_slot_invalid"));
             var result = new ArrayList<SurveyDocument>();
             var doc =
                     PaperArchive.read(player.serverLevel(), documentId)
-                            .orElseThrow(() -> new IllegalArgumentException("测绘文件不可读取"));
+                            .orElseThrow(() -> new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
+                                                    net.minecraft.network.chat.Component
+                                                            .translatable(
+                                                                    "workspace.kuayue.error.survey_unreadable")));
             if (doc.map() != null) result.add(doc);
             for (var item :
                     PaperArchive.contents(player.serverLevel(), documentId).orElse(List.of())) {
@@ -42,7 +46,9 @@ public final class LkjSurveyImport {
                             .filter(d -> d.map() != null)
                             .ifPresent(result::add);
             }
-            if (result.isEmpty()) throw new IllegalArgumentException("文件尚未测绘");
+            if (result.isEmpty()) throw new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
+                        net.minecraft.network.chat.Component.translatable(
+                                "workspace.kuayue.error.survey_empty"));
             return List.copyOf(result);
         }
     }
@@ -59,7 +65,7 @@ public final class LkjSurveyImport {
     }
 
     private static List<Candidate> candidates(List<SurveyDocument> documents) {
-        var parts = SavedIntervalRoutes.parts(documents);
+        var parts = SurveySnapshots.resolved(documents);
         var result = new ArrayList<Candidate>();
         for (var part : parts)
             if (part.document().stationId() != null)
@@ -76,7 +82,7 @@ public final class LkjSurveyImport {
                     .map(p -> p.document().name()).toList();
             UUID lineId = first.source().service().line();
             String line = first.document().lines().stream().filter(l -> l.id().equals(lineId))
-                    .map(SurveyDocument.Line::name).findFirst().orElse("未命名线路");
+                    .map(RailwaySnapshot.Line::name).findFirst().orElse("未命名线路");
             String identity = chain.stream().map(p -> p.document().id() + "/" + p.source().id())
                     .collect(java.util.stream.Collectors.joining("/"));
             String via = chain.stream().filter(p -> p.document().stationId() != null)
@@ -133,7 +139,7 @@ public final class LkjSurveyImport {
         var stations = new ArrayList<>(old.stations());
         var imported = new ArrayList<LkjData.Route>();
         for (var chosen : List.of(up, down)) {
-            var fragments = extract(Project.empty("导入快照"), chosen.parts().stream().map(Part::document).distinct().toList(),
+            var fragments = extractRailway(Project.empty("导入快照"), chosen.parts().stream().map(Part::document).distinct().toList(),
                     chosen.parts().stream().map(p -> p.source().id()).collect(java.util.stream.Collectors.toSet()));
             var route = compose(chosen, journeyId, number);
             var withStocks = LkjStockImport.attach(chosen, route, journeyId, number);
@@ -152,7 +158,7 @@ public final class LkjSurveyImport {
     static LkjData.Route compose(Candidate chosen, UUID journeyId, int number) {
         var documents = chosen.parts().stream().map(Part::document).distinct().toList();
         var selected = chosen.parts().stream().map(p -> p.source().id()).collect(java.util.stream.Collectors.toSet());
-        var fragments = extract(Project.empty("导入快照"), documents, selected);
+        var fragments = extractRailway(Project.empty("导入快照"), documents, selected);
         var ordered = chosen.parts().stream().map(p -> fragments.routes().stream()
                 .filter(r -> r.id().equals(p.source().id())).findFirst().orElseThrow().number()).toList();
         var merged = join(fragments, documents, ordered, chosen.option().pathName()).routes().getLast();
@@ -175,6 +181,10 @@ public final class LkjSurveyImport {
     }
 
     static Project extract(Project old, List<SurveyDocument> documents, Set<UUID> selected) {
+        return extractRailway(old, SurveySnapshots.capture(documents).areas(), selected);
+    }
+
+    public static Project extractRailway(Project old, List<RailwaySnapshot.Area> documents, Set<UUID> selected) {
         var stations = new LinkedHashMap<UUID, Station>();
         var routes = new ArrayList<LkjData.Route>();
         for (var doc : documents) {
@@ -305,7 +315,7 @@ public final class LkjSurveyImport {
                     var terminal = grades.getLast();
                     grades.set(grades.size() - 1, new Grade(terminal.from(), length, terminal.perMille()));
                 }
-                var scale = SurveyRoutes.mileage(doc, source);
+                var scale = source.mileage();
                 var cuts = new TreeSet<>(mileageBreaks(source));
                 cuts.add(0d);
                 cuts.add(length);
@@ -341,7 +351,7 @@ public final class LkjSurveyImport {
                 String line =
                         doc.lines().stream()
                                 .filter(l -> l.id().equals(source.service().line()))
-                                .map(SurveyDocument.Line::name)
+                                .map(RailwaySnapshot.Line::name)
                                 .findFirst()
                                 .orElse(doc.name());
                 routes.add(
@@ -382,8 +392,8 @@ public final class LkjSurveyImport {
 
     /**
      * Ground-data preparation: reduce local curvature samples to one record per continuous
-     * same-hand bend before saving the editable project. Display and runtime use these records
-     * as supplied; manually entered radii are not aggregated again.
+     * same-hand bend before saving the editable project. Display and runtime use these records as
+     * supplied; manually entered radii are not aggregated again.
      */
     static List<Curve> representativeCurves(List<Curve> samples) {
         var ordered = samples.stream().sorted(Comparator.comparingDouble(Curve::from)).toList();
@@ -415,7 +425,7 @@ public final class LkjSurveyImport {
 
     /** Explicitly ordered saved paths; no shortest-path or live-switch choice is made here. */
     private static Project join(
-            Project project, List<SurveyDocument> documents, List<Integer> numbers, String name) {
+            Project project, List<RailwaySnapshot.Area> documents, List<Integer> numbers, String name) {
         if (numbers.isEmpty() || new HashSet<>(numbers).size() != numbers.size())
             throw new IllegalArgumentException("请顺序选择至少两段不同的测绘交路");
         var chosen = new ArrayList<LkjData.Route>();
@@ -579,12 +589,11 @@ public final class LkjSurveyImport {
                                                     v.at() + offset,
                                                     v.direction(),
                                                     v.automatic())));
-            // A calibration exactly at a paper's end governs the next paper, without a zero-length record.
+            // A calibration exactly at a paper's end governs the next paper, without a zero-length
+            // record.
             boundaryCalibration = null;
             if (mileageBreaks(source).stream().anyMatch(at -> Math.abs(at - route.length()) < 1e-6)) {
-                var owner = documents.stream().filter(d -> d.routes().stream().anyMatch(r -> r.id().equals(source.id())))
-                        .findFirst().orElseThrow();
-                var reading = SurveyRoutes.mileage(owner, source).at(route.length()).after();
+                var reading = source.mileage().at(route.length()).after();
                 if (reading != null) boundaryCalibration = reading / 1_000_000d;
             }
             length += route.length();
@@ -620,11 +629,13 @@ public final class LkjSurveyImport {
     }
 
     /** Only calibration, reference and physical reversal points change the mileage mapping. */
-    private static Set<Double> mileageBreaks(SurveyDocument.Route source) {
-        return SurveyRoutes.mileageBreaks(source);
+    private static Set<Double> mileageBreaks(RailwaySnapshot.Route source) {
+        return source.mileageBreaks();
     }
 
-    /** A paper seam alone is not a calibration. Explicit equal-value recalibrations remain visible. */
+    /**
+     * A paper seam alone is not a calibration. Explicit equal-value recalibrations remain visible.
+     */
     private static List<Mileage> compactMileage(List<Mileage> segments, Set<Double> explicitBreaks) {
         var result = new ArrayList<Mileage>();
         for (var next : segments) {

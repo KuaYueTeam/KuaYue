@@ -93,8 +93,7 @@ class LkjStockImportTest {
 
     @Test void compilesEveryMainAndStockPathAndRetainsExplicitJourneyEntries() throws Exception {
         var p = LkjSurveyImportTest.append(LkjData.Project.empty("完整编译"),papers(180));
-        for (var r : p.routes()) p = LkjProjectEdits.edit(p,r.id(),LkjProjectEdits.Kind.LIMIT,-1,
-                List.of("0",Double.toString(r.length()),"80"));
+        for (var r : p.routes()) p = LkjProjectEdits.edit(p, r.id(), LkjProjectEdits.Kind.LIMIT, -1, java.util.Map.ofEntries(java.util.Map.entry("from", "0"), java.util.Map.entry("to", Double.toString(r.length())), java.util.Map.entry("kmh", "80")));
         var issues = LkjValidator.check(p).stream().filter(i -> i.severity() == LkjData.Severity.ERROR).toList();
         assertTrue(issues.isEmpty(),issues.toString());
         var load = LkjDataCodec.load(LkjDataCodec.compile(p));
@@ -120,7 +119,7 @@ class LkjStockImportTest {
         var p = LkjSurveyImportTest.append(LkjData.Project.empty("编辑"),papers(180));
         var r = p.route(p.journeys().getFirst().downRouteId()).orElseThrow();
         var row = LkjProjectEdits.rows(p,r.id()).stream().filter(v -> v.kind() == LkjProjectEdits.Kind.TRACK && v.values().get(1).equals("3")).findFirst().orElseThrow();
-        var changed = LkjProjectEdits.edit(p,r.id(),row.kind(),row.index(),row.values());
+        var changed = LkjProjectEdits.edit(p, r.id(), row.kind(), row.index(), cn.kycraft.kuayue.driving.data.LkjRecordSchema.displayFields(row.kind(), row.values()));
         assertEquals(r.tracks(),changed.route(r.id()).orElseThrow().tracks());
         assertEquals(80,r.tracks().stream().filter(t -> !t.mainLine()).findFirst().orElseThrow().correctionDistance());
     }
@@ -154,8 +153,7 @@ class LkjStockImportTest {
     @Test void compiledStockCentreRemainsOnRuntimeAxisAfterSelectionAndPassingIt() throws Exception {
         var docs = papers(80);
         var project = LkjSurveyImportTest.append(LkjData.Project.empty("侧线运行"), docs);
-        for (var route : project.routes()) project = LkjProjectEdits.edit(project, route.id(), LkjProjectEdits.Kind.LIMIT,
-                -1, List.of("0", Double.toString(route.length()), "80"));
+        for (var route : project.routes()) project = LkjProjectEdits.edit(project, route.id(), LkjProjectEdits.Kind.LIMIT, -1, java.util.Map.ofEntries(java.util.Map.entry("from", "0"), java.util.Map.entry("to", Double.toString(route.length())), java.util.Map.entry("kmh", "80")));
         var load = LkjDataCodec.load(LkjDataCodec.compile(project));
         assertTrue(load.valid());
         var data = load.data();

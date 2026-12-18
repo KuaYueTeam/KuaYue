@@ -32,10 +32,8 @@ final class DesignWorkspace extends Editor {
         final TemplateMap map;
         final String source;
         InterlockingProject project;
-        boolean modified;
+        final DesignEditSession session = new DesignEditSession();
         String selected = "";
-        final java.util.Deque<byte[]> undo = new java.util.ArrayDeque<>(),
-                redo = new java.util.ArrayDeque<>();
         final DesignTrial trial = new DesignTrial();
         final java.util.Deque<String> trialLog = new java.util.ArrayDeque<>();
 
@@ -49,6 +47,7 @@ final class DesignWorkspace extends Editor {
             this.source = source;
             trial.reset(p);
             project = p;
+            session.open(p, false);
             selected = CombinationTemplate.SELF;
             view =
                     new View("模板") {
@@ -85,7 +84,7 @@ final class DesignWorkspace extends Editor {
         }
 
         boolean isModified() {
-            return current == this ? design.modified : modified;
+            return session.modified();
         }
     }
 
@@ -178,7 +177,6 @@ final class DesignWorkspace extends Editor {
         modes.leavingView();
         design.activate(null);
         current.project = design.project;
-        current.modified = design.modified;
         current.selected = design.selected;
 
         current = next;
@@ -186,10 +184,7 @@ final class DesignWorkspace extends Editor {
         design.project = next.project;
         design.selected = next.selected;
 
-        design.modified = next.modified;
         design.trial = next.trial;
-        design.undo = next.undo;
-        design.redo = next.redo;
         design.resetContext();
     }
 
@@ -239,8 +234,6 @@ final class DesignWorkspace extends Editor {
     DesignWorkspace(DesignLayout design) {
         this.design = design;
         design.trial = home.trial;
-        design.undo = home.undo;
-        design.redo = home.redo;
         bottomWindow.getParentWindow().splitStyle(s -> s.percentage(77));
         bottomWindow.getLeftBottom().addViews(resources, nodes).selectView(resources);
         rootWindow.splitStyle(s -> s.percentage(76));

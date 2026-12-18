@@ -25,7 +25,7 @@ class CompilerRecordRequestTest {
         UUID route = state.get().routes().getFirst().id();
         var gate = new CompilerRecordRequest();
         java.util.function.LongSupplier oldIndexSave = () -> {
-            state.set(LkjProjectEdits.edit(state.get(), route, Kind.GRADE, 0, List.of("10", "20", "0")));
+            state.set(LkjProjectEdits.edit(state.get(), route, Kind.GRADE, 0, java.util.Map.ofEntries(java.util.Map.entry("from", "10"), java.util.Map.entry("to", "20"), java.util.Map.entry("perMille", "0"))));
             return 11;
         };
         assertTrue(gate.submit(oldIndexSave));
@@ -35,7 +35,7 @@ class CompilerRecordRequestTest {
         assertEquals(List.of(new Grade(30, 40, 2)), state.get().routes().getFirst().grades());
         assertTrue(gate.accept(11));
         assertTrue(gate.submit(() -> {
-            state.set(LkjProjectEdits.edit(state.get(), route, Kind.GRADE, 0, List.of("30", "40", "3")));
+            state.set(LkjProjectEdits.edit(state.get(), route, Kind.GRADE, 0, java.util.Map.ofEntries(java.util.Map.entry("from", "30"), java.util.Map.entry("to", "40"), java.util.Map.entry("perMille", "3"))));
             return 12;
         }));
         assertEquals(List.of(new Grade(30, 40, 3)), state.get().routes().getFirst().grades());
@@ -48,7 +48,7 @@ class CompilerRecordRequestTest {
         UUID route = state.get().routes().getFirst().id();
         var gate = new CompilerRecordRequest();
         java.util.function.LongSupplier save = () -> {
-            state.set(LkjProjectEdits.edit(state.get(), route, Kind.GRADE, 1, List.of("20", "30", "1")));
+            state.set(LkjProjectEdits.edit(state.get(), route, Kind.GRADE, 1, java.util.Map.ofEntries(java.util.Map.entry("from", "20"), java.util.Map.entry("to", "30"), java.util.Map.entry("perMille", "1"))));
             return 4;
         };
         assertTrue(gate.submit(save));

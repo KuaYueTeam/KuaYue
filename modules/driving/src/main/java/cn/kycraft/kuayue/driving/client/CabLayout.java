@@ -65,7 +65,7 @@ public final class CabLayout {
     }
 
     public static void clickLkj(
-            float x, float y, CabPackets.View view, BiConsumer<String, Integer> send) {
+            float x, float y, LkjDisplayData.View view, BiConsumer<String, Integer> send) {
         for (var k : KEYS)
             if (inside(x, y, k.x, k.y, k.w, k.h)) {
                 send.accept(k.action, 0);
@@ -78,7 +78,7 @@ public final class CabLayout {
         return x >= bx && x < bx + w && y >= by && y < by + h;
     }
 
-    public static void drawLkj(GuiGraphics g, CabPackets.View v, LkjCurve.View curve) {
+    public static void drawLkj(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve) {
         rect(g, 0, 0, 256, HEIGHT, 0xff28292c);
         LkjDisplay.draw(g, v, curve);
         for (var k : KEYS) {

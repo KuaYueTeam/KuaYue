@@ -30,7 +30,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             new TrainCircuitSystem.MonitorOutput(true, 1, true);
 
     static final class Memory {
-        final CabState state;
+        final LkjState state;
         WorkFiles files = new WorkFiles();
         LkjRuntime runtime;
         boolean everArmed, shunting, filesValid;
@@ -40,14 +40,14 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         TrainInputEvents.CabReference reference;
         final Set<UUID> displays = new HashSet<>();
 
-        Memory(CabState state) {
+        Memory(LkjState state) {
             this.state = state;
         }
     }
 
     private final UUID id;
     private final Memory memory;
-    private final CabState state;
+    private final LkjState state;
     private TrainCircuitSystem.MonitorConnection connection;
     private TrainSecuritySystem security;
     private TrainCircuitSystem circuit;
@@ -62,6 +62,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     private TrainInputEvents.Speed motion;
     private String inputError = "";
     private Map<UUID, String> deviceErrors = Map.of();
+    private final Map<UUID, TrainDeviceLocation> displayLocations = new HashMap<>();
     // An opt-in examples command may provide a direction while the production source is deferred.
     // This is never serialized, broadcast as a setting, or inferred from live train inputs.
     private LkjData.LineDirection settingsDirectionForTesting;
@@ -102,7 +103,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         return id;
     }
 
-    public CabState state() {
+    public LkjState state() {
         return state;
     }
 
@@ -207,7 +208,11 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                 TrainInputEvents.SPEED,
                 m -> {
                     motion = m.payload();
-                    deviceErrors = motion.deviceErrors();
+                    var errors=new HashMap<>(motion.deviceErrors());
+                    if(circuit!=null)displayLocations.forEach((display,at)->{
+                        for(var cab:circuit.cabPlacements(at))if(cab.location().equals(at) && motion.deviceErrors().containsKey(cab.id()))errors.put(display,motion.deviceErrors().get(cab.id()));
+                    });
+                    deviceErrors = Map.copyOf(errors);
                     signedSpeed = motion.metersPerSecond();
                     speedTick = m.occurredTick();
                     sourceValid = true;
@@ -267,6 +272,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         if (location == null || !location.carriageId().equals(displayLocation.carriageId()))
             throw new IllegalArgumentException("屏显与主机不在同一车厢");
         bindDisplay(displayId);
+        displayLocations.put(displayId,displayLocation);
         return security.register(
                 displayLocation, displayId, TrainSecuritySystem.Capability.endpoint("LKJ屏显"));
     }
@@ -277,6 +283,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
 
     public void unbindDisplay(UUID display) {
         memory.displays.remove(display);
+        displayLocations.remove(display);
         memory.persistenceDirty = true;
     }
 
@@ -287,7 +294,13 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     }
 
     public String deviceError(UUID display) {
-        return deviceErrors.getOrDefault(display, "");
+        var direct=deviceErrors.get(display);
+        if(direct!=null)return direct;
+        var placement=displayLocations.get(display);
+        if(placement!=null && circuit!=null)
+            for(var cab:circuit.cabPlacements(placement))
+                if(cab.location().equals(placement))return deviceErrors.getOrDefault(cab.id(),"");
+        return "";
     }
 
     private LkjRuntime.Result permission(UUID display) {
@@ -676,7 +689,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
 
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
-        tag.put("Settings", CabPersistence.write(state));
+        tag.put("Settings", state.save());
         tag.put("Files", LkjDataCodec.writeFileArea(memory.files));
         tag.putBoolean("EverArmed", memory.everArmed);
         if (memory.reference != null) {
@@ -723,7 +736,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     }
 
     private static Memory readMemory(CompoundTag tag) {
-        Memory m = new Memory(CabPersistence.read(tag.getCompound("Settings")));
+        Memory m = new Memory(LkjState.read(tag.getCompound("Settings")));
         m.everArmed = tag.getBoolean("EverArmed");
         if (tag.contains("PositionReference")) {
             var reference = tag.getCompound("PositionReference");

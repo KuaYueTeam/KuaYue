@@ -8,6 +8,8 @@ import cn.kycraft.kuayue.driving.data.LkjData;
 
 import java.util.*;
 
+import net.minecraft.network.chat.Component;
+
 /**
  * Pure decisions of the 支 dialog and the per-stock branch list.
  *
@@ -34,12 +36,8 @@ final class CompilerBranches {
     }
 
     static String describe(Signal signal) {
-        String kind = switch (signal.kind()) {
-            case ENTRY -> "进站";
-            case EXIT -> "出站";
-            case BLOCK -> "通过";
-            case CHAIN -> "连锁";
-        };
+        String kind = Component.translatable("screen.kuayue.compiler.signal_kind."
+                + signal.kind().name().toLowerCase(Locale.ROOT)).getString();
         return signal.number() + " · " + kind + " · " + trim(signal.at()) + "m";
     }
 
@@ -85,7 +83,19 @@ final class CompilerBranches {
 
     /** "支 X 转 Y 上行 信号 Z" for one row of this stock's own list. */
     static String rowText(LkjData.Project project, Track track, Choice choice) {
-        return LkjBranches.describe(project, track.stationId(), choice);
+        var target = project.route(choice.routeId()).orElse(null);
+        if (target == null) return Component.translatable(
+                "screen.kuayue.compiler.branch_target_missing", choice.number()).getString();
+        int journey = project.journeyFor(target.id()).map(Journey::number).orElse(target.number());
+        var candidates = LkjBranches.at(target, track.stationId(), choice.entryAt());
+        var signal = LkjBranches.named(candidates, choice.name()).or(() -> candidates.size() == 1
+                ? Optional.of(candidates.getFirst()) : Optional.empty());
+        Object number = signal.<Object>map(Signal::number).orElseGet(() -> choice.name().isBlank()
+                ? trim(choice.entryAt()) + "m"
+                : Component.translatable("screen.kuayue.compiler.ambiguous_signal"));
+        return Component.translatable("screen.kuayue.compiler.branch_description", choice.number(), journey,
+                Component.translatable(target.lineDirection() == LineDirection.UP
+                        ? "screen.kuayue.compiler.up" : "screen.kuayue.compiler.down"), number).getString();
     }
 
     /**
@@ -114,13 +124,13 @@ final class CompilerBranches {
         try {
             typed = Integer.parseInt(number.strip());
         } catch (RuntimeException notANumber) {
-            return "请填写正数支线号。";
+            return Component.translatable("screen.kuayue.compiler.positive_branch_number_required").getString();
         }
-        if (typed <= 0) return "请填写正数支线号。";
+        if (typed <= 0) return Component.translatable("screen.kuayue.compiler.positive_branch_number_required").getString();
         var others = LkjBranches.others(project, track, typed);
         if (others.isEmpty()) return "";
-        return "提示：股道 "
-                + others.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining("、"))
-                + " 也使用支线号 " + typed + "（不同股道，可继续确认）";
+        return Component.translatable("screen.kuayue.compiler.branch_number_used_on_other_tracks",
+                others.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(", ")),
+                typed).getString();
     }
 }

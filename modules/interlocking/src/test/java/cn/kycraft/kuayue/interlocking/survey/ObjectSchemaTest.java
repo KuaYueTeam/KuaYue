@@ -253,10 +253,10 @@ class ObjectSchemaTest {
         assertEquals(a, GraphType.Bundle.bits(List.of("C", "A", "B")));
         assertTrue(a.provides(GraphType.Bundle.bits(List.of("B"))));
         assertNotEquals(a, GraphType.Bundle.bits(List.of("B")));
-        assertFalse(a.provides(GraphType.Bundle.of(List.of("B"), GraphType.LAMP_MODE)));
+        assertFalse(a.provides(GraphType.Bundle.of(List.of("B"), RailwayOutputs.LAMP_MODE)));
         assertFalse(
-                GraphType.Bundle.of(List.of("B"), GraphType.CAB_CODE)
-                        .provides(GraphType.Bundle.of(List.of("B"), GraphType.LAMP_MODE)));
+                GraphType.Bundle.of(List.of("B"), RailwayOutputs.CAB_CODE)
+                        .provides(GraphType.Bundle.of(List.of("B"), RailwayOutputs.LAMP_MODE)));
         var d = template("d");
         var h = host(d);
         d.sample(h, SignalConfiguration.Template.DUAL_EXIT.layout());
@@ -266,7 +266,7 @@ class ObjectSchemaTest {
         assertFalse(p.validLamp(h, "L"));
         assertFalse(p.validLamp(h, "LU"));
         assertFalse(p.readable(h, h, "output"));
-        assertEquals(GraphType.LAMP_MODE, p.schema(h).commands().fields().get("L2"));
+        assertEquals(RailwayOutputs.LAMP_MODE, p.schema(h).commands().fields().get("L2"));
     }
 
     @Test
@@ -346,7 +346,7 @@ class ObjectSchemaTest {
         assertTrue(draft.inputs(h).contains("显示 LU"));
         assertFalse(draft.validLamp(h, "LU"));
         assertEquals(
-                GraphType.Bundle.of(List.of("127", "上行"), GraphType.CAB_CODE),
+                GraphType.Bundle.of(List.of("127", "上行"), RailwayOutputs.CAB_CODE),
                 draft.schema(track).commands());
         var page = new Page(track, "output");
         var actual = draft.graph(page);

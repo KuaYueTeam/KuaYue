@@ -124,12 +124,7 @@ class LkjFilePipelineTest {
         bytes[0] = 0;
         assertTrue(LkjDataCodec.load(files).valid());
         var changed =
-                LkjProjectEdits.edit(
-                        p,
-                        p.routes().getFirst().id(),
-                        LkjProjectEdits.Kind.LIMIT,
-                        0,
-                        List.of("0", "450", "50"));
+                LkjProjectEdits.edit(p, p.routes().getFirst().id(), LkjProjectEdits.Kind.LIMIT, 0, java.util.Map.ofEntries(java.util.Map.entry("from", "0"), java.util.Map.entry("to", "450"), java.util.Map.entry("kmh", "50")));
         assertEquals(80, loaded.routes().getFirst().limits().getFirst().kmh());
         assertEquals(50, changed.routes().getFirst().limits().getFirst().kmh());
         files.clear();
@@ -272,21 +267,11 @@ class LkjFilePipelineTest {
         var p = project();
         var r = p.routes().getFirst();
         var edited =
-                LkjProjectEdits.edit(
-                        p,
-                        r.id(),
-                        LkjProjectEdits.Kind.ROUTE,
-                        0,
-                        List.of("81", "改号", "1000", "FORWARD"));
+                LkjProjectEdits.edit(p, r.id(), LkjProjectEdits.Kind.ROUTE, 0, java.util.Map.ofEntries(java.util.Map.entry("number", "81"), java.util.Map.entry("name", "改号"), java.util.Map.entry("length", "1000"), java.util.Map.entry("direction", "FORWARD")));
         assertEquals(81, edited.routes().getFirst().number());
         assertEquals(r.id(), edited.routes().getFirst().id());
         var added =
-                LkjProjectEdits.edit(
-                        edited,
-                        r.id(),
-                        LkjProjectEdits.Kind.ROUTE,
-                        -1,
-                        List.of("", "另一线", "1000", "FORWARD"));
+                LkjProjectEdits.edit(edited, r.id(), LkjProjectEdits.Kind.ROUTE, -1, java.util.Map.ofEntries(java.util.Map.entry("number", ""), java.util.Map.entry("name", "另一线"), java.util.Map.entry("length", "1000"), java.util.Map.entry("direction", "FORWARD")));
         assertEquals(82, added.routes().getLast().number());
         assertEquals(81, added.routes().getFirst().number());
     }
@@ -306,34 +291,14 @@ class LkjFilePipelineTest {
         var p = project();
         var id = p.routes().getFirst().id();
         p =
-                LkjProjectEdits.edit(
-                        p,
-                        id,
-                        LkjProjectEdits.Kind.ROUTE,
-                        -1,
-                        List.of("2", "分支", "500", "FORWARD"));
+                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.ROUTE, -1, java.util.Map.ofEntries(java.util.Map.entry("number", "2"), java.util.Map.entry("name", "分支"), java.util.Map.entry("length", "500"), java.util.Map.entry("direction", "FORWARD")));
         var branch = p.routes().getLast().id();
         p =
-                LkjProjectEdits.edit(
-                        p,
-                        id,
-                        LkjProjectEdits.Kind.SIGNAL,
-                        -1,
-                        List.of("A", "BLOCK", "FORWARD", "200", ""));
+                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.SIGNAL, -1, java.util.Map.ofEntries(java.util.Map.entry("number", "A"), java.util.Map.entry("kind", "BLOCK"), java.util.Map.entry("direction", "FORWARD"), java.util.Map.entry("at", "200"), java.util.Map.entry("station", "")));
         p =
-                LkjProjectEdits.edit(
-                        p,
-                        id,
-                        LkjProjectEdits.Kind.CONNECTION,
-                        -1,
-                        List.of(p.routes().getFirst().signals().stream().filter(sg -> sg.number().equals("A")).findFirst().orElseThrow().id().toString(), p.routes().getFirst().signals().stream().filter(sg -> sg.number().equals("S1")).findFirst().orElseThrow().id().toString(), "BRANCH", "0"));
+                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.CONNECTION, -1, java.util.Map.ofEntries(java.util.Map.entry("previousSignal", p.routes().getFirst().signals().stream().filter(sg -> sg.number().equals("A")).findFirst().orElseThrow().id().toString()), java.util.Map.entry("switchSignal", p.routes().getFirst().signals().stream().filter(sg -> sg.number().equals("S1")).findFirst().orElseThrow().id().toString()), java.util.Map.entry("kind", "BRANCH"), java.util.Map.entry("defaultNumber", "0")));
         p =
-                LkjProjectEdits.edit(
-                        p,
-                        id,
-                        LkjProjectEdits.Kind.CHOICE,
-                        -1,
-                        List.of("1", "", "默认支线", branch.toString(), "0", "FORWARD"));
+                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.CHOICE, -1, java.util.Map.ofEntries(java.util.Map.entry("connection", "1"), java.util.Map.entry("number", ""), java.util.Map.entry("name", "默认支线"), java.util.Map.entry("route", branch.toString()), java.util.Map.entry("entryAt", "0"), java.util.Map.entry("direction", "FORWARD")));
         p =
                 new Project(
                         p.id(),
@@ -365,8 +330,7 @@ class LkjFilePipelineTest {
         var r = p.routes().getFirst();
         var station = r.stations().getFirst().stationId();
         p =
-                LkjProjectEdits.edit(
-                        p, r.id(), LkjProjectEdits.Kind.STATION, 0, List.of("51", "甲改号", "0", "0"));
+                LkjProjectEdits.edit(p, r.id(), LkjProjectEdits.Kind.STATION, 0, java.util.Map.ofEntries(java.util.Map.entry("number", "51"), java.util.Map.entry("name", "甲改号"), java.util.Map.entry("at", "0"), java.util.Map.entry("alignmentAt", "0")));
         var loaded = LkjDataCodec.load(LkjDataCodec.compile(p));
         assertTrue(loaded.valid());
         assertEquals(station, loaded.data().routes().getFirst().startStationId());
@@ -384,11 +348,9 @@ class LkjFilePipelineTest {
         var p = project();
         var id = p.routes().getFirst().id();
         p =
-                LkjProjectEdits.edit(
-                        p, id, LkjProjectEdits.Kind.STATION, 0, List.of("1", "甲", "100", "100"));
+                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.STATION, 0, java.util.Map.ofEntries(java.util.Map.entry("number", "1"), java.util.Map.entry("name", "甲"), java.util.Map.entry("at", "100"), java.util.Map.entry("alignmentAt", "100")));
         p =
-                LkjProjectEdits.edit(
-                        p, id, LkjProjectEdits.Kind.STATION, 1, List.of("2", "乙", "900", "900"));
+                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.STATION, 1, java.util.Map.ofEntries(java.util.Map.entry("number", "2"), java.util.Map.entry("name", "乙"), java.util.Map.entry("at", "900"), java.util.Map.entry("alignmentAt", "900")));
         var service = new LkjProjectService(new PathWorkVolume(UUID.randomUUID(), root));
         assertTrue(service.compile("lkj/test/project.nbt", p).published());
         assertEquals(1000, service.open("lkj/test/project.nbt").routes().getFirst().length());

@@ -185,6 +185,10 @@ public final class MultiHostCarriageGameTest {
             level.setBlockAndUpdate(
                     bogey.above().relative(direction.getOpposite()),
                     MonitorModule.CREATE_BOX.get().defaultBlockState());
+            for(int z=-1;z<=1;z++)((DeviceContainerEntity)level.getBlockEntity(cab.south(z))).devices().insert(0,MonitorModule.LKJ_DISPLAY.toStack());
+            ((DeviceContainerEntity)level.getBlockEntity(bogey.above().north())).devices().insert(0,MonitorModule.HOST_BOARD.toStack());
+            ((DeviceContainerEntity)level.getBlockEntity(bogey.above().south())).devices().insert(0,MonitorModule.HOST_BOARD.toStack());
+            ((DeviceContainerEntity)level.getBlockEntity(bogey.above().relative(direction.getOpposite()))).devices().insert(0,MonitorModule.CREATE_BOARD.toStack());
             level.addFreshEntity(
                     new SuperGlueEntity(
                             level,
@@ -205,12 +209,12 @@ public final class MultiHostCarriageGameTest {
             var mounted = MountedCabDevices.observe(manager, level).mounted();
             displays =
                     mounted.stream()
-                            .filter(m -> m.state().is(CabModule.CAB.get()))
+                            .filter(m -> m.type()==BuiltinDevices.LKJ_DISPLAY)
                             .sorted(Comparator.comparingLong(m -> m.localPos().asLong()))
                             .toList();
             equipment =
                     mounted.stream()
-                            .filter(m -> m.kind() == MonitorEquipmentBlock.Kind.HOST)
+                            .filter(m -> m.type()==BuiltinDevices.HOST)
                             .sorted(Comparator.comparingLong(m -> m.localPos().asLong()))
                             .toList();
             check(
@@ -219,6 +223,9 @@ public final class MultiHostCarriageGameTest {
                             && monitors.collectors().size() == 1,
                     "three physical displays, two hosts and one collector discovered without"
                             + " menus");
+            var collectorRuntime = monitors.device(monitors.collectors().getFirst().id());
+            check(collectorRuntime.status().lamp() == DeviceRuntime.Lamp.ACTIVE,
+                    "actual Create collector publishes an active board lamp without an open menu");
             entity = displays.getFirst().entity();
             check(entity != null, "equipment belongs to an actual carriage entity");
             for (int i = 0; i < 2; i++)
@@ -234,18 +241,18 @@ public final class MultiHostCarriageGameTest {
                 menus[i] = (CabMenu) ((ModularUIContainerMenu) observers[i].containerMenu).uiHolder;
                 poll(i);
                 check(
-                        menus[i].state().displayHostId == null && !menus[i].state().display.ready(),
+                        displayState(i).displayHostId == null && !displayState(i).display.ready(),
                         "display " + i + " does not choose the first of multiple hosts");
             }
-            menus[0].action("lkj_bind:" + hosts[0].id(), 0);
-            menus[1].action("lkj_bind:" + hosts[1].id(), 0);
+            menus[0].action(displays.get(0).id(),"lkj_bind:" + hosts[0].id(),0,displayState(0).session.epoch,++menus[0].nextRequest);
+            menus[1].action(displays.get(1).id(),"lkj_bind:" + hosts[1].id(),0,displayState(1).session.epoch,++menus[1].nextRequest);
             check(
-                    menus[0].state().displayHostId.equals(hosts[0].id())
-                            && menus[1].state().displayHostId.equals(hosts[1].id()),
+                    displayState(0).displayHostId.equals(hosts[0].id())
+                            && displayState(1).displayHostId.equals(hosts[1].id()),
                     "display menus explicitly bind different hosts");
             poll(2);
             check(
-                    menus[2].state().displayHostId == null,
+                    displayState(2).displayHostId == null,
                     "unbound display remains unbound after other displays select hosts");
             for (int i = 0; i < 2; i++) {
                 final int display = i;
@@ -265,7 +272,7 @@ public final class MultiHostCarriageGameTest {
             }
             // START captures the actual selected cab's placement. Select it while still stopped,
             // before requesting alignment; traction handles remain untouched until the drive stage.
-            manager.circuit().selectCab(displays.get(0).location(), displays.get(0).id());
+            manager.circuit().selectCab(displays.get(0).location(), controlId(0));
             check(manager.circuit().selectedCab(displays.get(0).location()).isPresent(),
                     "actual main cab explicitly selected before host startup");
         }
@@ -278,7 +285,7 @@ public final class MultiHostCarriageGameTest {
             }
             for (int i = 0; i < 2; i++) {
                 check(
-                        menus[i].state().display.ready(),
+                        displayState(i).display.ready(),
                         "bound display " + i + " receives typed state");
                 var decoded = LkjDataCodec.load(loadedFiles[i]);
                 check(decoded.valid(), "example batch " + i + " independently decodes");
@@ -324,10 +331,10 @@ public final class MultiHostCarriageGameTest {
                         hosts[i].authorizedDisplayId().equals(displays.get(i).id()),
                         "host " + i + " owns only its explicitly bound display authority");
                 check(
-                        menus[i].state().display.status().hostId().equals(hosts[i].id()),
+                        displayState(i).display.status().hostId().equals(hosts[i].id()),
                         "same-type state subscription " + i + " stays source-filtered");
                 check(
-                        menus[i].state()
+                        displayState(i)
                                 .display
                                 .settings()
                                 .get(LkjSettings.Field.DRIVER)
@@ -344,10 +351,10 @@ public final class MultiHostCarriageGameTest {
                                 + ", input km/h="
                                 + hosts[i].input().speedKph());
                 check(
-                        !menus[i].state().display.route().features().isEmpty(),
+                        !displayState(i).display.route().features().isEmpty(),
                         "display " + i + " receives its host route layers");
                 check(
-                        menus[i].state().display.route().trainLengthMeters() == (i == 0 ? 11 : 22),
+                        displayState(i).display.route().trainLengthMeters() == (i == 0 ? 11 : 22),
                         "display " + i + " receives only its host settings train length");
             }
             check(
@@ -380,9 +387,9 @@ public final class MultiHostCarriageGameTest {
         }
 
         void bindAndTurnThirdDisplaySideways() {
-            menus[2].action("lkj_bind:" + hosts[0].id(), 0);
+            menus[2].action(displays.get(2).id(),"lkj_bind:" + hosts[0].id(),0,displayState(2).session.epoch,++menus[2].nextRequest);
             poll(2);
-            check(hosts[0].id().equals(menus[2].state().displayHostId), "third physical display explicitly binds host A");
+            check(hosts[0].id().equals(displayState(2).displayHostId), "third physical display explicitly binds host A");
             var endpoint = manager.security().register(displays.get(2).location(), displays.get(2).id(),
                     TrainSecuritySystem.Capability.endpoint("local fault observer"));
             endpoint.subscribe(LkjHostEvents.RESULT, hosts[0].id(), m -> faultyDisplayResults.add(m.payload()));
@@ -398,9 +405,9 @@ public final class MultiHostCarriageGameTest {
         void checkLocalDisplayFaultAndRejectRequests() {
             for (int i = 0; i < 3; i++) poll(i);
             check("控制台方向错误".equals(hosts[0].deviceError(displays.get(2).id())), "actual sideways CabBlock faults only its device identity");
-            check("控制台方向错误".equals(menus[2].state().display.route().inputError()), "only third display receives the local input error");
+            check("控制台方向错误".equals(displayState(2).display.route().inputError()), "only third display receives the local input error");
             for (int i = 0; i < 2; i++) {
-                check(menus[i].state().display.route().inputError().isEmpty(), "healthy display " + i + " remains clear during another screen fault");
+                check(displayState(i).display.route().inputError().isEmpty(), "healthy display " + i + " remains clear during another screen fault");
                 check(hosts[i].runtime().positioned() && hosts[i].authorizedDisplayId().equals(displays.get(i).id()),
                         "host " + i + " retains running alignment and authority during local display fault");
             }
@@ -431,10 +438,10 @@ public final class MultiHostCarriageGameTest {
                     hosts[0].authorizedDisplayId().equals(displays.get(0).id())
                             && hosts[1].authorizedDisplayId().equals(displays.get(1).id()),
                     "independent operation authorities survive rejected requests");
-            manager.circuit().selectCab(displays.get(0).location(), displays.get(0).id());
+            manager.circuit().selectCab(displays.get(0).location(), controlId(0));
             var cabs = manager.getSystem(CabModule.DEVICE);
-            cabs.control(displays.get(0).id(), 1, 0);
-            cabs.control(displays.get(0).id(), 0, 8);
+            cabs.control(controlId(0), 1, 0);
+            cabs.control(controlId(0), 0, 8);
         }
 
         void stricterHostStopsPower() {
@@ -505,8 +512,8 @@ public final class MultiHostCarriageGameTest {
                             bBytes, hosts[1].fileArea().read("2KDATA.DAT").orElseThrow().bytes()),
                     "removing host A does not modify host B file bytes");
             var cabs = manager.getSystem(CabModule.DEVICE);
-            cabs.control(displays.get(0).id(), 0, 0);
-            cabs.control(displays.get(0).id(), 3, 8);
+            cabs.control(controlId(0), 0, 0);
+            cabs.control(controlId(0), 3, 8);
         }
 
         void checkSurvivorAndPersistence() {
@@ -517,14 +524,14 @@ public final class MultiHostCarriageGameTest {
                     "surviving host preserves position and operation authority after several real"
                             + " ticks");
             check(
-                    menus[1].state().display.ready()
-                            && menus[1].state().display.status().hostId().equals(hosts[1].id()),
+                    displayState(1).display.ready()
+                            && displayState(1).display.status().hostId().equals(hosts[1].id()),
                     "host B display subscription remains active after removing A");
             var saved =
                     ((CarriageDeviceState) train.carriages.getFirst()).kasuga$deviceState().write();
             check(
-                    !saved.contains("Lkj/" + hosts[0].id())
-                            && saved.contains("Lkj/" + hosts[1].id()),
+                    !saved.contains("Device/" + hosts[0].id())
+                            && saved.contains("Device/" + hosts[1].id()),
                     "physical carriage persistence removes only the unloaded host");
             System.out.println(
                     "LKJ_MULTI_HOST checks="
@@ -548,8 +555,11 @@ public final class MultiHostCarriageGameTest {
         void request(int display, LkjHostEvents.Action action, List<String> values) {
             requestedActions.put(display, action);
             if (operationResults.containsKey(display)) operationResults.get(display).clear();
-            menus[display].state().display.request(action, 0, values, level.getGameTime());
+            displayState(display).display.request(action, 0, values, level.getGameTime());
         }
+
+        LkjDisplayState displayState(int index) { return ((LkjInstrument)monitors.device(displays.get(index).id())).state(); }
+        UUID controlId(int index) { return MountedCabDevices.identity(entity,displays.get(index).localPos()); }
 
         void poll(int display) {
             CabMenu.tick(new PlayerTickEvent.Post(observers[display]));

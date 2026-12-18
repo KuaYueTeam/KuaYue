@@ -24,18 +24,21 @@ import java.util.stream.IntStream;
 
 /** Editors inside native LDLib nodes. Wiring and dragging stay on the native connectors. */
 final class NodeFields {
-    private final DesignLayout ui;
+    record Context(InterlockingProject project, LogicGraph graph, InterlockingProject.Page page,
+            DesignGraphView view, UIElement root,
+            BiFunction<String, Consumer<String>, TextField> textField, Consumer<Runnable> edit) {}
+    private final Context context;
     private final InterlockingProject p;
     private final Node n;
     private final DesignGraphView view;
     private final UIElement fields =
             new UIElement().layout(l -> l.width(130).paddingAll(3).gapAll(2));
 
-    NodeFields(DesignLayout ui, Node n) {
-        this.ui = ui;
-        this.p = ui.project;
+    NodeFields(Context context, Node n) {
+        this.context = context;
+        this.p = context.project();
         this.n = n;
-        this.view = ui.flow;
+        this.view = context.view();
     }
 
     void mount(NodeElement element, NodeModel model) {
@@ -56,7 +59,7 @@ final class NodeFields {
                 delay("置位延迟", n.setDelayTicks, v -> n.setDelayTicks = v);
                 delay("清除延迟", n.resetDelayTicks, v -> n.resetDelayTicks = v);
             }
-            case CODE, LAMP -> rules(model);
+            case CODE, LAMP, OUTPUT -> rules(model);
             case AND, OR, XOR -> {
                 var row = row();
                 row.addChild(small("+", () -> change(n::addInput)));
@@ -79,7 +82,7 @@ final class NodeFields {
                         .setText(Component.literal(label))
                         .layout(l -> l.width(47).paddingTop(2)));
         var value =
-                ui.browser.field(
+                context.textField().apply(
                         DesignTrial.seconds(ticks),
                         s -> {
                             int parsed = DesignTrial.delayTicks(s);
@@ -94,12 +97,7 @@ final class NodeFields {
     }
 
     private void change(Runnable edit) {
-        if (ui.flow != view || ui.graph.get(n.id) != n) return;
-        ui.attempt(
-                () -> {
-                    ui.selectNode(n);
-                    ui.graphEdit(edit);
-                });
+        context.edit().accept(edit);
     }
 
     private void read(NodeModel model) {
@@ -111,14 +109,14 @@ final class NodeFields {
         var targets =
                 choice(
                         current,
-                        () -> type.sources(p, ui.page.owner()),
-                        s -> s.label(p, ui.page.owner()),
+                        () -> type.sources(p, context.page().owner()),
+                        s -> s.label(p, context.page().owner()),
                         s -> {
                             type.select(p, n, s);
-                            StateReader.expand(p, ui.graph, n);
+                            StateReader.expand(p, context.graph(), n);
                         });
         row.addChild(targets.layout(l -> l.flex(1)));
-        var states = type.ports(p, ui.page.owner(), current);
+        var states = type.ports(p, context.page().owner(), current);
         var active = n.states();
         var available =
                 states.stream().filter(s -> !active.contains(s) && !n.also.contains(s)).toList();
@@ -128,7 +126,7 @@ final class NodeFields {
                             "",
                             () -> available,
                             s -> s.isEmpty() ? "+" : p.portName(n.target, s),
-                            state -> ui.graph.addState(n, state));
+                            state -> context.graph().addState(n, state));
             add.buttonIcon.setDisplay(false);
             row.addChild(
                     add.layout(l -> l.width(14))
@@ -162,7 +160,7 @@ final class NodeFields {
                                             StateReader.of(p, n)
                                                     .ports(
                                                             p,
-                                                            ui.page.owner(),
+                                                            context.page().owner(),
                                                             new StateReader.Source(
                                                                     n.target, n.range)));
                             choices.removeIf(
@@ -173,25 +171,25 @@ final class NodeFields {
                             return choices;
                         },
                         s ->
-                                p.visiblePorts(p.combinations.scope(ui.page), n.target, n.range)
+                                p.visiblePorts(p.combinations.scope(context.page()), n.target, n.range)
                                                 .contains(s)
                                         ? p.portName(n.target, s)
                                         : "缺少 " + s.replaceFirst("^missing:", ""),
                         s -> {
-                            if (s == null) ui.graph.removeState(n, pin);
+                            if (s == null) context.graph().removeState(n, pin);
                             else n.changeState(pin, s);
                         });
         atPort(port, selector);
     }
 
     private void atPort(PortModel port, UIElement editor) {
-        if (ui.flow.getModelElement(port) instanceof PortElement row) {
+        if (view.getModelElement(port) instanceof PortElement row) {
             row.getConnector().getName().setDisplay(false);
             row.addChild(editor.layout(l -> l.width(n.op.rules() ? 139 : 105)));
         }
     }
 
-    static final List<String> CODES = GraphType.CAB_CODE.choices();
+    static final List<String> CODES = RailwayOutputs.CAB_CODE.choices();
 
     private UIElement row() {
         return new UIElement().layout(l -> l.flexDirection(FlexDirection.ROW).height(14).gapAll(1));
@@ -212,6 +210,16 @@ final class NodeFields {
 
     private void rules(NodeModel model) {
         var groups = n.ruleGroups();
+        if (n.op == Op.OUTPUT) {
+            var ports = OutputTypes.of(n).ports().apply(n, p.lamps(n.target));
+            ports.fields().forEach((field, type) -> {
+                if (!(type instanceof GraphType.Enumeration choices)) return;
+                fields.addChild(new Button()
+                        .setText(Component.translatable("gui.kuayue.design.output.add", field).getString(), false)
+                        .setOnClick(e -> change(() -> n.rule(field, choices.choices().getFirst(), 0)))
+                        .layout(l -> l.height(14)));
+            });
+        }
         if (n.op == Op.CODE) {
             var unused = BANDS.stream().filter(b -> !groups.containsKey(b)).toList();
             fields.addChild(
@@ -220,7 +228,7 @@ final class NodeFields {
                             .setOnClick(e -> change(() -> n.rule(unused.getFirst(), "L", 0)))
                             .setActive(!unused.isEmpty())
                             .layout(l -> l.height(14)));
-        } else {
+        } else if (n.op == Op.LAMP) {
             fields.addChild(
                     new Button()
                             .setText("+ 灯型", false)
@@ -287,7 +295,12 @@ final class NodeFields {
     private void ruleRow(NodeModel model, int index, boolean up, boolean down) {
         Rule rule = n.rows.get(index);
         var row = row();
-        if (n.op == Op.CODE)
+        if (n.op == Op.OUTPUT) {
+            var type = OutputTypes.of(n).ports().apply(n, p.lamps(n.target)).fields().get(rule.band());
+            if (type instanceof GraphType.Enumeration choices)
+                row.addChild(choice(rule.code(), choices::choices, value -> rule.band() + " " + value,
+                        value -> n.code(index, value)).layout(l -> l.flex(1)));
+        } else if (n.op == Op.CODE)
             row.addChild(
                     choice(rule.code(), () -> CODES, s -> s, v -> n.code(index, v))
                             .layout(l -> l.flex(1)));
@@ -383,21 +396,12 @@ final class NodeFields {
                                                                     : String.join("+", selected)));
                                 }));
         dialog.addButton(new Button().setText("取消", false).setOnClick(e -> dialog.close()));
-        dialog.show(ui.root);
+        dialog.show(context.root());
     }
 
     private <T> Selector<T> choice(
             T initial, Supplier<List<T>> values, Function<T, String> label, Consumer<T> apply) {
-        var selector =
-                new Selector<T>() {
-                    @Override
-                    public void show() {
-                        // Building the entire station's choices for every port on every redraw is
-                        // expensive.
-                        setCandidates(values.get());
-                        super.show();
-                    }
-                };
+        var selector = new cn.kycraft.kuayue.client.ui.AnchoredSelector<T>(values);
         selector.selectorStyle(s -> s.maxItemCount(8).scrollerViewHeight(103));
         selector.setCandidateUIProvider(
                 UIElementProvider.text(
@@ -409,38 +413,6 @@ final class NodeFields {
                 });
         selector.layout(l -> l.direction(TaffyDirection.LTR).height(14));
         selector.stopInteractionEventsPropagation();
-        // Selector's popup is attached to the UI root. Its normal layout assumes no
-        // parent transform, but GraphView pans and zooms its content independently.
-        selector.dialog.addEventListener(
-                UIEvents.LAYOUT_CHANGED,
-                e -> {
-                    if (e.target != selector.dialog) return;
-                    e.stopImmediatePropagation();
-                    var root = selector.dialog.getParent();
-                    if (root == null) return;
-                    var anchor =
-                            root.worldToLocal(
-                                    selector.getWorldMouse(
-                                            selector.getPositionX(),
-                                            selector.getPositionY() + selector.getSizeHeight()));
-                    float width = Math.max(130, selector.getSizeWidth());
-                    float x =
-                            Math.clamp(
-                                    anchor.x - root.getPositionX(),
-                                    0f,
-                                    Math.max(0, root.getSizeWidth() - width));
-                    float height = selector.dialog.getSizeHeight();
-                    float y = anchor.y - root.getPositionY();
-                    if (y + height > root.getSizeHeight()) {
-                        var top =
-                                root.worldToLocal(
-                                        selector.getWorldMouse(
-                                                selector.getPositionX(), selector.getPositionY()));
-                        y = Math.max(0, top.y - root.getPositionY() - height);
-                    }
-                    float top = y;
-                    selector.dialog.layout(l -> l.left(x).top(top).width(width));
-                });
         return selector;
     }
 }

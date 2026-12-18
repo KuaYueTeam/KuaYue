@@ -18,6 +18,7 @@ public final class LogicGraph {
         POINTS("道岔输出", 4),
         LAMP("信号机输出", 0),
         CODE("轨道电路输出", 0),
+        OUTPUT("gui.kuayue.design.output", 0),
         BIND("输入绑定", 0);
         public final String title;
         public final int inputs;
@@ -36,7 +37,7 @@ public final class LogicGraph {
         }
 
         public boolean rules() {
-            return this == CODE || this == LAMP;
+            return this == CODE || this == LAMP || this == OUTPUT;
         }
     }
 
@@ -91,6 +92,7 @@ public final class LogicGraph {
         public final Op op;
         public String target, port;
         public String range = "", combine = "";
+        public String outputType = "";
         public StateReader reader;
         public boolean merged;
         // A wire addresses an output, not its ordinal in the dropdown. The first output
@@ -268,7 +270,7 @@ public final class LogicGraph {
                 case STATE -> i == 0 ? "置位" : "复位";
                 case RESULT -> "值";
                 case POINTS -> POINT_COMMANDS.get(i);
-                case CODE, LAMP -> rows.get(i).band + " " + rows.get(i).code;
+                case CODE, LAMP, OUTPUT -> rows.get(i).band + " " + rows.get(i).code;
                 default -> op.gate() ? "输入 " + (i + 1) : "条件";
             };
         }
@@ -401,6 +403,14 @@ public final class LogicGraph {
                                                             || n.op == Op.CODE
                                                                     && !Node.validChannel(r.band))))
                 out.add("#" + n.id + " 输出规则无效");
+            if (n.op == Op.OUTPUT) {
+                try {
+                    var ports = OutputTypes.of(n).ports().apply(n, List.of());
+                    for (var row : n.rows)
+                        if (!ports.accepts(row.band(), row.code()))
+                            out.add("#" + n.id + " " + OutputTypes.message("choice", row.band(), row.code()));
+                } catch (IllegalArgumentException ex) { out.add("#" + n.id + " " + ex.getMessage()); }
+            }
             for (int j = 0; j < n.sources.size(); j++) {
                 int source = n.sources.get(j);
                 if (source == 0) {
@@ -422,7 +432,12 @@ public final class LogicGraph {
             Map<Integer, Value> values,
             Map<Integer, String> results,
             Map<String, String> carrierCodes,
-            Map<String, String> lampModes) {
+            Map<String, String> lampModes,
+            Map<String, String> outputFields) {
+        public Preview(Map<Integer, Value> values, Map<Integer, String> results,
+                Map<String, String> carrierCodes, Map<String, String> lampModes) {
+            this(values, results, carrierCodes, lampModes, Map.of());
+        }
         public Preview(
                 Map<Integer, Value> values,
                 Map<Integer, String> results,
@@ -440,6 +455,7 @@ public final class LogicGraph {
         Map<Integer, Value> values = new HashMap<>();
         Map<Integer, String> results = new LinkedHashMap<>();
         var carrierCodes = new LinkedHashMap<String, String>();
+        var outputFields = new LinkedHashMap<String, String>();
         var connected = connections();
         for (var node : nodes) {
             if (node.op == Op.READ) {
@@ -450,20 +466,14 @@ public final class LogicGraph {
             }
             Value v = value(node.id, reads, values);
             if (node.op.rules()) {
+                var selected = OutputTypes.select(node,
+                        i -> values.getOrDefault(node.sources.get(i), Value.UNKNOWN));
+                if (node.op == Op.OUTPUT) outputFields.putAll(selected);
                 var lines = new ArrayList<String>();
-                node.ruleGroups()
-                        .forEach(
-                                (band, inputs) -> {
-                                    String code = node.op == Op.LAMP ? "灭" : "无码";
-                                    for (int i : inputs) {
-                                        if (values.get(node.sources.get(i)) == Value.ON) {
-                                            code = node.rows.get(i).code;
-                                            break;
-                                        }
-                                    }
-                                    if (node.op == Op.CODE) carrierCodes.put(band, code);
-                                    lines.add(node.op == Op.LAMP ? code : band + " " + code);
-                                });
+                selected.forEach((band, code) -> {
+                    if (node.op == Op.CODE) carrierCodes.put(band, code);
+                    lines.add(node.op == Op.LAMP ? code : band + " " + code);
+                });
                 results.put(node.id, String.join(" · ", lines));
             } else if (node.op == Op.POINTS || node.op == Op.STATE) {
                 var active = new ArrayList<String>();
@@ -472,7 +482,7 @@ public final class LogicGraph {
                 results.put(node.id, active.isEmpty() ? "无请求" : String.join(" · ", active));
             } else if (node.op == Op.RESULT) results.put(node.id, v.label);
         }
-        return new Preview(Map.copyOf(values), results, Collections.unmodifiableMap(carrierCodes));
+        return new Preview(Map.copyOf(values), results, Collections.unmodifiableMap(carrierCodes), Map.of(), Collections.unmodifiableMap(outputFields));
     }
 
     // A binding has independent outputs. Reading one input must not pull its siblings.
@@ -487,37 +497,22 @@ public final class LogicGraph {
         if (n == null) return Value.UNKNOWN;
         memo.put(id, Value.UNKNOWN);
         var in = n.sources.stream().map(s -> value(s, reads, memo)).toList();
-        Value result =
-                switch (n.op) {
-                    case TRUE -> Value.ON;
-                    case FALSE -> Value.OFF;
-                    case READ -> reads.apply(n, n.state(id));
-                    case NOT -> in.getFirst().inverse();
-                    case AND -> and(in);
-                    case OR, CODE, LAMP, POINTS, STATE, BIND -> or(in);
-                    case XOR ->
-                            in.contains(Value.UNKNOWN)
-                                    ? Value.UNKNOWN
-                                    : Value.of(Collections.frequency(in, Value.ON) % 2 == 1);
-                    default -> in.getFirst();
-                };
+        Value result = n.op == Op.READ ? reads.apply(n, n.state(id))
+                : LogicExecution.evaluate(switch (n.op) {
+                    case CODE, LAMP, OUTPUT, POINTS, STATE, BIND -> Op.OR;
+                    default -> n.op;
+                }, in.size(), in::get);
         memo.put(id, result);
         return result;
     }
 
     public static Value and(Collection<Value> set) {
-        return set.isEmpty()
-                ? Value.UNKNOWN
-                : set.contains(Value.OFF)
-                        ? Value.OFF
-                        : set.contains(Value.UNKNOWN) ? Value.UNKNOWN : Value.ON;
+        var values = List.copyOf(set);
+        return LogicExecution.evaluate(Op.AND, values.size(), values::get);
     }
 
     public static Value or(Collection<Value> set) {
-        return set.isEmpty()
-                ? Value.UNKNOWN
-                : set.contains(Value.ON)
-                        ? Value.ON
-                        : set.contains(Value.UNKNOWN) ? Value.UNKNOWN : Value.OFF;
+        var values = List.copyOf(set);
+        return LogicExecution.evaluate(Op.OR, values.size(), values::get);
     }
 }

@@ -110,18 +110,27 @@ public final class SignalCollector implements TrainSignalProvider {
     public void publish(com.simibubi.create.content.trains.entity.Train train, long tick) {
         if (connection == null || !connection.active()) return;
         var manager = lib.kasuga.create.content.train.device.TrainDeviceManager.getManager(train);
-        var actual = lib.kasuga.create.compat.drive.ActualTrainSpeed.input(
-                        train, connection.location(), kind.name(),
+        var actual =
+                lib.kasuga.create.compat.drive.ActualTrainSpeed.input(
+                        train,
+                        connection.location(),
+                        kind.name(),
                         manager.circuit().selectedCab(connection.location()),
                         manager.circuit().cabPlacements(connection.location()));
         // CreateDriveAdapter uses this same resolved execution to decide whether the fixed
         // Kasuga integrator replaces Create physics. A collector label is not the drive mode.
         var execution = manager.circuit().resolution();
-        var model = gradeModel(execution.controlled() && execution.mode()
-                == lib.kasuga.create.content.train.circuit.TrainCircuitSystem.TractionMode.KASUGA);
+        var model =
+                gradeModel(
+                        execution.controlled()
+                                && execution.mode()
+                                        == lib.kasuga.create.content.train.circuit
+                                                .TrainCircuitSystem.TractionMode.KASUGA);
         if (!model.equals(publishedModel)) {
-            connection.emit(lib.kasuga.create.content.train.security.TrainInputEvents.MODEL,
-                    new lib.kasuga.create.content.train.security.TrainInputEvents.Model(model), tick);
+            connection.emit(
+                    lib.kasuga.create.content.train.security.TrainInputEvents.MODEL,
+                    new lib.kasuga.create.content.train.security.TrainInputEvents.Model(model),
+                    tick);
             publishedModel = model;
         }
         motion = actual.orElse(null);
@@ -152,19 +161,31 @@ public final class SignalCollector implements TrainSignalProvider {
     lib.kasuga.create.content.train.drive.TrainGradeModel gradeModel(boolean kasugaExecution) {
         var backend = kind;
         if (kind == MonitorEquipmentBlock.Kind.CREATE || kind == MonitorEquipmentBlock.Kind.KASUGA)
-            backend = kasugaExecution ? MonitorEquipmentBlock.Kind.KASUGA : MonitorEquipmentBlock.Kind.CREATE;
+            backend =
+                    kasugaExecution
+                            ? MonitorEquipmentBlock.Kind.KASUGA
+                            : MonitorEquipmentBlock.Kind.CREATE;
         // External integrations retain their own physics under TCS handle control.
         return LkjConfig.gradeModel(backend);
     }
 
     /** Both physical end references remain distinguishable for independently positioned hosts. */
-    public void referenceBogiePassed(UUID eventId, lib.kasuga.create.content.train.device.AxleReference axle) {
+    public void referenceBogiePassed(
+            UUID eventId, lib.kasuga.create.content.train.device.AxleReference axle) {
         if (connection != null && connection.active() && motion != null && motion.frame() != null)
             connection.emit(
                     lib.kasuga.create.content.train.security.TrainInputEvents.JOINT,
                     new lib.kasuga.create.content.train.security.TrainInputEvents.JointPassage(
-                            eventId, axle.direction(), motion.frame(), axle.forwardReference(), axle.reverseReference()),
+                            eventId,
+                            axle.direction(),
+                            motion.frame(),
+                            axle.forwardReference(),
+                            axle.reverseReference()),
                     axle.tick());
+    }
+
+    public boolean inputAvailable() {
+        return input.speedKph().isPresent();
     }
 
     public void close() {

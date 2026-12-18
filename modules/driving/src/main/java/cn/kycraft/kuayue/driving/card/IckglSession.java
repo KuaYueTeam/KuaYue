@@ -12,7 +12,10 @@ public final class IckglSession {
     public record ScreenFile(String name, int size, String date) {
         public ScreenFile {
             if (name == null || name.isBlank() || date == null || size < 0)
-                throw new IllegalArgumentException("文件信息无效");
+                throw new IllegalArgumentException(
+                        net.minecraft.network.chat.Component.translatable(
+                                        "screen.kuayue.card.error.invalid_file_info")
+                                .getString());
         }
     }
 
@@ -33,6 +36,7 @@ public final class IckglSession {
     private int port = 2, reader = 3;
 
     private final boolean remote;
+    private final cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient workspace;
     private List<ScreenFile> availableFiles = List.of();
     private final java.util.Set<String> selectedCardFiles = new java.util.LinkedHashSet<>();
     private boolean remoteBusy;
@@ -47,11 +51,12 @@ public final class IckglSession {
     private boolean resultReady;
 
     public IckglSession() {
-        this(false);
+        this(null);
     }
 
-    public IckglSession(boolean remote) {
-        this.remote = remote;
+    public IckglSession(cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient workspace) {
+        this.workspace = workspace;
+        this.remote = workspace != null;
         if (remote) notices = List.of();
     }
 
@@ -64,9 +69,9 @@ public final class IckglSession {
     }
 
     public String directory() {
-        return cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient.view == null
+        return workspace == null || workspace.view == null
                 ? "lkj/default/output"
-                : cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient.view.directory();
+                : workspace.view.directory();
     }
 
     public String result() {
@@ -83,7 +88,7 @@ public final class IckglSession {
         return value;
     }
 
-    public void update(cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Snapshot view) {
+    public void update(cn.kycraft.kuayue.driving.data.LkjWorkspace.Snapshot view) {
         if (!remote) return;
         availableFiles =
                 view.disk().stream()
@@ -117,18 +122,18 @@ public final class IckglSession {
         remoteBusy = view.busy();
         remoteProgress = view.total() == 0 ? 0 : (float) view.completed() / view.total();
         containerBytes = view.cardContainerBytes();
-        remoteResult = view.status();
+        remoteResult = view.status().getString();
         currentFile = view.current();
     }
 
     private void send(
-            cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation op,
+            cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation op,
             java.util.List<String> names) {
-        cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient.action(op, null, names);
+        workspace.action(op, null, names);
     }
 
     public void directory(String path) {
-        send(cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation.DISK, List.of(path));
+        send(cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.DISK, List.of(path));
     }
 
     public boolean selectedCard(String name) {
@@ -149,13 +154,13 @@ public final class IckglSession {
 
     public void deleteDiskFiles(List<ScreenFile> files) {
         send(
-                cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation.DELETE_DISK,
+                cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.DELETE_DISK,
                 files.stream().map(ScreenFile::name).toList());
     }
 
     public void deleteSelectedCard() {
         send(
-                cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation.DELETE_CARD,
+                cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.DELETE_CARD,
                 List.copyOf(selectedCardFiles));
     }
 
@@ -193,13 +198,19 @@ public final class IckglSession {
 
     public void port(int port) {
         requireIdle();
-        if (port < 1 || port > 4) throw new IllegalArgumentException("串口编号无效");
+        if (port < 1 || port > 4) throw new IllegalArgumentException(
+                    net.minecraft.network.chat.Component.translatable(
+                                    "screen.kuayue.card.error.invalid_port")
+                            .getString());
         this.port = port;
     }
 
     public void reader(int reader) {
         requireIdle();
-        if (reader < 0 || reader > 3) throw new IllegalArgumentException("读卡器类型无效");
+        if (reader < 0 || reader > 3) throw new IllegalArgumentException(
+                    net.minecraft.network.chat.Component.translatable(
+                                    "screen.kuayue.card.error.invalid_reader")
+                            .getString());
         this.reader = reader;
     }
 
@@ -211,24 +222,39 @@ public final class IckglSession {
     public void beginFileWrite() {
         requireIdle();
         if (remote) {
-            if (diskFiles.isEmpty()) throw new IllegalArgumentException("请先选择工作盘文件");
+            if (diskFiles.isEmpty()) throw new IllegalArgumentException(
+                        net.minecraft.network.chat.Component.translatable(
+                                        "screen.kuayue.card.error.select_disk_files")
+                                .getString());
             send(
-                    cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation.WRITE_CARD,
+                    cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.WRITE_CARD,
                     diskFiles.stream().map(ScreenFile::name).toList());
             return;
         }
-        if (diskFiles.isEmpty()) throw new IllegalArgumentException("请先打开要写入的文件");
+        if (diskFiles.isEmpty()) throw new IllegalArgumentException(
+                    net.minecraft.network.chat.Component.translatable(
+                                    "screen.kuayue.card.error.open_files")
+                            .getString());
         if (diskFiles.stream().mapToLong(ScreenFile::size).sum() > SCREEN_CARD_CAPACITY)
-            throw new IllegalArgumentException("卡内剩余空间不足");
+            throw new IllegalArgumentException(
+                    net.minecraft.network.chat.Component.translatable(
+                                    "screen.kuayue.card.error.insufficient_space")
+                            .getString());
         pendingFiles = List.copyOf(diskFiles);
         elapsed = 0;
         completed = false;
     }
 
     public void beginNoticeWrite() {
-        if (remote) throw new IllegalStateException("本阶段文件链路不包含揭示写卡");
+        if (remote) throw new IllegalStateException(
+                    net.minecraft.network.chat.Component.translatable(
+                                    "screen.kuayue.card.error.notice_write_unavailable")
+                            .getString());
         requireIdle();
-        if (notices.isEmpty()) throw new IllegalArgumentException("没有待写入的揭示");
+        if (notices.isEmpty()) throw new IllegalArgumentException(
+                    net.minecraft.network.chat.Component.translatable(
+                                    "screen.kuayue.card.error.no_notices")
+                            .getString());
         pendingNotices = List.copyOf(notices);
         elapsed = 0;
         completed = false;
@@ -250,7 +276,7 @@ public final class IckglSession {
         if (remote) {
             if (remoteBusy)
                 send(
-                        cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation.CANCEL,
+                        cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.CANCEL,
                         List.of());
             return;
         }
@@ -263,7 +289,7 @@ public final class IckglSession {
     public void eraseFiles() {
         if (remote) {
             send(
-                    cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation.ERASE_CARD,
+                    cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.ERASE_CARD,
                     List.of());
             return;
         }
@@ -274,9 +300,12 @@ public final class IckglSession {
 
     public void copyCardFilesToDisk() {
         if (remote) {
-            if (selectedCardFiles.isEmpty()) throw new IllegalArgumentException("请先选择卡内文件");
+            if (selectedCardFiles.isEmpty()) throw new IllegalArgumentException(
+                        net.minecraft.network.chat.Component.translatable(
+                                        "screen.kuayue.card.error.select_card_files")
+                                .getString());
             send(
-                    cn.kycraft.kuayue.driving.data.LkjWorkspacePackets.Operation.READ_CARD,
+                    cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.READ_CARD,
                     List.copyOf(selectedCardFiles));
             return;
         }
@@ -323,7 +352,10 @@ public final class IckglSession {
     }
 
     private void requireIdle() {
-        if (busy()) throw new IllegalStateException("正在写卡，请等待完成或取消");
+        if (busy()) throw new IllegalStateException(
+                    net.minecraft.network.chat.Component.translatable(
+                                    "screen.kuayue.card.error.write_busy")
+                            .getString());
     }
 
     private static List<IckglNotice> referenceNotices() {

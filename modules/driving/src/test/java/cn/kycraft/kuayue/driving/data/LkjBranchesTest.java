@@ -433,12 +433,8 @@ class LkjBranchesTest {
         var continuation =
                 connection.choices().stream().filter(c -> c.number() == 0).findFirst().orElseThrow();
         // Even with the raw identity, the generic editor cannot rewrite the partition.
-        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(branched, routeId,
-                LkjProjectEdits.Kind.CONNECTION, 0,
-                List.of(ENTRY.toString(), EXIT.toString(), "BRANCH", "0")));
-        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(branched, routeId,
-                LkjProjectEdits.Kind.CHOICE, 0,
-                List.of("1", "9", "X3", TARGET_EXIT.toString(), "800", "FORWARD")));
+        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(branched, routeId, LkjProjectEdits.Kind.CONNECTION, 0, java.util.Map.ofEntries(java.util.Map.entry("previousSignal", ENTRY.toString()), java.util.Map.entry("switchSignal", EXIT.toString()), java.util.Map.entry("kind", "BRANCH"), java.util.Map.entry("defaultNumber", "0"))));
+        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(branched, routeId, LkjProjectEdits.Kind.CHOICE, 0, java.util.Map.ofEntries(java.util.Map.entry("connection", "1"), java.util.Map.entry("number", "9"), java.util.Map.entry("name", "X3"), java.util.Map.entry("route", TARGET_EXIT.toString()), java.util.Map.entry("entryAt", "800"), java.util.Map.entry("direction", "FORWARD"))));
         // Deleting by index cannot remove the partition or the hidden 00 default.
         assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.delete(branched, routeId,
                 LkjProjectEdits.Kind.CONNECTION, 0));
@@ -490,9 +486,7 @@ class LkjBranchesTest {
                         append(r.connections(), existing), r.journeyId(), r.lineDirection(), r.lineId(),
                         r.lineName(), r.tracks(), r.combinations())
                 : r).toList());
-        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(widened, routeId,
-                LkjProjectEdits.Kind.CONNECTION, 0,
-                List.of(ENTRY.toString(), EXIT.toString(), "BRANCH", "1")));
+        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(widened, routeId, LkjProjectEdits.Kind.CONNECTION, 0, java.util.Map.ofEntries(java.util.Map.entry("previousSignal", ENTRY.toString()), java.util.Map.entry("switchSignal", EXIT.toString()), java.util.Map.entry("kind", "BRANCH"), java.util.Map.entry("defaultNumber", "1"))));
     }
 
     @Test
@@ -504,11 +498,10 @@ class LkjBranchesTest {
         // it would create an empty, hidden, uneditable managed partition.
         var create = List.of(ENTRY.toString(), EXIT.toString(), "BRANCH", "0");
         assertThrows(IllegalArgumentException.class,
-                () -> LkjProjectEdits.edit(project, routeId, LkjProjectEdits.Kind.CONNECTION, -1, create));
+                () -> LkjProjectEdits.edit(project, routeId, LkjProjectEdits.Kind.CONNECTION, -1, cn.kycraft.kuayue.driving.data.LkjRecordSchema.displayFields(LkjProjectEdits.Kind.CONNECTION, create)));
         assertTrue(LkjBranches.branchConnections(project, null, trackOf(project, trackId)).isEmpty());
         // A brand-new SIDING at the same B is still allowed: it is not the 支 protocol's shape.
-        var siding = LkjProjectEdits.edit(project, routeId, LkjProjectEdits.Kind.CONNECTION, -1,
-                List.of(ENTRY.toString(), EXIT.toString(), "SIDING", "0"));
+        var siding = LkjProjectEdits.edit(project, routeId, LkjProjectEdits.Kind.CONNECTION, -1, java.util.Map.ofEntries(java.util.Map.entry("previousSignal", ENTRY.toString()), java.util.Map.entry("switchSignal", EXIT.toString()), java.util.Map.entry("kind", "SIDING"), java.util.Map.entry("defaultNumber", "0")));
         assertTrue(siding.routes().stream().flatMap(r -> r.connections().stream())
                 .anyMatch(c -> c.kind() == ChoiceKind.SIDING));
         // A new BRANCH at a signal that no stock owns is also allowed.

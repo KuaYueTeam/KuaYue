@@ -375,7 +375,7 @@ final class RelayPlant {
         sim.memory.forEach((key, v) -> values.putBoolean(key, v == Value.ON));
         tag.put("Values", values);
         var delay = new CompoundTag();
-        sim.pending.forEach((key, v) -> delay.putLong(key, v.set() ? v.due() : ~v.due()));
+        sim.pending.forEach((key, v) -> delay.putLong(key, v.target() == Value.ON ? v.due() : ~v.due()));
         tag.put("Delays", delay);
         var retained = new CompoundTag();
         pressed.forEach(
@@ -424,7 +424,12 @@ final class RelayPlant {
         var delay = tag.getCompound("Delays");
         for (var k : delay.getAllKeys()) {
             long due = delay.getLong(k);
-            plant.sim.pending.put(k, new RelayRuntime.Delay(due >= 0, due >= 0 ? due : ~due));
+            var winding = plant.plan.coils.get(InterlockingProject.Page.parse(k));
+            if (winding != null) {
+                var out = winding.out();
+                plant.sim.pending.put(k, new LogicExecution.Pending(Value.of(due >= 0),
+                        due >= 0 ? out.setDelayTicks : out.resetDelayTicks, due >= 0 ? due : ~due));
+            }
         }
         for (var key : tag.getCompound("Retained").getAllKeys()) {
             var button = plant.plan.project.panelElements.get(key);

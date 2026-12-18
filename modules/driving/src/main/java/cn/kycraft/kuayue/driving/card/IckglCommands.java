@@ -1,27 +1,28 @@
 package cn.kycraft.kuayue.driving.card;
 
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu;
 
-import net.minecraft.commands.CommandSourceStack;
-import net.neoforged.api.distmarker.Dist;
+import net.minecraft.commands.Commands;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
-@EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
+@EventBusSubscriber(modid = "kuayue")
 public final class IckglCommands {
     @SubscribeEvent
-    public static void register(RegisterClientCommandsEvent event) {
+    public static void register(RegisterCommandsEvent event) {
         event.getDispatcher()
                 .register(
-                        LiteralArgumentBuilder.<CommandSourceStack>literal("kuayue")
+                        Commands.literal("kuayue")
                                 .then(
-                                        LiteralArgumentBuilder.<CommandSourceStack>literal(
+                                        Commands.literal(
                                                         "lkj_card")
                                                 .executes(
                                                         context -> {
-                                                            cn.kycraft.kuayue.driving.editor
-                                                                    .LkjWorkspaceClient.open(true);
+                                                            LkjWorkspaceMenu.open(
+                                                                    context.getSource()
+                                                                            .getPlayerOrException(),
+                                                                    true);
                                                             return 1;
                                                         })));
     }

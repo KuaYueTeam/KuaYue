@@ -24,7 +24,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
     private final Player owner;
     private BlockPos pos;
     private int entity = -1;
-    public List<String> view = List.of("设备连接中");
+    public EquipmentPackets.State view = EquipmentPackets.State.empty();
     private String result = "";
     private long lastRequest = -1;
 
@@ -55,19 +55,11 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private net.minecraft.world.level.block.entity.BlockEntity equipment() {
-        if (entity < 0) return owner.level().getBlockEntity(pos);
-        if (!(owner.level().getEntity(entity)
-                        instanceof
-                        com.simibubi.create.content.trains.entity.CarriageContraptionEntity
-                                        carriage)
-                || carriage.getContraption() == null) return null;
-        var info = carriage.getContraption().getBlocks().get(pos);
-        if (info == null || !(info.state().getBlock() instanceof EquipmentCabinetBlock))
-            return null;
-        var cabinet = new EquipmentCabinetBlockEntity(pos, info.state());
-        cabinet.restoreModules(
-                info.nbt() == null ? new net.minecraft.nbt.CompoundTag() : info.nbt());
-        return cabinet;
+        return entity < 0 ? owner.level().getBlockEntity(pos) : null;
+    }
+
+    private DeviceAccess devices() {
+        return DeviceAccess.find(owner, pos, entity);
     }
 
     @Override
@@ -99,7 +91,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         else return false;
         if (player.distanceToSqr(target) > 64) return false;
         var be = equipment();
-        return be instanceof EquipmentCabinetBlockEntity
+        return devices() != null
                 || be instanceof LogicalTurnoutBlockEntity
                 || be instanceof PassingSignalBlockEntity;
     }
@@ -122,47 +114,38 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         return null;
     }
 
-    private void flushCabinet(EquipmentCabinetBlockEntity cabinet) {
-        var context = equipmentContext();
-        if (context == null) return;
-        var system = context.getFirst().getSystem(MonitorModule.DEVICE);
-        if (system == null) return;
-        var modules = new ArrayList<IMultiSystemProvider.Module>();
-        for (var module : cabinet.modules()) {
-            var data = module.data().copy();
-            var host = system.host(context.getSecond().carriageId(), module.id());
-            if (host != null) data.put(MonitorEquipmentBlockEntity.DATA, host.save());
-            modules.add(
-                    new IMultiSystemProvider.Module(
-                            module.id(), module.kind(), data, module.slot()));
-        }
-        var tag = new net.minecraft.nbt.CompoundTag();
-        EquipmentCabinetBlockEntity.encode(tag, modules);
-        cabinet.restoreModules(tag);
-    }
-
-    public void action(String action, long request) {
+    public void action(String action, int slot, UUID expected, long request) {
         if (request <= lastRequest
                 || !(owner instanceof ServerPlayer player)
                 || !isStillValid(player)) return;
         lastRequest = request;
         var be = equipment();
         try {
-            if (be instanceof EquipmentCabinetBlockEntity cabinet && action.startsWith("slot:")) {
-                int slot = Integer.parseInt(action.substring(5));
-                flushCabinet(cabinet);
-                var removed = cabinet.modules().stream().filter(m -> m.slot() == slot).findFirst();
-                result = cabinet.exchange(owner, slot);
-                if (removed.isPresent()
-                        && cabinet.modules().stream()
-                                .noneMatch(m -> m.id().equals(removed.get().id()))) {
-                    var context = equipmentContext();
-                    if (context != null) {
-                        var system = context.getFirst().getSystem(MonitorModule.DEVICE);
-                        if (system != null)
-                            system.removeDevice(context.getSecond(), removed.get().id());
-                    }
+            if (action.equals("slot")) {
+                var access = devices();
+                if (access == null) return;
+                var context = equipmentContext();
+                var system =
+                        context == null ? null : context.getFirst().getSystem(MonitorModule.DEVICE);
+                // Flush before reading the moving inventory so removal includes the newest state.
+                if (system != null)
+                    for (var item : access.inventory().entries()) system.flush(item.id());
+                access = devices();
+                var old =
+                        access.inventory().entries().stream()
+                                .filter(i -> i.slot() == slot)
+                                .findFirst();
+                if (!Objects.equals(old.map(DeviceInventory.Entry::id).orElse(null), expected)) {
+                    result = "槽位已变化，请重试";
+                    return;
                 }
+                result = access.inventory().exchange(owner, slot);
+                access.save().accept(access.inventory());
+                if (old.isPresent()
+                        && access.inventory().entries().stream()
+                                .noneMatch(i -> i.id().equals(old.get().id()))
+                        && system != null) system.removeDevice(context.getSecond(), old.get().id());
+                return;
             }
             if (be instanceof PassingSignalBlockEntity signal) {
                 if (signal.signal() == null) {
@@ -175,49 +158,42 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                 }
             }
             if (be instanceof LogicalTurnoutBlockEntity) return;
-            be.setChanged();
-            if (entity >= 0
-                    && be instanceof EquipmentCabinetBlockEntity cabinet
-                    && owner.level().getEntity(entity)
-                            instanceof
-                            com.simibubi.create.content.trains.entity.CarriageContraptionEntity
-                                            carriage) {
-                var info = carriage.getContraption().getBlocks().get(pos);
-                var tag =
-                        info.nbt() == null
-                                ? new net.minecraft.nbt.CompoundTag()
-                                : info.nbt().copy();
-                EquipmentCabinetBlockEntity.encode(tag, cabinet.modules());
-                carriage.getContraption()
-                        .getBlocks()
-                        .put(
-                                pos,
-                                new net.minecraft.world.level.levelgen.structure.templatesystem
-                                        .StructureTemplate.StructureBlockInfo(
-                                        pos, info.state(), tag));
-            }
+            if (be != null) be.setChanged();
             com.simibubi.create.Create.RAILWAYS.markTracksDirty();
         } catch (IllegalArgumentException ex) {
             result = "无效设备操作";
         }
     }
 
-    private List<String> snapshot() {
+    private EquipmentPackets.State snapshot() {
         var rows = new ArrayList<String>();
+        var slots = new ArrayList<EquipmentPackets.Slot>();
         var be = equipment();
-        if (be instanceof EquipmentCabinetBlockEntity cabinet) {
-            rows.add("机柜 · 四个固定模块槽");
-            for (int i = 0; i < 4; i++) {
-                final int slot = i;
-                var module = cabinet.modules().stream().filter(m -> m.slot() == slot).findFirst();
-                rows.add(
-                        "槽 "
-                                + (i + 1)
-                                + "："
-                                + module.map(m -> moduleName(m.kind()) + " / " + m.id())
-                                        .orElse("空"));
+        var access = devices();
+        if (access != null) {
+            rows.add("设备槽位 · " + access.inventory().size() + " 槽");
+            var context = equipmentContext();
+            var system =
+                    context == null ? null : context.getFirst().getSystem(MonitorModule.DEVICE);
+            for (int i = 0; i < access.inventory().size(); i++) {
+                int slot = i;
+                var item =
+                        access.inventory().entries().stream()
+                                .filter(e -> e.slot() == slot)
+                                .findFirst();
+                var e = item.orElse(null);
+                var runtime = e == null || system == null ? null : system.device(e.id());
+                slots.add(
+                        new EquipmentPackets.Slot(
+                                i,
+                                e == null ? null : e.id(),
+                                e == null ? null : e.type().id(),
+                                e == null ? "空槽位" : e.type().title(),
+                                runtime == null
+                                        ? DeviceRuntime.Status.offline()
+                                        : runtime.status()));
             }
-            rows.add("手持模块点击空槽插入；点击已有模块卸载到背包");
+            rows.add("手持设备点击空槽安装，点击已安装设备卸载");
         } else if (be instanceof PassingSignalBlockEntity signal) {
             rows.add("通过信号机");
             rows.add(signal.signal() == null ? "未关联轨道" : "编号：" + signal.signal().number());
@@ -237,17 +213,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
             }
         }
         rows.add(result);
-        return List.copyOf(rows);
-    }
-
-    private static String moduleName(MonitorEquipmentBlock.Kind kind) {
-        return switch (kind) {
-            case HOST -> "LKJ 主机";
-            case CREATE -> "Create 采集箱";
-            case KASUGA -> "Kasuga 采集箱";
-            case LOCONAUTICS -> "Loconautics 采集箱";
-            case SIMURAIL -> "Simurail 采集箱";
-        };
+        return new EquipmentPackets.State(rows, slots);
     }
 
     private static String positionName(TurnoutLogic.Position position) {

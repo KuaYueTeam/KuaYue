@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.driving.client;
 
-import cn.kycraft.kuayue.driving.CabPackets;
 import cn.kycraft.kuayue.driving.LkjCabSignal;
 import cn.kycraft.kuayue.driving.LkjCurve;
+import cn.kycraft.kuayue.driving.LkjDisplayData;
 
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
@@ -41,7 +41,7 @@ public final class LkjSignalPreview extends ModularUIScreen {
     }
 
     private static UI screen(LkjCabSignal signal) {
-        var view = CabPackets.View.empty();
+        var view = LkjDisplayData.View.empty();
         var curve = LkjCurve.View.unavailable(LkjCurve.Status.DISCONNECTED);
         var panel = new UIElement().layout(l -> l.widthPercent(100).heightPercent(100));
         panel.style(

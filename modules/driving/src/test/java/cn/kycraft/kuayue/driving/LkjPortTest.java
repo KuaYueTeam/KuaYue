@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 class LkjPortTest {
-    private static CabState configured() {
-        var state = new CabState();
+    private static LkjState configured() {
+        var state = new LkjState();
         for (var f : LkjSettings.Field.values())
             if (f.choices.isEmpty()) state.settings.set(f, "123");
         return state;
@@ -64,10 +64,9 @@ class LkjPortTest {
         session.key("up", state);
         session.key("4", state);
         assertEquals(LkjSession.Page.MAIN, session.page);
-        assertFalse(state.engaged);
         session.key("query", state);
         session.key("7", state);
-        assertFalse(state.engaged);
+        assertEquals(LkjSession.Page.MAIN, session.page);
     }
 
     @Test

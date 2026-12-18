@@ -83,7 +83,7 @@ class CompilerBranchesTest {
         var candidates = CompilerBranches.candidates(project, track, 5, LineDirection.UP);
         assertEquals(List.of(TARGET.toString(), OTHER.toString()),
                 candidates.stream().map(CompilerBranches.Candidate::id).toList());
-        assertTrue(candidates.getFirst().label().startsWith("X3 · 出站"));
+        assertTrue(candidates.getFirst().label().startsWith("X3 · " + net.minecraft.network.chat.Component.translatable("screen.kuayue.compiler.signal_kind.exit").getString()));
         // An unknown journey yields no candidates rather than a stale list.
         assertTrue(CompilerBranches.candidates(project, track, 99, LineDirection.UP).isEmpty());
         assertTrue(CompilerBranches.candidates(project, null, 5, LineDirection.UP).isEmpty());
@@ -138,9 +138,9 @@ class CompilerBranchesTest {
         var secondRows = CompilerBranches.rows(project, track(project, 4));
         assertEquals(List.of(7), firstRows.stream().map(Choice::number).toList());
         assertEquals(List.of(9), secondRows.stream().map(Choice::number).toList());
-        assertEquals("支 7 转 5 上行 信号 X3",
+        assertEquals(net.minecraft.network.chat.Component.translatable("screen.kuayue.compiler.branch_description", 7, 5, net.minecraft.network.chat.Component.translatable("screen.kuayue.compiler.up"), "X3").getString(),
                 CompilerBranches.rowText(project, track(project, 3), firstRows.getFirst()));
-        assertEquals("支 9 转 5 上行 信号 X4",
+        assertEquals(net.minecraft.network.chat.Component.translatable("screen.kuayue.compiler.branch_description", 9, 5, net.minecraft.network.chat.Component.translatable("screen.kuayue.compiler.up"), "X4").getString(),
                 CompilerBranches.rowText(project, track(project, 4), secondRows.getFirst()));
     }
 
@@ -169,12 +169,11 @@ class CompilerBranchesTest {
         var second = track(project, 4);
         project = apply(project, track(project, 3), "7", TARGET);
         // Blank and zero are named as a missing positive number, not as "continue this route".
-        assertTrue(CompilerBranches.numberHint(project, track(project, 4), "").contains("正数"));
-        assertTrue(CompilerBranches.numberHint(project, track(project, 4), "0").contains("正数"));
+        assertEquals(net.minecraft.network.chat.Component.translatable("screen.kuayue.compiler.positive_branch_number_required").getString(), CompilerBranches.numberHint(project, track(project, 4), ""));
+        assertEquals(net.minecraft.network.chat.Component.translatable("screen.kuayue.compiler.positive_branch_number_required").getString(), CompilerBranches.numberHint(project, track(project, 4), "0"));
         assertTrue(CompilerBranches.numberHint(project, track(project, 4), "8").isEmpty());
         var hint = CompilerBranches.numberHint(project, track(project, 4), "7");
-        assertTrue(hint.contains("股道 3"), hint);
-        assertTrue(hint.contains("可继续确认"), hint);
+        assertEquals(net.minecraft.network.chat.Component.translatable("screen.kuayue.compiler.branch_number_used_on_other_tracks", "3", 7).getString(), hint);
         // The same hint is what the stock-scoped data API reports.
         assertEquals(List.of(3), LkjBranches.others(project, track(project, 4), 7));
     }

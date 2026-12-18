@@ -12,6 +12,10 @@ import java.util.*;
  * A snapshot of the available fields. Keys are local wiring identities, ids are published names.
  */
 public record ObjectSchema(Kind kind, Map<String, Field> members, List<String> lamps) {
+    public ObjectSchema {
+        members = Collections.unmodifiableMap(new LinkedHashMap<>(members));
+        lamps = List.copyOf(lamps);
+    }
     public enum Access {
         FEEDBACK,
         INPUT,
@@ -41,46 +45,6 @@ public record ObjectSchema(Kind kind, Map<String, Field> members, List<String> l
                 .filter(l -> l.color() != SignalConfiguration.Color.K)
                 .map(SignalConfiguration.Lamp::id)
                 .toList();
-    }
-
-    static ObjectSchema of(InterlockingProject p, String id) {
-        var device = p.objects.get(id);
-        var fields = new LinkedHashMap<String, Field>();
-        var lamps = p.lamps(id);
-        for (String port : p.inputs(id))
-            fields.put(port, new Field(port, Scalar.BOOL, Access.FEEDBACK, false));
-        for (String port : p.bus.taps(id).keySet())
-            fields.put(port, new Field(port, Scalar.BOOL, Access.FEEDBACK, true));
-        p.combinations
-                .pins(id)
-                .forEach(
-                        (key, in) ->
-                                fields.put(
-                                        key,
-                                        new Field(
-                                                in.id(), Scalar.BOOL, Access.INPUT, in.hidden())));
-        for (var m : p.fields(id)) {
-            if (m.type() == Op.BIND) continue;
-            if (!m.device()) fields.put(m.key(), Field.of(m));
-            else {
-                var type =
-                        switch (m.type()) {
-                            case POINTS -> Bundle.bits(POINT_COMMANDS);
-                            case LAMP -> Bundle.of(lamps, LAMP_MODE);
-                            case CODE ->
-                                    Bundle.of(
-                                            p.graph(new InterlockingProject.Page(id, m.key()))
-                                                    .output()
-                                                    .ruleGroups()
-                                                    .keySet(),
-                                            CAB_CODE);
-                            default -> throw new IllegalArgumentException("设备输出无效");
-                        };
-                fields.put(m.key(), new Field(m.id(), type, Access.OUTPUT, false));
-            }
-        }
-        return new ObjectSchema(
-                device == null ? null : device.kind(), Collections.unmodifiableMap(fields), lamps);
     }
 
     List<String> keys(Access access, boolean local) {

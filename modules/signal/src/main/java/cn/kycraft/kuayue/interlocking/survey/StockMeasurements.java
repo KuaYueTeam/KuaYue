@@ -49,8 +49,12 @@ public final class StockMeasurements {
     }
 
     public static Gate stockExit(SurveyRails map, List<Leg> path, SurveyDocument.Stock stock) {
+        return stockExit(map, path, stock.path());
+    }
+
+    public static Gate stockExit(SurveyRails map, List<Leg> path, List<Leg> stock) {
         var matches = map.gates.stream().filter(Gate::exit)
-                .filter(g -> !SurveyRails.offsets(stock.path(), g.point()).isEmpty())
+                .filter(g -> !SurveyRails.offsets(stock, g.point()).isEmpty())
                 .filter(g -> path.stream().anyMatch(l -> l.contains(g.point()) && g.forward() == (l.to() > l.from())))
                 .toList();
         return matches.size() == 1 ? matches.getFirst() : null;

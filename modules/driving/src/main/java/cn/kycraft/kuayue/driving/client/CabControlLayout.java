@@ -16,14 +16,14 @@ import java.util.function.Supplier;
 public final class CabControlLayout extends UIElement {
     public static final int WIDTH = 512;
     public static final float HEIGHT = 750 * CabHandles.SCALE;
-    private final Supplier<CabPackets.View> view;
+    private final Supplier<CabPackets.Controls> view;
     private final BiConsumer<String, Integer> send;
     private final UIElement[] knobs = new UIElement[4], tracks = new UIElement[4];
     private final int[] shown = {-1, -1, -1, -1};
     private int dragging = -1, lastNotch;
     private float grab;
 
-    public CabControlLayout(Supplier<CabPackets.View> view, BiConsumer<String, Integer> send) {
+    public CabControlLayout(Supplier<CabPackets.Controls> view, BiConsumer<String, Integer> send) {
         this.view = view;
         this.send = send;
         setId("cab_controls");

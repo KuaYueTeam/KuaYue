@@ -9,47 +9,67 @@ import net.minecraft.world.level.Level;
 
 import java.util.*;
 
-/** System-side equipment discovery, collection and autonomous monitoring in existing TDS phases. */
+/**
+ * TDS owns installed item runtimes. Factories and carrier persistence are explicit contributions.
+ */
 public final class MonitorDeviceSystem extends TrainDeviceSystem {
-    private final Map<UUID, LkjMonitorHost> hosts = new LinkedHashMap<>();
-    private final Map<UUID, SignalCollector> collectors = new LinkedHashMap<>();
-    private final Map<UUID, UUID> carriages = new HashMap<>();
-    private List<MountedCabDevices.Mounted> mounted = List.of();
+    private final DeviceIndicators indicators = new DeviceIndicators();
+    private final Map<UUID, DeviceRuntime> devices = new LinkedHashMap<>();
+    private final Map<UUID, MountedCabDevices.Mounted> mounted = new LinkedHashMap<>();
 
     public MonitorDeviceSystem(TrainDeviceManager manager) {
         super(manager);
     }
 
+    public DeviceRuntime device(UUID id) {
+        return devices.get(id);
+    }
+
     public List<LkjMonitorHost> hosts() {
-        return List.copyOf(hosts.values());
+        return devices.values().stream()
+                .filter(HostDevice.class::isInstance)
+                .map(HostDevice.class::cast)
+                .map(HostDevice::host)
+                .toList();
     }
 
     public List<LkjMonitorHost> hosts(UUID carriageId) {
-        return hosts.values().stream()
-                .filter(h -> carriageId.equals(carriages.get(h.id())))
+        return hosts().stream()
+                .filter(
+                        h ->
+                                mounted.containsKey(h.id())
+                                        && mounted.get(h.id()).carriageId().equals(carriageId))
                 .toList();
     }
 
     public LkjMonitorHost host(UUID carriageId, UUID hostId) {
-        return carriageId.equals(carriages.get(hostId)) ? hosts.get(hostId) : null;
+        return hosts(carriageId).stream()
+                .filter(h -> h.id().equals(hostId))
+                .findFirst()
+                .orElse(null);
     }
 
     public List<SignalCollector> collectors() {
-        return List.copyOf(collectors.values());
+        return devices.values().stream()
+                .filter(CollectorDevice.class::isInstance)
+                .map(CollectorDevice.class::cast)
+                .map(CollectorDevice::collector)
+                .toList();
     }
 
     public void removeDevice(TrainDeviceLocation location, UUID id) {
-        if (!location.carriageId().equals(carriages.get(id)))
+        var entry = mounted.get(id);
+        if (entry == null || !entry.carriageId().equals(location.carriageId()))
             throw new IllegalArgumentException("设备不属于本车厢");
-        var host = hosts.remove(id);
-        if (host != null) host.close();
-        var collector = collectors.remove(id);
-        if (collector != null) collector.close();
-        carriages.remove(id);
-        for (var c : manager.getTrain().carriages)
-            if (c instanceof lib.kasuga.create.compat.createconsist.CarriageIdentity identity
-                    && location.carriageId().equals(identity.kasuga$carriageId()))
-                ((CarriageDeviceState) c).kasuga$deviceState().remove("Lkj/" + id);
+        devices.remove(id).removed();
+        mounted.remove(id);
+        ((CarriageDeviceState) entry.carriage()).kasuga$deviceState().remove("Device/" + id);
+    }
+
+    public void flush(UUID id) {
+        var runtime = devices.get(id);
+        var entry = mounted.get(id);
+        if (runtime != null && entry != null) entry.save(runtime.save());
     }
 
     public void insulatedPassage(AxleReference reference, UUID insulator) {
@@ -64,8 +84,8 @@ public final class MonitorDeviceSystem extends TrainDeviceSystem {
                                         + "/"
                                         + reference.direction())
                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        for (var collector : collectors.values())
-            if (reference.carriageId().equals(carriages.get(collector.id())))
+        for (var collector : collectors())
+            if (mounted.get(collector.id()).carriageId().equals(reference.carriageId()))
                 collector.referenceBogiePassed(event, reference);
     }
 
@@ -73,132 +93,75 @@ public final class MonitorDeviceSystem extends TrainDeviceSystem {
     public void updateInputs(Level level) {
         if (level == null || level.isClientSide) return;
         reconcile(MountedCabDevices.observe(manager, level));
-        for (var collector : collectors.values())
-            collector.publish(manager.getTrain(), level.getGameTime());
+        devices.values().forEach(d -> d.updateInputs(level.getGameTime()));
     }
 
     void reconcile(MountedCabDevices.Observation observation) {
-        mounted = observation.mounted().stream().filter(block -> block.kind() != null).toList();
-        Set<UUID> present = new HashSet<>();
-        for (var block : mounted) {
-            UUID id = block.id();
+        var present = new HashSet<UUID>();
+        for (var entry : observation.mounted()) {
+            if (entry.type() == null) continue;
+            var id = entry.id();
             present.add(id);
-            carriages.put(id, block.carriageId());
-            var location = block.location();
-            if (block.kind() == MonitorEquipmentBlock.Kind.HOST) {
-                var collector = collectors.remove(id);
-                if (collector != null) collector.close();
-                var store = ((CarriageDeviceState) block.carriage()).kasuga$deviceState();
-                var memory =
-                        store.get(
-                                "Lkj/" + id,
-                                () -> {
-                                    var saved = store.saved("Lkj/" + id);
-                                    return hosts.containsKey(id)
-                                            ? hosts.get(id).memory()
-                                            : new LkjMonitorHost(
-                                                            id,
-                                                            saved.isEmpty()
-                                                                    ? block.nbt()
-                                                                            .getCompound(
-                                                                                    MonitorEquipmentBlockEntity
-                                                                                            .DATA)
-                                                                    : saved)
-                                                    .memory();
-                                });
-                var host = hosts.computeIfAbsent(id, key -> new LkjMonitorHost(key, memory));
-                host.connect(manager.circuit(), manager.security(), location);
-                store.persist("Lkj/" + id, host::save);
-            } else {
-                var host = hosts.remove(id);
-                if (host != null) host.close();
-                var collector = collectors.get(id);
-                if (collector == null || collector.kind() != block.kind()) {
-                    if (collector != null) collector.close();
-                    collector = new SignalCollector(id, block.kind());
-                    collectors.put(id, collector);
-                }
-                collector.connect(manager.security(), location);
+            var old = mounted.put(id, entry);
+            if (old != null && !old.type().id().equals(entry.type().id())) {
+                devices.remove(id).removed();
+                ((CarriageDeviceState) old.carriage()).kasuga$deviceState().remove("Device/" + id);
             }
+            var store = ((CarriageDeviceState) entry.carriage()).kasuga$deviceState();
+            DeviceRuntime runtime =
+                    store.get(
+                            "Device/" + id,
+                            () -> {
+                                var saved = store.saved("Device/" + id);
+                                return entry.type()
+                                        .factory()
+                                        .apply(id, saved.isEmpty() ? entry.nbt() : saved);
+                            });
+            devices.put(id, runtime);
+            store.persist("Device/" + id, runtime::save);
         }
-        for (UUID id : Set.copyOf(carriages.keySet())) {
+        for (var id : Set.copyOf(mounted.keySet())) {
             if (present.contains(id)) continue;
-            UUID carriage = carriages.get(id);
-            if (!observation.carriages().contains(carriage)) {
-                // The physical carriage owns its memory. Mechanical transfer is not removal.
-                var host = hosts.remove(id);
-                if (host != null) host.detach();
-                var collector = collectors.remove(id);
-                if (collector != null) collector.close();
-                carriages.remove(id);
-                continue;
-            }
-            var host = hosts.get(id);
-            if (host != null) host.close();
-            var collector = collectors.get(id);
-            if (collector != null) collector.close();
-            if (observation.observedCarriages().contains(carriage)) {
-                hosts.remove(id);
-                collectors.remove(id);
-                carriages.remove(id);
-                for (var c : manager.getTrain().carriages)
-                    if (c
-                                    instanceof
-                                    lib.kasuga.create.compat.createconsist.CarriageIdentity identity
-                            && carriage.equals(identity.kasuga$carriageId()))
-                        ((CarriageDeviceState) c).kasuga$deviceState().remove("Lkj/" + id);
-            }
+            var entry = mounted.get(id);
+            var runtime = devices.get(id);
+            devices.remove(id);
+            mounted.remove(id);
+            if (observation.observedCarriages().contains(entry.carriageId())) {
+                runtime.removed();
+                ((CarriageDeviceState) entry.carriage())
+                        .kasuga$deviceState()
+                        .remove("Device/" + id);
+            } else if (!observation.carriages().contains(entry.carriageId())) runtime.detach();
+            else runtime.close();
         }
+        // All sibling devices must be visible before any instrument chooses a host.
+        for (var entry : observation.mounted())
+            if (entry.type() != null)
+                devices.get(entry.id())
+                        .connect(new DeviceRuntime.Context(manager, entry.location()));
     }
 
     @Override
     public void updateMonitors(Level level) {
         if (level == null || level.isClientSide) return;
-        for (var host : hosts.values()) host.tick(level.getGameTime());
-        Set<UUID> delivered = new HashSet<>();
-        for (var block : mounted) {
-            var host = hosts.get(block.id());
-            if (host != null && host.consumePersistenceDirty())
-                block.write(MonitorEquipmentBlockEntity.DATA, host.save());
-            if (delivered.add(block.carriageId()))
-                manager.security().dispatch(block.location(), level.getGameTime());
+        devices.values().forEach(d -> d.updateMonitors(level.getGameTime()));
+        indicators.update(manager, mounted.values(), devices::get, level.getGameTime());
+        var delivered = new HashSet<UUID>();
+        for (var entry : mounted.values()) {
+            var runtime = devices.get(entry.id());
+            if (runtime.consumePersistenceDirty()) flush(entry.id());
+            if (delivered.add(entry.carriageId()))
+                manager.security().dispatch(entry.location(), level.getGameTime());
         }
     }
 
     @Override
     public void notifyDisassemble(Direction direction, BlockPos position) {
-        for (var block : mounted) {
-            var host = hosts.get(block.id());
-            if (host != null) block.write(MonitorEquipmentBlockEntity.DATA, host.save());
+        for (var id : List.copyOf(devices.keySet())) {
+            flush(id);
+            devices.get(id).close();
         }
-        hosts.values().forEach(LkjMonitorHost::close);
-        collectors.values().forEach(SignalCollector::close);
-        hosts.clear();
-        collectors.clear();
-        carriages.clear();
-        mounted = List.of();
-    }
-
-    @Override
-    protected void writeData(CompoundTag data) {
-        ListTag entries = new ListTag();
-        for (var host : hosts.values()) {
-            var entry = host.save();
-            entry.putUUID("Id", host.id());
-            entry.putUUID("Carriage", carriages.get(host.id()));
-            entries.add(entry);
-        }
-        data.put("Hosts", entries);
-    }
-
-    @Override
-    protected void readData(CompoundTag data, int version) {
-        notifyDisassemble(Direction.NORTH, BlockPos.ZERO);
-        for (Tag value : data.getList("Hosts", Tag.TAG_COMPOUND)) {
-            var entry = (CompoundTag) value;
-            UUID id = entry.getUUID("Id");
-            hosts.put(id, new LkjMonitorHost(id, entry));
-            carriages.put(id, entry.getUUID("Carriage"));
-        }
+        devices.clear();
+        mounted.clear();
     }
 }

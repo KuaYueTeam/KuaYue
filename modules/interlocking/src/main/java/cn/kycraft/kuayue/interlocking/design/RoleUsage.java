@@ -67,8 +67,8 @@ public final class RoleUsage {
         return available.provides(GraphType.Bundle.bits(feedback))
                 && (lights.isEmpty()
                         || !p.plan.external.contains(target)
-                                && GraphType.Bundle.of(p.lamps(target), GraphType.LAMP_MODE)
+                                && GraphType.Bundle.of(p.lamps(target), RailwayOutputs.LAMP_MODE)
                                         .provides(
-                                                GraphType.Bundle.of(lights, GraphType.LAMP_MODE)));
+                                                GraphType.Bundle.of(lights, RailwayOutputs.LAMP_MODE)));
     }
 }

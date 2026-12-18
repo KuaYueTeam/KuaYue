@@ -118,6 +118,11 @@ public final class InterlockingPlan {
     }
 
     public static InterlockingPlan build(List<SurveyDocument> docs) {
+        return fromRailway(SurveySnapshots.capture(docs));
+    }
+
+    public static InterlockingPlan fromRailway(RailwaySnapshot snapshot) {
+        var docs = snapshot.areas();
         if (docs.isEmpty()) throw new IllegalArgumentException("请先装入已测绘的图幅");
         var plan = new InterlockingPlan();
         var names = new HashSet<UUID>();
@@ -125,13 +130,13 @@ public final class InterlockingPlan {
                 docs.stream()
                         .sorted(
                                 Comparator.comparing(
-                                        SurveyDocument::id,
+                                        RailwaySnapshot.Area::id,
                                         Comparator.nullsLast(Comparator.naturalOrder())))
                         .toList()) {
-            if (d.map == null || d.id == null || d.map.rails.isEmpty())
+            if (d.map() == null || d.id() == null || d.map().rails.isEmpty())
                 throw new IllegalArgumentException("图册含未测绘图幅");
-            if (!names.add(d.id)) {
-                plan.warnings.add("重复图幅只读一次 " + d.name);
+            if (!names.add(d.id())) {
+                plan.warnings.add("重复图幅只读一次 " + d.name());
                 continue;
             }
             plan.sheets.add(plan.new Sheet(d));
@@ -239,7 +244,7 @@ public final class InterlockingPlan {
     }
 
     private final class Sheet {
-        final SurveyDocument doc;
+        final RailwaySnapshot.Area doc;
         final String area;
         final Map<String, List<Step>> arcs = new LinkedHashMap<>();
         final Map<String, List<String>> gates = new LinkedHashMap<>();
@@ -248,15 +253,15 @@ public final class InterlockingPlan {
         final Map<String, List<Point>> cuts = new HashMap<>();
         final Map<String, String> cutVertex = new HashMap<>();
 
-        Sheet(SurveyDocument source) {
+        Sheet(RailwaySnapshot.Area source) {
             doc = source;
-            area = doc.id.toString();
-            var map = doc.map;
+            area = doc.id().toString();
+            var map = doc.map();
             var first = map.rails.getFirst();
             var name =
-                    doc.name.isBlank()
-                            ? (doc.station == null ? "区间 " : "站场 ") + area.substring(0, 6)
-                            : doc.name;
+                    doc.name().isBlank()
+                            ? (doc.stationId() == null ? "区间 " : "站场 ") + area.substring(0, 6)
+                            : doc.name();
             devices.put(area, new Device(area, Kind.AREA, area, name, first.xyz(first.lo())));
             for (var gate : map.gates) cut(gate.point());
             for (var joint : map.insulators) cut(joint.point());
@@ -319,7 +324,7 @@ public final class InterlockingPlan {
                     var s = entry.getValue().getFirst();
                     var id = key("points/" + entry.getKey());
                     pointIds.put(entry.getKey(), id);
-                    var fork = doc.map.forks.get(s.p.rail.vertex(s.leg().from()));
+                    var fork = doc.map().forks.get(s.p.rail.vertex(s.leg().from()));
                     if (fork != null) {
                         measured.put(entry.getKey(), fork);
                         if (fork.exits().isEmpty()
@@ -355,12 +360,12 @@ public final class InterlockingPlan {
                                     s.p.rail.xyz(s.leg().from())));
                     arms.put(id, new ArrayList<>());
                 }
-            for (var stock : doc.stocks)
-                if (!stock.pending && stock.point != null) {
-                    var id = key(area + "/stock/" + stock.id);
+            for (var stock : doc.stocks())
+                if (!stock.pending() && stock.point() != null) {
+                    var id = key(area + "/stock/" + stock.id());
                     devices.put(
                             id,
-                            new Device(id, Kind.STOCK, area, stock.name + " 股", stock.point.xyz()));
+                            new Device(id, Kind.STOCK, area, stock.name() + " 股", stock.point().xyz()));
                 }
         }
 
@@ -370,13 +375,13 @@ public final class InterlockingPlan {
 
         void cut(Point p) {
             cuts.computeIfAbsent(p.edge(), k -> new ArrayList<>()).add(p);
-            cutVertex.put(p.key(), doc.dimension + "/cut/" + p.key());
+            cutVertex.put(p.key(), doc.dimension() + "/cut/" + p.key());
         }
 
         String vertex(Rail r, double x) {
             for (var p : cuts.getOrDefault(r.edge(), List.of()))
                 if (Math.abs(p.at() - x) < EPS) return cutVertex.get(p.key());
-            return doc.dimension + "/node/" + r.vertex(x);
+            return doc.dimension() + "/node/" + r.vertex(x);
         }
 
         void addRail(Rail r) {
@@ -403,25 +408,25 @@ public final class InterlockingPlan {
         }
 
         void trace() {
-            for (var stock : doc.stocks)
-                if (!stock.pending && stock.point != null) {
+            for (var stock : doc.stocks())
+                if (!stock.pending() && stock.point() != null) {
                     var list = new LinkedHashSet<String>();
-                    for (var leg : stock.path)
+                    for (var leg : stock.path())
                         for (var p : pieces.values())
                             if (p.area.equals(area)
                                     && p.rail.edge().equals(leg.edge())
                                     && p.lo < Math.max(leg.from(), leg.to()) - EPS
                                     && p.hi > Math.min(leg.from(), leg.to()) + EPS)
                                 list.add(spans.get(p.id).track);
-                    members.put(key(area + "/stock/" + stock.id), List.copyOf(list));
+                    members.put(key(area + "/stock/" + stock.id()), List.copyOf(list));
                 }
             for (var entry : gates.entrySet())
                 for (var from : entry.getValue()) {
                     var gate = signals.get(from);
-                    if (doc.station == null && gate.kind() == SignalKind.SHUNT) continue;
+                    if (doc.stationId() == null && gate.kind() == SignalKind.SHUNT) continue;
                     for (var s : arcs.getOrDefault(entry.getKey(), List.of())) {
                         if (!sameEdge(gate, s)) continue;
-                        boolean outbound = gate.entry() && doc.station == null;
+                        boolean outbound = gate.entry() && doc.stationId() == null;
                         if (s.forward != (outbound ? !gate.forward() : gate.forward())) continue;
                         follow(from, entry.getKey(), s);
                     }
@@ -452,7 +457,7 @@ public final class InterlockingPlan {
                     // A shunt target does not truncate a train route or a block section.
                     // At the end of a stub it also terminates the reverse shunt move.
                     if (end.kind() == SignalKind.SHUNT) {
-                        if (doc.station == null || signals.get(from).entry()) continue;
+                        if (doc.stationId() == null || signals.get(from).entry()) continue;
                         if (facing || arcs.get(s.end()).size() == 1) {
                             addWay(from, to, path);
                             if (signals.get(from).kind() == SignalKind.SHUNT) stop = true;
@@ -461,13 +466,13 @@ public final class InterlockingPlan {
                     }
                     if (end.boundary() || facing) {
                         stop = true;
-                        if (doc.station == null || !(signals.get(from).entry() && end.entry()))
+                        if (doc.stationId() == null || !(signals.get(from).entry() && end.entry()))
                             addWay(from, to, path);
                     }
                 }
                 if (stop) continue;
                 for (var next : arcs.getOrDefault(s.end(), List.of()))
-                    if (!visited.contains(next.end()) && doc.map.continues(s.leg(), next.leg()))
+                    if (!visited.contains(next.end()) && doc.map().continues(s.leg(), next.leg()))
                         pending.push(new Branch(next, path.size()));
             }
         }
@@ -477,8 +482,8 @@ public final class InterlockingPlan {
             // Follow the actual route back through the registered stock. Numbering and
             // drawing coordinates are not reliable ways of pairing the two exit signals.
             var stock = new HashSet<String>();
-            for (var s : doc.stocks) {
-                var tracks = members.getOrDefault(key(area + "/stock/" + s.id), List.of());
+            for (var s : doc.stocks()) {
+                var tracks = members.getOrDefault(key(area + "/stock/" + s.id()), List.of());
                 if (!tracks.contains(last)) continue;
                 if (!stock.isEmpty()) return to;
                 stock.addAll(tracks);
@@ -555,7 +560,7 @@ public final class InterlockingPlan {
                 }
                 prev = s;
             }
-            boolean block = doc.station == null;
+            boolean block = doc.stationId() == null;
             String id = key(area + "/" + from + "/" + to + "/" + geometry);
             if (ways.containsKey(id)) id = key(id + "/" + parts);
             if (!exits.isEmpty()) wayExits.put(id, Map.copyOf(exits));

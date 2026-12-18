@@ -9,7 +9,7 @@ import java.util.*;
 public final class LkjDisplayConnection implements AutoCloseable {
     private TrainSecuritySystem.DeviceConnection port;
     private LkjMonitorHost host;
-    private final CabState physical;
+    private final LkjDisplayState physical;
     private UUID display;
     private LkjHostEvents.State status;
     private LkjHostEvents.Layers layers;
@@ -21,7 +21,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
     private final Map<UUID, Long> seenStartup = new HashMap<>();
     private final List<AutoCloseable> subscriptions = new ArrayList<>();
 
-    public LkjDisplayConnection(CabState physical) {
+    public LkjDisplayConnection(LkjDisplayState physical) {
         this.physical = physical;
     }
 
@@ -131,7 +131,12 @@ public final class LkjDisplayConnection implements AutoCloseable {
         request(LkjHostEvents.Action.ROUTE_SELECTION, 0, List.of(), choices, tick);
     }
 
-    private void request(LkjHostEvents.Action action, int value, List<String> settings, Map<UUID, Integer> choices, long tick) {
+    private void request(
+            LkjHostEvents.Action action,
+            int value,
+            List<String> settings,
+            Map<UUID, Integer> choices,
+            long tick) {
         if (!ready()) {
             if (action == LkjHostEvents.Action.RESTART)
                 physical.session.maintenance.restartResult(false, "未绑定或主机未同步");
@@ -160,6 +165,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
             } catch (Exception ignored) {
             }
         subscriptions.clear();
+        if (port != null) port.close();
         port = null;
         host = null;
         status = null;

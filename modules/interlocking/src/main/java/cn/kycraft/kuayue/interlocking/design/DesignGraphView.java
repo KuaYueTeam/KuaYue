@@ -150,7 +150,13 @@ final class DesignGraphView extends GraphView {
             var op = draft(model).op;
             var title = node.getNodeTittle();
             if (title != null && !op.sink()) title.style(st -> st.backgroundTexture(toolColor(op)));
-            new NodeFields(ui, draft(model)).mount(node, nativeNode);
+            var record = draft(model);
+            var context = new NodeFields.Context(ui.project, ui.graph, ui.page, this, ui.root,
+                    ui.browser::field, edit -> {
+                        if (ui.flow != this || ui.graph.get(record.id) != record) return;
+                        ui.attempt(() -> { ui.selectNode(record); ui.graphEdit(edit); });
+                    });
+            new NodeFields(context, record).mount(node, nativeNode);
             if (ui.readOnly() || !ui.project.combinations.canEdit(ui.page)) node.setActive(false);
         }
         return element;
@@ -376,12 +382,12 @@ final class DesignGraphView extends GraphView {
         sync();
         ui.attempt(
                 () -> {
-                    ui.beforeEdit();
-                    var n =
+                    Node[] added = {null};
+                    ui.mutateGraph(() -> added[0] =
                             reader != null
                                     ? reader.add(ui.project, ui.page.owner(), ui.graph, x, y)
-                                    : ui.graph.add(op, "", "", x, y);
-                    ui.changedGraph();
+                                    : ui.graph.add(op, "", "", x, y));
+                    var n = added[0];
                     var model =
                             getGraph()
                                     .graphModel
@@ -571,21 +577,25 @@ final class DesignGraphView extends GraphView {
                         || sources.entrySet().stream()
                                 .anyMatch(e -> !e.getValue().equals(e.getKey().sources));
         if (!changed && !rewired) return;
-        ui.beforeEdit();
-        ui.graph.nodes.removeIf(n -> !sources.containsKey(n));
-        for (var nativeNode : model.getNodeModels()) {
-            var n = draft(nativeNode);
-            if (n == null) continue;
-            n.x = Math.round(nativeNode.getPosition().x);
-            n.y = Math.round(nativeNode.getPosition().y);
-            n.sources.clear();
-            n.sources.addAll(sources.get(n));
-        }
-        // A missing field stays wired until the player actually moves its last connection.
-        boolean portsChanged = rewired && ui.project.combinations.refresh(ui.graph);
-        ui.changedGraph();
+        boolean[] ports = {false};
+        ui.mutateGraph(() -> {
+            ui.graph.nodes.removeIf(n -> !sources.containsKey(n));
+            for (var nativeNode : model.getNodeModels()) {
+                var n = draft(nativeNode);
+                if (n == null) continue;
+                n.x = Math.round(nativeNode.getPosition().x);
+                n.y = Math.round(nativeNode.getPosition().y);
+            }
+            if (rewired) {
+                var connections = new LinkedHashMap<Integer, List<Integer>>();
+                sources.forEach((node, values) -> connections.put(node.id, values));
+                DesignOperations.rewire(ui.project, ui.page, connections);
+            }
+            // A missing field stays wired until the player moves its last connection.
+            ports[0] = rewired && ui.project.combinations.refresh(ui.graph);
+        });
         if (rewired) ui.dirtyInspector = true;
-        if (portsChanged) bind(false);
+        if (ports[0]) bind(false);
         ui.selectNode(null);
     }
 }

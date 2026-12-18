@@ -3,46 +3,70 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
 import java.util.*;
+import java.util.function.*;
 
 final class NodeInspector {
-    private final DesignLayout ui;
+    interface View {
+        void label(String text);
+
+        void button(String text, Runnable action);
+
+        void choose(List<String> values, Consumer<String> changed);
+    }
+
+    record Context(
+            InterlockingProject project,
+            LogicGraph graph,
+            Node node,
+            InterlockingProject.Page page,
+            Preview preview,
+            DesignTrial trial,
+            View view,
+            Consumer<Runnable> edit,
+            BiConsumer<String, String> test) {}
+
+    private final Context context;
+    private final View view;
     private final LogicGraph graph;
     private final InterlockingProject p;
     private final Node node;
 
-    NodeInspector(DesignLayout ui) {
-        this.ui = ui;
-        this.p = ui.project;
-        this.graph = ui.graph;
-        this.node = ui.node;
+    NodeInspector(Context context) {
+        this.context = context;
+        this.view = context.view();
+        this.p = context.project();
+        this.graph = context.graph();
+        this.node = context.node();
     }
 
     void build() {
         var out = graph.output();
-        String title = p.definition(ui.page).name();
-        if (!ui.preview.carrierCodes().isEmpty()) {
-            ui.label(title);
-            ui.preview
+        String title = p.definition(context.page()).name();
+        if (!context.preview().carrierCodes().isEmpty()) {
+            view.label(title);
+            context.preview()
                     .carrierCodes()
-                    .forEach((band, code) -> ui.label("载频 " + band + " · " + code));
+                    .forEach((band, code) -> view.label("载频 " + band + " · " + code));
         } else {
-            ui.label(title + " · " + ui.preview.results().getOrDefault(out.id, "—"));
+            view.label(title + " · " + context.preview().results().getOrDefault(out.id, "—"));
         }
-        ui.preview.lampModes().forEach((lamp, mode) -> ui.label(lamp + "  " + mode));
+        context.preview().lampModes().forEach((lamp, mode) -> view.label(lamp + "  " + mode));
         if (node != null && node.op == Op.READ) target();
     }
 
     private void target() {
-        ui.label(p.describe(node.target));
+        view.label(p.describe(node.target));
         if (node.op.sink()) return;
         var states = node.states();
         boolean group = states.stream().anyMatch(s -> p.grouped(node, s));
         var members = group ? p.scope(node.target, node.range) : List.<String>of();
         if (group) {
-            ui.label("共 " + members.size() + " 个成员");
+            view.label("共 " + members.size() + " 个成员");
             if (node.op == Op.READ) {
                 for (String name : node.also)
-                    ui.button("移除 · " + name, () -> ui.graphEdit(() -> node.also.remove(name)));
+                    view.button(
+                            "移除 · " + name,
+                            () -> context.edit().accept(() -> node.also.remove(name)));
                 var more =
                         p.readPorts(node.target, node.range).stream()
                                 .filter(
@@ -58,8 +82,8 @@ final class NodeInspector {
                                                                                                 v)))
                                 .toList();
                 if (!more.isEmpty()) {
-                    ui.label("同一成员还须满足");
-                    ui.choose(more, "", v -> ui.graphEdit(() -> node.also.add(v)));
+                    view.label("同一成员还须满足");
+                    view.choose(more, v -> context.edit().accept(() -> node.also.add(v)));
                 }
             }
         }
@@ -81,14 +105,14 @@ final class NodeInspector {
     private void switchInput(String id, String port) {
         if (!p.inputs(id).contains(port) || p.derivedInput(id, port)) {
             var value =
-                    p.readable(ui.page.owner(), id, port)
-                            ? ui.trial.current(p, new InterlockingProject.Page(id, port))
+                    p.readable(context.page().owner(), id, port)
+                            ? context.trial().current(p, new InterlockingProject.Page(id, port))
                             : Value.UNKNOWN;
-            ui.label(p.portName(id, port) + " " + value.label);
+            view.label(p.portName(id, port) + " " + value.label);
             return;
         }
-        ui.button(
-                "试验 " + ui.trial.get(id, port).label + "  " + p.name(id) + " · " + port,
-                () -> ui.test(id, port));
+        view.button(
+                "试验 " + context.trial().get(id, port).label + "  " + p.name(id) + " · " + port,
+                () -> context.test().accept(id, port));
     }
 }

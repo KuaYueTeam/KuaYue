@@ -9,6 +9,16 @@ import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 public class RailGameTests {
     @SubscribeEvent
     public static void register(RegisterGameTestsEvent event) {
+        if ("1".equals(System.getenv("KUAYUE_DEVICE_TESTS"))) {
+            event.register(cn.kycraft.kuayue.driving.DeviceItemsGameTest.class);
+            event.register(cn.kycraft.kuayue.driving.WorkspaceMenuGameTest.class);
+            event.register(cn.kycraft.kuayue.driving.MultiHostCarriageGameTest.class);
+            return;
+        }
+        if ("1".equals(System.getenv("KUAYUE_WORKSPACE_TESTS"))) {
+            event.register(cn.kycraft.kuayue.driving.WorkspaceMenuGameTest.class);
+            return;
+        }
         if ("1".equals(System.getenv("KUAYUE_TURNOUT_TESTS"))) {
             event.register(cn.kycraft.kuayue.interlocking.design.QingheTurnoutGameTest.class);
             event.register(cn.kycraft.kuayue.interlocking.signal.turnout.TurnoutGroupGameTest.class);

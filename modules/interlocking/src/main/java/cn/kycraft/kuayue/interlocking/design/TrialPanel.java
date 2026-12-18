@@ -381,7 +381,22 @@ final class TrialPanel {
                     });
             add(row);
         }
-        if (ui.graph != null) new NodeInspector(ui).build();
+        if (ui.graph != null) {
+            var graph = ui.graph;
+            var node = ui.node;
+            var page = ui.page;
+            var context = new NodeInspector.Context(p, graph, node, page, ui.preview, ui.trial,
+                    new NodeInspector.View() {
+                        public void label(String text) { ui.label(text); }
+                        public void button(String text, Runnable action) { ui.button(text, action); }
+                        public void choose(List<String> values, java.util.function.Consumer<String> changed) {
+                            ui.choose(values, "", changed);
+                        }
+                    }, edit -> {
+                        if (ui.graph == graph && ui.node == node && Objects.equals(ui.page, page)) ui.graphEdit(edit);
+                    }, ui::test);
+            new NodeInspector(context).build();
+        }
         for (var entry : p.combinations.pins(id).entrySet())
             pin(id, entry.getKey(), entry.getValue().name());
         if (!physical || raw) {

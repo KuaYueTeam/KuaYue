@@ -18,14 +18,6 @@ public sealed interface GraphType {
         }
     }
 
-    Enumeration LAMP_MODE = new Enumeration("lamp", List.of("灭", "亮", "闪"));
-    Enumeration CAB_CODE =
-            new Enumeration(
-                    "cab_code",
-                    List.of(
-                            "L", "LS", "LU", "U", "US", "U2", "U2S", "UU", "UUS", "HU", "H", "B",
-                            "无码"));
-
     record Bundle(Map<String, GraphType> fields) implements GraphType {
         public Bundle {
             fields = Collections.unmodifiableMap(new LinkedHashMap<>(fields));

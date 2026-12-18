@@ -62,6 +62,7 @@ public final class InterlockingProject {
         public final Map<String, String> basic = new LinkedHashMap<>();
         public final StationDesign.Data station = new StationDesign.Data();
         public final Set<String> enemies = new LinkedHashSet<>();
+        public final Map<String, String> outputs = new LinkedHashMap<>();
         public final Map<String, LogicGraph> graphs = new LinkedHashMap<>();
     }
 
@@ -91,7 +92,8 @@ public final class InterlockingProject {
         for (var e : edits.graphs.entrySet()) {
             Page page = Page.parse(e.getKey());
             Member m = definition(page);
-            if (m != null && !e.getValue().validOutput(m.type, page.owner, page.member))
+            if (m != null && (!e.getValue().validOutput(m.type, page.owner, page.member)
+                    || m.type == Op.OUTPUT && !Objects.equals(edits.outputs.get(page.owner), e.getValue().output().outputType)))
                 throw new IllegalArgumentException("成员输出不匹配 " + m.name);
         }
     }
@@ -278,6 +280,12 @@ public final class InterlockingProject {
                 default -> {}
             }
         }
+        edits.outputs.forEach((owner, type) -> {
+            OutputTypes.require(type);
+            if (!objects.containsKey(owner) || plan.external.contains(owner))
+                throw new IllegalArgumentException(OutputTypes.message("owner", owner));
+            builtin(objects.get(owner), "output", Op.OUTPUT);
+        });
         combinations.resolve();
         edits.definitions.forEach(
                 (id, m) -> {
@@ -317,7 +325,7 @@ public final class InterlockingProject {
         if (!k.equals("output") && edits.removed.contains(new Page(d.id(), k).id())) return;
         definitions
                 .computeIfAbsent(d.id(), a -> new LinkedHashMap<>())
-                .put(k, new Member(k, k, k.equals("output") ? type.title : k, type, false));
+                .put(k, new Member(k, k, k.equals("output") ? type == Op.OUTPUT ? net.minecraft.network.chat.Component.translatable(type.title).getString() : type.title : k, type, false));
     }
 
     public Collection<Member> fields(String owner) {
@@ -735,7 +743,7 @@ public final class InterlockingProject {
     }
 
     public ObjectSchema schema(String id) {
-        return schemas.computeIfAbsent(id, key -> ObjectSchema.of(this, key));
+        return schemas.computeIfAbsent(id, key -> RailwayPorts.describe(this, key));
     }
 
     void refreshSchema(String id) {

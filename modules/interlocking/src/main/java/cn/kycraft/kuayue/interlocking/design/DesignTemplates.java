@@ -33,6 +33,7 @@ public final class DesignTemplates {
         var b = new DesignTemplates(p, page);
         b.generate();
         if (b.output == null) b.output = b.add(b.type, b.id, b.member);
+        if (b.type == Op.OUTPUT) b.output.outputType = p.edits.outputs.get(page.owner());
         var reachable = new HashSet<Node>();
         reachable.add(b.output);
         for (var n : b.graph.nodes.reversed())
@@ -149,6 +150,7 @@ public final class DesignTemplates {
     }
 
     private void generate() {
+        if (type == Op.OUTPUT) return;
         var obj = project.objects.get(id);
         if (obj == null) return;
         if (member.startsWith("@") || member.startsWith("!")) return;

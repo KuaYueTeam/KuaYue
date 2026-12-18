@@ -63,5 +63,14 @@
     "kuayue.advancement.track.desc": "获得标准轨",
     "tech_tree.kuayue.exp_unlock_false": "需要更高等级",
     "tech_tree.kuayue.exp_unlock_true": "满足等级条件",
-    "tech_tree.kuayue.group.ready": "前置科技"
+    "tech_tree.kuayue.group.ready": "前置科技",
+    "gui.kuayue.design.output": "设备输出",
+    "gui.kuayue.design.output.add": "+ %s 规则",
+    "gui.kuayue.design.output.error.identity": "缺少输出类型标识",
+    "gui.kuayue.design.output.error.duplicate": "输出类型重复 %s",
+    "gui.kuayue.design.output.error.unknown": "未知输出类型 %s",
+    "gui.kuayue.design.output.error.node": "节点不是设备输出",
+    "gui.kuayue.design.output.error.owner": "输出所属对象无效 %s",
+    "gui.kuayue.design.output.error.default": "输出类型 %s 的字段 %s 缺少有效默认值",
+    "gui.kuayue.design.output.error.choice": "输出字段或选项无效 %s %s"
 }

@@ -36,9 +36,8 @@ final class DesignLayout {
     DesignWorkspace root;
     private final TextField search = new TextField();
     boolean testing;
-    Deque<byte[]> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
     DesignTrial trial = new DesignTrial();
-    boolean dirtyTree, dirtyInspector, started, waiting, showFiles = true, modified;
+    boolean dirtyTree, dirtyInspector, started, waiting, showFiles = true;
     String filter = "", start = "", currentFile = "";
 
     private List<String> files = List.of();
@@ -194,9 +193,7 @@ final class DesignLayout {
         if (page == null || !project.combinations.canEdit(page)) return;
         attempt(
                 () -> {
-                    beforeEdit();
-                    project.edits.graphs.remove(page.id());
-                    project.rebuild();
+                    edit(() -> project.edits.graphs.remove(page.id()));
                     root.refreshTabs(false);
                 });
     }
@@ -234,14 +231,13 @@ final class DesignLayout {
                     desk.reset();
                     report = null;
                     testing = false;
-                    modified = currentFile.isEmpty();
+                    session().open(project, currentFile.isEmpty());
                     showFiles = false;
                     wiring.notices.clear();
                     root.refreshTabs(true);
                     browser.reset();
                     canvas.reset();
-                    undo.clear();
-                    redo.clear();
+
                     trial.reset(project);
                     root.current.trialLog.clear();
                     root.modes.reset();
@@ -256,11 +252,10 @@ final class DesignLayout {
                 report = null;
                 update = null;
                 desk.reset();
-                undo.clear();
-                redo.clear();
+                session().open(project, true);
                 trial.reset(project);
                 root.current.trialLog.clear();
-                modified = true;
+                modified(true);
                 root.refreshTabs(false);
                 for (var d : root.current.drawings.values()) if (d.map != null) d.map.reset();
                 canvas.reset();
@@ -274,7 +269,7 @@ final class DesignLayout {
                 report = null;
             }
             if (snapshot.saved()) {
-                modified = false;
+                modified(false);
                 currentFile = snapshot.name();
             }
             status(snapshot.message());
@@ -292,7 +287,7 @@ final class DesignLayout {
             title.setText(
                     Component.literal(
                             root.current != root.home
-                                    ? "模板 · " + project.edits.draft.name + (modified ? " *" : "")
+                                    ? "模板 · " + project.edits.draft.name + (modified() ? " *" : "")
                                     : "联锁逻辑编制"
                                             + (project == null
                                                     ? ""
@@ -300,7 +295,7 @@ final class DesignLayout {
                                                             + (currentFile.isEmpty()
                                                                     ? "新工程"
                                                                     : currentFile)
-                                                            + (modified ? " *" : ""))));
+                                                            + (modified() ? " *" : ""))));
         if (dirtyTree) {
             library.refresh();
             dirtyTree = false;
@@ -328,7 +323,7 @@ final class DesignLayout {
         if (update != null && op != APPLY && op != CANCEL)
             throw new IllegalArgumentException("请先核对底图差异");
         if (op == SAVE) DesignFiles.path(name);
-        if (modified && (op == IMPORT || op == OPEN)) {
+        if (modified() && (op == IMPORT || op == OPEN)) {
             confirm("放弃当前工程未保存的修改？", () -> send(op, name));
             return;
         }
@@ -486,69 +481,51 @@ final class DesignLayout {
                         || root.current.source.equals(TemplatePanel.EXCHANGE));
     }
 
-    void beforeEdit() {
+    DesignEditSession session() { return root.current.session; }
+    boolean modified() { return session().modified(); }
+    void modified(boolean value) { session().modified(value); }
+    private void writable() {
         if (waiting || update != null) throw new IllegalArgumentException("请先完成工作盘操作");
         if (readOnly()) throw new IllegalArgumentException("只读模板，请另存到个人库");
-        modified = true;
-        redo.clear();
-        undo.addLast(DesignFiles.edits(project.edits));
-        while (undo.size() > 24) undo.removeFirst();
     }
-
     void edit(Runnable action) {
-        beforeEdit();
-        try {
-            action.run();
-            project.rebuild();
-        } catch (IllegalArgumentException ex) {
-            project =
-                    new InterlockingProject(
-                            project.sheets, DesignFiles.decodeEdits(undo.removeLast()));
+        writable();
+        try { session().edit(p -> action.run()); }
+        catch (RuntimeException failure) { project = session().project(); resetContext(); throw failure; }
+        finally {
+            project = session().project();
             root.refreshTabs(false);
             dirtyTree = dirtyInspector = true;
-            throw ex;
         }
-        root.refreshTabs(false);
-        dirtyTree = dirtyInspector = true;
     }
-
-    void undo() {
-        restoreSnapshot(undo, redo);
-    }
-
-    void redo() {
-        restoreSnapshot(redo, undo);
-    }
-
-    private void restoreSnapshot(Deque<byte[]> source, Deque<byte[]> target) {
-        if (source.isEmpty() || waiting || update != null || readOnly()) return;
-        desk.reset();
-        target.addLast(DesignFiles.edits(project.edits));
-        project =
-                new InterlockingProject(
-                        project.sheets, DesignFiles.decodeEdits(source.removeLast()));
-        modified = true;
-        trial.retain(project);
-        panel.refresh(false);
+    void undo() { restoreSnapshot(false); }
+    void redo() { restoreSnapshot(true); }
+    private void restoreSnapshot(boolean forward) {
+        if (waiting || update != null || readOnly()) return;
+        if (!(forward ? session().redo() : session().undo())) return;
+        project = session().project();
+        desk.reset(); trial.retain(project); panel.refresh(false);
         if (!project.objects.containsKey(selected)) select(primary());
-        root.refreshTabs(false);
-        dirtyTree = dirtyInspector = true;
+        root.refreshTabs(false); dirtyTree = dirtyInspector = true;
     }
 
     void changedGraph() {
         project.edits.graphs.put(page.id(), graph);
         project.refreshSchema(page.owner());
-        modified = true;
+        modified(true);
         dirtyInspector = testing || dirtyInspector;
         evaluate();
     }
 
+    void mutateGraph(Runnable action) {
+        writable();
+        try { session().editGraph(p -> { action.run(); changedGraph(); }); }
+        catch (RuntimeException failure) { project = session().project(); resetContext(); throw failure; }
+        dirtyInspector = true;
+    }
     void graphEdit(Runnable action) {
         if (flow != null) flow.sync();
-        beforeEdit();
-        action.run();
-        changedGraph();
-        dirtyInspector = true;
+        mutateGraph(action);
         flow.bind(false);
     }
 
@@ -960,7 +937,7 @@ final class DesignLayout {
 
     void rename() {
         var id = selected;
-        prompt("重命名", project.name(id), s -> edit(() -> project.edits.names.put(id, s)));
+        prompt("重命名", project.name(id), s -> edit(() -> DesignOperations.rename(project, id, s)));
     }
 
     void create(Kind kind) {
@@ -968,8 +945,9 @@ final class DesignLayout {
                 "新建" + kind.title,
                 "",
                 s -> {
-                    beforeEdit();
-                    var created = project.addGroup(kind, s);
+                    String[] createdId = {""};
+                    edit(() -> createdId[0] = project.addGroup(kind, s));
+                    var created = createdId[0];
                     filter(kind);
                     select(created);
                 });
@@ -1026,29 +1004,7 @@ final class DesignLayout {
         var id = selected;
         attempt(
                 () -> {
-                    if (p.edits.instances.values().stream()
-                            .anyMatch(
-                                    i ->
-                                            i.children().values().stream()
-                                                    .anyMatch(
-                                                            c ->
-                                                                    c.target().equals(id)
-                                                                            && !c.search())))
-                        throw new IllegalArgumentException("请先更换组合中的引用");
-                    edit(
-                            () -> {
-                                p.edits.instances.remove(id);
-                                p.edits.boards.remove(id);
-                                p.edits.detachedOutputs.remove(id);
-                                p.edits.buses.values().forEach(b -> b.children.remove(id));
-                                p.edits.inputs.keySet().removeIf(k -> k.startsWith(id + "/"));
-                                p.edits.groups.remove(id);
-                                p.edits.names.remove(id);
-                                p.edits.definitions.keySet().removeIf(k -> k.startsWith(id + "/"));
-                                p.edits.graphs.keySet().removeIf(k -> k.startsWith(id + "/"));
-                                p.edits.placement.remove(id);
-                                p.edits.ids.remove(id);
-                            });
+                    edit(() -> DesignOperations.removeGroup(project, id));
                     select(p.plan.of(Kind.AREA).getFirst());
                 });
     }

@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.driving.survey;
 
 import cn.kycraft.kuayue.interlocking.survey.*;
-import cn.kycraft.kuayue.interlocking.survey.SavedIntervalRoutes.Part;
+import cn.kycraft.kuayue.interlocking.survey.RailwaySnapshot.Part;
 
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 import static cn.kycraft.kuayue.driving.survey.LkjSurveyImport.*;
@@ -33,7 +33,7 @@ final class LkjStockImport {
                 stockNumber++;
                 boolean onMain = StockMeasurements.containsStock(source.path(), stock.path());
                 var stockPath = onMain ? source.path() : stockPath(part, stock);
-                var exit = StockMeasurements.stockExit(doc.map(), stockPath, stock);
+                var exit = StockMeasurements.stockExit(doc.map(), stockPath, stock.path());
                 var corridor = new ArrayList<>(source.path());
                 corridor.addAll(stockPath);
                 Double correction = StockMeasurements.correction(doc.map(), corridor, entry, mainExit, exit)
@@ -43,7 +43,7 @@ final class LkjStockImport {
                     if (onMain) actual = main;
                     else {
                         UUID alternativeId = stable(main.id() + "/stock/" + stock.id());
-                        var copy = SurveyRoutes.withAlternative(doc, source, alternativeId, stockPath);
+                        var copy = SurveySnapshots.withAlternative(doc, source, alternativeId, stockPath);
                         var alternate = copy.routes().stream().filter(r -> r.id().equals(alternativeId))
                                 .findFirst().orElseThrow();
                         var parts = new ArrayList<>(chosen.parts());
@@ -126,15 +126,15 @@ final class LkjStockImport {
                 stock.lineDirection(), stock.lineId(), stock.lineName(), stock.tracks(), stock.combinations());
     }
 
-    private static List<Leg> stockPath(Part part, SurveyDocument.Stock stock) {
+    private static List<Leg> stockPath(Part part, RailwaySnapshot.Stock stock) {
         var main = part.source();
         var saved = part.document().routes().stream().filter(r -> r.service().line().equals(main.service().line())
                 && r.service().up() == main.service().up() && r.startPoint() != null && r.endPoint() != null
                 && PaperNetwork.matches(r.startPoint(), main.startPoint()) && PaperNetwork.matches(r.endPoint(), main.endPoint())
-                && StockMeasurements.containsStock(r.path(), stock.path())).map(SurveyDocument.Route::path).distinct().toList();
+                && StockMeasurements.containsStock(r.path(), stock.path())).map(RailwaySnapshot.Route::path).distinct().toList();
         if (saved.size() == 1) return saved.getFirst();
         if (saved.size() > 1 || stock.path().isEmpty()) return List.of();
-        var candidates = SurveyRoutes.paths(part.document().map(), main).stream()
+        var candidates = SurveySnapshots.paths(part.document(), main).stream()
                 .filter(path -> StockMeasurements.containsStock(path, stock.path())).toList();
         return candidates.size() == 1 ? candidates.getFirst() : List.of();
     }
@@ -145,10 +145,6 @@ final class LkjStockImport {
         var mainRail = map.rails.stream().filter(r -> r.edge().equals(main.getFirst().edge())).findFirst().orElse(null);
         var stockRail = map.rails.stream().filter(r -> r.edge().equals(stock.getFirst().edge())).findFirst().orElse(null);
         return mainRail == null || stockRail == null || Objects.equals(components.get(mainRail.a()), components.get(stockRail.a()));
-    }
-
-    private static boolean sameHeading(Leg a, Leg b) {
-        return a.edge().equals(b.edge()) && Math.signum(a.to() - a.from()) == Math.signum(b.to() - b.from());
     }
 
     private static Double stockEnd(List<Leg> path, List<Leg> stock, boolean end) {

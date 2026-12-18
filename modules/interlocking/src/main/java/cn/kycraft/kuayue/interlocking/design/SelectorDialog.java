@@ -33,7 +33,7 @@ final class SelectorDialog extends Dialog {
     }
 
     <T> Selector<T> selector() {
-        var field = new Selector<T>();
+        var field = new cn.kycraft.kuayue.client.ui.AnchoredSelector<T>();
         field.dialog.addEventListener(
                 UIEvents.KEY_DOWN,
                 event -> {

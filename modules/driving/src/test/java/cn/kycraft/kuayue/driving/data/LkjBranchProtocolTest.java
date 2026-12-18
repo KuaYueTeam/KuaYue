@@ -106,8 +106,7 @@ class LkjBranchProtocolTest {
                 .filter(r -> r.kind() == LkjProjectEdits.Kind.BRANCH).findFirst().orElseThrow();
         var values = new ArrayList<>(row.values());
         values.set(2, "9");
-        var edited = LkjProjectEdits.edit(applied.project(), owner(applied.project()),
-                LkjProjectEdits.Kind.BRANCH, row.index(), values);
+        var edited = LkjProjectEdits.edit(applied.project(), owner(applied.project()), LkjProjectEdits.Kind.BRANCH, row.index(), cn.kycraft.kuayue.driving.data.LkjRecordSchema.displayFields(LkjProjectEdits.Kind.BRANCH, values));
         assertEquals(List.of(9), LkjBranchEdits.positive(edited, track).stream()
                 .map(Choice::number).toList());
         // Editing through the protocol keeps the hidden continuation as the default.
@@ -175,8 +174,7 @@ class LkjBranchProtocolTest {
         }
         // The EDIT packet path surfaces the same refusal as an edit error.
         var values = new ArrayList<>(List.of(track.toString(), "", "", "5", "UP", TARGET.toString()));
-        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(project,
-                owner(project), LkjProjectEdits.Kind.BRANCH, -1, values));
+        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(project, owner(project), LkjProjectEdits.Kind.BRANCH, -1, cn.kycraft.kuayue.driving.data.LkjRecordSchema.displayFields(LkjProjectEdits.Kind.BRANCH, values)));
     }
 
     @Test

@@ -9,30 +9,26 @@ public final class LkjProjectEdits {
     private LkjProjectEdits() {}
 
     public enum Kind {
-        ROUTE("交路", "号码,名称,长度(m),方向(FORWARD/REVERSE)"),
-        STATION("车站", "号码,站名,站中心(m),开车基准(m)"),
-        TRACK("股道", "车站,股道号,名称,正线,进站信号,股道出站,正线出站,进岔位置(m),出岔位置(m),进岔距离(m),出岔距离(m),修正距离(m),股道起点(m),股道终点(m)"),
-        MILEAGE("里程", "起点(m),终点(m),起点公里标(km),增减方向(1/-1)"),
-        GRADE("坡段", "起点(m),终点(m),坡度(‰)"),
-        LIMIT("限速", "起点(m),终点(m),限速(km/h)"),
-        SIGNAL("信号机", "编号,类型(ENTRY/EXIT/BLOCK/CHAIN),方向(FORWARD/REVERSE),位置(m),所属车站(可空)"),
-        BOUNDARY("站界", "车站,方向(FORWARD/REVERSE),位置(m)"),
-        NEUTRAL("分相", "方向(FORWARD/REVERSE),起点(m可空),终点(m可空),提示点(m空格分隔)"),
-        CURVE("平面曲线", "起点(m),终点(m),半径(m),右曲线(true/false)"),
-        FACILITY("工务", "类型(CROSSING/BRIDGE/TUNNEL),名称,起点(m),终点(m)"),
-        CORRECTION("校正点", "关联信号,位置(m),方向(FORWARD/REVERSE),自动校正(true/false)"),
-        COMBINATION("支线侧线组合", "切换信号,支线选项,侧线选项,目标径路,接入位置(m),方向(FORWARD/REVERSE)"),
-        CONNECTION("分支分区", "前一信号,切换信号,类型(BRANCH/SIDING),默认选项号码"),
-        CHOICE("支线/侧线", "分区序号,号码,名称,目标径路,接入位置(m),方向(FORWARD/REVERSE)"),
-        BRANCH(
-                "支线",
-                "来源股道,支线记录,支线号,目标交路号,目标行别(UP/DOWN),目标出站信号机,来源出站位置(m),显示文本");
+        ROUTE("交路"),
+        STATION("车站"),
+        TRACK("股道"),
+        MILEAGE("里程"),
+        GRADE("坡段"),
+        LIMIT("限速"),
+        SIGNAL("信号机"),
+        BOUNDARY("站界"),
+        NEUTRAL("分相"),
+        CURVE("平面曲线"),
+        FACILITY("工务"),
+        CORRECTION("校正点"),
+        COMBINATION("支线侧线组合"),
+        CONNECTION("分支分区"),
+        CHOICE("支线/侧线"),
+        BRANCH("支线");
         public final String label;
-        public final List<String> fields;
 
-        Kind(String label, String fields) {
+        Kind(String label) {
             this.label = label;
-            this.fields = List.of(fields.split(","));
         }
     }
 
@@ -226,22 +222,6 @@ public final class LkjProjectEdits {
         return new Row(kind, index, kind.label + " · " + String.join(" / ", list), list);
     }
 
-    private static String stationNumber(Project p, UUID id) {
-        return p.stations().stream()
-                .filter(s -> s.id().equals(id))
-                .map(s -> "" + s.number())
-                .findFirst()
-                .orElse("");
-    }
-
-    private static String signalNumber(Route r, UUID id) {
-        return r.signals().stream()
-                .filter(s -> s.id().equals(id))
-                .map(Signal::number)
-                .findFirst()
-                .orElse("无效引用");
-    }
-
     private static UUID station(Project p, String value) {
         if (value.isBlank()) return null;
         UUID id = UUID.fromString(value);
@@ -261,33 +241,27 @@ public final class LkjProjectEdits {
         return value.isBlank() ? null : signal(r, value);
     }
 
-    private static UUID optionalId(String value) {
-        return value.isBlank() ? null : UUID.fromString(value);
+    public static Project edit(Project p, UUID route, Kind kind, int index, Map<String, String> fields) {
+        return edit(p, route, new LkjRecordSchema.Edit(kind, index,
+                LkjRecordSchema.parse(kind, fields)));
     }
 
-    public static Project range(Project p, UUID route, String start, String end, boolean included) {
-        throw new IllegalArgumentException("编译包含整个工程，起止站在导入时确定");
-    }
-
-    public static Project edit(Project p, UUID route, Kind kind, int index, List<String> v) {
-        // A branch row carries its own identity-based protocol: only the leading target fields are
-        // submitted, while the listed row also holds read-only display columns.
-        if (kind != Kind.BRANCH && v.size() != kind.fields.size())
-            throw new IllegalArgumentException("字段数量不匹配");
-        if (kind == Kind.BRANCH && v.size() < 6)
-            throw new IllegalArgumentException("支线字段数量不匹配");
+    public static Project edit(Project p, UUID route, LkjRecordSchema.Edit operation) {
+        Kind kind = operation.kind();
+        int index = operation.index();
+        var v = operation.draft();
         if (kind == Kind.ROUTE) {
             int number =
-                    v.get(0).isBlank()
+                    v.text("number").isBlank()
                             ? p.journeys().stream().mapToInt(Journey::number).max().orElse(0) + 1
-                            : Integer.parseInt(v.get(0));
+                            : v.integer("number");
             Route old = index < 0 ? null : p.routes().get(index);
             UUID id = old == null ? UUID.randomUUID() : old.id();
             var b = old == null ? new Builder(id) : new Builder(old);
             b.number = number;
-            b.name = v.get(1);
-            b.length = d(v, 2);
-            b.direction = Direction.valueOf(v.get(3));
+            b.name = v.text("name");
+            b.length = v.number("length");
+            b.direction = v.enumeration("direction", Direction.class);
             var routes = new ArrayList<>(p.routes());
             if (old == null) routes.add(b.build());
             else routes.set(index, b.build());
@@ -306,59 +280,59 @@ public final class LkjProjectEdits {
         switch (kind) {
             case TRACK -> {
                 var old = index < 0 ? null : r.tracks().get(index);
-                int number = v.get(1).isBlank()
+                int number = v.text("number").isBlank()
                         ? b.tracks.stream().mapToInt(Track::number).max().orElse(0) + 1
-                        : Integer.parseInt(v.get(1));
+                        : v.integer("number");
                 UUID stock = old == null ? UUID.randomUUID() : old.stockId();
                 var stockPath = old == null || old.pathRouteId() == null ? r : find(p, old.pathRouteId());
                 set(b.tracks, index, new Track(old == null ? UUID.randomUUID() : old.id(), stock,
-                        Objects.requireNonNull(station(p, v.get(0)), "请选择车站"), number, v.get(2),
-                        old != null && old.mainLine(), optionalSignal(r, v.get(4)), optionalSignal(stockPath, v.get(5)),
-                        optionalSignal(r, v.get(6)), optional(v, 7), optional(v, 8), optional(v, 9),
-                        optional(v, 10), optional(v, 11), optional(v, 12), optional(v, 13), old == null ? r.id() : old.pathRouteId()));
+                        Objects.requireNonNull(station(p, v.text("station")), "请选择车站"), number, v.text("name"),
+                        old != null && old.mainLine(), optionalSignal(r, v.text("entrySignal")), optionalSignal(stockPath, v.text("exitSignal")),
+                        optionalSignal(r, v.text("mainExitSignal")), v.number("entryTurnoutAt"), v.number("exitTurnoutAt"), v.number("entryDistance"),
+                        v.number("exitDistance"), v.number("correctionDistance"), v.number("from"), v.number("to"), old == null ? r.id() : old.pathRouteId()));
             }
             case STATION -> {
                 UUID sid = index < 0 ? UUID.randomUUID() : r.stations().get(index).stationId();
                 int number =
-                        v.get(0).isBlank()
+                        v.text("number").isBlank()
                                 ? stations.stream().mapToInt(Station::number).max().orElse(0) + 1
-                                : Integer.parseInt(v.get(0));
+                                : v.integer("number");
                 var same = stations.stream().filter(s -> s.number() == number).findFirst();
                 if (index < 0 && same.isPresent()) sid = same.get().id();
                 UUID finalId = sid;
                 stations.removeIf(s -> s.id().equals(finalId));
-                stations.add(new Station(sid, number, v.get(1)));
-                UUID alignmentId = index < 0 || r.stations().get(index).alignmentAt() != d(v, 3)
+                stations.add(new Station(sid, number, v.text("name")));
+                UUID alignmentId = index < 0 || r.stations().get(index).alignmentAt() != v.number("alignmentAt")
                         ? null : r.stations().get(index).alignmentSignalId();
-                set(b.stations, index, new StationPoint(sid, d(v, 2), d(v, 3), alignmentId));
+                set(b.stations, index, new StationPoint(sid, v.number("at"), v.number("alignmentAt"), alignmentId));
             }
             case MILEAGE ->
                     set(
                             b.mileage,
                             index,
-                            new Mileage(d(v, 0), d(v, 1), d(v, 2), Integer.parseInt(v.get(3))));
-            case GRADE -> set(b.grades, index, new Grade(d(v, 0), d(v, 1), d(v, 2)));
-            case LIMIT -> set(b.limits, index, new SpeedLimit(d(v, 0), d(v, 1), d(v, 2)));
+                            new Mileage(v.number("from"), v.number("to"), v.number("kilometreAtFrom"), v.integer("sign")));
+            case GRADE -> set(b.grades, index, new Grade(v.number("from"), v.number("to"), v.number("perMille")));
+            case LIMIT -> set(b.limits, index, new SpeedLimit(v.number("from"), v.number("to"), v.number("kmh")));
             case SIGNAL ->
                     set(
                             b.signals,
                             index,
                             new Signal(
                                     index < 0 ? UUID.randomUUID() : r.signals().get(index).id(),
-                                    v.get(0),
-                                    SignalKind.valueOf(v.get(1)),
-                                    Direction.valueOf(v.get(2)),
-                                    d(v, 3),
-                                    SignalKind.valueOf(v.get(1)) == SignalKind.BLOCK ? null : station(p, v.get(4))));
+                                    v.text("number"),
+                                    v.enumeration("kind", SignalKind.class),
+                                    v.enumeration("direction", Direction.class),
+                                    v.number("at"),
+                                    v.enumeration("kind", SignalKind.class) == SignalKind.BLOCK ? null : station(p, v.text("station"))));
             case BOUNDARY ->
                     set(
                             b.boundaries,
                             index,
                             new Boundary(
                                     index < 0 ? UUID.randomUUID() : r.boundaries().get(index).id(),
-                                    Objects.requireNonNull(station(p, v.get(0)), "请选择车站"),
-                                    Direction.valueOf(v.get(1)),
-                                    d(v, 2)));
+                                    Objects.requireNonNull(station(p, v.text("station")), "请选择车站"),
+                                    v.enumeration("direction", Direction.class),
+                                    v.number("at")));
             case NEUTRAL ->
                     set(
                             b.neutral,
@@ -367,61 +341,57 @@ public final class LkjProjectEdits {
                                     index < 0
                                             ? UUID.randomUUID()
                                             : r.neutralSections().get(index).id(),
-                                    Direction.valueOf(v.get(0)),
-                                    optional(v, 1),
-                                    optional(v, 2),
-                                    v.get(3).isBlank()
-                                            ? List.of()
-                                            : Arrays.stream(v.get(3).strip().split("\\s+"))
-                                                    .map(Double::parseDouble)
-                                                    .toList()));
+                                    v.enumeration("direction", Direction.class),
+                                    v.number("from"),
+                                    v.number("to"),
+                                    v.numbers("markers")));
             case CURVE ->
                     set(
                             b.curves,
                             index,
                             new Curve(
                                     index < 0 ? UUID.randomUUID() : r.curves().get(index).id(),
-                                    d(v, 0),
-                                    d(v, 1),
-                                    d(v, 2),
-                                    booleanValue(v.get(3))));
+                                    v.number("from"),
+                                    v.number("to"),
+                                    v.number("radius"),
+                                    v.bool("right")));
             case FACILITY ->
                     set(
                             b.facilities,
                             index,
                             new Facility(
                                     index < 0 ? UUID.randomUUID() : r.facilities().get(index).id(),
-                                    FacilityKind.valueOf(v.get(0)),
-                                    v.get(1),
-                                    d(v, 2),
-                                    d(v, 3)));
+                                    v.enumeration("kind", FacilityKind.class),
+                                    v.text("name"),
+                                    v.number("from"),
+                                    v.number("to")));
             case CORRECTION ->
                     set(
                             b.corrections,
                             index,
                             new Correction(
                                     index < 0 ? UUID.randomUUID() : r.corrections().get(index).id(),
-                                    signal(r, v.get(0)),
-                                    d(v, 1),
-                                    Direction.valueOf(v.get(2)),
-                                    booleanValue(v.get(3))));
+                                    signal(r, v.text("signal")),
+                                    v.number("at"),
+                                    v.enumeration("direction", Direction.class),
+                                    v.bool("automatic")));
             case COMBINATION -> {
-                UUID target = UUID.fromString(v.get(3));
+                UUID target = v.identity("route");
                 var targetRoute = p.route(target).orElseThrow(() -> new IllegalArgumentException("目标径路不存在"));
-                set(b.combinations, index, new CombinedChoice(signal(r, v.get(0)),
-                        UUID.fromString(v.get(1)), UUID.fromString(v.get(2)), target, d(v, 4), targetRoute.direction()));
+                set(b.combinations, index, new CombinedChoice(signal(r, v.text("switchSignal")),
+                        v.identity("branchChoice"), v.identity("sidingChoice"), target, v.number("entryAt"), targetRoute.direction()));
             }
             case BRANCH -> {
                 // Branch rows address their source stock and option by identity, so a Shift
                 // selection can bind the same confirmed target to several stocks in one request.
-                UUID trackId = UUID.fromString(v.get(0));
-                UUID choiceId = v.get(1).isBlank() ? null : UUID.fromString(v.get(1));
+                UUID trackId = v.identity("track");
+                UUID choiceId = v.text("choice").isBlank() ? null : v.identity("choice");
                 var draft =
                         new LkjBranchEdits.Draft(
-                                v.get(2),
-                                v.get(3),
-                                v.get(4),
-                                v.get(5).isBlank() ? null : UUID.fromString(v.get(5)));
+                                v.text("number"),
+                                v.text("journey"),
+                                v.text("direction"),
+                                v.text("signal").isBlank() ? null : v.identity("signal"));
                 var result =
                         choiceId == null
                                 ? LkjBranchEdits.apply(p, route, List.of(trackId), draft)
@@ -435,11 +405,11 @@ public final class LkjProjectEdits {
                 // Creating or converting a BRANCH at a stock's own exit signal would bypass the 支
                 // protocol and could leave a hidden, uneditable empty partition; refuse both the
                 // new-record (index < 0) and the conversion case.
-                if (ChoiceKind.valueOf(v.get(2)) == ChoiceKind.BRANCH
-                        && LkjBranches.hasStockAt(p, r, optionalSignalQuietly(r, v.get(1))))
+                if (v.enumeration("kind", ChoiceKind.class) == ChoiceKind.BRANCH
+                        && LkjBranches.hasStockAt(p, r, optionalSignalQuietly(r, v.text("switchSignal"))))
                     throw new IllegalArgumentException("请用支线功能为股道出站信号机建立支线");
                 var choices = old == null ? List.<Choice>of() : old.choices();
-                int def = Integer.parseInt(v.get(3));
+                int def = v.integer("defaultNumber");
                 UUID defaultId =
                         choices.stream()
                                 .filter(c -> c.number() == def)
@@ -451,14 +421,14 @@ public final class LkjProjectEdits {
                         index,
                         new Connection(
                                 old == null ? UUID.randomUUID() : old.id(),
-                                signal(r, v.get(0)),
-                                signal(r, v.get(1)),
-                                ChoiceKind.valueOf(v.get(2)),
+                                signal(r, v.text("previousSignal")),
+                                signal(r, v.text("switchSignal")),
+                                v.enumeration("kind", ChoiceKind.class),
                                 defaultId,
                                 choices));
             }
             case CHOICE -> {
-                int ci = Integer.parseInt(v.get(0)) - 1;
+                int ci = v.integer("connection") - 1;
                 var connection = b.connections.get(ci);
                 requireUnmanaged(p, r, connection, "支线选项");
                 var choices = new ArrayList<>(connection.choices());
@@ -466,19 +436,19 @@ public final class LkjProjectEdits {
                 if (index >= 0 && index / 10000 != ci)
                     throw new IllegalArgumentException("不能移动已有选项所属分区");
                 int number =
-                        v.get(1).isBlank()
+                        v.text("number").isBlank()
                                 ? choices.stream().mapToInt(Choice::number).max().orElse(0) + 1
-                                : Integer.parseInt(v.get(1));
-                var targetRoute = p.route(UUID.fromString(v.get(3)))
+                                : v.integer("number");
+                var targetRoute = p.route(v.identity("route"))
                         .orElseThrow(() -> new IllegalArgumentException("目标径路不存在"));
                 var choice =
                         new Choice(
                                 ix < 0 ? UUID.randomUUID() : choices.get(ix).id(),
                                 number,
-                                v.get(2),
+                                v.text("name"),
                                 targetRoute.id(),
-                                d(v, 4),
-                                Direction.valueOf(v.get(5)));
+                                v.number("entryAt"),
+                                v.enumeration("direction", Direction.class));
                 set(choices, ix, choice);
                 b.connections.set(
                         ci,
@@ -575,22 +545,6 @@ public final class LkjProjectEdits {
         } catch (RuntimeException invalid) {
             return null;
         }
-    }
-
-    private static boolean booleanValue(String value) {
-        if (!value.equals("true") && !value.equals("false"))
-            throw new IllegalArgumentException("布尔字段请填写 true 或 false");
-        return Boolean.parseBoolean(value);
-    }
-
-    private static double d(List<String> v, int i) {
-        double d = Double.parseDouble(v.get(i));
-        if (!Double.isFinite(d)) throw new IllegalArgumentException("请填写有限数值");
-        return d;
-    }
-
-    private static Double optional(List<String> v, int i) {
-        return v.get(i).isBlank() ? null : d(v, i);
     }
 
     private static <T> void set(List<T> list, int index, T value) {

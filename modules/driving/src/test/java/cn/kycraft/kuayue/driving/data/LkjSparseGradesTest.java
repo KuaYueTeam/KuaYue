@@ -39,14 +39,14 @@ class LkjSparseGradesTest {
     @Test void manualEditsSaveAndCompileUseTheSameSparseRepresentation() throws Exception {
         var p=project(List.of(new Grade(0,1000,0)),Direction.FORWARD);var id=p.routes().getFirst().id();
         assertTrue(p.routes().getFirst().grades().isEmpty());
-        p=LkjProjectEdits.edit(p,id,LkjProjectEdits.Kind.GRADE,-1,List.of("0","100","7.125"));
-        p=LkjProjectEdits.edit(p,id,LkjProjectEdits.Kind.GRADE,-1,List.of("100","200","7.125"));
-        p=LkjProjectEdits.edit(p,id,LkjProjectEdits.Kind.GRADE,-1,List.of("200","300","0"));
+        p=LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.GRADE, -1, java.util.Map.ofEntries(java.util.Map.entry("from", "0"), java.util.Map.entry("to", "100"), java.util.Map.entry("perMille", "7.125")));
+        p=LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.GRADE, -1, java.util.Map.ofEntries(java.util.Map.entry("from", "100"), java.util.Map.entry("to", "200"), java.util.Map.entry("perMille", "7.125")));
+        p=LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.GRADE, -1, java.util.Map.ofEntries(java.util.Map.entry("from", "200"), java.util.Map.entry("to", "300"), java.util.Map.entry("perMille", "0")));
         assertEquals(List.of(new Grade(0,200,7.125)),p.routes().getFirst().grades());
         assertEquals(p,LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(p)));
         var loaded=LkjDataCodec.load(LkjDataCodec.compile(p));assertTrue(loaded.valid(),loaded.issues().toString());
         assertEquals(p.routes(),loaded.data().routes());
-        p=LkjProjectEdits.edit(p,id,LkjProjectEdits.Kind.GRADE,0,List.of("0","200","0"));
+        p=LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.GRADE, 0, java.util.Map.ofEntries(java.util.Map.entry("from", "0"), java.util.Map.entry("to", "200"), java.util.Map.entry("perMille", "0")));
         assertTrue(p.routes().getFirst().grades().isEmpty());
         assertTrue(LkjDataCodec.load(LkjDataCodec.compile(p)).valid());
     }

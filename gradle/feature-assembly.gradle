@@ -6,6 +6,10 @@ gradle.projectsEvaluated {
         features.each { sourceSet(it.sourceSets.main) }
         sourceSet(features.find { it.name == 'signal' }.sourceSets.contentTesting)
     }
+    def gameTestMod = core.neoForge.mods.findByName('kuayueCircuitGameTest')
+    if (gameTestMod != null) {
+        features.each { feature -> gameTestMod.sourceSet(feature.sourceSets.main) }
+    }
     core.tasks.named('processResources') {
         features.each { feature ->
             from(feature.sourceSets.main.resources) {
@@ -38,8 +42,8 @@ gradle.projectsEvaluated {
     if (core.sourceSets.findByName('circuitGameTest') != null) {
         core.sourceSets.circuitGameTest {
             features.each { feature ->
-                compileClasspath += feature.sourceSets.main.output + feature.sourceSets.main.compileClasspath
-                runtimeClasspath += feature.sourceSets.main.output + feature.sourceSets.main.runtimeClasspath
+                compileClasspath += feature.sourceSets.main.output
+                runtimeClasspath += feature.sourceSets.main.output
             }
         }
     }

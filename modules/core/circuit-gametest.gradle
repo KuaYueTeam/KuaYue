@@ -24,7 +24,6 @@ dependencies {
 def gameTestMod = neoForge.mods.create('kuayueCircuitGameTest') {
     sourceSet(sourceSets.main)
     sourceSet(fixtures)
-    ['signal', 'interlocking', 'driving'].each { sourceSet(project(":modules:$it").sourceSets.main) }
 }
 neoForge.runs.configureEach {
     if (name == 'gameTestServer') {

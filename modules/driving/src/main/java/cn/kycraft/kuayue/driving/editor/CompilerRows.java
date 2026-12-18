@@ -155,8 +155,10 @@ final class CompilerRows {
             double candidate = at;
             if (positions.stream().noneMatch(existing -> Math.abs(existing - candidate) < 1e-6)) positions.add(at);
         }
-        if (positions.size() != 1) throw new IllegalArgumentException(positions.isEmpty()
-                ? "该公里标不在已编制的里程范围内。" : "该公里标对应多个位置，请使用越过信号机距离指定起点。");
+        if (positions.size() != 1) throw new IllegalArgumentException(
+                net.minecraft.network.chat.Component.translatable(positions.isEmpty()
+                        ? "screen.kuayue.compiler.kilometre_out_of_range"
+                        : "screen.kuayue.compiler.kilometre_ambiguous").getString());
         return positions.getFirst();
     }
 }

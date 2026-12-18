@@ -12,7 +12,7 @@ import java.util.function.BiConsumer;
 final class LkjPanelLayout {
     private static final String[] CLOCK = {"年", "月", "日", "时", "分", "秒"};
 
-    static void drawNative(GuiGraphics g, CabPackets.View cab) {
+    static void drawNative(GuiGraphics g, LkjDisplayData.View cab) {
         var v = cab.panels();
         if (v.page() == LkjPanels.Page.NONE) return;
         g.pose().pushPose();
@@ -389,7 +389,7 @@ final class LkjPanelLayout {
     }
 
     static void clickNative(
-            float x, float y, CabPackets.View cab, BiConsumer<String, Integer> send) {
+            float x, float y, LkjDisplayData.View cab, BiConsumer<String, Integer> send) {
         var v = cab.panels();
         if (!v.message().isEmpty()) {
             send.accept("confirm", 0);

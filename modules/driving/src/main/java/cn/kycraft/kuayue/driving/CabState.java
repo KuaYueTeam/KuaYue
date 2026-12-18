@@ -1,16 +1,10 @@
 package cn.kycraft.kuayue.driving;
 
-/** Driver handle positions and display drafts; never integrates vehicle speed. */
+/** Driver handle positions and installed instrument items; never integrates vehicle speed. */
 public final class CabState {
-    public final LkjSession session = new LkjSession();
-    public final CirSession cir = new CirSession();
-    public final LkjDisplayConnection display = new LkjDisplayConnection(this);
-    public int observers;
-    public java.util.UUID displayHostId;
+    public final DeviceInventory devices = new DeviceInventory(4, DeviceType.Role.INSTRUMENT);
     public int power, direction = 1, brakeI, brakeD;
     public boolean engaged;
-    public LkjSettings settings = new LkjSettings();
-    public final LkjCurveState lkjCurve = new LkjCurveState();
 
     public boolean control(int handle, int value) {
         if (handle < 0 || handle > 3 || value < 0 || value > (handle == 1 ? 2 : 8)) return false;

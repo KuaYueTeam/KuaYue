@@ -123,8 +123,8 @@ final class TemplatePanel {
             preview = false;
         }
         if (pending != null && result.stored()) {
-            if (pending == ui.root.current) ui.modified = false;
-            else pending.modified = false;
+            if (pending == ui.root.current) ui.modified(false);
+            else pending.session.modified(false);
             source.setSelected(PERSONAL, false);
             chosen = pending.data().edits.draft.uuid;
         }
@@ -294,7 +294,7 @@ final class TemplatePanel {
                     t.id = "C" + (catalog.personal().size() + 1);
                     t.name = name;
                     open(collect(t.uuid, Map.of(t.uuid, t)), PERSONAL);
-                    ui.modified = true;
+                    ui.modified(true);
                 });
     }
 
@@ -304,7 +304,7 @@ final class TemplatePanel {
                 pack.main().name + " 副本",
                 name -> {
                     open(pack.duplicate(name), PERSONAL);
-                    ui.modified = true;
+                    ui.modified(true);
                     save(false);
                 });
     }
@@ -358,7 +358,7 @@ final class TemplatePanel {
         root.openDocument(root.home);
         ui.edit(() -> ui.project.combinations.update(pack, Map.of()));
         ui.wiring.choices();
-        if (document != null) document.modified = false;
+        if (document != null) document.session.modified(false);
         source.setSelected(PROJECT, false);
         chosen = pack.root();
         refresh();

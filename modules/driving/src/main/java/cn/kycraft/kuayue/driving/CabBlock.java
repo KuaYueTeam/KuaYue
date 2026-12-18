@@ -11,7 +11,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.*;
 import net.minecraft.world.level.block.state.properties.*;
 
-public final class CabBlock extends Block implements EntityBlock, IWrenchable {
+public final class CabBlock extends Block implements EntityBlock, IWrenchable, DeviceContainer {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final IntegerProperty OFFSET = IntegerProperty.create("effect_offset", 0, 15);
 
@@ -56,5 +56,49 @@ public final class CabBlock extends Block implements EntityBlock, IWrenchable {
         if (c.getClickedFace() == Direction.UP) return IWrenchable.super.onWrenched(s, c);
         c.getLevel().setBlock(c.getClickedPos(), s.cycle(OFFSET), 3);
         return InteractionResult.SUCCESS;
+    }
+
+    @Override
+    protected net.minecraft.world.InteractionResult useWithoutItem(
+            BlockState state,
+            net.minecraft.world.level.Level level,
+            BlockPos pos,
+            net.minecraft.world.entity.player.Player player,
+            net.minecraft.world.phys.BlockHitResult hit) {
+        if (player instanceof net.minecraft.server.level.ServerPlayer server)
+            EquipmentMenu.open(server, pos);
+        return net.minecraft.world.InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override
+    protected void onRemove(
+            BlockState state,
+            net.minecraft.world.level.Level level,
+            BlockPos pos,
+            BlockState next,
+            boolean moving) {
+        if (!state.is(next.getBlock())
+                && !moving
+                && !level.isClientSide
+                && level.getBlockEntity(pos) instanceof DeviceContainerEntity container)
+            for (int slot = 0; slot < container.devices().size(); slot++)
+                net.minecraft.world.level.block.Block.popResource(
+                        level, pos, container.devices().remove(slot));
+        super.onRemove(state, level, pos, next, moving);
+    }
+
+    @Override
+    public int deviceSlots() {
+        return 4;
+    }
+
+    @Override
+    public DeviceType.Role deviceRole() {
+        return DeviceType.Role.INSTRUMENT;
+    }
+
+    @Override
+    public boolean controls() {
+        return true;
     }
 }

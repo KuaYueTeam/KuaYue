@@ -129,19 +129,12 @@ public class CabPortGameTest {
                                                     .controlled()
                                             && cab[0].beforeSpeed().isEmpty(),
                                     "TCS owns execution; cab cannot return a speed");
-                            cab[0].state(cabId[0]).settings.set(LkjSettings.Field.DRIVER, "12345");
                             var tag = new CompoundTag();
                             cab[0].write(tag);
                             var restored =
                                     CabModule.DEVICE.create(
                                             TrainDeviceManager.getManager(train[0]));
                             restored.read(tag);
-                            helper.assertTrue(
-                                    restored.state(cabId[0])
-                                            .settings
-                                            .get(LkjSettings.Field.DRIVER)
-                                            .equals("12345"),
-                                    "typed settings survive device serialization");
                             helper.assertTrue(
                                     restored.state(cabId[0]).power == 8
                                             && restored.state(cabId[0]).brakeI == 0

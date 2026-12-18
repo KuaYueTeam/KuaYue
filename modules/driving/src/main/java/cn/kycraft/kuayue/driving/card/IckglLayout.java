@@ -12,6 +12,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 
 import org.lwjgl.glfw.GLFW;
 
@@ -43,7 +44,14 @@ final class IckglLayout {
     private int selectedDisk, selectedCard;
     private float scale = 1, offsetX, offsetY;
 
+    private final Consumer<Page> navigation;
+
     IckglLayout(IckglSession session, Page page) {
+        this(session, page, p -> {});
+    }
+
+    IckglLayout(IckglSession session, Page page, Consumer<Page> navigation) {
+        this.navigation = navigation;
         this.session = session;
         this.page = page;
         width = page == Page.MAIN ? 652 : page == Page.SCREEN_CARD ? 632 : 1132;
@@ -53,8 +61,8 @@ final class IckglLayout {
 
     UI build() {
         root.layout(l -> l.widthPercent(100).heightPercent(100));
-        at(root, desktop, 0, 0, width, height);
         desktop.setId("ickgl_desktop");
+        at(root, desktop, 0, 0, width, height);
         at(desktop, content, 0, 0, width, height);
         switch (page) {
             case MAIN -> main();
@@ -89,17 +97,26 @@ final class IckglLayout {
         paint(
                 content,
                 p -> {
-                    p.title("IC卡管理、转储系统——河南思维", width, height, 24);
+                    p.title(
+                            I18n.get(
+                                    "screen.kuayue.card.ic_card_management_and_transfer_henan_thinker"), width, height, 24);
                     p.fill(3, 88, 646, 383, TEAL);
                     IckglGlyphs.LOGO.draw(p, 24, 133);
                     p.bevel(3, 471, 646, 16, true);
-                    p.fit("版本号: 4.1.0.0", 5, 474, 190, BLACK);
+                    p.fit(I18n.get("screen.kuayue.card.version_4_1_0_0"), 5, 474, 190, BLACK);
                     p.fit("2015-07-02   13:05:13", 201, 474, 246, BLACK);
                     p.fill(198, 473, 1, 12, SHADOW);
                     p.fill(447, 473, 1, 12, SHADOW);
                 });
         chromeButtons();
-        String[] menu = {"登录(L)", "系统设置(F)", "转储(Z)", "编辑(E)", "IC卡(I)", "查看(V)"};
+        String[] menu = {
+            I18n.get("screen.kuayue.card.login_l"),
+            I18n.get("screen.kuayue.card.settings_f"),
+            I18n.get("screen.kuayue.card.transfer_z"),
+            I18n.get("screen.kuayue.card.edit_e"),
+            I18n.get("screen.kuayue.card.ic_card_i"),
+            I18n.get("screen.kuayue.card.view_v")
+        };
         int[] mx = {7, 55, 123, 171, 219, 268};
         for (int i = 0; i < menu.length; i++) {
             String label = menu[i];
@@ -114,7 +131,16 @@ final class IckglLayout {
                     false,
                     () -> unavailable(label));
         }
-        String[] names = {"揭示编辑", "转储器转储", "IC卡转储", "添乘退勤", "IC卡检查", "出勤信息", "屏显写卡", "退出"};
+        String[] names = {
+            I18n.get("screen.kuayue.card.notice_editor"),
+            I18n.get("screen.kuayue.card.reader_transfer"),
+            I18n.get("screen.kuayue.card.ic_card_transfer"),
+            I18n.get("screen.kuayue.card.end_duty"),
+            I18n.get("screen.kuayue.card.check_ic_card"),
+            I18n.get("screen.kuayue.card.duty_information"),
+            I18n.get("screen.kuayue.card.write_display_data"),
+            I18n.get("screen.kuayue.card.exit")
+        };
         int[] xs = {4, 74, 157, 226, 295, 365, 434, 513};
         int[] widths = {69, 82, 68, 68, 69, 69, 69, 72};
         int[] glyphXs = {30, 104, 182, 251, 320, 390, 459, 539};
@@ -164,32 +190,38 @@ final class IckglLayout {
         paint(
                 content,
                 p -> {
-                    p.title("屏显写卡", width, height, 31);
+                    p.title(I18n.get("screen.kuayue.card.write_display_data"), width, height, 31);
                     p.line(2, 57, width - 4, SHADOW);
                     p.fill(84, 62, 1, 23, SHADOW);
                     p.fill(203, 62, 1, 23, SHADOW);
-                    p.group("磁盘文件", 8, 98, 301, 216);
-                    p.group("卡内文件", 318, 98, 304, 216);
+                    p.group(I18n.get("screen.kuayue.card.disk_files"), 8, 98, 301, 216);
+                    p.group(I18n.get("screen.kuayue.card.card_files"), 318, 98, 304, 216);
                     fileTable(p, false);
                     fileTable(p, true);
-                    p.group("端 口", 9, 332, 123, 94);
-                    p.group("读卡器类型", 136, 328, 158, 98);
+                    p.group(I18n.get("screen.kuayue.card.port"), 9, 332, 123, 94);
+                    p.group(I18n.get("screen.kuayue.card.reader_type"), 136, 328, 158, 98);
                     p.group("", 318, 328, 305, 98);
-                    p.text("总进度", 327, 341, BLACK);
-                    p.text("当前文件", 327, 362, BLACK);
-                    p.text("剩余空间", 327, 383, BLACK);
+                    p.fit(I18n.get("screen.kuayue.card.overall_progress"), 327, 341, 78, BLACK);
+                    p.fit(I18n.get("screen.kuayue.card.current_file"), 327, 362, 78, BLACK);
+                    p.fit(I18n.get("screen.kuayue.card.free_space"), 327, 383, 78, BLACK);
                     for (int row = 0; row < 3; row++) {
                         p.bevel(407, 337 + row * 21, 209, 21, true);
                         float progress = session.progress();
                         int bars = row == 0 ? (int) (progress * 20) : 0;
                         if (row == 1) p.fit(session.currentFile(), 410, 361, 200, BLACK);
-                        if (row == 2) p.fit(session.remote() ? "容量未设限" : "", 410, 382, 200, BLACK);
+                        if (row == 2) p.fit(session.remote() ? I18n.get("screen.kuayue.card.no_capacity_limit")
+                                            : "", 410, 382, 200, BLACK);
                         for (int n = 0; n < bars; n++)
                             p.fill(410 + n * 10, 340 + row * 21, 8, 15, SELECT);
                     }
                 });
         chromeButtons();
-        String[] menus = {"文件(W)", "查看(X)", "工具(Y)", "帮助(Z)"};
+        String[] menus = {
+            I18n.get("screen.kuayue.card.file_w"),
+            I18n.get("screen.kuayue.card.view_x"),
+            I18n.get("screen.kuayue.card.tools_y"),
+            I18n.get("screen.kuayue.card.help_z")
+        };
         for (int i = 0; i < menus.length; i++) {
             int index = i;
             button(
@@ -219,21 +251,25 @@ final class IckglLayout {
         Runnable[] actions = {
             this::filePicker,
             () -> run(session::beginFileWrite),
-            () -> message("IC卡检查", "卡内共有 " + session.cardFiles().size() + " 个文件"),
+            () -> message(
+                            I18n.get("screen.kuayue.card.check_ic_card"),
+                            I18n.get("screen.kuayue.card.card_contains")
+                                    + session.cardFiles().size() + I18n.get("screen.kuayue.card.files")),
             () -> run(session::copyCardFilesToDisk),
             this::eraseCard,
             () -> navigate(Page.MAIN),
-            () -> unavailable("帮助")
+            () -> unavailable(I18n.get("screen.kuayue.card.help"))
         };
         for (int i = 0; i < positions.length; i++)
             glyphButton("screen_tool_" + i, glyphs[i], positions[i], 61, 27, 25, actions[i]);
         rowHit(false);
         rowHit(true);
-        button(content, "select_all_card", "全选", 330, 313, 70, 24, true, session::selectAllCard);
+        button(content, "select_all_card",
+                I18n.get("screen.kuayue.card.select_all"), 330, 313, 70, 24, true, session::selectAllCard);
         button(
                 content,
                 "clear_card_selection",
-                "撤销选择",
+                I18n.get("screen.kuayue.card.clear_selection"),
                 404,
                 313,
                 100,
@@ -243,7 +279,7 @@ final class IckglLayout {
         button(
                 content,
                 "delete_selected_card",
-                "删除所选",
+                I18n.get("screen.kuayue.card.delete_selected"),
                 508,
                 313,
                 106,
@@ -269,7 +305,12 @@ final class IckglLayout {
                                             p.text("COM" + session.port(), 3, 4, BLACK);
                                             p.triangle(76, 10, 2, BLACK);
                                         })));
-        String[] readers = {"串口读卡器", "思维USB读卡器", "株洲USB读卡器", "株洲USB2.0"};
+        String[] readers = {
+            I18n.get("screen.kuayue.card.serial_reader"),
+            I18n.get("screen.kuayue.card.thinker_usb_reader"),
+            I18n.get("screen.kuayue.card.zhuzhou_usb_reader"),
+            I18n.get("screen.kuayue.card.zhuzhou_usb_2_0")
+        };
         for (int i = 0; i < readers.length; i++) {
             int index = i;
             var radio =
@@ -301,7 +342,16 @@ final class IckglLayout {
         p.fill(x + 1, 118, w - 2, 21, FACE);
         int[] cols = card ? new int[] {104, 168, 202, 285} : new int[] {104, 173, 285};
         String[] headings =
-                card ? new String[] {"文件名", "长度", "类", "时间"} : new String[] {"文件名", "长度", "时间"};
+                card ? new String[] {
+                            I18n.get("screen.kuayue.card.file_name"),
+                            I18n.get("screen.kuayue.card.length"),
+                            I18n.get("screen.kuayue.card.type"),
+                            I18n.get("screen.kuayue.card.time")
+                        } : new String[] {
+                            I18n.get("screen.kuayue.card.file_name"),
+                            I18n.get("screen.kuayue.card.length"),
+                            I18n.get("screen.kuayue.card.time")
+                        };
         int previous = 0;
         for (int i = 0; i < cols.length; i++) {
             p.fit(headings[i], x + previous + 2, 121, cols[i] - previous - 2, BLACK);
@@ -328,7 +378,8 @@ final class IckglLayout {
                     cols[0] - 2,
                     color);
             p.fit("" + file.size(), x + cols[0] + 2, 141 + 20 * i, cols[1] - cols[0] - 2, color);
-            if (card) p.fit("文件", x + cols[1] + 1, 141 + 20 * i, 33, color);
+            if (card) p.fit(
+                        I18n.get("screen.kuayue.card.file"), x + cols[1] + 1, 141 + 20 * i, 33, color);
             p.fit(
                     file.date(),
                     x + cols[card ? 2 : 1] + 2,
@@ -338,10 +389,9 @@ final class IckglLayout {
         }
         p.field(x, 288, w, 23);
         int bytes = files.stream().mapToInt(IckglSession.ScreenFile::size).sum();
-        String summary =
-                card
-                        ? files.size() + "文件 " + bytes + "字节；容器 " + session.containerBytes() + "字节"
-                        : files.isEmpty() ? "" : "文件数:" + files.size() + " 文件长度:" + bytes;
+        String summary = card
+                ? I18n.get("screen.kuayue.card.file_summary", files.size(), bytes, session.containerBytes())
+                : files.isEmpty() ? "" : I18n.get("screen.kuayue.card.disk_summary", files.size(), bytes);
         p.fit(summary, x + 1, 292, w - 2, BLACK);
     }
 
@@ -404,7 +454,8 @@ final class IckglLayout {
                     size,
                     () -> {
                         if (index == 2) back();
-                        else unavailable(index == 0 ? "最小化" : "最大化");
+                        else unavailable(index == 0 ? I18n.get("screen.kuayue.card.minimize")
+                                            : I18n.get("screen.kuayue.card.maximize"));
                     });
         }
     }
@@ -426,8 +477,8 @@ final class IckglLayout {
             boolean border,
             Runnable action) {
         var control = new UIElement();
-        at(parent, control, x, y, w, h);
         control.setId(id);
+        at(parent, control, x, y, w, h);
         control.setFocusable(true);
         boolean[] pressed = {false}, hover = {false};
         paint(
@@ -485,8 +536,8 @@ final class IckglLayout {
 
     TextField input(UIElement parent, String id, String value, int x, int y, int w, int h) {
         var field = new TextField();
-        at(parent, field, x, y, w, h);
         field.setId(id);
+        at(parent, field, x, y, w, h);
         field.setValue(value, false);
         field.setTextValidator(s -> s.length() <= 120);
         field.layout(l -> l.paddingHorizontal(3).paddingVertical(2));
@@ -567,7 +618,8 @@ final class IckglLayout {
                     p.title(title, 380, 146);
                     p.fit(text, 18, 55, 344, BLACK);
                 });
-        button(panel, "message_ok", "确定", 144, 100, 92, 28, true, this::dismissModal);
+        button(panel, "message_ok",
+                I18n.get("screen.kuayue.card.ok"), 144, 100, 92, 28, true, this::dismissModal);
     }
 
     private void eraseCard() {
@@ -575,14 +627,16 @@ final class IckglLayout {
         paint(
                 panel,
                 p -> {
-                    p.title("擦除 IC 卡", 380, 170);
-                    p.text("确认删除卡内所有文件？", 25, 55, BLACK);
+                    p.title(I18n.get("screen.kuayue.card.erase_ic_card"), 380, 170);
+                    p.text(
+                            I18n.get("screen.kuayue.card.delete_every_file_on_the_card"), 25, 55, BLACK);
                 });
-        button(panel, "erase_cancel", "取消", 140, 115, 100, 28, true, this::dismissModal).focus();
+        button(panel, "erase_cancel",
+                        I18n.get("screen.kuayue.card.cancel"), 140, 115, 100, 28, true, this::dismissModal).focus();
         button(
                 panel,
                 "erase_confirm",
-                "确定",
+                I18n.get("screen.kuayue.card.ok"),
                 255,
                 115,
                 100,
@@ -595,20 +649,26 @@ final class IckglLayout {
     }
 
     void unavailable(String title) {
-        message(title, "此窗口的原始界面尚未取得，暂不可用。");
+        message(title,
+                I18n.get(
+                        "screen.kuayue.card.the_original_interface_for_this_window_is_unavailable"));
     }
 
     void run(Runnable action) {
         try {
             action.run();
-        } catch (IllegalArgumentException | IllegalStateException error) {
-            message("提示", error.getMessage());
+        } catch (RuntimeException error) {
+            message(
+                    I18n.get("screen.kuayue.card.notice"),
+                    cn.kycraft.kuayue.driving.data.LkjWorkspace.failureText(error).getString());
         }
     }
 
     void tick() {
-        if (session.remote() && session.takeResult()) message("文件传输结果", session.result());
-        if (session.tickWrite()) message(page == Page.SCREEN_CARD ? "保存到IC卡" : "写卡", "写卡成功！");
+        if (session.remote() && session.takeResult()) message(I18n.get("screen.kuayue.card.file_transfer_result"), session.result());
+        if (session.tickWrite()) message(page == Page.SCREEN_CARD ? I18n.get("screen.kuayue.card.save_to_ic_card")
+                            : I18n.get("screen.kuayue.card.write_card"),
+                    I18n.get("screen.kuayue.card.card_written_successfully"));
     }
 
     void cancel() {
@@ -617,11 +677,14 @@ final class IckglLayout {
 
     void navigate(Page target) {
         if (session.busy()) {
-            message("提示", "正在写卡，请等待完成或按 Esc 取消");
+            message(
+                    I18n.get("screen.kuayue.card.notice"),
+                    I18n.get(
+                            "screen.kuayue.card.writing_to_card_wait_for_completion_or_press_esc_to_cancel"));
             return;
         }
         if (grid != null && !grid.commit()) return;
-        Minecraft.getInstance().tell(() -> IckglScreen.show(target));
+        Minecraft.getInstance().tell(() -> navigation.accept(target));
     }
 
     void escape() {
@@ -632,7 +695,9 @@ final class IckglLayout {
         if (grid != null && grid.cancelEdit()) return;
         if (session.busy()) {
             session.cancelWrite();
-            message("写卡", "传输已取消；已完成文件保留。");
+            message(
+                    I18n.get("screen.kuayue.card.write_card"),
+                    I18n.get("screen.kuayue.card.transfer_cancelled_completed_files_are_retained"));
             return;
         }
         back();
@@ -668,16 +733,23 @@ final class IckglLayout {
         paint(
                 content,
                 p -> {
-                    p.title("行车安全揭示输入--长链短链限速测试2", width, height, 30);
+                    p.title(
+                            I18n.get(
+                                    "screen.kuayue.card.operating_safety_notice_input_mileage_chain_speed_restriction_te"), width, height, 30);
                     p.bevel(3, 697, width - 6, 26, true);
-                    p.fit("线路行别（1-下行；2-上行；3-上下行）；注意客货类型（0-客货；1-客；2-货）", 9, 705, 837, BLACK);
+                    p.fit(
+                            I18n.get(
+                                    "screen.kuayue.card.direction_1_down_2_up_3_both_train_type_0_passenger_freight_1_pa"), 9, 705, 837, BLACK);
                     p.fill(854, 699, 1, 22, SHADOW);
                     p.fit(
                             card
                                     ? inspected
-                                            ? "卡中共有 " + inspectedNotices.size() + " 条揭示"
-                                            : "请读卡检查"
-                                    : "共有 " + session.notices().size() + " 条揭示",
+                                            ? I18n.get("screen.kuayue.card.card_contains_64")
+                                                    + inspectedNotices.size() + I18n.get("screen.kuayue.card.notices")
+                                            : I18n.get(
+                                                    "screen.kuayue.card.read_the_card_to_inspect_it")
+                                    : I18n.get("screen.kuayue.card.total")
+                                            + session.notices().size() + I18n.get("screen.kuayue.card.notices"),
                             861,
                             705,
                             260,
@@ -685,11 +757,18 @@ final class IckglLayout {
                     if (session.busy()) {
                         p.fill(855, 699, 273, 23, FACE);
                         p.fill(858, 701, (int) (267 * session.progress()), 18, SELECT);
-                        p.center("正在写卡", 860, 704, 260, BLACK);
+                        p.center(I18n.get("screen.kuayue.card.writing_card"), 860, 704, 260, BLACK);
                     }
                 });
         chromeButtons();
-        String[] tabs = {"临时限速输入", "提示类揭示", "乘降所揭示", "揭示类别设置", "卡内信息显示", "查询"};
+        String[] tabs = {
+            I18n.get("screen.kuayue.card.temporary_speed_restriction"),
+            I18n.get("screen.kuayue.card.advisory_notice"),
+            I18n.get("screen.kuayue.card.halt_notice"),
+            I18n.get("screen.kuayue.card.notice_categories"),
+            I18n.get("screen.kuayue.card.card_information"),
+            I18n.get("screen.kuayue.card.query")
+        };
         int[] tx = {7, 107, 194, 280, 383, 486};
         int[] tw = {100, 87, 86, 103, 103, 60};
         for (int i = 0; i < tabs.length; i++) {
@@ -805,7 +884,10 @@ final class IckglLayout {
             IckglGlyphs.PRINT,
             IckglGlyphs.LEAVE_NOTICE
         };
-        String[] names = {"读文件", "写文件", "写卡", "", ""};
+        String[] names = {
+            I18n.get("screen.kuayue.card.read_file"),
+            I18n.get("screen.kuayue.card.write_file"),
+            I18n.get("screen.kuayue.card.write_card"), "", ""};
         int[] xs = {400, 478, 574, 651, 709};
         int[] widths = {76, 84, 72, 42, 42};
         for (int i = 0; i < xs.length; i++) {
@@ -838,10 +920,14 @@ final class IckglLayout {
                                             run(
                                                     () -> {
                                                         session.saveNotices();
-                                                        message("写文件", "揭示文件已保存");
+                                                        message(
+                                                                I18n.get(
+                                                                        "screen.kuayue.card.write_file"),
+                                                                I18n.get(
+                                                                        "screen.kuayue.card.notice_file_saved"));
                                                     });
                                     case 2 -> run(session::beginNoticeWrite);
-                                    case 3 -> unavailable("打印");
+                                    case 3 -> unavailable(I18n.get("screen.kuayue.card.print"));
                                     default -> {}
                                 }
                             });
@@ -864,7 +950,8 @@ final class IckglLayout {
             at(content, check, 771, 43, 13, 13);
             check.setAllowHitTest(false);
             paint(check, p -> IckglGlyphs.CHECKBOX.draw(p, 0, 0));
-            label(content, "编辑状态（提示类、乘降所揭示）", 787, 44, 320);
+            label(content,
+                    I18n.get("screen.kuayue.card.edit_status_for_advisory_and_halt_notices"), 787, 44, 320);
         }
     }
 
@@ -875,55 +962,55 @@ final class IckglLayout {
         paint(
                 fields,
                 p -> {
-                    p.group("出乘任务", 7, 0, 112, 79);
+                    p.group(I18n.get("screen.kuayue.card.duty_assignment"), 7, 0, 112, 79);
                     p.radio(17, 24, true);
-                    p.text("乘务员出乘", 32, 23, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.train_crew_duty"), 32, 23, BLACK);
                     p.radio(17, 54, false);
-                    p.text("干部添乘", 32, 53, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.supervisory_ride"), 32, 53, BLACK);
                     p.group("", 127, 0, 81, 79);
-                    p.text("持卡人", 142, 24, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.cardholder"), 142, 24, BLACK);
                     p.field(145, 47, 47, 22);
                     p.text("0", 148, 51, BLACK);
                     p.group("", 216, 0, 176, 79);
-                    p.text("司机:", 223, 24, BLACK);
-                    p.text("副司机:", 223, 53, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.driver"), 223, 24, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.assistant_driver"), 223, 53, BLACK);
                     p.field(280, 18, 104, 23);
                     p.field(280, 48, 104, 23);
                     p.text("0", 283, 22, BLACK);
                     p.text("0", 283, 52, BLACK);
                     p.group("", 400, 0, 129, 79);
-                    p.text("交路号:", 406, 24, BLACK);
-                    p.text("车站号:", 406, 53, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.journey_number"), 406, 24, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.station_code"), 406, 53, BLACK);
                     p.field(464, 18, 56, 23);
                     p.field(464, 48, 56, 23);
                     p.text("0", 467, 22, BLACK);
                     p.text("0", 467, 52, BLACK);
                     p.group("", 537, 0, 360, 79);
-                    p.text("车次头", 544, 24, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.train_prefix"), 544, 24, BLACK);
                     p.field(592, 18, 65, 23);
-                    p.text("车次:", 671, 24, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.train_number"), 671, 24, BLACK);
                     p.field(729, 18, 56, 23);
                     p.text("0", 732, 22, BLACK);
-                    p.text("换长:", 790, 24, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.equivalent_length"), 790, 24, BLACK);
                     p.field(833, 18, 57, 23);
                     p.text("0", 836, 22, BLACK);
-                    p.text("总重:", 544, 53, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.total_weight"), 544, 53, BLACK);
                     p.field(584, 48, 72, 23);
                     p.text("0", 587, 52, BLACK);
-                    p.text("合计:", 671, 53, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.total_92"), 671, 53, BLACK);
                     p.field(729, 48, 56, 23);
                     p.text("0", 732, 52, BLACK);
-                    p.group("本/补", 0, 91, 200, 44);
+                    p.group(I18n.get("screen.kuayue.card.lead_helper"), 0, 91, 200, 44);
                     p.radio(10, 114, true);
-                    p.text("本务", 26, 112, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.lead"), 26, 112, BLACK);
                     p.radio(103, 114, false);
-                    p.text("补机", 119, 112, BLACK);
-                    p.group("客/货", 208, 91, 216, 44);
+                    p.text(I18n.get("screen.kuayue.card.helper"), 119, 112, BLACK);
+                    p.group(I18n.get("screen.kuayue.card.passenger_freight"), 208, 91, 216, 44);
                     p.radio(219, 114, true);
-                    p.text("货车", 235, 112, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.freight"), 235, 112, BLACK);
                     p.radio(324, 114, false);
-                    p.text("客车", 340, 112, BLACK);
-                    p.text("运行揭示信息", 16, 157, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.passenger"), 340, 112, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.operating_notices"), 16, 157, BLACK);
                 });
         var read =
                 button(
@@ -946,7 +1033,9 @@ final class IckglLayout {
                                 texture(
                                         p -> {
                                             IckglGlyphs.READBACK.draw(p, 5, 3);
-                                            p.fit("读卡检查", 27, 7, 70, BLACK);
+                                            p.fit(
+                                                    I18n.get(
+                                                            "screen.kuayue.card.read_and_inspect_card"), 27, 7, 70, BLACK);
                                         })));
         var save =
                 button(
@@ -959,12 +1048,18 @@ final class IckglLayout {
                         29,
                         true,
                         () -> {
-                            if (!inspected) message("提示", "请先读卡检查");
+                            if (!inspected) message(
+                                        I18n.get("screen.kuayue.card.notice"),
+                                        I18n.get(
+                                                "screen.kuayue.card.read_and_inspect_the_card_first"));
                             else
                                 run(
                                         () -> {
                                             session.saveCardNotices(inspectedNotices);
-                                            message("写文件", "卡内揭示文件已保存");
+                                            message(
+                                                    I18n.get("screen.kuayue.card.write_file"),
+                                                    I18n.get(
+                                                            "screen.kuayue.card.card_notice_file_saved"));
                                         });
                         });
         save.style(
@@ -973,13 +1068,17 @@ final class IckglLayout {
                                 texture(
                                         p -> {
                                             IckglGlyphs.SAVE_READBACK.draw(p, 6, 3);
-                                            p.fit("卡内揭示写文件", 27, 7, 126, BLACK);
+                                            p.fit(
+                                                    I18n.get(
+                                                            "screen.kuayue.card.export_card_notices"), 27, 7, 126, BLACK);
                                         })));
     }
 
     private void buildFilePicker() {
         if (session.busy()) {
-            message("打开", "正在写卡，请等待完成");
+            message(
+                    I18n.get("screen.kuayue.card.open"),
+                    I18n.get("screen.kuayue.card.writing_to_card_wait_for_completion"));
             return;
         }
         var panel = startModal(600, 352);
@@ -987,9 +1086,9 @@ final class IckglLayout {
         paint(
                 panel,
                 p -> {
-                    p.title("打开", 600, 352);
-                    p.text("文件名(N):", 12, 44, BLACK);
-                    p.text("文件夹(F):", 250, 44, BLACK);
+                    p.title(I18n.get("screen.kuayue.card.open"), 600, 352);
+                    p.text(I18n.get("screen.kuayue.card.file_name_n"), 12, 44, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.folder_f"), 250, 44, BLACK);
                     p.fit(session.directory(), 250, 69, 224, BLACK);
                     p.field(12, 105, 205, 147);
                     p.field(250, 105, 220, 147);
@@ -1005,18 +1104,21 @@ final class IckglLayout {
                     for (int i = 0; i < 3; i++) {
                         IckglGlyphs.OPEN.draw(p, 257 + i * 7, 111 + i * 25);
                         p.text(
-                                i == 0 ? "工作盘" : i == 1 ? "盘内相对路径" : session.directory(),
+                                i == 0 ? I18n.get("screen.kuayue.card.work_disk")
+                                        : i == 1 ? I18n.get(
+                                                        "screen.kuayue.card.relative_path_on_the_work_disk")
+                                                : session.directory(),
                                 284 + i * 7,
                                 115 + i * 25,
                                 BLACK);
                     }
-                    p.text("文件类型(T):", 12, 268, BLACK);
-                    p.text("驱动器(D):", 250, 268, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.file_type_t"), 12, 268, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.drive_d"), 250, 268, BLACK);
                     p.field(12, 295, 205, 27);
                     p.text("*.*", 18, 301, BLACK);
                     p.triangle(200, 307, 2, BLACK);
                     p.field(250, 295, 220, 27);
-                    p.text("当前工作盘", 259, 301, BLACK);
+                    p.text(I18n.get("screen.kuayue.card.current_work_disk"), 259, 301, BLACK);
                     p.triangle(451, 307, 2, BLACK);
                 });
         var filename =
@@ -1067,7 +1169,9 @@ final class IckglLayout {
                                             .orElseThrow(
                                                     () ->
                                                             new IllegalArgumentException(
-                                                                    "找不到文件：" + name));
+                                                                    I18n.get(
+                                                                                    "screen.kuayue.card.file_not_found")
+                                                                            + name));
                             if (!chosen.contains(file)) chosen.add(file);
                         }
                         session.selectFiles(chosen);
@@ -1089,7 +1193,7 @@ final class IckglLayout {
         button(
                 panel,
                 "files_select_all",
-                "全部选择",
+                I18n.get("screen.kuayue.card.select_all_114"),
                 486,
                 172,
                 103,
@@ -1107,7 +1211,7 @@ final class IckglLayout {
         button(
                 panel,
                 "files_clear_selection",
-                "撤销选择",
+                I18n.get("screen.kuayue.card.clear_selection"),
                 486,
                 213,
                 103,
@@ -1120,7 +1224,7 @@ final class IckglLayout {
         button(
                 panel,
                 "files_delete",
-                "删除所选",
+                I18n.get("screen.kuayue.card.delete_selected"),
                 486,
                 254,
                 103,
@@ -1132,13 +1236,16 @@ final class IckglLayout {
                     paint(
                             confirmation,
                             p -> {
-                                p.title("删除工作盘文件", 420, 180);
-                                p.text("确认删除所选 " + names.size() + " 个工作盘文件？", 20, 55, BLACK);
+                                p.title(
+                                        I18n.get("screen.kuayue.card.delete_work_disk_files"), 420, 180);
+                                p.text(
+                                        I18n.get("screen.kuayue.card.delete_the_selected")
+                                                + names.size() + I18n.get("screen.kuayue.card.work_disk_files"), 20, 55, BLACK);
                             });
                     button(
                                     confirmation,
                                     "delete_disk_cancel",
-                                    "取消",
+                                    I18n.get("screen.kuayue.card.cancel"),
                                     175,
                                     125,
                                     100,
@@ -1149,7 +1256,7 @@ final class IckglLayout {
                     button(
                             confirmation,
                             "delete_disk_confirm",
-                            "确定",
+                            I18n.get("screen.kuayue.card.ok"),
                             290,
                             125,
                             100,
@@ -1160,12 +1267,14 @@ final class IckglLayout {
                                 dismissModal();
                             });
                 });
-        button(panel, "file_open", "确定", 486, 44, 103, 30, true, accept);
-        button(panel, "file_cancel", "取消", 486, 84, 103, 30, true, this::dismissModal);
+        button(panel, "file_open",
+                I18n.get("screen.kuayue.card.ok"), 486, 44, 103, 30, true, accept);
+        button(panel, "file_cancel",
+                I18n.get("screen.kuayue.card.cancel"), 486, 84, 103, 30, true, this::dismissModal);
         button(
                 panel,
                 "file_network",
-                "选择目录",
+                I18n.get("screen.kuayue.card.select_directory"),
                 486,
                 128,
                 103,
@@ -1176,15 +1285,18 @@ final class IckglLayout {
                     paint(
                             folder,
                             p -> {
-                                p.title("工作盘目录", 600, 190);
-                                p.text("请输入盘内相对路径", 20, 48, BLACK);
+                                p.title(
+                                        I18n.get("screen.kuayue.card.work_disk_directory"), 600, 190);
+                                p.text(
+                                        I18n.get(
+                                                "screen.kuayue.card.enter_a_relative_path_on_the_work_disk"), 20, 48, BLACK);
                             });
                     var path =
                             input(folder, "disk_directory", session.directory(), 20, 76, 560, 28);
                     button(
                             folder,
                             "directory_apply",
-                            "读取目录",
+                            I18n.get("screen.kuayue.card.read_directory"),
                             350,
                             133,
                             110,
@@ -1197,7 +1309,7 @@ final class IckglLayout {
                     button(
                             folder,
                             "directory_cancel",
-                            "取消",
+                            I18n.get("screen.kuayue.card.cancel"),
                             475,
                             133,
                             105,

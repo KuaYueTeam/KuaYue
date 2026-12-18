@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 class DeviceMenusTest {
     @Test
     void queriesReachTheirPagesWithoutEngagingTheCab() {
-        var state = new CabState();
+        var state = new LkjState();
         var pages =
                 new LkjPanels.Page[] {
                     LkjPanels.Page.CURRENT_NOTICE,
@@ -23,7 +23,7 @@ class DeviceMenusTest {
             s.key("query", state);
             s.key("" + (i + 1), state);
             assertEquals(pages[i], s.panels.view().page());
-            assertFalse(state.engaged);
+            assertFalse(new CabState().engaged);
             s.key("cancel", state);
             assertFalse(s.panels.active());
         }
@@ -74,7 +74,7 @@ class DeviceMenusTest {
     @Test
     void cirMenusDoNotChangeLkjDraftAndVolumeIsBounded() {
         var s = new LkjSession();
-        var state = new CabState();
+        var state = new LkjState();
         s.key("settings", state);
         var cir = new CirSession();
         cir.key("settings");
@@ -84,7 +84,7 @@ class DeviceMenusTest {
         for (int i = 0; i < 30; i++) cir.key("left");
         assertEquals("0", cir.view().values().get(4));
         assertEquals(LkjSession.Page.SETTINGS, s.page);
-        assertFalse(state.engaged);
+        assertFalse(new CabState().engaged);
         cir.key("cancel");
         cir.key("cancel");
         assertEquals(CirSession.Page.MAIN, cir.view().page());
@@ -190,45 +190,16 @@ class DeviceMenusTest {
             cir.key("right");
         }
         var packet =
-                new CabPackets.Snapshot(
+                new LkjDisplayData.Snapshot(
                         12,
-                        CabPackets.View.of(new CabState(), session, cir, false, 0)
-                                .withCircuit(
-                                        new CircuitPanelState(
-                                                true,
-                                                false,
-                                                true,
-                                                false,
-                                                "原始牵引",
-                                                java.util.List.of(
-                                                        new CircuitPanelState.Device(
-                                                                java.util.UUID.randomUUID(),
-                                                                "本端驾驶台",
-                                                                false,
-                                                                true,
-                                                                false,
-                                                                false),
-                                                        new CircuitPanelState.Device(
-                                                                java.util.UUID.randomUUID(),
-                                                                "主机",
-                                                                true,
-                                                                false,
-                                                                false,
-                                                                false),
-                                                        new CircuitPanelState.Device(
-                                                                java.util.UUID.randomUUID(),
-                                                                "采集箱",
-                                                                false,
-                                                                false,
-                                                                true,
-                                                                true)))),
+                        LkjDisplayData.View.of(new LkjState(), session, false, 0),
                         new LkjCurveSync.Sender());
         var buffer =
                 new net.minecraft.network.RegistryFriendlyByteBuf(
                         io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
         try {
-            CabPackets.write(buffer, packet);
-            assertEquals(packet, CabPackets.read(buffer));
+            LkjDisplayData.write(buffer, packet);
+            assertEquals(packet, LkjDisplayData.read(buffer));
             assertFalse(buffer.isReadable());
         } finally {
             buffer.release();
@@ -281,7 +252,7 @@ class DeviceMenusTest {
     @Test
     void genericMessageDismissalDoesNotLeaveAnInvisibleModal() {
         var s = new LkjSession();
-        var state = new CabState();
+        var state = new LkjState();
         s.key("up", state);
         s.key("4", state);
         assertTrue(s.panels.active());
@@ -289,6 +260,6 @@ class DeviceMenusTest {
         assertFalse(s.panels.active());
         s.key("query", state);
         assertEquals(LkjSession.Page.QUERY, s.page);
-        assertFalse(state.engaged);
+        assertFalse(new CabState().engaged);
     }
 }

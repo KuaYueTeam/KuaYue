@@ -42,19 +42,19 @@ public final class LkjDisplay {
                 : new Box(215 + i % 2 * 230, 267 + i / 2 * 34, 220, 27);
     }
 
-    public static void draw(GuiGraphics g, CabPackets.View v, LkjCurve.View curve) {
+    public static void draw(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve) {
         g.pose().pushPose();
         g.pose().scale(SCALE, SCALE, 1);
         drawNative(g, v, curve);
         g.pose().popPose();
     }
 
-    public static void drawNative(GuiGraphics g, CabPackets.View v, LkjCurve.View curve) {
+    public static void drawNative(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve) {
         drawNative(g, v, curve, LkjCabSignal.NONE);
     }
 
     static void drawNative(
-            GuiGraphics g, CabPackets.View v, LkjCurve.View curve, LkjCabSignal signal) {
+            GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, LkjCabSignal signal) {
         if (v.maintenance().active()) {
             LkjMaintenanceLayout.draw(g, v.maintenance());
             deviceFault(g, v);
@@ -86,7 +86,7 @@ public final class LkjDisplay {
         g.pose().popPose();
     }
 
-    private static void deviceFault(GuiGraphics g, CabPackets.View v) {
+    private static void deviceFault(GuiGraphics g, LkjDisplayData.View v) {
         if (v.route().inputError().isEmpty()) return;
         g.pose().pushPose();
         g.pose().translate(0, 0, 20);
@@ -97,7 +97,7 @@ public final class LkjDisplay {
     }
 
     private static void main(
-            GuiGraphics g, CabPackets.View v, LkjCurve.View curve, LkjCabSignal signal) {
+            GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, LkjCabSignal signal) {
         fill(g, 0, 0, 800, 600, 0xff808080);
         border(g, 1, 1, 798, 598, WHITE);
         border(g, 2, 2, 796, 596, SHADOW);
@@ -258,7 +258,7 @@ public final class LkjDisplay {
         }
     }
 
-    private static void settings(GuiGraphics g, CabPackets.View v, boolean edit) {
+    private static void settings(GuiGraphics g, LkjDisplayData.View v, boolean edit) {
         group(g, edit ? "参数设定" : "设定参数查询", 75, 112, 650, 402);
         var params = v.parameters(edit);
         for (var f : LkjSettings.Field.values()) {
@@ -327,7 +327,7 @@ public final class LkjDisplay {
     }
 
     public static void click(
-            float x, float y, CabPackets.View v, BiConsumer<String, Integer> send) {
+            float x, float y, LkjDisplayData.View v, BiConsumer<String, Integer> send) {
         x /= SCALE;
         y /= SCALE;
         if (v.maintenance().active()) {

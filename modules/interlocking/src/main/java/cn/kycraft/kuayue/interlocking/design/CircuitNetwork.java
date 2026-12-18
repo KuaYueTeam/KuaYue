@@ -16,88 +16,15 @@ final class CircuitNetwork {
     private final Map<Page, List<Path>> edges = new LinkedHashMap<>();
     private final Map<Page, List<Source>> feeds = new LinkedHashMap<>();
 
-    CircuitNetwork(BusModel model) {
-        model.boards.forEach(
-                (owner, board) -> {
-                    model.taps(owner)
-                            .keySet()
-                            .forEach(t -> edges.put(new Page(owner, t), new ArrayList<>()));
-                    board.circuits.forEach(
-                            (name, c) -> {
-                                String label = model.p.name(owner) + " · " + name + " ";
-                                for (String error : c.logic.errors())
-                                    model.issues.add(label + error);
-                                var used = c.connections();
-                                for (var n : c.logic.nodes)
-                                    if (n.op == Op.READ) {
-                                        String target = model.target(owner, n.target);
-                                        for (String port : n.reads(used))
-                                            if (!model.p.objects.containsKey(target)
-                                                    || !model.p
-                                                            .visiblePorts(owner, target, n.range)
-                                                            .contains(
-                                                                    model.p.combinations.mapped(
-                                                                            owner, n.target, port)))
-                                                model.issues.add(
-                                                        label + "#" + n.id + " 缺少读取对象或端口 " + port);
-                                    }
-                                for (var w : c.wires) {
-                                    if (w.contact() && c.logic.get(w.control()) == null)
-                                        model.issues.add(label + "接点未接控制");
-                                    if (!join(
-                                            new Page(owner, tap(name, w.a())),
-                                            new Page(owner, tap(name, w.b())),
-                                            w.contact()
-                                                    ? new Source(owner, name, w.control())
-                                                    : null,
-                                            w.inverted())) model.issues.add(label + "导线端点缺失");
-                                }
-                                for (var f : c.feeds) {
-                                    var at = new Page(owner, tap(name, f.point()));
-                                    if (!edges.containsKey(at) || c.logic.get(f.source()) == null)
-                                        model.issues.add(label + "供电连接失效");
-                                    else
-                                        feeds.computeIfAbsent(at, k -> new ArrayList<>())
-                                                .add(new Source(owner, name, f.source()));
-                                }
-                            });
-                });
-        model.neighbors.forEach(
-                (e, other) -> {
-                    String owner = e.owner(), peer = other.owner();
-                    if (owner.compareTo(peer) > 0
-                            || owner.equals(peer) && e.leg().compareTo(other.leg()) >= 0) return;
-                    var here = model.mount(owner).terminal(e.leg());
-                    var there = model.mount(peer).terminal(other.leg());
-                    if (here == null || there == null) return;
-                    model.p
-                            .edits
-                            .buses
-                            .get(model.parents.get(owner))
-                            .bundles
-                            .forEach(
-                                    (bundle, fields) -> {
-                                        var required = GraphType.Bundle.bits(fields);
-                                        for (var id : List.of(owner, peer)) {
-                                            var board = model.board(id);
-                                            if (board == null) return;
-                                            var c = board.circuits.get(bundle);
-                                            if (c == null
-                                                    || !c.bundle
-                                                    || !GraphType.Bundle.bits(c.fields)
-                                                            .equals(required)) return;
-                                        }
-                                        for (var f : fields)
-                                            join(
-                                                    new Page(owner, tap(bundle, pin(here, f))),
-                                                    new Page(peer, tap(bundle, pin(there, f))),
-                                                    null,
-                                                    false);
-                                    });
-                });
+    void terminal(Page at) { edges.computeIfAbsent(at, k -> new ArrayList<>()); }
+
+    boolean contains(Page at) { return edges.containsKey(at); }
+
+    void feed(Page at, Source source) {
+        feeds.computeIfAbsent(at, k -> new ArrayList<>()).add(source);
     }
 
-    private boolean join(Page a, Page b, Source control, boolean inverted) {
+    boolean join(Page a, Page b, Source control, boolean inverted) {
         if (!edges.containsKey(a) || !edges.containsKey(b)) return false;
         edges.get(a).add(new Path(b, control, inverted));
         edges.get(b).add(new Path(a, control, inverted));

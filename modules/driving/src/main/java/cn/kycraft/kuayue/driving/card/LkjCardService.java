@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.driving.card;
 
 import cn.kycraft.kuayue.storage.WorkFiles;
 
-import cn.kycraft.kuayue.storage.PathWorkVolume;
 
 import cn.kycraft.kuayue.storage.WorkVolume;
 
@@ -26,16 +25,12 @@ public final class LkjCardService {
     }
 
     public static WorkFiles open(MinecraftServer server, BoundItemSlot slot) throws IOException {
-        var p = path(server, slot);
-        return Files.exists(p)
-                ? LkjDataCodec.readFileArea(LkjDataCodec.decompress(Files.readAllBytes(p)))
-                : new WorkFiles();
+        return LkjCardFile.read(path(server, slot));
     }
 
     private static void save(MinecraftServer server, BoundItemSlot slot, WorkFiles area)
             throws IOException {
-        var bytes = LkjDataCodec.compress(LkjDataCodec.writeFileArea(area));
-        PathWorkVolume.atomicWrite(path(server, slot), bytes);
+        LkjCardFile.write(path(server, slot), area);
     }
 
     public static void writeFile(
