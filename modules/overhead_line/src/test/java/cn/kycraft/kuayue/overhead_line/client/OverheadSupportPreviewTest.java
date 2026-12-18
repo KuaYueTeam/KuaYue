@@ -281,36 +281,29 @@ class OverheadSupportPreviewTest {
     void concretePunchingPillarLayersMatchStackedStatesAndFixedPositions() {
         var layers = OverheadSupportPreviewSource.pillarLayers();
         var block = (OverheadPillarBlock) BuiltInRegistries.BLOCK.get(OverheadSupportPreviewSource.PILLAR_ID);
-        assertEquals(3, layers.size(), "bottom body + bottom base + top");
+        assertEquals(2, layers.size(), "two blocks, one plain column layer each");
         assertEquals(OverheadSupportPreviewSource.PILLAR_BOUNDS,
                 new cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds(-.5, 0, .5, .5, 2, 1.5));
-        int bottom = 0, top = 0;
+        var expectedModel = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
+                "kuayue", "models/block/overhead_line/overhead_square_pillar_concrete_punching_middle.json");
         for (int i = 0; i < layers.size(); i++) {
             var layer = layers.get(i);
             assertEquals(i, layer.layer());
             assertEquals(Direction.EAST, layer.state().getValue(OverheadPillarBlock.FACING));
-            assertTrue(block.modelsFor(layer.state()).contains(layer.model()));
+            assertEquals(OverheadPillarBlock.VerticalType.MIDDLE,
+                    layer.state().getValue(OverheadPillarBlock.VERTICAL_TYPE));
+            assertEquals(expectedModel, layer.model());
+            assertEquals(block.modelFor(layer.state()), layer.model());
+            assertEquals(1, block.modelsFor(layer.state()).size());
             var placed = new cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds(0, 0, 0, 1, 1, 1)
                     .transform(layer.root());
             assertEquals(-.5, placed.minX(), 1e-5);
             assertEquals(.5, placed.maxX(), 1e-5);
             assertEquals(.5, placed.minZ(), 1e-5);
             assertEquals(1.5, placed.maxZ(), 1e-5);
-            if (layer.state().getValue(OverheadPillarBlock.VERTICAL_TYPE)
-                    == OverheadPillarBlock.VerticalType.BOTTOM) {
-                bottom++;
-                assertEquals(0, placed.minY(), 1e-5);
-                assertEquals(1, placed.maxY(), 1e-5);
-            } else {
-                top++;
-                assertEquals(OverheadPillarBlock.VerticalType.TOP,
-                        layer.state().getValue(OverheadPillarBlock.VERTICAL_TYPE));
-                assertEquals(1, placed.minY(), 1e-5);
-                assertEquals(2, placed.maxY(), 1e-5);
-            }
+            assertEquals(i, placed.minY(), 1e-5);
+            assertEquals(i + 1, placed.maxY(), 1e-5);
         }
-        assertEquals(2, bottom);
-        assertEquals(1, top);
     }
 
     @Test

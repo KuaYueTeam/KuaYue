@@ -77,17 +77,18 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         if (!(block instanceof OverheadPillarBlock pillar)) {
             throw new IllegalStateException("Missing overhead pillar block " + PILLAR_ID);
         }
-        BlockState bottom = pillar.defaultBlockState()
+        // Both fixed references render only the plain middle column model, without the bottom base.
+        BlockState lower = pillar.defaultBlockState()
                 .setValue(OverheadPillarBlock.FACING, Direction.EAST)
-                .setValue(OverheadPillarBlock.VERTICAL_TYPE, OverheadPillarBlock.VerticalType.BOTTOM);
-        BlockState top = pillar.defaultBlockState()
+                .setValue(OverheadPillarBlock.VERTICAL_TYPE, OverheadPillarBlock.VerticalType.MIDDLE);
+        BlockState upper = pillar.defaultBlockState()
                 .setValue(OverheadPillarBlock.FACING, Direction.EAST)
-                .setValue(OverheadPillarBlock.VERTICAL_TYPE, OverheadPillarBlock.VerticalType.TOP);
+                .setValue(OverheadPillarBlock.VERTICAL_TYPE, OverheadPillarBlock.VerticalType.MIDDLE);
         var result = new ArrayList<PillarLayer>();
         int layerIndex = 0;
         for (var stacked : List.of(
-                new StackedPillar("overhead-pillar-bottom", bottom, new Matrix4f().translation(-.5f, 0, .5f)),
-                new StackedPillar("overhead-pillar-top", top, new Matrix4f().translation(-.5f, 1, .5f)))) {
+                new StackedPillar("overhead-pillar-bottom", lower, new Matrix4f().translation(-.5f, 0, .5f)),
+                new StackedPillar("overhead-pillar-top", upper, new Matrix4f().translation(-.5f, 1, .5f)))) {
             for (var layer : OverheadModelLayer.forState(stacked.state(), OverheadModelPose.Adjustment.IDENTITY)) {
                 result.add(new PillarLayer(stacked.id() + "-" + layerIndex, stacked.state(), layerIndex,
                         layer.model(), new Matrix4f(stacked.translation()).mul(layer.transform())));
