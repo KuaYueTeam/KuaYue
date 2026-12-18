@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.overhead_line.init;
 
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.client.HangerDemoScreen;
+import cn.kycraft.kuayue.overhead_line.client.OverheadSupportDemoScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.neoforged.api.distmarker.Dist;
@@ -22,6 +23,10 @@ public final class HangerDemoClientEvents {
         event.getDispatcher().register(Commands.literal("kuayue_hanger_demo").executes(context -> {
             // Open after ChatScreen has finished closing.
             Minecraft.getInstance().tell(HangerDemoScreen::open);
+            return 1;
+        }));
+        event.getDispatcher().register(Commands.literal("kuayue_overhead_support_demo").executes(context -> {
+            Minecraft.getInstance().tell(OverheadSupportDemoScreen::open);
             return 1;
         }));
     }

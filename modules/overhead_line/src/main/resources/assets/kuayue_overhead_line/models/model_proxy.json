@@ -1,5 +1,7 @@
 {
     "kuayue": [
+        "models/block/overhead_line/overhead_line_support_a1.bbmodel",
+        "models/block/overhead_line/overhead_line_support_a2.bbmodel",
         "models/block/overhead_line/overhead_line_grid_a1.geo.obj",
         "models/block/overhead_line/overhead_line_grid_a2.geo.obj",
         "models/block/overhead_line/overhead_line_grid_c.geo.obj",
