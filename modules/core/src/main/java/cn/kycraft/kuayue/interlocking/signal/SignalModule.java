@@ -54,21 +54,29 @@ public class SignalModule {
         this.eventBus.addListener(this::onFMLCommonSetupEvent);
     }
 
+    public static final ResourceLocation BOGEY_CIRCUIT_CONNECTOR_ID =
+            ResourceLocation.tryBuild(KuaYue.MODID, "bogey_circuit_connector");
+
+    private static boolean bogeyCircuitConnectorRegistered = false;
+
     public TrainDeviceSystemType<BogeyCircuitConnectorDevice> BOGEY_CIRCUIT_CONNECTOR =
             new TrainDeviceSystemType<>(BogeyCircuitConnectorDevice::new);
 
-    public void onFMLCommonSetupEvent(FMLCommonSetupEvent event) {
+    public synchronized void onFMLCommonSetupEvent(FMLCommonSetupEvent event) {
         BoundarySegmentRegistry.register(
                 INSULATOR_SEGMENT_ID,
                 INSULATOR.getEdgePoint().getEntry(),
                 TrackCircuitSegment::new
         );
 
-        TrainDeviceRegistry.register(
-                ResourceLocation.tryBuild(KuaYue.MODID, "bogey_circuit_connector"),
-                BOGEY_CIRCUIT_CONNECTOR,
-                true
-        );
+        if (!bogeyCircuitConnectorRegistered && TrainDeviceRegistry.get(BOGEY_CIRCUIT_CONNECTOR_ID) == null) {
+            TrainDeviceRegistry.register(
+                    BOGEY_CIRCUIT_CONNECTOR_ID,
+                    BOGEY_CIRCUIT_CONNECTOR,
+                    true
+            );
+            bogeyCircuitConnectorRegistered = true;
+        }
     }
 
 }
