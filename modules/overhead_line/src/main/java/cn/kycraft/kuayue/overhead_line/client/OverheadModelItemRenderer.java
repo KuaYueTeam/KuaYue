@@ -14,6 +14,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import cn.kycraft.lattice.rendering.models.mc.java_and_bedrock.data.MCTextureData;
 import cn.kycraft.lattice.rendering.models.mc.registry.PipelineRegistry;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import cn.kycraft.lattice.rendering.models.uml.structure.Model;
 import cn.kycraft.lattice.rendering.models.uml.structure.basic.Mesh;
 import cn.kycraft.lattice.rendering.models.uml.structure.basic.Vertex;
@@ -120,6 +121,10 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
         if (POSED_ITEMS.get(type) != instance) {
             OverheadSupportPose.pose(instance, OverheadSupportAdjustment.ZERO);
             OverheadSupportPose.freeze(instance);
+            // Same base-pivot model scale as the world/UI; vanilla item display JSON still applies outside.
+            instance.getSkeletonInstance().transformRoot(
+                    new Transform().set(OverheadSupportPose.modelScale()));
+            instance.updateImmediate();
             POSED_ITEMS.put(type, instance);
         }
         poses.pushPose();

@@ -25,7 +25,21 @@ public final class OverheadSupportPose {
     private static final Map<Key, Goals> GOALS = new LinkedHashMap<>(32, .75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Key, Goals> eldest) { return size() > 256; }
     };
+    /** Shared authored model scale from the 1.0 overhead-line supports (base feet included). */
+    public static final float MODEL_SCALE = 1.3f;
+    /** Blockbench root group {@code group} origin [7, 0, 0] px; scaling stays on the base footprint. */
+    public static final float MODEL_PIVOT_X = 7f / 16f;
+    public static final float MODEL_PIVOT_Y = 0f;
+    public static final float MODEL_PIVOT_Z = 0f;
     private OverheadSupportPose() {}
+
+    /** Uniform model scaling around the root-group pivot, before placement translation and heading. */
+    public static Matrix4f modelScale() {
+        return new Matrix4f()
+                .translation(MODEL_PIVOT_X, MODEL_PIVOT_Y, MODEL_PIVOT_Z)
+                .scale(MODEL_SCALE)
+                .translate(-MODEL_PIVOT_X, -MODEL_PIVOT_Y, -MODEL_PIVOT_Z);
+    }
 
     /** Loads shipped geometry only: no texture atlas, Minecraft client or GPU allocation. */
     public static synchronized Model geometry(OverheadSupportType type) {
@@ -40,13 +54,15 @@ public final class OverheadSupportPose {
 
     public static Matrix4f placement(OverheadSupportAdjustment value) {
         return new Matrix4f().translation(value.offsetX(), value.offsetY(), value.offsetZ())
-                .rotateY((float) Math.toRadians(value.rotationY() - 90));
+                .rotateY((float) Math.toRadians(value.rotationY() - 90))
+                .mul(modelScale());
     }
 
     /** Block heading is the legacy state yaw; edits use right-handed +Y and block/world offset axes. */
     public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value) {
         return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f + value.offsetX(),
-                value.offsetY(), .5f + value.offsetZ()), -stateYaw + value.rotationY());
+                value.offsetY(), .5f + value.offsetZ()), -stateYaw + value.rotationY())
+                .mul(modelScale());
     }
 
     /** Solve at the origin, then place once; goal3 inherits the solved upstream h_arm2 frame. */
@@ -62,14 +78,17 @@ public final class OverheadSupportPose {
         // Replace KEEP_LAST_VALID history with the same satisfied default on every edit.
         // A cached server solve and a reused preview/world instance must not depend on edit order.
         instance.updateImmediate();
-        skeleton.transform("goal1", new Transform().translate(new Vector3f(value.messengerX(), value.messengerY(), 0)));
+        // Slider distances stay world-block units; the shared root scale enlarges model-local motion.
+        skeleton.transform("goal1", new Transform().translate(new Vector3f(
+                value.messengerX() / MODEL_SCALE, value.messengerY() / MODEL_SCALE, 0)));
         skeleton.transform("goal3", new Transform());
         instance.updateImmediate();
         var goal = instance.getModel().getSkeleton().getBoneMap().get("goal3");
         var absolute = skeleton.getAbsoluteTransforms().get(goal);
         if (absolute == null) throw new IllegalStateException("Missing goal3");
         var delta = new Matrix4f(absolute.transform()).invert()
-                .transformDirection(new Vector3f(value.contactX(), value.contactY(), 0));
+                .transformDirection(new Vector3f(value.contactX() / MODEL_SCALE,
+                        value.contactY() / MODEL_SCALE, 0));
         skeleton.transform(goal, new Transform().translate(delta));
         instance.updateImmediate();
         if (skeleton.ikResults().size() != 7) throw new IllegalStateException("IK was not evaluated");

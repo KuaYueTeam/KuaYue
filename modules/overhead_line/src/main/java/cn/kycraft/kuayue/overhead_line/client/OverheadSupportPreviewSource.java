@@ -103,10 +103,8 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         var frame = source.snapshot(layout, partialTick);
         if (frame == null) return null;
         if (framing == null) {
-            // Freeze the initial envelope, with room for all root translations and Y rotations.
-            var b = frame.bounds();
-            double radius = Math.max(Math.hypot(b.minX(), b.minZ()), Math.hypot(b.maxX(), b.maxZ())) + 1;
-            framing = new ModelBounds(-radius, b.minY() - 1, -radius, radius, b.maxY() + 1, radius);
+            // Freeze the initial scaled envelope, with room for all root translations and Y rotations.
+            framing = framingBounds(frame.bounds());
         }
         var root = previewPlacement();
         return new Snapshot(framing, List.of(new Part("overhead-support-" + type.name(), 0, framing, context -> {
@@ -123,6 +121,30 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         })));
     }
 
+    /** Camera envelope covering the shared 1.3 model scale plus root translation/yaw margin. */
+    static ModelBounds framingBounds(ModelBounds bounds) {
+        float minX = Float.POSITIVE_INFINITY, minY = minX, minZ = minX;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = maxX, maxZ = maxX;
+        var scale = OverheadSupportPose.modelScale();
+        for (int i = 0; i < 8; i++) {
+            var p = scale.transformPosition(new Vector3f(
+                    (float) ((i & 1) == 0 ? bounds.minX() : bounds.maxX()),
+                    (float) ((i & 2) == 0 ? bounds.minY() : bounds.maxY()),
+                    (float) ((i & 4) == 0 ? bounds.minZ() : bounds.maxZ())));
+            minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); minZ = Math.min(minZ, p.z);
+            maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); maxZ = Math.max(maxZ, p.z);
+        }
+        double maxAbsX = Math.max(Math.abs(minX), Math.abs(maxX));
+        double maxAbsZ = Math.max(Math.abs(minZ), Math.abs(maxZ));
+        double radius = Math.hypot(maxAbsX, maxAbsZ) + 1;
+        return new ModelBounds(-radius, minY - 1, -radius, radius, maxY + 1, radius);
+    }
+
+    /** World-block side stays 0.15; local half length compensates for the shared root scale. */
+    static float goalHalfLocal() {
+        return GOAL_SIZE / 2f / OverheadSupportPose.MODEL_SCALE;
+    }
+
     private static AABBOutline glueBox() {
         var outline = new ExactGlueOutline();
         outline.getParams().colored(0x68C586).withFaceTextures(AllSpecialTextures.GLUE, AllSpecialTextures.GLUE)
@@ -131,7 +153,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     }
 
     private static void renderGoal(AABBOutline outline, Vector3f point, Context context) {
-        double half = GOAL_SIZE / 2;
+        double half = goalHalfLocal();
         outline.setBounds(new AABB(point.x - half, point.y - half, point.z - half,
                 point.x + half, point.y + half, point.z + half));
         outline.render(context.pose(), new LocalOutlineBuffers(context.buffers()), Vec3.ZERO, context.partialTick());
