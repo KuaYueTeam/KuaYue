@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.lattice.rendering.models.mc.api.McModelAssemblies;
+import cn.kycraft.kuayue.overhead_line.block.decorating.OverheadPillarBlock;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelLayer;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
@@ -17,6 +20,9 @@ import net.createmod.catnip.outliner.AABBOutline;
 import net.createmod.catnip.render.SuperRenderTypeBuffer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.BlockState;
@@ -25,16 +31,25 @@ import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Private IK instance; never changes the shared asset or an installed wire. */
 public final class OverheadSupportPreviewSource implements MinecraftModelSource {
     private static final Logger LOGGER = LoggerFactory.getLogger(OverheadSupportPreviewSource.class);
     // UML, IK and Create outlines all use blocks: 0.15 blocks = 2.4 Blockbench pixels.
     public static final float GOAL_SIZE = .15f;
+    static final ResourceLocation PILLAR_ID = ResourceLocation.fromNamespaceAndPath(
+            "kuayue", "overhead_square_pillar_concrete_punching");
+    /** Fixed world blocks at +Z from the support, drawn at the support preview's block origin. */
+    static final ModelBounds PILLAR_BOUNDS = new ModelBounds(-.5, 0, .5, .5, 2, 1.5);
     private final OverheadSupportType type;
     private final int stateYaw;
     private final UmlPreviewSource source;
+    private final List<PillarLayer> pillarLayers;
+    private final Map<ResourceLocation, UmlPreviewSource> pillarSources = new LinkedHashMap<>();
     public OverheadSupportPreviewSource() { this(OverheadSupportType.A1); }
     public OverheadSupportPreviewSource(OverheadSupportType type) {
         this(type, null);
@@ -47,6 +62,59 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             var publication = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(type.model(), null));
             return publication == null ? null : publication.pipeline().getModel(publication.key());
         });
+        pillarLayers = pillarLayers();
+        for (var layer : pillarLayers) {
+            pillarSources.computeIfAbsent(layer.model(), model -> new UmlPreviewSource(() -> {
+                var publication = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(model, null));
+                return publication == null ? null : publication.pipeline().getModel(publication.key());
+            }));
+        }
+    }
+
+    /** The real pillar states and layers used as fixed +Z reference blocks in the preview. */
+    static List<PillarLayer> pillarLayers() {
+        var block = BuiltInRegistries.BLOCK.get(PILLAR_ID);
+        if (!(block instanceof OverheadPillarBlock pillar)) {
+            throw new IllegalStateException("Missing overhead pillar block " + PILLAR_ID);
+        }
+        BlockState bottom = pillar.defaultBlockState()
+                .setValue(OverheadPillarBlock.FACING, Direction.EAST)
+                .setValue(OverheadPillarBlock.VERTICAL_TYPE, OverheadPillarBlock.VerticalType.BOTTOM);
+        BlockState top = pillar.defaultBlockState()
+                .setValue(OverheadPillarBlock.FACING, Direction.EAST)
+                .setValue(OverheadPillarBlock.VERTICAL_TYPE, OverheadPillarBlock.VerticalType.TOP);
+        var result = new ArrayList<PillarLayer>();
+        int layerIndex = 0;
+        for (var stacked : List.of(
+                new StackedPillar("overhead-pillar-bottom", bottom, new Matrix4f().translation(-.5f, 0, .5f)),
+                new StackedPillar("overhead-pillar-top", top, new Matrix4f().translation(-.5f, 1, .5f)))) {
+            for (var layer : OverheadModelLayer.forState(stacked.state(), OverheadModelPose.Adjustment.IDENTITY)) {
+                result.add(new PillarLayer(stacked.id() + "-" + layerIndex, stacked.state(), layerIndex,
+                        layer.model(), new Matrix4f(stacked.translation()).mul(layer.transform())));
+                layerIndex++;
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    static ModelBounds initialFraming(ModelBounds support, ModelBounds pillars) {
+        // Freeze the initial envelope, with room for all root translations and Y rotations.
+        double radius = Math.max(Math.hypot(support.minX(), support.minZ()),
+                Math.hypot(support.maxX(), support.maxZ())) + 1;
+        return new ModelBounds(-radius, support.minY() - 1, -radius, radius, support.maxY() + 1, radius)
+                .union(pillars);
+    }
+
+    private record StackedPillar(String id, BlockState state, Matrix4f translation) {}
+    record PillarLayer(String id, BlockState state, int layer, ResourceLocation model, Matrix4f root) {
+        PillarLayer {
+            root = new Matrix4f(root);
+        }
+
+        @Override
+        public Matrix4f root() {
+            return new Matrix4f(root);
+        }
     }
     private final AABBOutline messenger = glueBox();
     private final AABBOutline contact = glueBox();
@@ -102,14 +170,35 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         }
         var frame = source.snapshot(layout, partialTick);
         if (frame == null) return null;
-        if (framing == null) {
-            // Freeze the initial envelope, with room for all root translations and Y rotations.
-            var b = frame.bounds();
-            double radius = Math.max(Math.hypot(b.minX(), b.minZ()), Math.hypot(b.maxX(), b.maxZ())) + 1;
-            framing = new ModelBounds(-radius, b.minY() - 1, -radius, radius, b.maxY() + 1, radius);
-        }
         var root = previewPlacement();
-        return new Snapshot(framing, List.of(new Part("overhead-support-" + type.name(), 0, framing, context -> {
+        var pillarFrames = new LinkedHashMap<ResourceLocation, Snapshot>();
+        var pillarBounds = PILLAR_BOUNDS;
+        var parts = new ArrayList<Part>();
+        for (var pillar : pillarLayers) {
+            var pillarFrame = pillarFrames.get(pillar.model());
+            if (pillarFrame == null) {
+                var pillarSource = pillarSources.get(pillar.model());
+                if (pillarSource == null) return null;
+                pillarFrame = pillarSource.snapshot(layout, partialTick);
+                if (pillarFrame == null) return null;
+                pillarFrames.put(pillar.model(), pillarFrame);
+            }
+            var localBounds = pillarFrame.bounds().transform(pillar.root());
+            pillarBounds = pillarBounds.union(localBounds);
+            var pillarRoot = pillar.root();
+            var renderFrame = pillarFrame;
+            parts.add(new Part(pillar.id(), pillar.layer(), localBounds, context -> {
+                context.pose().pushPose();
+                try {
+                    context.pose().mulPose(pillarRoot);
+                    renderFrame.render(context);
+                } finally {
+                    context.pose().popPose();
+                }
+            }));
+        }
+        if (framing == null) framing = initialFraming(frame.bounds(), pillarBounds);
+        parts.add(new Part("overhead-support-" + type.name(), 0, framing, context -> {
             context.pose().pushPose();
             try {
                 context.pose().mulPose(root);
@@ -120,7 +209,8 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             } finally {
                 context.pose().popPose();
             }
-        })));
+        }));
+        return new Snapshot(framing, parts);
     }
 
     private static AABBOutline glueBox() {
@@ -167,8 +257,16 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     public void close() {
         if (closed) return;
         closed = true;
-        source.close();
-        posedInstance = null;
-        framing = null;
+        try {
+            source.close();
+        } finally {
+            try {
+                for (var pillarSource : pillarSources.values()) pillarSource.close();
+            } finally {
+                pillarSources.clear();
+                posedInstance = null;
+                framing = null;
+            }
+        }
     }
 }

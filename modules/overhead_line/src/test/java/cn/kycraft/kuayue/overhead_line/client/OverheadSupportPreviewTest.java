@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
+import cn.kycraft.kuayue.overhead_line.block.decorating.OverheadPillarBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
@@ -264,6 +265,54 @@ class OverheadSupportPreviewTest {
                 assertEquals(world3.z, anchor3.z - pos.getZ(), 2e-4);
             }
         }
+    }
+
+    @Test
+    void concretePunchingPillarLayersMatchStackedStatesAndFixedPositions() {
+        var layers = OverheadSupportPreviewSource.pillarLayers();
+        var block = (OverheadPillarBlock) BuiltInRegistries.BLOCK.get(OverheadSupportPreviewSource.PILLAR_ID);
+        assertEquals(3, layers.size(), "bottom body + bottom base + top");
+        assertEquals(OverheadSupportPreviewSource.PILLAR_BOUNDS,
+                new cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds(-.5, 0, .5, .5, 2, 1.5));
+        int bottom = 0, top = 0;
+        for (int i = 0; i < layers.size(); i++) {
+            var layer = layers.get(i);
+            assertEquals(i, layer.layer());
+            assertEquals(Direction.EAST, layer.state().getValue(OverheadPillarBlock.FACING));
+            assertTrue(block.modelsFor(layer.state()).contains(layer.model()));
+            var placed = new cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds(0, 0, 0, 1, 1, 1)
+                    .transform(layer.root());
+            assertEquals(-.5, placed.minX(), 1e-5);
+            assertEquals(.5, placed.maxX(), 1e-5);
+            assertEquals(.5, placed.minZ(), 1e-5);
+            assertEquals(1.5, placed.maxZ(), 1e-5);
+            if (layer.state().getValue(OverheadPillarBlock.VERTICAL_TYPE)
+                    == OverheadPillarBlock.VerticalType.BOTTOM) {
+                bottom++;
+                assertEquals(0, placed.minY(), 1e-5);
+                assertEquals(1, placed.maxY(), 1e-5);
+            } else {
+                top++;
+                assertEquals(OverheadPillarBlock.VerticalType.TOP,
+                        layer.state().getValue(OverheadPillarBlock.VERTICAL_TYPE));
+                assertEquals(1, placed.minY(), 1e-5);
+                assertEquals(2, placed.maxY(), 1e-5);
+            }
+        }
+        assertEquals(2, bottom);
+        assertEquals(1, top);
+    }
+
+    @Test
+    void initialFramingCoversFixedPillarReferenceBlocks() {
+        var support = new cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds(-.5, 0, -.5, .5, 1, .5);
+        var framing = OverheadSupportPreviewSource.initialFraming(support, OverheadSupportPreviewSource.PILLAR_BOUNDS);
+        assertTrue(framing.minX() <= -.5);
+        assertTrue(framing.maxX() >= .5);
+        assertTrue(framing.minY() <= 0);
+        assertTrue(framing.maxY() >= 2);
+        assertTrue(framing.minZ() <= .5);
+        assertTrue(framing.maxZ() >= 1.5);
     }
 
     private static cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds geometryBounds(OverheadSupportType type) {
