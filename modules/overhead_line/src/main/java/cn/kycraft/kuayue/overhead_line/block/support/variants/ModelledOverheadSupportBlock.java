@@ -275,12 +275,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        var type = OverheadSupportType.find(state);
-        if (type != null) {
-            var edit = level != null && level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity
-                    ? entity.supportAdjustment() : OverheadSupportAdjustment.ZERO;
-            return Shapes.create(OverheadSupportPose.bounds(type, modelYaw(state), edit));
-        }
+        if (OverheadSupportType.find(state) != null) return Shapes.block();
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         // Full-block supports retain their unit-cube interaction shape.
         if (isDiagonal(state) && getTrussShape() != TrussShape.FULL_BLOCK) {
@@ -291,6 +286,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        if (OverheadSupportType.find(state) != null) return Shapes.block();
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         if (isDiagonal(state) && getTrussShape() != TrussShape.FULL_BLOCK) {
             return diagonalShapes[rotationIndex(state) / 2];

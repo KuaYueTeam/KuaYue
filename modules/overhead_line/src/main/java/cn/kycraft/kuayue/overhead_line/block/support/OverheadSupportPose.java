@@ -6,7 +6,6 @@ import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import cn.kycraft.lattice.rendering.models.uml.structure.Model;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -110,27 +109,6 @@ public final class OverheadSupportPose {
         skeleton.resetAll();
         local.forEach(skeleton::transform);
         instance.updateImmediate();
-    }
-
-    /** Conservative interaction envelope; root placement follows the saved edit exactly. */
-    public static AABB bounds(OverheadSupportType type, int stateYaw, OverheadSupportAdjustment edit) {
-        double minX = Double.POSITIVE_INFINITY, minY = minX, minZ = minX;
-        double maxX = Double.NEGATIVE_INFINITY, maxY = maxX, maxZ = maxX;
-        for (var vertex : geometry(type).getVertices()) {
-            var v = vertex.getPosition();
-            minX = Math.min(minX, v.x); minY = Math.min(minY, v.y); minZ = Math.min(minZ, v.z);
-            maxX = Math.max(maxX, v.x); maxY = Math.max(maxY, v.y); maxZ = Math.max(maxZ, v.z);
-        }
-        var root = placement(stateYaw, edit);
-        AABB result = null;
-        // IK deformations have bounded control travel; this remains an envelope, not mesh collision.
-        for (int i = 0; i < 8; i++) {
-            var v = root.transformPosition(new Vector3f((float) ((i & 1) == 0 ? minX : maxX),
-                    (float) ((i & 2) == 0 ? minY : maxY), (float) ((i & 4) == 0 ? minZ : maxZ)));
-            var point = new AABB(v.x, v.y, v.z, v.x, v.y, v.z);
-            result = result == null ? point : result.minmax(point);
-        }
-        return result.inflate(.15);
     }
 
     public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustment value,

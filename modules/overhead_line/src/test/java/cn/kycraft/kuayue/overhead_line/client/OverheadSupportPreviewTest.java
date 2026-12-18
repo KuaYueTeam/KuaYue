@@ -172,32 +172,42 @@ class OverheadSupportPreviewTest {
     }
 
     @Test
-    void scaledBoundsStayOnBasePivotAndGrowByModelScaleForDefaultAndEdit() {
-        var zero = OverheadSupportAdjustment.ZERO;
-        var edit = new OverheadSupportAdjustment(0, 0, 0, 0, .2f, -.1f, .3f, 0);
+    void supportSelectionAndCollisionStayUnitBlockForEveryEditAndHeading() {
+        var pos = new net.minecraft.core.BlockPos(3, 64, -5);
+        var expected = new net.minecraft.world.phys.AABB(0, 0, 0, 1, 1, 1);
+        var edit = new OverheadSupportAdjustment(0, 0, 0, 0, .2f, -.1f, .3f, 37);
         for (var type : OverheadSupportType.values()) {
-            var raw = geometryBounds(type);
-            double pivotX = OverheadSupportPose.MODEL_PIVOT_X;
-            double scale = OverheadSupportPose.MODEL_SCALE;
-            for (var adjustment : new OverheadSupportAdjustment[]{zero, edit}) {
-                var bounds = OverheadSupportPose.bounds(type, 0, adjustment);
-                double ox = .5 + adjustment.offsetX(), oy = adjustment.offsetY(),
-                        oz = .5 + OverheadSupportPose.MODEL_BASE_Z_OFFSET + adjustment.offsetZ();
-                assertEquals(ox + pivotX + scale * (raw.minX() - pivotX) - .15,
-                        bounds.minX, 2e-4, type + " minX " + adjustment);
-                assertEquals(ox + pivotX + scale * (raw.maxX() - pivotX) + .15,
-                        bounds.maxX, 2e-4, type + " maxX " + adjustment);
-                assertEquals(oy + scale * raw.minY() - .15, bounds.minY, 2e-4);
-                assertEquals(oy + scale * raw.maxY() + .15, bounds.maxY, 2e-4);
-                assertEquals(oz + scale * raw.minZ() - .15, bounds.minZ, 2e-4);
-                assertEquals(oz + scale * raw.maxZ() + .15, bounds.maxZ, 2e-4);
-                assertEquals(scale * (raw.maxX() - raw.minX()) + .3, bounds.getXsize(), 2e-4);
-                assertEquals(scale * (raw.maxY() - raw.minY()) + .3, bounds.getYsize(), 2e-4);
-                assertEquals(scale * (raw.maxZ() - raw.minZ()) + .3, bounds.getZsize(), 2e-4);
+            var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
+            var extremes = new OverheadSupportAdjustment(type.min(0), type.max(1), type.max(2), type.min(3),
+                    1f, 1f, 1f, 180f);
+            for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH}) {
+                var state = block.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, facing);
+                for (var adjustment : new OverheadSupportAdjustment[]{
+                        OverheadSupportAdjustment.ZERO, edit, extremes}) {
+                    var entity = new cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity(pos, state);
+                    entity.applySupportAdjustment(adjustment);
+                    var getter = new net.minecraft.world.level.BlockGetter() {
+                        public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(
+                                net.minecraft.core.BlockPos ignored) { return entity; }
+                        public net.minecraft.world.level.block.state.BlockState getBlockState(
+                                net.minecraft.core.BlockPos ignored) { return state; }
+                        public net.minecraft.world.level.material.FluidState getFluidState(
+                                net.minecraft.core.BlockPos ignored) {
+                            return net.minecraft.world.level.material.Fluids.EMPTY.defaultFluidState();
+                        }
+                        public int getHeight() { return 384; }
+                        public int getMinBuildHeight() { return -64; }
+                    };
+                    var context = net.minecraft.world.phys.shapes.CollisionContext.empty();
+                    assertEquals(expected, state.getShape(getter, pos, context).bounds(),
+                            type + " selection " + facing + " " + adjustment);
+                    assertEquals(expected, state.getCollisionShape(getter, pos, context).bounds(),
+                            type + " collision " + facing + " " + adjustment);
+                }
             }
-            var pivot = OverheadSupportPose.placement(0, zero)
+            var pivot = OverheadSupportPose.placement(0, OverheadSupportAdjustment.ZERO)
                     .transformPosition(new Vector3f(OverheadSupportPose.MODEL_PIVOT_X, 0, 0));
-            assertEquals(.5 + pivotX, pivot.x, 1e-5f, type + " base pivot must not drift");
+            assertEquals(.5 + OverheadSupportPose.MODEL_PIVOT_X, pivot.x, 1e-5f, type + " base pivot must not drift");
             assertEquals(0, pivot.y, 1e-5f);
             assertEquals(.5 + OverheadSupportPose.MODEL_BASE_Z_OFFSET, pivot.z, 1e-5f);
         }
@@ -313,16 +323,5 @@ class OverheadSupportPreviewTest {
         assertTrue(framing.maxY() >= 2);
         assertTrue(framing.minZ() <= .5);
         assertTrue(framing.maxZ() >= 1.5);
-    }
-
-    private static cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds geometryBounds(OverheadSupportType type) {
-        float minX = Float.POSITIVE_INFINITY, minY = minX, minZ = minX;
-        float maxX = Float.NEGATIVE_INFINITY, maxY = maxX, maxZ = maxX;
-        for (var vertex : OverheadSupportPose.geometry(type).getVertices()) {
-            var p = vertex.getPosition();
-            minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); minZ = Math.min(minZ, p.z);
-            maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); maxZ = Math.max(maxZ, p.z);
-        }
-        return new cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds(minX, minY, minZ, maxX, maxY, maxZ);
     }
 }
