@@ -40,7 +40,7 @@ class OverheadSupportPreviewTest {
                     assertTrue(result.positionResidualBlocks().isEmpty()
                             || Double.isFinite(result.positionResidualBlocks().getAsDouble()));
                 }
-                OverheadSupportPreviewSource.pose(instance, new float[]{.25f, .125f, .2f, -.1f, 0, 0, 0, 0});
+                OverheadSupportPreviewSource.pose(instance, new float[]{.25f, .125f, .1f, -.1f, 0, 0, 0, 0});
                 var movedFirst = OverheadSupportPreviewSource.goalPosition(instance, "goal1");
                 assertEquals(.25f, movedFirst.x - first.x, .0001f);
                 assertEquals(.125f, movedFirst.y - first.y, .0001f);
@@ -50,9 +50,9 @@ class OverheadSupportPreviewTest {
                 var baseContact = OverheadSupportPreviewSource.goalPosition(instance, "goal3");
                 var contactEffector = model.getSkeleton().getIkRig().chain("h_arm2_tube4").orElseThrow().effector();
                 var baseContactEffector = new Vector3f(skeleton.getAbsoluteTransforms().get(contactEffector).getPosition());
-                OverheadSupportPreviewSource.pose(instance, new float[]{0, 0, .2f, -.1f, 0, 0, 0, 0});
+                OverheadSupportPreviewSource.pose(instance, new float[]{0, 0, .1f, -.1f, 0, 0, 0, 0});
                 var movedContact = OverheadSupportPreviewSource.goalPosition(instance, "goal3");
-                assertEquals(.2f, movedContact.x - baseContact.x, .0001f);
+                assertEquals(.1f, movedContact.x - baseContact.x, .0001f);
                 assertEquals(-.1f, movedContact.y - baseContact.y, .0001f);
                 assertTrue(skeleton.getAbsoluteTransforms().get(contactEffector).getPosition().distance(baseContactEffector) > .05f);
                 System.out.println("Support IK verification: bind-to-solved=" + bindEffector.distance(solved)
