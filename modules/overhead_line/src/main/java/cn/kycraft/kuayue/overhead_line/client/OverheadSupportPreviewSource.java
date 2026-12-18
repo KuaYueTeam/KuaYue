@@ -179,8 +179,8 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     /** Standalone SOUTH-facing placement; actual edits use the target block's heading below. */
     static Matrix4f placement(float[] values) { return placement(90, values); }
     private static Matrix4f placement(int stateYaw, float[] values) {
-        // Reuse the world's T(center) * Ry(-stateYaw + editYaw) * T(offsetXYZ) * S, removing only its
-        // block center. Offsets stay in the model's local frame and follow facing and rotation.
+        // Reuse the world's T(center) * Ry(-stateYaw + editYaw) * T(offsetXYZ + baseX) * S, removing
+        // only its block center. Offsets and the base X preset stay in the model's local frame.
         return new Matrix4f().translation(-.5f, 0, -.5f)
                 .mul(OverheadSupportPose.placement(stateYaw, OverheadSupportAdjustment.of(values)));
     }

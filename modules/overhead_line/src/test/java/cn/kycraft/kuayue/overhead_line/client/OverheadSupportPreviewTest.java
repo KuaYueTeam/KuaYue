@@ -202,14 +202,15 @@ class OverheadSupportPreviewTest {
                 + OverheadSupportPose.MODEL_SCALE * (1f - OverheadSupportPose.MODEL_PIVOT_X);
         var placed = OverheadSupportPreviewSource.placement(values).transformPosition(new Vector3f(1, 0, 0));
         // SOUTH-facing canonical root: Ry(-90) maps local (x, y, z) to world (-z, y, x).
+        // The preset base X offset is part of the local X translation and rotates with heading.
         assertEquals(-.75f, placed.x, .0001f);
         assertEquals(-.25f, placed.y, .0001f);
-        assertEquals(.5f + scaledX + OverheadSupportPose.MODEL_BASE_Z_OFFSET, placed.z, .0001f);
+        assertEquals(scaledX + .5f + OverheadSupportPose.MODEL_BASE_X_OFFSET, placed.z, .0001f);
         values[7] = 90;
         placed = OverheadSupportPreviewSource.placement(values).transformPosition(new Vector3f(1, 0, 0));
-        assertEquals(.5f + scaledX, placed.x, .0001f);
+        assertEquals(scaledX + .5f + OverheadSupportPose.MODEL_BASE_X_OFFSET, placed.x, .0001f);
         assertEquals(-.25f, placed.y, .0001f);
-        assertEquals(.75f + OverheadSupportPose.MODEL_BASE_Z_OFFSET, placed.z, .0001f);
+        assertEquals(.75f, placed.z, .0001f);
         assertEquals(.15f, OverheadSupportPreviewSource.GOAL_SIZE, 0.000001f);
         assertEquals(2.4f, OverheadSupportPreviewSource.GOAL_SIZE * 16, .0001f);
     }
@@ -250,23 +251,24 @@ class OverheadSupportPreviewTest {
             }
             var pivot = OverheadSupportPose.placement(0, OverheadSupportAdjustment.ZERO)
                     .transformPosition(new Vector3f(OverheadSupportPose.MODEL_PIVOT_X, 0, 0));
-            assertEquals(.5 + OverheadSupportPose.MODEL_PIVOT_X, pivot.x, 1e-5f, type + " base pivot must not drift");
+            assertEquals(.5 + OverheadSupportPose.MODEL_PIVOT_X + OverheadSupportPose.MODEL_BASE_X_OFFSET,
+                    pivot.x, 1e-5f, type + " base pivot must not drift");
             assertEquals(0, pivot.y, 1e-5f);
-            assertEquals(.5 + OverheadSupportPose.MODEL_BASE_Z_OFFSET, pivot.z, 1e-5f);
+            assertEquals(.5, pivot.z, 1e-5f);
         }
     }
 
     @Test
-    void defaultPlacementShiftsWorldZBySharedBaseOffset() {
+    void defaultPlacementShiftsWorldXBySharedBaseOffset() {
         var point = new Vector3f(.3f, .4f, -.2f);
         var previous = new Matrix4f().translation(.5f, 0, .5f).mul(OverheadSupportPose.modelScale())
                 .transformPosition(new Vector3f(point));
         var placed = OverheadSupportPose.placement(0, OverheadSupportAdjustment.ZERO)
                 .transformPosition(new Vector3f(point));
-        assertEquals(0, placed.x - previous.x, 1e-5f);
+        assertEquals(OverheadSupportPose.MODEL_BASE_X_OFFSET, placed.x - previous.x, 1e-5f);
         assertEquals(0, placed.y - previous.y, 1e-5f);
-        assertEquals(OverheadSupportPose.MODEL_BASE_Z_OFFSET, placed.z - previous.z, 1e-5f);
-        assertEquals(.23f, OverheadSupportPose.MODEL_BASE_Z_OFFSET, 1e-6f);
+        assertEquals(0, placed.z - previous.z, 1e-5f);
+        assertEquals(.23f, OverheadSupportPose.MODEL_BASE_X_OFFSET, 1e-6f);
         var pos = new net.minecraft.core.BlockPos(4, 64, -7);
         for (var type : OverheadSupportType.values()) {
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
@@ -278,9 +280,9 @@ class OverheadSupportPreviewTest {
                         (float) (anchor.z - pos.getZ()));
                 var unshifted = new Matrix4f().translation(.5f, 0, .5f).mul(OverheadSupportPose.modelScale())
                         .transformPosition(new Vector3f(goal));
-                assertEquals(0, local.x - unshifted.x, 2e-4, type + " anchor x");
+                assertEquals(.23f, local.x - unshifted.x, 2e-4, type + " anchor x");
                 assertEquals(0, local.y - unshifted.y, 2e-4, type + " anchor y");
-                assertEquals(.23f, local.z - unshifted.z, 2e-4, type + " anchor z");
+                assertEquals(0, local.z - unshifted.z, 2e-4, type + " anchor z");
             }
         }
     }
@@ -316,6 +318,41 @@ class OverheadSupportPreviewTest {
                 assertEquals(world3.x, anchor3.x - pos.getX(), 2e-4);
                 assertEquals(world3.y, anchor3.y - pos.getY(), 2e-4);
                 assertEquals(world3.z, anchor3.z - pos.getZ(), 2e-4);
+            }
+        }
+    }
+
+    @Test
+    void presetBaseXOffsetMatchesPreviewWorldAndAnchorsForEveryFacing() {
+        var point = new Vector3f(.3f, .4f, -.2f);
+        var pos = new net.minecraft.core.BlockPos(9, 64, -13);
+        for (var type : OverheadSupportType.values()) {
+            var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
+            for (float rotation : new float[]{0, 37, 90, -135}) {
+                var zero = new OverheadSupportAdjustment(0, 0, 0, 0, 0, 0, 0, rotation);
+                try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
+                    OverheadSupportPose.pose(instance, type, zero);
+                    var goal = new Vector3f(OverheadSupportPose.goalPosition(instance, type.primaryGoal()));
+                    for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH,
+                            Direction.WEST, Direction.NORTH}) {
+                        var state = block.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, facing);
+                        int heading = block.modelYaw(state);
+                        var worldRoot = OverheadSupportPose.placement(heading, zero);
+                        var worldPoint = worldRoot.transformPosition(new Vector3f(point));
+                        try (var source = new OverheadSupportPreviewSource(type, state)) {
+                            source.setValues(zero.values());
+                            var previewPoint = source.previewPlacement().transformPosition(new Vector3f(point));
+                            assertEquals(0, previewPoint.distance(new Vector3f(worldPoint).sub(.5f, 0, .5f)), 2e-4f,
+                                    type + " " + facing + " rot " + rotation + " preview/world base X mismatch");
+                        }
+                        var placedGoal = worldRoot.transformPosition(new Vector3f(goal));
+                        var anchor = OverheadSupportPose.anchor(type, zero, pos, heading,
+                                "overheadlinewirepoint").orElseThrow();
+                        assertEquals(placedGoal.x + pos.getX(), anchor.x, 2e-4);
+                        assertEquals(placedGoal.y + pos.getY(), anchor.y, 2e-4);
+                        assertEquals(placedGoal.z + pos.getZ(), anchor.z, 2e-4);
+                    }
+                }
             }
         }
     }

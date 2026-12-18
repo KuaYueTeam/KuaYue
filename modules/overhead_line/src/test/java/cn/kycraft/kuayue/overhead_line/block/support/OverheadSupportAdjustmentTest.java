@@ -370,4 +370,55 @@ class OverheadSupportAdjustmentTest {
             }
         }
     }
+
+    @Test void presetBaseXOffsetFollowsFacingAndStacksWithLocalOffsets() {
+        var blockFaces = new net.minecraft.core.Direction[]{
+                net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.SOUTH,
+                net.minecraft.core.Direction.WEST, net.minecraft.core.Direction.NORTH};
+        var point = new Vector3f(.3f, .4f, -.2f);
+        for (var type : OverheadSupportType.values()) {
+            var block = (cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock)
+                    net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(type.blockId());
+            var baseDirections = new java.util.ArrayList<Vector3f>();
+            for (var facing : blockFaces) {
+                var state = block.defaultBlockState().setValue(
+                        cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock.FACING, facing);
+                int heading = block.modelYaw(state);
+                for (float rotation : new float[]{0, 37, 90, -135}) {
+                    var zero = new OverheadSupportAdjustment(0, 0, 0, 0, 0, 0, 0, rotation);
+                    // Removing the preset through the local offsetX keeps every other term identical.
+                    var cancel = new OverheadSupportAdjustment(0, 0, 0, 0,
+                            -OverheadSupportPose.MODEL_BASE_X_OFFSET, 0, 0, rotation);
+                    var baseRoot = OverheadSupportPose.placement(heading, zero);
+                    var placedZero = baseRoot.transformPosition(new Vector3f(point));
+                    var placedCancel = OverheadSupportPose.placement(heading, cancel)
+                            .transformPosition(new Vector3f(point));
+                    var baseDelta = new Vector3f(placedZero).sub(placedCancel);
+                    var expectedBase = expectedLocalOffset(heading - rotation,
+                            OverheadSupportPose.MODEL_BASE_X_OFFSET, 0, 0);
+                    assertEquals(0, baseDelta.distance(expectedBase), 2e-4f,
+                            type + " " + facing + " heading " + heading + " rot " + rotation
+                                    + " base X delta " + baseDelta);
+                    var modelAxis = baseRoot.transformDirection(new Vector3f(1, 0, 0)).normalize();
+                    assertEquals(0, new Vector3f(baseDelta).normalize().distance(modelAxis), 2e-4f,
+                            type + " " + facing + " rot " + rotation + " base X must follow the model +X axis");
+                    var edit = new OverheadSupportAdjustment(0, 0, 0, 0, .2f, -.1f, .25f, rotation);
+                    var placedEdit = OverheadSupportPose.placement(heading, edit).transformPosition(new Vector3f(point));
+                    var expectedEdit = expectedLocalOffset(heading - rotation, .2f, -.1f, .25f);
+                    assertEquals(0, new Vector3f(placedEdit).sub(placedZero).distance(expectedEdit), 2e-4f,
+                            type + " " + facing + " heading " + heading + " rot " + rotation
+                                    + " offsets must stack with the base X offset in the local frame");
+                    if (rotation == 0) baseDirections.add(new Vector3f(baseDelta).normalize());
+                }
+            }
+            // The preset base X offset points in four distinct world directions across cardinals.
+            assertEquals(4, baseDirections.size());
+            for (int facing = 0; facing < baseDirections.size(); facing++) {
+                for (int other = facing + 1; other < baseDirections.size(); other++) {
+                    assertTrue(baseDirections.get(facing).distance(baseDirections.get(other)) > .5f,
+                            type + " base X offset must rotate with facing: " + baseDirections);
+                }
+            }
+        }
+    }
 }

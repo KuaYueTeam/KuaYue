@@ -30,8 +30,8 @@ public final class OverheadSupportPose {
     public static final float MODEL_PIVOT_X = 7f / 16f;
     public static final float MODEL_PIVOT_Y = 0f;
     public static final float MODEL_PIVOT_Z = 0f;
-    /** Shared world +Z alignment of the overhead-line support models, in blocks. */
-    public static final float MODEL_BASE_Z_OFFSET = 0.23f;
+    /** Shared model-local +X alignment of the overhead-line supports, in blocks; rotates with facing. */
+    public static final float MODEL_BASE_X_OFFSET = 0.23f;
     private OverheadSupportPose() {}
 
     /** Uniform model scaling around the root-group pivot, before placement translation and heading. */
@@ -55,18 +55,18 @@ public final class OverheadSupportPose {
 
     /** Standalone canonical SOUTH-facing placement at the block origin, without the block center. */
     public static Matrix4f placement(OverheadSupportAdjustment value) {
-        return OverheadModelLayer.rotateY(new Matrix4f().translation(0, 0, MODEL_BASE_Z_OFFSET),
-                value.rotationY() - 90)
-                .translate(value.offsetX(), value.offsetY(), value.offsetZ())
+        return OverheadModelLayer.rotateY(new Matrix4f(), value.rotationY() - 90)
+                .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ())
                 .mul(modelScale());
     }
 
-    /** Block heading is the legacy state yaw; offsets are applied in the model's local frame, so they
-     * follow both the block facing and the overall rotation instead of fixed world axes. */
+    /** Block heading is the legacy state yaw; offsets and the preset base X offset are applied in the
+     * model's local frame, so they follow both the block facing and the overall rotation instead of
+     * fixed world axes. */
     public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value) {
-        return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f, 0, .5f + MODEL_BASE_Z_OFFSET),
+        return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f, 0, .5f),
                 -stateYaw + value.rotationY())
-                .translate(value.offsetX(), value.offsetY(), value.offsetZ())
+                .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ())
                 .mul(modelScale());
     }
 
