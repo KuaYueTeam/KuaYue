@@ -78,17 +78,14 @@ public final class OverheadSupportPose {
         // Replace KEEP_LAST_VALID history with the same satisfied default on every edit.
         // A cached server solve and a reused preview/world instance must not depend on edit order.
         instance.updateImmediate();
-        // Slider distances stay world-block units; the shared root scale enlarges model-local motion.
-        skeleton.transform("goal1", new Transform().translate(new Vector3f(
-                value.messengerX() / MODEL_SCALE, value.messengerY() / MODEL_SCALE, 0)));
+        skeleton.transform("goal1", new Transform().translate(new Vector3f(value.messengerX(), value.messengerY(), 0)));
         skeleton.transform("goal3", new Transform());
         instance.updateImmediate();
         var goal = instance.getModel().getSkeleton().getBoneMap().get("goal3");
         var absolute = skeleton.getAbsoluteTransforms().get(goal);
         if (absolute == null) throw new IllegalStateException("Missing goal3");
         var delta = new Matrix4f(absolute.transform()).invert()
-                .transformDirection(new Vector3f(value.contactX() / MODEL_SCALE,
-                        value.contactY() / MODEL_SCALE, 0));
+                .transformDirection(new Vector3f(value.contactX(), value.contactY(), 0));
         skeleton.transform(goal, new Transform().translate(delta));
         instance.updateImmediate();
         if (skeleton.ikResults().size() != 7) throw new IllegalStateException("IK was not evaluated");

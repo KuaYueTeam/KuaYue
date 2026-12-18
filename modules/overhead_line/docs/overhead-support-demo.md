@@ -44,15 +44,15 @@ OverheadModelBlockEntity 新增 supportAdjustment，使用独立 SupportAdjustme
 
 OverheadSupportPose 抽出预览和世界共用的纯计算。geometry 用 KsgBbModelLoader.loadGeometry 读取随模组打包的资产，不解码纹理、不访问客户端 atlas、不申请 GPU；ModelInstance.forSimulation 负责服务端锚点求解。模型只缓存 A1/A2 两份，局部锚点缓存有 256 项上限，计算实例用完即关闭。
 
-加载器把 Blockbench 像素和 IK 长度统一除以 16，运行时直接使用方块单位。所有 7 条内嵌链先启用，恢复同一个默认已满足姿态以替换历史 KEEP_LAST_VALID 状态，再给 goal1 施加模型 +X/+Y 偏移并求解。goal3 位于受上游 IK 驱动的 h_arm2 子树，随后将接触线的模型轴偏移转换到当前 goal3 局部框架，再求解一次。由于 2.0 的 A1/A2 现在与世界渲染共用 1.3 根缩放，滑块输入仍按世界方块单位解释：本地 goal1/goal3 目标位移除以 `1.3`，使世界内锚点与框随 0.1 滑块恰好移动 0.1 格而不是 0.13 格；角度、类型上下界和保存语义不变。
+加载器把 Blockbench 像素和 IK 长度统一除以 16，运行时直接使用方块单位。所有 7 条内嵌链先启用，恢复同一个默认已满足姿态以替换历史 KEEP_LAST_VALID 状态，再给 goal1 施加模型 +X/+Y 偏移并求解。goal3 位于受上游 IK 驱动的 h_arm2 子树，随后将接触线的模型轴偏移转换到当前 goal3 局部框架，再求解一次。由于 2.0 的 A1/A2 现在与世界渲染共用 1.3 根缩放，滑块值仍按原值直接作用到模型本地骨骼（本地 goal 位移等于滑块值），世界内锚点与框位移自然呈现 1.3 倍；角度、类型上下界和保存语义不变。
 
 实机发现自动渲染 tick 持续迭代 IK 会让 goal3 偏离服务端的一次性计算。因此求解完成后 freeze 将 evaluated local corrections 深拷贝为骨骼的本地姿态，再关闭持续求解；后续渲染只采样固定结果。每次新参数或资源实例变化都会重新启用 7 链、从统一默认状态求解并固定。预览和物品同样使用这一处理，保证历史操作顺序和渲染帧数不改变应用后的锚点。
 
-模型局部 +X 为前、+Z 为右、+Y 为上。无目标的开发 demo 使用 SOUTH 朝向，0° 朝 +Z；有目标的 UI 使用 Open 数据中的实际方块朝向。EAST / SOUTH / WEST / NORTH 的 stateYaw 分别为 0 / 90 / 180 / 270。世界与预览共用的根矩阵为 T(0.5 + offsetX, offsetY, 0.5 + offsetZ) * Ry(-stateYaw + rotationY) * T(pivot) * S(1.3) * T(-pivot)，其中共享常量 `OverheadSupportPose.MODEL_SCALE = 1.3f`，支点 pivot 取 Blockbench 根组 `group` 的 origin [7,0,0] px = (0.4375,0,0)（世界缩放不移动底座落脚点）。外部方块位移、朝向和旋转不被 1.3 乘。预览直接复用该矩阵，只在左侧减去方块中心 (0.5,0,0.5)，因此整体 X/Y/Z 偏移与应用后的世界模型完全一致；模型和两个 goal 框使用同一个根矩阵。目标框世界边长仍固定为 0.15 方块：框的局部 half 除以 1.3，套在根缩放下仍是 0.15；预览初始相机的 framing 同样按 1.3 缩放后的包络加余量。整体偏移沿方块/世界 XYZ，不再使用旧模型偏移轴重排。世界位置的整数部分在最后用 double 相加，不进入 float 矩阵。
+模型局部 +X 为前、+Z 为右、+Y 为上。无目标的开发 demo 使用 SOUTH 朝向，0° 朝 +Z；有目标的 UI 使用 Open 数据中的实际方块朝向。EAST / SOUTH / WEST / NORTH 的 stateYaw 分别为 0 / 90 / 180 / 270。世界与预览共用的根矩阵为 T(0.5 + offsetX, offsetY, 0.5 + offsetZ) * Ry(-stateYaw + rotationY) * T(pivot) * S(1.3) * T(-pivot)，其中共享常量 `OverheadSupportPose.MODEL_SCALE = 1.3f`，支点 pivot 取 Blockbench 根组 `group` 的 origin [7,0,0] px = (0.4375,0,0)（世界缩放不移动底座落脚点）。外部方块位移、朝向和旋转位于缩放之外，偏移不被 1.3 放大（世界内任意点平移差值保持 1:1 方块）。预览直接复用该矩阵，只在左侧减去方块中心 (0.5,0,0.5)，因此整体 X/Y/Z 偏移与应用后的世界模型完全一致；模型和两个 goal 框使用同一个根矩阵并随其自然放大，目标框 `GOAL_SIZE` 常量仍为 0.15 但未另做 1.3 大小补偿，预览初始 framing 也保持原公式。整体偏移沿方块/世界 XYZ，不再使用旧模型偏移轴重排。世界位置的整数部分在最后用 double 相加，不进入 float 矩阵。
 
 UI 初始相机 yaw 在原值上增加 `(stateYaw - 90)` 度，抵消目标朝向导致的初始模型外观变化；重置视角恢复该目标专属初值。此前预览固定 SOUTH 朝向而忽略目标 state，使 EAST 方块的 X 位移在模型基底中变成 −Z、Z 位移变成 +X；此问题已由预览/世界根矩阵回归测试重现并修复，服务端参数与世界放置逻辑保持原语义。详细诊断见 `support-preview-offset-fix.md`。
 
-data-driven 注册中仅 A1/A2 的 model 与 item_model 改为对应 bbmodel，model_yaw 改为 0，model_offset 改为 [0,0,0]；D 型和其他模型不变。OverheadModelRenderer 保留 McModelHandle、vanilla schedule、每实体/每层缓存、资源重载释放和 floating origin；变更时重算固定姿态并设置相同放置矩阵（含共享 1.3 缩放）。物品渲染新增 bbmodel 路径，使用原生 MCBackend 渲染固定默认 IK 姿态，并在 pose/freeze 后把同一 `OverheadSupportPose.modelScale()` 支点矩阵设为骨骼根变换，沿用 item JSON 已提供的 display 矩阵，避免二次旋转或改变物品锚点；旧 OBJ 物品仍走原路径。资源重载释放两种 A 型物品句柄并在下次绘制重新挂载。
+data-driven 注册中仅 A1/A2 的 model 与 item_model 改为对应 bbmodel，model_yaw 改为 0，model_offset 改为 [0,0,0]；D 型和其他模型不变。OverheadModelRenderer 保留 McModelHandle、vanilla schedule、每实体/每层缓存、资源重载释放和 floating origin；变更时重算固定姿态并设置相同放置矩阵（含共享 1.3 缩放）。物品渲染新增 bbmodel 路径，使用原生 MCBackend 渲染固定默认 IK 姿态，并在 pose/freeze 后把同一 `OverheadSupportPose.modelScale()` 支点矩阵设为骨骼根变换（Owner 放宽后此项不强制，保留共享支点缩放），沿用 item JSON 已提供的 display 矩阵，避免二次旋转或改变物品锚点；旧 OBJ 物品仍走原路径。资源重载释放两种 A 型物品句柄并在下次绘制重新挂载。
 
 A1/A2 的选择框使用 bbmodel 顶点包络加 0.15 方块余量，再施加共享放置矩阵（含 1.3 支点缩放及已保存整体偏移/旋转）；包络随模型放大约 1.3 倍，外扩仍为 0.15。这是保守包络，不是逐骨骼网格碰撞。原有物理碰撞策略保留。未验证所有 display context 的视觉居中或形变后的精细选择框。
 
@@ -96,7 +96,7 @@ UUID 只关联一次性请求与回复，不是 token 或 revision。滑块、�
 | :modules:overhead_line:test | 功能接入时全量 52 个测试通过；本次坐标修复的 6 个预览与 6 个调整/世界锚点测试通过，包含 192 组朝向/旋转/正负偏移回归 |
 | 规格与 NBT | A1 保持区间，A2 独立区间，逐参数拒绝 NaN / Infinity / 上下界越界 / 类型不匹配，NBT 往返、缺省 0、错误类型与非法回落 |
 | 真模型 IK | A1/A2 默认 7 链 SATISFIED / diagnostics 空；两型连接点 16 个边界组合有限，无 BACKEND_ERROR；复用与新实例的 goal3 差小于 0.0002 方块 |
-| 1.3 共享缩放 | 根矩阵、预览、锚点、选取框和物品共用 `MODEL_SCALE=1.3` 与根组支点；滑块本地位移为值 / 1.3 而世界锚点位移仍等于滑块（0.1→0.1）；bounds 外廓 1.3 倍且底座支点不漂移；目标框世界边长仍 0.15；framing 覆盖 1.3 模型 |
+| 1.3 共享缩放 | 根矩阵、预览、锚点、选取框和物品共用 `MODEL_SCALE=1.3` 与根组支点；滑块本地目标位移等于滑块值，世界位移自然 1.3 倍；外部 offset 1:1 不被放大；bounds 外廓 1.3 倍且底座支点不漂移；目标框随根矩阵自然放大未做大小补偿 |
 | 变换与锚点 | 4 个放置朝向、组合平移/37° 旋转、模型/方块/OverheadLineAnchors 别名桥接、3000 万坐标 float/double 分离；固定姿态经过 40 次 update/sample 后保持一致 |
 | 真实客户端临时 probe | 复制既有测试世界，放置 A1/A2 并安装实际承力索/接触线线路；经真实 Wrench useItemOn 打开，编辑后服务端/客户端 BE 均保持 0，经 GDP 应用按钮事件发送一次，二次调用被在途保护拦截，成功同步/关闭、NBT 保存、线路重建、重开恢复、取消不改世界 |
 | 实机渲染对应点 | 读取真实世界 McModelHandle 的 goal1 / goal3，与线路解析得到的世界点比较，两型均小于 0.0003 方块；实际默认 bbmodel 物品渲染调用无崩溃 |

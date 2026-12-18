@@ -106,8 +106,8 @@ class OverheadSupportAdjustmentTest {
                 var edit = new OverheadSupportAdjustment(.1f,.1f,.05f,-.05f,0,0,0,0);
                 OverheadSupportPose.pose(instance, edit);
                 var contact = OverheadSupportPose.goalPosition(instance, "goal3");
-                assertEquals(.05f / OverheadSupportPose.MODEL_SCALE, contact.x-base.x, 2e-4);
-                assertEquals(-.05f / OverheadSupportPose.MODEL_SCALE, contact.y-base.y, 2e-4);
+                assertEquals(.05f, contact.x-base.x, 2e-4);
+                assertEquals(-.05f, contact.y-base.y, 2e-4);
             }
         }
     }
@@ -139,7 +139,7 @@ class OverheadSupportAdjustmentTest {
         assertEquals(OverheadSupportPose.MODEL_SCALE, south.z, 1e-5);
     }
 
-    @Test void scaledPoseKeepsSliderAndAnchorWorldBlockSemantics() {
+    @Test void slidersStayModelLocalAndWorldAnchorsFollowSharedScale() {
         var pos = new BlockPos(7, 72, -11);
         for (var type : OverheadSupportType.values()) {
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
@@ -165,12 +165,12 @@ class OverheadSupportAdjustmentTest {
                     var messengerEdit = new OverheadSupportAdjustment(.1f, .05f, 0, 0, 0, 0, 0, 0);
                     OverheadSupportPose.pose(instance, messengerEdit);
                     var local = OverheadSupportPose.goalPosition(instance, "goal1").sub(baseGoal1);
-                    assertEquals(.1f / OverheadSupportPose.MODEL_SCALE, local.x, 2e-4);
-                    assertEquals(.05f / OverheadSupportPose.MODEL_SCALE, local.y, 2e-4);
+                    assertEquals(.1f, local.x, 2e-4);
+                    assertEquals(.05f, local.y, 2e-4);
                     var axisX = OverheadSupportPose.placement(heading, OverheadSupportAdjustment.ZERO)
-                            .transformDirection(new Vector3f(1, 0, 0)).mul(1f / OverheadSupportPose.MODEL_SCALE);
+                            .transformDirection(new Vector3f(1, 0, 0));
                     var axisY = OverheadSupportPose.placement(heading, OverheadSupportAdjustment.ZERO)
-                            .transformDirection(new Vector3f(0, 1, 0)).mul(1f / OverheadSupportPose.MODEL_SCALE);
+                            .transformDirection(new Vector3f(0, 1, 0));
                     var anchor = OverheadSupportPose.anchor(type, messengerEdit, pos, heading,
                             "overheadlinewirepoint").orElseThrow();
                     var baseHeading = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, heading,
@@ -178,14 +178,15 @@ class OverheadSupportAdjustmentTest {
                     assertEquals(axisX.x * .1f + axisY.x * .05f, anchor.x - baseHeading.x, 2e-4, type + " x " + heading);
                     assertEquals(axisX.y * .1f + axisY.y * .05f, anchor.y - baseHeading.y, 2e-4, type + " y " + heading);
                     assertEquals(axisX.z * .1f + axisY.z * .05f, anchor.z - baseHeading.z, 2e-4, type + " z " + heading);
-                    assertEquals(.1f, Math.hypot(anchor.x - baseHeading.x, anchor.z - baseHeading.z), 2e-4);
-                    assertEquals(.05f, anchor.y - baseHeading.y, 2e-4);
+                    assertEquals(.1f * OverheadSupportPose.MODEL_SCALE,
+                            Math.hypot(anchor.x - baseHeading.x, anchor.z - baseHeading.z), 2e-4);
+                    assertEquals(.05f * OverheadSupportPose.MODEL_SCALE, anchor.y - baseHeading.y, 2e-4);
 
                     var contactEdit = new OverheadSupportAdjustment(0, 0, .1f, -.05f, 0, 0, 0, 0);
                     OverheadSupportPose.pose(instance, contactEdit);
                     var contactLocal = OverheadSupportPose.goalPosition(instance, "goal3").sub(baseGoal3);
-                    assertEquals(.1f / OverheadSupportPose.MODEL_SCALE, contactLocal.x, 3e-4);
-                    assertEquals(-.05f / OverheadSupportPose.MODEL_SCALE, contactLocal.y, 3e-4);
+                    assertEquals(.1f, contactLocal.x, 3e-4);
+                    assertEquals(-.05f, contactLocal.y, 3e-4);
                     var contactAnchor = OverheadSupportPose.anchor(type, contactEdit, pos, heading,
                             "contactwirepoint").orElseThrow();
                     var baseContactHeading = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, heading,
@@ -193,9 +194,38 @@ class OverheadSupportAdjustmentTest {
                     assertEquals(axisX.x * .1f - axisY.x * .05f, contactAnchor.x - baseContactHeading.x, 3e-4);
                     assertEquals(axisX.y * .1f - axisY.y * .05f, contactAnchor.y - baseContactHeading.y, 3e-4);
                     assertEquals(axisX.z * .1f - axisY.z * .05f, contactAnchor.z - baseContactHeading.z, 3e-4);
-                    assertEquals(.1f, Math.hypot(contactAnchor.x - baseContactHeading.x,
+                    assertEquals(.1f * OverheadSupportPose.MODEL_SCALE, Math.hypot(contactAnchor.x - baseContactHeading.x,
                             contactAnchor.z - baseContactHeading.z), 3e-4);
-                    assertEquals(-.05f, contactAnchor.y - baseContactHeading.y, 3e-4);
+                    assertEquals(-.05f * OverheadSupportPose.MODEL_SCALE, contactAnchor.y - baseContactHeading.y, 3e-4);
+                }
+            }
+        }
+    }
+
+    @Test void externalOffsetStaysOneToOneOutsideSharedModelScale() {
+        var pos = new BlockPos(17, 64, -23);
+        var point = new Vector3f(.3f, .4f, -.2f);
+        var offset = new OverheadSupportAdjustment(0, 0, 0, 0, .5f, -.25f, .75f, 0);
+        var pivot = new Vector3f(OverheadSupportPose.MODEL_PIVOT_X, OverheadSupportPose.MODEL_PIVOT_Y,
+                OverheadSupportPose.MODEL_PIVOT_Z);
+        var scaledPoint = OverheadSupportPose.modelScale().transformPosition(new Vector3f(point));
+        assertEquals(pivot.x + OverheadSupportPose.MODEL_SCALE * (point.x - pivot.x), scaledPoint.x, 1e-6f);
+        assertEquals(pivot.y + OverheadSupportPose.MODEL_SCALE * (point.y - pivot.y), scaledPoint.y, 1e-6f);
+        assertEquals(pivot.z + OverheadSupportPose.MODEL_SCALE * (point.z - pivot.z), scaledPoint.z, 1e-6f);
+        for (var type : OverheadSupportType.values()) {
+            for (int heading : new int[]{0, 90, 180, 270}) {
+                var from = OverheadSupportPose.placement(heading, OverheadSupportAdjustment.ZERO)
+                        .transformPosition(new Vector3f(point));
+                var to = OverheadSupportPose.placement(heading, offset).transformPosition(new Vector3f(point));
+                assertEquals(.5f, to.x - from.x, 2e-4f, type + " point offset x");
+                assertEquals(-.25f, to.y - from.y, 2e-4f, type + " point offset y");
+                assertEquals(.75f, to.z - from.z, 2e-4f, type + " point offset z");
+                for (var bone : new String[]{"overheadlinewirepoint", "contactwirepoint", "electronicwire"}) {
+                    var base = OverheadSupportPose.anchor(type, OverheadSupportAdjustment.ZERO, pos, heading, bone).orElseThrow();
+                    var moved = OverheadSupportPose.anchor(type, offset, pos, heading, bone).orElseThrow();
+                    assertEquals(.5, moved.x - base.x, 2e-4, type + " " + bone + " " + heading);
+                    assertEquals(-.25, moved.y - base.y, 2e-4);
+                    assertEquals(.75, moved.z - base.z, 2e-4);
                 }
             }
         }

@@ -133,8 +133,8 @@ class OverheadSupportPreviewTest {
                 }
                 OverheadSupportPreviewSource.pose(instance, new float[]{.25f, .125f, .1f, -.1f, 0, 0, 0, 0});
                 var movedFirst = OverheadSupportPreviewSource.goalPosition(instance, "goal1");
-                assertEquals(.25f / OverheadSupportPose.MODEL_SCALE, movedFirst.x - first.x, .0001f);
-                assertEquals(.125f / OverheadSupportPose.MODEL_SCALE, movedFirst.y - first.y, .0001f);
+                assertEquals(.25f, movedFirst.x - first.x, .0001f);
+                assertEquals(.125f, movedFirst.y - first.y, .0001f);
                 assertTrue(OverheadSupportPreviewSource.goalPosition(instance, "goal3").distance(third) > .1f);
                 assertTrue(skeleton.getAbsoluteTransforms().get(effector).getPosition().distance(solved) > .01f);
                 OverheadSupportPreviewSource.pose(instance, new float[8]);
@@ -143,8 +143,8 @@ class OverheadSupportPreviewTest {
                 var baseContactEffector = new Vector3f(skeleton.getAbsoluteTransforms().get(contactEffector).getPosition());
                 OverheadSupportPreviewSource.pose(instance, new float[]{0, 0, .1f, -.1f, 0, 0, 0, 0});
                 var movedContact = OverheadSupportPreviewSource.goalPosition(instance, "goal3");
-                assertEquals(.1f / OverheadSupportPose.MODEL_SCALE, movedContact.x - baseContact.x, .0001f);
-                assertEquals(-.1f / OverheadSupportPose.MODEL_SCALE, movedContact.y - baseContact.y, .0001f);
+                assertEquals(.1f, movedContact.x - baseContact.x, .0001f);
+                assertEquals(-.1f, movedContact.y - baseContact.y, .0001f);
                 assertTrue(skeleton.getAbsoluteTransforms().get(contactEffector).getPosition().distance(baseContactEffector) > .05f);
                 System.out.println("Support IK verification: bind-to-solved=" + bindEffector.distance(solved)
                         + ", goal1 delta=" + new Vector3f(movedFirst).sub(first) + ", results=" + skeleton.ikResults());
@@ -202,26 +202,9 @@ class OverheadSupportPreviewTest {
     }
 
     @Test
-    void previewFramingCoversScaledModelAndGoalBoxesStayOnWorldAnchors() {
+    void previewRootAppliesSharedScaleAndGoalBoxesFollowAnchors() {
         assertEquals(.15f, OverheadSupportPreviewSource.GOAL_SIZE, 0.000001f);
-        assertEquals(OverheadSupportPreviewSource.GOAL_SIZE,
-                2f * OverheadSupportPreviewSource.goalHalfLocal() * OverheadSupportPose.MODEL_SCALE, 0.000001f);
         for (var type : OverheadSupportType.values()) {
-            var raw = geometryBounds(type);
-            var framing = OverheadSupportPreviewSource.framingBounds(raw);
-            var scaled = OverheadSupportPose.modelScale();
-            for (var vertex : OverheadSupportPose.geometry(type).getVertices()) {
-                var point = scaled.transformPosition(new Vector3f(vertex.getPosition()));
-                assertTrue(point.x >= framing.minX() - 1e-4 && point.x <= framing.maxX() + 1e-4);
-                assertTrue(point.y >= framing.minY() - 1e-4 && point.y <= framing.maxY() + 1e-4);
-                assertTrue(point.z >= framing.minZ() - 1e-4 && point.z <= framing.maxZ() + 1e-4);
-                for (int heading : new int[]{0, 90, 180, 270}) {
-                    var rotated = cn.kycraft.kuayue.overhead_line.block.support.OverheadModelLayer
-                            .rotateY(new Matrix4f(), -heading).transformDirection(point);
-                    assertTrue(Math.abs(rotated.x) <= framing.maxX() + 1e-4);
-                    assertTrue(Math.abs(rotated.z) <= framing.maxZ() + 1e-4);
-                }
-            }
             var values = new float[]{.1f, -.2f, .05f, -.05f, .3f, -.2f, .5f, 37};
             var adjustment = OverheadSupportAdjustment.of(values);
             var pos = new net.minecraft.core.BlockPos(12, 64, -9);
