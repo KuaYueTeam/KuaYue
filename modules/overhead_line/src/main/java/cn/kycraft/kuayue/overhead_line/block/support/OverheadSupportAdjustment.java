@@ -17,7 +17,7 @@ public record OverheadSupportAdjustment(float messengerX, float messengerY, floa
     public CompoundTag save() {
         var tag = new CompoundTag();
         var v = values();
-        // Storage keys stay identical to A1/A2 for every type, including five-chain B1/B2 UI-only captions.
+        // Storage keys use the shared parameter key set for every type, even when UI captions differ.
         for (int i = 0; i < 8; i++) tag.putFloat(OverheadSupportType.A1.key(i), v[i]);
         return tag;
     }

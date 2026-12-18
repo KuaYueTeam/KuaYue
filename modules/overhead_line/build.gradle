@@ -203,19 +203,6 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
-// Extend the copied core config only in this module's distribution; never edit core's config.
-// This scoped first-mount workaround preserves the a1/a2 embedded IK dependency graphs.
-tasks.named('processResources', ProcessResources) {
-    inputs.property('supportIkMountMixin', 'overhead_line.OverheadSupportIkMountMixin')
-    doLast {
-        def configFile = new File(destinationDir, 'kuayue.mixins.json')
-        def config = new groovy.json.JsonSlurper().parse(configFile, 'UTF-8')
-        def supportMixin = 'overhead_line.OverheadSupportIkMountMixin'
-        if (!config.mixins.contains(supportMixin)) config.mixins.add(supportMixin)
-        configFile.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(config)), 'UTF-8')
-    }
-}
-
 // A runnable core + overhead-line jar for manual validation; KasugaLibNext, Create and LDLib2
 // remain external mod dependencies, instead of accidentally shading another mod into this one.
 tasks.shadowJar {

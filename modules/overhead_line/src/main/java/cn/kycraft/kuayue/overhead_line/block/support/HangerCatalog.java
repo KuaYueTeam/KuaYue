@@ -9,7 +9,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** Explicit display-letter families: legacy b/b2 registry IDs are now five-chain B-type supports. */
+/** Explicit display-letter families for legacy hanger editing. */
 public final class HangerCatalog {
     public record Variant(String family, String code, ResourceLocation blockId) {
         public Block block() { return BuiltInRegistries.BLOCK.get(blockId); }

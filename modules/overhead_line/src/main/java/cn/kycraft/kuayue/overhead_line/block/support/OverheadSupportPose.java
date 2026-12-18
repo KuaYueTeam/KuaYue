@@ -30,7 +30,7 @@ public final class OverheadSupportPose {
     public static final float MODEL_PIVOT_X = 7f / 16f;
     public static final float MODEL_PIVOT_Y = 0f;
     public static final float MODEL_PIVOT_Z = 0f;
-    /** Shared world +Z alignment of the 2.0 A1/A2 contact-line support models, in blocks. */
+    /** Shared world +Z alignment of the overhead-line support models, in blocks. */
     public static final float MODEL_BASE_Z_OFFSET = 0.23f;
     private OverheadSupportPose() {}
 
@@ -116,8 +116,7 @@ public final class OverheadSupportPose {
     public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustment value,
                                         BlockPos pos, int stateYaw, String bone) {
         if (bone == null) return Optional.empty();
-        boolean primary = bone.equals("overheadlinewirepoint") || bone.equals(type.primaryGoal())
-                || ("goal_arm".equals(type.primaryGoal()) && bone.equals("arm_goal"));
+        boolean primary = bone.equals("overheadlinewirepoint") || type.isPrimaryGoalBone(bone);
         boolean contact = !primary && (bone.equals("contactwirepoint") || bone.equals("electronicwire")
                 || bone.equals("electronicwire1") || bone.equals(type.secondaryGoal()));
         if (!primary && !contact) return Optional.empty();

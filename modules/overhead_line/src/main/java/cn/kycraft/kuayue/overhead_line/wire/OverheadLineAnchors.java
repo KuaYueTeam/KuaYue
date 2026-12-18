@@ -110,7 +110,7 @@ public final class OverheadLineAnchors {
         return new Resolved(primary, contact, support.getConnectionMax());
     }
 
-    /** Resolves this support's post-edit anchors for an A1/A2 adjustment before it is committed. */
+    /** Resolves this support's post-edit anchors for a support adjustment before it is committed. */
     public static @Nullable Resolved resolveEdited(ModelledOverheadSupportBlock support, BlockPos pos,
                                                    BlockState state, OverheadLineEndpoint endpoint,
                                                    OverheadSupportAdjustment adjustment) {
