@@ -228,4 +228,67 @@ class Phase4RegressionTest {
                 runtime.ringing.contains("btn-jca"),
                 "Non-maintained button (e.g. JCA/ZFDA) must ring bell when 鸣铃 is ON");
     }
+
+    @Test
+    void relayFieldDetachesAndExtinguishesSignalWhenPhysicalLayoutChanges() throws Exception {
+        var p = generatedQinghe();
+        var plan = new RelayPlan(p);
+        var plant = new RelayPlant(UUID.randomUUID(), "清河", "test", plan);
+
+        var entryEntry =
+                plan.sites.entrySet().stream()
+                        .filter(
+                                e ->
+                                        e.getValue().gate() != null
+                                                && e.getValue().gate().kind()
+                                                        == cn.kycraft.kuayue.interlocking.survey
+                                                                .SurveyRails.SignalKind.ENTRY
+                                                && e.getValue().gate().configuration() != null)
+                        .findFirst()
+                        .orElseThrow();
+        String key = entryEntry.getKey();
+        var expectedLayout = entryEntry.getValue().gate().configuration();
+
+        var signal =
+                new cn.kycraft.kuayue.interlocking.signal.ConfiguredSignal(
+                        cn.kycraft.kuayue.interlocking.signal.SignalConfiguration.Preset.ENTRY) {};
+        signal.configuration(expectedLayout);
+        signal.levels(Map.of("L", 100, "U2", 100));
+
+        plant.sim.endpoints.put(key, 0);
+        plant.sim.lamps.put(key, Map.of("L", "亮", "U2", "亮"));
+        plant.sim.input(key, "开放", Value.ON);
+        plant.field.bound.put(key, signal);
+        plant.field.rescan = false;
+        plant.field.missing.clear();
+
+        // While layout still matches, sample keeps the signal bound.
+        plant.field.sample(1, true);
+        assertTrue(plant.field.bound.containsKey(key));
+        assertFalse(plant.field.missing.contains(key));
+        assertFalse(plant.field.rescan);
+
+        // Remove U2 by switching to an incompatible layout (e.g. EXIT layout without U2).
+        var reduced =
+                cn.kycraft.kuayue.interlocking.signal.SignalConfiguration.Preset.EXIT
+                        .configuration();
+        assertNotEquals(expectedLayout, reduced);
+        signal.configuration(reduced);
+        assertTrue(signal.levels().isEmpty(), "Layout change must clear levels immediately");
+
+        // Next sample must fail-safe detach the signal, clear inputs, mark missing & rescan.
+        plant.field.sample(2, true);
+        assertFalse(plant.field.bound.containsKey(key));
+        assertTrue(plant.field.missing.contains(key));
+        assertTrue(plant.field.rescan);
+        assertTrue(signal.levels().isEmpty());
+        assertFalse(
+                plant.sim.inputs.keySet().stream().anyMatch(pin -> pin.owner().equals(key)),
+                "Signal feedback inputs must be dropped on layout mismatch");
+
+        // Subsequent publish/sampleSignals must NOT re-illuminate the detached signal.
+        plant.field.publish();
+        plant.field.sampleSignals(3);
+        assertTrue(signal.levels().isEmpty());
+    }
 }

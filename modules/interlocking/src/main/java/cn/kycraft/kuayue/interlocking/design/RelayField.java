@@ -28,7 +28,7 @@ final class RelayField {
     private final RelayPlan p;
     private final Set<String> changing = new HashSet<>(), flashing = new HashSet<>();
     private final Map<String, LampFeed> feeds = new HashMap<>();
-    private final Map<String, Object> bound = new HashMap<>();
+    final Map<String, Object> bound = new HashMap<>();
     private final Map<String, Map<String, Integer>> brightness = new HashMap<>();
     boolean rescan = true, lightChanged;
     final Set<String> missing = new HashSet<>();
@@ -352,38 +352,64 @@ final class RelayField {
                 });
     }
 
+    private boolean configurationMatches(String key, ConfiguredSignal signal) {
+        var site = p.sites.get(key);
+        var gate = site == null ? null : site.gate();
+        return gate == null
+                || gate.configuration() == null
+                || gate.configuration().equals(signal.configuration());
+    }
+
     void sample(long now, boolean updateLamps) {
         lightChanged = false;
-        bound.forEach(
-                (key, endpoint) -> {
-                    boolean wired = sim.endpoints.containsKey(key);
-                    if (endpoint instanceof LogicalTurnout.Drive t && !t.active()) {
-                        t.motor.command(0);
-                        sim.inputs.keySet().removeIf(pin -> pin.owner().equals(key));
-                        sim.wake();
-                        missing.add(key);
-                        rescan = true;
-                        return;
-                    }
-                    if (endpoint instanceof ConfiguredSignal s)
-                        sampleSignal(key, s, now, wired, updateLamps);
-                    if (!wired) {
-                        if (endpoint instanceof LogicalTurnout.Drive t) t.motor.command(0);
-                        return;
-                    }
-                    if (endpoint instanceof TrackCircuitSegment t) {
-                        sim.input(key, "占用", Value.of(t.hasOccupied()));
-                        sim.input(key, "空闲", Value.of(!t.hasOccupied()));
-                        sim.input(key, "接收有效", Value.ON);
-                        sim.input(key, "有效", Value.ON);
-                    }
-                    if (endpoint instanceof LogicalTurnout.Drive t) {
-                        boolean flip = p.sites.get(key).inverted();
-                        t.motor.feedback(
-                                (pin, state) ->
-                                        sim.input(key, flip ? swap(pin) : pin, Value.of(state)));
-                    }
-                });
+        List<String> mismatchedSignals = null;
+        for (var entry : bound.entrySet()) {
+            String key = entry.getKey();
+            Object endpoint = entry.getValue();
+            boolean wired = sim.endpoints.containsKey(key);
+            if (endpoint instanceof LogicalTurnout.Drive t && !t.active()) {
+                t.motor.command(0);
+                sim.inputs.keySet().removeIf(pin -> pin.owner().equals(key));
+                sim.wake();
+                missing.add(key);
+                rescan = true;
+                continue;
+            }
+            if (endpoint instanceof ConfiguredSignal s) {
+                if (!configurationMatches(key, s)) {
+                    if (mismatchedSignals == null) mismatchedSignals = new ArrayList<>();
+                    mismatchedSignals.add(key);
+                    continue;
+                }
+                sampleSignal(key, s, now, wired, updateLamps);
+            }
+            if (!wired) {
+                if (endpoint instanceof LogicalTurnout.Drive t) t.motor.command(0);
+                continue;
+            }
+            if (endpoint instanceof TrackCircuitSegment t) {
+                sim.input(key, "占用", Value.of(t.hasOccupied()));
+                sim.input(key, "空闲", Value.of(!t.hasOccupied()));
+                sim.input(key, "接收有效", Value.ON);
+                sim.input(key, "有效", Value.ON);
+            }
+            if (endpoint instanceof LogicalTurnout.Drive t) {
+                boolean flip = p.sites.get(key).inverted();
+                t.motor.feedback(
+                        (pin, state) -> sim.input(key, flip ? swap(pin) : pin, Value.of(state)));
+            }
+        }
+        if (mismatchedSignals != null) {
+            for (String key : mismatchedSignals) {
+                reset(key);
+                brightness.remove(key);
+                sim.inputs.keySet().removeIf(pin -> pin.owner().equals(key));
+                sim.wake();
+                missing.add(key);
+                rescan = true;
+                lightChanged = true;
+            }
+        }
     }
 
     static String swap(String pin) {

@@ -4,6 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.RelayPlant.*;
 
 import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignalBlock;
+import cn.kycraft.kuayue.interlocking.signal.SignalConfigurationChangedEvent;
 import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounterBlock;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulatorBlock;
 import cn.kycraft.kuayue.interlocking.signal.turnout.LogicalTurnoutBlock;
@@ -132,6 +133,8 @@ public final class RelayEquipment {
                             && isFieldRelevant(ev.getState()))
                         RelayWorld.markRescan(server);
                 });
+        NeoForge.EVENT_BUS.addListener(
+                (SignalConfigurationChangedEvent ev) -> RelayWorld.markRescan(ev.level));
     }
 
     static boolean isFieldRelevant(BlockState state) {

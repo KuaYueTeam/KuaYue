@@ -9,6 +9,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /** The placed block owns the configuration; the TEP keeps its survey snapshot when unloaded. */
@@ -71,9 +72,16 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
         numberCommitted = true;
         var signal = target.getEdgePoint();
         if (signal != null) {
+            var previous = signal.configuration();
+            boolean layoutChanged = !configuration.equals(previous);
             signal.configuration(configuration);
             signal.number(number);
             if (Create.RAILWAYS != null) Create.RAILWAYS.markTracksDirty();
+            if (layoutChanged && getWorld() instanceof ServerLevel serverLevel) {
+                NeoForge.EVENT_BUS.post(
+                        new SignalConfigurationChangedEvent(
+                                serverLevel, signal, previous, configuration));
+            }
         }
         tick();
         blockEntity.setChanged();
@@ -98,8 +106,14 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
         if (signal != null) {
             boolean dirty = false;
             if (!configuration.equals(signal.configuration())) {
+                var previous = signal.configuration();
                 signal.configuration(configuration);
                 dirty = true;
+                if (world instanceof ServerLevel serverLevel) {
+                    NeoForge.EVENT_BUS.post(
+                            new SignalConfigurationChangedEvent(
+                                    serverLevel, signal, previous, configuration));
+                }
             }
             if (!number.equals(signal.number())) {
                 if (!numberCommitted && number.isEmpty() && !signal.number().isEmpty()) {

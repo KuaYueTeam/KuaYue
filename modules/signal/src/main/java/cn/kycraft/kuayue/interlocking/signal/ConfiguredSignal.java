@@ -32,8 +32,11 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
     }
 
     public void configuration(SignalConfiguration value) {
-        configuration = java.util.Objects.requireNonNull(value);
+        var next = java.util.Objects.requireNonNull(value);
+        boolean changed = !next.equals(configuration);
+        configuration = next;
         filaments.retain(configuration);
+        if (changed) levels = java.util.Map.of();
     }
 
     public String number() {

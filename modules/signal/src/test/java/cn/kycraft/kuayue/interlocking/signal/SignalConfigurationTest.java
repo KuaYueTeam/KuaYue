@@ -190,4 +190,28 @@ class SignalConfigurationTest {
                 SignalConfiguration.Preset.ENTRY.configuration(),
                 SignalConfigurationCodec.read(tag));
     }
+
+    @Test
+    void changingConfiguredSignalLayoutClearsStaleLevelsWhileIdenticalLayoutPreservesThem() {
+        var signal =
+                new ConfiguredSignal(SignalConfiguration.Preset.ENTRY) {};
+        var original = signal.configuration();
+        signal.levels(java.util.Map.of("L", 100, "U2", 100));
+
+        // Re-applying an identical layout (e.g. signal number edit only) preserves live aspects.
+        signal.configuration(
+                new SignalConfiguration(
+                        original.columns(),
+                        original.highPost(),
+                        original.alignTop(),
+                        original.lift(),
+                        original.yaw(),
+                        original.division(),
+                        original.indicator()));
+        assertEquals(java.util.Map.of("L", 100, "U2", 100), signal.levels());
+
+        // Removing U2 / switching layout clears levels immediately so stale L cannot render alone.
+        signal.configuration(SignalConfiguration.Preset.EXIT.configuration());
+        assertTrue(signal.levels().isEmpty());
+    }
 }
