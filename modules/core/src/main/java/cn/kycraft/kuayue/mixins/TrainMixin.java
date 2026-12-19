@@ -2,11 +2,14 @@ package cn.kycraft.kuayue.mixins;
 
 import cn.kycraft.kuayue.spi.coupling.ScheduleTracker;
 import cn.kycraft.kuayue.spi.coupling.TrainCouplingHook;
+import cn.kycraft.kuayue.spi.coupling.TrainDisassembleHook;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import net.createmod.catnip.data.Pair;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
@@ -79,6 +82,14 @@ public abstract class TrainMixin implements ScheduleTracker {
         if (TrainCouplingHook.get().onTrainCollision(carriage.train, other)) {
             ci.cancel();
         }
+    }
+
+    @Inject(method = "disassemble", at = @At("HEAD"), remap = false)
+    private void kuayue$beforeDisassemble(
+            Direction assemblyDirection,
+            BlockPos pos,
+            CallbackInfoReturnable<Boolean> cir) {
+        TrainDisassembleHook.beforeDisassemble((Train) (Object) this);
     }
 
     @Inject(method = "write", at = @At("RETURN"), remap = false)

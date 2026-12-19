@@ -1,0 +1,257 @@
+package cn.kycraft.kuayue.driving;
+
+import cn.kycraft.kuayue.interlocking.signal.passing.PassingSignalBlockEntity;
+import cn.kycraft.kuayue.interlocking.signal.turnout.*;
+
+import com.lowdragmc.lowdraglib2.gui.factory.*;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
+import com.lowdragmc.lowdraglib2.gui.ui.*;
+import com.lowdragmc.lowdraglib2.math.Size;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+
+import java.util.*;
+
+/** Explicit command test entry for real physical devices. */
+public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
+    public static final ResourceLocation ID = ResourceLocation.parse("kuayue:equipment_panel");
+    private final Player owner;
+    private BlockPos pos;
+    private int entity = -1;
+    public EquipmentPackets.State view = EquipmentPackets.State.empty();
+    private String result = "";
+    private long lastRequest = -1;
+
+    private EquipmentMenu(Player player) {
+        owner = player;
+    }
+
+    public static void register() {
+        PlayerUIMenuType.register(ID, EquipmentMenu::new);
+    }
+
+    public static void open(ServerPlayer player, BlockPos pos) {
+        open(player, pos, -1);
+    }
+
+    public static void open(ServerPlayer player, BlockPos pos, int entity) {
+        var holder = new EquipmentMenu(player);
+        holder.pos = pos.immutable();
+        holder.entity = entity;
+        if (!holder.isStillValid(player)) return;
+        player.openMenu(
+                new SimpleMenuProvider(
+                        (id, inv, p) ->
+                                new ModularUIContainerMenu(
+                                        LDMenuTypes.PLAYER_UI.get(), id, inv, holder),
+                        Component.literal("设备面板")),
+                b -> b.writeResourceLocation(ID));
+    }
+
+    private net.minecraft.world.level.block.entity.BlockEntity equipment() {
+        return entity < 0 ? owner.level().getBlockEntity(pos) : null;
+    }
+
+    private DeviceAccess devices() {
+        return DeviceAccess.find(owner, pos, entity);
+    }
+
+    @Override
+    public boolean isStillValid(Player player) {
+        if (player.level().isClientSide) return true;
+        if (player != owner || !player.isAlive() || pos == null) return false;
+        net.minecraft.world.phys.Vec3 target;
+        if (entity < 0) {
+            if (!player.level().hasChunkAt(pos)) return false;
+            target = pos.getCenter();
+            var physical = player.level().getBlockEntity(pos);
+            var external =
+                    physical == null
+                            ? null
+                            : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(
+                                    physical);
+            if (external != null)
+                for (var carrier :
+                        cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(
+                                external.getFirst()))
+                    if (carrier.location(BlockPos.ZERO)
+                            .carriageId()
+                            .equals(external.getSecond().carriageId()))
+                        target = carrier.worldPosition(pos);
+        } else if (player.level().getEntity(entity)
+                        instanceof
+                        com.simibubi.create.content.trains.entity.CarriageContraptionEntity carriage
+                && !carriage.isRemoved()) target = carriage.toGlobalVector(pos.getCenter(), 1);
+        else return false;
+        if (player.distanceToSqr(target) > 64) return false;
+        var be = equipment();
+        return devices() != null
+                || be instanceof LogicalTurnoutBlockEntity
+                || be instanceof PassingSignalBlockEntity;
+    }
+
+    private cn.kycraft.lattice.structure.Pair<
+                    cn.kycraft.lattice.create.content.train.device.TrainDeviceManager,
+                    cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation>
+            equipmentContext() {
+        if (entity < 0) {
+            var be = owner.level().getBlockEntity(pos);
+            return be == null
+                    ? null
+                    : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(be);
+        }
+        if (owner.level().getEntity(entity)
+                instanceof
+                com.simibubi.create.content.trains.entity.CarriageContraptionEntity carriage)
+            return cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(
+                    carriage, pos);
+        return null;
+    }
+
+    public void action(String action, int slot, UUID expected, long request) {
+        if (request <= lastRequest
+                || !(owner instanceof ServerPlayer player)
+                || !isStillValid(player)) return;
+        lastRequest = request;
+        var be = equipment();
+        try {
+            if (action.equals("slot")) {
+                var access = devices();
+                if (access == null) return;
+                var context = equipmentContext();
+                var system =
+                        context == null ? null : context.getFirst().getSystem(MonitorModule.DEVICE);
+                // Flush before reading the moving inventory so removal includes the newest state.
+                if (system != null)
+                    for (var item : access.inventory().entries()) system.flush(item.id());
+                access = devices();
+                var old =
+                        access.inventory().entries().stream()
+                                .filter(i -> i.slot() == slot)
+                                .findFirst();
+                if (!Objects.equals(old.map(DeviceInventory.Entry::id).orElse(null), expected)) {
+                    result = "槽位已变化，请重试";
+                    return;
+                }
+                result = access.inventory().exchange(owner, slot);
+                access.save().accept(access.inventory());
+                if (old.isPresent()
+                        && access.inventory().entries().stream()
+                                .noneMatch(i -> i.id().equals(old.get().id()))
+                        && system != null) system.removeDevice(context.getSecond(), old.get().id());
+                MountedCabDevices.invalidate(context == null ? null : context.getFirst());
+                return;
+            }
+            if (be instanceof PassingSignalBlockEntity signal) {
+                if (signal.signal() == null) {
+                    result = "请先关联轨道位置与朝向";
+                    return;
+                }
+                if (action.startsWith("number:")) {
+                    signal.signal().number(action.substring(7));
+                    result = "信号编号已保存";
+                    be.setChanged();
+                    com.simibubi.create.Create.RAILWAYS.markTracksDirty();
+                }
+            }
+        } catch (IllegalArgumentException ex) {
+            result = "无效设备操作";
+        }
+    }
+
+    private EquipmentPackets.State snapshot() {
+        var rows = new ArrayList<String>();
+        var slots = new ArrayList<EquipmentPackets.Slot>();
+        var be = equipment();
+        var access = devices();
+        if (access != null) {
+            rows.add("设备槽位 · " + access.inventory().size() + " 槽");
+            var context = equipmentContext();
+            var system =
+                    context == null ? null : context.getFirst().getSystem(MonitorModule.DEVICE);
+            for (int i = 0; i < access.inventory().size(); i++) {
+                int slot = i;
+                var item =
+                        access.inventory().entries().stream()
+                                .filter(e -> e.slot() == slot)
+                                .findFirst();
+                var e = item.orElse(null);
+                var runtime = e == null || system == null ? null : system.device(e.id());
+                slots.add(
+                        new EquipmentPackets.Slot(
+                                i,
+                                e == null ? null : e.id(),
+                                e == null ? null : e.type().id(),
+                                e == null ? "空槽位" : e.type().title(),
+                                runtime == null
+                                        ? DeviceRuntime.Status.offline()
+                                        : runtime.status()));
+            }
+            rows.add("手持设备点击空槽安装，点击已安装设备卸载");
+        } else if (be instanceof PassingSignalBlockEntity signal) {
+            rows.add("通过信号机");
+            rows.add(signal.signal() == null ? "未关联轨道" : "编号：" + signal.signal().number());
+            rows.add("输入数字／字母，回车保存；轨道朝向由放置工具指定");
+        } else if (be instanceof LogicalTurnoutBlockEntity turnout) {
+            rows.add("转辙机");
+            var device = turnout.turnout();
+            if (device == null) rows.add("未关联轨道");
+            else {
+                var l = device.motor;
+                rows.add("位置表示　" + positionName(l.proof()));
+                rows.add("行程　" + l.stroke() + " / " + PointMachine.END);
+                rows.add(l.locked() ? "进路锁闭" : "进路解锁");
+                if (l.moving()) rows.add("转换中");
+                if (l.cranked()) rows.add("已插入手摇把");
+                if (l.damaged()) rows.add("挤岔损坏");
+            }
+        }
+        rows.add(result);
+        return new EquipmentPackets.State(rows, slots);
+    }
+
+    private static String positionName(TurnoutLogic.Position position) {
+        return switch (position) {
+            case NORMAL -> "定位";
+            case REVERSE -> "反位";
+            case UNKNOWN -> "失表示";
+        };
+    }
+
+    public static void tick(PlayerTickEvent.Post event) {
+        if (event.getEntity() instanceof ServerPlayer p
+                && p.containerMenu instanceof ModularUIContainerMenu m
+                && m.uiHolder instanceof EquipmentMenu menu) {
+            if (!menu.isStillValid(p)) {
+                p.closeContainer();
+                return;
+            }
+            var next = menu.snapshot();
+            if (!next.equals(menu.view)) {
+                menu.view = next;
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(
+                        p, new EquipmentPackets.View(m.containerId, next));
+            }
+        }
+    }
+
+    @Override
+    public ModularUI createUI(Player p) {
+        return cn.kycraft.kuayue.spi.ui.ClientUiHooks.create(
+                this,
+                p,
+                () ->
+                        ModularUI.of(
+                                UI.of(
+                                        new UIElement().layout(l -> l.width(540).height(330)),
+                                        List.of(),
+                                        s -> Size.of(540, 330)),
+                                p));
+    }
+}

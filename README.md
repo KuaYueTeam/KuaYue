@@ -1,3 +1,6 @@
+# KuaYue
+
+正式构建与开发运行入口为 `distribution`，使用方法见 [构建与分发](docs/distribution.md)。
 
 Installation information
 =======

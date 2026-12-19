@@ -1,0 +1,6 @@
+{
+  "parent": "builtin/entity",
+  "textures": {
+    "particle": "kuayue:block/drive/drive_internal_combustion"
+  }
+}

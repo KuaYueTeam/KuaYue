@@ -1,0 +1,319 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.neoforged.moddev'
+    id 'com.gradleup.shadow' version '9.0.2'
+}
+apply from: rootProject.file('gradle/minecraft-library.gradle')
+apply from: rootProject.file('gradle/publication-channel.gradle')
+base { archivesName = mod_id }
+// The release composition is deliberately explicit. Previews join development runs only.
+def modulePaths = ['core', 'signal', 'interlocking', 'driving', 'train-parts', 'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions']
+ext.releaseModules = modulePaths.collect { project(":modules:$it") }
+releaseModules.each { evaluationDependsOn(it.path) }
+configurations {
+    bundled
+    publishedJarMods { canBeConsumed = false; canBeResolved = true }
+}
+sourceSets { publishedJarCheck {} }
+dependencies {
+    releaseModules.each { compileOnly project(it.path) }
+    bundled('io.micronaut:micronaut-inject:4.9.10') { exclude group: 'org.slf4j', module: 'slf4j-api' }
+    bundled('io.micronaut:micronaut-aop:4.9.10') { exclude group: 'org.slf4j', module: 'slf4j-api' }
+    bundled("cn.kycraft.lattice:inject:${latticeVersion}") { transitive = false }
+}
+def headlessGameDir = file(
+        providers.gradleProperty('latticeClientDirectory')
+                .getOrElse('run/headless-client')
+)
+def integrationTestGameDir = file(
+        providers.gradleProperty('kuayueIntegrationTestDirectory')
+                .getOrElse('run/integration-test')
+)
+
+neoForge {
+    addModdingDependenciesTo(sourceSets.publishedJarCheck)
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+            releaseModules.each { sourceSet(it.sourceSets.main) }
+            releaseModules.each { module ->
+                def contentTesting = module.sourceSets.findByName('contentTesting')
+                if (contentTesting != null) sourceSet(contentTesting)
+            }
+        }
+    }
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+        clientHeadless {
+            client()
+            gameDirectory = headlessGameDir
+            programArguments.addAll '--width', '1280', '--height', '720'
+            systemProperty 'lattice.headless', providers.gradleProperty('latticeHeadlessBackend')
+                    .getOrElse('hidden')
+            systemProperty 'lattice.headless.fps', '60'
+            systemProperty 'java.awt.headless', 'true'
+            systemProperty 'kuayue.testTrainPackShapes',
+                    providers.gradleProperty('kuayueTestTrainPackShapes')
+                            .getOrElse('false')
+        }
+
+        integrationTest {
+            client()
+            gameDirectory = integrationTestGameDir
+            programArguments.addAll '--width', '1280', '--height', '720'
+            systemProperty 'lattice.headless', providers.gradleProperty('latticeHeadlessBackend')
+                    .getOrElse('hidden')
+            systemProperty 'lattice.headless.fps', '60'
+            systemProperty 'java.awt.headless', 'true'
+            systemProperty 'kuayue.testTrainPackShapes', 'true'
+        }
+
+        publishedJarCheck {
+            type = "gameTestServer"
+            sourceSet = sourceSets.publishedJarCheck
+            gameDirectory = layout.buildDirectory.dir('published-jar-check').get().asFile
+            loadedMods = []
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        data {
+            data()
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources').absolutePath
+        }
+        configureEach {
+            logLevel = org.slf4j.event.Level.INFO
+            if (System.getenv('KUAYUE_RUN_DIR')) gameDirectory = file(System.getenv('KUAYUE_RUN_DIR'))
+        }
+    }
+}
+def metadata = tasks.register('generateModMetadata', ProcessResources) {
+    def keys = ['minecraft_version', 'minecraft_version_range', 'neo_version', 'loader_version_range',
+                'mod_id', 'mod_name', 'mod_license', 'mod_version', 'ldlib2_version', 'mod_authors', 'mod_description']
+    def values = keys.collectEntries { [(it): project.property(it)] }
+    values.mod_version = project.version.toString()
+    inputs.properties values
+    expand values
+    from 'src/main/templates'
+    into layout.buildDirectory.dir('generated/modMetadata')
+}
+sourceSets.main.resources.srcDir metadata
+neoForge.ideSyncTask metadata
+apply from: rootProject.file('gradle/distribution-resources.gradle')
+tasks.named('jar') { enabled = false }
+tasks.named('shadowJar') {
+    archiveClassifier = ''
+    configurations = [project.configurations.bundled]
+    releaseModules.each { from(it.sourceSets.main.output.classesDirs) }
+    from(rootProject.file('modules/core/src/shadow/licenses')) { into 'META-INF/licenses/kuayue/bundled' }
+    mergeServiceFiles()
+    exclude 'META-INF/INDEX.LIST', 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+    zip64 = true
+}
+tasks.named('assemble') { dependsOn tasks.named('shadowJar') }
+publishing {
+    publications {
+        mod(MavenPublication) {
+            artifactId = mod_id
+            artifact tasks.named('shadowJar')
+            pom {
+                name = mod_name
+                description = mod_description
+            }
+        }
+    }
+}
+if (providers.gradleProperty('kuayueCircuitGameTests').isPresent()) {
+    apply from: 'circuit-gametest.gradle'
+}
+
+// Inspect the same archive that is published. Libraries never declare standalone mod metadata.
+def checkDistribution = tasks.register('checkDistribution') {
+    dependsOn tasks.named('shadowJar')
+    def archiveFile = tasks.named('shadowJar').flatMap { it.archiveFile }
+    def libraries = releaseModules.collect { module ->
+        def resources = module.sourceSets.main.output.resourcesDir
+        [name: module.path, roots: module.sourceSets.main.output.classesDirs,
+         classes: module.sourceSets.main.output.classesDirs.asFileTree.matching { include '**/*.class' },
+         resources: resources,
+         metadata: fileTree(resources).matching { include 'META-INF/micronaut/**' }]
+    }
+    inputs.file archiveFile
+    inputs.files(libraries.collectMany { [it.classes, it.metadata] })
+    doLast {
+        def archive = new java.util.zip.ZipFile(archiveFile.get().asFile)
+        try {
+            def entries = archive.entries().toList()
+            def names = entries.collect { it.name }
+            def repeated = names.groupBy { it }.findAll { key, values -> values.size() > 1 }.keySet()
+            if (repeated) throw new GradleException("Duplicate distribution entries $repeated")
+            def required = ['META-INF/neoforge.mods.toml', 'cn/kycraft/kuayue/distribution/KuaYueMod.class']
+            required.each { if (!names.contains(it)) throw new GradleException("Distribution is missing $it") }
+            def fixtures = names.findAll { it.endsWith('.class') && (it.contains('HistoricalDesignFixture') || it.contains('HistoricalSurveyFixture') || it.contains('GameTest') || it.contains('contentTesting/')) }
+            if (fixtures) throw new GradleException("Test fixtures leaked into distribution $fixtures")
+            def foreign = ['net/minecraft/', 'net/neoforged/', 'com/simibubi/', 'com/lowdragmc/', 'lib/kasuga/', 'cn/kycraft/lattice/']
+            def shaded = names.findAll { name -> name.endsWith('.class') && foreign.any { name.startsWith(it) } && !name.startsWith('cn/kycraft/lattice/inject/') }
+            if (shaded) throw new GradleException("Unexpected external mod classes $shaded")
+            libraries.each { library ->
+                library.classes.each { file ->
+                    def base = library.roots.files.find { file.toPath().startsWith(it.toPath()) }
+                    def name = base.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+                    if (!names.contains(name)) throw new GradleException("Distribution is missing $name from $library.name")
+                }
+                if (library.resources.toPath().resolve('META-INF/neoforge.mods.toml').toFile().exists())
+                    throw new GradleException("Library $library.name declares standalone mod metadata")
+                library.metadata.each { file ->
+                    def name = library.resources.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+                    if (!names.contains(name)) throw new GradleException("Missing bean metadata $name")
+                }
+            }
+            def declaredMixins = [:]
+            def declaredSimpleMixins = [:]
+            entries.findAll { it.name.endsWith('.mixins.json') }.each { entry ->
+                def json = new groovy.json.JsonSlurper().parse(archive.getInputStream(entry))
+                ['mixins', 'client', 'server'].each { side ->
+                    (json[side] ?: []).each { mixin ->
+                        def name = "${json.package}.$mixin".replace('.', '/') + '.class'
+                        if (!names.contains(name)) throw new GradleException("Mixin $name is missing")
+                        def prev = declaredMixins.put(name, entry.name)
+                        if (prev != null) throw new GradleException("Duplicate mixin $name in ${entry.name} and $prev")
+                        def simple = mixin.contains('.') ? mixin.substring(mixin.lastIndexOf('.') + 1) : mixin
+                        def prevSimple = declaredSimpleMixins.put(simple, "${entry.name}:$name")
+                        if (prevSimple != null) throw new GradleException("Duplicate mixin class $simple in ${entry.name}:$name and $prevSimple")
+                    }
+                }
+            }
+            def modMetadata = archive.getInputStream(archive.getEntry('META-INF/neoforge.mods.toml')).getText('UTF-8')
+            def ldlib = modMetadata.split(/\[\[dependencies\.[^\]]+\]\]/).find { section ->
+                section =~ /modId\s*=\s*"ldlib2"/
+            }
+            if (ldlib == null || !(ldlib =~ /type\s*=\s*"required"/) || !(ldlib =~ /side\s*=\s*"BOTH"/))
+                throw new GradleException('LDLib must be required on both client and server')
+            (modMetadata =~ /config\s*=\s*"([^"]+\.json)"/).each { match ->
+                if (!names.contains(match[1])) throw new GradleException("Missing declared Mixin config ${match[1]}")
+            }
+            logger.lifecycle("Verified distribution with ${names.size()} entries and all release modules")
+        } finally { archive.close() }
+    }
+}
+tasks.named('check') { dependsOn checkDistribution }
+rootProject.tasks.named('check') { dependsOn checkDistribution }
+
+def configureEarlyWindowDisabled = { File directory ->
+    def config = new File(directory, 'config/fml.toml')
+    config.parentFile.mkdirs()
+    def text = config.exists() ? config.getText('UTF-8') : ''
+    if (text =~ /(?m)^\s*earlyWindowControl\s*=/) {
+        text = text.replaceAll(
+                /(?m)^\s*earlyWindowControl\s*=.*$/,
+                'earlyWindowControl = false'
+        )
+    } else {
+        text += '\nearlyWindowControl = false\n'
+    }
+    config.setText(text, 'UTF-8')
+}
+
+tasks.register('prepareHeadlessClient') {
+    doLast {
+        configureEarlyWindowDisabled(headlessGameDir)
+    }
+}
+
+tasks.register('prepareIntegrationTestClient') {
+    doLast {
+        configureEarlyWindowDisabled(integrationTestGameDir)
+    }
+}
+
+tasks.matching {
+    it.name == 'runClientHeadless' || it.name == 'prepareClientHeadlessRun'
+}.configureEach {
+    dependsOn 'prepareHeadlessClient'
+}
+
+tasks.matching {
+    it.name == 'runIntegrationTest' || it.name == 'prepareIntegrationTestRun'
+}.configureEach {
+    dependsOn 'prepareIntegrationTestClient'
+}
+
+tasks.register('integrationTest') {
+    group = 'verification'
+    description = 'Launches the combined headless client and runs the headless acceptance checks.'
+    dependsOn 'runIntegrationTest'
+}
+
+tasks.register('preparePublishedJarCheck', Sync) {
+    dependsOn tasks.named('shadowJar')
+    from(tasks.named('shadowJar').flatMap { it.archiveFile })
+    from(configurations.named('publishedJarMods'))
+    into(layout.buildDirectory.dir('published-jar-check/mods'))
+}
+
+tasks.matching {
+    it.name == 'runPublishedJarCheck' || it.name == 'preparePublishedJarCheckRun'
+}.configureEach {
+    dependsOn 'preparePublishedJarCheck'
+}
+
+tasks.matching {
+    it.name == 'writePublishedJarCheckLegacyClasspath'
+}.configureEach {
+    doLast {
+        File legacyClasspath = layout.buildDirectory.file('moddev/publishedJarCheckLegacyClasspath.txt').get().asFile
+        if (legacyClasspath.isFile()) {
+            def shadowedNames = configurations.named('bundled').get().files.collect { it.name }.toSet()
+            def filtered = legacyClasspath.readLines('UTF-8').findAll { line ->
+                def trimmed = line.trim()
+                trimmed.isEmpty() || !shadowedNames.contains(new File(trimmed).name)
+            }
+            legacyClasspath.setText(filtered.join('\n') + '\n', 'UTF-8')
+        }
+    }
+}
+
+tasks.register('publishedJarCheck') {
+    group = 'verification'
+    description = 'Boots a clean NeoForge runtime using only the published Shadow JAR and its required external mod JARs.'
+    dependsOn 'runPublishedJarCheck'
+    doLast {
+        def log = layout.buildDirectory.file('published-jar-check/logs/latest.log').get().asFile
+        def text = log.isFile() ? log.getText('UTF-8') : ''
+        // Production archives intentionally contain no GameTests. NeoForge reports this only
+        // after mod construction, registration and resource loading have completed successfully.
+        def noProductionTests = text.contains('No test functions were given!')
+        if (!(noProductionTests || text.contains('All required tests passed'))
+                || text.contains('Loading errors encountered:')) {
+            throw new GradleException('Published JAR did not complete mod and registry initialization. Inspect ' + log)
+        }
+        logger.lifecycle('Published JAR completed mod and registry initialization')
+    }
+}
+
+
+dependencies {
+    publishedJarMods(latticeLibraryDependency) {
+        useBundle(delegate)
+        exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
+        exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
+        exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-api-${minecraft_version}"
+        exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-${minecraft_version}"
+        exclude group: 'com.tterrag.registrate', module: 'Registrate'
+        transitive = false
+    }
+    publishedJarMods("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
+    publishedJarMods("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:${ldlib2_version}:all") { transitive = false }
+    publishedJarMods("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}") { transitive = false }
+    publishedJarMods("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}") { transitive = false }
+    publishedJarMods("com.tterrag.registrate:Registrate:${registrate_version}") { transitive = false }
+
+}
+
+apply from: rootProject.file('gradle/publish-artifact-validation.gradle')
+tasks.matching { it.name.startsWith('publish') }.configureEach { dependsOn tasks.named('validatePublishArtifact') }

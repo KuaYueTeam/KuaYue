@@ -1,0 +1,166 @@
+{
+  "format": "kuayue:template",
+  "version": 1,
+  "data": {
+    "uuid": "fc4bf52f-1d0d-4dad-9e55-98cd768a49a5",
+    "id": "DD",
+    "name": "单动道岔",
+    "category": "6502 · 十一线练习",
+    "description": "A 对应岔前，B、C 分别接定位、反位。仅演示 11 线，其他字段留给玩家接线。",
+    "master": "host",
+    "roles": {
+      "host": {
+        "id": "host",
+        "name": "道岔",
+        "kind": "POINTS",
+        "template": "",
+        "x": 120,
+        "y": 150
+      }
+    },
+    "board": {
+      "terminals": {
+        "A": {
+          "name": "A",
+          "right": false
+        },
+        "B": {
+          "name": "B",
+          "right": true
+        },
+        "C": {
+          "name": "C",
+          "right": true
+        }
+      },
+      "circuits": {
+        "十五线": {
+          "bundle": true,
+          "fields": [
+            "01",
+            "02",
+            "03",
+            "04",
+            "05",
+            "06",
+            "07",
+            "08",
+            "09",
+            "10",
+            "11",
+            "12",
+            "13",
+            "14",
+            "15"
+          ],
+          "points": {
+            "fork": {
+              "x": 130,
+              "y": 890
+            },
+            "via": {
+              "x": 238,
+              "y": 910
+            },
+            "norm": {
+              "x": 284,
+              "y": 890
+            }
+          },
+          "wires": [
+            {
+              "a": "A:11",
+              "b": "fork",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "fork",
+              "b": "norm",
+              "control": 1,
+              "inverted": false
+            },
+            {
+              "a": "norm",
+              "b": "B:11",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "fork",
+              "b": "via",
+              "control": 0,
+              "inverted": false
+            },
+            {
+              "a": "via",
+              "b": "C:11",
+              "control": 2,
+              "inverted": false
+            }
+          ],
+          "feeds": [],
+          "logic": {
+            "nodes": [
+              {
+                "id": 1,
+                "op": "READ",
+                "target": "host",
+                "port": "定位表示",
+                "reader": "POINTS",
+                "x": 207,
+                "y": 845,
+                "sources": [],
+                "range": "",
+                "combine": "",
+                "outputType": "",
+                "merged": false,
+                "extra": {},
+                "also": [],
+                "rows": [],
+                "bindings": [],
+                "hiddenWires": {},
+                "initial": false,
+                "setDelayTicks": 0,
+                "resetDelayTicks": 0,
+                "conflict": "RESET"
+              },
+              {
+                "id": 2,
+                "op": "READ",
+                "target": "host",
+                "port": "反位表示",
+                "reader": "POINTS",
+                "x": 335,
+                "y": 845,
+                "sources": [],
+                "range": "",
+                "combine": "",
+                "outputType": "",
+                "merged": false,
+                "extra": {},
+                "also": [],
+                "rows": [],
+                "bindings": [],
+                "hiddenWires": {},
+                "initial": false,
+                "setDelayTicks": 0,
+                "resetDelayTicks": 0,
+                "conflict": "RESET"
+              }
+            ],
+            "sequence": 2
+          }
+        }
+      }
+    },
+    "parentRole": "",
+    "interfaces": {},
+    "searches": [],
+    "opposite": [],
+    "samples": {},
+    "definitions": {},
+    "graphs": {},
+    "inputs": {}
+  }
+}
