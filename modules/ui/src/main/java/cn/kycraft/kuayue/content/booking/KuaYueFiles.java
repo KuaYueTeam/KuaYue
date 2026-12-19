@@ -18,26 +18,26 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
-/** A per-user filesystem inside the game. File names never become host paths. */
-final class KuaYueFiles {
-    static final String ROOT = "root";
-    static final String SYSTEM_DISK = "system_disk";
-    static final String FLOPPY_DRIVE = "floppy_drive";
-    static final long SYSTEM_DISK_CAPACITY = 50L * 1024 * 1024 * 1024;
-    static final String DESKTOP = "desktop";
-    static final String DOCUMENTS = "documents";
-    static final String RECYCLE = "recycle";
+/** The desktop directory is shared by the workstation. Only preview mode uses a local file. */
+public final class KuaYueFiles {
+    public static final String ROOT = "root";
+    public static final String SYSTEM_DISK = "system_disk";
+    public static final String FLOPPY_DRIVE = "floppy_drive";
+    public static final long SYSTEM_DISK_CAPACITY = 50L * 1024 * 1024 * 1024;
+    public static final String DESKTOP = "desktop";
+    public static final String DOCUMENTS = "documents";
+    public static final String RECYCLE = "recycle";
     private static final String REMOVED_SHORTCUTS = "removed_shortcuts";
     private static final String PLACED_SHORTCUTS = "placed_shortcuts";
-    static final List<Kind> CREATABLE_KINDS = List.of(Kind.DIRECTORY, Kind.TEXT, Kind.IMAGE);
+    public static final List<Kind> CREATABLE_KINDS = List.of(Kind.DIRECTORY, Kind.TEXT, Kind.IMAGE);
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
 
-    enum Kind {
+    public enum Kind {
         DIRECTORY("文件夹", "", "folder"), TEXT("文本文档", ".txt", "text"),
-        IMAGE("画图文件", ".kyp", "paint"), SHORTCUT("程序快捷方式", "", "program");
-        final String label;
-        final String extension;
-        final String icon;
+        IMAGE("画图文件", ".kyp", "paint"), RAIL("铁路数据", "", "program"), SHORTCUT("程序快捷方式", "", "program");
+        public final String label;
+        public final String extension;
+        public final String icon;
         Kind(String label, String extension, String icon) {
             this.label = label;
             this.extension = extension;
@@ -45,19 +45,33 @@ final class KuaYueFiles {
         }
     }
 
-    record Entry(String id, String parent, String name, Kind kind, String content, String originalParent) { }
-    record ShortcutPosition(int column, int row) { }
+    public record Entry(String id, String parent, String name, Kind kind, String content, String originalParent) { }
+    public record ShortcutPosition(int column, int row) { }
 
+    public interface Disk {
+        byte[] desktop();
+        List<String> paths();
+        void write(byte[] bytes) throws IOException;
+    }
+    private static final String VFS = "vfs:";
+    private final Disk disk;
     private final Path file;
     private Map<String, Entry> entries = new LinkedHashMap<>();
     private List<String> clipboard = List.of();
     private boolean cut;
 
-    KuaYueFiles(Path directory, String user) throws IOException {
+    public KuaYueFiles(Path directory, String user) throws IOException {
         String key = Base64.getUrlEncoder().withoutPadding().encodeToString(user.getBytes(StandardCharsets.UTF_8));
+        disk = null;
         file = directory.resolve(key + ".json");
         if (Files.exists(file)) reload();
         else entries = systemEntries();
+    }
+
+    public KuaYueFiles(Disk disk) throws IOException {
+        this.disk = disk;
+        this.file = null;
+        reload();
     }
 
     private static LinkedHashMap<String, Entry> systemEntries() {
@@ -73,33 +87,57 @@ final class KuaYueFiles {
         return system;
     }
 
-    void reload() throws IOException {
-        if (!Files.exists(file)) return;
+    public void reload() throws IOException {
+        if (disk == null && !Files.exists(file)) return;
+        var next = validateDesktop(disk == null ? Files.readAllBytes(file) : disk.desktop());
+        if (disk != null) for (String path : disk.paths()) {
+            String parent = SYSTEM_DISK;
+            String id = "";
+            String[] parts = path.split("/");
+            for (int i = 0; i < parts.length; ++i) {
+                id += (i == 0 ? VFS : "/") + parts[i];
+                var kind = i == parts.length - 1 ? Kind.RAIL : Kind.DIRECTORY;
+                next.putIfAbsent(id, new Entry(id, parent, parts[i], kind, path, ""));
+                parent = id;
+            }
+        }
+        entries = next;
+    }
+
+    static Map<String, Entry> validateDesktop(byte[] desktop) throws IOException {
         try {
-            var loaded = JSON.fromJson(Files.readString(file), Entry[].class);
+            var loaded = desktop.length == 0 ? new Entry[0]
+                    : JSON.fromJson(new String(desktop, StandardCharsets.UTF_8), Entry[].class);
             if (loaded == null) throw new IOException("文件目录为空。");
             var next = systemEntries();
             for (var entry : loaded) {
-                if (entry == null || entry.id() == null || entry.kind() == null || entry.parent() == null
+                if (entry == null || entry.id() == null || entry.id().isBlank() || entry.kind() == null || entry.parent() == null
                         || entry.name() == null || entry.content() == null || entry.originalParent() == null
+                        || entry.id().startsWith(VFS) || entry.kind() == Kind.RAIL
                         || next.putIfAbsent(entry.id(), entry) != null) throw new IOException("文件目录记录无效。");
             }
             for (var entry : loaded) {
                 var visited = new java.util.HashSet<String>();
                 var parent = entry;
                 while (!system(parent.id())) {
-                    if (!visited.add(parent.id())) throw new IOException("文件目录包含循环引用。");
+                    if (visited.size() > 256 || !visited.add(parent.id())) throw new IOException("文件目录包含循环引用。");
                     parent = next.get(parent.parent());
                     if (parent == null || parent.kind() != Kind.DIRECTORY) throw new IOException("文件目录包含无效位置。");
                 }
             }
-            entries = next;
+            return next;
         } catch (com.google.gson.JsonParseException e) {
             throw new IOException("无法读取游戏内文件目录。", e);
         }
     }
 
     private void commit(Map<String, Entry> next) throws IOException {
+        if (disk != null) {
+            String json = JSON.toJson(next.values().stream().filter(e -> !system(e.id())).toList());
+            disk.write(json.getBytes(StandardCharsets.UTF_8));
+            entries = next;
+            return;
+        }
         Files.createDirectories(file.getParent());
         var temporary = Files.createTempFile(file.getParent(), "files-", ".tmp");
         try {
@@ -115,20 +153,20 @@ final class KuaYueFiles {
         }
     }
 
-    Entry entry(String id) { return entries.get(id); }
+    public Entry entry(String id) { return entries.get(id); }
 
-    static boolean system(String id) {
-        return ROOT.equals(id) || SYSTEM_DISK.equals(id) || FLOPPY_DRIVE.equals(id) || DESKTOP.equals(id) || DOCUMENTS.equals(id) || RECYCLE.equals(id)
+    public static boolean system(String id) {
+        return (id != null && id.startsWith(VFS)) || ROOT.equals(id) || SYSTEM_DISK.equals(id) || FLOPPY_DRIVE.equals(id) || DESKTOP.equals(id) || DOCUMENTS.equals(id) || RECYCLE.equals(id)
                 || REMOVED_SHORTCUTS.equals(id) || PLACED_SHORTCUTS.equals(id);
     }
 
-    List<Entry> children(String parent) {
+    public List<Entry> children(String parent) {
         return entries.values().stream().filter(entry -> entry.parent().equals(parent))
                 .sorted(Comparator.comparing((Entry entry) -> entry.kind() != Kind.DIRECTORY)
                         .thenComparing(Entry::name, String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
-    String location(String id) {
+    public String location(String id) {
         var parts = new ArrayList<String>();
         for (var entry = entries.get(id); entry != null; entry = entries.get(entry.parent())) {
             if (SYSTEM_DISK.equals(entry.id()) || FLOPPY_DRIVE.equals(entry.id())) {
@@ -139,7 +177,7 @@ final class KuaYueFiles {
         return String.join(" / ", parts.reversed());
     }
 
-    Entry resolveAddress(String address, String currentFolder) {
+    public Entry resolveAddress(String address, String currentFolder) {
         String path = address.strip().replace('\\', '/');
         if (path.isEmpty()) return null;
         String[] parts = path.split("/");
@@ -176,7 +214,7 @@ final class KuaYueFiles {
         return entry(current);
     }
 
-    long systemDiskUsedBytes() {
+    public long systemDiskUsedBytes() {
         long bytes = 0;
         for (Entry item : entries.values()) {
             if (!system(item.id()) && item.kind() != Kind.SHORTCUT && !inRecycle(item.id())) {
@@ -186,27 +224,27 @@ final class KuaYueFiles {
         return bytes;
     }
 
-    boolean writableFolder(String id) {
+    public boolean writableFolder(String id) {
         var entry = entries.get(id);
-        return entry != null && entry.kind() == Kind.DIRECTORY && !ROOT.equals(id) && !FLOPPY_DRIVE.equals(id)
+        return entry != null && !id.startsWith(VFS) && entry.kind() == Kind.DIRECTORY && !ROOT.equals(id) && !FLOPPY_DRIVE.equals(id)
                 && !REMOVED_SHORTCUTS.equals(id) && !PLACED_SHORTCUTS.equals(id) && !inRecycle(id);
     }
 
-    boolean recycleHasItems() {
+    public boolean recycleHasItems() {
         for (var entry : entries.values()) {
             if (entry.kind() != Kind.SHORTCUT && !RECYCLE.equals(entry.id()) && inRecycle(entry.id())) return true;
         }
         return false;
     }
 
-    boolean inRecycle(String id) {
+    public boolean inRecycle(String id) {
         for (var entry = entries.get(id); entry != null; entry = entries.get(entry.parent())) {
             if (RECYCLE.equals(entry.id())) return true;
         }
         return false;
     }
 
-    Entry create(String parent, Kind kind, String name, String content) throws IOException {
+    public Entry create(String parent, Kind kind, String name, String content) throws IOException {
         requireFolder(parent);
         if (!CREATABLE_KINDS.contains(kind)) throw new IllegalArgumentException("无法创建此类型的文件。");
         var next = new LinkedHashMap<>(entries);
@@ -217,22 +255,22 @@ final class KuaYueFiles {
         return entry;
     }
 
-    Entry createDefault(String parent, Kind kind) throws IOException {
+    public Entry createDefault(String parent, Kind kind) throws IOException {
         String name = switch (kind) {
             case DIRECTORY -> "新建文件夹";
             case TEXT -> "新建文本文档";
             case IMAGE -> "新建图画";
-            case SHORTCUT -> throw new IllegalArgumentException("无法创建此类型的文件。");
+            case RAIL, SHORTCUT -> throw new IllegalArgumentException("无法创建此类型的文件。");
         };
         return create(parent, kind, name, "");
     }
 
-    void save(String id, String content) throws IOException {
+    public void save(String id, String content) throws IOException {
         var entry = requireEditable(id);
         replace(new Entry(id, entry.parent(), entry.name(), entry.kind(), content, ""));
     }
 
-    void rename(String id, String name) throws IOException {
+    public void rename(String id, String name) throws IOException {
         var entry = requireEditable(id);
         String normalized = normalize(name, entry.kind());
         if (children(entry.parent()).stream().anyMatch(item -> !item.id().equals(id) && item.name().equalsIgnoreCase(normalized))) {
@@ -241,18 +279,18 @@ final class KuaYueFiles {
         replace(new Entry(id, entry.parent(), normalized, entry.kind(), entry.content(), ""));
     }
 
-    void copy(List<String> ids, boolean move) {
+    public void copy(List<String> ids, boolean move) {
         ids.forEach(this::requireEditable);
         clipboard = List.copyOf(ids);
         cut = move;
     }
 
-    boolean canPaste(String folder) {
+    public boolean canPaste(String folder) {
         return !clipboard.isEmpty() && writableFolder(folder)
                 && clipboard.stream().allMatch(id -> entries.containsKey(id) && !inRecycle(id));
     }
 
-    List<Entry> paste(String folder) throws IOException {
+    public List<Entry> paste(String folder) throws IOException {
         if (!canPaste(folder)) throw new IllegalArgumentException("剪贴板中没有可粘贴的文件。");
         for (var entry = entries.get(folder); entry != null; entry = entries.get(entry.parent())) {
             if (clipboard.contains(entry.id())) throw new IllegalArgumentException("不能将文件夹放进自身或其子文件夹。");
@@ -279,7 +317,7 @@ final class KuaYueFiles {
         return List.copyOf(pasted);
     }
 
-    Entry transfer(String id, String folder, String name, boolean move) throws IOException {
+    public Entry transfer(String id, String folder, String name, boolean move) throws IOException {
         var source = requireEditable(id);
         requireFolder(folder);
         for (var parent = entry(folder); parent != null; parent = entry(parent.parent())) {
@@ -303,7 +341,7 @@ final class KuaYueFiles {
         return result;
     }
 
-    Entry createExact(String parent, Kind kind, String name, String content) throws IOException {
+    public Entry createExact(String parent, Kind kind, String name, String content) throws IOException {
         String normalized = normalize(name, kind);
         if (children(parent).stream().anyMatch(item -> item.name().equalsIgnoreCase(normalized))) {
             throw new IllegalArgumentException("目标已存在。");
@@ -318,17 +356,17 @@ final class KuaYueFiles {
         return result;
     }
 
-    boolean shortcutRemoved(String programId) {
+    public boolean shortcutRemoved(String programId) {
         var entry = entries.get(shortcutId(programId));
         return entry != null && !PLACED_SHORTCUTS.equals(entry.parent());
     }
 
-    boolean shortcutPlaced(String programId) {
+    public boolean shortcutPlaced(String programId) {
         var entry = entries.get(shortcutId(programId));
         return entry != null && PLACED_SHORTCUTS.equals(entry.parent());
     }
 
-    ShortcutPosition preferredShortcutPosition(String programId) {
+    public ShortcutPosition preferredShortcutPosition(String programId) {
         var entry = entries.get(shortcutId(programId));
         if (entry == null || !PLACED_SHORTCUTS.equals(entry.parent()) || entry.content().isEmpty()) return null;
         String placement = entry.content();
@@ -348,7 +386,7 @@ final class KuaYueFiles {
         }
     }
 
-    void placeShortcut(String programId, String name, ShortcutPosition position) throws IOException {
+    public void placeShortcut(String programId, String name, ShortcutPosition position) throws IOException {
         String placement = position.column() + "," + position.row();
         replace(new Entry(shortcutId(programId), PLACED_SHORTCUTS, name, Kind.SHORTCUT, placement, ""));
     }
@@ -357,11 +395,11 @@ final class KuaYueFiles {
         return "shortcut:" + programId;
     }
 
-    void recycle(List<String> ids) throws IOException {
+    public void recycle(List<String> ids) throws IOException {
         recycle(ids, Map.of());
     }
 
-    void recycle(List<String> ids, Map<String, String> shortcuts) throws IOException {
+    public void recycle(List<String> ids, Map<String, String> shortcuts) throws IOException {
         if (ids.isEmpty() && shortcuts.isEmpty()) return;
         var next = new LinkedHashMap<>(entries);
         for (String id : ids) {
@@ -378,7 +416,7 @@ final class KuaYueFiles {
         commit(next);
     }
 
-    void restore(List<String> ids) throws IOException {
+    public void restore(List<String> ids) throws IOException {
         if (ids.isEmpty()) return;
         var next = new LinkedHashMap<>(entries);
         for (String id : ids) {
@@ -396,7 +434,7 @@ final class KuaYueFiles {
         commit(next);
     }
 
-    void emptyRecycle() throws IOException {
+    public void emptyRecycle() throws IOException {
         var next = new LinkedHashMap<>(entries);
         next.values().removeIf(entry -> entry.kind() != Kind.SHORTCUT && !RECYCLE.equals(entry.id()) && inRecycle(entry.id()));
         next.replaceAll((id, entry) -> entry.kind() == Kind.SHORTCUT && RECYCLE.equals(entry.parent())

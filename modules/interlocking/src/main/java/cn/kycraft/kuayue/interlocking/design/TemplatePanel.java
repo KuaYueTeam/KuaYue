@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 
 /** The library is shared by the station and every open template document. */
 final class TemplatePanel {
-    static final String BUILTIN = "内置库", PERSONAL = "个人库", PROJECT = "工程库", EXCHANGE = "交换文件";
+    static final String BUILTIN = "内置库", PERSONAL = "本机库", PROJECT = "工程库", EXCHANGE = "交换文件";
     private final DesignLayout ui;
     private TemplateShelf items;
     private final Selector<String> source = new Selector<>(), category = new Selector<>();
@@ -183,7 +183,7 @@ final class TemplatePanel {
         var m =
                 TreeBuilder.Menu.start()
                         .leaf("打开模板", () -> ui.attempt(() -> open(pack, src)))
-                        .leaf("复制到个人库", () -> copy(pack))
+                        .leaf("复制到本机库", () -> copy(pack))
                         .leaf(
                                 "导出到交换文件",
                                 () ->
@@ -195,7 +195,7 @@ final class TemplatePanel {
                                                                 TemplateLibrary.encode(pack))));
         if (EXCHANGE.equals(src))
             m.leaf(
-                    "导入个人库",
+                    "导入本机库",
                     () -> ui.attempt(() -> send(STORE_TEMPLATE, "", TemplateLibrary.encode(pack))));
         if (station() != null) {
             if (!PROJECT.equals(src)) m.leaf("导入或更新工程库", () -> ui.attempt(() -> publish(pack)));
@@ -268,7 +268,7 @@ final class TemplatePanel {
 
     private void copy(Pack pack) {
         ui.prompt(
-                "复制到个人库",
+                "复制到本机库",
                 pack.main().name + " 副本",
                 name -> {
                     open(pack.duplicate(name), PERSONAL);
@@ -367,7 +367,7 @@ final class TemplatePanel {
         var p = ui.project;
         if (p == null || p.edits.draft == null) return;
         if (ui.readOnly()) {
-            ui.status("请先复制到个人库");
+            ui.status("请先复制到本机库");
             return;
         }
         var t = p.edits.draft;
@@ -443,7 +443,7 @@ final class TemplatePanel {
             var t = p.edits.draft;
             if (ui.readOnly()) {
                 ui.label("只读 · " + t.name);
-                ui.button("复制到个人库", () -> copy(CombinationTemplate.export(p)));
+                ui.button("复制到本机库", () -> copy(CombinationTemplate.export(p)));
             } else if (key.equals(SELF)) {
                 property("模板 ID", t.id, v -> t.id = v);
                 property("模板名称", t.name, v -> t.name = v);

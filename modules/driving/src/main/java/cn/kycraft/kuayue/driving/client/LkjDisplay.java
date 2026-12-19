@@ -43,9 +43,13 @@ public final class LkjDisplay {
     }
 
     public static void draw(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve) {
+        draw(g,v,curve,false);
+    }
+
+    static void draw(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, boolean card) {
         g.pose().pushPose();
         g.pose().scale(SCALE, SCALE, 1);
-        drawNative(g, v, curve);
+        drawNative(g, v, curve, LkjCabSignal.NONE, card);
         g.pose().popPose();
     }
 
@@ -55,12 +59,16 @@ public final class LkjDisplay {
 
     static void drawNative(
             GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, LkjCabSignal signal) {
+        drawNative(g,v,curve,signal,false);
+    }
+
+    private static void drawNative(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, LkjCabSignal signal, boolean card) {
         if (v.maintenance().active()) {
             LkjMaintenanceLayout.draw(g, v.maintenance());
             deviceFault(g, v);
             return;
         }
-        main(g, v, curve, signal);
+        main(g, v, curve, signal, card);
         g.pose().pushPose();
         g.pose().translate(0, 0, 10);
         if (v.panels().page() == LkjPanels.Page.NONE) {
@@ -97,7 +105,7 @@ public final class LkjDisplay {
     }
 
     private static void main(
-            GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, LkjCabSignal signal) {
+            GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, LkjCabSignal signal, boolean card) {
         fill(g, 0, 0, 800, 600, 0xff808080);
         border(g, 1, 1, 798, 598, WHITE);
         border(g, 2, 2, 796, 596, SHADOW);
@@ -186,7 +194,7 @@ public final class LkjDisplay {
         routeRows(g);
         LkjRouteLayers.draw(g, v.route());
         LkjTrainPosition.draw(g, v.route());
-        LkjStatusBadges.draw(g, LkjStatusIndicators.cells(v.route(), v.parameters(false)));
+        LkjStatusBadges.draw(g, LkjStatusIndicators.cells(v.route(), v.parameters(false), card));
     }
 
     private static void curve(GuiGraphics g, LkjCurve.View curve, double maximumSpeedKph) {

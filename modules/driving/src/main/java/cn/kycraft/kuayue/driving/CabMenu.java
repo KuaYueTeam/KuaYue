@@ -267,6 +267,11 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         return p.distanceToSqr(target) <= 64;
     }
 
+    public static com.lowdragmc.lowdraglib2.gui.ui.elements.ItemSlot inventorySlot(Player p, int i) {
+        return new com.lowdragmc.lowdraglib2.gui.ui.elements.ItemSlot(
+                new net.minecraft.world.inventory.Slot(p.getInventory(), i < 27 ? i + 9 : i - 27, 0, 0));
+    }
+
     @Override
     public ModularUI createUI(Player p) {
         return cn.kycraft.kuayue.spi.ui.ClientUiHooks.create(
@@ -274,6 +279,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 p,
                 () -> {
                     var root = new UIElement().setId("cab").layout(l -> l.width(512).height(300));
+                    for (int i = 0; i < 36; i++) root.addChild(inventorySlot(p,i));
                     return ModularUI.of(UI.of(root, List.of(), s -> Size.of(512, 300)), p);
                 });
     }

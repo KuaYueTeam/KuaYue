@@ -24,7 +24,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 
-import org.jetbrains.annotations.Nullable;
+
 
 import java.util.*;
 
@@ -43,7 +43,6 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
         FIELD
     }
 
-    @Nullable private final SurveyDesignEditor designEditor;
     final Kind kind;
     final ItemStack owner;
     final SimpleContainer slots;
@@ -69,20 +68,15 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
     private boolean loading;
     private int page;
 
-    public static void register(@Nullable SurveyDesignEditor designEditor) {
+    public static void register() {
         PlayerUIMenuType.register(FIELD, p -> new PaperMenu(p, Kind.FIELD));
         PlayerUIMenuType.register(PLAN, p -> new PaperMenu(p, Kind.PLAN));
-        PlayerUIMenuType.register(ATLAS, p -> new PaperMenu(p, Kind.ATLAS, designEditor));
+        PlayerUIMenuType.register(ATLAS, p -> new PaperMenu(p, Kind.ATLAS));
         PlayerUIMenuType.register(PRINT, p -> new PaperMenu(p, Kind.PRINT));
         PlayerUIMenuType.register(DESK, p -> new PaperMenu(p, Kind.DESK));
     }
 
     PaperMenu(Player player, Kind kind) {
-        this(player, kind, null);
-    }
-
-    PaperMenu(Player player, Kind kind, @Nullable SurveyDesignEditor designEditor) {
-        this.designEditor = designEditor;
         this.kind = kind;
         if (player.level().isClientSide) {
             PaperArchive.VIEW.clear();
@@ -307,10 +301,6 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
             return;
         }
         if (kind == Kind.ATLAS) {
-            if (action.equals("design")) {
-                if (designEditor != null) designEditor.open(player);
-                return;
-            }
             if (action.equals("next")
                     || action.equals("prev")
                     || action.equals("addPage")

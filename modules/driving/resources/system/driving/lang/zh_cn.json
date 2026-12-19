@@ -479,7 +479,7 @@
   "workspace.kuayue.error.card_holder_offline": "卡片持有人或槽位已离线",
   "workspace.kuayue.error.card_removed": "原槽位卡片已被替换或移走",
   "workspace.kuayue.error.card_replaced": "原槽位卡片已被替换",
-  "workspace.kuayue.error.card_required": "请在主手持有 LKJ IC 卡",
+  "workspace.kuayue.error.card_required": "请插入 LKJ IC 卡",
   "workspace.kuayue.error.card_identity_invalid": "卡片身份无效",
   "workspace.kuayue.error.survey_slot_invalid": "打开时的测绘文件槽位已失效",
   "workspace.kuayue.error.survey_unreadable": "测绘文件不可读取",

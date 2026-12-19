@@ -152,7 +152,14 @@ public final class RelayEquipment {
         return t.hasUUID(key) ? t.getUUID(key) : null;
     }
 
-    static String print(ServerPlayer player, String name, InterlockingProject p) {
+    static String print(ServerPlayer player, String name, InterlockingProject project,
+                        cn.kycraft.kuayue.storage.Workstation computer) {
+        var result = new StringBuilder();
+        computer.printPair(() -> preparePrint(player, name, project, result));
+        return result.toString();
+    }
+
+    private static List<ItemStack> preparePrint(ServerPlayer player, String name, InterlockingProject p, StringBuilder result) {
         if (p.edits.panels.isEmpty()) {
             for (var doc : p.sheets)
                 if (doc.stationId() != null) {
@@ -169,22 +176,17 @@ public final class RelayEquipment {
         String stationName = name.isBlank() ? p.sheets.getFirst().name() : name;
         String hash = planDigest(plan, dimension, stationName);
         var world = RelayWorld.get(player.serverLevel());
-        RelayPlant existing = null;
-        for (var candidate : world.plants.values()) {
-            if (dimension.equals(candidate.dimension) && hash.equals(candidate.contentHash)) {
-                existing = candidate;
-                break;
-            }
-        }
+        var existing = world.existing(dimension, hash);
         RelayPlant station;
         if (existing != null) {
             station = existing;
         } else {
             station = new RelayPlant(UUID.randomUUID(), stationName, dimension, plan, hash);
             world.plants.put(station.id, station);
-            world.pruneUnplaced(player.serverLevel());
+            world.archiveUnplaced();
             world.setDirty();
         }
+        var outputs = new ArrayList<ItemStack>();
         for (var item : List.of(indoor, desk)) {
             var stack = new ItemStack(item);
             CustomData.update(
@@ -194,13 +196,14 @@ public final class RelayEquipment {
                         t.putUUID("Station", station.id);
                         t.putString("Name", station.name);
                     });
-            give(player, stack);
+            outputs.add(stack);
         }
-        return (existing != null ? "已复用图纸 · " : "已出两张图纸 · ")
+        result.append((existing != null ? "已复用图纸 · " : "已出两张图纸 · ")
                 + plan.racks
                 + " 架 · "
                 + plan.list.size()
-                + " 只继电器";
+                + " 只继电器");
+        return outputs;
     }
 
     private static String planDigest(RelayPlan plan, String dimension, String name) {

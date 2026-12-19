@@ -26,7 +26,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
-final class TicketOfficeComputer extends HorizontalDirectionalBlock {
+public final class TicketOfficeComputer extends HorizontalDirectionalBlock implements net.minecraft.world.level.block.EntityBlock {
     private static final VoxelShape[] SHAPES = new VoxelShape[4];
     static {
         for (Direction facing : Direction.Plane.HORIZONTAL) {
@@ -44,7 +44,7 @@ final class TicketOfficeComputer extends HorizontalDirectionalBlock {
     private static final String ID = "computer";
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("kuayue");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("kuayue");
-    static final DeferredBlock<TicketOfficeComputer> BLOCK =
+    public static final DeferredBlock<TicketOfficeComputer> BLOCK =
             BLOCKS.registerBlock(ID, TicketOfficeComputer::new, BlockBehaviour.Properties.of().strength(1.2f).noOcclusion());
     private static final DeferredItem<BlockItem> ITEM = ITEMS.registerSimpleBlockItem(BLOCK);
 
@@ -70,7 +70,23 @@ final class TicketOfficeComputer extends HorizontalDirectionalBlock {
     }
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
-        return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
+        var level = context.getLevel();
+        var pos = context.getClickedPos();
+        var facing = context.getHorizontalDirection().getOpposite();
+        var tower = pos.relative(facing.getClockWise());
+        if (!level.hasChunkAt(tower) || occupiedByTower(level, pos) || occupiedByTower(level, tower)
+                || level.getBlockEntity(tower) instanceof OfficeDevice) return null;
+        return defaultBlockState().setValue(FACING, facing);
+    }
+
+    static boolean occupiedByTower(Level level, BlockPos pos) {
+        for (var facing : Direction.Plane.HORIZONTAL) {
+            var monitor = pos.relative(facing.getCounterClockWise());
+            if (!level.hasChunkAt(monitor)) continue;
+            var state = level.getBlockState(monitor);
+            if (state.is(BLOCK.get()) && state.getValue(FACING) == facing) return true;
+        }
+        return false;
     }
 
     @Override protected BlockState rotate(BlockState state, Rotation rotation) {
@@ -95,9 +111,36 @@ final class TicketOfficeComputer extends HorizontalDirectionalBlock {
         };
     }
 
+    @Override public OfficeDevice newBlockEntity(BlockPos pos, BlockState state) { return new OfficeDevice(pos, state); }
+
+    @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state,
+                                       net.minecraft.world.entity.LivingEntity placer, net.minecraft.world.item.ItemStack stack) {
+        if (!level.isClientSide && level.getBlockEntity(pos) instanceof OfficeDevice pc) {
+            pc.unpack(stack);
+            pc.setChanged();
+        }
+    }
+
+    @Override protected java.util.List<net.minecraft.world.item.ItemStack> getDrops(BlockState state,
+            net.minecraft.world.level.storage.loot.LootParams.Builder params) {
+        var drops = super.getDrops(state, params);
+        if (params.getOptionalParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_ENTITY)
+                instanceof OfficeDevice pc)
+            for (var item : drops) if (item.is(ITEM.get())) pc.pack(item);
+        return drops;
+    }
+
+    @Override protected net.minecraft.world.ItemInteractionResult useItemOn(net.minecraft.world.item.ItemStack stack,
+            BlockState state, Level level, BlockPos pos, Player player, net.minecraft.world.InteractionHand hand, BlockHitResult hit) {
+        if (stack.getItem() instanceof ComputerHardware.Floppy)
+            return net.minecraft.world.ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
+        return net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+    }
+
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                                                         Player player, BlockHitResult hit) {
-        if (level.isClientSide) TicketOfficeComputerPanel.open(pos, state.getValue(FACING));
+        if (player instanceof net.minecraft.server.level.ServerPlayer server
+                && level.getBlockEntity(pos) instanceof OfficeDevice pc) ComputerNetwork.show(server, pc, "open", "");
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 }

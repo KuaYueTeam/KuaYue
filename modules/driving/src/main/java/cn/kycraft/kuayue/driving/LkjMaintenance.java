@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.driving;
 
 import cn.kycraft.kuayue.driving.card.*;
 import cn.kycraft.kuayue.storage.WorkFiles;
+import cn.kycraft.kuayue.storage.Workstation;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
@@ -9,7 +10,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.*;
 
-/** One transfer workflow per physical display, with an explicitly bound owner's card slot. */
+/** One transfer workflow per physical display, using the screen's physical card slot. */
 public final class LkjMaintenance {
     public record Row(String name, int size, long modified, boolean selected, boolean completed) {}
 
@@ -197,6 +198,10 @@ public final class LkjMaintenance {
     private final Set<String> selected = new LinkedHashSet<>(), done = new HashSet<>();
 
     public void open(ServerPlayer player, WorkFiles device) {
+        open(player, device, null);
+    }
+
+    public void open(ServerPlayer player, WorkFiles device, Workstation.Reader reader) {
         if (active) return; // A second observer cannot replace the shared workflow or its card.
         active = true;
         ownerId = player == null ? null : player.getUUID();
@@ -205,13 +210,31 @@ public final class LkjMaintenance {
         source(false, device.list());
         transferVisible = false;
         confirmation = message = "";
-        bindCard(player);
+        bindCard(reader);
     }
 
-    private void bindCard(ServerPlayer player) {
+    void changedCard(ServerPlayer player, Workstation.Reader reader) {
+        if (!active) return;
+        boolean interrupted = running;
+        if (interrupted) {
+            running = false;
+            ACTIVE.remove(this);
+            server = null;
+            device = null;
+            changed = null;
+        }
+        confirmation = "";
+        transferVisible = false;
+        source(download, download ? List.of() : rows);
+        bindCard(reader);
+        if (download && card != null) refresh(player.getServer(), null);
+        if (interrupted) message = "IC 卡已更换；已中断，完成 " + completed + " / " + queue.size();
+    }
+
+    private void bindCard(Workstation.Reader reader) {
         card = null;
         try {
-            card = BoundItemSlot.bind(player);
+            card = BoundItemSlot.bind(reader);
             message = "";
         } catch (RuntimeException ex) {
             message = "读卡错误！";
@@ -249,7 +272,10 @@ public final class LkjMaintenance {
             if (!decision) return;
             try {
                 requireOperation();
-                if (operation.equals("erase")) LkjCardService.erase(player.getServer(), card);
+                if (operation.equals("erase")) {
+                    if (card == null) throw new IllegalArgumentException("请插入 LKJ 卡");
+                    LkjCardService.erase(player.getServer(), card);
+                }
                 else if (operation.equals("delete")) {
                     for (var name : selected) device.delete(name);
                     changed.run();
@@ -491,7 +517,7 @@ public final class LkjMaintenance {
                 !confirmation.isEmpty(),
                 reloadPending,
                 message,
-                card == null ? "未绑定卡片" : card.cardId() + " / 槽" + card.slot(),
+                card == null ? "未绑定卡片" : card.cardId().toString(),
                 focus,
                 choosingFiles,
                 confirmAccept,

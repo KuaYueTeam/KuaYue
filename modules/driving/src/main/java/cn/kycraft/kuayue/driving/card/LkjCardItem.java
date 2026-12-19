@@ -7,7 +7,8 @@ import net.minecraft.world.item.component.CustomData;
 
 import java.util.UUID;
 
-public final class LkjCardItem extends Item {
+public final class LkjCardItem extends Item implements cn.kycraft.kuayue.storage.Workstation.Card {
+    public UUID initialize(ItemStack stack) { return identity(stack, true); }
     public LkjCardItem(Properties properties) {
         super(properties.stacksTo(1));
     }

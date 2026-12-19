@@ -176,7 +176,7 @@ class DeviceProtocolTest {
                         7,
                         List.of(
                                 new EquipmentPackets.Indicator(
-                                        0, UUID.randomUUID(), DeviceRuntime.Lamp.ACTIVE),
+                                        0, UUID.randomUUID(), DeviceRuntime.Lamp.ACTIVE, true),
                                 new EquipmentPackets.Indicator(
                                         6, UUID.randomUUID(), DeviceRuntime.Lamp.FAULT)));
         var b = LkjCurveIntegrationTest.buffer();

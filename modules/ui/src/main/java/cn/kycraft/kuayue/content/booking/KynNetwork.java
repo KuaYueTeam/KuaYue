@@ -18,41 +18,41 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import java.util.WeakHashMap;
 
-final class KynNetwork {
+public final class KynNetwork {
     private static final Map<Connection, CompoundTag> INBOX = new WeakHashMap<>();
 
-    record Request(String message) implements CustomPacketPayload {
-        static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_request"));
+    public record Request(String message) implements CustomPacketPayload {
+        public static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_request"));
         @Override public Type<Request> type() { return TYPE; }
     }
 
-    record PostRequest(String message) implements CustomPacketPayload {
-        static final Type<PostRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_post"));
+    public record PostRequest(String message) implements CustomPacketPayload {
+        public static final Type<PostRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_post"));
         @Override public Type<PostRequest> type() { return TYPE; }
     }
 
-    record Snapshot(CompoundTag data) implements CustomPacketPayload {
-        static final Type<Snapshot> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_snapshot"));
+    public record Snapshot(CompoundTag data) implements CustomPacketPayload {
+        public static final Type<Snapshot> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_snapshot"));
         @Override public Type<Snapshot> type() { return TYPE; }
     }
 
-    record MailRequest(String action, String target, String subject, String body) implements CustomPacketPayload {
-        static final Type<MailRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_mail"));
+    public record MailRequest(String action, String target, String subject, String body) implements CustomPacketPayload {
+        public static final Type<MailRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_mail"));
         @Override public Type<MailRequest> type() { return TYPE; }
     }
 
-    record MailReply(CompoundTag data) implements CustomPacketPayload {
-        static final Type<MailReply> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_mail_reply"));
+    public record MailReply(CompoundTag data) implements CustomPacketPayload {
+        public static final Type<MailReply> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_mail_reply"));
         @Override public Type<MailReply> type() { return TYPE; }
     }
 
-    record MessengerRequest(String target, String message) implements CustomPacketPayload {
-        static final Type<MessengerRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_messenger"));
+    public record MessengerRequest(String target, String message) implements CustomPacketPayload {
+        public static final Type<MessengerRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_messenger"));
         @Override public Type<MessengerRequest> type() { return TYPE; }
     }
 
-    record MessengerReply(CompoundTag data) implements CustomPacketPayload {
-        static final Type<MessengerReply> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_messenger_reply"));
+    public record MessengerReply(CompoundTag data) implements CustomPacketPayload {
+        public static final Type<MessengerReply> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("kuayue", "kyn_messenger_reply"));
         @Override public Type<MessengerReply> type() { return TYPE; }
     }
 
@@ -61,7 +61,7 @@ final class KynNetwork {
     private static final Map<ServerPlayer, Integer> PRESENCE = new WeakHashMap<>();
     private static final Map<ServerPlayer, Long> LAST_MESSAGE = new WeakHashMap<>();
 
-    static synchronized CompoundTag takeMail(Connection connection) { return MAIL.remove(connection); }
+    public static synchronized CompoundTag takeMail(Connection connection) { return MAIL.remove(connection); }
 
     private static synchronized void receiveMail(Connection connection, CompoundTag data) {
         var previous = MAIL.get(connection);
@@ -71,7 +71,7 @@ final class KynNetwork {
         MAIL.put(connection, data);
     }
 
-    static synchronized List<CompoundTag> drainMessages(Connection connection) {
+    public static synchronized List<CompoundTag> drainMessages(Connection connection) {
         var queue = MESSAGES.remove(connection);
         return queue == null ? List.of() : List.copyOf(queue);
     }
@@ -170,7 +170,7 @@ final class KynNetwork {
         INBOX.put(connection, data);
     }
 
-    static synchronized CompoundTag snapshot(Connection connection) {
+    public static synchronized CompoundTag snapshot(Connection connection) {
         return INBOX.get(connection);
     }
 }

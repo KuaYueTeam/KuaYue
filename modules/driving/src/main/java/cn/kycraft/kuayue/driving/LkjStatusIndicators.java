@@ -38,6 +38,10 @@ public final class LkjStatusIndicators {
     private LkjStatusIndicators() {}
 
     public static List<Cell> cells(LkjRouteView route, LkjSettings settings) {
+        return cells(route, settings, false);
+    }
+
+    public static List<Cell> cells(LkjRouteView route, LkjSettings settings, boolean card) {
         var operating = route.operatingState();
         boolean bound = route.bound();
         boolean braking = bound && route.status().equals(LkjMonitorHost.Status.BRAKING.name());
@@ -60,7 +64,7 @@ public final class LkjStatusIndicators {
                         bound,
                         authorized ? Palette.GREEN_BLUE : Palette.RED_YELLOW),
                 cell(configured ? category : "货本", configured, Palette.GREEN_BLUE),
-                dark("IC卡"),
+                cell("IC卡", card, Palette.GREEN_BLUE),
                 dark("A机"), // No redundant A/B-host switching; independent hosts are not A/B.
                 // Manufacturer TYX-II V1.2 figures 2-7/2-9/2-11: input permission lights
                 // the red/yellow cell; its retained effective number is a separate value.

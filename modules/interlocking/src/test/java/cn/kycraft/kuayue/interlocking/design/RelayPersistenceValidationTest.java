@@ -22,6 +22,26 @@ class RelayPersistenceValidationTest {
     }
 
     @Test
+    void aDrawingLeftInAPrinterCanBeRecoveredAfterCacheEvictionAndSave() {
+        var world = new RelayWorld();
+        var plan = plan();
+        String dimension = "minecraft:overworld";
+        for (int i = 0; i <= RelayWorld.MAX_UNPLACED_PLANTS; i++) {
+            var id = new UUID(1, i);
+            world.plants.put(id, new RelayPlant(id, "Qinghe", dimension, plan, "hash" + i));
+        }
+        world.archiveUnplaced();
+        assertFalse(world.plants.containsKey(new UUID(1, 0)));
+        var restored = RelayWorld.load(world.save(new CompoundTag(), null), null);
+        var first = restored.resolve(new UUID(1, 0));
+        assertEquals("hash0", first.contentHash);
+        assertSame(first, restored.existing(dimension, "hash0"));
+        assertEquals(new UUID(1, 1), restored.existing(dimension, "hash1").id);
+        assertEquals(RelayWorld.MAX_UNPLACED_PLANTS + 1,
+                restored.save(new CompoundTag(), null).getList("Plants", Tag.TAG_COMPOUND).size());
+    }
+
+    @Test
     void badPlantIsInactiveAndItsOriginalDataSurvivesRepeatedSaves() {
         var good = new RelayPlant(UUID.randomUUID(), "Good", "minecraft:overworld", plan()).save();
         var bad = good.copy();

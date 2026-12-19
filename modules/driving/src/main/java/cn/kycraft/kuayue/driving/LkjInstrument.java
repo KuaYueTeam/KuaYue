@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.driving;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.ItemStack;
+import cn.kycraft.kuayue.storage.Workstation;
+import cn.kycraft.kuayue.driving.card.LkjCardItem;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.*;
@@ -11,6 +14,46 @@ public final class LkjInstrument implements InstrumentRuntime {
     private final LkjDisplayState state = new LkjDisplayState();
     private final LkjSession session = state.session;
     private Context context;
+    private final DisplayReader reader = new DisplayReader();
+
+    /** Keep the entire card stack, including custom names, in this removable display. */
+    private static final class DisplayReader implements Workstation.Reader {
+        CompoundTag saved;
+        ItemStack stack = ItemStack.EMPTY;
+        long revision;
+        public long revision() { return revision; }
+        public boolean connected() { return true; }
+        public ItemStack card() { return stack; }
+
+        void load(ServerPlayer player) {
+            if (saved != null && stack.isEmpty())
+                stack = ItemStack.parseOptional(player.registryAccess(), saved);
+        }
+    }
+
+    public boolean cardInserted() { return reader.saved != null; }
+
+    private void exchangeCard(ServerPlayer player) {
+        var menu = player.containerMenu;
+        var carried = menu.getCarried();
+        reader.load(player);
+        if (cardInserted()) {
+            if (!carried.isEmpty() || reader.stack.isEmpty()) return;
+            menu.setCarried(reader.stack);
+            reader.saved = null;
+            reader.stack = ItemStack.EMPTY;
+        } else {
+            if (!(carried.getItem() instanceof LkjCardItem) || carried.getCount() != 1) return;
+            LkjCardItem.identity(carried, true);
+            reader.saved = (CompoundTag) carried.save(player.registryAccess());
+            reader.stack = carried;
+            menu.setCarried(ItemStack.EMPTY);
+        }
+        reader.revision++;
+        session.epoch++;
+        session.maintenance.changedCard(player, reader);
+        menu.broadcastChanges();
+    }
 
     private static final class Observer {
         final LkjCurveSync.Sender sender = new LkjCurveSync.Sender();
@@ -24,6 +67,7 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public LkjInstrument(UUID id, CompoundTag data) {
         this.id = id;
+        if (data.contains("Card", net.minecraft.nbt.Tag.TAG_COMPOUND)) reader.saved = data.getCompound("Card").copy();
         if (data.hasUUID("Host")) state.displayHostId = data.getUUID("Host");
     }
 
@@ -100,6 +144,10 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public void action(ServerPlayer player, String action, int value) {
         now = player.level().getGameTime();
+        if ("lkj_card_slot".equals(action)) {
+            exchangeCard(player);
+            return;
+        }
         var before = interactionContext();
         apply(player, action, value);
         if (!before.equals(interactionContext()) || action.equals("confirm")) session.epoch++;
@@ -247,7 +295,8 @@ public final class LkjInstrument implements InstrumentRuntime {
             session.panels.notice(error);
             return;
         }
-        session.maintenance.open(player, host.fileArea());
+        reader.load(player);
+        session.maintenance.open(player, host.fileArea(), reader);
         session.maintenance.operationError(() -> maintenanceError(host));
         session.maintenance.target(
                 () ->
@@ -287,6 +336,7 @@ public final class LkjInstrument implements InstrumentRuntime {
             buffer.readBytes(bytes);
             var tag = new CompoundTag();
             tag.putByteArray("View", bytes);
+            tag.putBoolean("Card", cardInserted());
             var rows = new net.minecraft.nbt.ListTag();
             for (var host : hosts) {
                 var row = new CompoundTag();
@@ -306,6 +356,7 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public CompoundTag save() {
         var data = new CompoundTag();
+        if (cardInserted()) data.put("Card", reader.saved.copy());
         if (state.displayHostId != null) data.putUUID("Host", state.displayHostId);
         return data;
     }

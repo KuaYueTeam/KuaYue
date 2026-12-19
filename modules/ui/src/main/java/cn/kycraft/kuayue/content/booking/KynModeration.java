@@ -8,7 +8,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
-record KynModeration(Action action, boolean admin, String authority, String reason, long expires) {
+public record KynModeration(Action action, boolean admin, String authority, String reason, long expires) {
     enum Action {
         GRANT("授予管理员权限"), REVOKE("撤销管理员权限"), KICK("踢出服务器"), BAN("封禁账号");
 
@@ -18,7 +18,7 @@ record KynModeration(Action action, boolean admin, String authority, String reas
 
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu年M月d日 HH:mm");
 
-    KynModeration {
+    public KynModeration {
         authority = KynFeed.clean(authority, 64);
         var plainReason = KynFeed.clean(reason, 513);
         reason = plainReason.codePointCount(0, plainReason.length()) > 512
@@ -38,7 +38,7 @@ record KynModeration(Action action, boolean admin, String authority, String reas
         };
     }
 
-    String edition() {
+    public String edition() {
         return switch (kind()) {
             case PERSONNEL -> "KYN 公告栏　人事变动";
             case ADMIN_DISCIPLINE -> "KYN 公告栏　纪律通报";
@@ -48,7 +48,7 @@ record KynModeration(Action action, boolean admin, String authority, String reas
 
     String summary(String name) { return "服务器记录显示，已对 " + name + " 执行「" + action.label + "」。"; }
 
-    List<String> paragraphs(KynFeed.Entry article) {
+    public List<String> paragraphs(KynFeed.Entry article) {
         var sections = new ArrayList<String>();
         String time = time(article.time());
         if (kind() == KynFeed.Kind.PERSONNEL) {

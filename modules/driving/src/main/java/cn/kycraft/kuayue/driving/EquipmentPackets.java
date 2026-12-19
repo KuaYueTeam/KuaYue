@@ -61,7 +61,11 @@ public final class EquipmentPackets {
         }
     }
 
-    public record Indicator(int slot, UUID device, DeviceRuntime.Lamp lamp) {
+    public record Indicator(int slot, UUID device, DeviceRuntime.Lamp lamp, boolean card) {
+        public Indicator(int slot, UUID device, DeviceRuntime.Lamp lamp) {
+            this(slot, device, lamp, false);
+        }
+
         public Indicator {
             if (slot < 0) throw new IllegalArgumentException("Invalid indicator slot");
             Objects.requireNonNull(device);
@@ -199,6 +203,7 @@ public final class EquipmentPackets {
             b.writeVarInt(indicator.slot());
             b.writeUUID(indicator.device());
             b.writeEnum(indicator.lamp());
+            b.writeBoolean(indicator.card());
         }
     }
 
@@ -211,7 +216,7 @@ public final class EquipmentPackets {
         for (int i = 0; i < count; i++)
             indicators.add(
                     new Indicator(
-                            b.readVarInt(), b.readUUID(), b.readEnum(DeviceRuntime.Lamp.class)));
+                            b.readVarInt(), b.readUUID(), b.readEnum(DeviceRuntime.Lamp.class), b.readBoolean()));
         return new Indicators(entity, position, capacity, indicators);
     }
 }

@@ -10,7 +10,14 @@ public class VfsWorkVolume implements WorkVolume {
     private final UUID id;
     private final VirtualFileSystem files;
 
+    private final Set<String> reserved;
+
     public VfsWorkVolume(UUID id, VirtualFileSystem files) {
+        this(id, files, Set.of());
+    }
+
+    private VfsWorkVolume(UUID id, VirtualFileSystem files, Set<String> reserved) {
+        this.reserved = reserved;
         this.id = Objects.requireNonNull(id);
         this.files = Objects.requireNonNull(files);
     }
@@ -19,17 +26,36 @@ public class VfsWorkVolume implements WorkVolume {
         return id;
     }
 
-    private static VfsPath path(String value) throws IOException {
+    /** Borrow the disk without giving applications access to system files or ownership of the mount. */
+    public WorkVolume excludingRoots(String... names) {
+        var blocked = new HashSet<>(reserved);
+        Collections.addAll(blocked, names);
+        return new VfsWorkVolume(id, files, Set.copyOf(blocked)) {
+            @Override public void close() {}
+        };
+    }
+
+    private boolean visible(VfsPath path) {
+        return path.isRoot() || !reserved.contains(path.segments().getFirst());
+    }
+
+    private VfsPath path(String value) throws IOException {
         try {
             if (value == null || value.isBlank() || value.startsWith("/"))
                 throw new VfsInvalidPathException("A work-disk path must be relative");
             var path = VfsPath.of(value).requirePortable();
             if (path.isRoot())
                 throw new VfsInvalidPathException("A work-disk path must identify an entry");
+            if (!visible(path)) throw new IOException("此目录由电脑管理，请选择其他目录");
             return path;
         } catch (IllegalArgumentException invalid) {
             throw new IOException(invalid.getMessage(), invalid);
         }
+    }
+
+    public List<String> paths() throws IOException {
+        return io(() -> files.walk(VfsPath.ROOT).stream().filter(this::visible).filter(files::isRegularFile)
+                .map(VfsPath::toString).sorted().toList());
     }
 
     public byte[] read(String path) throws IOException {

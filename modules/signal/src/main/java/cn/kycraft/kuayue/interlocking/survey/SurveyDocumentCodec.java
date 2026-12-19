@@ -13,11 +13,33 @@ import net.minecraft.nbt.*;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.*;
+import java.io.*;
 import java.util.function.Function;
 
 /** The sole NBT schema for drawings, geometry, field context and stock previews. */
 public final class SurveyDocumentCodec {
     private SurveyDocumentCodec() {}
+
+    static byte[] encodeScan(List<SurveyDocument> sheets, SurveyDocument atlas) throws IOException {
+        var root = new CompoundTag();
+        var pages = new ListTag();
+        for (var sheet : sheets) pages.add(SurveyDocumentCodec.encode(sheet));
+        root.put("Sheets", pages);
+        if (atlas != null) root.put("Atlas", SurveyDocumentCodec.encode(atlas));
+        var bytes = new ByteArrayOutputStream();
+        NbtIo.writeCompressed(root, bytes);
+        return bytes.toByteArray();
+    }
+
+    static SurveyScan.Scan decodeScan(byte[] data) throws IOException {
+        var root = NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.create(256L << 20));
+        var list = root.getList("Sheets", Tag.TAG_COMPOUND);
+        boolean atlas = root.contains("Atlas", Tag.TAG_COMPOUND);
+        if (list.isEmpty() || list.size() > (atlas ? AtlasPages.SIZE * AtlasPages.LIMIT : 1))
+            throw new IOException("扫描件无效");
+        return new SurveyScan.Scan(list.stream().map(t -> SurveyDocumentCodec.decode((CompoundTag)t)).toList(),
+                atlas ? SurveyDocumentCodec.decode(root.getCompound("Atlas")) : null);
+    }
 
     private static UUID uuid(CompoundTag t, String key) {
         return t.hasUUID(key) ? t.getUUID(key) : null;

@@ -79,8 +79,16 @@ public final class CabLayout {
     }
 
     public static void drawLkj(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve) {
+        drawLkj(g, v, curve, false);
+    }
+
+    static boolean cardHit(float x, float y) {
+        return x >= 256 && x < 268 && y >= 55 && y < 137;
+    }
+
+    static void drawLkj(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, boolean card) {
         rect(g, 0, 0, 256, HEIGHT, 0xff28292c);
-        LkjDisplay.draw(g, v, curve);
+        LkjDisplay.draw(g, v, curve, card);
         for (var k : KEYS) {
             atlas(
                     g,

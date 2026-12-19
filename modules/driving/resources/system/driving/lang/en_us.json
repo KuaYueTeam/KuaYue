@@ -479,7 +479,7 @@
   "workspace.kuayue.error.card_holder_offline": "The card holder or bound slot is unavailable.",
   "workspace.kuayue.error.card_removed": "The card in the bound slot was replaced or removed.",
   "workspace.kuayue.error.card_replaced": "The card in the bound slot was replaced.",
-  "workspace.kuayue.error.card_required": "Hold an LKJ IC card in your main hand.",
+  "workspace.kuayue.error.card_required": "Insert an LKJ IC card.",
   "workspace.kuayue.error.card_identity_invalid": "Invalid card identity.",
   "workspace.kuayue.error.survey_slot_invalid": "The survey document in the bound slot is no longer valid.",
   "workspace.kuayue.error.survey_unreadable": "The survey document could not be read.",

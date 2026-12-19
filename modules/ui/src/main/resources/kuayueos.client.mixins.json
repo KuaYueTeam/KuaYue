@@ -4,7 +4,7 @@
   "package": "cn.kycraft.kuayue.content.booking.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": ["KynTrainCollisionMixin", "KynOperatorMixin", "KynKickCommandMixin", "KynBanCommandMixin"],
-  "client": ["WorkstationScreenFailureMixin"],
+  "client": ["client.WorkstationScreenFailureMixin", "client.ComputerFrameMixin"],
   "injectors": {
     "defaultRequire": 1
   }

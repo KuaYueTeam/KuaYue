@@ -133,6 +133,30 @@ class LkjWorkspaceTest {
     }
 
     @Test
+    void swappingIdleReaderClearsOnlyTheCardDirectory() throws Exception {
+        var host = new Host();
+        host.volume.write("lkj/default/output/a.dat", new byte[] {1});
+        host.card.put("old.dat", new byte[] {2});
+        var workspace = new LkjWorkspace(host, true);
+        var original = workspace.snapshot();
+        assertEquals("old.dat", original.files().getFirst().name());
+        host.valid = false;
+        workspace.mediaChanged();
+        var empty = workspace.snapshot();
+        assertTrue(empty.files().isEmpty());
+        assertEquals(0, empty.cardContainerBytes());
+        assertEquals(original.disk(), empty.disk());
+        host.card.clear();
+        host.card.put("new.dat", new byte[] {3, 4});
+        host.valid = true;
+        workspace.mediaChanged();
+        var next = workspace.snapshot();
+        assertEquals("new.dat", next.files().getFirst().name());
+        assertEquals(host.card.size(), next.cardContainerBytes());
+        assertEquals(original.disk(), next.disk());
+    }
+
+    @Test
     void replacingBoundCardStopsFurtherWrites() throws Exception {
         var host = new Host();
         host.volume.write("lkj/default/output/a.dat", new byte[] {1});

@@ -2,14 +2,8 @@ package cn.kycraft.kuayue.driving.card;
 
 import cn.kycraft.kuayue.storage.WorkFiles;
 
-
-import cn.kycraft.kuayue.storage.WorkVolume;
-
-import cn.kycraft.kuayue.driving.data.*;
-
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
-
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
@@ -56,9 +50,5 @@ public final class LkjCardService {
             throws IOException {
         var p = path(server, slot);
         return Files.exists(p) ? Files.size(p) : 0;
-    }
-
-    public static WorkVolume playerVolume(MinecraftServer server, UUID player) {
-        return cn.kycraft.kuayue.storage.PlayerWorkVolumes.open(server, player);
     }
 }

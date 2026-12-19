@@ -8,10 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-final class KynFeed {
-    static final int LIMIT = 24;
+public final class KynFeed {
+    public static final int LIMIT = 24;
 
-    enum Kind {
+    public enum Kind {
         TRAFFIC("信号灯前排起长队", "有列车在信号机前等候超过一分钟。乘客把这段额外停车时间称为观景环节。", 8),
         RUN_OVER("列车线路发生行车事故", "一位玩家在游戏内被列车撞倒。站务提醒，请勿将铁路用作步行捷径。", 3),
         COLLISION("列车碰撞快报", "两列车对停车位置达成了过于一致的意见。具体影响以现场调度为准。", 4),
@@ -26,8 +26,8 @@ final class KynFeed {
         AD("分类广告", "", 0),
         POST("玩家发帖", "", 0);
 
-        final String headline, story;
-        final int photo;
+        public final String headline, story;
+        public final int photo;
         Kind(String headline, String story, int photo) {
             this.headline = headline;
             this.story = story;
@@ -35,7 +35,7 @@ final class KynFeed {
         }
     }
 
-    record Entry(String id, Kind kind, String text, long time, UUID subject, int deaths, String incident,
+    public record Entry(String id, Kind kind, String text, long time, UUID subject, int deaths, String incident,
                  KynModeration moderation) {
         Entry(String id, Kind kind, String text, long time, UUID subject, int deaths, String incident) {
             this(id, kind, text, time, subject, deaths, incident, null);
@@ -48,7 +48,7 @@ final class KynFeed {
             this(UUID.randomUUID().toString(), kind, clean(text, 140), System.currentTimeMillis(), null, 0);
         }
 
-        String headline() {
+        public String headline() {
             if (moderation != null) return moderation.heading(text);
             return switch (kind) {
                 case ODDITY -> KynOddity.fromId(text).headline;
@@ -58,19 +58,19 @@ final class KynFeed {
             };
         }
 
-        String story() {
+        public String story() {
             if (moderation != null) return moderation.summary(text);
             return kind == Kind.ODDITY ? KynOddity.fromId(text).story : kind.story;
         }
 
-        boolean memorial() { return kind == Kind.OBITUARY || kind == Kind.RECOVERY; }
+        public boolean memorial() { return kind == Kind.OBITUARY || kind == Kind.RECOVERY; }
 
-        boolean fullArticle() { return kind == Kind.OBITUARY || moderation != null; }
+        public boolean fullArticle() { return kind == Kind.OBITUARY || moderation != null; }
 
-        String detail() { return kind == Kind.ODDITY || memorial() || moderation != null ? "" : text; }
+        public String detail() { return kind == Kind.ODDITY || memorial() || moderation != null ? "" : text; }
     }
 
-    static String clean(String text, int limit) {
+    public static String clean(String text, int limit) {
         String clean = text.replaceAll("[\\p{Cntrl}\\p{Cf}§]+", " ").strip();
         return clean.substring(0, clean.offsetByCodePoints(0, Math.min(limit, clean.codePointCount(0, clean.length()))));
     }
@@ -92,7 +92,7 @@ final class KynFeed {
         tag.put(key, rows);
     }
 
-    static List<Entry> read(CompoundTag tag, String key) {
+    public static List<Entry> read(CompoundTag tag, String key) {
         var result = new ArrayList<Entry>();
         for (Tag item : tag.getList(key, Tag.TAG_COMPOUND)) {
             if (result.size() == LIMIT) break;

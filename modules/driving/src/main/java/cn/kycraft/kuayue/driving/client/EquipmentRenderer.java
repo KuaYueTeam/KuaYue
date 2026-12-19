@@ -24,7 +24,7 @@ import java.util.*;
 @EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
 public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEntity>
         implements BlockEntityRenderer<T> {
-    private static final ResourceLocation WHITE =
+    static final ResourceLocation WHITE =
             ResourceLocation.parse("kuayue:textures/block/equipment_white.png");
 
     private record Address(int entity, BlockPos position) {}
@@ -71,6 +71,13 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
         }
         INDICATORS.put(
                 new Address(packet.entity(), packet.position()), new Received(packet, ticks));
+    }
+
+    static boolean inserted(int entity, BlockPos pos, DeviceInventory inventory) {
+        var received = INDICATORS.get(new Address(entity, pos));
+        if (entity >= 0 && received != null)
+            return received.value().indicators().stream().anyMatch(EquipmentPackets.Indicator::card);
+        return inventory.entries().stream().anyMatch(e -> e.type() == BuiltinDevices.LKJ_DISPLAY && e.data().contains("Card"));
     }
 
     private static List<EquipmentPackets.Indicator> indicators(
@@ -222,7 +229,7 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
         }
     }
 
-    private static void rectangle(
+    static void rectangle(
             PoseStack pose,
             VertexConsumer vertices,
             float left,

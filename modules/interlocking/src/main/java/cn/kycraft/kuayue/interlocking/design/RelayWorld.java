@@ -20,6 +20,9 @@ import java.util.*;
 final class RelayWorld extends SavedData {
     static final int MAX_UNPLACED_PLANTS = 64;
     final Map<UUID, RelayPlant> plants = new LinkedHashMap<>();
+    // Paper may be inside an unloaded printer, chest or offline inventory. Limit live simulations,
+    // never the lifetime of a printed drawing. Inactive entries keep their normal save format.
+    private final Map<UUID, CompoundTag> archived = new LinkedHashMap<>();
     private final List<CompoundTag> rejected = new ArrayList<>();
 
     static void markRescan(ServerLevel level) {
@@ -27,29 +30,36 @@ final class RelayWorld extends SavedData {
         for (var plant : get(level).plants.values()) plant.field.rescan = true;
     }
 
-    void pruneUnplaced(ServerLevel level) {
+    RelayPlant resolve(UUID id) {
+        var plant = plants.get(id);
+        if (plant != null || !archived.containsKey(id)) return plant;
+        plant = RelayPlant.load(archived.get(id));
+        archived.remove(id);
+        plants.put(id, plant);
+        return plant;
+    }
+
+    RelayPlant existing(String dimension, String hash) {
+        for (var p : plants.values())
+            if (dimension.equals(p.dimension) && hash.equals(p.contentHash)) return p;
+        for (var entry : archived.entrySet()) {
+            var tag = entry.getValue();
+            if (dimension.equals(tag.getString("Dimension")) && hash.equals(tag.getString("ContentHash")))
+                return resolve(entry.getKey());
+        }
+        return null;
+    }
+
+    void archiveUnplaced() {
         int unplaced = 0;
         for (var p : plants.values()) if (p.units.isEmpty()) unplaced++;
-        if (unplaced <= MAX_UNPLACED_PLANTS) return;
-        var held = new HashSet<UUID>();
-        if (level != null && level.getServer() != null) {
-            for (var player : level.getServer().getPlayerList().getPlayers()) {
-                for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-                    var stack = player.getInventory().getItem(i);
-                    if (stack.is(indoor) || stack.is(desk)) {
-                        var id = read(stack, "Station");
-                        if (id != null) held.add(id);
-                    }
-                }
-            }
-        }
         var it = plants.entrySet().iterator();
         while (it.hasNext() && unplaced > MAX_UNPLACED_PLANTS) {
             var entry = it.next();
-            if (entry.getValue().units.isEmpty() && !held.contains(entry.getKey())) {
+            if (entry.getValue().units.isEmpty()) {
+                archived.put(entry.getKey(), entry.getValue().save());
                 it.remove();
                 unplaced--;
-                setDirty();
             }
         }
     }
@@ -78,6 +88,7 @@ final class RelayWorld extends SavedData {
                                 failure);
             }
         }
+        world.archiveUnplaced();
         return world;
     }
 
@@ -85,6 +96,7 @@ final class RelayWorld extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registry) {
         var records = new ListTag();
         plants.values().forEach(plant -> records.add(plant.save()));
+        archived.values().forEach(record -> records.add(record.copy()));
         rejected.forEach(record -> records.add(record.copy()));
         tag.put("Plants", records);
         return tag;
@@ -94,7 +106,7 @@ final class RelayWorld extends SavedData {
         for (var level : event.getServer().getAllLevels()) {
             var world = get(level);
             long now = level.getGameTime();
-            if (now % 200 == 0) world.pruneUnplaced(level);
+            if (now % 200 == 0) world.archiveUnplaced();
             RelayField.Index index = null;
             for (var p : world.plants.values()) {
                 if (p.units.isEmpty()) continue;
@@ -176,7 +188,7 @@ final class RelayWorld extends SavedData {
         var block = (Cabinet) state.getBlock();
         var p = at(pos);
         if (stack.is(indoor) || stack.is(desk)) {
-            var plant = plants.get(read(stack, "Station"));
+            var plant = resolve(read(stack, "Station"));
             if (plant == null) throw new IllegalArgumentException("当前世界没有这份图纸");
             if (stack.is(desk) != (block.kind == Kind.DESK))
                 throw new IllegalArgumentException(

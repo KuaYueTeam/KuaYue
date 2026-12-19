@@ -507,6 +507,12 @@ public final class LkjWorkspace {
         };
     }
 
+    public void mediaChanged() {
+        cardDirty = true;
+        cachedCardFiles = List.of();
+        cachedCardSize = 0;
+    }
+
     public void step() {
         if (queue.isEmpty()) return;
         current = queue.peek();

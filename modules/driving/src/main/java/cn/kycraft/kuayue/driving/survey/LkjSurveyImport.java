@@ -15,44 +15,6 @@ import java.util.*;
 public final class LkjSurveyImport {
     private LkjSurveyImport() {}
 
-    public record Slot(UUID playerId, int slot, UUID documentId) {
-        public static Slot bind(ServerPlayer player) {
-            // @TODO: Replacing with computer block
-            int slot = player.getInventory().selected;
-            var id = PaperArchive.id(player.getInventory().getItem(slot));
-            return new Slot(player.getUUID(), slot, id);
-        }
-
-        public List<SurveyDocument> read(ServerPlayer player) {
-            if (!playerId.equals(player.getUUID())
-                    || documentId == null
-                    || !documentId.equals(PaperArchive.id(player.getInventory().getItem(slot))))
-                throw new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
-                        net.minecraft.network.chat.Component.translatable(
-                                "workspace.kuayue.error.survey_slot_invalid"));
-            var result = new ArrayList<SurveyDocument>();
-            var doc =
-                    PaperArchive.read(player.serverLevel(), documentId)
-                            .orElseThrow(() -> new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
-                                                    net.minecraft.network.chat.Component
-                                                            .translatable(
-                                                                    "workspace.kuayue.error.survey_unreadable")));
-            if (doc.map() != null) result.add(doc);
-            for (var item :
-                    PaperArchive.contents(player.serverLevel(), documentId).orElse(List.of())) {
-                var id = PaperArchive.id(item);
-                if (id != null)
-                    PaperArchive.read(player.serverLevel(), id)
-                            .filter(d -> d.map() != null)
-                            .ifPresent(result::add);
-            }
-            if (result.isEmpty()) throw new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
-                        net.minecraft.network.chat.Component.translatable(
-                                "workspace.kuayue.error.survey_empty"));
-            return List.copyOf(result);
-        }
-    }
-
     public record ImportOption(UUID id, UUID lineId, String lineName, LineDirection direction,
             UUID startStationId, String startStationName, UUID endStationId, String endStationName,
             String pathName, double length) {}

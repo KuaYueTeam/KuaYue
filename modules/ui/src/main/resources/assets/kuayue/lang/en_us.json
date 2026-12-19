@@ -1,3 +1,9 @@
 {
-  "block.kuayue.computer": "Computer"
+  "block.kuayue.computer": "Computer",
+  "block.kuayue.ic_card_reader": "IC Card Reader",
+  "block.kuayue.drawing_printer": "Drawing Scanner and Printer",
+  "item.kuayue.trs_floppy": "TRS5.0 Ticketing Disk",
+  "item.kuayue.dmkf_floppy": "DMKF2000 Installation Disk",
+  "item.kuayue.thinker_floppy": "Thinker IC Card Manager Disk",
+  "item.kuayue.design_floppy": "6502 Interlocking Design Disk"
 }

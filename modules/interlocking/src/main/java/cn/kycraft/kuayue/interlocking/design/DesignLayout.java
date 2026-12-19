@@ -278,7 +278,7 @@ final class DesignLayout {
         if (waiting && DesignMenu.VIEW.failed(DesignMenu.VIEW_ID)) {
             waiting = false;
             status("接收工程失败");
-            panel.error("接收工程失败", "请重新打开工程或重新导入图册");
+            panel.error("接收工程失败", "请重新打开工程或重新导入扫描件");
         }
         if (project != null) browser.highlight();
         if (dirtyTree || dirtyInspector) library.refreshMap();
@@ -494,7 +494,7 @@ final class DesignLayout {
 
     private void writable() {
         if (waiting || update != null) throw new IllegalArgumentException("请先完成工作盘操作");
-        if (readOnly()) throw new IllegalArgumentException("只读模板，请另存到个人库");
+        if (readOnly()) throw new IllegalArgumentException("只读模板，请另存到本机库");
     }
 
     void edit(Runnable action) {
@@ -710,7 +710,7 @@ final class DesignLayout {
         dropdown.setDisplay(!browse && project.edits.draft == null);
         search.setDisplay(!browse);
         if (browse) {
-            item(tree, "从手中图册新建", this::importAtlas);
+            item(tree, "从所选扫描件新建", this::importAtlas);
             for (String s : files) item(tree, s, () -> ask(OPEN, s));
             if (project != null)
                 item(

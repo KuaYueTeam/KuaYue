@@ -76,7 +76,7 @@ public final class DesignApplication {
         try {
             String message;
             switch (operation) {
-                case LIST -> message = "导入手中铁路路网图，或打开已保存工程";
+                case LIST -> message = "导入电脑上选中的扫描件，或打开已保存工程";
                 case IMPORT, UPDATE -> {
                     var replacement =
                             new InterlockingProject(host.survey(), new InterlockingProject.Edits());
@@ -114,7 +114,7 @@ public final class DesignApplication {
                 case LIBRARY -> message = "组合库已刷新";
                 case DELETE_TEMPLATE -> {
                     library.delete(target);
-                    message = "已从个人库移除";
+                    message = "已从本机库移除";
                 }
                 case STORE_TEMPLATE, EXPORT_TEMPLATE -> {
                     var pack = TemplateLibrary.decode(data, CombinationTemplate.Pack.class);

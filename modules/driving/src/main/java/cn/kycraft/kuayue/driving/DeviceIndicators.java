@@ -25,7 +25,7 @@ final class DeviceIndicators {
             long tick) {
         var groups = new LinkedHashMap<Address, List<MountedCabDevices.Mounted>>();
         for (var entry : mounted) {
-            if (entry.type() == null || ((DeviceContainer) entry.state().getBlock()).controls())
+            if (entry.type() == null || ((DeviceContainer) entry.state().getBlock()).controls() && entry.type() != BuiltinDevices.LKJ_DISPLAY)
                 continue;
             groups.computeIfAbsent(
                             new Address(entry.carriageId(), entry.localPos()),
@@ -56,7 +56,8 @@ final class DeviceIndicators {
                                                 item.id(),
                                                 device == null
                                                         ? DeviceRuntime.Lamp.OFF
-                                                        : device.status().lamp());
+                                                        : device.status().lamp(),
+                                                device instanceof LkjInstrument lkj && lkj.cardInserted());
                                     })
                             .toList();
             BlockPos position = entry.localPos();

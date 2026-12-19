@@ -105,6 +105,14 @@ public final class PaperArchive extends ScopedNbtSavedData<PaperArchive.Document
         VIEW.send(player, menu, id, view);
     }
 
+    static byte[] encodeScan(List<SurveyDocument> sheets, SurveyDocument atlas) throws java.io.IOException {
+        return SurveyDocumentCodec.encodeScan(sheets, atlas);
+    }
+
+    static SurveyScan.Scan decodeScan(byte[] bytes) throws java.io.IOException {
+        return SurveyDocumentCodec.decodeScan(bytes);
+    }
+
     static void createCopy(ItemStack source, UUID id) {
         var data = Objects.requireNonNull(get(source), "Missing source survey");
         if (!SurveyPaper.isSheet(source)) {

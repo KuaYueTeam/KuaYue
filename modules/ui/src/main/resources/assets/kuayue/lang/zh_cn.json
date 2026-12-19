@@ -1,3 +1,9 @@
 {
-  "block.kuayue.computer": "电脑"
+  "block.kuayue.computer": "电脑",
+  "block.kuayue.ic_card_reader": "IC 卡读写器",
+  "block.kuayue.drawing_printer": "图纸扫描打印机",
+  "item.kuayue.trs_floppy": "TRS5.0 售票软件软盘",
+  "item.kuayue.dmkf_floppy": "DMKF2000 软件软盘",
+  "item.kuayue.thinker_floppy": "思维 IC 卡管理软件软盘",
+  "item.kuayue.design_floppy": "6502 联锁设计台软件软盘"
 }

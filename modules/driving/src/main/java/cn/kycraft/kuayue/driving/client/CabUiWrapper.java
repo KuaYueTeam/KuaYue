@@ -24,6 +24,61 @@ public final class CabUiWrapper extends UIElement {
     private final CabControlLayout controls;
     private final CircuitSwitchPanel circuit;
     private Window focused, moving;
+    private final UIElement bag = new UIElement().addClass("panel_bg");
+    private boolean bagOpen;
+
+    private void toggleBag() {
+        bagOpen = !bagOpen;
+        for (var child : getChildren()) {
+            if (child != bag) child.setVisible(!bagOpen).setActive(!bagOpen);
+        }
+        bag.setVisible(bagOpen).setActive(bagOpen);
+        bag.getChildren().forEach(slot -> slot.setVisible(bagOpen).setActive(bagOpen));
+        moving = null;
+        if (bagOpen) bag.focus();
+        else focus();
+    }
+
+    private boolean cardSlot(double x, double y) {
+        if (bagOpen) return false;
+        for (var window : windows.values().stream().sorted(Comparator.comparing(w -> w != focused)).toList()) {
+            float u = (float)(x - window.panel.getPositionX()) / scale;
+            float v = (float)(y - window.panel.getPositionY()) / scale;
+            if (u < 0 || v < 0 || u >= window.windowWidth() || v >= window.windowHeight()) continue;
+            if (!window.type.equals(BuiltinDevices.LKJ_DISPLAY.id())
+                    || !CabLayout.cardHit(u - PADDING, v - TITLE - PADDING)) return false;
+            send(window.id, "lkj_card_slot", 0, window.snapshot.epoch());
+            return true;
+        }
+        return false;
+    }
+
+    @net.neoforged.fml.common.EventBusSubscriber(modid="kuayue", value=net.neoforged.api.distmarker.Dist.CLIENT)
+    public static final class Keys {
+        private static CabUiWrapper current(net.minecraft.client.gui.screens.Screen screen) {
+            if (screen instanceof com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerScreen gui
+                    && gui.getMenu().uiHolder instanceof CabMenu
+                    && gui.getMenu().getModularUI().ui.rootElement instanceof CabUiWrapper cab) return cab;
+            return null;
+        }
+
+        @net.neoforged.bus.api.SubscribeEvent
+        public static void key(net.neoforged.neoforge.client.event.ScreenEvent.KeyPressed.Pre e) {
+            var cab = current(e.getScreen());
+            if (cab == null) return;
+            var inventory = net.minecraft.client.Minecraft.getInstance().options.keyInventory;
+            if (inventory.matches(e.getKeyCode(), e.getScanCode()) || cab.bagOpen && e.getKeyCode() == 256) {
+                cab.toggleBag();
+                e.setCanceled(true);
+            }
+        }
+
+        @net.neoforged.bus.api.SubscribeEvent
+        public static void click(net.neoforged.neoforge.client.event.ScreenEvent.MouseButtonPressed.Pre e) {
+            var cab = current(e.getScreen());
+            if (cab != null && e.getButton() == 0 && cab.cardSlot(e.getMouseX(),e.getMouseY())) e.setCanceled(true);
+        }
+    }
     private float width, height, scale = 1, grabX, grabY;
     private List<String> installed = List.of();
 
@@ -91,6 +146,7 @@ public final class CabUiWrapper extends UIElement {
                         e.stopPropagation();
                     });
             addChild(panel);
+            if (bagOpen) panel.setVisible(false).setActive(false);
         }
 
         int windowWidth() {
@@ -116,7 +172,21 @@ public final class CabUiWrapper extends UIElement {
         setFocusable(true);
         controls = new CabControlLayout(() -> menu.view.controls(), (a, v) -> send(null, a, v, 0));
         circuit = new CircuitSwitchPanel(() -> menu.view.circuit(), (a, v) -> send(null, a, v, 0));
-        addChildren(controls, circuit);
+        addChildren(controls, circuit, bag);
+        bag.setFocusable(true);
+        bag.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).width(178).height(96));
+        bag.style(s -> s.zIndex(5 * DEPTH).backgroundTexture((g,mx,my,x,y,w,h,t) -> {
+            g.fill((int)x, (int)y, (int)(x+w), (int)(y+h), 0xffc6c6c6);
+            g.fill((int)x, (int)y, (int)(x+w), (int)y+1, 0xffffffff);
+        }));
+        for (int i=0; i<36; i++) {
+            int x = 8 + (i % 9)*18, y = i < 27 ? 8 + i/9*18 : 69;
+            var slot = CabMenu.inventorySlot(player,i);
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(18).height(18));
+            bag.addChild(slot);
+        }
+        bagOpen = true;
+        toggleBag();
         controls.layout(l -> l.positionType(TaffyPosition.ABSOLUTE));
         controls.style(s -> s.zIndex(3 * DEPTH));
         controls.addEventListener(
@@ -137,7 +207,7 @@ public final class CabUiWrapper extends UIElement {
         addEventListener(
                 UIEvents.KEY_DOWN,
                 e -> {
-                    if (focused != null) {
+                    if (!bagOpen && focused != null) {
                         focused.view.key(e.keyCode);
                         e.stopPropagation();
                     }
@@ -165,7 +235,8 @@ public final class CabUiWrapper extends UIElement {
         return ModularUI.of(
                         UI.of(
                                 root,
-                                List.of(),
+                                List.of(com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager.INSTANCE
+                                        .getStylesheetSafe(com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager.MC)),
                                 size -> {
                                     root.resize(size);
                                     return size;
@@ -218,6 +289,7 @@ public final class CabUiWrapper extends UIElement {
         if (width == size.width && height == size.height) return;
         width = size.width;
         height = size.height;
+        bag.layout(l -> l.left((width - 178) / 2).top((height - 96) / 2));
         arrange(false);
     }
 

@@ -35,8 +35,10 @@ neoForge {
     addModdingDependenciesTo(sourceSets.publishedJarCheck)
     mods {
         "${mod_id}" {
-            sourceSet(sourceSets.main)
             releaseModules.each { sourceSet(it.sourceSets.main) }
+            // The last source set wins in the development mod. Use the same merged language
+            // files and model proxy patterns as the release JAR, ahead of individual modules.
+            sourceSet(sourceSets.main)
             releaseModules.each { module ->
                 def contentTesting = module.sourceSets.findByName('contentTesting')
                 if (contentTesting != null) sourceSet(contentTesting)
