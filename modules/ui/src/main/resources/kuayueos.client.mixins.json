@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "cn.kycraft.kuayue.content.booking.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["KynTrainCollisionMixin", "KynOperatorMixin", "KynKickCommandMixin", "KynBanCommandMixin"],
+  "client": ["WorkstationScreenFailureMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -40,3 +40,5 @@ logs/
 # Python bytecode
 __pycache__/
 *.py[cod]
+crash-reports/
+/.workbuddy/
