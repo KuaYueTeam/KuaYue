@@ -168,17 +168,28 @@ public final class LkjWorkspace {
         var message = status.copy();
         if (card) {
             try {
-                disk = info(volume.list(directory));
+                if (diskDirty) {
+                    cachedDisk = infoMeta(volume.listMeta(directory));
+                    diskDirty = false;
+                }
+                disk = cachedDisk;
             } catch (Exception failure) {
+                diskDirty = true;
                 message.append("\n")
                         .append(
                                 Component.translatable(
                                         "workspace.kuayue.disk_error", failureText(failure)));
             }
             try {
-                files = info(host.cardFiles());
-                bytes = host.cardSize();
+                if (cardDirty) {
+                    cachedCardFiles = info(host.cardFiles());
+                    cachedCardSize = host.cardSize();
+                    cardDirty = false;
+                }
+                files = cachedCardFiles;
+                bytes = cachedCardSize;
             } catch (Exception failure) {
+                cardDirty = true;
                 message.append("\n")
                         .append(
                                 Component.translatable(
@@ -207,6 +218,17 @@ public final class LkjWorkspace {
 
     private static List<FileInfo> info(List<WorkFiles.Entry> files) {
         return files.stream().map(f -> new FileInfo(f.name(), f.size(), f.modified())).toList();
+    }
+
+    private static List<FileInfo> infoMeta(List<WorkFiles.Meta> files) {
+        return files.stream()
+                .map(
+                        f ->
+                                new FileInfo(
+                                        f.name(),
+                                        (int) Math.min(Integer.MAX_VALUE, f.size()),
+                                        f.modified()))
+                .toList();
     }
 
     private static Component issues(List<LkjData.Issue> issues) {
@@ -243,6 +265,11 @@ public final class LkjWorkspace {
     List<LkjSurveyImport.ImportOption> importOptions = List.of();
     final Deque<String> queue = new ArrayDeque<>();
     final Deque<LkjData.Project> undo = new ArrayDeque<>();
+    private List<FileInfo> cachedDisk = List.of();
+    private List<FileInfo> cachedCardFiles = List.of();
+    private long cachedCardSize;
+    private boolean diskDirty = true;
+    private boolean cardDirty = true;
 
     public LkjWorkspace(LkjWorkspaceHost host, boolean card) {
         this.host = Objects.requireNonNull(host);
@@ -282,12 +309,14 @@ public final class LkjWorkspace {
                 project = projects.open(v.get(0));
                 projectPath = v.get(0);
                 directory = project.outputDirectory();
+                diskDirty = true;
                 status = Component.translatable("workspace.kuayue.opened");
             }
             case SAVE -> {
                 var target = v.isEmpty() ? projectPath : v.get(0);
                 projects.save(target, project);
                 projectPath = target;
+                diskDirty = true;
                 status = Component.translatable("workspace.kuayue.saved");
             }
             case CHECK -> {
@@ -308,6 +337,7 @@ public final class LkjWorkspace {
                                 .append("\n")
                                 .append(issues(result.issues()));
                 directory = project.outputDirectory();
+                diskDirty = true;
             }
             case IMPORT_OPTIONS -> {
                 surveySnapshot = host.survey().stream().map(d -> d.copy()).toList();
@@ -338,6 +368,7 @@ public final class LkjWorkspace {
                             Component.translatable("workspace.kuayue.error.join_unsupported"));
             case OUTPUT -> {
                 directory = v.get(0);
+                diskDirty = true;
                 project =
                         new LkjData.Project(
                                 project.id(),
@@ -404,8 +435,10 @@ public final class LkjWorkspace {
                 status = Component.translatable("workspace.kuayue.undone");
             }
             case DISK -> {
-                volume.list(v.get(0));
+                volume.listMeta(v.get(0));
                 directory = v.get(0);
+                diskDirty = true;
+                cardDirty = true;
                 status = Component.translatable("workspace.kuayue.disk_loaded");
             }
             case WRITE_CARD, READ_CARD -> {
@@ -428,6 +461,7 @@ public final class LkjWorkspace {
             }
             case DELETE_CARD -> {
                 for (var name : v) host.deleteCard(name);
+                cardDirty = true;
                 status = Component.translatable("workspace.kuayue.card_deleted");
             }
             case DELETE_DISK -> {
@@ -435,14 +469,18 @@ public final class LkjWorkspace {
                     WorkFiles.validName(name);
                     volume.delete(directory + "/" + name);
                 }
+                diskDirty = true;
                 status = Component.translatable("workspace.kuayue.disk_deleted");
             }
             case ERASE_CARD -> {
                 host.eraseCard();
+                cardDirty = true;
                 status = Component.translatable("workspace.kuayue.card_erased");
             }
             case CANCEL -> {
                 queue.clear();
+                cardDirty = true;
+                diskDirty = true;
                 status = Component.translatable("workspace.kuayue.cancelled", completed, total);
             }
             default ->
@@ -484,6 +522,10 @@ public final class LkjWorkspace {
             }
             completed++;
             queue.removeFirst();
+            if (queue.isEmpty()) {
+                if (writing) cardDirty = true;
+                else diskDirty = true;
+            }
             status =
                     queue.isEmpty()
                             ? Component.translatable("workspace.kuayue.complete", completed, total)
@@ -491,6 +533,8 @@ public final class LkjWorkspace {
                                     "workspace.kuayue.progress", current, completed, total);
         } catch (Exception failure) {
             queue.clear();
+            cardDirty = true;
+            diskDirty = true;
             failed = true;
             status =
                     Component.translatable(

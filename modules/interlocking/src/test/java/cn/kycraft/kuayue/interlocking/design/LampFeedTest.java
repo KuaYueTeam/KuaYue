@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.signal.*;
 import cn.kycraft.kuayue.interlocking.signal.Filaments.Fault;
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import org.junit.jupiter.api.Test;
 

@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import cn.kycraft.kuayue.interlocking.design.CombinationTemplate;
@@ -17,6 +18,32 @@ final class ExitLamps6502 {
         t.uuid = InterlockingPlan.key(t.uuid + "/" + lamps + "/" + aspects);
         t.samples.put(t.master, List.copyOf(lamps));
         for (var g : t.graphs.values()) {
+            var out = g.output();
+            if (out.op == Op.LAMP) {
+                for (int i = out.rows.size() - 1; i >= 0; i--) {
+                    var row = out.rows.get(i);
+                    var code = row.code();
+                    if (aspects < 4 && code.contains("+U")
+                            || code.equals("B") && !lamps.contains("B")
+                            || aspects == 2
+                                    && (code.contains("+U")
+                                            || code.startsWith("L") && !code.contains("+"))) {
+                        out.removeInput(i);
+                        continue;
+                    }
+                    // A two-aspect head uses the main clear condition directly.
+                    if (code.equals("U") && aspects == 2) code = green;
+                    if (code.equals("L") || code.equals("L+U")) code = green + code.substring(1);
+                    out.rows.set(i, new LogicGraph.Rule(row.key(), row.band(), code));
+                }
+                var needed = new HashSet<Integer>();
+                var q = new ArrayDeque<>(out.sources);
+                while (!q.isEmpty()) {
+                    int id = q.removeFirst();
+                    if (id != 0 && needed.add(id)) q.addAll(g.get(id).sources);
+                }
+                g.nodes.removeIf(n -> n != out && !needed.contains(n.id));
+            }
             for (var n : List.copyOf(g.nodes)) {
                 if (n.op != Op.READ || !n.target.equals(t.master)) continue;
                 if (n.port.equals("L")) n.port = green;
@@ -26,31 +53,6 @@ final class ExitLamps6502 {
                     g.remove(n);
                 }
             }
-            var out = g.output();
-            if (out.op != Op.LAMP) continue;
-            for (int i = out.rows.size() - 1; i >= 0; i--) {
-                var row = out.rows.get(i);
-                var code = row.code();
-                if (aspects < 4 && code.contains("+U")
-                        || code.equals("B") && !lamps.contains("B")
-                        || aspects == 2
-                                && (code.contains("+U")
-                                        || code.startsWith("L") && !code.contains("+"))) {
-                    out.removeInput(i);
-                    continue;
-                }
-                // A two-aspect head uses the main clear condition directly.
-                if (code.equals("U") && aspects == 2) code = green;
-                if (code.equals("L") || code.equals("L+U")) code = green + code.substring(1);
-                out.rows.set(i, new LogicGraph.Rule(row.key(), row.band(), code));
-            }
-            var needed = new HashSet<Integer>();
-            var q = new ArrayDeque<>(out.sources);
-            while (!q.isEmpty()) {
-                int id = q.removeFirst();
-                if (id != 0 && needed.add(id)) q.addAll(g.get(id).sources);
-            }
-            g.nodes.removeIf(n -> n != out && !needed.contains(n.id));
         }
         return t;
     }

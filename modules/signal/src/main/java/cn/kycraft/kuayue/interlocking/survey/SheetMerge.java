@@ -174,17 +174,28 @@ final class SheetMerge {
         }
         var result = new ArrayList<SurveyRails.Rail>();
         for (var runs : edges.values()) {
-            var cuts = new TreeSet<Double>();
+            var rawCuts = new TreeSet<Double>();
             runs.forEach(
                     r -> {
-                        cuts.add(r.lo());
-                        cuts.add(r.hi());
+                        rawCuts.add(r.lo());
+                        rawCuts.add(r.hi());
                     });
-            double lo = cuts.first();
-            for (double hi : cuts.tailSet(lo, false)) {
-                double begin = lo;
-                lo = hi;
-                var source = runs.stream().filter(r -> r.lo() <= begin && r.hi() >= hi).findFirst();
+            var cuts = new ArrayList<Double>();
+            for (double c : rawCuts) {
+                if (cuts.isEmpty() || c - cuts.getLast() > SurveyRails.EPS) cuts.add(c);
+            }
+            if (cuts.size() < 2) continue;
+            for (int idx = 0; idx + 1 < cuts.size(); idx++) {
+                double begin = cuts.get(idx);
+                double hi = cuts.get(idx + 1);
+                if (hi - begin <= SurveyRails.EPS) continue;
+                var source =
+                        runs.stream()
+                                .filter(
+                                        r ->
+                                                r.lo() <= begin + SurveyRails.EPS
+                                                        && r.hi() >= hi - SurveyRails.EPS)
+                                .findFirst();
                 if (source.isEmpty()) continue;
                 var r = source.get();
                 int n =

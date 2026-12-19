@@ -17,6 +17,7 @@ public final class CompilerCommands {
                                 .then(
                                         Commands.literal(
                                                         "lkj_editor")
+                                                .requires(s -> s.hasPermission(2))
                                                 .executes(
                                                         context -> {
                                                             LkjWorkspaceMenu.open(

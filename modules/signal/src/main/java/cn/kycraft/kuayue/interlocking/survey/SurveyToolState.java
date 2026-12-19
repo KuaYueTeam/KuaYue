@@ -23,6 +23,10 @@ record SurveyToolState(UUID document, Tool tool, Action action, boolean editing,
         final String title;
         Action(String title) { this.title = title; }
     }
+    private static volatile java.util.function.Consumer<SurveyToolState> clientReceiver = m -> {};
+    static void setClientReceiver(java.util.function.Consumer<SurveyToolState> receiver) {
+        clientReceiver = receiver == null ? m -> {} : receiver;
+    }
     static final Type<SurveyToolState> TYPE = new Type<>(ResourceLocation.parse("kuayue:survey_tools"));
     public Type<SurveyToolState> type() { return TYPE; }
     static void register(PayloadRegistrar registrar) {
@@ -33,7 +37,7 @@ record SurveyToolState(UUID document, Tool tool, Action action, boolean editing,
         }, b -> new SurveyToolState(b.readUUID(), b.readEnum(Tool.class), b.readEnum(Action.class), b.readBoolean(),
                 b.readUtf(), b.readUtf(), b.readLong(), b.readUtf(), b.readUtf(),
                 b.readList(buf -> new SurveyDocument.Line(buf.readUUID(), buf.readUtf()))));
-        registrar.playToClient(TYPE, codec, (m,c) -> SurveyClient.receive(m));
+        registrar.playToClient(TYPE, codec, (m,c) -> clientReceiver.accept(m));
     }
     void send(ServerPlayer player) { PacketDistributor.sendToPlayer(player, this); }
 }

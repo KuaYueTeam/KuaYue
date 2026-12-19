@@ -25,6 +25,17 @@ import java.util.Objects;
 import java.util.UUID;
 
 public final class LineApproval extends Item {
+    @FunctionalInterface
+    public interface ClientOpener {
+        void open(Player player, ItemStack book, InteractionHand hand);
+    }
+
+    private static volatile ClientOpener clientOpener;
+
+    public static void setClientOpener(ClientOpener opener) {
+        clientOpener = opener;
+    }
+
     public LineApproval(Properties properties) {
         super(properties.stacksTo(1));
     }
@@ -60,7 +71,7 @@ public final class LineApproval extends Item {
     public InteractionResultHolder<ItemStack> use(
             Level level, Player player, InteractionHand hand) {
         var book = player.getItemInHand(hand);
-        if (level.isClientSide) LineApprovalScreen.open(player, book, hand);
+        if (level.isClientSide && clientOpener != null) clientOpener.open(player, book, hand);
         return InteractionResultHolder.sidedSuccess(book, level.isClientSide);
     }
 

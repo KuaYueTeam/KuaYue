@@ -179,4 +179,15 @@ class SignalConfigurationTest {
             }
         }
     }
+
+    @Test
+    void corruptNbtTagFallsBackWithoutThrowing() {
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("Columns", "not-a-list");
+        var fallback = SignalConfiguration.Preset.EXIT.configuration();
+        assertEquals(fallback, SignalConfigurationCodec.read(tag, fallback));
+        assertEquals(
+                SignalConfiguration.Preset.ENTRY.configuration(),
+                SignalConfigurationCodec.read(tag));
+    }
 }

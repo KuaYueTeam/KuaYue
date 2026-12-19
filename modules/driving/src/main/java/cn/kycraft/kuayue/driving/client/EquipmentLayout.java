@@ -47,7 +47,15 @@ public final class EquipmentLayout {
                                     g.pose().pushPose();
                                     g.pose().translate(x, y, 0);
                                     g.pose().scale(w / 540, h / 330, 1);
-                                    window(g, menu.view.rows().getFirst(), 0, 0, 540, 330);
+                                    window(
+                                            g,
+                                            menu.view.rows().isEmpty()
+                                                    ? ""
+                                                    : menu.view.rows().getFirst(),
+                                            0,
+                                            0,
+                                            540,
+                                            330);
                                     if (!menu.view.slots().isEmpty()) {
                                         page[0] =
                                                 Math.min(
@@ -133,7 +141,8 @@ public final class EquipmentLayout {
                                                     516,
                                                     12,
                                                     BLACK);
-                                        if (menu.view.rows().getFirst().startsWith("通过"))
+                                        if (!menu.view.rows().isEmpty()
+                                                && menu.view.rows().getFirst().startsWith("通过"))
                                             input(g, number[0], 20, 220, 490, 30, true);
                                     }
                                     g.pose().popPose();
@@ -159,7 +168,8 @@ public final class EquipmentLayout {
         root.addEventListener(
                 UIEvents.KEY_DOWN,
                 e -> {
-                    if (!menu.view.rows().getFirst().startsWith("通过")) return;
+                    if (menu.view.rows().isEmpty()
+                            || !menu.view.rows().getFirst().startsWith("通过")) return;
                     if (e.keyCode == 257) send.accept("number:" + number[0]);
                     else if (e.keyCode == 259 && !number[0].isEmpty())
                         number[0] = number[0].substring(0, number[0].length() - 1);

@@ -1,5 +1,9 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.Outlet;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.Signal;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.Station;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.Status;
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
 
@@ -10,53 +14,6 @@ import java.util.*;
 /** Read on the server thread. No polling tickets and no references to mutable plant data escape. */
 public final class RelayDispatch {
     private RelayDispatch() {}
-
-    public record Station(
-            UUID installation,
-            UUID sheet,
-            UUID stationId,
-            String name,
-            String drawing,
-            List<Signal> signals) {
-        public Station {
-            signals = List.copyOf(signals);
-        }
-    }
-
-    public enum Status {
-        UNBOUND,
-        MISSING,
-        DISCONNECTED,
-        FAULT,
-        DARK,
-        CLOSED,
-        GUIDE,
-        SHUNT,
-        CONFLICT,
-        PENDING,
-        OPEN
-    }
-
-    public record Outlet(String id, String number, int whiteMask) {}
-
-    /**
-     * Bits are in RouteIndicator.lens order. An outlet with mask zero is a proved unlit direction.
-     */
-    public record Signal(
-            String id,
-            String number,
-            SignalKind kind,
-            Status status,
-            List<String> main,
-            List<Outlet> outlets,
-            Optional<Outlet> selected,
-            int mounted,
-            int lit) {
-        public Signal {
-            main = List.copyOf(main);
-            outlets = List.copyOf(outlets);
-        }
-    }
 
     public static List<Station> stations(ServerLevel level) {
         var result = new ArrayList<Station>();

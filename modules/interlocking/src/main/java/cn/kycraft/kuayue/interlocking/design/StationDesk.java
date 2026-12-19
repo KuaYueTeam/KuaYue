@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.design.StationDesign.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
 
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;

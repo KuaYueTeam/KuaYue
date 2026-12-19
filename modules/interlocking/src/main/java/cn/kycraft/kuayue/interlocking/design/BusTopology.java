@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import static cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.key;
+import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 
 import net.minecraft.world.phys.Vec3;
 
@@ -17,6 +17,7 @@ public final class BusTopology {
     private record Half(String site, String leg) {}
 
     public final Map<String, Map<String, Leg>> sites = new LinkedHashMap<>();
+    private final Map<String, Leg> byLeg = new LinkedHashMap<>();
     private final Map<Half, Half> rail = new LinkedHashMap<>();
     private final InterlockingPlan plan;
 
@@ -46,11 +47,16 @@ public final class BusTopology {
     private void add(
             String span, String v, String edge, String side, Vec3 point, Vec3 toward, Vec3 middle) {
         var leg = key(v + "/" + edge + side);
-        sites.computeIfAbsent(v, k -> new LinkedHashMap<>())
-                .put(leg, new Leg(leg, edge, point, toward, span));
+        var vertexLeg = new Leg(leg, edge, point, toward, span);
+        sites.computeIfAbsent(v, k -> new LinkedHashMap<>()).put(leg, vertexLeg);
+        byLeg.put(leg, vertexLeg);
         sites.computeIfAbsent(span, k -> new LinkedHashMap<>())
                 .put(leg, new Leg(leg, edge, middle, point, span));
         rail.put(new Half(v, leg), new Half(span, leg));
+    }
+
+    public Leg leg(String id) {
+        return byLeg.get(id);
     }
 
     public Map<String, Leg> legs(String site) {
@@ -157,6 +163,15 @@ public final class BusTopology {
         Map<String, List<String>> bySite = new HashMap<>();
         bus.children.forEach(
                 (id, m) -> bySite.computeIfAbsent(m.site, k -> new ArrayList<>()).add(id));
+        Map<String, String> mappedOwners = new HashMap<>();
+        bus.children.forEach(
+                (owner, m) -> {
+                    if (m.leg.isEmpty() && !m.mapping.isEmpty()) {
+                        var siteLegs = legs(m.site);
+                        for (String leg : m.mapping.values())
+                            if (!siteLegs.containsKey(leg)) mappedOwners.put(leg, owner);
+                    }
+                });
         sites.forEach(
                 (site, legs) -> {
                     var list = bySite.getOrDefault(site, List.of());
@@ -182,13 +197,23 @@ public final class BusTopology {
                         network.link(prev, branch.get(ends.getLast()));
                     } else if (direct.size() == 1)
                         branch.forEach(
-                                (leg, v) -> network.link(v, new End(direct.getFirst(), leg)));
+                                (leg, v) ->
+                                        network.link(
+                                                v,
+                                                new End(
+                                                        mappedOwners.getOrDefault(
+                                                                leg, direct.getFirst()),
+                                                        leg)));
                 });
         Map<Object, End> first = new HashMap<>();
         Map<End, End> result = new LinkedHashMap<>();
         bus.children.forEach(
                 (owner, m) -> {
-                    for (String leg : directions(m)) {
+                    Collection<String> legs =
+                            m.leg.isEmpty() && !m.mapping.isEmpty()
+                                    ? m.mapping.values()
+                                    : directions(m);
+                    for (String leg : legs) {
                         var end = new End(owner, leg);
                         var other = first.putIfAbsent(network.root(end), end);
                         if (other != null) {

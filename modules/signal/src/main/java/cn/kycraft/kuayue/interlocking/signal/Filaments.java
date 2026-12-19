@@ -61,7 +61,15 @@ public final class Filaments {
 
     void load(CompoundTag tag) {
         faults.clear();
-        for (String lens : tag.getAllKeys()) set(lens, Fault.valueOf(tag.getString(lens)));
+        for (String lens : tag.getAllKeys()) {
+            String raw = tag.getString(lens);
+            try {
+                set(lens, Fault.valueOf(raw));
+            } catch (IllegalArgumentException e) {
+                com.mojang.logging.LogUtils.getLogger()
+                        .warn("Ignoring unknown filament fault '{}' for lens '{}'", raw, lens);
+            }
+        }
         revision++;
     }
 }

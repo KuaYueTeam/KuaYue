@@ -24,6 +24,14 @@ public final class AxleCounter extends SingleBlockEntityEdgePoint implements Axl
     public long forward() { return forward; }
     public long reverse() { return reverse; }
 
+    /** Resets both directional counters to zero and marks railway state dirty. */
+    public void reset() {
+        if (forward == 0 && reverse == 0) return;
+        forward = 0;
+        reverse = 0;
+        if (Create.RAILWAYS != null) Create.RAILWAYS.markTracksDirty();
+    }
+
     @Override
     public void write(CompoundTag tag, HolderLookup.Provider registries, DimensionPalette dimensions) {
         super.write(tag, registries, dimensions);

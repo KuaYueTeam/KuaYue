@@ -4,7 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.GraphType.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import java.util.*;
 

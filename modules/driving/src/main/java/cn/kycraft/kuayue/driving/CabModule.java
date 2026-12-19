@@ -17,6 +17,8 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.*;
 
+import java.util.List;
+
 public final class CabModule {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("kuayue");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("kuayue");
@@ -64,6 +66,15 @@ public final class CabModule {
             new TrainDeviceSystemType<>(CabDevice::new);
 
     public static void register(IEventBus bus) {
+        for (var key : List.of("internal_combustion_drive_controller", "double_driver_seat")) {
+            var id = ResourceLocation.fromNamespaceAndPath("kuayue", key);
+            cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block", id);
+            cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", id);
+            cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block_entity_type", id);
+        }
+        cn.kycraft.kuayue.KuaYue.reserveClaim(
+                "minecraft:entity_type",
+                ResourceLocation.fromNamespaceAndPath("kuayue", "driver_seat"));
         MonitorModule.register(bus);
         BLOCKS.register(bus);
         ITEMS.register(bus);

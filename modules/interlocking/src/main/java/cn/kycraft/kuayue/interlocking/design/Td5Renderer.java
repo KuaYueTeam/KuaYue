@@ -1,9 +1,9 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import static cn.kycraft.kuayue.interlocking.survey.Td5Layout.*;
+import static cn.kycraft.kuayue.interlocking.plan.Td5Layout.*;
 
 import cn.kycraft.kuayue.interlocking.signal.SignalFlash;
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import com.mojang.math.Axis;
 
@@ -203,6 +203,9 @@ public final class Td5Renderer {
             var site = p.plan.sites.get(j.device());
             if (site == null) continue;
             int exit = p.provedExit(site, (d, pin) -> trial.get(d, pin) == LogicGraph.Value.ON);
+            if (exit < 0) continue;
+            var fork = p.plan.measured.get(site);
+            if (fork == null || exit >= fork.exits().size()) continue;
             var tip = j.exitTips().get(exit);
             if (tip == null) continue;
             disk(tip.x() * WIDTH, tip.y() * HEIGHT, 3, INK);
@@ -210,9 +213,7 @@ public final class Td5Renderer {
                     tip.x() * WIDTH,
                     tip.y() * HEIGHT,
                     2,
-                    exit == p.plan.measured.get(site).normal()
-                            ? TrialPanel.GREEN
-                            : TrialPanel.AMBER);
+                    exit == fork.normal() ? TrialPanel.GREEN : TrialPanel.AMBER);
         }
         pose.popPose();
     }

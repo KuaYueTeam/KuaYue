@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import java.util.*;
@@ -115,7 +116,8 @@ public final class RelayPlan {
             String type,
             List<Rule> rules,
             Map<String, String> defaults,
-            List<String> labels) {
+            List<String> labels,
+            RelayKind relay) {
         Output {
             rules = List.copyOf(rules);
             defaults = Map.copyOf(defaults);
@@ -123,6 +125,10 @@ public final class RelayPlan {
         }
 
         static Output copy(Node node) {
+            return copy(node, null);
+        }
+
+        static Output copy(Node node, RelayKind relay) {
             var defaults = new LinkedHashMap<String, String>();
             String type = node.op.rules() ? OutputTypes.of(node).id() : "";
             if (node.op.rules()) defaults.putAll(OutputTypes.select(node, i -> Value.OFF));
@@ -137,7 +143,18 @@ public final class RelayPlan {
                     defaults,
                     java.util.stream.IntStream.range(0, node.sources.size())
                             .mapToObj(node::label)
-                            .toList());
+                            .toList(),
+                    relay);
+        }
+
+        RelayKind relayKind(Page page) {
+            if (relay != null) return relay;
+            if (op == Op.STATE) {
+                if ("@2DQJ".equals(page.member())) return RelayKind.LATCH_COIL;
+                if (setDelayTicks > 0 || resetDelayTicks > 0) return RelayKind.DELAY_COIL;
+                return RelayKind.NEUTRAL_COIL;
+            }
+            return RelayKind.NEUTRAL_COIL;
         }
 
         String label(int index) {

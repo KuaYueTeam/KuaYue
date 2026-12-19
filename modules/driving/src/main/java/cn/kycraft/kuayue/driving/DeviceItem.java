@@ -29,6 +29,12 @@ public final class DeviceItem extends Item {
         return tag.getUUID("DeviceId");
     }
 
+    public static void identity(ItemStack stack, UUID id) {
+        var tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        tag.putUUID("DeviceId", Objects.requireNonNull(id));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+    }
+
     public static CompoundTag state(ItemStack stack) {
         return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY)
                 .copyTag()

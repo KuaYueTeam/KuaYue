@@ -51,6 +51,7 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
     private ByteArrayOutputStream upload;
     private String uploadName;
     private Operation uploadOp;
+    private long lastPrintTick = Long.MIN_VALUE;
     private static final int CHUNK = 23500;
 
     public DesignMenu(Player p) {
@@ -67,6 +68,7 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
                         Commands.literal("kuayue")
                                 .then(
                                         Commands.literal("interlocking")
+                                                .requires(s -> s.hasPermission(2))
                                                 .executes(
                                                         c -> {
                                                             PlayerUIMenuType.openUI(
@@ -141,9 +143,8 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     @Override
     public ModularUI createUI(Player p) {
-        return p.level().isClientSide
-                ? DesignLayout.build(p)
-                : ModularUI.of(UI.of(new UIElement(), List.of(), size -> size), p);
+        return cn.kycraft.kuayue.spi.ui.ClientUiHooks.create(
+                this, p, () -> ModularUI.of(UI.of(new UIElement(), List.of(), size -> size), p));
     }
 
     private List<SurveyDocument> source(ServerPlayer p) {
@@ -188,7 +189,33 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
                                 }
 
                                 public String print(String name, InterlockingProject project) {
-                                    return RelayEquipment.print(p, name, project);
+                                    long now = p.level().getGameTime();
+                                    if (lastPrintTick != Long.MIN_VALUE && now - lastPrintTick < 40)
+                                        throw new IllegalArgumentException("出图过于频繁，请稍后再试");
+                                    if (!p.isCreative()) {
+                                        int available =
+                                                p.getInventory()
+                                                        .countItem(
+                                                                net.minecraft.world.item.Items.PAPER);
+                                        if (available < 2)
+                                            throw new IllegalArgumentException("需要至少 2 张纸以打印图纸");
+                                    }
+                                    String result = RelayEquipment.print(p, name, project);
+                                    if (!p.isCreative()) {
+                                        int remaining = 2;
+                                        for (int i = 0;
+                                                i < p.getInventory().getContainerSize() && remaining > 0;
+                                                i++) {
+                                            var stack = p.getInventory().getItem(i);
+                                            if (stack.is(net.minecraft.world.item.Items.PAPER)) {
+                                                int take = Math.min(remaining, stack.getCount());
+                                                stack.shrink(take);
+                                                remaining -= take;
+                                            }
+                                        }
+                                    }
+                                    lastPrintTick = now;
+                                    return result;
                                 }
                             });
         return workspace;

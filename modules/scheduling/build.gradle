@@ -5,7 +5,6 @@ plugins {
 }
 apply from: rootProject.file('gradle/feature-module.gradle')
 useGenerator(project)
-dependencies { implementation project(':modules:train-parts') }
 sourceSets {
     main.resources.srcDir 'src/compiled/resources'
     contentTesting {
@@ -18,4 +17,4 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok:1.18.42'
 }
 
-dependencies { implementation project(":modules:interlocking") }
+dependencies { implementation project(":modules:signal") }

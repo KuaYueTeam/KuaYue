@@ -21,6 +21,13 @@ public final class StationBus {
             this.site = site;
         }
 
+        public Mount copy() {
+            var m = new Mount(host, site);
+            m.leg = leg;
+            m.mapping.putAll(mapping);
+            return m;
+        }
+
         public String terminal(String direction) {
             for (var e : mapping.entrySet()) if (e.getValue().equals(direction)) return e.getKey();
             return null;
@@ -38,6 +45,13 @@ public final class StationBus {
 
     public StationBus(String title) {
         name = CircuitBoard.name(title);
+    }
+
+    public StationBus copy() {
+        var b = new StationBus(name);
+        bundles.forEach((k, v) -> b.bundles.put(k, List.copyOf(v)));
+        children.forEach((k, v) -> b.children.put(k, v.copy()));
+        return b;
     }
 
     public void bundle(String title, List<String> fields) {

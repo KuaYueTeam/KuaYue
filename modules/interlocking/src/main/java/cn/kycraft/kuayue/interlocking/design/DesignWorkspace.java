@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import com.lowdragmc.lowdraglib2.editor.ui.Editor;
 import com.lowdragmc.lowdraglib2.editor.ui.View;
@@ -80,7 +80,7 @@ final class DesignWorkspace extends Editor {
         }
 
         InterlockingProject data() {
-            return current == this ? design.project : project;
+            return current == this ? design.project : session.project() != null ? session.project() : project;
         }
 
         boolean isModified() {
@@ -181,7 +181,7 @@ final class DesignWorkspace extends Editor {
 
         current = next;
         tabs = next.sheets;
-        design.project = next.project;
+        design.project = next.session.project() != null ? next.session.project() : next.project;
         design.selected = next.selected;
 
         design.trial = next.trial;

@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling;
 
-import cn.kycraft.kuayue.interlocking.design.RelayDispatch.Signal;
-import cn.kycraft.kuayue.interlocking.design.RelayDispatch.Station;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.Signal;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.Station;
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 
 import java.util.*;

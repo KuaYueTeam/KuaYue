@@ -170,14 +170,40 @@ public final class LkjSurveyImport {
                 option.direction(), option.lineId(), option.lineName(), List.of());
     }
 
-    private static UUID alignmentSignal(List<Signal> signals) {
-        var exits = signals.stream().filter(s -> s.kind() == SignalKind.EXIT && s.direction() == Direction.FORWARD).toList();
-        return exits.size() == 1 ? exits.getFirst().id() : null;
+    private static Signal alignmentExitSignal(List<Signal> signals, double centreAt) {
+        var exits =
+                signals.stream()
+                        .filter(
+                                s ->
+                                        s.kind() == SignalKind.EXIT
+                                                && s.direction() == Direction.FORWARD)
+                        .toList();
+        if (exits.isEmpty()) return null;
+        if (exits.size() == 1) return exits.getFirst();
+        return exits.stream()
+                .filter(s -> s.at() >= centreAt - 1e-6)
+                .min(Comparator.comparingDouble(Signal::at))
+                .orElseGet(exits::getLast);
     }
 
-    private static double alignment(List<Signal> signals) {
-        UUID id = alignmentSignal(signals);
-        return id == null ? Double.NaN : signals.stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow().at();
+    static UUID signalId(RailwaySnapshot.Area doc, SurveyRails.Gate gate) {
+        if (gate.division())
+            return stable(
+                    doc.dimension()
+                            + "/division/"
+                            + gate.point().key()
+                            + "/"
+                            + gate.forward());
+        if (gate.id() == null)
+            return stable(
+                    doc.id()
+                            + "/signal/"
+                            + gate.point().edge()
+                            + "/"
+                            + gate.point().at()
+                            + "/"
+                            + gate.forward());
+        return gate.id();
     }
 
     static Project extract(Project old, List<SurveyDocument> documents, Set<UUID> selected) {
@@ -278,24 +304,7 @@ public final class LkjSurveyImport {
                                             : Direction.REVERSE;
                             // Both fragments may have been surveyed on opposite sides of a TEP
                             // replacement.
-                            UUID id =
-                                    gate.division()
-                                            ? stable(
-                                                    doc.dimension()
-                                                            + "/division/"
-                                                            + gate.point().key()
-                                                            + "/"
-                                                            + gate.forward())
-                                            : gate.id() == null
-                                                    ? stable(
-                                                            doc.id()
-                                                                    + "/signal/"
-                                                                    + gate.point().edge()
-                                                                    + "/"
-                                                                    + gate.point().at()
-                                                                    + "/"
-                                                                    + gate.forward())
-                                                    : gate.id();
+                            UUID id = signalId(doc, gate);
                             if (signals.stream().noneMatch(s -> s.id().equals(id)))
                                 signals.add(
                                         new Signal(
@@ -341,12 +350,16 @@ public final class LkjSurveyImport {
                 for (var centre : source.centres())
                     if (!centre.pending() && doc.stationId() != null) {
                         var offsets = SurveyRails.offsets(source.path(), centre.point());
-                        if (offsets.size() == 1)
+                        if (offsets.size() == 1) {
+                            double centreAt = offsets.getFirst();
+                            var alignSignal = alignmentExitSignal(signals, centreAt);
                             centres.add(
                                     new StationPoint(
                                             doc.stationId(),
-                                            offsets.getFirst(),
-                                            alignment(signals), alignmentSignal(signals)));
+                                            centreAt,
+                                            alignSignal == null ? centreAt : alignSignal.at(),
+                                            alignSignal == null ? null : alignSignal.id()));
+                        }
                     }
                 String line =
                         doc.lines().stream()

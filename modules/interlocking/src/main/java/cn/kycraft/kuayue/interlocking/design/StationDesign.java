@@ -1,8 +1,9 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Way;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Way;
 
 import java.util.*;
 
@@ -73,6 +74,23 @@ public final class StationDesign {
         public final Set<String> singles = new LinkedHashSet<>(),
                 safetyTracks = new LinkedHashSet<>();
         public final Map<String, StationDiff.Fact> baseline = new LinkedHashMap<>();
+
+        public Data copy() {
+            var d = new Data();
+            d.area = area;
+            if (routes != null) {
+                d.routes = new LinkedHashMap<>();
+                routes.forEach((k, v) -> d.routes.put(k, v.copy()));
+            }
+            d.profiles.putAll(profiles);
+            d.uses.putAll(uses);
+            d.lines.putAll(lines);
+            d.names.putAll(names);
+            d.singles.addAll(singles);
+            d.safetyTracks.addAll(safetyTracks);
+            d.baseline.putAll(baseline);
+            return d;
+        }
     }
 
     public final Data data;
@@ -102,7 +120,7 @@ public final class StationDesign {
         if (initialize && !areas.containsKey(data.area))
             data.area = areas.keySet().stream().findFirst().orElse("");
         for (String area : areas.keySet()) discover(sheets.get(area));
-        flanks = new StationFlanks(p);
+        flanks = new StationFlanks(p, initialize);
         if (initialize && data.routes == null) {
             data.routes = new LinkedHashMap<>();
             for (var w : p.plan.ways.values())
@@ -380,7 +398,10 @@ public final class StationDesign {
         Map<String, Boolean> map = new LinkedHashMap<>();
         way.points().forEach((k, v) -> map.put(k, !p.normal(k).equals(v)));
 
-        if (r != null) map.putAll(r.guards);
+        if (r != null) {
+            map.putAll(r.guards);
+            map.putAll(r.followers);
+        }
         for (var entry : List.copyOf(map.entrySet())) {
             String other = p.edits.paired.get(entry.getKey());
             if (other != null) map.putIfAbsent(other, entry.getValue());

@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.content.scheduling.transportancy;
 
-import cn.kycraft.kuayue.interlocking.design.RelayDispatch.Station;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.Station;
 
 import net.minecraft.server.level.ServerLevel;
 

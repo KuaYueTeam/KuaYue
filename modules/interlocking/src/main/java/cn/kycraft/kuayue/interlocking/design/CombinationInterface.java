@@ -121,4 +121,13 @@ public final class CombinationInterface {
                         result.put(local(input.id(), Type.INPUT), Page.parse(path).member());
                 });
     }
+
+    public CombinationInterface copy() {
+        var copy = new CombinationInterface();
+        copy.purpose = purpose;
+        copy.required.putAll(required);
+        copy.sampled.addAll(sampled);
+        copy.memory.addAll(memory);
+        return copy;
+    }
 }

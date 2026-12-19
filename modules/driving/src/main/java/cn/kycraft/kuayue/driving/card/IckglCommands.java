@@ -17,6 +17,7 @@ public final class IckglCommands {
                                 .then(
                                         Commands.literal(
                                                         "lkj_card")
+                                                .requires(s -> s.hasPermission(2))
                                                 .executes(
                                                         context -> {
                                                             LkjWorkspaceMenu.open(

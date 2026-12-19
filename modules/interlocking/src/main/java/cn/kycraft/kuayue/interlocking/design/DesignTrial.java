@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
-import static cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.key;
+import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key;
 
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 
@@ -236,18 +236,26 @@ public final class DesignTrial {
     }
 
     Map<String, Integer> lights(
-            InterlockingProject p, cn.kycraft.kuayue.interlocking.survey.Td5Layout panel) {
+            InterlockingProject p, cn.kycraft.kuayue.interlocking.plan.Td5Layout panel) {
         var result = new HashMap<String, Integer>();
         var frame = new Frame(p);
         for (var id : panel.elements().keySet()) {
             if (!p.edits.graphs.containsKey(id + "/点亮")
                     && !p.edits.graphs.containsKey(id + "/红光")
                     && !p.edits.graphs.containsKey(id + "/白光")) continue;
-            boolean red = frame.lookup(id, id, "红光") == Value.ON;
+            Value redVal = frame.lookup(id, id, RailwayPorts.RED_BAND);
+            boolean red =
+                    redVal == Value.ON
+                            || (redVal == Value.UNKNOWN && p.edits.graphs.containsKey(id + "/红光"));
             if (red
-                    || frame.lookup(id, id, "白光") == Value.ON
-                    || frame.lookup(id, id, "点亮") == Value.ON)
-                result.put(id, (red ? 3 : 1) + (frame.lookup(id, id, "闪光") == Value.ON ? 1 : 0));
+                    || frame.lookup(id, id, RailwayPorts.WHITE_BAND) == Value.ON
+                    || frame.lookup(id, id, RailwayPorts.LIT_LAMP) == Value.ON)
+                result.put(
+                        id,
+                        (red ? 3 : 1)
+                                + (frame.lookup(id, id, RailwayPorts.FLASH_LAMP) == Value.ON
+                                        ? 1
+                                        : 0));
         }
         return result;
     }
@@ -302,10 +310,32 @@ public final class DesignTrial {
     // Count the first qualifying sample as one tick. An interrupted request
     // cannot borrow elapsed time from a previous one, including a HOLD conflict.
     private Value transition(
-            String key, Node out, Value old, Value set, Value reset, Map<String, LogicExecution.Pending> next) {
-        var result = LogicExecution.transition(step, old, set, reset, out.conflict,
-                out.setDelayTicks, out.resetDelayTicks, pending.get(key));
-        if (result.pending() != null) next.put(key, result.pending());
+            InterlockingProject p,
+            InterlockingProject.Page page,
+            Node out,
+            Value old,
+            Value set,
+            Value reset,
+            Map<String, LogicExecution.Pending> next) {
+        var m = p.definition(page);
+        var kind =
+                m == null
+                        ? (out.setDelayTicks > 0 || out.resetDelayTicks > 0
+                                ? RelayKind.DELAY_COIL
+                                : RelayKind.NEUTRAL_COIL)
+                        : m.relayKind(p.combinations.templateCode(page.owner()), out);
+        var result =
+                LogicExecution.transition(
+                        step,
+                        old,
+                        set,
+                        reset,
+                        out.conflict,
+                        kind,
+                        out.setDelayTicks,
+                        out.resetDelayTicks,
+                        pending.get(page.id()));
+        if (result.pending() != null) next.put(page.id(), result.pending());
         return result.value();
     }
 
@@ -350,7 +380,7 @@ public final class DesignTrial {
                 Value old = frame.state(k);
                 Value set = preview.values().getOrDefault(out.sources.get(0), Value.OFF);
                 Value reset = preview.values().getOrDefault(out.sources.get(1), Value.OFF);
-                changes.put(k.id(), transition(k.id(), out, old, set, reset, nextPending));
+                changes.put(k.id(), transition(p, k, out, old, set, reset, nextPending));
             } else if (out.op != Op.RESULT && out.op != Op.BIND) {
                 String result = preview.results().get(out.id);
                 if (result == null || result.isBlank() || result.equals("无请求")) continue;
@@ -531,7 +561,7 @@ public final class DesignTrial {
             }
             if (m == null
                     && project.objects.get(target).kind()
-                            == cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind
+                            == cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind
                                     .SIGNAL_SECTION) {
                 var values =
                         project.members(target).stream()
@@ -548,7 +578,10 @@ public final class DesignTrial {
             }
             if (m == null || project.combinations.placeholder(k)) return get(target, port);
             if (m.state()) return state(k);
-            return evaluate(k).values().getOrDefault(graph(k).output().id, Value.UNKNOWN);
+            Value outVal = evaluate(k).values().getOrDefault(graph(k).output().id, Value.UNKNOWN);
+            if (outVal == Value.UNKNOWN && ("@red".equals(port) || "@local".equals(port)))
+                return Value.ON;
+            return outVal;
         }
 
         private Value read(String owner, Node n, String state) {

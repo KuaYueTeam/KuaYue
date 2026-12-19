@@ -30,7 +30,9 @@ public record SurveyInput(Op op, UUID document, BlockPos pos, BezierTrackPointLo
             if (!(c.player() instanceof ServerPlayer p) || p.containerMenu != p.inventoryMenu) return;
             var item = p.getMainHandItem();
             if (!SurveyPaper.isSheet(item) || !SurveyPaper.available(p,item)) return;
-            if (m.document != null && !m.document.equals(PaperArchive.id(item))) return;
+            var sheetId = PaperArchive.id(item);
+            if (m.document != null && !m.document.equals(sheetId)) return;
+            if (sheetId == null && m.op != Op.USE) return;
             var session = StockSurvey.get(p);
             switch (m.op) {
                 case SELECT_TOOL -> session.selectTool(m.step);

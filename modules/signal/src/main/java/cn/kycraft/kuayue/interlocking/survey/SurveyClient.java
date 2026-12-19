@@ -28,6 +28,14 @@ public final class SurveyClient {
     @EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
     public static final class Registration {
         @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { event.register(TOOL_KEY); }
+
+        @SubscribeEvent
+        public static void clientSetup(
+                net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
+            cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(PaperMenu.class, PaperLayout::build);
+            LineApproval.setClientOpener(LineApprovalScreen::open);
+            SurveyToolState.setClientReceiver(SurveyClient::receive);
+        }
     }
 
     static void receive(SurveyToolState next) { state = next; }

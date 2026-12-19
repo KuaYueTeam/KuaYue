@@ -1,11 +1,13 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
+
 import static cn.kycraft.kuayue.interlocking.design.CircuitBoard.*;
 import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static cn.kycraft.kuayue.interlocking.survey.CombinationLibraryTest.*;
-import static cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import static org.junit.jupiter.api.Assertions.*;
 

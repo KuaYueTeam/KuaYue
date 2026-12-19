@@ -14,6 +14,7 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer;
 import net.minecraft.world.level.Level;
 
+import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -23,7 +24,8 @@ public final class CopySurveyDocument extends CustomRecipe {
             new SimpleCraftingRecipeSerializer<>(CopySurveyDocument::new);
 
     // A crafting grid can calculate its result repeatedly before anyone actually takes it.
-    private final Map<ItemStack, UUID> previews = new WeakHashMap<>();
+    private final Map<ItemStack, UUID> previews =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     public CopySurveyDocument(CraftingBookCategory category) {
         super(category);

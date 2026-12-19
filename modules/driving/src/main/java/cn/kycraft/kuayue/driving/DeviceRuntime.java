@@ -33,7 +33,7 @@ public interface DeviceRuntime extends AutoCloseable {
 
     /** Return true when durable item state needs writing. */
     default boolean consumePersistenceDirty() {
-        return true;
+        return false;
     }
 
     default Status status() {

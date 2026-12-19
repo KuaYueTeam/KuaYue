@@ -67,7 +67,7 @@ public final class LkjCurveState {
         LkjGradeProfile profile;
         try {
             profile = required == 0 ? new LkjGradeProfile(List.of())
-                    : compiledGrades.ahead(route.currentPositionMeters(), route.direction(), required, model);
+                    : compiledGrades.aheadBounded(route.currentPositionMeters(), route.direction(), required, model);
         } catch (IllegalArgumentException invalid) { return new Resolved(LkjCurve.Status.DATA_UNSUPPORTED, null); }
         if (profile.work(0, required).isEmpty()) return new Resolved(LkjCurve.Status.GRADE_UNAVAILABLE, null);
         resolvedFrom = route;
@@ -96,6 +96,22 @@ public final class LkjCurveState {
             inputCalculator = calculatorId;
         }
         return input;
+    }
+
+    private LkjVehicleData lastZeroVehicle;
+    private LkjCurve.Route lastZeroRoute;
+    private LkjCurve.Point cachedZero;
+
+    /** Fast server-tick supervision: evaluates only distance-0 without computing 129 display points. */
+    public LkjCurve.Point pointZero(boolean connected) {
+        var resolved = resolve(connected);
+        if (resolved.status() != LkjCurve.Status.READY) return null;
+        if (cachedZero == null || lastZeroVehicle != vehicleData || !Objects.equals(lastZeroRoute, resolved.route())) {
+            cachedZero = LkjCurve.at(vehicleData, resolved.route(), 0);
+            lastZeroVehicle = vehicleData;
+            lastZeroRoute = resolved.route();
+        }
+        return cachedZero;
     }
 
     private LkjVehicleData lastVehicle;

@@ -2,9 +2,15 @@ package cn.kycraft.kuayue.interlocking.survey;
 
 import static cn.kycraft.kuayue.interlocking.survey.StationSheet.*;
 
+import cn.kycraft.kuayue.spi.ui.ClientUiHooks;
+
 import com.lowdragmc.lowdraglib2.gui.factory.PlayerUIMenuType;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.UI;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ItemSlot;
+import com.lowdragmc.lowdraglib2.math.Size;
 import com.simibubi.create.Create;
 
 import net.minecraft.network.chat.Component;
@@ -199,7 +205,21 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     @Override
     public ModularUI createUI(Player p) {
-        return PaperLayout.build(this, p);
+        return ClientUiHooks.create(this, p, () -> buildServerUI(p));
+    }
+
+    private ModularUI buildServerUI(Player p) {
+        int width = kind == Kind.PRINT ? 314 : kind == Kind.ATLAS ? 282 : 226;
+        int height = kind == Kind.PRINT ? 238 : 236;
+        var root = new UIElement().layout(l -> l.width(width).height(height));
+        for (int i = 0; i < slots.getContainerSize(); i++) {
+            root.addChild(new ItemSlot(slot(i)));
+        }
+        for (int i = 0; i < 36; i++) {
+            int slotIndex = i < 27 ? i + 9 : i - 27;
+            root.addChild(new ItemSlot(new Slot(p.getInventory(), slotIndex, 0, 0)));
+        }
+        return ModularUI.of(UI.of(root, List.of(), s -> Size.of(width, height)), p);
     }
 
     public static void close(PlayerContainerEvent.Close e) {
@@ -342,9 +362,7 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     private String field(ServerPlayer player, StationSheet sheet, String op, String arg) {
 
-        if (StockSurvey.active(player, owner)
-                || sheet.mode() == Mode.TRACK
-                || sheet.mode() == Mode.ROUTE) return "请使用手持图纸工具栏编辑股道或正线";
+        if (StockSurvey.active(player, owner)) return "请先完成或取消当前手持草稿";
         if (target == null || target.reference() == null || target.mode() != sheet.mode())
             return "";
         var point = target.point();

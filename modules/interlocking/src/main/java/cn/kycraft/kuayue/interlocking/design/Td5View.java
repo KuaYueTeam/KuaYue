@@ -1,7 +1,8 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import static cn.kycraft.kuayue.interlocking.survey.Td5Layout.*;
+import static cn.kycraft.kuayue.interlocking.plan.Td5Layout.*;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import com.lowdragmc.lowdraglib2.editor.ui.View;
@@ -265,7 +266,7 @@ final class Td5View extends UIElement {
             return;
         try {
             var result = Station6502.generate(ui.project, ui.library.builtins());
-            ui.edit(() -> ui.project = result.project());
+            ui.replace(result.project());
             ui.trial.reset(ui.project);
             refresh(false);
             ui.root.modes.go(DesignModes.Mode.DESIGN);

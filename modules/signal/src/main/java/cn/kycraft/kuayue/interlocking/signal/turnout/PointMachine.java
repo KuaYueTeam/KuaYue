@@ -112,7 +112,7 @@ public final class PointMachine {
         hand = 0;
         if (damaged()) return stroke;
         if (direction != 1 && direction != 2
-                || !crank && (singleLock || lock == 12 || lock == 4 || routeLock)) {
+                || !crank && !moving() && (singleLock || lock == 12 || lock == 4 || routeLock)) {
             if (moving()) phase = Phase.STOPPED;
             return stroke;
         }
@@ -190,7 +190,14 @@ public final class PointMachine {
     }
 
     public void load(CompoundTag t) {
-        phase = Phase.valueOf(t.getString("Phase"));
+        String rawPhase = t.getString("Phase");
+        try {
+            phase = rawPhase.isEmpty() ? Phase.SEATED : Phase.valueOf(rawPhase);
+        } catch (IllegalArgumentException e) {
+            com.mojang.logging.LogUtils.getLogger()
+                    .warn("Ignoring unknown PointMachine phase '{}', falling back to STOPPED", rawPhase);
+            phase = Phase.STOPPED;
+        }
         stroke = Math.clamp(t.getInt("Stroke"), 0, END);
         remaining = t.getInt("Remaining");
         routeLock = t.getBoolean("RouteLock");

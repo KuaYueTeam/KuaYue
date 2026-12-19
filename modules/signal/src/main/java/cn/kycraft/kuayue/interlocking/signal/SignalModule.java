@@ -28,6 +28,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.RegisterEvent;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -116,7 +118,12 @@ public class SignalModule {
                 registry.register(LogicalTurnoutBlockEntity.MOTOR.getLocation(),LogicalTurnoutBlockEntity.MOTOR)));
         this.eventBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+                event.accept(STATION_ENTRY.getBlock().getEntry());
+                event.accept(STATION_EXIT.getBlock().getEntry());
+                event.accept(PASSING_SIGNAL.getBlock().getEntry());
                 event.accept(SHUNT_SIGNAL.getBlock().getEntry());
+                event.accept(INSULATOR.getBlock().getEntry());
+                event.accept(AXLE_COUNTER.getBlock().getEntry());
                 event.accept(LOGICAL_TURNOUT.getBlock().getEntry());
             }
         });
@@ -130,9 +137,11 @@ public class SignalModule {
         forgeEventBus.addListener(LineApproval::updateAnvil);
         forgeEventBus.addListener(TrainSignalCollector::collectPhysicalContacts);
         forgeEventBus.addListener(TrainSignalCollector::publishChanges);
+        forgeEventBus.addListener((ServerTickEvent.Post e) -> LogicalTurnout.finishTravel());
+        forgeEventBus.addListener((ServerStoppedEvent e) -> LogicalTurnout.clearPendingDerails());
     }
 
-    public TrainDeviceSystemType<BogeyCircuitConnectorDevice> BOGEY_CIRCUIT_CONNECTOR =
+    public static final TrainDeviceSystemType<BogeyCircuitConnectorDevice> BOGEY_CIRCUIT_CONNECTOR =
             new TrainDeviceSystemType<>(BogeyCircuitConnectorDevice::new);
 
     public void onFMLCommonSetupEvent(FMLCommonSetupEvent event) {

@@ -3,7 +3,9 @@ package cn.kycraft.kuayue.interlocking.signal.turnout;
 import cn.kycraft.kuayue.interlocking.signal.SignalModule;
 
 import com.simibubi.create.Create;
+import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.simibubi.create.content.trains.track.TrackTargetingBehaviour;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 
@@ -28,8 +30,11 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
     private int manualTicks;
     private long turnAt = Long.MIN_VALUE;
     private CompoundTag savedMotor;
+    private CompoundTag savedGroup;
+    private UUID groupId;
     private long changedAt;
     private boolean refreshTrack = true;
+    private TrackTargetingBehaviour<LogicalTurnout> edgeTarget;
 
     @Override
     public void invalidate() {
@@ -42,7 +47,28 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
     }
 
     @Override
-    public void addBehaviours(List<BlockEntityBehaviour> behaviours) {}
+    public void addBehaviours(List<BlockEntityBehaviour> behaviours) {
+        edgeTarget =
+                new TrackTargetingBehaviour<>(this, LogicalTurnout.type()) {
+                    @Override
+                    public LogicalTurnout getEdgePoint() {
+                        var d = turnout();
+                        return d == null ? null : d.group();
+                    }
+
+                    @Override
+                    public void tick() {}
+
+                    @Override
+                    public void invalidateEdgePoint(CompoundTag migrationData) {
+                        if (migrationData != null) {
+                            savedGroup = migrationData.copy();
+                            setChanged();
+                        }
+                    }
+                };
+        behaviours.add(edgeTarget);
+    }
 
     public String role() {
         return follower ? "从机" : root ? "首台主机" : "主机";
@@ -112,17 +138,20 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
         follower = !root && old != null;
         parent = root ? worldPosition : follower ? old.pos : point.blockEntityPos;
         LogicalTurnout.Drive machine;
-        if (root)
+        if (root) {
+            if (groupId == null) groupId = UUID.randomUUID();
             machine =
                     point == null
                             ? LogicalTurnout.install(
-                                            g, shape, slot, worldPosition, UUID.randomUUID())
+                                            g, shape, slot, worldPosition, groupId)
                                     .rootDrive()
                             : point.register(g, slot, worldPosition);
-        else
+        } else {
             machine =
                     ((LogicalTurnoutBlockEntity) level.getBlockEntity(parent))
                             .registerChild(g, this);
+        }
+        groupId = machine.group().getId();
         sync(Objects.requireNonNull(machine));
     }
 
@@ -140,14 +169,15 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                     || shape.axis().dot(selection.axis()) < .999) return;
             if (root) {
                 if (point != null) return;
-                m =
-                        LogicalTurnout.install(
-                                        g,
-                                        shape,
-                                        selection.slot(),
-                                        worldPosition,
-                                        UUID.randomUUID())
-                                .rootDrive();
+                UUID id = groupId != null ? groupId : UUID.randomUUID();
+                var installed = LogicalTurnout.install(g, shape, selection.slot(), worldPosition, id);
+                if (savedGroup != null && level != null) {
+                    installed.read(savedGroup, level.registryAccess(), true, DimensionPalette.read(savedGroup));
+                    savedGroup = null;
+                }
+                groupId = installed.getId();
+                m = installed.rootDrive();
+                if (m == null) return;
             } else {
                 if (!level.hasChunkAt(parent)
                         || !(level.getBlockEntity(parent)
@@ -265,7 +295,9 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
         selection.write(n);
         n.putBoolean("Follower", follower);
         n.putBoolean("RootMachine", root);
+        if (groupId != null) n.putUUID("GroupId", groupId);
         if (savedMotor != null) n.put("Machine", savedMotor.copy());
+        if (!client && savedGroup != null) n.put("SavedGroup", savedGroup.copy());
     }
 
     @Override
@@ -279,6 +311,8 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
         selection = TurnoutItem.Selection.read(n);
         follower = n.getBoolean("Follower");
         root = n.getBoolean("RootMachine");
+        groupId = n.hasUUID("GroupId") ? n.getUUID("GroupId") : null;
+        savedGroup = !client && n.contains("SavedGroup") ? n.getCompound("SavedGroup").copy() : null;
         if (n.contains("Machine")) {
             savedMotor = n.getCompound("Machine").copy();
             var m = new PointMachine();

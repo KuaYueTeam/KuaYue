@@ -91,17 +91,33 @@ public final class CabDevice extends TrainDeviceSystem {
                                             .observedCarriages()
                                             .contains(previous.carriageId())) return false;
                             if (previous != null
-                                    && observation
-                                            .observedCarriages()
-                                            .contains(previous.carriageId())) {
-                                var removed = states.remove(entry.getKey());
+                                    && (!observation.carriages().contains(previous.carriageId())
+                                            || observation
+                                                    .observedCarriages()
+                                                    .contains(previous.carriageId()))) {
+                                states.remove(entry.getKey());
                                 var runtime = RUNTIME.get(previous.carriage());
-                                if (runtime != null) runtime.remove(entry.getKey());
+                                if (runtime != null) {
+                                    runtime.remove(entry.getKey());
+                                    if (runtime.isEmpty()) RUNTIME.remove(previous.carriage());
+                                }
                             }
                             entry.getValue().close();
                             mounted.remove(entry.getKey());
                             return true;
                         });
+    }
+
+    @Override
+    public void notifyDisassemble(net.minecraft.core.Direction direction, net.minecraft.core.BlockPos position) {
+        for (var previous : mounted.values()) {
+            var runtime = RUNTIME.remove(previous.carriage());
+            if (runtime != null) runtime.clear();
+        }
+        connections.values().forEach(TrainCircuitSystem.CabConnection::close);
+        connections.clear();
+        mounted.clear();
+        states.clear();
     }
 
     @Override

@@ -4,8 +4,10 @@ import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 import cn.kycraft.kuayue.interlocking.signal.SignalFlash;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 import cn.kycraft.lattice.rendering.lighting.LightColor;
+import cn.kycraft.lattice.rendering.lighting.LightSource;
 import cn.kycraft.lattice.rendering.models.mc.backend.UmlPreviewSource;
 import cn.kycraft.lattice.rendering.models.mc.component.ModelComponents;
 import cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData;
@@ -26,8 +28,8 @@ import cn.kycraft.lattice.rendering.models.uml.structure.Model;
 import cn.kycraft.lattice.scene.SceneModels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -148,7 +150,23 @@ public final class SemaphoreModel implements AutoCloseable {
             dark.visible(!on);
         }
     }
+    private record BoundLight(WorldLightTarget target, LightSource base, float scale) {
+        void apply(float intensity) {
+            boolean on = intensity > 0f;
+            target.visible(on);
+            if (on) target.source(base.toBuilder().intensity(base.intensity() * intensity * scale).build());
+        }
+    }
+    private record LampHandle(String id, WorldDisplayScene litGroup, ModelDisplayTarget darkBulb, List<BoundLight> lights) {
+        void apply(float intensity) {
+            boolean on = intensity > 0f;
+            litGroup.visible(on);
+            darkBulb.visible(!on);
+            for (var light : lights) light.apply(intensity);
+        }
+    }
     private final List<FlashingLens> flashingLenses = new ArrayList<>();
+    private final List<LampHandle> lampHandles = new ArrayList<>();
     private final List<UmlPreviewSource> previewBulbs = new ArrayList<>();
     private final List<WorldDisplayScene> lightHeads = new ArrayList<>();
     private LowerSemaphoreDisplayModel display;
@@ -268,6 +286,27 @@ public final class SemaphoreModel implements AutoCloseable {
         }
     }
 
+    /** Updates lamp visibility and light intensity in place; rebuilds if AUTO indicator geometry changed. */
+    public void updateLevels(Map<String, Integer> levels) {
+        if (closed) return;
+        boolean maskChanged = false;
+        if (display instanceof SignalInstallationDisplay installed) {
+            int previousMask = installed.indicatorMask();
+            installed.levels(levels);
+            maskChanged = installed.indicatorMask() != previousMask;
+        }
+        if (!applied) return;
+        if (maskChanged) {
+            applyDisplay();
+            applyPoles();
+            return;
+        }
+        for (var handle : lampHandles) {
+            float intensity = levels == null ? 1f : Math.max(0f, levels.getOrDefault(handle.id(), 0) / 100f);
+            handle.apply(intensity);
+        }
+    }
+
     /** Replaces the control-box rendering state and positions. */
     public void boxes(CtrlboxDisplayModel boxes) {
         requireOpen();
@@ -332,6 +371,7 @@ public final class SemaphoreModel implements AutoCloseable {
         lightHeads.clear();
         previewBulbs.clear();
         flashingLenses.clear();
+        lampHandles.clear();
         float leftX = display.isDual() ? -DUAL_POLE_X_PX / 16f : 0f;
         addPole(leftX, display.getLeftCount(), true);
         if (display.isDual()) addPole(DUAL_POLE_X_PX / 16f, display.getRightCount(), false);
@@ -366,11 +406,16 @@ public final class SemaphoreModel implements AutoCloseable {
                 head.transform(new Matrix4f().translation((1 - column) * pitch / 16f,
                         bottom / 16f, z / 16f).scale(scale));
                 head.add(new ModelDisplayTarget(source(LIGHT)));
-                var type = intensity > 0 ? LightType.WHITE : LightType.OFF;
-                var lens = source(BULBS.get(type));
-                if (entry == null && intensity > 0) previewBulbs.add(lens);
-                head.add(new ModelDisplayTarget(lens)).transform(BULB_PLACEMENT);
-                if (entry != null) addLight(head, type, intensity * scale);
+                var lens = source(BULBS.get(LightType.WHITE));
+                if (entry == null) previewBulbs.add(lens);
+                var litGroup = head.add(new WorldDisplayScene());
+                litGroup.add(new ModelDisplayTarget(lens)).transform(BULB_PLACEMENT);
+                var darkBulb = head.add(new ModelDisplayTarget(source(BULBS.get(LightType.OFF))));
+                darkBulb.transform(BULB_PLACEMENT);
+                var boundLights = entry != null ? addLight(litGroup, LightType.WHITE, scale) : List.<BoundLight>of();
+                var handle = new LampHandle(RouteIndicator.lens(row * 3 + column), litGroup, darkBulb, boundLights);
+                handle.apply(intensity);
+                lampHandles.add(handle);
             }
         }
         lightHeads.add(group);
@@ -392,18 +437,43 @@ public final class SemaphoreModel implements AutoCloseable {
             head.add(new ModelDisplayTarget(source(LIGHT)));
             var lamp = installed == null ? null : installed.lens(index, leftOrRight);
             if (lamp == null || lamp.color() != SignalConfiguration.Color.K) {
-                // Switch only the lens and its light source. Leave the post and hoods mounted.
-                var active = head;
-                if (entry == null && lamp != null && lamp.flashing() && LightType.isOn(type)) {
-                    active = head.add(new WorldDisplayScene());
-                    var dark = head.add(new ModelDisplayTarget(source(BULBS.get(LightType.OFF))));
-                    dark.transform(BULB_PLACEMENT);
-                    flashingLenses.add(new FlashingLens(active, dark));
+                if (installed != null) {
+                    LightType litType = switch (lamp.color()) {
+                        case L -> LightType.GREEN;
+                        case U -> LightType.YELLOW;
+                        case H -> LightType.RED;
+                        case B -> LightType.WHITE;
+                        case A -> LightType.BLUE;
+                        case Z -> LightType.PURPLE;
+                        case K -> LightType.OFF;
+                    };
+                    var litGroup = head.add(new WorldDisplayScene());
+                    var lens = source(BULBS.get(litType));
+                    if (entry == null && LightType.isOn(litType)) previewBulbs.add(lens);
+                    litGroup.add(new ModelDisplayTarget(lens)).transform(BULB_PLACEMENT);
+                    var darkBulb = head.add(new ModelDisplayTarget(source(BULBS.get(LightType.OFF))));
+                    darkBulb.transform(BULB_PLACEMENT);
+                    var boundLights = entry != null ? addLight(litGroup, litType, 1f) : List.<BoundLight>of();
+                    var handle = new LampHandle(lamp.id(), litGroup, darkBulb, boundLights);
+                    float intensity = installed.intensity(lamp);
+                    handle.apply(intensity);
+                    lampHandles.add(handle);
+                    if (entry == null && lamp.flashing() && intensity > 0f) {
+                        flashingLenses.add(new FlashingLens(litGroup, darkBulb));
+                    }
+                } else {
+                    var active = head;
+                    if (entry == null && light.isFlashing() && LightType.isOn(type)) {
+                        active = head.add(new WorldDisplayScene());
+                        var dark = head.add(new ModelDisplayTarget(source(BULBS.get(LightType.OFF))));
+                        dark.transform(BULB_PLACEMENT);
+                        flashingLenses.add(new FlashingLens(active, dark));
+                    }
+                    var lens = source(BULBS.get(type));
+                    if (entry == null && LightType.isOn(type)) previewBulbs.add(lens);
+                    active.add(new ModelDisplayTarget(lens)).transform(BULB_PLACEMENT);
+                    if (entry != null) addLight(active, type, 1f);
                 }
-                var lens = source(BULBS.get(type));
-                if (entry == null && LightType.isOn(type)) previewBulbs.add(lens);
-                active.add(new ModelDisplayTarget(lens)).transform(BULB_PLACEMENT);
-                if (entry != null) addLight(active, type, lamp == null ? 1f : installed.intensity(lamp));
             }
             lightHeads.add(head);
             root.add(head);
@@ -479,20 +549,23 @@ public final class SemaphoreModel implements AutoCloseable {
      * the published model's own component data; matching by authored light color keeps the state
      * correct even if the model reorders its lights.
      */
-    private void addLight(WorldDisplayScene head, LightType type, float intensity) {
-        if (!LightType.isOn(type)) return;
+    private List<BoundLight> addLight(WorldDisplayScene head, LightType type, float scale) {
+        if (!LightType.isOn(type)) return List.of();
         Model model = pipelineModel(LIGHT);
-        if (model == null || !(model.getModelData() instanceof ModelComponentsData data)) return;
+        if (model == null || !(model.getModelData() instanceof ModelComponentsData data)) return List.of();
+        var bound = new ArrayList<BoundLight>();
         for (ModelComponents.LightDefinition definition : data.components().lights()) {
             if (!definition.enabled() || !matches(type, definition.source().color())) continue;
-            var source = definition.source();
+            var base = definition.source();
             WorldLightTarget target = new WorldLightTarget(
-                    source.toBuilder().intensity(source.intensity() * intensity).build());
+                    base.toBuilder().intensity(base.intensity() * scale).build());
             target.transform(new Matrix4f()
                     .translate(definition.position().div(16))
                     .rotate(QuaternionHelper.fromZYXDegrees(definition.rotation())));
             head.add(target);
+            bound.add(new BoundLight(target, base, scale));
         }
+        return List.copyOf(bound);
     }
 
     private static boolean matches(LightType type, LightColor color) {
@@ -569,16 +642,18 @@ public final class SemaphoreModel implements AutoCloseable {
                          float maxHeightBlocks, int color) {
         Font font = Minecraft.getInstance().font;
         float scale = Math.min(maxHeightBlocks / 9f, maxWidthBlocks / Math.max(1f, font.width(text)));
-        boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-        RenderSystem.disableCull();
-        try {
-            GuiGraphics gui = new GuiGraphics(Minecraft.getInstance(), Minecraft.getInstance().renderBuffers().bufferSource());
-            gui.pose().mulPose(context.pose().last().pose());
-            gui.pose().scale(-scale, -scale, -scale);
-            gui.drawString(font, text, -font.width(text) / 2f, -4.5f, color, false);
-            gui.flush();
-        } finally {
-            if (cull) RenderSystem.enableCull();
-        }
+        PoseStack pose = new PoseStack();
+        pose.last().pose().set(context.pose().last().pose()).scale(-scale, -scale, -scale);
+        font.drawInBatch(
+                text,
+                -font.width(text) / 2f,
+                -4.5f,
+                color,
+                false,
+                pose.last().pose(),
+                context.buffers(),
+                Font.DisplayMode.NORMAL,
+                0,
+                LightTexture.FULL_BRIGHT);
     }
 }

@@ -13,6 +13,7 @@ public final class CommissioningCommands {
         e.getDispatcher()
                 .register(
                         Commands.literal("lkj")
+                                .requires(s -> s.hasPermission(2))
                                 .then(
                                         Commands.literal("observe")
                                                 .then(
@@ -110,7 +111,7 @@ public final class CommissioningCommands {
                                                                                                     c.getSource()
                                                                                                             .getPlayerOrException();
                                                                                             CabMenu
-                                                                                                    .observe(
+                                                                                                    .openMaintenance(
                                                                                                             p,
                                                                                                             BlockPosArgument
                                                                                                                     .getBlockPos(

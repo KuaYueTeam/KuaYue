@@ -118,7 +118,9 @@ public final class SavedIntervalRoutes {
             merged.id=kept.id();merged.adopted=kept.adopted.copy();merged.decreasing=kept.decreasing;
             route=merged;
         }
-        UUID id=route.id();copy.routes.removeIf(r -> r.id().equals(id));copy.routes.add(route);
+        UUID id=route.id();
+        copy.id=UUID.nameUUIDFromBytes((section.document().id()+"/"+id).getBytes(StandardCharsets.UTF_8));
+        copy.routes.removeIf(r -> r.id().equals(id));copy.routes.add(route);
         resolved.put(key,new Part(copy,route));
     }
 }

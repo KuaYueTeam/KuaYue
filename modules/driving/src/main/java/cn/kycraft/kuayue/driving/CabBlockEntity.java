@@ -21,6 +21,10 @@ public final class CabBlockEntity extends BlockEntity implements DeviceContainer
         return deviceId;
     }
 
+    public void controlIdentity(java.util.UUID id) {
+        if (id != null) deviceId = id;
+    }
+
     public CompoundTag controlData() {
         return CabPersistence.write(state, level.registryAccess());
     }

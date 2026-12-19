@@ -6,6 +6,7 @@ import static cn.kycraft.kuayue.interlocking.signal.SignalModule.*;
 import cn.kycraft.kuayue.interlocking.signal.*;
 import cn.kycraft.kuayue.interlocking.signal.circuit.*;
 import cn.kycraft.kuayue.interlocking.signal.turnout.*;
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import com.simibubi.create.*;

@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 import static cn.kycraft.kuayue.interlocking.design.TreeIcons.*;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import com.lowdragmc.lowdraglib2.gui.texture.*;
 import com.lowdragmc.lowdraglib2.gui.ui.*;

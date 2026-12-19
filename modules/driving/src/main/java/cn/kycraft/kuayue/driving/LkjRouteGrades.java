@@ -52,6 +52,38 @@ public record LkjRouteGrades(List<Segment> segments) {
 
     public LkjGradeProfile ahead(
             double origin, int direction, double distance, TrainGradeModel model) {
+        var merged = aheadMerged(origin, direction, distance, model);
+        return new LkjGradeProfile(merged);
+    }
+
+    /**
+     * Runtime-safe variant of {@link #ahead}: preserves conservative worst-case deceleration by
+     * folding excess tail segments when more than {@link LkjGradeProfile#MAX_SEGMENTS} distinct
+     * slopes lie ahead.
+     */
+    public LkjGradeProfile aheadBounded(
+            double origin, int direction, double distance, TrainGradeModel model) {
+        var merged = aheadMerged(origin, direction, distance, model);
+        if (merged.size() > LkjGradeProfile.MAX_SEGMENTS) {
+            int keep = LkjGradeProfile.MAX_SEGMENTS - 1;
+            double tailStart = merged.get(keep).startMeters();
+            double tailEnd = merged.get(keep).endMeters();
+            double worstDecel = merged.get(keep).decelerationMps2();
+            for (int i = keep + 1; i < merged.size(); i++) {
+                // Never bridge an unmapped gap between tail segments.
+                if (merged.get(i).startMeters() > tailEnd) break;
+                tailEnd = merged.get(i).endMeters();
+                worstDecel = Math.min(worstDecel, merged.get(i).decelerationMps2());
+            }
+            var capped = new ArrayList<>(merged.subList(0, keep));
+            capped.add(new LkjGradeProfile.Segment(tailStart, tailEnd, worstDecel));
+            return new LkjGradeProfile(capped);
+        }
+        return new LkjGradeProfile(merged);
+    }
+
+    private List<LkjGradeProfile.Segment> aheadMerged(
+            double origin, int direction, double distance, TrainGradeModel model) {
         if (direction != 1 && direction != -1)
             throw new IllegalArgumentException("route direction");
         LkjCurve.finite(origin);
@@ -97,6 +129,6 @@ public record LkjRouteGrades(List<Segment> segments) {
             }
             merged.add(segment);
         }
-        return new LkjGradeProfile(merged);
+        return merged;
     }
 }

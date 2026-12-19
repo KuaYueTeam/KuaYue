@@ -1,13 +1,17 @@
 package cn.kycraft.kuayue.interlocking.signal;
 
+import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.nbt.*;
 
+import org.slf4j.Logger;
+
 /** The sole persistence/transport boundary for installed signal layouts. */
 public final class SignalConfigurationCodec {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final Codec<SignalConfiguration.Column> COLUMN =
             Codec.STRING.comapFlatMap(
                     s -> {
@@ -79,11 +83,21 @@ public final class SignalConfigurationCodec {
                                             c.indicator()));
 
     public static CompoundTag write(SignalConfiguration value) {
-        return (CompoundTag) CODEC.encodeStart(NbtOps.INSTANCE, value).getOrThrow();
+        return (CompoundTag)
+                CODEC.encodeStart(NbtOps.INSTANCE, value)
+                        .resultOrPartial(msg -> LOGGER.warn("Failed to encode signal config: {}", msg))
+                        .orElseGet(CompoundTag::new);
     }
 
     public static SignalConfiguration read(CompoundTag tag) {
-        return CODEC.parse(NbtOps.INSTANCE, tag).getOrThrow();
+        return read(tag, SignalConfiguration.Preset.ENTRY.configuration());
+    }
+
+    public static SignalConfiguration read(CompoundTag tag, SignalConfiguration fallback) {
+        if (tag == null) return fallback;
+        return CODEC.parse(NbtOps.INSTANCE, tag)
+                .resultOrPartial(msg -> LOGGER.warn("Corrupt signal configuration NBT, using fallback: {}", msg))
+                .orElse(fallback);
     }
 
     private SignalConfigurationCodec() {}

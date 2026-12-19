@@ -37,6 +37,7 @@ final class DesignGraphView extends GraphView {
     private final DesignLayout ui;
     private int fitIn;
     private int focusNode;
+    private boolean nodeDragging;
     private final com.lowdragmc.lowdraglib2.gui.ui.elements.Selector<String> focus =
             new com.lowdragmc.lowdraglib2.gui.ui.elements.Selector<>();
     private final Map<String, Node> targets = new LinkedHashMap<>();
@@ -176,6 +177,19 @@ final class DesignGraphView extends GraphView {
                 });
         getLayout().flex(1).widthPercent(100);
 
+        graphView.addEventListener(
+                UIEvents.MOUSE_DOWN,
+                e -> {
+                    if (e.button == 0) nodeDragging = true;
+                },
+                true);
+        graphView.addEventListener(
+                UIEvents.MOUSE_UP,
+                e -> {
+                    if (e.button == 0) nodeDragging = false;
+                },
+                true);
+        graphView.addEventListener(UIEvents.MOUSE_LEAVE, e -> nodeDragging = false, true);
         graphView.addEventListener(
                 UIEvents.DRAG_PERFORM,
                 e -> {
@@ -577,6 +591,7 @@ final class DesignGraphView extends GraphView {
                         || sources.entrySet().stream()
                                 .anyMatch(e -> !e.getValue().equals(e.getKey().sources));
         if (!changed && !rewired) return;
+        if (!rewired && nodeDragging) return;
         boolean[] ports = {false};
         ui.mutateGraph(() -> {
             ui.graph.nodes.removeIf(n -> !sources.containsKey(n));

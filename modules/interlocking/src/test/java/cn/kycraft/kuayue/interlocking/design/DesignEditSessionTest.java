@@ -26,7 +26,7 @@ class DesignEditSessionTest {
                 p ->
                         id[0] =
                                 p.addGroup(
-                                        cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind
+                                        cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind
                                                 .TRACKS,
                                         "Tracks"));
         s.edit(p -> DesignOperations.rename(p, id[0], "Renamed"));
@@ -48,7 +48,7 @@ class DesignEditSessionTest {
         s.edit(
                 p ->
                         p.addGroup(
-                                cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind.TRACKS,
+                                cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.TRACKS,
                                 "First"));
         s.undo();
         s.modified(false);
@@ -59,7 +59,7 @@ class DesignEditSessionTest {
                         s.edit(
                                 p -> {
                                     p.addGroup(
-                                            cn.kycraft.kuayue.interlocking.survey.InterlockingPlan
+                                            cn.kycraft.kuayue.interlocking.plan.InterlockingPlan
                                                     .Kind.TRACKS,
                                             "Temporary");
                                     throw new IllegalArgumentException("rejected");
@@ -78,7 +78,7 @@ class DesignEditSessionTest {
         a.edit(
                 p ->
                         p.addGroup(
-                                cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind.TRACKS,
+                                cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.TRACKS,
                                 "A"));
         assertFalse(b.canUndo());
         assertFalse(b.modified());
@@ -97,7 +97,7 @@ class DesignEditSessionTest {
             s.edit(
                     p ->
                             p.addGroup(
-                                    cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind
+                                    cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind
                                             .TRACKS,
                                     "G" + n));
         }
@@ -108,7 +108,7 @@ class DesignEditSessionTest {
         s.edit(
                 p ->
                         p.addGroup(
-                                cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind.TRACKS,
+                                cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.TRACKS,
                                 "New"));
         assertFalse(s.canRedo());
     }
@@ -121,7 +121,7 @@ class DesignEditSessionTest {
                 p ->
                         id[0] =
                                 p.addGroup(
-                                        cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind
+                                        cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind
                                                 .TRACKS,
                                         "Name"));
         s.modified(false);
@@ -145,7 +145,7 @@ class DesignEditSessionTest {
                 p -> {
                     owner[0] =
                             p.addGroup(
-                                    cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind
+                                    cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind
                                             .TRACKS,
                                     "Track");
                     var page =
@@ -191,7 +191,7 @@ class DesignEditSessionTest {
                     for (int i = 0; i < 2; i++)
                         owners[i] =
                                 p.addGroup(
-                                        cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind
+                                        cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind
                                                 .TRACKS,
                                         "Track" + i);
                     var page =
@@ -246,7 +246,7 @@ class DesignEditSessionTest {
         var p = s.project();
         var owner =
                 p.addGroup(
-                        cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind.TRACKS,
+                        cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.TRACKS,
                         "Track");
         var page =
                 p.pages().stream().filter(v -> v.owner().equals(owner)).findFirst().orElseThrow();

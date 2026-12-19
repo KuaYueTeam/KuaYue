@@ -6,8 +6,37 @@ import static cn.kycraft.kuayue.interlocking.design.ObjectSchema.*;
 
 import java.util.*;
 
-/** Adapts project objects and contributed outputs to the read-only port description. */
+/** Adapts project objects and contributed outputs to the read-only port description, and centralizes common port keys. */
 final class RailwayPorts {
+    static final String PRESS = "按下";
+    static final String PRESS_KNOWN = "按下已知";
+    static final String OCCUPIED = "占用";
+    static final String VACANT = "空闲";
+    static final String RX_VALID = "接收有效";
+    static final String VALID = "有效";
+    static final String NORMAL_PROOF = "定位表示";
+    static final String REVERSE_PROOF = "反位表示";
+    static final String LOST_PROOF = "失表示";
+    static final String MOVING = "转换中";
+    static final String STILL = "静止";
+    static final String FEEDBACK_VALID = "反馈有效";
+    static final String NORMAL_REQUEST = "定位请求";
+    static final String REVERSE_REQUEST = "反位请求";
+    static final String LOCKED_PROOF = "锁闭表示";
+    static final String UNLOCKED_PROOF = "解锁表示";
+    static final String LOCK_UNKNOWN = "锁闭未知";
+    static final String SINGLE_LOCK = "单锁";
+    static final String CLOSED = "关闭";
+    static final String OPEN = "开放";
+    static final String MAIN_FILAMENT_BROKEN = "主灯丝断丝";
+    static final String RED_BAND = "红光";
+    static final String WHITE_BAND = "白光";
+    static final String LIT_LAMP = "点亮";
+    static final String FLASH_LAMP = "闪光";
+    static final String BELL = "鸣铃";
+    static final String HELD = "持有";
+    static final String UNLOCK = "解锁";
+
     static ObjectSchema describe(InterlockingProject p, String id) {
         var device = p.objects.get(id);
         var fields = new LinkedHashMap<String, ObjectSchema.Field>();

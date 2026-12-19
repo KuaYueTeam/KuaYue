@@ -26,7 +26,7 @@ public final class DesignFiles {
     }
 
     public List<String> list() throws IOException {
-        return volume.list(DIR).stream()
+        return volume.listMeta(DIR).stream()
                 .map(e -> e.name())
                 .filter(s -> s.endsWith(".nbt"))
                 .map(s -> s.substring(0, s.length() - 4))

@@ -9,6 +9,8 @@ import net.minecraft.nbt.CompoundTag;
 /** Survey-readable installation metadata on an independent signal TEP. */
 public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
     private SignalConfiguration configuration;
+    private final SignalConfiguration.Preset preset;
+    private String number = "";
     public final Filaments filaments = new Filaments();
     private java.util.Map<String, Integer> levels = java.util.Map.of();
 
@@ -21,6 +23,7 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
     }
 
     protected ConfiguredSignal(SignalConfiguration.Preset preset) {
+        this.preset = preset;
         configuration = preset.configuration();
     }
 
@@ -31,6 +34,15 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
     public void configuration(SignalConfiguration value) {
         configuration = java.util.Objects.requireNonNull(value);
         filaments.retain(configuration);
+    }
+
+    public String number() {
+        return number;
+    }
+
+    public void number(String value) {
+        String clean = value == null ? "" : value.strip();
+        number = clean.length() > 32 ? clean.substring(0, 32) : clean;
     }
 
     @Override
@@ -45,6 +57,7 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
         super.write(tag, registries, dimensions);
         tag.put("Installation", SignalConfigurationCodec.write(configuration));
         tag.put("Filaments", filaments.save());
+        if (!number.isEmpty()) tag.putString("SignalNumber", number);
     }
 
     @Override
@@ -55,7 +68,10 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
             DimensionPalette dimensions) {
         super.read(tag, registries, migration, dimensions);
         if (tag.contains("Installation"))
-            configuration = SignalConfigurationCodec.read(tag.getCompound("Installation"));
+            configuration =
+                    SignalConfigurationCodec.read(
+                            tag.getCompound("Installation"), preset.configuration());
         filaments.load(tag.getCompound("Filaments"));
+        number(tag.getString("SignalNumber"));
     }
 }

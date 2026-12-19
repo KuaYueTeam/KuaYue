@@ -32,7 +32,9 @@ public final class KuaYueMod {
         cn.kycraft.kuayue.parts.core.factory.BlockFactories.install();
         cn.kycraft.kuayue.parts.bogeys.data.BogeyDataDrivenModule.install();
         cn.kycraft.kuayue.parts.tracks.TrackDataDrivenModule.install();
-        ModApplicationContext.init(KuaYue.context, modEventBus, modContainer);
+        var context = ModApplicationContext.create(KuaYue.class);
+        KuaYue.setContext(context);
+        ModApplicationContext.init(context, modEventBus, modContainer);
         KuaYue.REGISTRY.register(modEventBus);
         if (net.neoforged.fml.loading.FMLEnvironment.dist
                 == net.neoforged.api.distmarker.Dist.CLIENT)

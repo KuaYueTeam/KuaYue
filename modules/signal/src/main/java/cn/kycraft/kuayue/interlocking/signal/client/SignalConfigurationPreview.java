@@ -17,6 +17,7 @@ import net.minecraft.client.Minecraft;
 final class SignalConfigurationPreview extends UIElement {
     private SignalConfiguration configuration;
     private int indicatorMask;
+    private String number = "";
     private SemaphoreModel assembly;
     private GuiModelPreview camera;
     private float yaw, pitch, zoom;
@@ -63,11 +64,20 @@ final class SignalConfigurationPreview extends UIElement {
     }
 
     void show(SignalConfiguration value, int mask) {
+        show(value, mask, "");
+    }
+
+    void show(SignalConfiguration value, int mask, String signNumber) {
         setDisplay(true);
-        if (value.equals(configuration) && mask == indicatorMask) return;
+        String nextNumber = signNumber == null ? "" : signNumber;
+        if (value.equals(configuration) && mask == indicatorMask && nextNumber.equals(number))
+            return;
         indicatorMask = mask;
         configuration = value;
-        if (assembly != null) assembly.update(SignalInstallationDisplay.preview(value, mask));
+        number = nextNumber;
+        if (assembly != null)
+            assembly.update(
+                    SignalInstallationDisplay.preview(value, mask).signText(number));
     }
 
     @Override
@@ -75,8 +85,10 @@ final class SignalConfigurationPreview extends UIElement {
         if (configuration == null) return;
         if (assembly == null) {
             assembly = SemaphoreModel.preview(Minecraft.getInstance().level, configuration);
-            if (indicatorMask != 0)
-                assembly.update(SignalInstallationDisplay.preview(configuration, indicatorMask));
+            if (indicatorMask != 0 || !number.isEmpty())
+                assembly.update(
+                        SignalInstallationDisplay.preview(configuration, indicatorMask)
+                                .signText(number));
             camera = new GuiModelPreview(assembly.borrowedSource());
         }
         var g = context.graphics;

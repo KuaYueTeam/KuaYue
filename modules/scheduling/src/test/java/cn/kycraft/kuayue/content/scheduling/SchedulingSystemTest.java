@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.content.scheduling;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.kycraft.kuayue.interlocking.design.RelayDispatch.*;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.*;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
 
 import org.junit.jupiter.api.Test;

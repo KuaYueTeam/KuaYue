@@ -143,13 +143,24 @@ public final class LkjMaintenance {
                     session.server, session.server.getTickCount(), session.device, session.changed);
             if (!session.running) {
                 ACTIVE.remove(session);
-                session.observersClosed();
+                if (session.observersGone) session.observersClosed();
+                else {
+                    session.server = null;
+                    session.device = null;
+                    session.changed = null;
+                }
             }
         }
     }
 
     public void observersClosed() {
+        observersGone = true;
+        awaitingRestart = false;
         if (!running) {
+            active = false;
+            ownerId = null;
+            card = null;
+            confirmation = "";
             server = null;
             device = null;
             changed = null;
@@ -157,14 +168,19 @@ public final class LkjMaintenance {
         }
     }
 
+    private UUID ownerId;
     private BoundItemSlot card;
-    private boolean active, download, running, reloadPending, awaitingRestart;
+    private boolean active, download, running, reloadPending, awaitingRestart, observersGone;
 
     public void restartResult(boolean accepted, String reason) {
         awaitingRestart = false;
         if (accepted) {
             reloadPending = false;
             active = false;
+            ownerId = null;
+            card = null;
+            observersGone = false;
+            confirmation = "";
             message = "";
         } else message = reason;
     }
@@ -183,6 +199,9 @@ public final class LkjMaintenance {
     public void open(ServerPlayer player, WorkFiles device) {
         if (active) return; // A second observer cannot replace the shared workflow or its card.
         active = true;
+        ownerId = player == null ? null : player.getUUID();
+        observersGone = false;
+        awaitingRestart = false;
         source(false, device.list());
         transferVisible = false;
         confirmation = message = "";
@@ -211,11 +230,13 @@ public final class LkjMaintenance {
             Runnable changed,
             Runnable reload) {
         if (!active || awaitingRestart) return;
+        if (ownerId != null && (player == null || !ownerId.equals(player.getUUID()))) return;
         if (running) {
             if (action.equals("cancel") || action.equals("0")) {
                 running = false;
                 ACTIVE.remove(this);
                 message = "已中断；完成 " + completed + " / " + queue.size();
+                if (observersGone) observersClosed();
             }
             return;
         }

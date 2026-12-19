@@ -2056,7 +2056,7 @@ final class CompilerLayout {
                 78,
                 BLACK);
         var numberField = input(panel, "branch_number", number[0], 620, 72, 120, 26);
-        numberField.setTextValidator(text -> text.matches("[0-9]{1,4}"));
+        numberField.setTextValidator(text -> text.matches("[0-9]{0,4}"));
         // Cross-stock repeats are only a hint, shown right under the number as it is typed.
         var hint = new UIElement();
         at(panel, hint, 24, 98, 880, 18);

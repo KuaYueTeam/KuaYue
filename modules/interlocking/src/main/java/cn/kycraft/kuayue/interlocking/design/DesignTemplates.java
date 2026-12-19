@@ -1,9 +1,9 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
-import static cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails;
 
 import java.util.*;

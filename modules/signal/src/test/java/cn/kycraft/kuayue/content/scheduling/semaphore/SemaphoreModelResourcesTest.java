@@ -38,7 +38,9 @@ class SemaphoreModelResourcesTest {
     void lightAndIndicatorMetadataReachTheLatticeLoader() throws Exception {
         var light = components("semaphore_light.bbmodel");
         assertFalse(light.isEmpty());
-        assertEquals(5, light.lights().size());
+        assertEquals(6, light.lights().size());
+        assertTrue(light.lights().stream().anyMatch(l ->
+                l.source().color().blue() > .8f && l.source().color().red() > .45f && l.source().color().green() < .55f));
         assertTrue(light.lights().stream().allMatch(l -> l.anchorName().startsWith("lattice_light:")));
         var skeleton = light.createSkeleton();
         assertTrue(Arrays.stream(skeleton.getBones()).map(b -> b.getName()).collect(Collectors.toSet())

@@ -118,6 +118,16 @@ public final class DeviceInventory {
         throw new IllegalArgumentException("设备已卸载");
     }
 
+    public UUID reissueId(int slot) {
+        check(slot);
+        var stack = stacks[slot];
+        if (stack == null || stack.isEmpty())
+            throw new IllegalArgumentException("槽位为空");
+        var fresh = UUID.randomUUID();
+        DeviceItem.identity(stack, fresh);
+        return fresh;
+    }
+
     public String exchange(Player player, int slot) {
         check(slot);
         if (stacks[slot] != null && !stacks[slot].isEmpty()) {

@@ -104,4 +104,39 @@ class SheetMergeTest {
         b.document.dimension = "minecraft:the_nether";
         assertThrows(IllegalArgumentException.class, () -> SheetMerge.merge(a, b, true));
     }
+
+    @Test
+    void microSubdivisionsWithinEpsAreCollapsedCleanly() {
+        // Two sheets splitting the SAME edge at cut offsets differing by <= SurveyRails.EPS.
+        var a =
+                sheet(
+                        new SurveyRails.Rail(
+                                "shared", "n0", "n1", 0, 10, List.of(new Vec3(0, 64, 0), new Vec3(10, 64, 0))),
+                        new SurveyRails.Rail(
+                                "shared",
+                                "n0",
+                                "n1",
+                                10,
+                                20,
+                                List.of(new Vec3(10, 64, 0), new Vec3(20, 64, 0))));
+        var b =
+                sheet(
+                        new SurveyRails.Rail(
+                                "shared",
+                                "n0",
+                                "n1",
+                                0,
+                                10 + 1e-6,
+                                List.of(new Vec3(0, 64, 0), new Vec3(10 + 1e-6, 64, 0))),
+                        new SurveyRails.Rail(
+                                "shared",
+                                "n0",
+                                "n1",
+                                10 + 1e-6,
+                                20,
+                                List.of(new Vec3(10 + 1e-6, 64, 0), new Vec3(20, 64, 0))));
+        var merged = SheetMerge.merge(a, b, true).map();
+        assertEquals(20.0, merged.rails.stream().mapToDouble(r -> r.hi() - r.lo()).sum(), 1e-5);
+        assertTrue(merged.rails.stream().allMatch(r -> r.hi() - r.lo() > SurveyRails.EPS));
+    }
 }

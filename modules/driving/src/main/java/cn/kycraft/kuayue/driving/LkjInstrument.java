@@ -135,12 +135,12 @@ public final class LkjInstrument implements InstrumentRuntime {
         }
         var host = host();
         if (session.maintenance.active()) {
-            if (host == null) {
+            if (host == null || context == null) {
+                session.maintenance.observersClosed();
                 session.panels.notice("主机离线");
                 return;
             }
-            UUID physicalDisplay = deviceId();
-            session.maintenance.operationError(() -> host.deviceError(physicalDisplay));
+            session.maintenance.operationError(() -> maintenanceError(host));
             session.maintenance.target(
                     () ->
                             host.online()
@@ -230,16 +230,25 @@ public final class LkjInstrument implements InstrumentRuntime {
         }
     }
 
+    private String maintenanceError(LkjMonitorHost host) {
+        if (host == null) return "未绑定可用主机";
+        String error = host.deviceError(deviceId());
+        if (!error.isEmpty()) return error;
+        if (!host.hasAuthority(deviceId())) return "屏显未绑定或无操作权";
+        if (!host.stoppedForMaintenance()) return "停车后方可维护主机文件";
+        return "";
+    }
+
     public void openMaintenance(ServerPlayer player) {
         var host = host();
-        if (host == null) {
+        String error = maintenanceError(host);
+        if (!error.isEmpty()) {
             session.panels.open(LkjPanels.Page.MESSAGE);
-            session.panels.notice("未绑定可用主机");
+            session.panels.notice(error);
             return;
         }
         session.maintenance.open(player, host.fileArea());
-        UUID physicalDisplay = deviceId();
-        session.maintenance.operationError(() -> host.deviceError(physicalDisplay));
+        session.maintenance.operationError(() -> maintenanceError(host));
         session.maintenance.target(
                 () ->
                         host.online()
@@ -317,6 +326,7 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public void close() {
         state.display.close();
+        session.maintenance.observersClosed();
         context = null;
     }
 

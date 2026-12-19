@@ -64,9 +64,8 @@ final class RelayMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     @Override
     public ModularUI createUI(Player p) {
-        return p.level().isClientSide
-                ? RelayDrawing.build(p)
-                : ModularUI.of(UI.of(new UIElement(), List.of(), size -> size), p);
+        return cn.kycraft.kuayue.spi.ui.ClientUiHooks.create(
+                this, p, () -> ModularUI.of(UI.of(new UIElement(), List.of(), size -> size), p));
     }
 
     record Action(int menu, String key) implements CustomPacketPayload {
@@ -119,8 +118,24 @@ final class RelayMenu implements PlayerUIMenuType.PlayerUIHolder {
                 boolean used =
                         world.plants.values().stream()
                                 .anyMatch(other -> other.bindings.containsKey(key));
+                if (!used) {
+                    var index = new RelayField.Index(plant.dimension);
+                    UUID physical = plant.field.resolvePhysicalId(key, index);
+                    if (physical != null) {
+                        for (var other : world.plants.values()) {
+                            if (other == plant) continue;
+                            for (var otherKey : other.bindings.keySet()) {
+                                if (physical.equals(other.field.resolvePhysicalId(otherKey, index))) {
+                                    used = true;
+                                    break;
+                                }
+                            }
+                            if (used) break;
+                        }
+                    }
+                }
                 if (!used) plant.bind(plant.units.get(frame), key);
-                else reply.putString("Error", "该设备已绑定其他分线盘");
+                else reply.putString("Error", "该室外设备已绑定其他分线盘");
             }
             world.setDirty();
         }

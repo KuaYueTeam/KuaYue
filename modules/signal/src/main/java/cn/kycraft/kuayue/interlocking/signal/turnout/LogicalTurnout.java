@@ -2,6 +2,9 @@ package cn.kycraft.kuayue.interlocking.signal.turnout;
 
 import static cn.kycraft.kuayue.interlocking.signal.SignalModule.LOGICAL_TURNOUT;
 
+import com.mojang.logging.LogUtils;
+import com.simibubi.create.Create;
+import com.simibubi.create.content.trains.entity.CarriageBogey;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.*;
 import com.simibubi.create.content.trains.signal.SingleBlockEntityEdgePoint;
@@ -14,6 +17,9 @@ import net.minecraft.nbt.*;
 import net.minecraft.world.level.LevelAccessor;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
+import org.slf4j.Logger;
+
+import java.lang.ref.WeakReference;
 import java.util.*;
 
 /** One graph point on the common stem. Independent drives are channels of this point. */
@@ -63,7 +69,12 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         }
     }
 
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private record PassingRef(WeakReference<Train> ref, boolean registered) {}
+
     private final Map<UUID, Integer> passing = new HashMap<>();
+    private final Map<UUID, PassingRef> passingRefs = new HashMap<>();
     private static final Set<Train> derail = Collections.newSetFromMap(new IdentityHashMap<>());
     private SwitchGeometry fan;
     private int expectedCount, expectedNormal;
@@ -121,6 +132,18 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
     public static void finishTravel() {
         for (var train : derail) if (!train.derailed) train.crash();
         derail.clear();
+    }
+
+    public static void clearPendingDerails() {
+        derail.clear();
+    }
+
+    public int passingCount() {
+        return passing.size();
+    }
+
+    public boolean isPassing(UUID trainId) {
+        return passing.containsKey(trainId);
     }
 
     public static LogicalTurnout install(
@@ -209,10 +232,66 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
             AxleJunction.Index.put(graph, site, this);
             fan = null;
         }
+        prunePassing(graph);
         online = geometry(graph) != null;
         if (active()) SwitchGeometry.move(drives(graph), fan.normal());
         else for (var d : members.values()) d.motor.disconnect();
         for (var d : members.values()) d.changed(graph);
+    }
+
+    public void prunePassing(TrackGraph graph) {
+        if (passing.isEmpty()) return;
+        var railways = Create.RAILWAYS;
+        var it = passing.entrySet().iterator();
+        while (it.hasNext()) {
+            UUID trainId = it.next().getKey();
+            Train registeredTrain = railways == null ? null : railways.trains.get(trainId);
+            PassingRef tracked = passingRefs.get(trainId);
+            Train train = registeredTrain;
+            if (train == null && tracked != null && !tracked.registered()) {
+                train = tracked.ref().get();
+            }
+            if (train == null
+                    || train.derailed
+                    || train.graph != graph
+                    || train.carriages.isEmpty()
+                    || !isTrainNearSite(train, site)) {
+                it.remove();
+                passingRefs.remove(trainId);
+                graph.markDirty();
+            }
+        }
+    }
+
+    private static boolean isTrainNearSite(Train train, TrackNodeLocation site) {
+        if (site == null) return false;
+        var center = site.getLocation();
+        for (var carriage : train.carriages) {
+            for (CarriageBogey bogey : carriage.bogeys) {
+                if (bogey == null) continue;
+                var lead = bogey.leading();
+                var trail = bogey.trailing();
+                if (lead != null && lead.edge != null
+                        && (site.equals(lead.edge.node1.getLocation())
+                                || site.equals(lead.edge.node2.getLocation()))) return true;
+                if (trail != null && trail.edge != null
+                        && (site.equals(trail.edge.node1.getLocation())
+                                || site.equals(trail.edge.node2.getLocation()))) return true;
+                var leadDim =
+                        lead != null && lead.edge != null
+                                ? lead.edge.node1.getLocation().dimension
+                                : null;
+                var trailDim =
+                        trail != null && trail.edge != null
+                                ? trail.edge.node1.getLocation().dimension
+                                : null;
+                var dim = leadDim != null ? leadDim : trailDim;
+                if (dim != null && !site.dimension.equals(dim)) continue;
+                var pos = bogey.getAnchorPosition();
+                if (pos != null && pos.distanceToSqr(center) <= 64.0 * 64.0) return true;
+            }
+        }
+        return false;
     }
 
     private void updateBlock(BlockPos pos, Drive drive) {
@@ -243,6 +322,7 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
             owner.notifyAxlePassage(
                     (o, b) -> {
                         passing.remove(train.id);
+                        passingRefs.remove(train.id);
                         derail.add(train);
                     },
                     true);
@@ -260,11 +340,18 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
                         graph.markDirty();
                     }
                     if (axle == null) return;
-                    if (axle.direction() > 0 ? axle.reverseReference() : axle.forwardReference())
+                    if (axle.direction() > 0 ? axle.reverseReference() : axle.forwardReference()) {
                         passing.remove(train.id);
-                    else if (axle.direction() > 0
+                        passingRefs.remove(train.id);
+                    } else if (axle.direction() > 0
                             ? axle.forwardReference()
-                            : axle.reverseReference()) passing.put(train.id, exit);
+                            : axle.reverseReference()) {
+                        passing.put(train.id, exit);
+                        boolean reg =
+                                Create.RAILWAYS != null
+                                        && Create.RAILWAYS.trains.containsKey(train.id);
+                        passingRefs.put(train.id, new PassingRef(new WeakReference<>(train), reg));
+                    }
                 },
                 true);
         return facing ? fan.exits().get(exit) : fan.stem();
@@ -277,8 +364,8 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
 
     @Override
     public void invalidate(LevelAccessor level) {
-        offline();
         super.invalidate(level);
+        offline();
     }
 
     @Override
@@ -331,7 +418,14 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
             members.put(unit.slot, unit);
         }
         passing.clear();
+        passingRefs.clear();
         var inside = t.getCompound("Inside");
-        for (var key : inside.getAllKeys()) passing.put(UUID.fromString(key), inside.getInt(key));
+        for (var key : inside.getAllKeys()) {
+            try {
+                passing.put(UUID.fromString(key), inside.getInt(key));
+            } catch (IllegalArgumentException e) {
+                LOGGER.warn("Ignoring malformed train UUID '{}' in LogicalTurnout Inside NBT", key);
+            }
+        }
     }
 }

@@ -22,4 +22,12 @@ public final class AxleCounterBlockEntity extends SmartBlockEntity {
     }
 
     public AxleCounter counter() { return target.getEdgePoint(); }
+
+    public boolean resetCounter() {
+        var c = counter();
+        if (c == null) return false;
+        c.reset();
+        setChanged();
+        return true;
+    }
 }

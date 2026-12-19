@@ -24,6 +24,14 @@ public final class RelayRenderer implements BlockEntityRenderer<RelayTile> {
         e.registerBlockEntityRenderer(RelayEquipment.tile, c -> new RelayRenderer());
     }
 
+    @SubscribeEvent
+    public static void onClientSetup(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent e) {
+        cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
+                DesignMenu.class, (menu, player) -> DesignLayout.build(player));
+        cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
+                RelayMenu.class, (menu, player) -> RelayDrawing.build(player));
+    }
+
     private static final ResourceLocation WHITE =
             ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png");
     private static final ResourceLocation DETAILS =

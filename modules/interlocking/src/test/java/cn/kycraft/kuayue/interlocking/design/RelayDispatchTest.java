@@ -1,12 +1,12 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
-import static cn.kycraft.kuayue.interlocking.design.RelayDispatch.Status.*;
+import static cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch.Status.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import org.junit.jupiter.api.Test;
 

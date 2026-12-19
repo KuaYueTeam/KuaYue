@@ -6,6 +6,7 @@ import static cn.kycraft.kuayue.interlocking.signal.SignalModule.*;
 import cn.kycraft.kuayue.interlocking.signal.*;
 import cn.kycraft.kuayue.interlocking.signal.circuit.*;
 import cn.kycraft.kuayue.interlocking.signal.turnout.*;
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import com.simibubi.create.Create;
@@ -168,6 +169,28 @@ final class RelayField {
         return found;
     }
 
+    @org.jetbrains.annotations.Nullable
+    UUID resolvePhysicalId(String key, Index index) {
+        return physicalId(resolve(key, index));
+    }
+
+    @org.jetbrains.annotations.Nullable
+    static UUID physicalId(Object obj) {
+        if (obj instanceof TrackEdgePoint p) return p.id;
+        if (obj instanceof LogicalTurnout.Drive d) return d.group().id;
+        if (obj instanceof TrackCircuitSegment s) return s.id();
+        return null;
+    }
+
+    Set<UUID> boundPhysicalIds() {
+        var ids = new HashSet<UUID>();
+        for (var obj : bound.values()) {
+            UUID pid = physicalId(obj);
+            if (pid != null) ids.add(pid);
+        }
+        return ids;
+    }
+
     void rebind(Index index) {
         rescan = false;
         for (String key : plant.bindings.keySet()) {
@@ -203,9 +226,24 @@ final class RelayField {
         if (old instanceof TrackCircuitSegment t) t.codes(Map.of());
     }
 
-    private void sampleSignal(String key, ConfiguredSignal signal, long now, boolean wired) {
+    private void sampleSignal(
+            String key, ConfiguredSignal signal, long now, boolean wired, boolean updateLamps) {
         var feed = feeds.computeIfAbsent(key, k -> new LampFeed());
         var faults = signal.filaments;
+        if (!updateLamps) {
+            if (wired) {
+                var saved = brightness.getOrDefault(key, Map.of());
+                var live = new HashSet<String>();
+                saved.forEach(
+                        (lens, lv) -> {
+                            if (feed.feedback(lens, lv)) live.add(lens);
+                        });
+                var contacts = p.schemas.get(key).signalFeedback(live);
+                contacts.forEach((k, v) -> sim.input(key, k, Value.of(v)));
+                feedbackIndicator(sim, key, saved);
+            }
+            return;
+        }
         if (!changing.remove(key) && !flashing.contains(key) && feed.revision == faults.revision())
             return;
         feed.revision = faults.revision();
@@ -301,6 +339,20 @@ final class RelayField {
     }
 
     void sample(long now) {
+        sample(now, true);
+    }
+
+    void sampleSignals(long now) {
+        bound.forEach(
+                (key, endpoint) -> {
+                    if (endpoint instanceof ConfiguredSignal s) {
+                        changing.add(key);
+                        sampleSignal(key, s, now, sim.endpoints.containsKey(key), true);
+                    }
+                });
+    }
+
+    void sample(long now, boolean updateLamps) {
         lightChanged = false;
         bound.forEach(
                 (key, endpoint) -> {
@@ -313,7 +365,8 @@ final class RelayField {
                         rescan = true;
                         return;
                     }
-                    if (endpoint instanceof ConfiguredSignal s) sampleSignal(key, s, now, wired);
+                    if (endpoint instanceof ConfiguredSignal s)
+                        sampleSignal(key, s, now, wired, updateLamps);
                     if (!wired) {
                         if (endpoint instanceof LogicalTurnout.Drive t) t.motor.command(0);
                         return;

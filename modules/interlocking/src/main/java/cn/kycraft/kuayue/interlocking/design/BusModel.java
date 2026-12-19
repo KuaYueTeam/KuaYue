@@ -4,7 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.BusTopology.End;
 import static cn.kycraft.kuayue.interlocking.design.CircuitBoard.*;
 import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import java.util.*;
 
@@ -271,9 +271,19 @@ public final class BusModel {
                         if (pins == 1 && (ends.size() != 1 || !m.leg.isEmpty()))
                             issues.add(p.name(owner) + " · 单端子组合只能放在末端");
                         var directions = topology.directions(m);
-                        if (!new HashSet<>(m.mapping.values()).equals(new HashSet<>(directions))
-                                || !m.mapping.keySet().equals(board.terminals.keySet())
-                                || directions.size() != m.mapping.size())
+                        boolean crossMapped =
+                                m.leg.isEmpty()
+                                        && m.mapping.size() == directions.size()
+                                        && m.mapping.keySet().equals(board.terminals.keySet())
+                                        && new HashSet<>(m.mapping.values()).size()
+                                                == directions.size()
+                                        && m.mapping.values().stream()
+                                                .allMatch(leg -> topology.leg(leg) != null);
+                        if (!crossMapped
+                                && (!new HashSet<>(m.mapping.values())
+                                                .equals(new HashSet<>(directions))
+                                        || !m.mapping.keySet().equals(board.terminals.keySet())
+                                        || directions.size() != m.mapping.size()))
                             issues.add(p.name(owner) + " · 接点待对应");
                     }
                     neighbors.putAll(topology.compile(bus));

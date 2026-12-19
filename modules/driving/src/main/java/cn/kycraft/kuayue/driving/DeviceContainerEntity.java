@@ -8,6 +8,8 @@ public interface DeviceContainerEntity {
         return null;
     }
 
+    default void controlIdentity(java.util.UUID id) {}
+
     default net.minecraft.nbt.CompoundTag controlData() {
         return new net.minecraft.nbt.CompoundTag();
     }

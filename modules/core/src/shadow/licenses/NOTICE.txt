@@ -1,12 +1,9 @@
-Libraries bundled in kuayue's all.jar
+Libraries bundled in kuayue's distribution shadow jar
 
-JGraphT Core 1.5.2, Copyright 2003–2023 Barak Naveh and Contributors.
-Distributed under EPL-2.0. Upstream also offers LGPL-2.1-or-later.
-The unmodified source for this version is available at
-https://github.com/jgrapht/jgrapht/tree/jgrapht-1.5.2
+Micronaut Inject 4.9.10 & Micronaut AOP 4.9.10
+Copyright 2017-2025 Object Computing, Inc.
+Distributed under Apache-2.0.
+https://github.com/micronaut-projects/micronaut-core
 
-JHeaps 0.14, Copyright 2014–2020 Dimitrios Michail. Apache-2.0.
-https://github.com/d-michail/jheaps/tree/jheaps-0.14
-
-Apfloat 1.10.1, Copyright 2021 Mikko Tommila. MIT.
-https://github.com/mtommila/apfloat/tree/1.10.1
+Lattice Inject (cn.kycraft.lattice:inject)
+Distributed under the project's license alongside KuaYue.

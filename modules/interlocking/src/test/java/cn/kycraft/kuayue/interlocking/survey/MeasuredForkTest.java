@@ -1,7 +1,9 @@
 package cn.kycraft.kuayue.interlocking.survey;
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
 
-import static cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind.*;
+import cn.kycraft.kuayue.interlocking.plan.*;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
+
+import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
 import static org.junit.jupiter.api.Assertions.*;

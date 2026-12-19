@@ -52,12 +52,9 @@ public final class LogicGraph {
         }
 
         public Value next(Value current, Value set, Value reset) {
-            if (set == Value.ON && reset == Value.ON)
-                return switch (this) {
-                    case RESET -> Value.OFF;
-                    case SET -> Value.ON;
-                    case HOLD -> current;
-                };
+            if (this == RESET && reset == Value.ON) return Value.OFF;
+            if (this == SET && set == Value.ON) return Value.ON;
+            if (set == Value.ON && reset == Value.ON) return current;
             if (set == Value.UNKNOWN || reset == Value.UNKNOWN) return current;
             return set == Value.ON ? Value.ON : reset == Value.ON ? Value.OFF : current;
         }
@@ -209,6 +206,28 @@ public final class LogicGraph {
             for (int i = 0; i < op.inputs; i++) sources.add(0);
         }
 
+        Node copy() {
+            var n = new Node(id, op, target, port, x, y);
+            n.range = range;
+            n.combine = combine;
+            n.outputType = outputType;
+            n.reader = reader;
+            n.merged = merged;
+            n.extra.putAll(extra);
+            n.also.addAll(also);
+            n.sources.clear();
+            n.sources.addAll(sources);
+            n.rows.addAll(rows);
+            n.bindings.addAll(bindings);
+            if (pinNames != null) n.pinNames = List.copyOf(pinNames);
+            n.hiddenWires.putAll(hiddenWires);
+            n.initial = initial;
+            n.setDelayTicks = setDelayTicks;
+            n.resetDelayTicks = resetDelayTicks;
+            n.conflict = conflict;
+            return n;
+        }
+
         public void addInput() {
             if (!op.gate()) throw new IllegalArgumentException("该节点输入数固定");
             sources.add(0);
@@ -310,6 +329,13 @@ public final class LogicGraph {
 
     public final List<Node> nodes = new ArrayList<>();
     private int last;
+
+    public LogicGraph copy() {
+        var g = new LogicGraph();
+        g.last = last;
+        for (var n : nodes) g.nodes.add(n.copy());
+        return g;
+    }
 
     // Gson maps unknown enum names to null, including retired operations from old drafts.
     void checkNodeTypes() {

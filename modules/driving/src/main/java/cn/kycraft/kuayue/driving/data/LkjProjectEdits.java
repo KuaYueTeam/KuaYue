@@ -50,100 +50,102 @@ public final class LkjProjectEdits {
                         p.journeyFor(r.id()).map(Journey::name).orElse(r.name()),
                         r.length(),
                         r.direction()));
-        for (var s : r.stations()) {
+        for (int i = 0; i < r.stations().size(); i++) {
+            var s = r.stations().get(i);
             var st =
                     p.stations().stream()
                             .filter(v -> v.id().equals(s.stationId()))
                             .findFirst()
-                            .orElseThrow();
-            rows.add(
-                    row(
-                            Kind.STATION,
-                            r.stations().indexOf(s),
-                            st.number(),
-                            st.name(),
-                            s.at(),
-                            s.alignmentAt()));
+                            .orElse(null);
+            if (st == null) continue;
+            rows.add(row(Kind.STATION, i, st.number(), st.name(), s.at(), s.alignmentAt()));
         }
-        for (var v : r.tracks())
-            rows.add(row(Kind.TRACK, r.tracks().indexOf(v), v.stationId(), v.number(), v.name(),
-                    v.mainLine(), v.entrySignalId(), v.exitSignalId(), v.mainExitSignalId(),
-                    v.entryTurnoutAt(), v.exitTurnoutAt(), v.entryDistance(), v.exitDistance(),
-                    v.correctionDistance(), v.from(), v.to()));
-        for (var v : r.mileage())
+        for (int i = 0; i < r.tracks().size(); i++) {
+            var v = r.tracks().get(i);
             rows.add(
                     row(
-                            Kind.MILEAGE,
-                            r.mileage().indexOf(v),
+                            Kind.TRACK,
+                            i,
+                            v.stationId(),
+                            v.number(),
+                            v.name(),
+                            v.mainLine(),
+                            v.entrySignalId(),
+                            v.exitSignalId(),
+                            v.mainExitSignalId(),
+                            v.entryTurnoutAt(),
+                            v.exitTurnoutAt(),
+                            v.entryDistance(),
+                            v.exitDistance(),
+                            v.correctionDistance(),
                             v.from(),
-                            v.to(),
-                            v.kilometreAtFrom(),
-                            v.sign()));
-        for (var v : r.grades())
-            rows.add(row(Kind.GRADE, r.grades().indexOf(v), v.from(), v.to(), v.perMille()));
-        for (var v : r.limits())
-            rows.add(row(Kind.LIMIT, r.limits().indexOf(v), v.from(), v.to(), v.kmh()));
-        for (var v : r.signals())
+                            v.to()));
+        }
+        for (int i = 0; i < r.mileage().size(); i++) {
+            var v = r.mileage().get(i);
+            rows.add(row(Kind.MILEAGE, i, v.from(), v.to(), v.kilometreAtFrom(), v.sign()));
+        }
+        for (int i = 0; i < r.grades().size(); i++) {
+            var v = r.grades().get(i);
+            rows.add(row(Kind.GRADE, i, v.from(), v.to(), v.perMille()));
+        }
+        for (int i = 0; i < r.limits().size(); i++) {
+            var v = r.limits().get(i);
+            rows.add(row(Kind.LIMIT, i, v.from(), v.to(), v.kmh()));
+        }
+        for (int i = 0; i < r.signals().size(); i++) {
+            var v = r.signals().get(i);
             rows.add(
                     row(
                             Kind.SIGNAL,
-                            r.signals().indexOf(v),
+                            i,
                             v.number(),
                             v.kind(),
                             v.direction(),
                             v.at(),
                             v.stationId()));
-        for (var v : r.boundaries())
-            rows.add(
-                    row(
-                            Kind.BOUNDARY,
-                            r.boundaries().indexOf(v),
-                            v.stationId(),
-                            v.direction(),
-                            v.at()));
-        for (var v : r.neutralSections())
+        }
+        for (int i = 0; i < r.boundaries().size(); i++) {
+            var v = r.boundaries().get(i);
+            rows.add(row(Kind.BOUNDARY, i, v.stationId(), v.direction(), v.at()));
+        }
+        for (int i = 0; i < r.neutralSections().size(); i++) {
+            var v = r.neutralSections().get(i);
             rows.add(
                     row(
                             Kind.NEUTRAL,
-                            r.neutralSections().indexOf(v),
+                            i,
                             v.direction(),
                             v.from(),
                             v.to(),
                             v.markers().stream()
                                     .map(Object::toString)
                                     .collect(java.util.stream.Collectors.joining(" "))));
-        for (var v : r.curves())
-            rows.add(
-                    row(
-                            Kind.CURVE,
-                            r.curves().indexOf(v),
-                            v.from(),
-                            v.to(),
-                            v.radius(),
-                            v.right()));
-        for (var v : r.facilities())
-            rows.add(
-                    row(
-                            Kind.FACILITY,
-                            r.facilities().indexOf(v),
-                            v.kind(),
-                            v.name(),
-                            v.from(),
-                            v.to()));
-        for (var v : r.corrections())
+        }
+        for (int i = 0; i < r.curves().size(); i++) {
+            var v = r.curves().get(i);
+            rows.add(row(Kind.CURVE, i, v.from(), v.to(), v.radius(), v.right()));
+        }
+        for (int i = 0; i < r.facilities().size(); i++) {
+            var v = r.facilities().get(i);
+            rows.add(row(Kind.FACILITY, i, v.kind(), v.name(), v.from(), v.to()));
+        }
+        for (int i = 0; i < r.corrections().size(); i++) {
+            var v = r.corrections().get(i);
             rows.add(
                     row(
                             Kind.CORRECTION,
-                            r.corrections().indexOf(v),
+                            i,
                             v.signalId(),
                             v.at(),
                             v.direction(),
                             v.automatic()));
-        for (var v : r.connections()) {
+        }
+        for (int ci = 0; ci < r.connections().size(); ci++) {
+            var v = r.connections().get(ci);
             // A stock-managed BRANCH partition is edited only through the 支 protocol, so its
             // generic CONNECTION/CHOICE rows (including the hidden 00 record) are not listed.
             if (LkjBranches.managed(p, r, v)) continue;
-            int ci = r.connections().indexOf(v);
             int def =
                     v.choices().stream()
                             .filter(c -> c.id().equals(v.defaultChoiceId()))
@@ -158,21 +160,33 @@ public final class LkjProjectEdits {
                             v.switchSignalId(),
                             v.kind(),
                             def));
-            for (var choice : v.choices())
+            for (int chi = 0; chi < v.choices().size(); chi++) {
+                var choice = v.choices().get(chi);
                 rows.add(
                         row(
                                 Kind.CHOICE,
-                                ci * 10000 + v.choices().indexOf(choice),
+                                ci * 10000 + chi,
                                 ci + 1,
                                 choice.number(),
                                 choice.name(),
                                 choice.routeId(),
                                 choice.entryAt(),
                                 choice.direction()));
+            }
         }
-        for (var v : r.combinations())
-            rows.add(row(Kind.COMBINATION, r.combinations().indexOf(v), v.switchSignalId(),
-                    v.branchChoiceId(), v.sidingChoiceId(), v.routeId(), v.entryAt(), v.direction()));
+        for (int i = 0; i < r.combinations().size(); i++) {
+            var v = r.combinations().get(i);
+            rows.add(
+                    row(
+                            Kind.COMBINATION,
+                            i,
+                            v.switchSignalId(),
+                            v.branchChoiceId(),
+                            v.sidingChoiceId(),
+                            v.routeId(),
+                            v.entryAt(),
+                            v.direction()));
+        }
         // Branch rows are listed per stock and never include the hidden number-0 continuation.
         int branchIndex = 0;
         for (var track : r.tracks()) {
@@ -470,12 +484,92 @@ public final class LkjProjectEdits {
     public static Project delete(Project p, UUID route, Kind kind, int index) {
         if (kind == Kind.ROUTE) {
             var routes = new ArrayList<>(p.routes());
-            routes.remove(index);
-            var removed = p.routes().get(index);
-            var journeys = p.journeys().stream().map(j -> new Journey(j.id(), j.number(), j.name(),
-                    removed.id().equals(j.upRouteId()) ? null : j.upRouteId(),
-                    removed.id().equals(j.downRouteId()) ? null : j.downRouteId())).toList();
-            return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys);
+            var removed = routes.remove(index);
+            var journeys =
+                    p.journeys().stream()
+                            .map(
+                                    j ->
+                                            new Journey(
+                                                    j.id(),
+                                                    j.number(),
+                                                    j.name(),
+                                                    removed.id().equals(j.upRouteId())
+                                                            ? null
+                                                            : j.upRouteId(),
+                                                    removed.id().equals(j.downRouteId())
+                                                            ? null
+                                                            : j.downRouteId()))
+                            .filter(j -> j.upRouteId() != null || j.downRouteId() != null)
+                            .toList();
+            var cleanedRoutes = new ArrayList<Route>(routes.size());
+            for (var r : routes) {
+                var removedChoices = new HashSet<UUID>();
+                var nextConnections = new ArrayList<Connection>(r.connections().size());
+                for (var c : r.connections()) {
+                    var kept = new ArrayList<Choice>(c.choices().size());
+                    for (var ch : c.choices()) {
+                        if (removed.id().equals(ch.routeId())) removedChoices.add(ch.id());
+                        else kept.add(ch);
+                    }
+                    UUID nextDefault =
+                            c.defaultChoiceId() != null && !removedChoices.contains(c.defaultChoiceId())
+                                    ? c.defaultChoiceId()
+                                    : kept.isEmpty() ? null : kept.getFirst().id();
+                    nextConnections.add(
+                            new Connection(
+                                    c.id(),
+                                    c.previousSignalId(),
+                                    c.switchSignalId(),
+                                    c.kind(),
+                                    nextDefault,
+                                    kept));
+                }
+                var nextCombinations =
+                        r.combinations().stream()
+                                .filter(
+                                        comb ->
+                                                !removed.id().equals(comb.routeId())
+                                                        && !removedChoices.contains(
+                                                                comb.branchChoiceId())
+                                                        && !removedChoices.contains(
+                                                                comb.sidingChoiceId()))
+                                .toList();
+                var nextTracks =
+                        r.tracks().stream()
+                                .map(
+                                        t ->
+                                                removed.id().equals(t.pathRouteId())
+                                                        ? new Track(
+                                                                t.id(),
+                                                                t.stockId(),
+                                                                t.stationId(),
+                                                                t.number(),
+                                                                t.name(),
+                                                                t.mainLine(),
+                                                                t.entrySignalId(),
+                                                                t.exitSignalId(),
+                                                                t.mainExitSignalId(),
+                                                                t.entryTurnoutAt(),
+                                                                t.exitTurnoutAt(),
+                                                                t.entryDistance(),
+                                                                t.exitDistance(),
+                                                                t.correctionDistance(),
+                                                                t.from(),
+                                                                t.to(),
+                                                                null)
+                                                        : t)
+                                .toList();
+                var b = new Builder(r);
+                b.connections.clear();
+                b.connections.addAll(nextConnections);
+                b.combinations.clear();
+                b.combinations.addAll(nextCombinations);
+                b.tracks.clear();
+                b.tracks.addAll(nextTracks);
+                cleanedRoutes.add(b.build());
+            }
+            return new Project(
+                    p.id(), p.name(), p.outputDirectory(), p.stations(), cleanedRoutes, journeys);
         }
         if (kind == Kind.BRANCH) {
             // The listed branch index addresses one row of this snapshot; deleting it goes through
@@ -506,16 +600,35 @@ public final class LkjProjectEdits {
             case CORRECTION -> b.corrections.remove(index);
             case COMBINATION -> b.combinations.remove(index);
             case CONNECTION -> {
-                requireUnmanaged(p, target, index < 0 || index >= b.connections.size()
-                        ? null : b.connections.get(index), "分支分区");
+                var removed =
+                        index < 0 || index >= b.connections.size()
+                                ? null
+                                : b.connections.get(index);
+                requireUnmanaged(p, target, removed, "分支分区");
                 b.connections.remove(index);
+                if (removed != null) {
+                    var choiceIds = new HashSet<UUID>();
+                    for (var ch : removed.choices()) choiceIds.add(ch.id());
+                    b.combinations.removeIf(
+                            comb ->
+                                    choiceIds.contains(comb.branchChoiceId())
+                                            || choiceIds.contains(comb.sidingChoiceId()));
+                }
             }
             case CHOICE -> {
                 int ci = index / 10000;
                 var c = b.connections.get(ci);
                 requireUnmanaged(p, target, c, "支线选项");
                 var choices = new ArrayList<>(c.choices());
-                choices.remove(index % 10000);
+                var removedChoice = choices.remove(index % 10000);
+                UUID nextDefault =
+                        removedChoice.id().equals(c.defaultChoiceId())
+                                ? choices.isEmpty() ? null : choices.getFirst().id()
+                                : c.defaultChoiceId();
+                b.combinations.removeIf(
+                        comb ->
+                                removedChoice.id().equals(comb.branchChoiceId())
+                                        || removedChoice.id().equals(comb.sidingChoiceId()));
                 b.connections.set(
                         ci,
                         new Connection(
@@ -523,7 +636,7 @@ public final class LkjProjectEdits {
                                 c.previousSignalId(),
                                 c.switchSignalId(),
                                 c.kind(),
-                                c.defaultChoiceId(),
+                                nextDefault,
                                 choices));
             }
             default -> throw new IllegalArgumentException();

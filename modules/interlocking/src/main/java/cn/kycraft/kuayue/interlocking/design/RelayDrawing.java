@@ -4,6 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Op;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlan.*;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import com.lowdragmc.lowdraglib2.gui.ui.*;

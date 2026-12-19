@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlan.PER_BLOCK;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlant.*;
 
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import com.google.gson.Gson;
 
@@ -49,9 +49,16 @@ final class RelayTile extends BlockEntity {
 
     Face face;
     UUID rackId;
+    private boolean fullDeskSync = true;
 
     RelayTile(BlockPos pos, BlockState state) {
         super(RelayEquipment.tile, pos, state);
+    }
+
+    private static int layoutSignature(Face f) {
+        if (f == null) return 0;
+        return Objects.hash(
+                f.x(), f.y(), f.name(), f.traces().size(), f.caps().size(), f.labels().size());
     }
 
     @Override
@@ -65,6 +72,10 @@ final class RelayTile extends BlockEntity {
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registry) {
+        return buildUpdateTag(true);
+    }
+
+    private CompoundTag buildUpdateTag(boolean forceFull) {
         var t = new CompoundTag();
         if (rackId != null) {
             t.putUUID("Rack", rackId);
@@ -83,13 +94,36 @@ final class RelayTile extends BlockEntity {
             }
             t.put("Labels", labels);
             t.putLongArray("Bits", new long[] {slots, installed, up});
-        } else if (face != null) t.putString("Face", GSON.toJson(face));
+        } else if (face != null) {
+            if (forceFull || fullDeskSync) {
+                t.putString("Face", GSON.toJson(face));
+            } else {
+                t.putInt("Sig", layoutSignature(face));
+                int[] tg = new int[face.traces().size()];
+                for (int i = 0; i < tg.length; i++) tg[i] = face.traces().get(i).glow();
+                t.putIntArray("TG", tg);
+                byte[] cd = new byte[face.caps().size()];
+                int[] cg = new int[face.caps().size()];
+                long[] cs = new long[face.caps().size()];
+                for (int i = 0; i < cd.length; i++) {
+                    var c = face.caps().get(i);
+                    cd[i] = (byte) (c.down() ? 1 : 0);
+                    cg[i] = c.glow();
+                    cs[i] = c.start();
+                }
+                t.putByteArray("CD", cd);
+                t.putIntArray("CG", cg);
+                t.putLongArray("CS", cs);
+            }
+        }
         return t;
     }
 
     @Override
     public ClientboundBlockEntityDataPacket getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
+        boolean sendFull = fullDeskSync;
+        fullDeskSync = false;
+        return ClientboundBlockEntityDataPacket.create(this, (be, reg) -> buildUpdateTag(sendFull));
     }
 
     @Override
@@ -122,7 +156,47 @@ final class RelayTile extends BlockEntity {
                             List.of());
             return;
         }
-        face = t.contains("Face") ? GSON.fromJson(t.getString("Face"), Face.class) : null;
+        if (t.contains("TG") && face != null && t.getInt("Sig") == layoutSignature(face)) {
+            int[] tg = t.getIntArray("TG");
+            byte[] cd = t.getByteArray("CD");
+            int[] cg = t.getIntArray("CG");
+            long[] cs = t.getLongArray("CS");
+            var traces = new ArrayList<Stroke>(face.traces().size());
+            for (int i = 0; i < face.traces().size() && i < tg.length; i++) {
+                var s = face.traces().get(i);
+                traces.add(new Stroke(s.x(), s.y(), s.u(), s.v(), tg[i], s.arc()));
+            }
+            var caps = new ArrayList<Cap>(face.caps().size());
+            for (int i = 0;
+                    i < face.caps().size() && i < cd.length && i < cg.length && i < cs.length;
+                    i++) {
+                var c = face.caps().get(i);
+                caps.add(
+                        new Cap(
+                                c.x(),
+                                c.y(),
+                                c.r(),
+                                c.hue(),
+                                c.button(),
+                                cd[i] != 0,
+                                cg[i],
+                                cs[i],
+                                c.post()));
+            }
+            face =
+                    new Face(
+                            face.x(),
+                            face.y(),
+                            face.name(),
+                            face.surface(),
+                            face.sockets(),
+                            List.copyOf(traces),
+                            List.copyOf(caps),
+                            face.labels());
+            return;
+        }
+        if (t.contains("Face")) face = GSON.fromJson(t.getString("Face"), Face.class);
+        else if (!t.contains("TG")) face = null;
     }
 
     @Override
@@ -153,6 +227,7 @@ final class RelayTile extends BlockEntity {
         }
         Face next = p == null ? null : make(p, u, u.col(worldPosition), u.row(worldPosition));
         if (Objects.equals(rackId, nextId) && Objects.equals(face, next)) return;
+        fullDeskSync = face == null || layoutSignature(face) != layoutSignature(next);
         rackId = nextId;
         face = next;
         level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);

@@ -24,6 +24,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         FAULT
     }
 
+    public static final double STOP_THRESHOLD = 1e-6;
     public static final TrainCircuitSystem.MonitorOutput CLEAR =
             TrainCircuitSystem.MonitorOutput.clear();
     public static final TrainCircuitSystem.MonitorOutput FAULT =
@@ -284,6 +285,8 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     public void unbindDisplay(UUID display) {
         memory.displays.remove(display);
         displayLocations.remove(display);
+        if (display != null && display.equals(memory.authorizedDisplayId))
+            memory.authorizedDisplayId = null;
         memory.persistenceDirty = true;
     }
 
@@ -291,6 +294,10 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         return memory.displays.contains(display)
                 && (memory.authorizedDisplayId == null
                         || memory.authorizedDisplayId.equals(display));
+    }
+
+    public boolean stoppedForMaintenance() {
+        return validSpeed() ? Math.abs(signedSpeed) <= STOP_THRESHOLD : !memory.everArmed;
     }
 
     public String deviceError(UUID display) {
@@ -314,6 +321,11 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         if (!allowed.accepted()) return allowed;
         if (settings.invalidField().isPresent()) return LkjRuntime.Result.no("参数未填写完整");
         if (memory.runtime == null) return LkjRuntime.Result.no("未装载有效线路信息！");
+        boolean routeOrStationChanged =
+                !settings.get(LkjSettings.Field.SECTION).equals(state.settings.get(LkjSettings.Field.SECTION))
+                        || !settings.get(LkjSettings.Field.STATION).equals(state.settings.get(LkjSettings.Field.STATION));
+        if (routeOrStationChanged && !stoppedForMaintenance())
+            return LkjRuntime.Result.no("运行中禁止修改交路或站名");
         var configured =
                 memory.runtime.configure(
                         Integer.parseInt(settings.get(LkjSettings.Field.SECTION)),
@@ -323,6 +335,10 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                 LkjConfig.automaticWindowMeters(), LkjConfig.manualWindowMeters());
         if (!configured.accepted()) return configured;
         state.settings = new LkjSettings(settings);
+        if (!memory.runtime.positioned() && validSpeed() && Math.abs(signedSpeed) <= STOP_THRESHOLD) {
+            memory.everArmed = false;
+            output = CLEAR;
+        }
         memory.persistenceDirty = true;
         configureGameVehicle();
         publishInitialization();
@@ -391,9 +407,13 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     public LkjRuntime.Result enterShunting(UUID display) {
         var allowed = permission(display);
         if (!allowed.accepted()) return allowed;
-        if (!validSpeed() || Math.abs(signedSpeed) > 1e-6) return LkjRuntime.Result.no("停车后方可进入调车");
+        if (!validSpeed() || Math.abs(signedSpeed) > STOP_THRESHOLD) return LkjRuntime.Result.no("停车后方可进入调车");
         memory.authorizedDisplayId = null;
         memory.shunting = true;
+        memory.everArmed = false;
+        output = CLEAR;
+        if (memory.runtime != null) memory.runtime.missingInput();
+        state.lkjCurve.updateRoute(null, null);
         return LkjRuntime.Result.yes();
     }
 
@@ -401,8 +421,12 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         var allowed = permission(display);
         if (!allowed.accepted()) return allowed;
         if (!memory.shunting) return LkjRuntime.Result.no("当前不在调车状态");
+        if (!validSpeed() || Math.abs(signedSpeed) > STOP_THRESHOLD)
+            return LkjRuntime.Result.no("停车且速度有效后方可退出调车");
         memory.authorizedDisplayId = null;
         memory.shunting = false;
+        memory.everArmed = false;
+        output = CLEAR;
         if (memory.runtime != null) memory.runtime.missingInput();
         return LkjRuntime.Result.yes();
     }
@@ -427,12 +451,16 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     public LkjRuntime.Result restart(UUID display) {
         var allowed = permission(display);
         if (!allowed.accepted()) return allowed;
-        if (!validSpeed() || Math.abs(signedSpeed) > 1e-6)
+        if (!validSpeed() || Math.abs(signedSpeed) > STOP_THRESHOLD)
             return LkjRuntime.Result.no("停车且速度有效后重启");
         memory.startupSequence++;
         var result = LkjDataCodec.load(memory.files);
         memory.filesValid = result.valid();
         memory.runtime = result.valid() ? new LkjRuntime(result.data()) : null;
+        if (result.valid()) {
+            memory.everArmed = false;
+            output = CLEAR;
+        }
         state.lkjCurve.updateRoute(null, null);
         if (bus != null)
             bus.emit(
@@ -526,6 +554,9 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         if (!validSpeed()) {
             if (memory.everArmed && memory.runtime != null) memory.runtime.missingInput();
             unavailable(inputError.isEmpty() ? Status.INPUT_UNAVAILABLE : Status.FAULT);
+        } else if (memory.shunting) {
+            state.lkjCurve.updateRoute(null, null);
+            evaluateShunting();
         } else if (!gradeModel.supported() || memory.runtime == null || !memory.runtime.positioned()) {
             unavailable(Status.CURVE_UNAVAILABLE);
         } else {
@@ -579,15 +610,32 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                 memory.runtime.grades());
     }
 
+    private void evaluateShunting() {
+        double speedKph = Math.abs(input.speedKph().orElse(Double.NaN));
+        if (!Double.isFinite(speedKph)) {
+            unavailable(Status.INPUT_UNAVAILABLE);
+            return;
+        }
+        double limit = LkjConfig.shuntingSpeedLimitKph();
+        boolean emergency = speedKph > limit + 5.0;
+        boolean over = speedKph > limit;
+        output =
+                emergency
+                        ? FAULT
+                        : over ? new TrainCircuitSystem.MonitorOutput(true, 1, false) : CLEAR;
+        memory.everArmed = true;
+        status = emergency ? Status.FAULT : over ? Status.BRAKING : Status.MONITORING;
+    }
+
     private void evaluate() {
-        var curve = state.lkjCurve.view(true);
-        if (curve.status() != LkjCurve.Status.READY || curve.points().isEmpty()) {
+        var point = state.lkjCurve.pointZero(true);
+        if (point == null) {
             unavailable(Status.CURVE_UNAVAILABLE);
             return;
         }
         boolean over =
                 Math.abs(input.speedKph().orElse(Double.NaN))
-                        > curve.points().getFirst().allowedSpeedKph();
+                        > point.allowedSpeedKph();
         output = over ? new TrainCircuitSystem.MonitorOutput(true, 1, false) : CLEAR;
         memory.everArmed = true;
         status = over ? Status.BRAKING : Status.MONITORING;

@@ -5,7 +5,7 @@ import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
@@ -340,7 +340,7 @@ final class TrialPanel {
                         || kind == Kind.TRACK && !p.partWays.containsKey(id);
         if (p.panelElements.containsKey(id)
                 && p.panelElements.get(id).role()
-                        == cn.kycraft.kuayue.interlocking.survey.Td5Layout.Role.BUTTON
+                        == cn.kycraft.kuayue.interlocking.plan.Td5Layout.Role.BUTTON
                 && ui.trial.step() == 0
                 && p.edits.graphs.isEmpty()
                 && p.edits.instances.isEmpty()) caption("尚未编制 · 可从盘面生成组合图", AMBER);

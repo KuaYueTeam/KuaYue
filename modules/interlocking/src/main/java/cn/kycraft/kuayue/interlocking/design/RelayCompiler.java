@@ -4,8 +4,9 @@ import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlan.*;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.StationCoordinates;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import java.util.*;
 
@@ -49,9 +50,11 @@ final class RelayCompiler {
                     && !p.plan.external.contains(d.id())) terminals.add(d.id());
         for (var k : p.pages()) {
             var m = p.definition(k);
+            var out = p.graph(k).output();
+            var kind = m.relayKind(p.combinations.templateCode(k.owner()), out);
             if (m.device()
                     || m.state() && !p.combinations.origin(k).equals("默认")
-                    || m.type() == Op.RESULT && m.id().matches("[0-9]*[A-Z]+J[F0-9]*")
+                    || m.type() == Op.RESULT && kind.physical()
                     || p.panelElements.containsKey(k.owner()) && p.edits.graphs.containsKey(k.id()))
                 compile(k);
         }
@@ -101,8 +104,9 @@ final class RelayCompiler {
         if (m == null || p.combinations.placeholder(k)) return;
         var g = p.graph(k);
         var out = g.output();
-        boolean coil = m.state() || m.type() == Op.RESULT && m.id().matches("[0-9]*[A-Z]+J[F0-9]*");
-        if (m.state()) coils.put(k, new Winding(k, Output.copy(out), List.of()));
+        var kind = m.relayKind(p.combinations.templateCode(k.owner()), out);
+        boolean coil = m.state() || m.type() == Op.RESULT && kind.physical();
+        if (m.state()) coils.put(k, new Winding(k, Output.copy(out, kind), List.of()));
         if (!visiting.add(k))
             throw new IllegalArgumentException("循环引用 " + p.name(k.owner()) + " · " + m.id());
         var memo = new HashMap<Integer, Expr>();
@@ -112,9 +116,9 @@ final class RelayCompiler {
                     i == 0 && m.state()
                             ? Expr.OPEN
                             : build(p.combinations.scope(k), g, i, false, memo));
-        if (coil) coils.put(k, new Winding(k, Output.copy(out), List.copyOf(lines)));
+        if (coil) coils.put(k, new Winding(k, Output.copy(out, kind), List.copyOf(lines)));
         else if (m.type() == Op.RESULT) expressions.put(k, lines.getFirst());
-        else if (m.device()) outputs.put(k, new Winding(k, Output.copy(out), List.copyOf(lines)));
+        else if (m.device()) outputs.put(k, new Winding(k, Output.copy(out, kind), List.copyOf(lines)));
         visiting.remove(k);
     }
 
@@ -154,7 +158,7 @@ final class RelayCompiler {
                                 var hold =
                                         read(
                                                 owner,
-                                                cn.kycraft.kuayue.interlocking.survey
+                                                cn.kycraft.kuayue.interlocking.plan
                                                         .InterlockingPlan.key(
                                                         "part/" + way + "/" + member),
                                                 "持有");
@@ -297,10 +301,78 @@ final class RelayCompiler {
         return target.isEmpty() ? owner : target;
     }
 
-    private double x(String owner) {
+    private StationCoordinates axisOrNull() {
+        if (project.edits.draft != null || project.sheets.isEmpty()) return null;
+        try {
+            var sheet =
+                    project.sheets.stream()
+                            .filter(
+                                    d ->
+                                            d.stationId() != null
+                                                    && d.id()
+                                                            .toString()
+                                                            .equals(project.station.data.area))
+                            .findFirst()
+                            .orElse(project.sheets.getFirst());
+            if (sheet.map() == null || sheet.stocks().isEmpty()) return null;
+            return new StationCoordinates(
+                    sheet, project.plan, project.edits.names, project.edits.paired);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private double coord(String owner, StationCoordinates axis) {
         var d = project.objects.get(host(owner));
-        if (d == null || d.point() == null) return 0;
-        return d.point().x;
+        if (d == null || d.point() == null) return Double.NaN;
+        return axis != null ? axis.u(d.point()) : d.point().x;
+    }
+
+    private Map<String, Integer> resolveThroats(Collection<String> owners, StationCoordinates axis) {
+        var sides = new HashMap<String, Integer>();
+        var coords = new HashMap<String, Double>();
+        double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+        for (String owner : owners) {
+            double c = coord(owner, axis);
+            if (!Double.isNaN(c)) {
+                coords.put(owner, c);
+                min = Math.min(min, c);
+                max = Math.max(max, c);
+            }
+            String n = project.name(owner);
+            if (n.contains("西咽喉")) sides.put(owner, 0);
+            else if (n.contains("东咽喉")) sides.put(owner, 1);
+        }
+        double center =
+                axis != null
+                        ? axis.center()
+                        : Double.isFinite(min) && Double.isFinite(max) ? (min + max) / 2.0 : 0.0;
+        for (var e : coords.entrySet())
+            sides.putIfAbsent(e.getKey(), e.getValue() < center ? 0 : 1);
+        for (int pass = 0; pass < 4; pass++) {
+            boolean progress = false;
+            for (var e : project.combinations.instances.entrySet()) {
+                String owner = e.getKey();
+                var inst = e.getValue();
+                if (sides.containsKey(owner)) {
+                    int s = sides.get(owner);
+                    for (var link : inst.children().values())
+                        if (link.bound() && !sides.containsKey(link.target())) {
+                            sides.put(link.target(), s);
+                            progress = true;
+                        }
+                } else {
+                    for (var link : inst.children().values())
+                        if (link.bound() && sides.containsKey(link.target())) {
+                            sides.put(owner, sides.get(link.target()));
+                            progress = true;
+                            break;
+                        }
+                }
+            }
+            if (!progress) break;
+        }
+        return sides;
     }
 
     private void arrange() {
@@ -308,20 +380,24 @@ final class RelayCompiler {
         coils.keySet()
                 .forEach(k -> groups.computeIfAbsent(k.owner(), i -> new ArrayList<>()).add(k));
         var order = new ArrayList<>(groups.keySet());
-        var xs = order.stream().mapToDouble(this::x).summaryStatistics();
-        double mid = (xs.getMin() + xs.getMax()) / 2;
+        var axis = axisOrNull();
+        var throats = resolveThroats(order, axis);
         order.sort(
-                Comparator.<String>comparingInt(s -> x(s) < mid ? 0 : 1)
+                Comparator.<String>comparingInt(s -> throats.getOrDefault(s, 0))
                         .thenComparingInt(
                                 s -> code(s).equals("F") ? 0 : code(s).equals("DY") ? 1 : 2)
-                        .thenComparingDouble(this::x)
+                        .thenComparingDouble(
+                                s -> {
+                                    double c = coord(s, axis);
+                                    return Double.isNaN(c) ? 0.0 : c;
+                                })
                         .thenComparing(project::name)
                         .thenComparing(s -> s));
         var space = new ArrayList<Integer>();
         int first = 0;
         boolean east = false;
         for (String owner : order) {
-            if (!east && x(owner) >= mid) {
+            if (!east && throats.getOrDefault(owner, 0) == 1) {
                 first = space.size();
                 east = true;
             }

@@ -5,7 +5,7 @@ import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Way;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Way;
 
 import java.util.*;
 

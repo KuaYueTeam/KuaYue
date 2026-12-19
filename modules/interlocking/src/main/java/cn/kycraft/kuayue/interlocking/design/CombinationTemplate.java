@@ -4,7 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import com.google.gson.Gson;
 
@@ -93,7 +93,26 @@ public final class CombinationTemplate {
     }
 
     public CombinationTemplate copy() {
-        return JSON.fromJson(JSON.toJson(this), CombinationTemplate.class);
+        var c = new CombinationTemplate();
+        c.uuid = uuid;
+        c.id = id;
+        c.name = name;
+        c.category = category;
+        c.description = description;
+        var copiedBoard = board.copy();
+        c.board.terminals.putAll(copiedBoard.terminals);
+        c.board.circuits.putAll(copiedBoard.circuits);
+        c.master = master;
+        c.parentRole = parentRole;
+        interfaces.forEach((k, v) -> c.interfaces.put(k, v.copy()));
+        c.searches.addAll(searches);
+        c.opposite.addAll(opposite);
+        samples.forEach((k, v) -> c.samples.put(k, List.copyOf(v)));
+        c.roles.putAll(roles);
+        c.definitions.putAll(definitions);
+        graphs.forEach((k, v) -> c.graphs.put(k, v.copy()));
+        c.inputs.putAll(inputs);
+        return c;
     }
 
     public String addRole(Role role) {

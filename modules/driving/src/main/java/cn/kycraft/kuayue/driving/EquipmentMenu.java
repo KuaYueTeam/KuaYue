@@ -145,6 +145,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                         && access.inventory().entries().stream()
                                 .noneMatch(i -> i.id().equals(old.get().id()))
                         && system != null) system.removeDevice(context.getSecond(), old.get().id());
+                MountedCabDevices.invalidate(context == null ? null : context.getFirst());
                 return;
             }
             if (be instanceof PassingSignalBlockEntity signal) {
@@ -155,11 +156,10 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                 if (action.startsWith("number:")) {
                     signal.signal().number(action.substring(7));
                     result = "信号编号已保存";
+                    be.setChanged();
+                    com.simibubi.create.Create.RAILWAYS.markTracksDirty();
                 }
             }
-            if (be instanceof LogicalTurnoutBlockEntity) return;
-            if (be != null) be.setChanged();
-            com.simibubi.create.Create.RAILWAYS.markTracksDirty();
         } catch (IllegalArgumentException ex) {
             result = "无效设备操作";
         }
@@ -243,13 +243,15 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     @Override
     public ModularUI createUI(Player p) {
-        if (p.level().isClientSide)
-            return cn.kycraft.kuayue.driving.client.EquipmentLayout.build(this, p);
-        return ModularUI.of(
-                UI.of(
-                        new UIElement().layout(l -> l.width(540).height(330)),
-                        List.of(),
-                        s -> Size.of(540, 330)),
-                p);
+        return cn.kycraft.kuayue.spi.ui.ClientUiHooks.create(
+                this,
+                p,
+                () ->
+                        ModularUI.of(
+                                UI.of(
+                                        new UIElement().layout(l -> l.width(540).height(330)),
+                                        List.of(),
+                                        s -> Size.of(540, 330)),
+                                p));
     }
 }

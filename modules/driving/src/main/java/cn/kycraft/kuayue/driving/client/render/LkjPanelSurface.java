@@ -60,7 +60,7 @@ public final class LkjPanelSurface implements AutoCloseable {
     public static void tick(ClientTickEvent.Post event) {
         tick++;
         // Screen removal and hidden tabs must not keep GPU canvases alive. Allocation is lazy.
-        for (var surface : List.copyOf(LIVE)) if (tick - surface.lastUse > 2) surface.close();
+        for (var surface : List.copyOf(LIVE)) if (tick - surface.lastUse > 200) surface.close();
     }
 
     public boolean draw(

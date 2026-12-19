@@ -5,6 +5,7 @@ import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.signal.turnout.PointMachine;
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import org.junit.jupiter.api.Test;

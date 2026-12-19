@@ -4,6 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.storage.*;
 

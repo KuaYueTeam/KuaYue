@@ -4,8 +4,8 @@ import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import java.util.*;
 
@@ -33,6 +33,14 @@ public final class CombinationModel {
         return edits.templates.get(id);
     }
 
+    String templateCode(String owner) {
+        if (edits.draft != null && SELF.equals(owner)) return edits.draft.id;
+        var instance = instances.get(owner);
+        if (instance == null) return "";
+        var t = template(instance.template());
+        return t == null ? "" : t.id;
+    }
+
     private final Map<String, List<String>> samples = new HashMap<>();
     private final Map<String, CombinationInterface> stubs = new HashMap<>();
 
@@ -54,10 +62,7 @@ public final class CombinationModel {
         derivedGraphs.clear();
         edits.graphs.forEach(
                 (id, original) -> {
-                    var graph =
-                            normalize
-                                    ? original
-                                    : JSON.fromJson(JSON.toJson(original), LogicGraph.class);
+                    var graph = normalize ? original : original.copy();
                     boolean changed = refresh(graph);
                     var choices = bindingPins.get(Page.parse(id));
                     if (choices != null) {
@@ -323,7 +328,7 @@ public final class CombinationModel {
                     }
                     var graph = t.graphs.get(path);
                     if (graph != null) {
-                        var effective = JSON.fromJson(JSON.toJson(graph), LogicGraph.class);
+                        var effective = graph.copy();
                         for (var n : effective.nodes)
                             if (n.op.sink() || n.op == Op.READ) {
                                 if (n.op == Op.READ) {
@@ -474,7 +479,7 @@ public final class CombinationModel {
                 inherited.put(page, graph);
             }
             if (graph == manual && graph.output().bindingChanges(choices)) {
-                graph = JSON.fromJson(JSON.toJson(graph), LogicGraph.class);
+                graph = graph.copy();
                 derivedGraphs.put(manual, graph);
             }
             graph.output().bind(choices);

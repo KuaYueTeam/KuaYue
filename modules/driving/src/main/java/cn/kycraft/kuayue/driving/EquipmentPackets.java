@@ -10,8 +10,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 public final class EquipmentPackets {
+    private static volatile Consumer<Indicators> indicatorHandler = p -> {};
+
+    public static void setIndicatorHandler(Consumer<Indicators> handler) {
+        indicatorHandler = handler;
+    }
     public record Slot(
             int slot,
             UUID device,
@@ -96,7 +102,7 @@ public final class EquipmentPackets {
         registrar.playToClient(
                 Indicators.TYPE,
                 StreamCodec.of(EquipmentPackets::writeIndicators, EquipmentPackets::readIndicators),
-                (p, c) -> cn.kycraft.kuayue.driving.client.EquipmentRenderer.receive(p));
+                (p, c) -> indicatorHandler.accept(p));
         registrar.playToServer(
                 Action.TYPE,
                 StreamCodec.of(

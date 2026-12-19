@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
 import com.lowdragmc.lowdraglib2.gui.ui.*;
@@ -512,6 +512,14 @@ final class DesignLayout {
         }
     }
 
+    void replace(InterlockingProject next) {
+        writable();
+        session().replace(next);
+        project = session().project();
+        root.refreshTabs(false);
+        dirtyTree = dirtyInspector = true;
+    }
+
     void undo() {
         restoreSnapshot(false);
     }
@@ -846,7 +854,7 @@ final class DesignLayout {
             label("沿途区段");
             for (String t : w.tracks()) {
                 String part =
-                        cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.key(
+                        cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key(
                                 "part/" + id + "/" + t);
                 if (p.partWays.containsKey(part))
                     button(

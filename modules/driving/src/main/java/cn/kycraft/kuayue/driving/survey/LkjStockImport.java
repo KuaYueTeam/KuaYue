@@ -53,7 +53,7 @@ final class LkjStockImport {
                                 option.startStationId(), option.startStationName(), option.endStationId(), option.endStationName(),
                                 option.pathName() + " · " + doc.name() + " " + stock.name() + "道", option.length());
                         actual = LkjSurveyImport.compose(new Candidate(stockOption, parts), journeyId, number);
-                        actual = stockCentres(main, actual, doc.stationId(), entry, exit, correction);
+                        actual = stockCentres(doc, main, actual, doc.stationId(), entry, exit, correction);
                         paths.add(actual);
                     }
                 }
@@ -65,7 +65,7 @@ final class LkjStockImport {
                 Double exitTurnout = to == null || exitAt == null ? null : turnouts.stream()
                         .filter(at -> at >= to - EPS && at >= exitAt - EPS).min(Double::compare).orElse(null);
                 tracks.add(new Track(stable(main.id() + "/record/" + stock.id()), stock.id(), doc.stationId(),
-                        stockNumber(stock.name(), stockNumber), stock.name(), onMain, id(entry), id(exit), id(mainExit),
+                        stockNumber(stock.name(), stockNumber), stock.name(), onMain, id(doc, entry), id(doc, exit), id(doc, mainExit),
                         plus(entryTurnout, prefix), plus(exitTurnout, prefix),
                         entryTurnout == null ? null : entryTurnout - entryAt,
                         exitTurnout == null ? null : exitTurnout - exitAt, correction,
@@ -88,7 +88,8 @@ final class LkjStockImport {
                 UUID defaultChoice = null;
                 for (var track : group.getValue()) {
                     if (track.pathRouteId() == null || track.exitSignalId() == null) continue;
-                    var target = paths.stream().filter(r -> r.id().equals(track.pathRouteId())).findFirst().orElseThrow();
+                    var target = paths.stream().filter(r -> r.id().equals(track.pathRouteId())).findFirst().orElse(null);
+                    if (target == null) continue;
                     var b = target.signals().stream().filter(s -> s.id().equals(group.getKey())).findFirst().orElse(null);
                     if (b == null) continue;
                     UUID choiceId = stable(main.id() + "/choice/" + track.stockId());
@@ -105,12 +106,14 @@ final class LkjStockImport {
     }
 
     /** Reconstruct the stock's station centre using the agreed same-entry correction distance. */
-    private static LkjData.Route stockCentres(LkjData.Route main, LkjData.Route stock,
+    private static LkjData.Route stockCentres(RailwaySnapshot.Area doc, LkjData.Route main, LkjData.Route stock,
             UUID station, Gate entry, Gate exit, Double correction) {
         if (entry == null || exit == null || correction == null) return stock;
-        var mainEntry = main.signals().stream().filter(s -> s.id().equals(entry.id())).findFirst().orElseThrow();
-        var stockEntry = stock.signals().stream().filter(s -> s.id().equals(entry.id())).findFirst().orElseThrow();
-        var stockExit = stock.signals().stream().filter(s -> s.id().equals(exit.id())).findFirst().orElseThrow();
+        UUID entryId = id(doc, entry), exitId = id(doc, exit);
+        var mainEntry = main.signals().stream().filter(s -> s.id().equals(entryId)).findFirst().orElse(null);
+        var stockEntry = stock.signals().stream().filter(s -> s.id().equals(entryId)).findFirst().orElse(null);
+        var stockExit = stock.signals().stream().filter(s -> s.id().equals(exitId)).findFirst().orElse(null);
+        if (mainEntry == null || stockEntry == null || stockExit == null) return stock;
         var centres = new ArrayList<>(stock.stations().stream()
                 .filter(s -> !s.stationId().equals(station)).toList());
         for (var centre : main.stations()) {
@@ -168,7 +171,9 @@ final class LkjStockImport {
         return offsets.size() == 1 ? offsets.getFirst() : null;
     }
     private static Double plus(Double value, double offset) { return value == null ? null : value + offset; }
-    private static UUID id(Gate gate) { return gate == null ? null : gate.id(); }
+    private static UUID id(RailwaySnapshot.Area doc, Gate gate) {
+        return gate == null ? null : LkjSurveyImport.signalId(doc, gate);
+    }
     private static UUID stable(String value) { return UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)); }
     private static int stockNumber(String name, int fallback) {
         try { return Integer.parseInt(name); } catch (NumberFormatException ignored) { }

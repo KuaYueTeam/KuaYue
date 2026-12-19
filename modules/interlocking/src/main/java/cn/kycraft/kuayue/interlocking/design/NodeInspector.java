@@ -91,7 +91,7 @@ final class NodeInspector {
         for (String member : members) {
             if (node.range.equals("仍持有的区段"))
                 switchInput(
-                        cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.key(
+                        cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key(
                                 "part/"
                                         + p.partWays.getOrDefault(node.target, node.target)
                                         + "/"

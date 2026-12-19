@@ -117,6 +117,16 @@ public final class MonitorModule {
     }
 
     public static void register(IEventBus bus) {
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", LKJ_CARD.getId());
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block", CABINET.getId());
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", CABINET_ITEM.getId());
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block_entity_type", CABINET_ENTITY.getId());
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block_entity_type", BLOCK_ENTITY.getId());
+        DEVICE_ITEMS.forEach(item -> cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", item.getId()));
+        EQUIPMENT_ITEMS.forEach(item -> {
+            cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block", item.getId());
+            cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", item.getId());
+        });
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);
@@ -132,11 +142,20 @@ public final class MonitorModule {
         bus.addListener(
                 (FMLCommonSetupEvent event) ->
                         event.enqueueWork(
-                                () ->
-                                        TrainDeviceRegistry.register(
-                                                ResourceLocation.parse("kuayue:monitor_equipment"),
-                                                DEVICE,
-                                                true)));
+                                () -> {
+                                    TrainDeviceRegistry.register(
+                                            ResourceLocation.parse("kuayue:monitor_equipment"),
+                                            DEVICE,
+                                            true);
+                                    cn.kycraft.kuayue.spi.coupling.TrainDisassembleHook.register(
+                                            train -> {
+                                                var manager = TrainDeviceManager.getManager(train);
+                                                if (manager != null) {
+                                                    var system = manager.getSystem(DEVICE);
+                                                    if (system != null) system.flushAll();
+                                                }
+                                            });
+                                }));
         bus.addListener(
                 (FMLCommonSetupEvent event) ->
                         event.enqueueWork(

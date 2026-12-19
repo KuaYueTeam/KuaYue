@@ -25,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class TurnoutTrackModel extends BakedModelWrapper<BakedModel> {
     private static final ModelProperty<List<Cut>> CUTS = new ModelProperty<>();
-    static final Map<BlockPos, List<Cut>> tiles = new ConcurrentHashMap<>();
+    static final Map<BlockAndTintGetter, Map<BlockPos, List<Cut>>> tiles =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<TrackMaterial, Profile> profiles = new IdentityHashMap<>();
 
     private TurnoutTrackModel(BakedModel base) {
@@ -53,7 +54,14 @@ final class TurnoutTrackModel extends BakedModelWrapper<BakedModel> {
     public ModelData getModelData(
             BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
         var original = super.getModelData(level, pos, state, data);
-        var cuts = tiles.get(pos);
+        var mcLevel = Minecraft.getInstance().level;
+        if (level == null
+                || mcLevel == null
+                || (level != mcLevel
+                        && !(level instanceof net.minecraft.client.renderer.chunk.RenderChunkRegion)))
+            return original;
+        var byPos = tiles.get(mcLevel);
+        var cuts = byPos == null ? null : byPos.get(pos);
         return cuts == null ? original : original.derive().with(CUTS, cuts).build();
     }
 

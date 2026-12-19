@@ -168,6 +168,11 @@ public final class CreateSurveyRails {
                     turns.add(oriented(e) + ">" + oriented(next.edge()));
             }
         }
+        var vertexIds = new HashSet<String>();
+        for (var r : rails.values()) {
+            vertexIds.add(r.a());
+            vertexIds.add(r.b());
+        }
         var forks = new TreeMap<String, MeasuredFork>();
         var fitted = new HashMap<TrackNodeLocation, Integer>();
         for (var p : seed.graph.getPoints(LogicalTurnout.type()))
@@ -175,7 +180,7 @@ public final class CreateSurveyRails {
         for (var arc : arcs) {
             var n = arc.edge().node1;
             var id = node(n);
-            if (forks.containsKey(id) || seed.graph.getConnectionsFrom(n).size() < 3) continue;
+            if (!vertexIds.contains(id) || forks.containsKey(id) || seed.graph.getConnectionsFrom(n).size() < 3) continue;
             var shape = SwitchGeometry.find(seed.graph, n.getLocation());
             if (shape == null) {
                 forks.put(id, new MeasuredFork(id, List.of(), 0, 0));
@@ -244,7 +249,7 @@ public final class CreateSurveyRails {
                             p.isPrimary(e.node2) == positive(e),
                             kind,
                             p.id,
-                            signal instanceof PassingSignal passing ? passing.number() : "",
+                            signal.number(),
                             signal.configuration()));
         }
     }

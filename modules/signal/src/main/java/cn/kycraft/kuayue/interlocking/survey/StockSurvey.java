@@ -165,7 +165,13 @@ final class StockSurvey {
 
     static void sync(ServerPlayer player) {
         var item = player.getMainHandItem();
-        if (!SurveyPaper.isSheet(item) || player.containerMenu != player.inventoryMenu || !SurveyPaper.available(player, item)) { hide(player); return; }
+        if (!SurveyPaper.isSheet(item)
+                || player.containerMenu != player.inventoryMenu
+                || PaperArchive.id(item) == null
+                || !SurveyPaper.available(player, item)) {
+            hide(player);
+            return;
+        }
         var s = get(player); var archive = PaperArchive.get(item);
         if (archive == null) return;
         var doc = archive.sheet;

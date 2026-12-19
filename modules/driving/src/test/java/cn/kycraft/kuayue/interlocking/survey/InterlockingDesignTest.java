@@ -1,11 +1,13 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
+
 import cn.kycraft.kuayue.storage.PathWorkVolume;
 import cn.kycraft.kuayue.interlocking.design.StationDesign;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
-import static cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyFixtures.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 

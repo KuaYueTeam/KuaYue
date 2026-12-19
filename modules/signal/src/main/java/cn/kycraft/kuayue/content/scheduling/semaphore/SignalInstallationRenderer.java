@@ -33,17 +33,19 @@ public final class SignalInstallationRenderer<T extends SmartBlockEntity>
     private static final class Mounted {
         final SemaphoreModel model;
         SignalConfiguration configuration;
+        String number;
         int yaw;
         Map<String, Integer> levels;
         long checked, visible;
 
-        Mounted(SmartBlockEntity be, SignalConfiguration value) {
+        Mounted(SmartBlockEntity be, SignalConfiguration value, String signNumber) {
             if (scene == null) scene = SceneModels.open(current);
             var boxes = new CtrlboxDisplayModel();
             boxes.getCtrlBox().setRendered(false);
             boxes.getSmallCtrlBox().setRendered(false);
             boxes.getCtrlBox3().setRendered(false);
             configuration = value;
+            number = signNumber;
             yaw = trackYaw(be);
             checked = tick;
             levels = be.getBehaviour(SignalConfigurationBehaviour.TYPE).levels();
@@ -51,23 +53,30 @@ public final class SignalInstallationRenderer<T extends SmartBlockEntity>
                     new SemaphoreModel(
                             current,
                             be.getBlockPos().getBottomCenter(),
-                            SignalInstallationDisplay.create(value, yaw).levels(levels),
+                            SignalInstallationDisplay.create(value, yaw, signNumber).levels(levels),
                             boxes,
                             scene);
         }
 
-        void refresh(SmartBlockEntity be, SignalConfiguration value) {
+        void refresh(SmartBlockEntity be, SignalConfiguration value, String signNumber) {
             visible = tick;
-            var currentLevels = be.getBehaviour(SignalConfigurationBehaviour.TYPE).levels();
-            boolean changed = !levels.equals(currentLevels);
+            var behaviour = be.getBehaviour(SignalConfigurationBehaviour.TYPE);
+            var currentLevels = behaviour.levels();
+            boolean levelsChanged = !levels.equals(currentLevels);
             levels = currentLevels;
-            if (!changed && tick - checked < 10 && configuration.equals(value)) return;
-            checked = tick;
-            int heading = trackYaw(be);
-            if (changed || heading != yaw || !configuration.equals(value)) {
+            boolean configChanged = !configuration.equals(value) || !number.equals(signNumber);
+            if (!levelsChanged && !configChanged && tick - checked < 10) return;
+            boolean checkYaw = configChanged || tick - checked >= 10;
+            int heading = checkYaw ? trackYaw(be) : yaw;
+            if (checkYaw) checked = tick;
+            if (configChanged || heading != yaw) {
                 yaw = heading;
                 configuration = value;
-                model.update(SignalInstallationDisplay.create(value, yaw).levels(levels));
+                number = signNumber;
+                model.update(
+                        SignalInstallationDisplay.create(value, yaw, signNumber).levels(levels));
+            } else if (levelsChanged) {
+                model.updateLevels(levels);
             }
         }
     }
@@ -133,12 +142,13 @@ public final class SignalInstallationRenderer<T extends SmartBlockEntity>
         var behaviour = be.getBehaviour(SignalConfigurationBehaviour.TYPE);
         if (behaviour == null) return;
         var value = behaviour.configuration();
+        var signNumber = behaviour.number();
         var mounted = MODELS.get(be);
         if (mounted == null) {
-            mounted = new Mounted(be, value);
+            mounted = new Mounted(be, value, signNumber);
             MODELS.put(be, mounted);
         }
-        mounted.refresh(be, value);
+        mounted.refresh(be, value, signNumber);
     }
 
     @Override

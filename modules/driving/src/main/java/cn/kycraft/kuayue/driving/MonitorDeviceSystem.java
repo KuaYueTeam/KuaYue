@@ -124,6 +124,12 @@ public final class MonitorDeviceSystem extends TrainDeviceSystem {
             if (present.contains(id)) continue;
             var entry = mounted.get(id);
             var runtime = devices.get(id);
+            if (!observation.observedCarriages().contains(entry.carriageId())
+                    && observation.carriages().contains(entry.carriageId())) {
+                // Carriage is still on the train (unloaded chunk / cross-dimension); keep registered
+                // and do not call close() so LKJ does not trigger spurious emergency FAULT.
+                continue;
+            }
             devices.remove(id);
             mounted.remove(id);
             if (observation.observedCarriages().contains(entry.carriageId())) {
@@ -131,14 +137,17 @@ public final class MonitorDeviceSystem extends TrainDeviceSystem {
                 ((CarriageDeviceState) entry.carriage())
                         .lattice$deviceState()
                         .remove("Device/" + id);
-            } else if (!observation.carriages().contains(entry.carriageId())) runtime.detach();
-            else runtime.close();
+            } else runtime.detach();
         }
         // All sibling devices must be visible before any instrument chooses a host.
         for (var entry : observation.mounted())
             if (entry.type() != null)
                 devices.get(entry.id())
                         .connect(new DeviceRuntime.Context(manager, entry.location()));
+    }
+
+    public void flushAll() {
+        for (var id : List.copyOf(devices.keySet())) flush(id);
     }
 
     @Override
@@ -157,10 +166,8 @@ public final class MonitorDeviceSystem extends TrainDeviceSystem {
 
     @Override
     public void notifyDisassemble(Direction direction, BlockPos position) {
-        for (var id : List.copyOf(devices.keySet())) {
-            flush(id);
-            devices.get(id).close();
-        }
+        flushAll();
+        for (var id : List.copyOf(devices.keySet())) devices.get(id).close();
         devices.clear();
         mounted.clear();
     }

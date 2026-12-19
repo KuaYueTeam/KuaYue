@@ -40,7 +40,6 @@ plugins {
 
 include ':modules:core'
 include ':modules:coupling'
-include ':modules:decoration'
 include ':modules:train-parts'
 include ':modules:scheduling'
 include ':modules:ui'

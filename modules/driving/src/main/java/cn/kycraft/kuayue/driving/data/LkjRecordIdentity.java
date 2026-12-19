@@ -34,18 +34,57 @@ public final class LkjRecordIdentity {
                                     .id();
                     case COMBINATION -> {
                         var value = route.combinations().get(row.index());
-                        yield value.switchSignalId()
-                                + "/"
-                                + value.branchChoiceId()
-                                + "/"
-                                + value.sidingChoiceId();
+                        String base =
+                                value.switchSignalId()
+                                        + "/"
+                                        + value.branchChoiceId()
+                                        + "/"
+                                        + value.sidingChoiceId();
+                        int occurrence = 0;
+                        for (int i = 0; i < row.index(); i++) {
+                            var prev = route.combinations().get(i);
+                            if (Objects.equals(prev.switchSignalId(), value.switchSignalId())
+                                    && Objects.equals(prev.branchChoiceId(), value.branchChoiceId())
+                                    && Objects.equals(
+                                            prev.sidingChoiceId(), value.sidingChoiceId())) {
+                                occurrence++;
+                            }
+                        }
+                        yield occurrence == 0 ? base : base + "#" + occurrence;
                     }
                     case BRANCH -> row.values().get(0) + "/" + row.values().get(1);
-                    case MILEAGE, GRADE, LIMIT -> String.join("\u001f", row.values());
+                    case MILEAGE, GRADE, LIMIT -> disambiguateInterval(route, row);
                 };
         if (key instanceof UUID uuid) return uuid.toString();
         return UUID.nameUUIDFromBytes((row.kind() + "/" + key).getBytes(StandardCharsets.UTF_8))
                 .toString();
+    }
+
+    private static String disambiguateInterval(Route route, Row row) {
+        String base = String.join("\u001f", row.values());
+        int occurrence = 0;
+        switch (row.kind()) {
+            case MILEAGE -> {
+                var target = route.mileage().get(row.index());
+                for (int i = 0; i < row.index(); i++) {
+                    if (route.mileage().get(i).equals(target)) occurrence++;
+                }
+            }
+            case GRADE -> {
+                var target = route.grades().get(row.index());
+                for (int i = 0; i < row.index(); i++) {
+                    if (route.grades().get(i).equals(target)) occurrence++;
+                }
+            }
+            case LIMIT -> {
+                var target = route.limits().get(row.index());
+                for (int i = 0; i < row.index(); i++) {
+                    if (route.limits().get(i).equals(target)) occurrence++;
+                }
+            }
+            default -> {}
+        }
+        return occurrence == 0 ? base : base + "\u001f#" + occurrence;
     }
 
     public static int resolve(Project project, UUID route, Kind kind, String identity) {

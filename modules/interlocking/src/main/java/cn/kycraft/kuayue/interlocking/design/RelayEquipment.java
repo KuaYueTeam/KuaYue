@@ -2,9 +2,14 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.RelayPlant.*;
 
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
+import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignalBlock;
+import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounterBlock;
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulatorBlock;
+import cn.kycraft.kuayue.interlocking.signal.turnout.LogicalTurnoutBlock;
 
 import com.lowdragmc.lowdraglib2.gui.factory.PlayerUIMenuType;
+import com.simibubi.create.content.trains.track.ITrackBlock;
 
 import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
@@ -42,6 +47,18 @@ public final class RelayEquipment {
     }
 
     public static void register(IEventBus bus) {
+        for (var key : List.of("relay_rack", "distribution_frame", "signal_console")) {
+            cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block", id(key));
+            cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", id(key));
+        }
+        for (var key : List.of("relay_blueprint", "console_blueprint", "relay_harness")) {
+            cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", id(key));
+        }
+        for (var type : RelayPlan.Type.values()) {
+            cn.kycraft.kuayue.KuaYue.reserveClaim(
+                    "minecraft:item", id("relay_" + type.name().toLowerCase(Locale.ROOT)));
+        }
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block_entity_type", id("relay_equipment"));
         bus.addListener(
                 RegisterEvent.class,
                 e -> {
@@ -103,6 +120,28 @@ public final class RelayEquipment {
                 });
         PlayerUIMenuType.register(RelayMenu.ID, RelayMenu::new);
         NeoForge.EVENT_BUS.addListener(RelayWorld::tick);
+        NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent ev) -> {
+                    if (ev.getLevel() instanceof ServerLevel server
+                            && isFieldRelevant(ev.getPlacedBlock()))
+                        RelayWorld.markRescan(server);
+                });
+        NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.event.level.BlockEvent.BreakEvent ev) -> {
+                    if (ev.getLevel() instanceof ServerLevel server
+                            && isFieldRelevant(ev.getState()))
+                        RelayWorld.markRescan(server);
+                });
+    }
+
+    static boolean isFieldRelevant(BlockState state) {
+        Block block = state.getBlock();
+        return block instanceof Cabinet
+                || block instanceof ITrackBlock
+                || block instanceof ConfiguredSignalBlock<?>
+                || block instanceof LogicalTurnoutBlock
+                || block instanceof TrackInsulatorBlock
+                || block instanceof AxleCounterBlock;
     }
 
     static UUID read(ItemStack stack, String key) {
@@ -123,15 +162,26 @@ public final class RelayEquipment {
         var errors = p.check();
         if (!errors.isEmpty()) throw new IllegalArgumentException(errors.getFirst());
         var plan = new RelayPlan(p);
-        var station =
-                new RelayPlant(
-                        UUID.randomUUID(),
-                        name.isBlank() ? p.sheets.getFirst().name() : name,
-                        player.level().dimension().location().toString(),
-                        plan);
+        String dimension = player.level().dimension().location().toString();
+        String stationName = name.isBlank() ? p.sheets.getFirst().name() : name;
+        String hash = planDigest(plan, dimension, stationName);
         var world = RelayWorld.get(player.serverLevel());
-        world.plants.put(station.id, station);
-        world.setDirty();
+        RelayPlant existing = null;
+        for (var candidate : world.plants.values()) {
+            if (dimension.equals(candidate.dimension) && hash.equals(candidate.contentHash)) {
+                existing = candidate;
+                break;
+            }
+        }
+        RelayPlant station;
+        if (existing != null) {
+            station = existing;
+        } else {
+            station = new RelayPlant(UUID.randomUUID(), stationName, dimension, plan, hash);
+            world.plants.put(station.id, station);
+            world.pruneUnplaced(player.serverLevel());
+            world.setDirty();
+        }
         for (var item : List.of(indoor, desk)) {
             var stack = new ItemStack(item);
             CustomData.update(
@@ -143,7 +193,25 @@ public final class RelayEquipment {
                     });
             give(player, stack);
         }
-        return "已出两张图纸 · " + plan.racks + " 架 · " + plan.list.size() + " 只继电器";
+        return (existing != null ? "已复用图纸 · " : "已出两张图纸 · ")
+                + plan.racks
+                + " 架 · "
+                + plan.list.size()
+                + " 只继电器";
+    }
+
+    private static String planDigest(RelayPlan plan, String dimension, String name) {
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            md.update(dimension.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            md.update((byte) 0);
+            md.update(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            md.update((byte) 0);
+            md.update(RelayPlanCodec.encode(plan).getByteArray("Definition"));
+            return java.util.HexFormat.of().formatHex(md.digest());
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static void give(ServerPlayer player, ItemStack stack) {

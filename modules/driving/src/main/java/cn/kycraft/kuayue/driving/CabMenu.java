@@ -34,6 +34,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     public long nextRequest;
     private long lastRequest = -1;
     private boolean observer;
+    private boolean maintenanceOnly;
     public CabPackets.View view = CabPackets.View.empty();
     private CabPackets.View last;
     private final java.util.Map<UUID, InstrumentRuntime> observed = new java.util.HashMap<>();
@@ -69,17 +70,33 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     /** Explicit observer entry; never creates a driver or submits traction. */
     public static void observe(ServerPlayer player, BlockPos pos, int entity) {
+        openNonDriver(player, pos, entity, true, false, "LKJ 屏显观察");
+    }
+
+    /** Privileged maintenance entry (used by `/lkj maintenance`): allows LKJ maintenance without driver controls. */
+    public static void openMaintenance(ServerPlayer player, BlockPos pos, int entity) {
+        openNonDriver(player, pos, entity, false, true, "LKJ 维护");
+    }
+
+    private static void openNonDriver(
+            ServerPlayer player,
+            BlockPos pos,
+            int entity,
+            boolean observer,
+            boolean maintenanceOnly,
+            String title) {
         var holder = new CabMenu(player);
         holder.pos = pos.immutable();
         holder.entity = entity;
-        holder.observer = true;
+        holder.observer = observer;
+        holder.maintenanceOnly = maintenanceOnly;
         if (!holder.isStillValid(player)) return;
         player.openMenu(
                 new SimpleMenuProvider(
                         (id, inventory, p) ->
                                 new ModularUIContainerMenu(
                                         LDMenuTypes.PLAYER_UI.get(), id, inventory, holder),
-                        Component.literal("LKJ 屏显观察")),
+                        Component.literal(title)),
                 b -> b.writeResourceLocation(ID));
     }
 
@@ -252,17 +269,21 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     @Override
     public ModularUI createUI(Player p) {
-        if (p.level().isClientSide)
-            return cn.kycraft.kuayue.driving.client.CabLayout.build(this, p);
-        var root = new UIElement().setId("cab").layout(l -> l.width(512).height(300));
-        return ModularUI.of(UI.of(root, List.of(), s -> Size.of(512, 300)), p);
+        return cn.kycraft.kuayue.spi.ui.ClientUiHooks.create(
+                this,
+                p,
+                () -> {
+                    var root = new UIElement().setId("cab").layout(l -> l.width(512).height(300));
+                    return ModularUI.of(UI.of(root, List.of(), s -> Size.of(512, 300)), p);
+                });
     }
 
     void action(UUID device, String action, int value, long epoch, long request) {
         if (request <= lastRequest || !(owner instanceof ServerPlayer player)) return;
         lastRequest = request;
+        if (observer) return;
         if (device == null) {
-            if (observer && (action.startsWith("handle") || action.equals("tcs_master"))) return;
+            if (maintenanceOnly) return;
             if (action.startsWith("tcs_")) circuitAction(action, value);
             else if (action.matches("handle[0-3]")) {
                 var state = state();
@@ -303,7 +324,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     public void openMaintenance() {
-        if (!(owner instanceof ServerPlayer player)) return;
+        if (observer || !(owner instanceof ServerPlayer player)) return;
         for (var item : installed())
             if (instrument(item) instanceof LkjInstrument lkj) {
                 lkj.openMaintenance(player);

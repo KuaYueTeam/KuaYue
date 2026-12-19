@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 import cn.kycraft.kuayue.interlocking.survey.*;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.*;
@@ -592,7 +592,7 @@ final class StationMap extends UIElement {
                         for (var leg : legs.values())
                             if (!fork.exits().contains(leg.rail())) {
                                 direction =
-                                        cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.key(
+                                        cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key(
                                                 new java.util.TreeSet<>(List.of(leg.rail(), rail))
                                                         .toString());
                                 tint = exit == fork.normal() ? TrialPanel.GREEN : TrialPanel.AMBER;

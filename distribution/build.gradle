@@ -160,16 +160,23 @@ def checkDistribution = tasks.register('checkDistribution') {
                 if (library.resources.toPath().resolve('META-INF/neoforge.mods.toml').toFile().exists())
                     throw new GradleException("Library $library.name declares standalone mod metadata")
                 library.metadata.each { file ->
-                    def name = library.resources.toPath().relativize(file.toPath()).toString()
+                    def name = library.resources.toPath().relativize(file.toPath()).toString().replace('\\', '/')
                     if (!names.contains(name)) throw new GradleException("Missing bean metadata $name")
                 }
             }
+            def declaredMixins = [:]
+            def declaredSimpleMixins = [:]
             entries.findAll { it.name.endsWith('.mixins.json') }.each { entry ->
                 def json = new groovy.json.JsonSlurper().parse(archive.getInputStream(entry))
                 ['mixins', 'client', 'server'].each { side ->
                     (json[side] ?: []).each { mixin ->
                         def name = "${json.package}.$mixin".replace('.', '/') + '.class'
                         if (!names.contains(name)) throw new GradleException("Mixin $name is missing")
+                        def prev = declaredMixins.put(name, entry.name)
+                        if (prev != null) throw new GradleException("Duplicate mixin $name in ${entry.name} and $prev")
+                        def simple = mixin.contains('.') ? mixin.substring(mixin.lastIndexOf('.') + 1) : mixin
+                        def prevSimple = declaredSimpleMixins.put(simple, "${entry.name}:$name")
+                        if (prevSimple != null) throw new GradleException("Duplicate mixin class $simple in ${entry.name}:$name and $prevSimple")
                     }
                 }
             }

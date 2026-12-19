@@ -1,11 +1,12 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
-import static cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.key;
+import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key;
 
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
+import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import java.util.*;
 
@@ -24,13 +25,51 @@ public final class InterlockingProject {
         }
     }
 
-    public record Member(String key, String id, String name, Op type, boolean hidden) {
+    public record Member(
+            String key,
+            String id,
+            String name,
+            Op type,
+            boolean hidden,
+            @org.jetbrains.annotations.Nullable RelayKind relay) {
+        public Member(String key, String id, String name, Op type, boolean hidden) {
+            this(key, id, name, type, hidden, null);
+        }
+
         public boolean state() {
             return type == Op.STATE;
         }
 
         public boolean device() {
             return key.equals("output");
+        }
+
+        public RelayKind relayKind(Node out) {
+            return relayKind("", out);
+        }
+
+        public RelayKind relayKind(String templateCode, Node out) {
+            if (relay != null) return relay;
+            if (type == Op.STATE) {
+                if ("2DQJ".equals(id) || "@2DQJ".equals(key)) return RelayKind.LATCH_COIL;
+                if (out != null && (out.setDelayTicks > 0 || out.resetDelayTicks > 0))
+                    return RelayKind.DELAY_COIL;
+                return RelayKind.NEUTRAL_COIL;
+            }
+            if (type == Op.RESULT) {
+                if ("F".equals(templateCode) && "YZSJ".equals(id)) return RelayKind.VIRTUAL;
+                if ("DX".equals(templateCode)
+                        && ("LXJ".equals(id) || "DJ".equals(id) || "1DJ".equals(id)))
+                    return RelayKind.VIRTUAL;
+                if (("DD".equals(templateCode) || "SDF".equals(templateCode)) && "SJ".equals(id))
+                    return RelayKind.VIRTUAL;
+                if ("Q".equals(templateCode) && "FDGJF".equals(id)) return RelayKind.VIRTUAL;
+                if (("SDZ1".equals(templateCode) || "SDZ2".equals(templateCode))
+                        && ("DCJContact".equals(id) || "FCJContact".equals(id)))
+                    return RelayKind.NEUTRAL_COIL;
+                if (id.matches("[0-9]*[A-Z]+J[F0-9]*")) return RelayKind.NEUTRAL_COIL;
+            }
+            return RelayKind.VIRTUAL;
         }
     }
 
@@ -64,6 +103,54 @@ public final class InterlockingProject {
         public final Set<String> enemies = new LinkedHashSet<>();
         public final Map<String, String> outputs = new LinkedHashMap<>();
         public final Map<String, LogicGraph> graphs = new LinkedHashMap<>();
+
+        public Edits copy() {
+            var e = new Edits();
+            e.draft = draft == null ? null : draft.copy();
+            panels.forEach((k, v) -> e.panels.put(k, v.copy()));
+            buses.forEach((k, v) -> e.buses.put(k, v.copy()));
+            boards.forEach((k, v) -> e.boards.put(k, v.copy()));
+            e.paired.putAll(paired);
+            e.detachedOutputs.addAll(detachedOutputs);
+            templates.forEach((k, v) -> e.templates.put(k, v.copy()));
+            instances.forEach(
+                    (k, v) ->
+                            e.instances.put(
+                                    k,
+                                    new CombinationTemplate.Instance(
+                                            v.template(), new LinkedHashMap<>(v.children()))));
+            e.inputs.putAll(inputs);
+            e.names.putAll(names);
+            e.normal.putAll(normal);
+            e.frog.putAll(frog);
+            groups.forEach(
+                    (k, v) ->
+                            e.groups.put(
+                                    k,
+                                    new Group(v.kind(), v.name(), new LinkedHashSet<>(v.members()))));
+            e.definitions.putAll(definitions);
+            e.directionOutlets.putAll(directionOutlets);
+            e.departureOutlets.putAll(departureOutlets);
+            e.removed.addAll(removed);
+            e.folders.putAll(folders);
+            e.placement.putAll(placement);
+            e.ids.putAll(ids);
+            e.basic.putAll(basic);
+            var copiedStation = station.copy();
+            e.station.area = copiedStation.area;
+            e.station.routes = copiedStation.routes;
+            e.station.profiles.putAll(copiedStation.profiles);
+            e.station.uses.putAll(copiedStation.uses);
+            e.station.lines.putAll(copiedStation.lines);
+            e.station.names.putAll(copiedStation.names);
+            e.station.singles.addAll(copiedStation.singles);
+            e.station.safetyTracks.addAll(copiedStation.safetyTracks);
+            e.station.baseline.putAll(copiedStation.baseline);
+            e.enemies.addAll(enemies);
+            e.outputs.putAll(outputs);
+            graphs.forEach((k, v) -> e.graphs.put(k, v.copy()));
+            return e;
+        }
     }
 
     public final CombinationModel combinations;
@@ -254,7 +341,7 @@ public final class InterlockingProject {
                     builtin(d, "白光", Op.RESULT);
                 } else builtin(d, "点亮", Op.RESULT);
                 builtin(d, "闪光", Op.RESULT);
-                if (panel.maintained()) builtin(d, "鸣铃", Op.RESULT);
+                if (panel.role() == Td5Layout.Role.BUTTON) builtin(d, "鸣铃", Op.RESULT);
                 continue;
             }
             switch (d.kind()) {

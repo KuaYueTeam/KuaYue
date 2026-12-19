@@ -51,7 +51,9 @@ final class RelayRuntime {
     void insert(Socket s, boolean present) {
         installed.set(s.index(), present);
         if (s.copy() == 0 && !present) {
-            memory.remove(s.page().id());
+            var w = plan.coils.get(s.page());
+            var kind = w == null ? RelayKind.NEUTRAL_COIL : w.out().relayKind(s.page());
+            if (kind != RelayKind.LATCH_COIL) memory.put(s.page().id(), OFF);
             pending.remove(s.page().id());
         }
         wake();
@@ -67,6 +69,8 @@ final class RelayRuntime {
         final Map<Page, Value> cache = new HashMap<>(), taps = new HashMap<>();
         final Set<Page> busy = new HashSet<>();
         final Map<CircuitNetwork.Source, Value> drives = new HashMap<>();
+        final Set<CircuitNetwork.Source> activeDrives = new HashSet<>();
+        boolean sawCycle;
 
         Frame(int island) {
             this.island = island;
@@ -80,11 +84,23 @@ final class RelayRuntime {
         }
 
         Value drive(CircuitNetwork.Source source) {
-            var old = drives.get(source);
-            if (old != null) return old;
-            drives.put(source, UNKNOWN);
-            var value = connected(source.owner()) ? eval(plan.supply.get(source)) : UNKNOWN;
-            drives.put(source, value);
+            var settled = drives.get(source);
+            if (settled != null) return settled;
+            if (!activeDrives.add(source)) {
+                sawCycle = true;
+                return UNKNOWN;
+            }
+            boolean outerCycle = sawCycle;
+            sawCycle = false;
+            Value value;
+            try {
+                value = connected(source.owner()) ? eval(plan.supply.get(source)) : UNKNOWN;
+            } finally {
+                activeDrives.remove(source);
+            }
+            boolean selfCycled = sawCycle;
+            sawCycle = outerCycle || selfCycled;
+            if (!selfCycled) drives.put(source, value);
             return value;
         }
 
@@ -108,11 +124,21 @@ final class RelayRuntime {
                         w.out().op() == Op.STATE
                                 ? memory.getOrDefault(k.id(), Value.of(w.out().initial()))
                                 : eval(w.rows().getFirst());
-            else if (plan.logic.containsKey(k)) value = eval(plan.logic.get(k));
-            else if (CircuitBoard.isTap(k.member())) {
+            else if (plan.logic.containsKey(k)) {
+                value = eval(plan.logic.get(k));
+                if (value == UNKNOWN
+                        && ("@red".equals(k.member()) || "@local".equals(k.member())))
+                    value = ON;
+            } else if (CircuitBoard.isTap(k.member())) {
                 value = taps.get(k);
-                if (value == null)
-                    value = plan.network.solve(k, this::drive, taps, this::connected);
+                if (value == null) {
+                    boolean outerCycle = sawCycle;
+                    sawCycle = false;
+                    var localTaps = new HashMap<Page, Value>();
+                    value = plan.network.solve(k, this::drive, localTaps, this::connected);
+                    if (!sawCycle) taps.putAll(localTaps);
+                    sawCycle |= outerCycle;
+                }
             } else {
                 String observed = InterlockingProject.observedPort(k.member());
                 value =
@@ -121,7 +147,7 @@ final class RelayRuntime {
                                 : Value.of(inputs.containsKey(new Page(k.owner(), observed)));
             }
             busy.remove(k);
-            cache.put(k, value);
+            if (activeDrives.isEmpty() && !sawCycle) cache.put(k, value);
             return value;
         }
 
@@ -140,7 +166,12 @@ final class RelayRuntime {
             var n = w.out();
             String owner = w.page().owner();
             if (n.op() == Op.POINTS) {
-                points.put(owner, LogicExecution.mask(4, i -> eval(w.rows().get(i))));
+                points.put(
+                        owner,
+                        LogicExecution.pointMask(
+                                4,
+                                i -> eval(w.rows().get(i)),
+                                i -> w.rows().get(i).op() != Op.FALSE));
             } else if (n.op().rules()) {
                 var bands = n.select(i -> eval(w.rows().get(i)));
                 var command = n.outputType().command(plan.schemas.get(owner), bands);
@@ -195,6 +226,7 @@ final class RelayRuntime {
                                 f.eval(w.rows().get(0)),
                                 f.eval(w.rows().get(1)),
                                 n.conflict(),
+                                n.relayKind(k),
                                 n.setDelayTicks(),
                                 n.resetDelayTicks(),
                                 pending.get(k.id()));
@@ -228,12 +260,19 @@ final class RelayRuntime {
             for (String owner : plan.panelElements.keySet()) {
                 var f = frames.get(island(owner));
                 if (f == null) continue;
-                if (plan.panelElements.get(owner).maintained()
-                        && endpoints.containsKey(owner)
-                        && f.on(owner, "鸣铃")) ringing.add(owner);
-                boolean red = f.on(owner, "红光");
-                if (red || f.on(owner, "白光") || f.on(owner, "点亮"))
-                    panel.put(owner, (red ? 3 : 1) + (f.on(owner, "闪光") ? 1 : 0));
+                if (endpoints.containsKey(owner) && f.on(owner, RailwayPorts.BELL))
+                    ringing.add(owner);
+                var redPage = new Page(owner, RailwayPorts.RED_BAND);
+                Value redVal = f.read(redPage, 0);
+                boolean hasRed =
+                        plan.logic.containsKey(redPage) || plan.coils.containsKey(redPage);
+                boolean red = redVal == ON || (redVal == UNKNOWN && hasRed);
+                if (red
+                        || f.on(owner, RailwayPorts.WHITE_BAND)
+                        || f.on(owner, RailwayPorts.LIT_LAMP))
+                    panel.put(
+                            owner,
+                            (red ? 3 : 1) + (f.on(owner, RailwayPorts.FLASH_LAMP) ? 1 : 0));
             }
             pending.clear();
             pending.putAll(next);

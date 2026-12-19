@@ -43,9 +43,34 @@ public final class LogicExecution {
         return result;
     }
 
+    /**
+     * Fail-safe point command mask: if the lock wire (index 2) is connected and reads UNKNOWN,
+     * enforce route lock (bit 2) and withhold unlock (bit 3).
+     */
+    public static int pointMask(int count, IntFunction<Value> input, IntFunction<Boolean> wired) {
+        int result = 0;
+        for (int i = 0; i < count; i++) {
+            Value v = input.apply(i);
+            if (i == 2 && v == Value.UNKNOWN && wired.apply(i)) result |= 1 << i;
+            else if (v == Value.ON) result |= 1 << i;
+        }
+        return result;
+    }
+
     public record Pending(Value target, int duration, long due) {}
 
     public record Transition(Value value, Pending pending) {}
+
+    public static Value failSafeTarget(
+            Value old, Value set, Value reset, Conflict conflict, RelayKind relayKind) {
+        if (relayKind != RelayKind.LATCH_COIL
+                && old == Value.ON
+                && reset == Value.UNKNOWN
+                && !(conflict == Conflict.SET && set == Value.ON)) {
+            return Value.OFF;
+        }
+        return conflict.next(old, set, reset);
+    }
 
     /** The first qualifying sample counts as one tick. Interrupted requests lose elapsed time. */
     public static Transition transition(
@@ -57,7 +82,29 @@ public final class LogicExecution {
             int setDelay,
             int resetDelay,
             Pending previous) {
-        var target = conflict.next(old, set, reset);
+        return transition(
+                now,
+                old,
+                set,
+                reset,
+                conflict,
+                RelayKind.NEUTRAL_COIL,
+                setDelay,
+                resetDelay,
+                previous);
+    }
+
+    public static Transition transition(
+            long now,
+            Value old,
+            Value set,
+            Value reset,
+            Conflict conflict,
+            RelayKind relayKind,
+            int setDelay,
+            int resetDelay,
+            Pending previous) {
+        var target = failSafeTarget(old, set, reset, conflict, relayKind);
         if (target == old) return new Transition(old, null);
         int delay = target == Value.ON ? setDelay : resetDelay;
         if (delay <= 1) return new Transition(target, null);

@@ -15,11 +15,18 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.List;
+import java.util.function.BiFunction;
 
 /** LDLib owns transport, menu identity, synchronization and menu lifetime. */
 public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
     private static final ResourceLocation EDITOR = ResourceLocation.parse("kuayue:lkj_editor");
     private static final ResourceLocation CARD = ResourceLocation.parse("kuayue:lkj_card");
+    private static volatile BiFunction<LkjWorkspaceClient, Boolean, UI> clientViewFactory =
+            (client, card) -> UI.empty();
+
+    public static void setClientViewFactory(BiFunction<LkjWorkspaceClient, Boolean, UI> factory) {
+        clientViewFactory = factory;
+    }
     private final Player owner;
     private final boolean card;
     private final LkjWorkspace workspace;
@@ -123,8 +130,6 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private static UI clientView(LkjWorkspaceClient client, boolean card) {
-        return card
-                ? cn.kycraft.kuayue.driving.card.CardWorkspaceView.build(client)
-                : cn.kycraft.kuayue.driving.editor.CompilerWorkspaceView.build(client);
+        return clientViewFactory.apply(client, card);
     }
 }

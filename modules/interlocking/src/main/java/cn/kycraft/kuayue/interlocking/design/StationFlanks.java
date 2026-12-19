@@ -4,7 +4,8 @@ import cn.kycraft.kuayue.interlocking.survey.*;
 
 import cn.kycraft.kuayue.interlocking.design.BusTopology.Leg;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import java.util.*;
 
@@ -23,6 +24,10 @@ public final class StationFlanks {
     private final StationDesign.Data data;
 
     StationFlanks(InterlockingProject p) {
+        this(p, false);
+    }
+
+    StationFlanks(InterlockingProject p, boolean initialize) {
         this.p = p;
         plan = p.plan;
         data = p.edits.station;
@@ -52,7 +57,7 @@ public final class StationFlanks {
             if (toes.size() != 1) continue;
             var toe = toes.getFirst();
             var exits = all.stream().filter(l -> l != toe).toList();
-            if (measured == null && !p.edits.normal.containsKey(id)) {
+            if (initialize && measured == null && !p.edits.normal.containsKey(id)) {
                 var incoming = toe.at().subtract(toe.toward()).normalize();
                 var straight =
                         exits.stream()
@@ -75,15 +80,17 @@ public final class StationFlanks {
             forks.put(id, new Fork(toe, n ? a : b, n ? b : a));
             bySite.put(site, id);
         }
-        for (String id : forks.keySet()) {
-            if (data.routes != null && data.baseline.containsKey(id + "/定位与双动")) continue;
-            String other = mate(id);
-            if (other != null
-                    && id.equals(mate(other))
-                    && !p.edits.paired.containsKey(id)
-                    && !p.edits.paired.containsKey(other)) {
-                p.edits.paired.put(id, other);
-                p.edits.paired.put(other, id);
+        if (initialize) {
+            for (String id : forks.keySet()) {
+                if (data.routes != null && data.baseline.containsKey(id + "/定位与双动")) continue;
+                String other = mate(id);
+                if (other != null
+                        && id.equals(mate(other))
+                        && !p.edits.paired.containsKey(id)
+                        && !p.edits.paired.containsKey(other)) {
+                    p.edits.paired.put(id, other);
+                    p.edits.paired.put(other, id);
+                }
             }
         }
     }

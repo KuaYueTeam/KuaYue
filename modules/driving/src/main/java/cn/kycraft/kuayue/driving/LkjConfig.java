@@ -21,6 +21,9 @@ public final class LkjConfig {
     public static final ModConfigSpec.DoubleValue SIMURAIL_GRAVITY = BUILDER
             .comment("Downward gravity for Simurail prediction (m/s^2). Default 11 follows Sable DimensionPhysics.DEFAULT_GRAVITY.")
             .defineInRange("simurailDownwardGravityMps2", 11D, 0D, Double.MAX_VALUE);
+    public static final ModConfigSpec.DoubleValue SHUNTING_LIMIT = BUILDER
+            .comment("Shunting speed limit in km/h.")
+            .defineInRange("shuntingSpeedLimitKph", 40D, 1D, 120D);
     public static final ModConfigSpec SPEC = BUILDER.build();
     private LkjConfig() {}
 
@@ -30,6 +33,7 @@ public final class LkjConfig {
     public static double previewDistanceMeters() { return value(PREVIEW); }
     public static double automaticWindowMeters() { return value(AUTOMATIC_WINDOW); }
     public static double manualWindowMeters() { return value(MANUAL_WINDOW); }
+    public static double shuntingSpeedLimitKph() { return value(SHUNTING_LIMIT); }
 
     /** Equipment kind is established by the installed acquisition device, not an LKJ selector. */
     public static TrainGradeModel gradeModel(MonitorEquipmentBlock.Kind kind) {

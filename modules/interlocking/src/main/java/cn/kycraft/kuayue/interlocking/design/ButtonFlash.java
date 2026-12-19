@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import java.util.*;
 

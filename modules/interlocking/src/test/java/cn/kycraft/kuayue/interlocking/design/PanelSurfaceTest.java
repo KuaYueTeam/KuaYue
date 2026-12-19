@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

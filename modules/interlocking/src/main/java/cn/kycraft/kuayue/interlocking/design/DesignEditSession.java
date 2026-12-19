@@ -1,17 +1,13 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonElement;
-
 import java.util.*;
 import java.util.function.Consumer;
 
 /** In-memory authoring session. File encoding and UI widgets are outside this API. */
 public final class DesignEditSession {
-    private static final Gson COPY = new Gson();
-
     private record Snapshot(
-            List<cn.kycraft.kuayue.interlocking.survey.SurveyDocument> sheets, JsonElement edits) {}
+            List<cn.kycraft.kuayue.interlocking.survey.SurveyDocument> sheets,
+            InterlockingProject.Edits edits) {}
 
     private final Deque<Snapshot> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
     private InterlockingProject project;
@@ -45,14 +41,11 @@ public final class DesignEditSession {
     }
 
     private Snapshot snapshot() {
-        return new Snapshot(project.sheets, COPY.toJsonTree(project.edits));
+        return new Snapshot(project.sheets, project.edits.copy());
     }
 
     private void restore(Snapshot snapshot) {
-        project =
-                new InterlockingProject(
-                        snapshot.sheets,
-                        COPY.fromJson(snapshot.edits, InterlockingProject.Edits.class));
+        project = new InterlockingProject(snapshot.sheets, snapshot.edits.copy());
     }
 
     public void edit(Consumer<InterlockingProject> operation) {
@@ -61,6 +54,18 @@ public final class DesignEditSession {
 
     public void editGraph(Consumer<InterlockingProject> operation) {
         apply(operation, false);
+    }
+
+    /** Atomically replaces the active project (for generated 6502 assemblies) with undo support. */
+    public void replace(InterlockingProject next) {
+        Objects.requireNonNull(next, "Replacement project cannot be null");
+        if (project != null) {
+            undo.addLast(snapshot());
+            while (undo.size() > 24) undo.removeFirst();
+        }
+        project = next;
+        redo.clear();
+        modified = true;
     }
 
     private void apply(Consumer<InterlockingProject> operation, boolean rebuild) {

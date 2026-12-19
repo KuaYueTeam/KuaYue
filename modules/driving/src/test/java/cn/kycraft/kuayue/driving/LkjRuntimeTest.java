@@ -221,7 +221,7 @@ class LkjRuntimeTest {
 
     @Test
     void coveredMiddleRestrictionAndRedLifecycleRemainIndependent() {
-        var r = runtime(510, Double.NaN, false);
+        var r = runtime(490, Double.NaN, false);
         r.start(0, 0);
         assertEquals(35, r.occupiedLimit());
         assertTrue(r.signal(B, true, true).accepted());

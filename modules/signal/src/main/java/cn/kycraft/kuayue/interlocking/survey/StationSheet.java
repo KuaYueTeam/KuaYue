@@ -506,13 +506,13 @@ public final class StationSheet {
         waypoints.add(start.point);
         var headings = new ArrayList<Leg>();
         headings.add(null);
-        var reversals = new ArrayList<Point>();
+        var rawReversals = new HashSet<Integer>();
         for (var via : r.via) {
             if (via.stock == null) {
                 var p = via.point;
+                if (via.reverse) rawReversals.add(waypoints.size());
                 waypoints.add(p);
                 headings.add(null);
-                if (via.reverse) reversals.add(p);
                 continue;
             }
             var selected = document.stocks.stream().filter(t -> via.stock.equals(t.id)).findFirst();
@@ -538,6 +538,7 @@ public final class StationSheet {
         headings.add(null);
         var ordered = new ArrayList<Point>();
         var directions = new ArrayList<Leg>();
+        var reversalIndices = new HashSet<Integer>();
         for (int i = 0; i < waypoints.size(); i++) {
             var p = waypoints.get(i);
             if (ordered.isEmpty() || !p.equals(ordered.getLast())) {
@@ -545,11 +546,12 @@ public final class StationSheet {
                 directions.add(headings.get(i));
             } else if (headings.get(i) != null)
                 directions.set(directions.size() - 1, headings.get(i));
+            if (rawReversals.contains(i)) reversalIndices.add(ordered.size() - 1);
         }
         var result = new ArrayList<Leg>();
         int begin = 0;
         for (int i = 1; i < ordered.size(); i++) {
-            boolean reversal = !reversals.isEmpty() && reversals.getFirst().equals(ordered.get(i));
+            boolean reversal = reversalIndices.contains(i);
             if (!reversal && i < ordered.size() - 1) continue;
             Leg prior = result.isEmpty() ? null : result.getLast();
             boolean finalLeg = i == ordered.size() - 1;
@@ -567,7 +569,6 @@ public final class StationSheet {
             if (section.isEmpty()) return List.of();
             result.addAll(section);
             begin = i;
-            if (reversal) reversals.removeFirst();
         }
         return result;
     }

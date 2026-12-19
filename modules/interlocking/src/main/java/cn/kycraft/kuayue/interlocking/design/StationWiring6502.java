@@ -4,10 +4,10 @@ import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Way;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Way;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import java.util.*;
 
@@ -81,9 +81,14 @@ public final class StationWiring6502 {
             throw new IllegalArgumentException("已有接线 " + p.name(owner) + " " + key);
     }
 
-    private StationWiring6502(InterlockingProject project, Td5Layout board) {
+    private final Map<String, Contact> routeStates = new HashMap<>();
+    private final Map<String, String> shuntLights;
+
+    private StationWiring6502(
+            InterlockingProject project, Td5Layout board, Map<String, String> shuntLights) {
         this.p = project;
         this.board = board;
+        this.shuntLights = shuntLights;
     }
 
     public record Indication(
@@ -94,7 +99,16 @@ public final class StationWiring6502 {
             Td5Layout board,
             List<Indication> indications,
             Set<String> insideShunts) {
-        var installer = new StationWiring6502(project, board);
+        connect(project, board, indications, insideShunts, Map.of());
+    }
+
+    public static void connect(
+            InterlockingProject project,
+            Td5Layout board,
+            List<Indication> indications,
+            Set<String> insideShunts,
+            Map<String, String> shuntLights) {
+        var installer = new StationWiring6502(project, board, shuntLights);
         installer.index();
         for (var indication : indications) installer.direction(indication);
         installer.install(insideShunts);
@@ -117,8 +131,11 @@ public final class StationWiring6502 {
             var proof = new ArrayList<Object>();
             for (var e : way.points().entrySet()) {
                 boolean normal = p.normal(e.getKey()).equals(e.getValue());
-                proof.add(read(e.getKey(), normal ? "定位表示" : "反位表示"));
-                proof.add(not(read(e.getKey(), "失表示")));
+                var drive = drives.get(e.getKey());
+                proof.add(
+                        drive != null
+                                ? read(drive, normal ? "@DBJ" : "@FBJ")
+                                : read(e.getKey(), normal ? "定位表示" : "反位表示"));
             }
             if (!proof.isEmpty()) options.add(all(proof.toArray()));
         }
@@ -157,9 +174,12 @@ public final class StationWiring6502 {
                 case "Q" -> qByTrack.put(child(owner, "host"), owner);
                 case "LXZ", "DX" -> main.put(child(owner, "host"), owner);
                 case "DD", "SDF" -> drives.put(child(owner, "host"), owner);
-                case "1LXF", "2LXF" ->
+                case "1LXF", "2LXF" -> {
+                    var hostSig = p.plan.signals.get(child(owner, "host"));
+                    if (hostSig != null && hostSig.kind() == SignalKind.EXIT)
                         ends.computeIfAbsent(child(owner, "stock"), k -> new ArrayList<>())
                                 .add(owner);
+                }
             }
             var mount = p.bus.mount(owner);
             if (mount == null || !mount.leg.isEmpty() || mount.mapping.size() != 3) continue;
@@ -169,7 +189,9 @@ public final class StationWiring6502 {
                 if (!mount.host.equals(physical)) exchanged.put(owner, physical);
             }
             for (var pair : mount.mapping.entrySet()) {
-                String span = p.bus.topology.legs(mount.site).get(pair.getValue()).span();
+                var leg = p.bus.topology.leg(pair.getValue());
+                if (leg == null) continue;
+                String span = leg.span();
                 feeds.putIfAbsent(span, new Terminal(owner, pair.getKey()));
                 for (int line : new int[] {14, 15}) {
                     var terminal = line(owner, pair.getKey(), line);
@@ -226,7 +248,7 @@ public final class StationWiring6502 {
         return switch (t.pin) {
             case "A" -> all(line(t.owner, "B", number), line(other, "B", number));
             case "B" -> line(t.owner, "B", number);
-            case "C" -> line(other, "C", number);
+            case "C" -> line(t.owner, "C", number);
             default -> throw new IllegalArgumentException(t.pin);
         };
     }
@@ -388,11 +410,98 @@ public final class StationWiring6502 {
         var proofs = new ArrayList<Object>();
         for (var e : route.points().entrySet()) {
             boolean normal = p.normal(e.getKey()).equals(e.getValue());
-            proofs.add(read(e.getKey(), normal ? "定位表示" : "反位表示"));
-            proofs.add(not(read(e.getKey(), "失表示")));
-            proofs.add(read(e.getKey(), "反馈有效"));
+            var drive = drives.get(e.getKey());
+            proofs.add(
+                    drive != null
+                            ? read(drive, normal ? "@DBJ" : "@FBJ")
+                            : read(e.getKey(), normal ? "定位表示" : "反位表示"));
         }
         return proofs.isEmpty() ? Boolean.TRUE : all(proofs.toArray());
+    }
+
+    private Object selected(Way route) {
+        var picks = new ArrayList<Object>();
+        for (var e : route.points().entrySet()) {
+            var drive = drives.get(e.getKey());
+            if (drive == null) continue;
+            boolean normal = p.normal(e.getKey()).equals(e.getValue());
+            picks.add(read(drive, normal ? "@DCJ" : "@FCJ"));
+        }
+        return picks.isEmpty() ? Boolean.TRUE : all(picks.toArray());
+    }
+
+    private Object routeActive(Way w, Object requested) {
+        var existing = routeStates.get(w.id());
+        if (existing != null) return existing;
+        var qIds =
+                w.tracks().stream().map(qByTrack::get).filter(Objects::nonNull).distinct().toList();
+        if (qIds.isEmpty()) return read(main.get(w.from()), "@held");
+        String owner = main.get(w.from());
+        var page = p.create(owner, "routeActive_" + w.id().substring(0, 8), "进路锁闭保持", true);
+        var anyLocked = any(qIds.stream().map(qId -> not(read(qId, "@SJ"))).toArray());
+        var anyBusy =
+                any(
+                        qIds.stream()
+                                .map(qId -> any(not(read(qId, "@SJ")), not(read(qId, "@DGJF"))))
+                                .toArray());
+        var graph = new LogicGraph();
+        int[] y = {-70};
+        var setNode = draw(graph, all(requested, aligned(w), anyLocked), y);
+        var rstNode = draw(graph, not(anyBusy), y);
+        var state =
+                graph.add(
+                        Op.STATE,
+                        owner,
+                        page.member(),
+                        Math.max(setNode.x, rstNode.x) + 200,
+                        (setNode.y + rstNode.y) / 2);
+        graph.wire(setNode.id, state, 0);
+        graph.wire(rstNode.id, state, 1);
+        p.edits.graphs.put(page.id(), graph);
+        var contact = read(owner, page.member());
+        routeStates.put(w.id(), contact);
+        return contact;
+    }
+
+    private List<String> foulingTracks(Way w) {
+        var adj = new ArrayList<String>();
+        for (var entry : w.points().entrySet()) {
+            var fork = p.station.flanks.forks.get(entry.getKey());
+            if (fork == null) continue;
+            for (var leg : List.of(fork.normal(), fork.reverse())) {
+                String startTrack = p.plan.spans.get(leg.span()).track();
+                String curSite = p.plan.sites.get(entry.getKey());
+                var curLeg = leg;
+                double dist = 0;
+                var seen = new HashSet<String>();
+                while (curLeg != null && dist < 4.0 && seen.add(curLeg.span())) {
+                    var span = p.plan.spans.get(curLeg.span());
+                    var line = span.line();
+                    for (int i = 1; i < line.size(); i++)
+                        dist += line.get(i - 1).distanceTo(line.get(i));
+                    if (dist >= 4.0) break;
+                    var ends = p.plan.ends.get(curLeg.span());
+                    curSite = curSite.equals(ends.a()) ? ends.b() : ends.a();
+                    var legs = p.bus.topology.legs(curSite);
+                    if (legs.size() != 2) break;
+                    String prevSpan = curLeg.span();
+                    var nextLeg =
+                            legs.values().stream()
+                                    .filter(l -> !l.span().equals(prevSpan))
+                                    .findFirst()
+                                    .orElse(null);
+                    if (nextLeg == null) break;
+                    String nextTrack = p.plan.spans.get(nextLeg.span()).track();
+                    if (!nextTrack.equals(startTrack)) {
+                        if (!w.tracks().contains(nextTrack) && qByTrack.containsKey(nextTrack))
+                            adj.add(qByTrack.get(nextTrack));
+                        break;
+                    }
+                    curLeg = nextLeg;
+                }
+            }
+        }
+        return adj;
     }
 
     private void routeConditions(Map<String, String> auxiliary) {
@@ -424,16 +533,26 @@ public final class StationWiring6502 {
                                                 b.from().equals(w.from())
                                                         && b.to().equals(w.to())
                                                         && p.enabledRoutes.contains(b.id()));
-                if (!other)
-                    denied.computeIfAbsent(end, k -> new ArrayList<>())
-                            .add(all(read(start, "@button"), read(end, "@asEnd")));
+                if (!other) {
+                    String host = child(end, "host");
+                    String endKey = shuntAux.getOrDefault(host, end);
+                    Object endPressed =
+                            shuntAux.containsKey(host)
+                                    ? any(
+                                            read(end, "@asEnd"),
+                                            read(shuntAux.get(host), "@1AJ"))
+                                    : read(end, "@asEnd");
+                    denied.computeIfAbsent(endKey, k -> new ArrayList<>())
+                            .add(all(read(start, "@button"), endPressed));
+                }
                 bind(end, "#blocked", other ? all(requested, aligned(w)) : requested);
                 continue;
             }
             var r = p.edits.station.routes.get(w.id());
             var checks = new ArrayList<Object>();
             if (!r.guards().isEmpty() || !r.followers().isEmpty()) {
-                var path = all(requested, aligned(w));
+                var selection = all(requested, selected(w));
+                var activePath = any(routeActive(w, requested), all(requested, aligned(w)));
                 var guards = new LinkedHashMap<>(r.guards());
                 for (var g : r.guards().entrySet()) {
                     var peer = p.edits.paired.get(g.getKey());
@@ -452,22 +571,40 @@ public final class StationWiring6502 {
                     }
                     var unit = drives.get(id);
                     var correct = read(unit, g.getValue() ? "@FBJ" : "@DBJ");
-                    bind(unit, g.getValue() ? "#protectR" : "#protectD", path);
-                    bind(unit, "#protectLock", all(path, correct));
+                    bind(unit, g.getValue() ? "#protectR" : "#protectD", selection);
+                    bind(
+                            unit,
+                            "#protectLock",
+                            any(routeActive(w, requested), all(requested, aligned(w), correct)));
                     checks.add(not(all(correct, read(id, "锁闭表示"))));
                 }
+                var followers = new LinkedHashMap<>(r.followers());
                 for (var g : r.followers().entrySet()) {
+                    var peer = p.edits.paired.get(g.getKey());
+                    if (peer != null) followers.putIfAbsent(peer, g.getValue());
+                }
+                for (var g : followers.entrySet()) {
                     var unit = drives.get(g.getKey());
                     if (unit == null)
                         throw new IllegalArgumentException(p.name(w.id()) + " 缺少带动道岔");
-                    bind(unit, g.getValue() ? "#protectR" : "#protectD", path);
+                    bind(unit, g.getValue() ? "#protectR" : "#protectD", selection);
                 }
             }
+            for (String adjQ : foulingTracks(w)) checks.add(not(read(adjQ, "@DGJF")));
             for (var other : p.enabledRoutes) {
                 if (!p.edits.enemies.contains(InterlockingProject.pair(w.id(), other))) continue;
                 var b = p.plan.ways.get(other);
-                if (!b.from().equals(w.from()))
-                    checks.add(all(read(main.get(b.from()), "@held"), aligned(b)));
+                if (!b.from().equals(w.from())) {
+                    var bReq =
+                            any(
+                                    read(main.get(b.from()), "@start"),
+                                    read(main.get(b.from()), "@FKJ"),
+                                    read(main.get(b.from()), "@KJ"));
+                    checks.add(
+                            any(
+                                    routeActive(b, bReq),
+                                    all(read(main.get(b.from()), "@FKJ"), selected(b))));
+                }
             }
             if (!checks.isEmpty())
                 bind(end, "#blocked", all(requested, aligned(w), any(checks.toArray())));
@@ -482,8 +619,12 @@ public final class StationWiring6502 {
                 (id, i) -> {
                     var type = p.edits.templates.get(i.template()).id;
                     if (type.equals("F")) throats.put(p.name(id), id);
-                    if (type.equals("YX") || type.equals("1LXF") || type.equals("2LXF"))
-                        auxiliary.put(child(id, "host"), id);
+                    if (type.equals("YX")) auxiliary.put(child(id, "host"), id);
+                    else if (type.equals("1LXF") || type.equals("2LXF")) {
+                        var hostSig = p.plan.signals.get(child(id, "host"));
+                        if (hostSig != null && hostSig.kind() == SignalKind.EXIT)
+                            auxiliary.put(child(id, "host"), id);
+                    }
                 });
         for (var signal : main.keySet()) {
             var head = main.get(signal);
@@ -519,14 +660,30 @@ public final class StationWiring6502 {
             key(drive, "#CA", element(source, "CA"));
             wire(element(source, "dir0"), "点亮", read(drive, "@showD"));
             wire(element(source, "dir1"), "点亮", read(drive, "@showR"));
+            if (has(source, "lock")) {
+                var lockBtn = element(source, "lock");
+                key(drive, "#lock", lockBtn);
+                var lockLights = new ArrayList<Object>();
+                lockLights.add(read(drive, "#lock"));
+                lockLights.add(read(source, "单锁"));
+                var paired = p.edits.paired.get(source);
+                if (paired != null && drives.containsKey(paired)) {
+                    key(drives.get(paired), "#lock", lockBtn);
+                    lockLights.add(read(paired, "单锁"));
+                }
+                wire(lockBtn, "点亮", any(lockLights.toArray()));
+            }
         }
         for (var entry : throats.entrySet()) {
-            var side = entry.getKey() + " ";
+            var sideName = entry.getKey();
+            var side = sideName + " ";
             var f = entry.getValue();
+            var power = child(f, "power");
+            if (sideName.equals("东咽喉")) bind(f, "#stockLeft", true);
             for (String key : List.of("TGA", "TCA", "YZSA", "ZQA", "ZRA", "ZDA", "ZFA")) {
                 if (has(board.area(), side + key))
                     key(
-                            Set.of("TGA", "TCA", "YZSA").contains(key) ? child(f, "power") : f,
+                            Set.of("TGA", "TCA", "YZSA").contains(key) ? power : f,
                             "#" + key,
                             element(board.area(), side + key));
             }
@@ -547,6 +704,151 @@ public final class StationWiring6502 {
                 wire(element(board.area(), side + "YZSA"), "点亮", read(f, "@YZSJ"));
             if (has(board.area(), side + "进路排列"))
                 wire(element(board.area(), side + "进路排列"), "点亮", read(f, "@direction"));
+            if (has(board.area(), side + "JCA")) {
+                var jca = element(board.area(), side + "JCA");
+                key(power, "#JCAA", jca);
+                wire(jca, "点亮", read(power, "@JCJ2"));
+                wire(jca, "鸣铃", read(power, "@bell"));
+            }
+            if (has(board.area(), side + "JCJ"))
+                wire(element(board.area(), side + "JCJ"), "点亮", read(power, "@JCJ2"));
+            if (has(board.area(), side + "SGA")) {
+                var sga = element(board.area(), side + "SGA");
+                for (var qId : qByTrack.values())
+                    if (child(qId, "F").equals(f)) key(qId, "#SGA", sga);
+                wire(sga, "点亮", all(read(f, "@ZRJ"), read(sga, "按下")));
+            }
+            if (has(board.area(), side + "3'"))
+                wire(
+                        element(board.area(), side + "3'"),
+                        "点亮",
+                        any(read(power, "@1RJJ"), read(power, "@1XCJ")));
+            if (has(board.area(), side + "30\""))
+                wire(
+                        element(board.area(), side + "30\""),
+                        "点亮",
+                        any(read(power, "@2RJJ"), read(power, "@2XCJ")));
+            if (has(board.area(), side + "GDA")) {
+                var gda = element(board.area(), side + "GDA");
+                key(f, "#restore", gda);
+                wire(gda, "点亮", not(read(f, "@GDJF")));
+            }
+            if (has(board.area(), side + "ZFDA")) {
+                var zfda = element(board.area(), side + "ZFDA");
+                key(power, "#ack", zfda);
+                wire(zfda, "点亮", read(power, "@ZFDJ"));
+                wire(zfda, "鸣铃", read(power, "@powerBell"));
+            }
+            // Block YZSA if an opposing throat exit/shunt is currently active into this throat.
+            for (var exitSig : main.keySet()) {
+                var exitHead = main.get(exitSig);
+                if (!child(exitHead, "F").equals(f)) continue;
+                var exitKind = p.plan.signals.get(exitSig).kind();
+                if (exitKind == SignalKind.EXIT) {
+                    var exitAux = auxiliary.get(exitSig);
+                    bind(power, "#enemy", read(exitHead, "@KJ"));
+                    bind(power, "#enemy", read(exitHead, "@FKJ"));
+                    if (exitAux != null) bind(power, "#enemy", read(exitAux, "@ZJ"));
+                }
+            }
+        }
+        // Wire DX #sameTrack, #approach, #arrived, #arrivedRear, #oppZJ, and WG #white
+        var switchTracks = new HashSet<String>();
+        for (var fork : p.station.flanks.forks.values())
+            switchTracks.add(p.plan.spans.get(fork.toe().span()).track());
+        for (var signal : main.keySet()) {
+            var gate = p.plan.signals.get(signal);
+            var head = main.get(signal);
+            if (gate.kind() == SignalKind.SHUNT) {
+                var mount = p.bus.mount(head);
+                if (mount != null) {
+                    var frontLeg = p.bus.topology.leg(mount.mapping.get("A"));
+                    String backLegId = mount.mapping.get("B");
+                    var backLeg =
+                            backLegId == null || backLegId.equals("inside")
+                                    ? null
+                                    : p.bus.topology.leg(backLegId);
+                    String frontTrack =
+                            frontLeg == null ? null : p.plan.spans.get(frontLeg.span()).track();
+                    String backTrack =
+                            backLeg == null ? null : p.plan.spans.get(backLeg.span()).track();
+                    if (frontTrack != null && frontTrack.equals(backTrack))
+                        bind(head, "#sameTrack", true);
+                    if (backTrack != null && p.plan.devices.containsKey(backTrack)) {
+                        bind(head, "#approach", read(backTrack, "占用"));
+                        bind(head, "#arrived", read(backTrack, "占用"));
+                        if (qByTrack.containsKey(backTrack) && !switchTracks.contains(backTrack))
+                            bind(
+                                    qByTrack.get(backTrack),
+                                    "#white",
+                                    all(read(head, "@ZJ"), not(read(head, "@rear"))));
+                    }
+                    if (frontTrack != null && p.plan.devices.containsKey(frontTrack))
+                        bind(head, "#arrivedRear", read(frontTrack, "占用"));
+                }
+                var fHere = child(head, "F");
+                for (var other : main.keySet()) {
+                    if (other.equals(signal)
+                            || p.plan.signals.get(other).kind() != SignalKind.SHUNT) continue;
+                    var otherHead = main.get(other);
+                    if (!child(otherHead, "F").equals(fHere)) continue;
+                    if (p.plan.directions.get(signal).dot(p.plan.directions.get(other)) < 0) {
+                        var m1 = p.bus.mount(head);
+                        var m2 = p.bus.mount(otherHead);
+                        if (m1 != null && m2 != null) {
+                            var l1 = p.bus.topology.leg(m1.mapping.get("A"));
+                            var l2 = p.bus.topology.leg(m2.mapping.get("A"));
+                            if (l1 != null
+                                    && l2 != null
+                                    && p.plan
+                                            .spans
+                                            .get(l1.span())
+                                            .track()
+                                            .equals(p.plan.spans.get(l2.span()).track()))
+                                bind(head, "#oppZJ", read(otherHead, "@ZJ"));
+                        }
+                    }
+                }
+            } else if (gate.kind() == SignalKind.ENTRY) {
+                var aux = auxiliary.get(signal);
+                if (aux != null) {
+                    var site = p.plan.sites.get(signal);
+                    for (var leg : p.bus.topology.legs(site).values()) {
+                        String track = p.plan.spans.get(leg.span()).track();
+                        if (!qByTrack.containsKey(track)
+                                && !ends.containsKey(track)
+                                && p.plan.devices.containsKey(track)) {
+                            bind(aux, "#approach", read(track, "占用"));
+                            bind(aux, "#depart", read(track, "占用"));
+                        }
+                    }
+                    String fHere = child(head, "F");
+                    for (var exitSig : main.keySet()) {
+                        var exitHead = main.get(exitSig);
+                        if (!child(exitHead, "F").equals(fHere)) continue;
+                        if (p.plan.signals.get(exitSig).kind() == SignalKind.EXIT) {
+                            bind(aux, "#enemy", read(exitHead, "@KJ"));
+                            bind(aux, "#enemy", read(exitHead, "@FKJ"));
+                            var exitAux = auxiliary.get(exitSig);
+                            if (exitAux != null) bind(aux, "#enemy", read(exitAux, "@ZJ"));
+                        }
+                    }
+                }
+                for (var w : p.plan.ways.values()) {
+                    if (w.block() || !w.from().equals(signal) || !p.enabledRoutes.contains(w.id()))
+                        continue;
+                    for (var entrySl : shuntLights.entrySet()) {
+                        String s = entrySl.getKey();
+                        if (p.plan.directions.get(signal).dot(p.plan.directions.get(s)) <= 0)
+                            continue;
+                        var shuntMount = p.bus.mount(main.get(s));
+                        if (shuntMount == null) continue;
+                        var frontLeg = p.bus.topology.leg(shuntMount.mapping.get("A"));
+                        if (frontLeg != null && w.spans().contains(frontLeg.span()))
+                            bind(entrySl.getValue(), "#dark", read(head, "@LXJ"));
+                    }
+                }
+            }
         }
         for (var dx : insideShunts) keys.computeIfAbsent(dx, k -> new LinkedHashMap<>());
         routeConditions(auxiliary);

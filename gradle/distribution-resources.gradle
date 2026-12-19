@@ -13,7 +13,7 @@ def merge = tasks.register('mergeModuleResources') {
         def buckets = [:].withDefault { [] }
         resourceTrees.each { resources ->
             resources.tree.each { file ->
-                def path = resources.root.toPath().relativize(file.toPath()).toString()
+                def path = resources.root.toPath().relativize(file.toPath()).toString().replace('\\', '/')
                 if (!(path in ['META-INF/neoforge.mods.toml', 'META-INF/mods.toml'])) buckets[path] << file
             }
         }

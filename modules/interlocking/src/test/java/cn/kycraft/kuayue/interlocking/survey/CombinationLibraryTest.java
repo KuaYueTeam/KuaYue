@@ -8,7 +8,7 @@ import static cn.kycraft.kuayue.interlocking.survey.SurveyFixtures.station;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.design.*;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 import cn.kycraft.kuayue.storage.PathWorkVolume;
 
 import org.junit.jupiter.api.Test;

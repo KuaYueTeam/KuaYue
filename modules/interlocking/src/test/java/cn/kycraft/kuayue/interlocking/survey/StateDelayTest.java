@@ -6,7 +6,7 @@ import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.design.*;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import org.junit.jupiter.api.Test;
 
@@ -52,7 +52,10 @@ class StateDelayTest {
         check(Value.ON, Value.OFF, Value.OFF, 1);
         check(Value.ON, Value.OFF, Value.ON, 0);
         check(Value.OFF, Value.ON, Value.ON, 1);
-        check(Value.UNKNOWN, Value.ON, Value.ON, 0);
+        check(Value.UNKNOWN, Value.ON, Value.OFF, 0);
+        check(Value.ON, Value.OFF, Value.OFF, 2);
+        check(Value.ON, Value.OFF, Value.OFF, 1);
+        check(Value.ON, Value.OFF, Value.ON, 0);
         check(Value.OFF, Value.ON, Value.ON, 1);
         check(Value.OFF, Value.ON, Value.OFF, 0);
     }

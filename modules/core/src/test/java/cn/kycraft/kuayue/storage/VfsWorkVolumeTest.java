@@ -66,4 +66,47 @@ class VfsWorkVolumeTest {
             assertArrayEquals(new byte[]{5}, Files.readAllBytes(outside.resolve("secret")));
         }
     }
+
+    @Test void listMetaDoesNotReadFileBytesAndPlayerCacheReusesAndClosesVolumes() throws Exception {
+        try (var memory = new InMemoryVfs("test:meta")) {
+            var readCount = new int[1];
+            VirtualFileSystem spy =
+                    (VirtualFileSystem)
+                            java.lang.reflect.Proxy.newProxyInstance(
+                                    VirtualFileSystem.class.getClassLoader(),
+                                    new Class<?>[] {VirtualFileSystem.class},
+                                    (proxy, method, args) -> {
+                                        if (method.getName().equals("readBytes")) readCount[0]++;
+                                        return method.invoke(memory, args);
+                                    });
+            var volume = new VfsWorkVolume(UUID.randomUUID(), spy);
+            volume.write("out/first.nbt", new byte[] {1, 2, 3});
+            volume.write("out/second.nbt", new byte[] {4, 5});
+
+            var meta = volume.listMeta("out");
+            assertEquals(List.of("first.nbt", "second.nbt"), meta.stream().map(WorkFiles.Meta::name).toList());
+            assertEquals(List.of(3L, 2L), meta.stream().map(WorkFiles.Meta::size).toList());
+            assertEquals(0, readCount[0], "listMeta must not read file contents");
+        }
+
+        Object serverA = new Object();
+        Object serverB = new Object();
+        UUID player = UUID.randomUUID();
+        var dirA = Files.createDirectory(root.resolve("serverA"));
+        var dirB = Files.createDirectory(root.resolve("serverB"));
+        var first = PlayerWorkVolumes.openCached(serverA, player, dirA);
+        var second = PlayerWorkVolumes.openCached(serverA, player, dirA);
+        var otherServer = PlayerWorkVolumes.openCached(serverB, player, dirB);
+        assertSame(first, second);
+        assertNotSame(first, otherServer);
+
+        first.write("a.txt", new byte[] {7});
+        PlayerWorkVolumes.closeAll(serverA);
+        assertThrows(IOException.class, () -> first.read("a.txt"), "closed volume must close DirectoryVfs");
+        var reopened = PlayerWorkVolumes.openCached(serverA, player, dirA);
+        assertNotSame(first, reopened);
+        assertArrayEquals(new byte[] {7}, reopened.read("a.txt"));
+        PlayerWorkVolumes.closeAll(serverA);
+        PlayerWorkVolumes.closeAll(serverB);
+    }
 }

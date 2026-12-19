@@ -18,8 +18,41 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import java.util.*;
 
 final class RelayWorld extends SavedData {
+    static final int MAX_UNPLACED_PLANTS = 64;
     final Map<UUID, RelayPlant> plants = new LinkedHashMap<>();
     private final List<CompoundTag> rejected = new ArrayList<>();
+
+    static void markRescan(ServerLevel level) {
+        if (level == null) return;
+        for (var plant : get(level).plants.values()) plant.field.rescan = true;
+    }
+
+    void pruneUnplaced(ServerLevel level) {
+        int unplaced = 0;
+        for (var p : plants.values()) if (p.units.isEmpty()) unplaced++;
+        if (unplaced <= MAX_UNPLACED_PLANTS) return;
+        var held = new HashSet<UUID>();
+        if (level != null && level.getServer() != null) {
+            for (var player : level.getServer().getPlayerList().getPlayers()) {
+                for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                    var stack = player.getInventory().getItem(i);
+                    if (stack.is(indoor) || stack.is(desk)) {
+                        var id = read(stack, "Station");
+                        if (id != null) held.add(id);
+                    }
+                }
+            }
+        }
+        var it = plants.entrySet().iterator();
+        while (it.hasNext() && unplaced > MAX_UNPLACED_PLANTS) {
+            var entry = it.next();
+            if (entry.getValue().units.isEmpty() && !held.contains(entry.getKey())) {
+                it.remove();
+                unplaced--;
+                setDirty();
+            }
+        }
+    }
 
     static RelayWorld get(ServerLevel level) {
         return level.getDataStorage()
@@ -58,14 +91,15 @@ final class RelayWorld extends SavedData {
     }
 
     static void tick(ServerTickEvent.Post event) {
-        cn.kycraft.kuayue.interlocking.signal.turnout.LogicalTurnout.finishTravel();
         for (var level : event.getServer().getAllLevels()) {
             var world = get(level);
             long now = level.getGameTime();
+            if (now % 200 == 0) world.pruneUnplaced(level);
             RelayField.Index index = null;
             for (var p : world.plants.values()) {
                 if (p.units.isEmpty()) continue;
-                if (!p.bindings.isEmpty() && (p.field.rescan || now % 20 == 0)) {
+                if (!p.bindings.isEmpty()
+                        && (p.field.rescan || (!p.field.missing.isEmpty() && now % 200 == 0))) {
                     if (index == null) index = new RelayField.Index(p.dimension);
                     p.field.rebind(index);
                 }

@@ -68,6 +68,25 @@ public class VfsWorkVolume implements WorkVolume {
                 });
     }
 
+    @Override
+    public List<WorkFiles.Meta> listMeta(String directory) throws IOException {
+        return io(
+                () -> {
+                    var dir = path(directory);
+                    if (!files.exists(dir)) return List.of();
+                    var result = new ArrayList<WorkFiles.Meta>();
+                    for (var name : files.list(dir).stream().sorted().toList()) {
+                        var child = dir.resolve(name);
+                        var stat = files.stat(child);
+                        if (stat.isFile())
+                            result.add(
+                                    new WorkFiles.Meta(
+                                            name, stat.size(), stat.lastModifiedMillis()));
+                    }
+                    return List.copyOf(result);
+                });
+    }
+
     public void publish(String directory, WorkFiles generated) throws IOException {
         io(
                 () -> {
@@ -80,6 +99,17 @@ public class VfsWorkVolume implements WorkVolume {
                     }
                     return null;
                 });
+    }
+
+    @Override
+    public void close() throws IOException {
+        try {
+            files.close();
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("Failed to close work volume " + id, e);
+        }
     }
 
     @FunctionalInterface

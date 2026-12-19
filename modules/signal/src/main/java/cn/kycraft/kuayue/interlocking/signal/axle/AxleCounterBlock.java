@@ -37,8 +37,13 @@ public final class AxleCounterBlock extends Block implements IBE<AxleCounterBloc
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof AxleCounterBlockEntity be) {
             var counter = be.counter();
-            player.displayClientMessage(counter == null ? Component.translatable("kuayue.axle_counter.unbound")
-                    : Component.translatable("kuayue.axle_counter.totals", counter.forward(), counter.reverse()), true);
+            if (counter != null && player.isShiftKeyDown() && level.mayInteract(player, pos)) {
+                be.resetCounter();
+                player.displayClientMessage(Component.translatable("kuayue.axle_counter.reset"), true);
+            } else {
+                player.displayClientMessage(counter == null ? Component.translatable("kuayue.axle_counter.unbound")
+                        : Component.translatable("kuayue.axle_counter.totals", counter.forward(), counter.reverse()), true);
+            }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

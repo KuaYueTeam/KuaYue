@@ -173,6 +173,8 @@ public final class LkjRuntime {
             positioned = false;
             pieces.clear();
             choices.clear();
+            redSignals.clear();
+            handledJoints.clear();
             history.clear();
             previousTick = Long.MIN_VALUE;
             build();
@@ -461,7 +463,7 @@ public final class LkjRuntime {
     }
 
     public double occupiedLimit() {
-        if (!positioned || !Double.isFinite(length)) return Double.NaN;
+        if (!positioned || !Double.isFinite(length)) return LkjCurve.MAX_SPEED_KPH;
         double low = position - length, limit = Double.POSITIVE_INFINITY;
         for (Piece p : pieces)
             for (var speed : route(p).limits()) {
@@ -469,26 +471,53 @@ public final class LkjRuntime {
                         b = Math.min(p.end(), Math.max(p.axis(speed.from()), p.axis(speed.to())));
                 if (a <= b && b >= low && a <= position) limit = Math.min(limit, speed.kmh());
             }
-        return Double.isFinite(limit) ? limit : Double.NaN;
+        return Double.isFinite(limit) ? limit : LkjCurve.MAX_SPEED_KPH;
     }
 
     public List<LkjCurve.Target> targets() {
+        double horizon = Math.max(LkjConfig.previewDistanceMeters(), 4000.0);
         var result = new ArrayList<LkjCurve.Target>();
-        for (Piece p : pieces)
+        for (int pieceIndex = 0; pieceIndex < pieces.size(); pieceIndex++) {
+            Piece p = pieces.get(pieceIndex);
             for (var speed : route(p).limits()) {
                 double a = Math.max(p.start(), Math.min(p.axis(speed.from()), p.axis(speed.to()))),
                         b = Math.min(p.end(), Math.max(p.axis(speed.from()), p.axis(speed.to())));
-                if (a <= b && a > position)
+                if (a < b && a > position && a <= position + horizon)
                     result.add(
                             new LkjCurve.Target(
-                                    "limit/" + p.start() + "/" + a, a, speed.kmh(), true));
+                                    "limit/" + pieceIndex + "/" + p.start() + "/" + a,
+                                    a,
+                                    speed.kmh(),
+                                    true));
             }
+        }
         for (var signal : signals())
-            if (redSignals.contains(signal.id()))
+            if (redSignals.contains(signal.id())
+                    && signal.at() > position
+                    && signal.at() <= position + horizon)
                 result.add(new LkjCurve.Target("red/" + signal.id(), signal.at(), 0, true));
+        if (!pieces.isEmpty()) {
+            double routeEnd = pieces.getLast().end();
+            if (routeEnd <= position + horizon)
+                result.add(new LkjCurve.Target("route_end", routeEnd, 0, true));
+        }
         result.sort(Comparator.comparingDouble(LkjCurve.Target::routePositionMeters));
-        // Fail explicitly rather than silently discard a restriction if the existing calculator
-        // cannot accept it.
+        if (result.size() > LkjCurve.MAX_TARGETS) {
+            var stops = new ArrayList<LkjCurve.Target>();
+            var limits = new ArrayList<LkjCurve.Target>();
+            for (var target : result) {
+                if (target.speedKph() <= 0) stops.add(target);
+                else limits.add(target);
+            }
+            var selected = new ArrayList<LkjCurve.Target>(LkjCurve.MAX_TARGETS);
+            int stopCount = Math.min(stops.size(), LkjCurve.MAX_TARGETS);
+            selected.addAll(stops.subList(0, stopCount));
+            int remaining = LkjCurve.MAX_TARGETS - selected.size();
+            if (remaining > 0)
+                selected.addAll(limits.subList(0, Math.min(limits.size(), remaining)));
+            selected.sort(Comparator.comparingDouble(LkjCurve.Target::routePositionMeters));
+            return List.copyOf(selected);
+        }
         return List.copyOf(result);
     }
 

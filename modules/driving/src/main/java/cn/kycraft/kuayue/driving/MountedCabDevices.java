@@ -102,8 +102,18 @@ public final class MountedCabDevices {
         return observe(manager, level).mounted();
     }
 
+    private record SlotKey(UUID carriageId, BlockPos localPos, int slot) {}
+
+    private record ContraptionScan(int blockCount, List<BlockPos> positions) {}
+
     private static int cacheTick = Integer.MIN_VALUE;
     private static final WeakHashMap<TrainDeviceManager, Observation> CACHE = new WeakHashMap<>();
+    private static final WeakHashMap<CarriageContraptionEntity, ContraptionScan> CONTAINER_CACHE =
+            new WeakHashMap<>();
+
+    public static void invalidate(TrainDeviceManager manager) {
+        if (manager != null) CACHE.remove(manager);
+    }
 
     public static Observation observe(TrainDeviceManager manager, Level level) {
         if (manager == null || manager.getTrain() == null || !(level instanceof ServerLevel server))
@@ -115,7 +125,8 @@ public final class MountedCabDevices {
         }
         var cached = CACHE.get(manager);
         if (cached != null) return cached;
-        var found = new LinkedHashMap<UUID, Mounted>();
+        var found = new LinkedHashMap<SlotKey, Mounted>();
+        var seenIds = new HashSet<UUID>();
         var carriages = new HashSet<UUID>();
         var observed = new HashSet<UUID>();
         for (var carriage : manager.getTrain().carriages) {
@@ -127,10 +138,20 @@ public final class MountedCabDevices {
                     entity -> {
                         if (entity.isRemoved() || entity.getContraption() == null) return;
                         observed.add(carriageId);
-                        for (var info : List.copyOf(entity.getContraption().getBlocks().values())) {
-                            if (!(info.state().getBlock() instanceof DeviceContainer layout))
+                        var blocks = entity.getContraption().getBlocks();
+                        var scan = CONTAINER_CACHE.get(entity);
+                        if (scan == null || scan.blockCount() != blocks.size()) {
+                            var positions = new ArrayList<BlockPos>();
+                            for (var info : blocks.values())
+                                if (info.state().getBlock() instanceof DeviceContainer)
+                                    positions.add(info.pos().immutable());
+                            scan = new ContraptionScan(blocks.size(), List.copyOf(positions));
+                            CONTAINER_CACHE.put(entity, scan);
+                        }
+                        for (var pos : scan.positions()) {
+                            var info = blocks.get(pos);
+                            if (info == null || !(info.state().getBlock() instanceof DeviceContainer layout))
                                 continue;
-                            var pos = info.pos().immutable();
                             if (layout.controls()) identity(entity, pos);
                             Supplier<CompoundTag> read =
                                     () -> {
@@ -156,6 +177,7 @@ public final class MountedCabDevices {
                                     };
                             enumerate(
                                     found,
+                                    seenIds,
                                     carriageId,
                                     pos,
                                     info.state(),
@@ -194,7 +216,11 @@ public final class MountedCabDevices {
                         };
                 Consumer<CompoundTag> write =
                         tag -> {
-                            if (layout.controls()) container.controlData(tag.getCompound("Cab"));
+                            if (layout.controls()) {
+                                if (tag.hasUUID("DeviceId"))
+                                    container.controlIdentity(tag.getUUID("DeviceId"));
+                                container.controlData(tag.getCompound("Cab"));
+                            }
                             container
                                     .devices()
                                     .read(
@@ -204,6 +230,7 @@ public final class MountedCabDevices {
                         };
                 enumerate(
                         found,
+                        seenIds,
                         carriageId,
                         pos,
                         be.getBlockState(),
@@ -222,7 +249,8 @@ public final class MountedCabDevices {
     }
 
     private static void enumerate(
-            Map<UUID, Mounted> found,
+            Map<SlotKey, Mounted> found,
+            Set<UUID> seenIds,
             UUID carriageId,
             BlockPos pos,
             BlockState state,
@@ -235,8 +263,15 @@ public final class MountedCabDevices {
         var root = read.get();
         if (layout.controls()) {
             var id = root.getUUID("DeviceId");
-            found.putIfAbsent(
-                    id,
+            if (!seenIds.add(id)) {
+                id = UUID.randomUUID();
+                root = root.copy();
+                root.putUUID("DeviceId", id);
+                write.accept(root);
+                seenIds.add(id);
+            }
+            found.put(
+                    new SlotKey(carriageId, pos, -1),
                     new Mounted(
                             id,
                             carriageId,
@@ -253,15 +288,23 @@ public final class MountedCabDevices {
         }
         var inventory = layout.inventory();
         inventory.read(deviceRoot(root, layout), level.registryAccess());
-        for (var item : inventory.entries())
-            found.putIfAbsent(
-                    item.id(),
+        boolean reissued = false;
+        for (var item : inventory.entries()) {
+            var id = item.id();
+            var data = item.data();
+            if (!seenIds.add(id)) {
+                id = inventory.reissueId(item.slot());
+                seenIds.add(id);
+                reissued = true;
+            }
+            found.put(
+                    new SlotKey(carriageId, pos, item.slot()),
                     new Mounted(
-                            item.id(),
+                            id,
                             carriageId,
                             pos,
                             state,
-                            item.data(),
+                            data,
                             entity,
                             item.slot(),
                             item.type(),
@@ -269,5 +312,10 @@ public final class MountedCabDevices {
                             level,
                             read,
                             write));
+        }
+        if (reissued) {
+            inventory.write(deviceRoot(root, layout), level.registryAccess());
+            write.accept(root);
+        }
     }
 }

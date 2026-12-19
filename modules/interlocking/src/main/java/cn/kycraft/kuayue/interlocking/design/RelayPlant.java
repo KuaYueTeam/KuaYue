@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
 
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import net.minecraft.core.*;
 import net.minecraft.nbt.*;
@@ -70,7 +70,7 @@ final class RelayPlant {
     }
 
     final UUID id;
-    final String dimension, name;
+    final String dimension, name, contentHash;
     final RelayPlan plan;
     final RelayRuntime sim;
     final Map<UUID, Unit> units = new LinkedHashMap<>();
@@ -82,6 +82,7 @@ final class RelayPlant {
     final RelayField field;
     final Map<BlockPos, Unit> tiles = new HashMap<>();
     boolean refresh = true;
+    private boolean reloading = false;
     private final BitSet displayed = new BitSet(), present = new BitSet(), dirty = new BitSet();
     final Map<Integer, RelayRackSync.Delta> rackChanges = new HashMap<>();
     private final Map<String, Integer> shownLights = new HashMap<>();
@@ -97,9 +98,14 @@ final class RelayPlant {
     }
 
     RelayPlant(UUID id, String name, String dimension, RelayPlan plan) {
+        this(id, name, dimension, plan, "");
+    }
+
+    RelayPlant(UUID id, String name, String dimension, RelayPlan plan, String contentHash) {
         this.id = id;
         this.name = name;
         this.dimension = dimension;
+        this.contentHash = contentHash == null ? "" : contentHash;
         this.plan = plan;
         sim = new RelayRuntime(plan);
         field = new RelayField(this);
@@ -293,8 +299,17 @@ final class RelayPlant {
                             refresh = true;
                             return true;
                         });
-        field.sample(now);
-        boolean changed = sim.tick(now);
+        boolean changed;
+        if (reloading) {
+            field.sample(now, false);
+            sim.wake();
+            changed = sim.tick(now);
+            reloading = false;
+            field.sampleSignals(now);
+        } else {
+            field.sample(now, true);
+            changed = sim.tick(now);
+        }
         if (changed) field.publish();
         if (!changed && !refresh) return false;
         all = refresh;
@@ -341,6 +356,7 @@ final class RelayPlant {
         tag.putUUID("Id", id);
         tag.putString("Name", name);
         tag.putString("Dimension", dimension);
+        if (!contentHash.isEmpty()) tag.putString("ContentHash", contentHash);
         tag.put("Definition", RelayPlanCodec.encode(plan));
         var cabinets = new ListTag();
         for (var u : units.values()) {
@@ -394,7 +410,8 @@ final class RelayPlant {
                         tag.getUUID("Id"),
                         tag.getString("Name"),
                         tag.getString("Dimension"),
-                        RelayPlanCodec.decode(tag.getCompound("Definition")));
+                        RelayPlanCodec.decode(tag.getCompound("Definition")),
+                        tag.getString("ContentHash"));
         tag.getList("Units", Tag.TAG_COMPOUND)
                 .forEach(
                         v -> {
@@ -442,6 +459,7 @@ final class RelayPlant {
         }
         plant.field.load(tag.getCompound("Light"));
         plant.rebuild();
+        plant.reloading = true;
         return plant;
     }
 }

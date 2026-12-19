@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import cn.kycraft.kuayue.interlocking.survey.Td5Layout;
+import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 /** TD5 positions start at the upper left. One in-game block represents 500 mm on the fascia. */
 record PanelSurface(double left, double top) {

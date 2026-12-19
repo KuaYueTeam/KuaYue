@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling;
 
 import cn.kycraft.kuayue.content.scheduling.transportancy.StationDispatcher;
-import cn.kycraft.kuayue.interlocking.design.RelayDispatch;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 
@@ -16,7 +16,7 @@ import java.util.*;
 
 @EventBusSubscriber(modid = "kuayue")
 public final class SchedulingSystem {
-    public static final StationDispatcher DISPATCH = RelayDispatch::stations;
+    public static final StationDispatcher DISPATCH = InterlockingDispatch::stations;
 
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
@@ -43,7 +43,10 @@ public final class SchedulingSystem {
                                                 c.getSource(),
                                                 StringArgumentType.getString(c, "station").trim()));
         var dispatch =
-                Commands.literal("dispatch").executes(c -> query(c.getSource(), "")).then(target);
+                Commands.literal("dispatch")
+                        .requires(s -> s.hasPermission(2))
+                        .executes(c -> query(c.getSource(), ""))
+                        .then(target);
         event.getDispatcher().register(Commands.literal("kuayue").then(dispatch));
     }
 

@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
-import cn.kycraft.kuayue.interlocking.survey.InterlockingPlan.*;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import java.util.*;
 import java.util.stream.Collectors;

@@ -1,7 +1,9 @@
 package cn.kycraft.kuayue.interlocking;
 
 import cn.kycraft.kuayue.interlocking.design.DesignMenu;
+import cn.kycraft.kuayue.interlocking.design.RelayDispatch;
 import cn.kycraft.kuayue.interlocking.design.RelayEquipment;
+import cn.kycraft.kuayue.interlocking.dispatch.InterlockingDispatch;
 import cn.kycraft.kuayue.interlocking.survey.SurveyDesignEditor;
 import com.lowdragmc.lowdraglib2.gui.factory.PlayerUIMenuType;
 import io.micronaut.context.annotation.Context;
@@ -21,6 +23,7 @@ public final class InterlockingModule implements SurveyDesignEditor {
 
     @PostConstruct
     public void init() {
+        InterlockingDispatch.registerProvider(RelayDispatch::stations);
         RelayEquipment.register(modEventBus);
         modEventBus.addListener(RegisterPayloadHandlersEvent.class, DesignMenu::register);
         PlayerUIMenuType.register(DesignMenu.ID, DesignMenu::new);

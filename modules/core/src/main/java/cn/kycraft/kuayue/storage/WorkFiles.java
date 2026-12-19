@@ -4,6 +4,12 @@ import java.util.*;
 
 /** Persistent file bytes, deliberately independent from the currently loaded runtime data. */
 public final class WorkFiles {
+    public record Meta(String name, long size, long modified) {
+        public Meta {
+            validName(name);
+        }
+    }
+
     public record Entry(String name, byte[] bytes, long modified) {
         public Entry {
             validName(name);

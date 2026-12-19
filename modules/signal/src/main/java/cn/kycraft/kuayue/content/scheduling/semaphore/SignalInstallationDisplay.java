@@ -13,6 +13,16 @@ public final class SignalInstallationDisplay extends LowerSemaphoreDisplayModel 
         return new SignalInstallationDisplay(configuration, trackYaw);
     }
 
+    public static SignalInstallationDisplay create(
+            SignalConfiguration configuration, int trackYaw, String signNumber) {
+        return new SignalInstallationDisplay(configuration, trackYaw).signText(signNumber);
+    }
+
+    public SignalInstallationDisplay signText(String value) {
+        setSignText(value == null ? "" : value);
+        return this;
+    }
+
     /** An independent lamp test for the editor. Sealed positions have no bulb. */
     public static SignalInstallationDisplay preview(SignalConfiguration configuration) {
         return preview(configuration, 0);

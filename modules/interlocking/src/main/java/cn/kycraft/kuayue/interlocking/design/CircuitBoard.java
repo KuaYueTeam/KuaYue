@@ -26,6 +26,13 @@ public final class CircuitBoard {
         return circuits.values().stream().anyMatch(c -> c.bundle);
     }
 
+    public CircuitBoard copy() {
+        var b = new CircuitBoard();
+        b.terminals.putAll(terminals);
+        circuits.forEach((k, c) -> b.circuits.put(k, c.copy()));
+        return b;
+    }
+
     public static String key() {
         return UUID.randomUUID().toString();
     }
@@ -127,6 +134,18 @@ public final class CircuitBoard {
         public final List<Feed> feeds = new ArrayList<>();
         // Numeric ports share the member graph's gates and reader semantics, without a sink.
         public final LogicGraph logic = new LogicGraph();
+
+        public Circuit copy() {
+            var c = new Circuit();
+            c.bundle = bundle;
+            c.fields.addAll(fields);
+            c.points.putAll(points);
+            c.wires.addAll(wires);
+            c.feeds.addAll(feeds);
+            c.logic.nodes.addAll(logic.copy().nodes);
+            c.logic.sequence(logic.sequence());
+            return c;
+        }
 
         public Set<Integer> connections() {
             var used = logic.connections();

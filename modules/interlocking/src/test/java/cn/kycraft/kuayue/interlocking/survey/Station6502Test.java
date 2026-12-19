@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.interlocking.plan.*;
+
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -458,7 +460,7 @@ public class Station6502Test {
                                 "D3",
                                 List.of("B2", "A2"),
                                 "SF",
-                                List.of("H1+B1", "H1", "L3+U1", "L3", "U1+U2", "U1", "U2"))
+                                List.of("H1+B1", "H1", "L3+U2", "L3", "U1+U2", "U1", "U2"))
                         .entrySet()) {
             var key = signal(p, entry.getKey());
             assertEquals(

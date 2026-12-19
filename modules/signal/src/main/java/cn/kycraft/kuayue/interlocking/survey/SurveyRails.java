@@ -12,7 +12,7 @@ import java.util.function.Predicate;
  * Paper copy of one connected area, clipped at signal cross sections. All offsets are in metres.
  */
 public final class SurveyRails {
-    static final double EPS = 1e-6;
+    public static final double EPS = 1e-6;
 
     public record Point(String edge, double at, Vec3 xyz, String address) {
         public Point(String edge, double at, Vec3 xyz) {
@@ -51,7 +51,7 @@ public final class SurveyRails {
             return shape.get(n).lerp(shape.get(n + 1), i - n);
         }
 
-        String vertex(double at) {
+        public String vertex(double at) {
             if (Math.abs(at - lo) < EPS) return a;
             if (Math.abs(at - hi) < EPS) return b;
             return cutId(edge, at);
@@ -153,7 +153,7 @@ public final class SurveyRails {
     public final List<Rail> rails;
     public final List<Gate> gates;
     public final List<Insulator> insulators;
-    final Set<String> turns;
+    public final Set<String> turns;
 
     SurveyRails(List<Rail> rails, List<Gate> gates, Set<String> turns) {
         this(rails, gates, List.of(), turns);
@@ -197,7 +197,7 @@ public final class SurveyRails {
         return edge + "@" + Math.round(at * 1e6);
     }
 
-    boolean continues(Leg prior, Leg next) {
+    public boolean continues(Leg prior, Leg next) {
         return sameDirection(prior, next) || turns.contains(oriented(prior) + ">" + oriented(next));
     }
 
@@ -205,7 +205,7 @@ public final class SurveyRails {
         return l.edge + (l.to > l.from ? "+" : "-");
     }
 
-    Rail rail(Point p) {
+    public Rail rail(Point p) {
         return rails.stream()
                 .filter(
                         r ->
@@ -671,7 +671,7 @@ public final class SurveyRails {
         return candidates.size() == 1 ? candidates.getFirst() : null;
     }
 
-    Vec3 tangent(Point p) {
+    public Vec3 tangent(Point p) {
         var r = rail(p);
         return r == null
                 ? Vec3.ZERO

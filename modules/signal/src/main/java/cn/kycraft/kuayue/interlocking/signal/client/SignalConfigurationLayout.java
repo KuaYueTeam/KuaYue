@@ -37,6 +37,7 @@ public final class SignalConfigurationLayout {
             new UIElement().layout(l -> l.widthPercent(100).heightPercent(100));
     private final SignalConfigurationPreview preview = new SignalConfigurationPreview();
     private boolean refresh, division;
+    private String signalNumber = "";
     private SignalConfiguration draft;
 
     private SignalConfigurationLayout(SignalConfigurationMenu menu, Player player) {
@@ -63,12 +64,13 @@ public final class SignalConfigurationLayout {
                 e -> {
                     if (layout.columns.isEmpty() && menu.configuration != null) {
                         layout.division = menu.configuration.division();
+                        layout.signalNumber = menu.number == null ? "" : menu.number;
                         layout.load(menu.configuration);
                     } else if (layout.refresh) layout.rebuild();
                     else if (layout.draft != null
                             && layout.preview.isDisplayed()
                             && layout.preview.indicatorMask() != menu.indicatorMask)
-                        layout.preview.show(layout.draft, menu.indicatorMask);
+                        layout.preview.show(layout.draft, menu.indicatorMask, layout.signalNumber);
                 });
         return ModularUI.of(
                 UI.of(
@@ -98,6 +100,7 @@ public final class SignalConfigurationLayout {
         top = value.alignTop();
         lift = value.lift();
         yaw = value.yaw();
+        division = value.division();
         indicator = value.indicator();
         rebuild();
     }
@@ -107,7 +110,7 @@ public final class SignalConfigurationLayout {
         for (int i = 0; i < columns.size(); i++)
             parsed.add(new SignalConfiguration.Column(columns.get(i), breaks.get(i)));
         draft = new SignalConfiguration(parsed, high, top, lift, yaw, division, indicator);
-        preview.show(draft, menu.indicatorMask);
+        preview.show(draft, menu.indicatorMask, signalNumber);
     }
 
     private void templates() {
@@ -222,6 +225,17 @@ public final class SignalConfigurationLayout {
                         top = !top;
                         rebuild();
                     });
+        var numberBox = new TextField();
+        numberBox.textFieldStyle(s -> s.placeholder(Component.literal("编号")));
+        numberBox.setValue(signalNumber, false);
+        numberBox.setTextResponder(
+                s -> {
+                    String next = s.strip();
+                    if (next.length() > 32) next = next.substring(0, 32);
+                    signalNumber = next;
+                    updatePreview();
+                });
+        at(numberBox, 320, 43, 76, 18);
         label("抬高 " + lift + " px", 12, 68, 115);
         button(
                 "−",
@@ -267,7 +281,9 @@ public final class SignalConfigurationLayout {
                                 s ->
                                         s.backgroundTexture(
                                                 (g, mx, my, x, y, w, h, pt) -> {
-                                                    if (draft.equals(menu.configuration))
+                                                    if (draft.equals(menu.configuration)
+                                                            && java.util.Objects.equals(
+                                                                    signalNumber, menu.number))
                                                         g.drawString(
                                                                 Minecraft.getInstance().font,
                                                                 menu.message,
@@ -285,7 +301,7 @@ public final class SignalConfigurationLayout {
                 () ->
                         PacketDistributor.sendToServer(
                                 new SignalConfigurationPackets.Save(
-                                        player.containerMenu.containerId, draft)));
+                                        player.containerMenu.containerId, draft, signalNumber)));
         button("关闭", 520, 304, 68, player::closeContainer);
     }
 

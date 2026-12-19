@@ -76,11 +76,12 @@ public final class TurnoutRails {
         }
         var dirty = new HashSet<>(installed.keySet());
         dirty.addAll(next.keySet());
+        var levelTiles = tiles.computeIfAbsent(level, ignored -> new java.util.concurrent.ConcurrentHashMap<>());
         for (var pos : dirty) {
             var cuts = next.get(pos);
             if (Objects.equals(cuts, installed.get(pos))) continue;
-            if (cuts == null) tiles.remove(pos);
-            else tiles.put(pos, List.copyOf(cuts));
+            if (cuts == null) levelTiles.remove(pos);
+            else levelTiles.put(pos, List.copyOf(cuts));
             if (level.hasChunkAt(pos)) {
                 var state = level.getBlockState(pos);
                 level.sendBlockUpdated(pos, state, state, 8);
@@ -129,15 +130,19 @@ public final class TurnoutRails {
 
     @SubscribeEvent
     public static void unload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof net.minecraft.world.level.BlockAndTintGetter getter) {
+            tiles.remove(getter);
+        }
         if (event.getLevel() == world) clear();
     }
 
     private static void clear() {
         for (var bc : hidden.keySet()) ((TurnoutCurve) (Object) bc).kuayue$setVisibleRails(null);
+        var previousWorld = world;
         world = null;
         hidden.clear();
         installed.clear();
-        tiles.clear();
+        if (previousWorld != null) tiles.remove(previousWorld);
         machines.clear();
         preview = null;
         TurnoutTrackModel.clear();

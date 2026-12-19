@@ -222,4 +222,15 @@ class PointMachineTest {
         assertEquals(UNKNOWN, g[0].proof());
         assertEquals(UNKNOWN, g[1].proof());
     }
+
+    @Test
+    void corruptPhaseInNbtDefaultsSafely() {
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("Phase", "CORRUPT_PHASE");
+        tag.putInt("Stroke", 12);
+        var m = new PointMachine();
+        assertDoesNotThrow(() -> m.load(tag));
+        assertEquals(PointMachine.Phase.STOPPED, m.phase());
+        assertEquals(12, m.stroke());
+    }
 }

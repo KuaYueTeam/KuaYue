@@ -12,6 +12,7 @@ public final class CirInstrument implements InstrumentRuntime {
     private static final Gson JSON = new Gson();
     private final CirSession session;
     private long epoch;
+    private boolean persistenceDirty;
 
     public CirInstrument(UUID id, CompoundTag data) {
         session =
@@ -33,7 +34,15 @@ public final class CirInstrument implements InstrumentRuntime {
         var before = interactionContext();
         if (action.equals("focus")) session.focus(value);
         else session.key(action);
+        persistenceDirty = true;
         if (!before.equals(interactionContext()) || action.equals("confirm")) epoch++;
+    }
+
+    @Override
+    public boolean consumePersistenceDirty() {
+        boolean dirty = persistenceDirty;
+        persistenceDirty = false;
+        return dirty;
     }
 
     public CompoundTag snapshot(ServerPlayer player) {
