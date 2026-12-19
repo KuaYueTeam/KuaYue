@@ -3,6 +3,8 @@ package cn.kycraft.kuayue.driving.editor;
 import static cn.kycraft.kuayue.driving.editor.CompilerLayout.chinese;
 import static cn.kycraft.kuayue.driving.editor.CompilerPaint.*;
 
+import cn.kycraft.kuayue.driving.data.LkjWorkspace;
+
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
@@ -31,7 +33,14 @@ final class CompilerWidgets {
             UIElement parent) {
         field.setId(id);
         at(parent, field, x, y, w, h);
-        field.setValue(value, false);
+        field.setTextValidator(text -> text.length() <= LkjWorkspace.MAX_TEXT_LENGTH);
+        String bounded =
+                value == null
+                        ? ""
+                        : value.length() > LkjWorkspace.MAX_TEXT_LENGTH
+                                ? value.substring(0, LkjWorkspace.MAX_TEXT_LENGTH)
+                                : value;
+        field.setValue(bounded, false);
         float[] alignedWidth = {-1};
         field.addEventListener(
                 UIEvents.TICK,

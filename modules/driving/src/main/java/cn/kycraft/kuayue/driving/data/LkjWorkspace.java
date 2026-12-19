@@ -11,6 +11,8 @@ import java.util.*;
 
 /** Editing and transfer state owned by one host session. */
 public final class LkjWorkspace {
+    public static final int MAX_TEXT_LENGTH = 2048;
+
     public enum Operation {
         NEW,
         OPEN,
@@ -44,7 +46,9 @@ public final class LkjWorkspace {
                     || fields.size() > 64
                     || fields.entrySet().stream()
                             .anyMatch(
-                                    e -> e.getKey().length() > 64 || e.getValue().length() > 2048))
+                                    e ->
+                                            e.getKey().length() > 64
+                                                    || e.getValue().length() > MAX_TEXT_LENGTH))
                 throw new IllegalArgumentException("Invalid record fields");
         }
     }
@@ -93,7 +97,8 @@ public final class LkjWorkspace {
             if ((operation == Operation.BRANCH) != (branch != null)
                     || branch != null && !values.isEmpty())
                 throw new IllegalArgumentException("Invalid typed branch command");
-            if (values.size() > 1024 || values.stream().anyMatch(v -> v.length() > 2048))
+            if (values.size() > 1024
+                    || values.stream().anyMatch(v -> v.length() > MAX_TEXT_LENGTH))
                 throw new IllegalArgumentException("Invalid workspace arguments");
         }
     }

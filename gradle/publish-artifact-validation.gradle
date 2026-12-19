@@ -8,11 +8,26 @@ tasks.register('validatePublishArtifact') {
 
     def jarFileProvider = tasks.named('shadowJar').flatMap { it.archiveFile }
     def expectedModId = project.findProperty('mod_id')?.toString() ?: 'kuayue'
+    def expectedModName = project.findProperty('mod_name')?.toString() ?: ''
+    def expectedModDescription = project.findProperty('mod_description')?.toString() ?: ''
     def expectedVersion = project.version.toString()
+    def mavenPublications = project.extensions.findByType(org.gradle.api.publish.PublishingExtension)
+            ?.publications
+            ?.withType(org.gradle.api.publish.maven.MavenPublication)
+            ?.collectEntries { pub ->
+                [(pub.name): [
+                        artifactId: pub.artifactId,
+                        pomName: pub.pom.name.orNull,
+                        pomDescription: pub.pom.description.orNull
+                ]]
+            } ?: [:]
 
     inputs.file(jarFileProvider)
     inputs.property('expectedModId', expectedModId)
+    inputs.property('expectedModName', expectedModName)
+    inputs.property('expectedModDescription', expectedModDescription)
     inputs.property('expectedVersion', expectedVersion)
+    inputs.property('mavenPublications', mavenPublications)
 
     doLast {
         File jarFile = jarFileProvider.get().asFile
@@ -75,6 +90,21 @@ tasks.register('validatePublishArtifact') {
         def missing = requiredEntries.findAll { !entries.contains(it) }
         if (!missing.isEmpty()) {
             throw new GradleException("Published JAR ${jarFile.name} is missing required entries: ${missing}")
+        }
+
+        if (mavenPublications.isEmpty()) {
+            throw new GradleException("Expected at least one MavenPublication for ${expectedModId}.")
+        }
+        mavenPublications.each { pubName, meta ->
+            if (meta.artifactId != expectedModId) {
+                throw new GradleException("MavenPublication '${pubName}' has artifactId='${meta.artifactId}', expected '${expectedModId}'.")
+            }
+            if (!meta.pomName?.trim() || meta.pomName != expectedModName) {
+                throw new GradleException("MavenPublication '${pubName}' has unexpected pom.name='${meta.pomName}', expected '${expectedModName}'.")
+            }
+            if (!meta.pomDescription?.trim() || meta.pomDescription != expectedModDescription) {
+                throw new GradleException("MavenPublication '${pubName}' has unexpected pom.description='${meta.pomDescription}'.")
+            }
         }
 
         logger.lifecycle("Validated publish artifact: ${jarFile.name} (${entries.size()} entries, modId=${expectedModId}, version=${expectedVersion})")

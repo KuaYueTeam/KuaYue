@@ -3,10 +3,13 @@ package cn.kycraft.kuayue.driving;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.driving.card.LkjCardFile;
+import cn.kycraft.kuayue.driving.data.LkjBranchEdits;
 import cn.kycraft.kuayue.driving.data.LkjData;
 import cn.kycraft.kuayue.driving.data.LkjDataCodec;
 import cn.kycraft.kuayue.driving.data.LkjProjectEdits;
 import cn.kycraft.kuayue.driving.data.LkjRecordIdentity;
+import cn.kycraft.kuayue.driving.data.LkjWorkspace;
+import cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient;
 import cn.kycraft.kuayue.storage.WorkFiles;
 import cn.kycraft.lattice.create.content.train.drive.TrainGradeModel;
 
@@ -361,5 +364,68 @@ class Phase6DrivingRegressionTest {
         assertFalse(maintenance.view().active());
         assertFalse(maintenance.view().reloadPending());
         assertEquals("未绑定卡片", maintenance.view().card());
+    }
+
+    @Test
+    void workspaceTextLimitAndBranchUpdateTargetInvariantsAreEnforced() {
+        String maxValid = "a".repeat(LkjWorkspace.MAX_TEXT_LENGTH);
+        String overLimit = "a".repeat(LkjWorkspace.MAX_TEXT_LENGTH + 1);
+
+        var sent = new ArrayList<LkjWorkspace.Request>();
+        var client = new LkjWorkspaceClient(sent::add);
+        client.accept(
+                new LkjWorkspace.Snapshot(
+                        0,
+                        1,
+                        false,
+                        null,
+                        false,
+                        LkjData.Project.empty("P"),
+                        "p.lkj",
+                        "out",
+                        List.of(),
+                        List.of(),
+                        net.minecraft.network.chat.Component.empty(),
+                        0,
+                        0,
+                        "",
+                        false,
+                        0,
+                        List.of()));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> client.action(LkjWorkspace.Operation.NEW, null, overLimit, "p.lkj"));
+        assertTrue(sent.isEmpty());
+        // Rejected request does not consume the sequence number.
+        assertEquals(1L, client.action(LkjWorkspace.Operation.NEW, null, maxValid, "p.lkj"));
+        assertEquals(1, sent.size());
+
+        var target = new LkjWorkspaceClient.Target(null, LkjProjectEdits.Kind.STATION, "id", 1L);
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> client.change(LkjWorkspace.Operation.EDIT, target, Map.of("name", overLimit)));
+        assertEquals(2L, client.change(LkjWorkspace.Operation.EDIT, target, Map.of("name", maxValid)));
+
+        UUID trackA = UUID.randomUUID();
+        UUID trackB = UUID.randomUUID();
+        UUID choiceId = UUID.randomUUID();
+        var draft = new LkjBranchEdits.Draft("1", "1", "DOWN", null);
+        assertDoesNotThrow(
+                () ->
+                        new LkjWorkspace.BranchChange(
+                                LkjWorkspace.BranchAction.APPLY, List.of(trackA, trackB), null, draft));
+        assertDoesNotThrow(
+                () ->
+                        new LkjWorkspace.BranchChange(
+                                LkjWorkspace.BranchAction.UPDATE, List.of(trackA), choiceId, draft));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new LkjWorkspace.BranchChange(
+                                LkjWorkspace.BranchAction.UPDATE,
+                                List.of(trackA, trackB),
+                                choiceId,
+                                draft));
     }
 }

@@ -37,8 +37,9 @@ neoForge {
         "${mod_id}" {
             sourceSet(sourceSets.main)
             releaseModules.each { sourceSet(it.sourceSets.main) }
-            ['signal', 'train-parts', 'scheduling'].each {
-                sourceSet(project(":modules:$it").sourceSets.contentTesting)
+            releaseModules.each { module ->
+                def contentTesting = module.sourceSets.findByName('contentTesting')
+                if (contentTesting != null) sourceSet(contentTesting)
             }
         }
     }
@@ -117,7 +118,14 @@ tasks.named('shadowJar') {
 tasks.named('assemble') { dependsOn tasks.named('shadowJar') }
 publishing {
     publications {
-        mod(MavenPublication) { artifact tasks.named('shadowJar') }
+        mod(MavenPublication) {
+            artifactId = mod_id
+            artifact tasks.named('shadowJar')
+            pom {
+                name = mod_name
+                description = mod_description
+            }
+        }
     }
 }
 if (providers.gradleProperty('kuayueCircuitGameTests').isPresent()) {

@@ -89,7 +89,7 @@ public final class LkjWorkspaceCodec {
         if (values.size() > 64) throw new IllegalArgumentException("Too many record fields");
         for (String key : values.getAllKeys()) {
             String value = values.getString(key);
-            if (key.length() > 64 || value.length() > 2048)
+            if (key.length() > 64 || value.length() > LkjWorkspace.MAX_TEXT_LENGTH)
                 throw new IllegalArgumentException("Record field too long");
             fields.put(key, value);
         }

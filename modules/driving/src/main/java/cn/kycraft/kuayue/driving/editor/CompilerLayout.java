@@ -1261,26 +1261,38 @@ final class CompilerLayout {
             java.util.Map<String, String> fields) {
         if (recordRequest.pending()) return;
         localStatus = "";
-        if (recordRequest.submit(() -> workspace.change(operation, target, fields))) {
-            properties.setDisplay(false);
-            localStatus = I18n.get("screen.kuayue.compiler.processing_record");
+        try {
+            if (recordRequest.submit(() -> workspace.change(operation, target, fields))) {
+                properties.setDisplay(false);
+                localStatus = I18n.get("screen.kuayue.compiler.processing_record");
+            }
+        } catch (IllegalArgumentException invalid) {
+            localStatus = LkjWorkspace.failureText(invalid).getString();
         }
     }
 
     private void send(LkjWorkspace.Operation op, UUID target, String... values) {
         if (recordRequest.pending()) return;
         localStatus = "";
-        if (op == EDIT || op == DELETE || op == UNDO) {
-            if (recordRequest.submit(() -> workspace.action(op, target, values))) {
-                // Preserve the draft for a failed request, but withdraw its stale indices.
-                properties.setDisplay(false);
-                localStatus = I18n.get("screen.kuayue.compiler.processing_record");
+        boolean prevCheck = checkPending;
+        boolean prevImport = importSubmitted;
+        try {
+            if (op == EDIT || op == DELETE || op == UNDO) {
+                if (recordRequest.submit(() -> workspace.action(op, target, values))) {
+                    // Preserve the draft for a failed request, but withdraw its stale indices.
+                    properties.setDisplay(false);
+                    localStatus = I18n.get("screen.kuayue.compiler.processing_record");
+                }
+                return;
             }
-            return;
+            if (op == CHECK) checkPending = true;
+            if (op == IMPORT) importSubmitted = true;
+            workspace.action(op, target, values);
+        } catch (IllegalArgumentException invalid) {
+            checkPending = prevCheck;
+            importSubmitted = prevImport;
+            localStatus = LkjWorkspace.failureText(invalid).getString();
         }
-        if (op == CHECK) checkPending = true;
-        if (op == IMPORT) importSubmitted = true;
-        workspace.action(op, target, values);
     }
 
     private void fileMenu() {
@@ -2038,7 +2050,7 @@ final class CompilerLayout {
             target == null ? (down ? "DOWN" : "UP") : target.lineDirection().name()
         };
         String[] signal = {current == null ? "" : signalIdOf(current, track)};
-        var stocks = branchSelection(track);
+        var stocks = choiceId.isBlank() ? branchSelection(track) : List.of(track.id());
         label(
                 panel,
                 I18n.get("screen.kuayue.compiler.source_tracks")
@@ -2211,17 +2223,22 @@ final class CompilerLayout {
                         message[0] = result.problem();
                         return;
                     }
+                    LkjWorkspace.BranchChange change;
+                    try {
+                        change =
+                                new LkjWorkspace.BranchChange(
+                                        choiceId.isBlank()
+                                                ? LkjWorkspace.BranchAction.APPLY
+                                                : LkjWorkspace.BranchAction.UPDATE,
+                                        stocks,
+                                        choiceId.isBlank() ? null : UUID.fromString(choiceId),
+                                        draft);
+                    } catch (IllegalArgumentException invalid) {
+                        message[0] = LkjWorkspace.failureText(invalid).getString();
+                        return;
+                    }
                     dismissDialog();
-                    sendBranch(
-                            sourceRoute,
-                            revision,
-                            new LkjWorkspace.BranchChange(
-                                    choiceId.isBlank()
-                                            ? LkjWorkspace.BranchAction.APPLY
-                                            : LkjWorkspace.BranchAction.UPDATE,
-                                    stocks,
-                                    choiceId.isBlank() ? null : UUID.fromString(choiceId),
-                                    draft));
+                    sendBranch(sourceRoute, revision, change);
                 });
         button(
                 panel,
@@ -2269,10 +2286,14 @@ final class CompilerLayout {
     private void sendBranch(UUID route, long revision, LkjWorkspace.BranchChange change) {
         if (recordRequest.pending()) return;
         localStatus = "";
-        if (recordRequest.submit(() -> workspace.branch(route, revision, change))) {
-            properties.setDisplay(false);
-            branchListSelected = -1;
-            localStatus = I18n.get("screen.kuayue.compiler.processing_record");
+        try {
+            if (recordRequest.submit(() -> workspace.branch(route, revision, change))) {
+                properties.setDisplay(false);
+                branchListSelected = -1;
+                localStatus = I18n.get("screen.kuayue.compiler.processing_record");
+            }
+        } catch (IllegalArgumentException invalid) {
+            localStatus = LkjWorkspace.failureText(invalid).getString();
         }
     }
 
