@@ -37,9 +37,9 @@ public final class DFH2LampPanelBlock extends TrainPanelProxyBlock {
                 if (instance == null) return;
 
                 var skeleton = instance.getSkeletonInstance();
-                skeleton.setBoneVisible("low_beam_lenses", leading);
+                skeleton.setBoneVisible("forward_lenses", leading);
                 skeleton.setBoneVisible("marker_lenses", !leading);
-                // The rear marker has no world light. Release the beams and the main lamp halo together.
+                // The rear marker has no world light. Release all three beams and their local glows together.
                 if (leading) ModelLightRuntime.register(instance);
                 else ModelLightRuntime.unregister(instance);
             }

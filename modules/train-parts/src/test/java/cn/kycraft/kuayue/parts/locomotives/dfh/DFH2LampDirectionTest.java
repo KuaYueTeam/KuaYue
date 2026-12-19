@@ -59,6 +59,26 @@ class DFH2LampDirectionTest {
     }
 
     @Test
+    void brakingAtLowSpeedKeepsTheLeadingEndThroughPositionReconciliation() {
+        var cab = new DFH2LampDirection(false);
+        var other = new DFH2LampDirection(true);
+        var host = new Matrix4f();
+        // Client Z positions in blocks during a 0.105 block/tick run and abrupt stop.
+        for (float z : new float[]{
+                16.0125f, 16.3975f, 16.7825f, 17.1675f, 17.5525f, 17.745f, 17.8733f, 17.9696f,
+                17.4222f, 16.8749f, 16.3275f, 16.4325f, 16.6289f, 16.8151f, 16.9936f, 17.1664f,
+                17.3349f, 17.5001f, 17.6629f, 17.7434f, 17.7966f, 17.8363f, 17.8679f, 17.6668f,
+                17.4663f, 17.2662f, 17.2157f, 17.1608f, 17.1027f, 17.0421f, 16.9797f, 16.9159f,
+                16.8511f, 16.8183f, 16.7963f, 16.7796f, 16.7662f, 16.755f, 16.7454f, 16.8505f,
+                16.9557f, 16.9912f, 17.0267f, 17.0622f, 17.0978f, 17.1333f, 17.1689f, 17.2045f,
+                17.2223f, 17.2342f, 17.2431f, 17.2502f, 17.1876f, 17.1251f, 17.0625f}) {
+            host.translation(0, 0, z);
+            assertFalse(cab.sample(host, 0, -1));
+            assertTrue(other.sample(host, 0, 1));
+        }
+    }
+
+    @Test
     void localFacingFollowsHostYawAndIgnoresSidewaysTravel() {
         var east = new DFH2LampDirection(false);
         var host = new Matrix4f().rotationY((float) Math.PI / 2);
