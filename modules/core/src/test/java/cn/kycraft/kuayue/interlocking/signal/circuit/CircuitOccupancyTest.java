@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.interlocking.signal.circuit;
 
-import lib.kasuga.create.content.train.signal.CustomTrackSegment;
+import cn.kycraft.lattice.create.content.train.signal.CustomTrackSegment;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;

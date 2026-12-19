@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.locomotives.dfh.client;
 
 import cn.kycraft.kuayue.KuaYue;
 import com.mojang.blaze3d.vertex.PoseStack;
-import lib.kasuga.rendering.models.mc.api.item.ItemModelRenderers;
+import cn.kycraft.lattice.rendering.models.mc.api.item.ItemModelRenderers;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;

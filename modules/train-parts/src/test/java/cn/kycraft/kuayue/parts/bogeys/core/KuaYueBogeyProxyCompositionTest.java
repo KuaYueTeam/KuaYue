@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.parts.bogeys.core;
 
-import lib.kasuga.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 

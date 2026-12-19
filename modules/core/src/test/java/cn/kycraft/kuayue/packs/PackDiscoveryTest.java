@@ -104,7 +104,7 @@ class PackDiscoveryTest {
                 "minecraft", "1.21.1",
                 "neoforge", "21.1.203",
                 "kuayue", "2.0.0",
-                "kasuga_lib", "1.0.0",
+                "lattice", "1.0.0",
                 "create", "6.0.6"
         ));
 
@@ -164,7 +164,7 @@ class PackDiscoveryTest {
                         "minecraft", "1.21.1",
                         "neoforge", "21.1.203",
                         "kuayue", "2.0.0",
-                        "kasuga_lib", "1.0.0",
+                        "lattice", "1.0.0",
                         "create", "6.0.6"
                 )),
                 new PackCatalog(List.of(), List.of(), List.of()),
@@ -235,7 +235,7 @@ class PackDiscoveryTest {
                         "minecraft", "1.21.1",
                         "neoforge", "21.1.203",
                         "kuayue", "2.0.0",
-                        "kasuga_lib", "1.0.0",
+                        "lattice", "1.0.0",
                         "create", "6.0.6"
                 )),
                 new PackCatalog(List.of(), List.of(), List.of()),
@@ -377,7 +377,7 @@ class PackDiscoveryTest {
                       "minecraft": "1.21.1",
                       "neoforge": "21.1.203",
                       "kuayue": "2.0.0",
-                      "kasuga_lib": "1.0.0",
+                      "lattice": "1.0.0",
                       "create": "6.0.6"
                     },
                     "packs": {}

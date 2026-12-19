@@ -5,14 +5,14 @@ import cn.kycraft.kuayue.parts.tracks.data.TrackTypeHandler;
 import com.simibubi.create.AllBlocks;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
-import lib.kasuga.registration.data_driven.TypeHandlerRegistry;
-import lib.kasuga.registration.minecraft.creative_tab.CreativeTabReg;
+import cn.kycraft.lattice.registration.data_driven.TypeHandlerRegistry;
+import cn.kycraft.lattice.registration.minecraft.creative_tab.CreativeTabReg;
 import net.minecraft.network.chat.Component;
 
 /**
  * Registers KuaYue's track data-driven handler and owns the creative tab used by track items.
  *
- * <p>The handler is registered while the Micronaut context is initialized. Kasuga's JSON loader
+ * <p>The handler is registered while the Micronaut context is initialized. Lattice's JSON loader
  * resolves handlers later, when the mod registry is dispatched, so the track definition is
  * available during the normal data-driven registration pass.</p>
  */
@@ -28,7 +28,7 @@ public final class TrackDataDrivenModule {
             .setParent(KuaYueTrainPanelModule.RUNTIME_REGISTRY_GROUP);
 
     /**
-     * Registers the {@code tracks} handler before Kasuga processes the mod's JSON index.
+     * Registers the {@code tracks} handler before Lattice processes the mod's JSON index.
      */
     @PostConstruct
     public void registerHandler() {

@@ -5,13 +5,13 @@ import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.TrackNode;
 import com.simibubi.create.content.trains.signal.TrackEdgePoint;
-import lib.kasuga.KasugaLib;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.device.TrainDeviceSystem;
-import lib.kasuga.create.content.train.graph.RailwayData;
-import lib.kasuga.create.content.train.graph.RailwayManager;
-import lib.kasuga.structure.Pair;
-import lib.kasuga.utils.ValueInspectionUtils;
+import cn.kycraft.lattice.Lattice;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystem;
+import cn.kycraft.lattice.create.content.train.graph.RailwayData;
+import cn.kycraft.lattice.create.content.train.graph.RailwayManager;
+import cn.kycraft.lattice.structure.Pair;
+import cn.kycraft.lattice.utils.ValueInspectionUtils;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
@@ -69,7 +69,7 @@ public class BogeyCircuitConnectorDevice extends TrainDeviceSystem {
     public void earlyTick(Level level) {
         refresh();
 
-        RailwayData data = KasugaLib.getBean(RailwayManager.class).getData();
+        RailwayData data = Lattice.getBean(RailwayManager.class).getData();
         Train train = this.manager.getTrain();
         signalReceived.clear();
         occupancy.apply(

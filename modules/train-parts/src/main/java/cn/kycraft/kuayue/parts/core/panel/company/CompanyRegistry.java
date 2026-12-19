@@ -2,10 +2,10 @@ package cn.kycraft.kuayue.parts.core.panel.company;
 
 import cn.kycraft.kuayue.parts.KuaYueTrainPanelModule;
 import io.micronaut.context.annotation.Context;
-import lib.kasuga.registration.RegistryGroup;
-import lib.kasuga.registration.minecraft.block.BlockReg;
-import lib.kasuga.registration.minecraft.block.BlockRegConfigurations;
-import lib.kasuga.registration.minecraft.block_entity.BlockEntityReg;
+import cn.kycraft.lattice.registration.RegistryGroup;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.registration.minecraft.block.BlockRegConfigurations;
+import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityReg;
 
 @Context
 public class CompanyRegistry {

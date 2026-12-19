@@ -9,8 +9,8 @@ import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
-import lib.kasuga.registration.Registry;
-import lib.kasuga.registration.data_driven.reload.ReloadHandlerRegistry;
+import cn.kycraft.lattice.registration.Registry;
+import cn.kycraft.lattice.registration.data_driven.reload.ReloadHandlerRegistry;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
 

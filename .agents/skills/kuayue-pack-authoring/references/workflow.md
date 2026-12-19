@@ -83,7 +83,7 @@ Read the current authoring and schema documents, then inspect the closest workin
 
 When replacing model-derived AABBs with data-driven shapes, also read
 [shapes.md](shapes.md) and inspect one migrated meter-gauge parcel. Confirm that
-the KasugaLib revision resolved by KuaYue CI exposes `ShapeTypeHandler` and the
+the Lattice revision resolved by KuaYue CI exposes `ShapeTypeHandler` and the
 shape JSON Schema. A local composite build can compile against an unmerged
 library checkout while CI still uses an older default branch; if that dependency
 is not available, stop before adding shape fields.
@@ -150,7 +150,7 @@ from the last animated keyframe before changing playback timing.
 
 When model geometry spans neighboring cells, declare the north-facing cell union
 through the KuaYue `params.multi_cell.cells` entry. Do not put this footprint into
-KasugaLibNext's Proxy data; companion ownership is KuaYue multi-block structure
+Lattice's Proxy data; companion ownership is KuaYue multi-block structure
 behavior. The option belongs to `TrainPanelBlock`, so every TrainPanel family
 factory may use it. A TrainPanel part that also needs custom Proxy rendering
 extends `TrainPanelProxyBlock`; do not introduce a separate cross-cell Proxy
@@ -202,7 +202,7 @@ The validator also checks:
 - runtime/generated pack locations.
 
 For shape changes, verify the shape file against
-`doc/schemas/data-driven/v1/shapes.schema.json`, which mirrors the KasugaLib
+`doc/schemas/data-driven/v1/shapes.schema.json`, which mirrors the Lattice
 schema. Schema checks are structural; the KuaYue tests cover state-rule
 resolution and migrated parcel coverage, while the library compiler checks
 outputs, cycles, visibility, float32 narrowing, and geometry budgets.

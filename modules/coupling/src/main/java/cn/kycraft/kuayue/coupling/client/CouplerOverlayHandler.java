@@ -12,7 +12,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.foundation.gui.RemovedGuiUtils;
 import com.simibubi.create.infrastructure.config.AllConfigs;
 import com.simibubi.create.infrastructure.config.CClient;
-import lib.kasuga.create.interaction.ContraptionInteractionShapes;
+import cn.kycraft.lattice.create.interaction.ContraptionInteractionShapes;
 import net.createmod.catnip.gui.element.GuiGameElement;
 import net.createmod.catnip.theme.Color;
 import net.minecraft.ChatFormatting;

@@ -32,7 +32,7 @@ reproduces an established train-part concept.
   Blockbench geometry and drives its `door_open` clip with continuous reversal.
 - A deployable part plays one supplied clip forward to extend, backward to
   retract, and reverses from the current time when interrupted.
-- A renderer needs a small general KasugaLibNext fix because several vehicle
+- A renderer needs a small general Lattice fix because several vehicle
   parts lose nested group transforms or playback state through the same path.
 
 These cases use short-lived block state and existing playback mechanisms. Put a

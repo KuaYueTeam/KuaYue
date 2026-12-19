@@ -5,7 +5,7 @@ import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.schedule.ScheduleItem;
-import lib.kasuga.create.content.train.CarriageContraptionEntityAccess;
+import cn.kycraft.lattice.create.content.train.CarriageContraptionEntityAccess;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
@@ -40,7 +40,7 @@ public abstract class ScheduleItemMixin {
             return;
         }
         Carriage carriage = cce instanceof CarriageContraptionEntityAccess access
-                ? access.kasuga$getCarriage()
+                ? access.lattice$getCarriage()
                 : cce.getCarriage();
         if (carriage == null || carriage.train == null) {
             return;

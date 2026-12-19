@@ -1,14 +1,14 @@
 package cn.kycraft.kuayue.parts.bogeys.core;
 
-import lib.kasuga.rendering.models.mc.proxies.ModelPart;
-import lib.kasuga.rendering.models.mc.proxies.CompiledModelGroup;
-import lib.kasuga.rendering.models.mc.proxies.CompiledModelPart;
-import lib.kasuga.rendering.models.uml.dynamic.animation.AnimationClip;
-import lib.kasuga.rendering.models.uml.dynamic.animation.FormulaTransformSampler;
-import lib.kasuga.rendering.models.uml.dynamic.fsm.FsmAnimationClips;
-import lib.kasuga.rendering.models.uml.dynamic.fsm.FsmRegistries;
-import lib.kasuga.rendering.models.uml.dynamic.fsm.Id;
-import lib.kasuga.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ModelPart;
+import cn.kycraft.lattice.rendering.models.mc.proxies.CompiledModelGroup;
+import cn.kycraft.lattice.rendering.models.mc.proxies.CompiledModelPart;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.animation.AnimationClip;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.animation.FormulaTransformSampler;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.fsm.FsmAnimationClips;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.fsm.FsmRegistries;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.fsm.Id;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 

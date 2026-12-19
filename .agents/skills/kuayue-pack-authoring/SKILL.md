@@ -21,11 +21,11 @@ Read [references/workflow.md](references/workflow.md) first. Then load only the 
 
 ## Model-rendering hard rule
 
-Vehicle heads, cowcatchers, and runtime meshes that need entity rendering use the KasugaLibNext proxy path. Use the generic `proxy_model` / `proxy_model_be` pair when no block-specific host is needed; a custom host still renders through `proxy_model_be` or the matching TrainPanel proxy BE. Declare the real horizontal direction with a `facing` property. Do not omit `facing` because the model looks symmetric.
+Vehicle heads, cowcatchers, and runtime meshes that need entity rendering use the Lattice proxy path. Use the generic `proxy_model` / `proxy_model_be` pair when no block-specific host is needed; a custom host still renders through `proxy_model_be` or the matching TrainPanel proxy BE. Declare the real horizontal direction with a `facing` property. Do not omit `facing` because the model looks symmetric.
 
 When one proxy block mounts several models, use `model_groups` and keep every selectable group's ordered stable part IDs identical. `model_by_state` selects a group; it does not select or convert an individual model file.
 
-When a proxy-rendered block needs a content-specific Java interaction, register a dedicated consuming-mod block type. KuaYue parts that retain `TrainPanelBlock` behavior extend `TrainPanelProxyBlock` and pair with `train_panel_proxy_be`. Other custom hosts extend KasugaLibNext's `ProxyModelBlock` and pair with `proxy_model_be`. The custom type replaces only the block-level behavior; rendering still uses the proxy block entity.
+When a proxy-rendered block needs a content-specific Java interaction, register a dedicated consuming-mod block type. KuaYue parts that retain `TrainPanelBlock` behavior extend `TrainPanelProxyBlock` and pair with `train_panel_proxy_be`. Other custom hosts extend Lattice's `ProxyModelBlock` and pair with `proxy_model_be`. The custom type replaces only the block-level behavior; rendering still uses the proxy block entity.
 
 Before adding a proxy host, model loader, session ticker, transform stack, or animation player, inspect the existing `proxy_model` / `proxy_model_be`, `TrainPanelProxyBlock` / `train_panel_proxy_be`, `ProxyModelProxy.CompositionBuilder`, `ProxyControllerPort`, `ScopedPlaybackCommandApplier`, and `ModelClipPoseEvaluator`. Use those seams first; add code only for the missing content-specific behavior.
 
@@ -59,7 +59,7 @@ In scope:
 - KuaYue multi-cell anchors, invisible companion cells, and delegated selection/interaction for models extending beyond their anchor voxel;
 - collision shapes, door/key state changes, hinge/orientation behavior, and state-driven model selection that reproduce established train-block behavior;
 - simple animation control for artist-authored clips, including forward/reverse playback, interruption, and playback-time continuity;
-- minimal general fixes in KasugaLibNext or KuaYue when a rendering or animation capability is broken for multiple vehicle parts and cannot be fixed correctly in pack content.
+- minimal general fixes in Lattice or KuaYue when a rendering or animation capability is broken for multiple vehicle parts and cannot be fixed correctly in pack content.
 
 Out of scope:
 
@@ -111,7 +111,7 @@ If the user gives all required choices in the initial request, summarize them on
 5. Implement from source files and current conventions:
 
    - Read `doc/packs/v1/AUTHORING.md`, `doc/packs/v1/SCHEMAS.md`, and `doc/schemas/data-driven/v1/README.md` before editing.
-   - For a collision/selection shape migration or new `params.shape_bindings` binding, first verify the KasugaLib dependency used by KuaYue CI actually contains the data-driven shape handler and schema. If it does not, stop and report that dependency blocker; do not add pack fields that only compile against an unmerged sibling checkout.
+   - For a collision/selection shape migration or new `params.shape_bindings` binding, first verify the Lattice dependency used by KuaYue CI actually contains the data-driven shape handler and schema. If it does not, stop and report that dependency blocker; do not add pack fields that only compile against an unmerged sibling checkout.
    - Read [references/shapes.md](references/shapes.md) before writing a shape resource. Put the top-level `shapes` array in an indexed `on_register` file inside the owning vehicle parcel, then bind its compiled definitions from `params.shape_bindings`.
    - Edit internal preset sources under `modules/train-parts/resources/packs/`, never their generated output.
    - Use the layout rules in [references/pack-layouts.md](references/pack-layouts.md); do not mix internal legacy layout with external standard layout.

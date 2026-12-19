@@ -32,7 +32,7 @@ class PackStartupReportRegistrationStateTest {
                 PackStage.CONTENT,
                 "broken",
                 "broken",
-                "data/broken/kasuga_lib/data_driven/demo.json",
+                "data/broken/lattice/data_driven/demo.json",
                 "/blocks/0/type",
                 "unknown factory"
         );

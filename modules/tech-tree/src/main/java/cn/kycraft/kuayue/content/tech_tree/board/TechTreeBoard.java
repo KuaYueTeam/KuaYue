@@ -17,7 +17,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
-import lib.kasuga.rendering.models.mc.Constants;
+import cn.kycraft.lattice.rendering.models.mc.Constants;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
@@ -42,7 +42,7 @@ import java.util.Map;
  * covers the wooden table model; the container slots of {@link TechTreeTableMenu} sit in the strip below
  * the plates and are painted by {@link TableSlotProjection}.</p>
  *
- * <p>The layout is an LDLib2 element tree registered with KasugaLibNext's world UI backend, which paints it
+ * <p>The layout is an LDLib2 element tree registered with Lattice's world UI backend, which paints it
  * after the level pass at an arbitrary transform and routes mouse input through the same backend.</p>
  */
 public final class TechTreeBoard {

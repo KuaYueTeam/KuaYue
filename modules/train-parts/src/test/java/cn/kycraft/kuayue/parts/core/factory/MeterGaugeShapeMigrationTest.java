@@ -3,9 +3,9 @@ package cn.kycraft.kuayue.parts.core.factory;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.minecraft.block.shape.BlockShapeBindings;
-import lib.kasuga.registration.minecraft.block.shape.ShapeSlot;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
+import cn.kycraft.lattice.registration.minecraft.block.shape.ShapeSlot;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -207,7 +207,7 @@ class MeterGaugeShapeMigrationTest {
     void parcelIndexesRegisterShapeDefinitionsBeforeBlocks() throws IOException {
         for (Parcel parcel : PARCELS) {
             Path parcelRoot = PACK.resolve("parcels").resolve(parcel.id());
-            Path index = Files.walk(parcelRoot.resolve("data/kuayue/kasuga_lib/data_driven"))
+            Path index = Files.walk(parcelRoot.resolve("data/kuayue/lattice/data_driven"))
                     .filter(Files::isRegularFile)
                     .findFirst()
                     .orElseThrow();

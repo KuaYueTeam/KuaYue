@@ -4,7 +4,7 @@ import com.simibubi.create.api.behaviour.interaction.MovingInteractionBehaviour;
 import com.simibubi.create.api.registry.SimpleRegistry;
 import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
-import lib.kasuga.create.CreateModBeans;
+import cn.kycraft.lattice.create.CreateModBeans;
 import net.minecraft.world.level.block.Block;
 
 /** Registers runtime-created JY outriggers independently of the door module. */

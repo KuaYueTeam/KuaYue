@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.parts.bogeys.data;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 
 import java.util.HashSet;
 import java.util.List;

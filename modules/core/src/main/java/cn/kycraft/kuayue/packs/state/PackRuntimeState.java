@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.packs.state;
 
 import cn.kycraft.kuayue.packs.PackConfig;
-import lib.kasuga.registration.data_driven.pipeline.RegistryClaim;
+import cn.kycraft.lattice.registration.data_driven.pipeline.RegistryClaim;
 
 import java.util.Objects;
 import java.util.Optional;

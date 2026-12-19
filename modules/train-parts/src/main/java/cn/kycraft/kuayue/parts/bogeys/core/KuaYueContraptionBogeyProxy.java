@@ -1,9 +1,9 @@
 package cn.kycraft.kuayue.parts.bogeys.core;
 
-import lib.kasuga.create.proxy.BogeyModels;
-import lib.kasuga.create.proxy.ContraptionBogey;
-import lib.kasuga.create.proxy.ContraptionBogeyProxy;
-import lib.kasuga.rendering.models.mc.proxies.ModelPart;
+import cn.kycraft.lattice.create.proxy.BogeyModels;
+import cn.kycraft.lattice.create.proxy.ContraptionBogey;
+import cn.kycraft.lattice.create.proxy.ContraptionBogeyProxy;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ModelPart;
 
 import java.util.List;
 

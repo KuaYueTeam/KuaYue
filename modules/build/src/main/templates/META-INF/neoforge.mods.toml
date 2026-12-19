@@ -31,7 +31,7 @@ config="kuayueos.client.mixins.json"
     side="BOTH"
 
 [[dependencies.${mod_id}]]
-    modId="kasuga_lib"
+    modId="lattice"
     type="required"
     versionRange="[1.0.0,)"
     ordering="AFTER"

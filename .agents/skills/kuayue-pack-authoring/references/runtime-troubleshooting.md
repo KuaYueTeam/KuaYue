@@ -54,7 +54,7 @@ The pack validator reports transparent textures whose model has no compatible `r
 
 ## Blockbench BBModel geometry
 
-KasugaLibNext honors Blockbench `visibility` and `export` fields on both outliner groups and elements. A parent group with `export: false` hides its complete subtree.
+Lattice honors Blockbench `visibility` and `export` fields on both outliner groups and elements. A parent group with `export: false` hides its complete subtree.
 
 Run:
 
@@ -80,7 +80,7 @@ Blockstate rotation, proxy `facing`, and animation-local axes are separate layer
 - `proxy_model` uses the data-driven `facing` state and optional `facing_yaw` mapping.
 - Animation channels remain local to their Blockbench group and inherit static parent rotations.
 
-Do not call Kasuga `RotHelper` or rewrite animation keys to compensate for proxy-level facing. Verify the bind pose first, then compare the four blockstate directions with a known working vehicle.
+Do not call Lattice `RotHelper` or rewrite animation keys to compensate for proxy-level facing. Verify the bind pose first, then compare the four blockstate directions with a known working vehicle.
 
 ## Displacement and pivots
 

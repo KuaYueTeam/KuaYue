@@ -2,11 +2,11 @@ package cn.kycraft.kuayue.parts.bogeys.data;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import lib.kasuga.registration.data_driven.TypeHandler;
-import lib.kasuga.registration.data_driven.pipeline.DefinitionKey;
-import lib.kasuga.registration.data_driven.pipeline.LocatedDefinition;
-import lib.kasuga.registration.data_driven.source.LogicalPath;
-import lib.kasuga.registration.data_driven.source.SourceDescriptor;
+import cn.kycraft.lattice.registration.data_driven.TypeHandler;
+import cn.kycraft.lattice.registration.data_driven.pipeline.DefinitionKey;
+import cn.kycraft.lattice.registration.data_driven.pipeline.LocatedDefinition;
+import cn.kycraft.lattice.registration.data_driven.source.LogicalPath;
+import cn.kycraft.lattice.registration.data_driven.source.SourceDescriptor;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -333,7 +333,7 @@ class BogeyStyleVariantsTest {
         @Override
         public void apply(
                 T definition,
-                lib.kasuga.registration.data_driven.context.BuildContext context
+                cn.kycraft.lattice.registration.data_driven.context.BuildContext context
         ) {
             throw new UnsupportedOperationException();
         }

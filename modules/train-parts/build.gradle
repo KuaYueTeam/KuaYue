@@ -3,9 +3,9 @@ plugins {
     id 'maven-publish'
     id 'net.neoforged.moddev' version '2.0.107'
     id 'idea'
-    id 'builder.kasuga.generator'
-    id 'builder.kasuga.monorepo'
-    id 'builder.kasuga.resource-compiler'
+    id 'builder.lattice.generator'
+    id 'builder.lattice.monorepo'
+    id 'builder.lattice.resource-compiler'
 }
 
 version = mod_version
@@ -13,18 +13,6 @@ group = mod_group_id
 
 useGenerator(project)
 useModProject(project(":modules:core"))
-
-var find = gradle.getIncludedBuilds()*.any {
-    it.name == "KasugaLibNext"
-}.contains(true)
-
-ext.useBundle = { dependency ->
-    if(find) {
-        dependency.attributes {
-            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.SHADOWED))
-        }
-    }
-}
 
 repositories {
     // Add here additional repositories if required by some of the dependencies below.
@@ -104,13 +92,13 @@ neoForge {
         clientHeadless {
             client()
             gameDirectory = file(
-                    providers.gradleProperty('kasugaClientDirectory')
+                    providers.gradleProperty('latticeClientDirectory')
                             .getOrElse('run/headless-client')
             )
             programArguments.addAll '--width', '1280', '--height', '720'
-            systemProperty 'kasuga.headless', providers.gradleProperty('kasugaHeadlessBackend')
+            systemProperty 'lattice.headless', providers.gradleProperty('latticeHeadlessBackend')
                     .getOrElse('hidden')
-            systemProperty 'kasuga.headless.fps', '60'
+            systemProperty 'lattice.headless.fps', '60'
             systemProperty 'java.awt.headless', 'true'
             systemProperty 'kuayue.testTrainPackShapes',
                     providers.gradleProperty('kuayueTestTrainPackShapes')
@@ -160,7 +148,7 @@ neoForge {
 
 tasks.register('prepareHeadlessClient') {
     def directory = file(
-            providers.gradleProperty('kasugaClientDirectory')
+            providers.gradleProperty('latticeClientDirectory')
                     .getOrElse('run/headless-client')
     )
     doLast {
@@ -204,7 +192,7 @@ dependencies {
 
     annotationProcessor 'io.micronaut:micronaut-inject-java:4.9.10'
 
-    implementation("lib.kasuga:kasuga_lib:1.0.0") {
+    implementation(latticeLibraryDependency) {
         useBundle(delegate)
         exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
         exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
@@ -214,7 +202,7 @@ dependencies {
         exclude group: 'com.tterrag.registrate', module: 'Registrate'
         transitive = false
     }
-    implementation("lib.kasuga:inject:1.0.0"){
+    implementation("cn.kycraft.lattice:inject:${latticeVersion}"){
         transitive = false
     }
 
@@ -234,7 +222,7 @@ dependencies {
     testImplementation 'org.joml:joml:1.10.5'
     testImplementation 'com.mojang:datafixerupper:8.0.16'
     testCompileOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
-    // Formula is already bundled in kasuga_lib; a second module splits its packages in FML tests.
+    // Formula is already bundled in lattice; a second module splits its packages in FML tests.
     testRuntimeOnly('io.micronaut:micronaut-aop:4.9.10') {
         exclude group: 'org.slf4j', module: 'slf4j-api'
     }

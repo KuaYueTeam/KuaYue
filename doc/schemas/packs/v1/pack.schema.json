@@ -30,12 +30,12 @@
         "mods": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["minecraft", "neoforge", "kuayue", "kasuga_lib", "create"],
+          "required": ["minecraft", "neoforge", "kuayue", "lattice", "create"],
           "properties": {
             "minecraft": {"$ref": "#/$defs/versionRange"},
             "neoforge": {"$ref": "#/$defs/versionRange"},
             "kuayue": {"$ref": "#/$defs/versionRange"},
-            "kasuga_lib": {"$ref": "#/$defs/versionRange"},
+            "lattice": {"$ref": "#/$defs/versionRange"},
             "create": {"$ref": "#/$defs/versionRange"}
           }
         },

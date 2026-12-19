@@ -1,14 +1,14 @@
 package cn.kycraft.kuayue.train;
 
 import com.google.gson.JsonParser;
-import lib.kasuga.registration.data_driven.pipeline.BuildDiagnostic;
-import lib.kasuga.registration.data_driven.pipeline.DefinitionKey;
-import lib.kasuga.registration.data_driven.pipeline.HandlerCapability;
-import lib.kasuga.registration.data_driven.pipeline.LocatedDefinition;
-import lib.kasuga.registration.data_driven.pipeline.RegistryClaim;
-import lib.kasuga.registration.data_driven.source.LogicalPath;
-import lib.kasuga.registration.data_driven.source.SourceDescriptor;
-import lib.kasuga.registration.data_driven.validation.ValidationContext;
+import cn.kycraft.lattice.registration.data_driven.pipeline.BuildDiagnostic;
+import cn.kycraft.lattice.registration.data_driven.pipeline.DefinitionKey;
+import cn.kycraft.lattice.registration.data_driven.pipeline.HandlerCapability;
+import cn.kycraft.lattice.registration.data_driven.pipeline.LocatedDefinition;
+import cn.kycraft.lattice.registration.data_driven.pipeline.RegistryClaim;
+import cn.kycraft.lattice.registration.data_driven.source.LogicalPath;
+import cn.kycraft.lattice.registration.data_driven.source.SourceDescriptor;
+import cn.kycraft.lattice.registration.data_driven.validation.ValidationContext;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 

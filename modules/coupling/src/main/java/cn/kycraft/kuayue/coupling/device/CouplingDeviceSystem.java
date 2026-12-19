@@ -7,11 +7,11 @@ import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.GlobalRailwayManager;
 import com.simibubi.create.content.trains.entity.Train;
-import lib.kasuga.create.compat.createconsist.TrainAssemblyChanged;
-import lib.kasuga.create.content.train.device.TrainDeviceManager;
-import lib.kasuga.create.content.train.device.TrainDeviceRegistry;
-import lib.kasuga.create.content.train.device.TrainDeviceSystem;
-import lib.kasuga.create.content.train.device.TrainDeviceSystemType;
+import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblyChanged;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceRegistry;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystemType;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Per-train coupling state managed by KasugaLibNext's {@link TrainDeviceSystem} (TDS).
+ * Per-train coupling state managed by Lattice's {@link TrainDeviceSystem} (TDS).
  * Handles NBT persistence and server-to-client synchronization automatically via TDS.
  */
 public class CouplingDeviceSystem extends TrainDeviceSystem {
@@ -166,12 +166,29 @@ public class CouplingDeviceSystem extends TrainDeviceSystem {
         carriages.clear();
         conductorMap.clear();
 
+        int maxCarriages = (manager != null && manager.getTrain() != null && manager.getTrain().carriages != null)
+                ? manager.getTrain().carriages.size()
+                : Integer.MAX_VALUE;
+
         int i = 0;
         List<CompoundTag> rawTags = new ArrayList<>();
         while (nbt.contains("conductor" + i)) {
+            if (i >= maxCarriages) {
+                break;
+            }
             CompoundTag tag = nbt.getCompound("conductor" + i);
             rawTags.add(tag);
-            carriages.add(new CarriageAdditionalData(tag, railway));
+            CarriageAdditionalData carriageData = new CarriageAdditionalData(tag, railway);
+            Conductable first = carriageData.getFirstConductor();
+            Conductable second = carriageData.getSecondConductor();
+            if (first != null && (first.carriage() < 0 || first.carriage() >= maxCarriages)) {
+                first = null;
+            }
+            if (second != null && (second.carriage() < 0 || second.carriage() >= maxCarriages)) {
+                second = null;
+            }
+            carriageData.conductors = Pair.of(first, second);
+            carriages.add(carriageData);
             i++;
         }
         rebuildConductorMap();

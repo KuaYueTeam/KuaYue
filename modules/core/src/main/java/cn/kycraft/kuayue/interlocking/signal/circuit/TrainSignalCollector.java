@@ -7,10 +7,10 @@ import com.simibubi.create.content.trains.graph.EdgeData;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackNode;
-import lib.kasuga.KasugaLib;
-import lib.kasuga.create.content.train.graph.EdgeExtraData;
-import lib.kasuga.create.content.train.graph.GraphExtraData;
-import lib.kasuga.create.content.train.graph.RailwayManager;
+import cn.kycraft.lattice.Lattice;
+import cn.kycraft.lattice.create.content.train.graph.EdgeExtraData;
+import cn.kycraft.lattice.create.content.train.graph.GraphExtraData;
+import cn.kycraft.lattice.create.content.train.graph.RailwayManager;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Set;
@@ -62,7 +62,7 @@ public final class TrainSignalCollector {
 
         double position = trailingPoint.position;
         EdgeData signalData = edge.getEdgeData();
-        GraphExtraData extraData = KasugaLib.getBean(RailwayManager.class).getData().withGraph(train.graph);
+        GraphExtraData extraData = Lattice.getBean(RailwayManager.class).getData().withGraph(train.graph);
         EdgeExtraData signalDataExtra = extraData.getOrComputeEdgeData(edge);
 
         CircuitTraversal traversal = new CircuitTraversal();
