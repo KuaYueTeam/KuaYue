@@ -52,6 +52,10 @@ public class RailGameTests {
             event.register(PassingSignalSurveyGameTest.class);
             return;
         }
+        if ("1".equals(System.getenv("KUAYUE_LKJ_PHYSICAL_COLLECTOR_TESTS"))) {
+            event.register(PhysicalCollectorIntegrationGameTest.class);
+            return;
+        }
         if ("1".equals(System.getenv("KUAYUE_LKJ_NATIVE_TESTS"))) {
             event.register(NativeLkjGameTest.class);
             return;

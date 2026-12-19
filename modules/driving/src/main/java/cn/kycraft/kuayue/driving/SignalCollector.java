@@ -13,7 +13,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
- * Acquisition boundary. External-mod variants stay unavailable until an explicit adapter exists.
+ * Acquisition boundary for Create and native Loconautics/Simurail motion.
  */
 public final class SignalCollector implements TrainSignalProvider {
     private final UUID id;

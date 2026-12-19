@@ -41,3 +41,5 @@ KUAYUE_DEVICE_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTe
 新联锁工程、模板、测绘文档、LKJ 工程和编译定义均校验格式版本。工程持久化使用显式 DTO，撤销使用独立的内存快照。世界设备保存编译定义及运行状态，恢复执行时无需重建可编辑工程。
 
 本轮没有提供旧实验格式迁移或生产兼容读取。原有历史样例保持原样，回归测试通过仅存在于 test fixtures 的读取器复用历史场景。
+
+物理列车的采集板链路和专项验收命令见 [物理列车采集板对接](physical-collectors.md)。
