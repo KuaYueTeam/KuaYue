@@ -1,3 +1,5 @@
+import java.nio.file.Files
+
 // Merge processed module resources once, keeping source modules independent of assembly.
 def merge = tasks.register('mergeModuleResources') {
     def resourceDirectories = releaseModules.collect { it.sourceSets.main.output.resourcesDir }
@@ -31,8 +33,10 @@ def merge = tasks.register('mergeModuleResources') {
         buckets.each { path, files ->
             def output = new File(destination, path)
             output.parentFile.mkdirs()
-            if (files.size() == 1 || files.every { java.util.Arrays.equals(it.bytes, files[0].bytes) }) {
-                output.bytes = files[0].bytes
+            // Compare and copy large model assets without allocating file-sized byte arrays.
+            def first = files.first().toPath()
+            if (files.size() == 1 || files.tail().every { Files.mismatch(first, it.toPath()) == -1L }) {
+                Files.copy(first, output.toPath())
             } else if (path.endsWith('.json')) {
                 def json = new groovy.json.JsonSlurper()
                 def merged = files.collect { json.parse(it) }.inject { a, b -> deepMerge(a, b) }
