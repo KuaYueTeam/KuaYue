@@ -26,6 +26,8 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+def ticketingSourceSet = evaluationDependsOn(':modules:ticketing').sourceSets.main
+
 neoForge {
     version = project.neo_version
 
@@ -48,6 +50,7 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            sourceSet(ticketingSourceSet)
         }
     }
 }

@@ -12,7 +12,13 @@ import java.util.function.Consumer;
 
 import static cn.kycraft.kuayue.content.booking.TicketOfficeModel.*;
 
-final class KuaYueWebTickets {
+final class KuaYueWebTickets implements KuaYueBrowserSite {
+    private static final String TICKET_RESULTS = KuaYueLocalPages.TICKETS + "/results/";
+
+    @Override
+    public String title(String address) {
+        return address.startsWith(TICKET_RESULTS) ? "车票查询结果" : "网络售票";
+    }
     private static final int INK = 0xFF20364A;
     private static final int TEAL = 0xFF334A81;
     private static final int LIGHT = 0xFFEDF1F8;
@@ -28,12 +34,12 @@ final class KuaYueWebTickets {
 
     record Query(Station from, Station to, String date) {
         String address() {
-            return (KuaYueLocalPages.TICKET_RESULTS + from.telegraphCode() + "/" + to.telegraphCode() + "/" + date)
+            return (TICKET_RESULTS + from.telegraphCode() + "/" + to.telegraphCode() + "/" + date)
                     .toLowerCase(Locale.ROOT);
         }
 
         static Query fromAddress(String address) {
-            String[] parts = address.substring(KuaYueLocalPages.TICKET_RESULTS.length()).split("/", -1);
+            String[] parts = address.substring(TICKET_RESULTS.length()).split("/", -1);
             if (parts.length != 3 || !parts[0].matches("[a-z]{3}") || !parts[1].matches("[a-z]{3}")
                     || !sellingDays().contains(parts[2])) return null;
             var from = resolveStation("-" + parts[0]);
@@ -43,6 +49,7 @@ final class KuaYueWebTickets {
     }
 
     private final KuaYueOsSession os;
+    private final BookingSession booking;
     private final Consumer<String> navigate;
     private final List<KuaYueTextField> fields = List.of(new KuaYueTextField(24),
             new KuaYueTextField(24), new KuaYueTextField(8));
@@ -59,15 +66,21 @@ final class KuaYueWebTickets {
 
     KuaYueWebTickets(KuaYueOsSession os, Consumer<String> navigate) {
         this.os = os;
+        booking = os == null ? null : BookingSession.of(os);
         this.navigate = navigate;
         fields.get(0).set("郑州");
         fields.get(1).set("北京西");
         fields.get(2).set(today());
     }
 
-    void openPage(String address) {
+    @Override public boolean handles(String address) {
+        return KuaYueLocalPages.TICKETS.equals(address)
+                || address != null && address.startsWith(TICKET_RESULTS);
+    }
+
+    @Override public void openPage(String address) {
         focus = -1;
-        if (!KuaYueLocalPages.isTicketPage(address)) return;
+        if (!handles(address)) return;
         notice = "";
         page = 0;
         if (address.equals(KuaYueLocalPages.TICKETS)) {
@@ -103,7 +116,7 @@ final class KuaYueWebTickets {
         }
     }
 
-    void paint(GuiGraphics g, Font font) {
+    @Override public void paint(GuiGraphics g, Font font) {
         TrsSkin.rect(g, 9, 77, 462, 250, 0xFFF5F7FB);
         TrsSkin.rect(g, 9, 77, 462, 32, 0xFF233556);
         TrsSkin.textIn(g, font, view == View.RESULTS ? "跨越铁路  /  查询结果" : "跨越铁路  /  车票服务", 21, 77, 32, TrsSkin.WHITE);
@@ -159,7 +172,7 @@ final class KuaYueWebTickets {
             for (int seat = 0; seat < SEAT_COLUMNS.size(); seat++) {
                 String kind = SEAT_COLUMNS.get(seat);
                 var fare = row.fares().stream().filter(item -> item.seatClass().equals(kind)).findFirst();
-                int left = fare.map(item -> os.ledger.remaining(row, query.date(), item)).orElse(0);
+                int left = fare.map(item -> booking.ledger.remaining(row, query.date(), item)).orElse(0);
                 bookable |= left > 0;
                 TrsSkin.text(g, font, kind + " " + (fare.isEmpty() ? "—" : left == 0 ? "无" : left),
                         27 + seat * 74, y + 20, left > 0 ? TEAL : TrsSkin.SILVER_DARKER);
@@ -183,7 +196,7 @@ final class KuaYueWebTickets {
         for (int i = 0; i < fares.size(); i++) {
             Fare fare = fares.get(i);
             int x = 22 + i * 62;
-            int left = os.ledger.remaining(train, query.date(), fare);
+            int left = booking.ledger.remaining(train, query.date(), fare);
             action(g, font, fare.seatClass(), x, 213, 57, i == seatIndex);
             TrsSkin.textCentered(g, font, "余 " + left, x + 28.5f, 237, INK);
         }
@@ -219,7 +232,7 @@ final class KuaYueWebTickets {
     private void paintOrders(GuiGraphics g, Font font) {
         var orders = orders();
         TrsSkin.text(g, font, "我的网络车票", 22, 127, TEAL);
-        var pending = os.ledger.onlineOrder(os.user);
+        var pending = booking.ledger.onlineOrder(os.user);
         if (pending != null) {
             TrsSkin.text(g, font, "待支付  " + pending.leg().train().number(), 190, 127, INK);
             action(g, font, "继续支付", 370, 119, 82, true);
@@ -231,13 +244,13 @@ final class KuaYueWebTickets {
             rowLine(g, y + 12);
             TrsSkin.text(g, font, ticket.date() + "    " + ticket.train() + "    " + ticket.from() + " → " + ticket.to(), 25, y, INK);
             TrsSkin.text(g, font, ticket.orderNumber() + "    " + seatLabel(ticket) + "    "
-                    + (os.ledger.findRefund(ticket.number()) == null ? "已出票" : "已退票"), 25, y + 12, TEAL);
+                    + (booking.ledger.findRefund(ticket.number()) == null ? "已出票" : "已退票"), 25, y + 12, TEAL);
         }
         paintPager(g, font, orders.size());
     }
 
     private List<Issued> orders() {
-        return os.ledger.tickets().reversed().stream().filter(ticket -> ticket.number().startsWith("W")
+        return booking.ledger.tickets().reversed().stream().filter(ticket -> ticket.number().startsWith("W")
                 && ticket.passengerName().equals(os.user)).toList();
     }
 
@@ -260,7 +273,7 @@ final class KuaYueWebTickets {
         if ((page + 1) * ROWS < count) action(g, font, "下一页", 397, 295, 54, false);
     }
 
-    void click(Font font, float x, float y) {
+    @Override public void click(Font font, float x, float y) {
         focus = -1;
         if (hit(x, y, 302, 84, 70, 19)) {
             navigate.accept(KuaYueLocalPages.TICKETS);
@@ -281,7 +294,7 @@ final class KuaYueWebTickets {
             case PAYMENT -> clickPayment(x, y);
             case COMPLETE -> { if (hit(x, y, 22, 269, 74, 19)) navigate.accept(KuaYueLocalPages.TICKETS); }
             case ORDERS -> {
-                if (hit(x, y, 370, 119, 82, 19) && (payment = os.ledger.onlineOrder(os.user)) != null) view = View.PAYMENT;
+                if (hit(x, y, 370, 119, 82, 19) && (payment = booking.ledger.onlineOrder(os.user)) != null) view = View.PAYMENT;
                 else clickPager(x, y, orders().size());
             }
         }
@@ -315,7 +328,7 @@ final class KuaYueWebTickets {
             if (index >= results.size()) return;
             Train candidate = results.get(index);
             for (int i = 0; i < candidate.fares().size(); i++) {
-                if (os.ledger.remaining(candidate, query.date(), candidate.fares().get(i)) > 0) {
+                if (booking.ledger.remaining(candidate, query.date(), candidate.fares().get(i)) > 0) {
                     train = candidate;
                     seatIndex = i;
                     notice = "";
@@ -332,11 +345,11 @@ final class KuaYueWebTickets {
             notice = "";
         }
         else if (hit(x, y, 369, 284, 83, 19)) {
-            if (os.ledger.onlineOrder(os.user) != null) {
+            if (booking.ledger.onlineOrder(os.user) != null) {
                 notice = "请到「我的订单」处理待支付订单。";
                 return;
             }
-            payment = os.ledger.holdOnline(os.user, train, query.date(), train.fares().get(seatIndex).seatClass());
+            payment = booking.ledger.holdOnline(os.user, train, query.date(), train.fares().get(seatIndex).seatClass());
             if (payment == null) notice = "该席别已无余票，请选择其他席别。";
             else {
                 view = View.PAYMENT;
@@ -355,7 +368,7 @@ final class KuaYueWebTickets {
 
     private void clickPayment(float x, float y) {
         if (hit(x, y, 22, 274, 74, 19)) {
-            boolean cancelled = os.ledger.cancelOnline(os.user, payment);
+            boolean cancelled = booking.ledger.cancelOnline(os.user, payment);
             payment = null;
             view = View.ORDERS;
             page = 0;
@@ -363,7 +376,7 @@ final class KuaYueWebTickets {
         } else if (hit(x, y, 369, 274, 83, 19)) {
             var player = Minecraft.getInstance().player;
             UUID passengerId = player == null ? Minecraft.getInstance().getUser().getProfileId() : player.getUUID();
-            issued = os.ledger.payOnline(os.user, payment, passengerId);
+            issued = booking.ledger.payOnline(os.user, payment, passengerId);
             payment = null;
             view = issued == null ? View.ORDERS : View.COMPLETE;
             page = 0;
@@ -377,7 +390,7 @@ final class KuaYueWebTickets {
         else if ((page + 1) * ROWS < count && hit(x, y, 397, 295, 54, 19)) page++;
     }
 
-    boolean key(Minecraft minecraft, int key, int modifiers, boolean enter) {
+    @Override public boolean key(Minecraft minecraft, int key, int modifiers, boolean enter) {
         if (view != View.FORM && view != View.RESULTS) return false;
         if (key == GLFW.GLFW_KEY_TAB) {
             focus = (focus + 1) % fields.size();
@@ -388,7 +401,7 @@ final class KuaYueWebTickets {
         return true;
     }
 
-    void type(char character) {
+    @Override public void type(char character) {
         if ((view == View.FORM || view == View.RESULTS) && focus >= 0) fields.get(focus).insert(String.valueOf(character));
     }
 

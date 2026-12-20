@@ -31,7 +31,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
     private static final int H = KuaYueDesktop.HEIGHT;
     private static final int ROWS = 12;
     private static final DateTimeFormatter DATE = DateTimeFormatter.BASIC_ISO_DATE;
-    private static final KuaYueOsSession.Program PROGRAM = KuaYueOsSession.RESERVATION;
+    private static final KuaYueOsSession.Program PROGRAM = BookingSession.RESERVATION;
     private static final List<String> MODES = List.of("普通订票", "普客到底", "快速到底", "特快到底");
     private static final FareKind[] FARES = {FareKind.FULL, FareKind.CHILD, FareKind.STUDENT, FareKind.DISABLED,
             FareKind.FREE, FareKind.FAMILY_VISIT, FareKind.HALF, FareKind.SINGLE, FareKind.MILITARY};
@@ -61,6 +61,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
     private record Draft(List<ReservedLeg> legs, FareKind fare, int count, double total, boolean appointment) { }
 
     private final KuaYueOsSession os;
+    private final BookingSession booking;
     private final BookingLedger ledger;
     private final String operator;
     private final EnumMap<Field, String> values = new EnumMap<>(Field.class);
@@ -89,7 +90,8 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
                         screen -> Size.of(Math.max(1, screen.width), Math.max(1, screen.height)))),
                 Component.literal(PROGRAM.title()));
         this.os = os;
-        this.ledger = os.ledger;
+        booking = os == null ? null : BookingSession.of(os);
+        this.ledger = booking.ledger;
         this.operator = operator;
         for (var input : Field.values()) values.put(input, "");
         values.put(Field.DATE, TicketOfficeModel.today());
@@ -374,7 +376,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
 
     private void advance() {
         if (field == Field.CONTRACT && value(Field.PICKUP).isBlank()) {
-            values.put(Field.PICKUP, os.data.defaultPickup(value(Field.CONTRACT)));
+            values.put(Field.PICKUP, booking.data.defaultPickup(value(Field.CONTRACT)));
         }
         var inputs = inputs();
         int next = inputs.indexOf(field) + 1;
@@ -443,10 +445,10 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
             return fail("铺位数量不能超过票数，铺位调整用于占座硬卧票。");
         }
         boolean through = mode != 0;
-        if (travel.isAfter(LocalDate.now().plusDays(os.data.horizon(through, true)))) {
+        if (travel.isAfter(LocalDate.now().plusDays(booking.data.horizon(through, true)))) {
             return fail("发车日期超出可预约范围。");
         }
-        boolean appointment = travel.isAfter(LocalDate.now().plusDays(os.data.horizon(through, false)));
+        boolean appointment = travel.isAfter(LocalDate.now().plusDays(booking.data.horizon(through, false)));
         boolean withoutSeats = appointment || fare == FareKind.FREE;
         var legs = new ArrayList<ReservedLeg>();
         var firstLeg = leg(first, travel, seatClass, count, withoutSeats);
@@ -473,7 +475,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
         if (TicketOfficeModel.seats(train, seatClass, 1).isEmpty()) return null;
         if (withoutSeats) return new ReservedLeg(train, date, seatClass, List.of());
         var available = new ArrayList<>(ledger.availableSeats(train, date, seatClass, Integer.MAX_VALUE).stream()
-                .filter(seat -> !os.pendingSaleSeat(train, date, seat)).toList());
+                .filter(seat -> !booking.pendingSaleSeat(train, date, seat)).toList());
         if (available.size() < count) return null;
         var seats = new ArrayList<Seat>();
         if (seatClass.equals("硬卧")) {
@@ -494,7 +496,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
     }
 
     private String station(Field input) {
-        var station = os.data.station(value(input));
+        var station = booking.data.station(value(input));
         return station == null ? "" : station.name();
     }
 
@@ -508,7 +510,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
         adjustingBerths = false;
         if (!buildDraft()) return;
         page = Page.CUSTOMER;
-        values.put(Field.NAME, os.data.defaultCustomer(value(Field.CONTRACT), os.user));
+        values.put(Field.NAME, booking.data.defaultCustomer(value(Field.CONTRACT), os.user));
         focus(Field.NAME);
         notice = draft.appointment() ? "超出预售期，只登记预约，不锁定席位。" : "核对客户信息后确认订座。";
     }

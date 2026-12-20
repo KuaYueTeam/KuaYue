@@ -109,6 +109,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     private record Removal(Row row) { }
 
     private final KuaYueOsSession os;
+    private final BookingSession booking;
     private final KuaYueOsSession.Program program;
     private final String operator;
     private final Runnable returnToProgram;
@@ -148,33 +149,34 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
                         screen -> Size.of(Math.max(1, screen.width), Math.max(1, screen.height)))),
                 Component.literal(returnToProgram == null ? program.title() : "应急凭证"));
         this.os = os;
+        booking = os == null ? null : BookingSession.of(os);
         this.program = program;
         this.operator = operator;
         this.returnToProgram = returnToProgram;
-        if (program.equals(KuaYueOsSession.RESERVATION_ADMIN)) {
+        if (program.equals(BookingSession.RESERVATION_ADMIN)) {
             views = List.of(View.ORDERS, View.APPOINTMENTS, View.CANCELLED, View.WORKLOAD, View.CONTRACT_TOTALS,
                     View.PERIODS, View.CENTERS, View.PICKUP, View.CONTRACTS);
-        } else if (program.equals(KuaYueOsSession.DATA_MAINTENANCE)) {
+        } else if (program.equals(BookingSession.DATA_MAINTENANCE)) {
             views = List.of(View.STATIONS, View.CODES, View.TIMETABLE, View.FARES, View.QUOTAS,
                     View.PERIODS, View.CENTERS, View.PICKUP, View.CONTRACTS);
-        } else if (program.equals(KuaYueOsSession.ROUTES)) {
+        } else if (program.equals(BookingSession.ROUTES)) {
             views = List.of(View.ROUTES, View.JOURNEYS, View.ROUTE_DIFF);
-        } else if (program.equals(KuaYueOsSession.MONITOR)) {
+        } else if (program.equals(BookingSession.MONITOR)) {
             views = List.of(View.WINDOW_RIGHTS, View.HELD, View.ROLLS, View.DUPLICATES, View.SETTLEMENTS, View.AUDIT,
                     View.CLEANUP_LOG, View.SALE_STUBS, View.REFUND_STUBS, View.TRANSFER, View.MESSAGES);
-        } else if (program.equals(KuaYueOsSession.FLASH_REPORT)) {
+        } else if (program.equals(BookingSession.FLASH_REPORT)) {
             views = List.of(View.FLASH, View.EXPORTS);
-        } else if (program.equals(KuaYueOsSession.E_REPORTS)) {
+        } else if (program.equals(BookingSession.E_REPORTS)) {
             views = List.of(View.SALES_DAILY, View.REFUNDS_DAILY, View.EXPORTS);
-        } else if (program.equals(KuaYueOsSession.PLANS)) {
+        } else if (program.equals(BookingSession.PLANS)) {
             views = List.of(View.PLANS, View.INVENTORY, View.QUOTAS, View.TIMETABLE, View.WORKLOAD);
-        } else if (program.equals(KuaYueOsSession.TICKET_STOCK)) {
+        } else if (program.equals(BookingSession.TICKET_STOCK)) {
             views = List.of(View.ROLLS, View.SALES, View.SETTLEMENTS);
-        } else if (program.equals(KuaYueOsSession.FRONT_AUDIT)) {
+        } else if (program.equals(BookingSession.FRONT_AUDIT)) {
             views = List.of(View.SETTLEMENTS, View.SALES, View.AUDIT);
-        } else if (program.equals(KuaYueOsSession.REVENUE)) {
+        } else if (program.equals(BookingSession.REVENUE)) {
             views = List.of(View.REVENUE, View.SETTLEMENTS, View.REMITTANCE, View.SALES, View.VOUCHERS, View.SALES_DAILY, View.REFUNDS_DAILY);
-        } else if (program.equals(KuaYueOsSession.EMERGENCY)) {
+        } else if (program.equals(BookingSession.EMERGENCY)) {
             views = List.of(View.E_VOUCHERS, View.POS_VOUCHERS, View.TRAVEL_VOUCHERS);
         } else {
             views = List.of(View.TIMETABLE, View.FARES, View.INVENTORY, View.SEATS, View.SALES);
@@ -240,7 +242,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         TrsSkin.textIn(g, font, getTitle().getString() + "    101号窗口    " + operator, 9, 3, 16, TrsSkin.WHITE);
         KuaYueDesktop.paintWindowButtons(g, font, W, bounds.maximized());
         TrsSkin.closeButton(g, W - 17, 6, 12, 11, false);
-        if (program.equals(KuaYueOsSession.MONITOR)) {
+        if (program.equals(BookingSession.MONITOR)) {
             for (int slot = 0; slot < MONITOR_GROUPS.size(); slot++) {
                 var group = MONITOR_GROUPS.get(slot);
                 TrsSkin.button(g, font, group.name(), 8 + slot * 72, 24, 69, 18, true, group.views().contains(view));
@@ -254,8 +256,8 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
                 TrsSkin.button(g, font, viewOffset == 0 ? ">" : "<", 441, 24, 28, 18, true, false);
             }
         }
-        if (program.equals(KuaYueOsSession.MONITOR)) TrsSkin.rect(g, 7, 46, 465, 33, 0xFF606789);
-        int filterColor = program.equals(KuaYueOsSession.MONITOR) ? TrsSkin.WHITE : TrsSkin.BLACK;
+        if (program.equals(BookingSession.MONITOR)) TrsSkin.rect(g, 7, 46, 465, 33, 0xFF606789);
+        int filterColor = program.equals(BookingSession.MONITOR) ? TrsSkin.WHITE : TrsSkin.BLACK;
         String filter = report() != null ? "车站[F1]" : view == View.JOURNEYS ? "发到站[F1]" : "关键词[F1]";
         TrsSkin.textIn(g, font, filter, 9, 51, 17, filterColor);
         input(g, keyword, 71, 51, 146, focus == 0);
@@ -265,7 +267,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
                 ? "业务日期[F2]" : "发车日期[F2]", 224, 51, 17, filterColor);
         input(g, date, 302, 51, 83, focus == 1);
         TrsSkin.button(g, font, view == View.HELD ? "一次监控" : "查询[Enter]", 393, 51, 78, 17, true, false);
-        if (program.equals(KuaYueOsSession.MONITOR)) TrsSkin.text(g, font, view.title, 9, 69, TrsSkin.WHITE);
+        if (program.equals(BookingSession.MONITOR)) TrsSkin.text(g, font, view.title, 9, 69, TrsSkin.WHITE);
         paintTable(g);
         paintActions(g);
         if (editor != null) paintEditor(g);
@@ -329,11 +331,11 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         } else if (view == View.ROLLS) {
             TrsSkin.button(g, font, "票卷发放[F3]", 9, 313, 97, 19, true, false);
             TrsSkin.button(g, font, "收回[Del]", 150, 313, 86, 19, selected, false);
-            String next = os.administration.canPrint(1) ? os.ledger.nextTicketNo : "无可用票卷";
+            String next = booking.administration.canPrint(1) ? booking.ledger.nextTicketNo : "无可用票卷";
             TrsSkin.textIn(g, font, "下一票号 " + next, 243, 313, 19, TrsSkin.NAVY);
         } else if (view == View.SETTLEMENTS) {
             TrsSkin.button(g, font, "结账表[F4]", 78, 313, 75, 19, selected, false);
-            if (program.equals(KuaYueOsSession.REVENUE)) {
+            if (program.equals(BookingSession.REVENUE)) {
                 TrsSkin.button(g, font, "登记解款[F6]", 218, 313, 95, 19, selected, false);
             }
         } else if (voucherView()) {
@@ -355,7 +357,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
             TrsSkin.button(g, font, "压票返库", 111, 313, 75, 19,
                     selected && selected().key() instanceof TicketOfficeScreen.HeldTicket ticket && ticket.releasable(), false);
         }
-        TrsSkin.button(g, font, program.equals(KuaYueOsSession.MONITOR) ? "打印预览[F7]" : "报表预览[F7]",
+        TrsSkin.button(g, font, program.equals(BookingSession.MONITOR) ? "打印预览[F7]" : "报表预览[F7]",
                 375, 313, 95, 19, true, false);
         TrsSkin.text(g, font, font.plainSubstrByWidth(notice, 373), 10, 343, TrsSkin.NAVY);
         TrsSkin.textRight(g, font, "共 " + rows.size() + " 条", 467, 343, TrsSkin.NAVY);
@@ -493,7 +495,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     }
 
     private List<Row> loadRows() {
-        if (view.directory != null) return os.data.rows(view.directory).stream()
+        if (view.directory != null) return booking.data.rows(view.directory).stream()
                 .filter(values -> matches(values.toArray(String[]::new))).map(cells -> new Row(cells, null)).toList();
         if (isOrderView() || view == View.WORKLOAD || view == View.CONTRACT_TOTALS) return orderRows();
         if (view == View.SALES) return salesRows();
@@ -520,18 +522,18 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
                 if (view == View.FARES) {
                     result.add(row(null, train.number(), train.from(), train.to(), fare.seatClass(), money(fare.price())));
                 } else if (view == View.SEATS) {
-                    var available = new java.util.HashSet<>(os.ledger.availableSeats(train, day, fare.seatClass(),
+                    var available = new java.util.HashSet<>(booking.ledger.availableSeats(train, day, fare.seatClass(),
                             Integer.MAX_VALUE));
                     for (var seat : TicketOfficeModel.seats(train, fare.seatClass(), Integer.MAX_VALUE)) {
                         String route = train.from() + " → " + train.to();
                         if (matches(train.number(), route, fare.seatClass(), seat.coach(), seat.number())) {
                             result.add(row(null, train.number(), route, seat.coach(), seat.number(), seat.seatClass(),
-                                    available.contains(seat) ? "可售" : os.ledger.occupiedStatus(train, day, seat)));
+                                    available.contains(seat) ? "可售" : booking.ledger.occupiedStatus(train, day, seat)));
                         }
                     }
                 } else {
                     result.add(row(new Quota(train, day, fare), train.number(), train.from(), train.to(), fare.seatClass(),
-                            number(os.ledger.quota(train, day, fare)), number(os.ledger.remaining(train, day, fare))));
+                            number(booking.ledger.quota(train, day, fare)), number(booking.ledger.remaining(train, day, fare))));
                 }
             }
         }
@@ -552,29 +554,29 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     }
 
     private List<Row> administrationRows() {
-        if (voucherView()) return os.ledger.vouchers().reversed().stream()
+        if (voucherView()) return booking.ledger.vouchers().reversed().stream()
                 .filter(item -> (view == View.VOUCHERS || item.kind() == voucherKind()) && dateMatches(item.time().toLocalDate()))
                 .filter(item -> matches(item.number(), item.reference(), item.operator(), item.status()))
                 .map(item -> row(item, item.number(), item.reference(), item.kind().title, number(item.kind().copies),
                         item.operator(), item.status())).toList();
         return switch (view) {
-            case PLANS -> os.administration.plans().stream().filter(plan -> date.isBlank() || plan.date().equals(date))
+            case PLANS -> booking.administration.plans().stream().filter(plan -> date.isBlank() || plan.date().equals(date))
                     .filter(plan -> matches(plan.number(), plan.train().number(), plan.train().from(), plan.train().to(),
                             plan.fare().seatClass(), plan.usage(), plan.status().label))
                     .map(plan -> row(plan, plan.number(), plan.date(), plan.train().number(),
                             plan.train().from() + "→" + plan.train().to(), plan.fare().seatClass(), plan.usage(),
                             number(plan.quota()), plan.status().label)).toList();
-            case ROLLS -> os.administration.rolls().stream()
+            case ROLLS -> booking.administration.rolls().stream()
                     .filter(roll -> matches(roll.first(), roll.last(), roll.window(), roll.operator(), roll.state()))
                     .map(roll -> row(roll, roll.first(), roll.last(), roll.window(), roll.operator(), number(roll.consumed()),
                             number(roll.remaining()), roll.state())).toList();
-            case SETTLEMENTS -> os.administration.settlements().reversed().stream()
+            case SETTLEMENTS -> booking.administration.settlements().reversed().stream()
                     .filter(item -> dateMatches(item.time().toLocalDate()) && matches(item.operator(), item.shift(), item.window()))
                     .map(item -> row(item, item.time().format(CLOCK), item.window(), item.operator(), item.shift(),
                             number(item.tickets()), StationOperations.money(item.expected()), StationOperations.money(item.received()),
                             StationOperations.money(item.difference()))).toList();
             case REVENUE -> revenueRows();
-            case REMITTANCE -> os.administration.remittances().reversed().stream()
+            case REMITTANCE -> booking.administration.remittances().reversed().stream()
                     .filter(item -> dateMatches(item.time().toLocalDate()) && matches(item.number(), item.clerk(),
                             item.settlement().window(), item.settlement().operator(), item.note()))
                     .map(item -> row(item, item.number(), item.time().format(CLOCK), item.settlement().window(),
@@ -584,16 +586,16 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     }
 
     private List<Row> revenueRows() {
-        var events = os.ledger.events().stream().filter(event -> dateMatches(event.time().toLocalDate())
+        var events = booking.ledger.events().stream().filter(event -> dateMatches(event.time().toLocalDate())
                 && matches(event.station(), event.operator(), event.train(), event.reference())).toList();
         var totals = StationOperations.totals(events, event -> true);
-        var settlements = os.administration.settlements().stream().filter(item -> dateMatches(item.time().toLocalDate())
+        var settlements = booking.administration.settlements().stream().filter(item -> dateMatches(item.time().toLocalDate())
                 && matches("郑州", item.window(), item.operator())).toList();
         return List.of(total("售票", totals.sales()), total("退票（扣除纠错）", totals.refunds()), total("废票", totals.voids()),
                 total("票款净额", totals.net()),
                 row(null, "交班实收", "", StationOperations.money(settlements.stream().mapToLong(StationAdministration.Settlement::received).sum()), ""),
                 row(null, "交班差额", "", StationOperations.money(settlements.stream().mapToLong(StationAdministration.Settlement::difference).sum()), ""),
-                row(null, "登记解款", "", StationOperations.money(os.administration.remittances().stream()
+                row(null, "登记解款", "", StationOperations.money(booking.administration.remittances().stream()
                         .filter(item -> dateMatches(item.time().toLocalDate()) && matches("郑州", item.clerk(),
                                 item.settlement().window(), item.settlement().operator()))
                         .mapToLong(StationAdministration.Remittance::amount).sum()), ""));
@@ -604,12 +606,12 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     }
 
     private List<Row> routeRows() {
-        if (view == View.ROUTES) return os.operations.routes().stream()
+        if (view == View.ROUTES) return booking.operations.routes().stream()
                 .filter(route -> matches(route.from(), route.via(), route.to(), route.train(), route.label()))
                 .map(route -> row(route, route.from(), route.via(), route.to(), route.train(), route.label())).toList();
         if (view == View.ROUTE_DIFF) {
             try {
-                return os.operations.compareBackup(operationsRoot()).stream().map(difference -> {
+                return booking.operations.compareBackup(operationsRoot()).stream().map(difference -> {
                     var route = difference.route();
                     return row(route, route.from(), route.via(), route.to(), route.train(), route.label(), difference.status());
                 }).toList();
@@ -619,10 +621,10 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         }
         String[] stations = keyword.strip().split("[\\s,，→]+");
         if (stations.length != 2) throw new IllegalArgumentException("输入发站和到站，中间用空格隔开。");
-        var from = os.data.station(stations[0]);
-        var to = os.data.station(stations[1]);
+        var from = booking.data.station(stations[0]);
+        var to = booking.data.station(stations[1]);
         if (from == null || to == null) throw new IllegalArgumentException("无法识别发站或到站。");
-        return os.operations.findJourneys(from.name(), to.name(), WorkstationData.parseDate(effectiveDate())).stream()
+        return booking.operations.findJourneys(from.name(), to.name(), WorkstationData.parseDate(effectiveDate())).stream()
                 .map(journey -> row(journey, from.name(), journey.via(), to.name(), journey.numbers(),
                         journey.minutes() / 60 + "时" + journey.minutes() % 60 + "分")).toList();
     }
@@ -633,19 +635,19 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
                     ? List.of(row(null, "郑州站", "101", "本机售票", "正常")) : List.of();
             case HELD -> heldRows();
             case DUPLICATES -> duplicateRows();
-            case CLEANUP_LOG -> os.ledger.events().reversed().stream()
+            case CLEANUP_LOG -> booking.ledger.events().reversed().stream()
                     .filter(event -> event.kind() == BookingLedger.EventKind.MAINTENANCE)
                     .filter(event -> dateMatches(event.time().toLocalDate()) && matches(event.operator(), event.category(), event.reference()))
                     .map(event -> row(event, event.time().format(CLOCK), event.operator(), event.category(),
                             event.reference(), number(event.count()))).toList();
-            case SALE_STUBS -> os.ledger.tickets().reversed().stream()
+            case SALE_STUBS -> booking.ledger.tickets().reversed().stream()
                     .filter(ticket -> date.isBlank() || ticket.date().equals(effectiveDate()))
                     .filter(ticket -> matches(ticket.number(), ticket.train(), ticket.from(), ticket.to()))
                     .map(ticket -> row(ticket, ticket.number(), ticket.number().startsWith("W") ? "网络" : "郑州站",
                             ticket.train(), ticket.date(), ticket.from() + "→" + ticket.to(), ticket.coach(), ticket.seat(),
                             TicketOfficeModel.formatMoney(ticket.price()))).toList();
-            case REFUND_STUBS -> os.ledger.refunds().reversed().stream()
-                    .filter(refund -> (date.isBlank() || os.ledger.events().stream().anyMatch(event ->
+            case REFUND_STUBS -> booking.ledger.refunds().reversed().stream()
+                    .filter(refund -> (date.isBlank() || booking.ledger.events().stream().anyMatch(event ->
                             event.kind() == BookingLedger.EventKind.REFUND && event.reference().equals(refund.ticket().number())
                                     && dateMatches(event.time().toLocalDate())))
                             && matches(refund.ticket().number(), refund.ticket().train(), refund.ticket().from(), refund.ticket().to()))
@@ -654,21 +656,21 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
                             StationOperations.money(refund.fee()))).toList();
             case TRANSFER -> {
                 LocalDate day = WorkstationData.parseDate(effectiveDate());
-                long sales = os.ledger.events().stream().filter(event -> event.time().toLocalDate().equals(day)
+                long sales = booking.ledger.events().stream().filter(event -> event.time().toLocalDate().equals(day)
                         && event.kind() == BookingLedger.EventKind.ISSUE).count();
-                long refunds = os.ledger.events().stream().filter(event -> event.time().toLocalDate().equals(day)
+                long refunds = booking.ledger.events().stream().filter(event -> event.time().toLocalDate().equals(day)
                         && event.kind() == BookingLedger.EventKind.REFUND).count();
-                long reports = os.operations.exports().stream().filter(export -> export.date().equals(day)).count();
+                long reports = booking.operations.exports().stream().filter(export -> export.date().equals(day)).count();
                 yield List.of(row(null, day.toString(), Long.toString(sales), Long.toString(refunds), Long.toString(reports), "未连接"));
             }
-            case AUDIT -> os.ledger.events().reversed().stream().filter(event -> dateMatches(event.time().toLocalDate()))
+            case AUDIT -> booking.ledger.events().reversed().stream().filter(event -> dateMatches(event.time().toLocalDate()))
                     .filter(event -> matches(event.reference(), event.kind().label, event.operator(), event.train(), event.station()))
                     .map(event -> row(event, event.time().format(CLOCK), event.kind().label, event.reference(),
                             event.operator(), event.train(), number(event.count()), StationOperations.money(event.amount()))).toList();
-            case MESSAGES -> os.operations.messages().reversed().stream().filter(message -> dateMatches(message.time().toLocalDate()))
+            case MESSAGES -> booking.operations.messages().reversed().stream().filter(message -> dateMatches(message.time().toLocalDate()))
                     .filter(message -> matches(message.window(), message.sender(), message.text()))
                     .map(message -> row(message, message.time().format(CLOCK), message.sender(), message.window(), message.text())).toList();
-            case EXPORTS -> os.operations.exports().reversed().stream().filter(export -> dateMatches(export.date()))
+            case EXPORTS -> booking.operations.exports().reversed().stream().filter(export -> dateMatches(export.date()))
                     .filter(export -> matches(export.title(), export.station(), export.directory().getFileName().toString()))
                     .map(export -> row(export, export.time().format(CLOCK), export.title(), export.station(),
                             export.date().toString(), export.directory().getFileName().toString())).toList();
@@ -677,7 +679,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     }
 
     private List<Row> heldRows() {
-        var sale = os.saleWindow();
+        var sale = booking.saleWindow();
         if (sale == null) return List.of();
         return sale.heldTickets().stream()
                 .filter(ticket -> date.isBlank() || ticket.date().equals(effectiveDate()))
@@ -688,8 +690,8 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
 
     private List<Row> duplicateRows() {
         var counts = new java.util.LinkedHashMap<List<String>, Integer>();
-        for (var ticket : os.ledger.tickets()) {
-            if (os.ledger.findRefund(ticket.number()) != null || !ticket.coach().matches("[0-9]+")
+        for (var ticket : booking.ledger.tickets()) {
+            if (booking.ledger.findRefund(ticket.number()) != null || !ticket.coach().matches("[0-9]+")
                     || !ticket.seat().matches("[0-9][0-9A-Za-z]*")
                     || !date.isBlank() && !ticket.date().equals(effectiveDate())
                     || !matches(ticket.train(), ticket.from(), ticket.to(), ticket.coach(), ticket.seat())) continue;
@@ -721,7 +723,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
 
     private void releaseHeld() {
         var selected = selected();
-        var sale = os.saleWindow();
+        var sale = booking.saleWindow();
         if (selected == null || !(selected.key() instanceof TicketOfficeScreen.HeldTicket ticket) || sale == null) return;
         boolean released = sale.releaseHeldTicket(ticket);
         query();
@@ -743,13 +745,13 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
 
     private String reportStation() {
         if (keyword.isBlank()) return "郑州";
-        var station = os.data.station(keyword.strip());
+        var station = booking.data.station(keyword.strip());
         if (station == null) throw new IllegalArgumentException("请输入有效的车站名称或代码。");
         return station.name();
     }
 
     private List<Row> reportRows() {
-        var events = os.operations.events(WorkstationData.parseDate(effectiveDate()), reportStation(), report());
+        var events = booking.operations.events(WorkstationData.parseDate(effectiveDate()), reportStation(), report());
         var totals = StationOperations.totals(events, ignored -> true);
         var output = new ArrayList<Row>();
         if (view != View.REFUNDS_DAILY) {
@@ -772,13 +774,13 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
             if (report() != null) {
                 var day = WorkstationData.parseDate(effectiveDate());
                 var station = reportStation();
-                Path batch = os.operations.export(operationsRoot().resolve("outbox"), report(), day, station);
+                Path batch = booking.operations.export(operationsRoot().resolve("outbox"), report(), day, station);
                 query();
                 notice = "已生成明细和汇总：" + batch.getFileName();
             } else if (view == View.ROUTES || view == View.ROUTE_DIFF) {
-                os.operations.backup(operationsRoot());
-                os.ledger.recordAdministration(BookingLedger.EventKind.MAINTENANCE, "经由线表", operator, "",
-                        "备份", os.operations.routes().size());
+                booking.operations.backup(operationsRoot());
+                booking.ledger.recordAdministration(BookingLedger.EventKind.MAINTENANCE, "经由线表", operator, "",
+                        "备份", booking.operations.routes().size());
                 query();
                 notice = "经由备份已保存。";
             }
@@ -790,9 +792,9 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     private void restoreRoutes() {
         restoreConfirm = false;
         try {
-            os.operations.restore(operationsRoot());
-            os.ledger.recordAdministration(BookingLedger.EventKind.MAINTENANCE, "经由线表", operator, "",
-                    "恢复", os.operations.routes().size());
+            booking.operations.restore(operationsRoot());
+            booking.ledger.recordAdministration(BookingLedger.EventKind.MAINTENANCE, "经由线表", operator, "",
+                    "恢复", booking.operations.routes().size());
             query();
             notice = "已恢复经由线表。";
         } catch (IOException | RuntimeException e) {
@@ -801,7 +803,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     }
 
     private List<Row> orderRows() {
-        var orders = os.ledger.reservations().stream()
+        var orders = booking.ledger.reservations().stream()
                 .filter(order -> date.isBlank() || order.legs().getFirst().date().equals(date))
                 .filter(order -> matches(order.number(), order.contract(), order.operator(), order.customer(), order.pickup(),
                         order.legs().getFirst().train().number(), order.status())).toList();
@@ -829,14 +831,14 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
 
     private List<Row> salesRows() {
         var result = new ArrayList<Row>();
-        for (var ticket : os.ledger.tickets()) {
+        for (var ticket : booking.ledger.tickets()) {
             if ((date.isBlank() || ticket.date().equals(date)) && matches(ticket.number(), ticket.train(),
                     ticket.from(), ticket.to(), ticket.passengerName())) {
                 result.add(row(null, ticket.number(), ticket.train(), ticket.from() + " → " + ticket.to(),
                         ticket.seatClass(), money(ticket.price()), "已制"));
             }
         }
-        for (var refund : os.ledger.refunds()) {
+        for (var refund : booking.ledger.refunds()) {
             var ticket = refund.ticket();
             if ((date.isBlank() || ticket.date().equals(date)) && matches(ticket.number(), ticket.train(),
                     ticket.from(), ticket.to(), ticket.passengerName())) {
@@ -869,20 +871,20 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         var legs = new ArrayList<ReservedLeg>();
         for (var leg : order.legs()) {
             LocalDate day = WorkstationData.parseDate(leg.date());
-            if (day.isBefore(LocalDate.now()) || day.isAfter(LocalDate.now().plusDays(os.data.horizon(order.legs().size() > 1, false)))) {
+            if (day.isBefore(LocalDate.now()) || day.isAfter(LocalDate.now().plusDays(booking.data.horizon(order.legs().size() > 1, false)))) {
                 notice = "发车日期需在预售期内。";
                 return;
             }
             List<Seat> seats = order.fareKind().equals("免") ? List.of()
-                    : os.ledger.availableSeats(leg.train(), leg.date(), leg.seatClass(), Integer.MAX_VALUE).stream()
-                    .filter(seat -> !os.pendingSaleSeat(leg.train(), leg.date(), seat)).limit(order.quantity()).toList();
+                    : booking.ledger.availableSeats(leg.train(), leg.date(), leg.seatClass(), Integer.MAX_VALUE).stream()
+                    .filter(seat -> !booking.pendingSaleSeat(leg.train(), leg.date(), seat)).limit(order.quantity()).toList();
             if (!order.fareKind().equals("免") && seats.size() < order.quantity()) {
                 notice = "余票不足，保留原预约。";
                 return;
             }
             legs.add(new ReservedLeg(leg.train(), leg.date(), leg.seatClass(), seats));
         }
-        if (os.ledger.fulfillReservation(order, legs)) {
+        if (booking.ledger.fulfillReservation(order, legs)) {
             query();
             notice = order.number() + " 已转订座。";
         }
@@ -933,21 +935,21 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         try {
             if (view == View.QUOTAS) {
                 var quota = (Quota) editor.original().key();
-                os.ledger.setQuota(quota.train(), quota.date(), quota.fare(),
+                booking.ledger.setQuota(quota.train(), quota.date(), quota.fare(),
                         Integer.parseInt(editor.values().getFirst()));
             } else if (view == View.ROUTES) {
                 var values = editor.values();
                 var previous = editor.original() == null ? null : (StationOperations.Route) editor.original().key();
-                os.operations.saveRoute(previous, new StationOperations.Route(values.get(0).strip(), values.get(1).strip(),
+                booking.operations.saveRoute(previous, new StationOperations.Route(values.get(0).strip(), values.get(1).strip(),
                         values.get(2).strip(), values.get(3).strip().toUpperCase(Locale.ROOT), values.get(4).strip()));
             } else if (view == View.MESSAGES) {
-                os.operations.send(operator, editor.values().get(0).strip(), editor.values().get(1).strip());
+                booking.operations.send(operator, editor.values().get(0).strip(), editor.values().get(1).strip());
                 KuaYueOsSound.CHIMES.play();
             } else if (view == View.PLANS) {
                 var values = editor.values();
                 String number = values.get(1).strip().toUpperCase(Locale.ROOT);
-                var from = os.data.station(values.get(2).strip());
-                var to = os.data.station(values.get(3).strip());
+                var from = booking.data.station(values.get(2).strip());
+                var to = booking.data.station(values.get(3).strip());
                 if (from == null || to == null || number.isBlank()) throw new IllegalArgumentException("请填写车次和有效区间。");
                 var train = TicketOfficeModel.lookup(number, from.name(), to.name()).stream()
                         .filter(item -> item.number().equals(number)).findFirst()
@@ -955,29 +957,29 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
                 var fare = train.fares().stream().filter(item -> item.seatClass().equals(values.get(4).strip()))
                         .findFirst().orElseThrow(() -> new IllegalArgumentException("该车次没有这个席别。"));
                 var previous = editor.original() == null ? null : (StationAdministration.Plan) editor.original().key();
-                os.administration.savePlan(previous, values.get(0).strip(), train, fare, Integer.parseInt(values.get(6)),
+                booking.administration.savePlan(previous, values.get(0).strip(), train, fare, Integer.parseInt(values.get(6)),
                         values.get(5).strip(), operator);
             } else if (view == View.ROLLS) {
                 var values = editor.values();
-                os.administration.distribute(values.get(0).strip(), values.get(1).strip(), values.get(2).strip(), operator);
+                booking.administration.distribute(values.get(0).strip(), values.get(1).strip(), values.get(2).strip(), operator);
             } else if (view == View.SETTLEMENTS) {
                 var settlement = (StationAdministration.Settlement) editor.original().key();
                 long amount = new java.math.BigDecimal(editor.values().getFirst().strip()).movePointRight(2).longValueExact();
-                os.administration.postRemittance(settlement, operator, amount, editor.values().get(1).strip());
+                booking.administration.postRemittance(settlement, operator, amount, editor.values().get(1).strip());
             } else if (voucherView()) {
                 var values = editor.values();
                 String reference = values.getFirst().strip().toUpperCase(Locale.ROOT);
                 if (editor.original() == null) {
-                    var voucher = os.ledger.registerVoucher(reference, voucherKind(), values.get(1).strip(), operator);
+                    var voucher = booking.ledger.registerVoucher(reference, voucherKind(), values.get(1).strip(), operator);
                     detail = row(voucher, voucher.number());
                 } else {
                     var voucher = (BookingLedger.Voucher) editor.original().key();
                     long fee = new java.math.BigDecimal(values.get(1).strip()).movePointRight(2).longValueExact();
-                    var refund = os.ledger.completeVoucher(voucher, reference, fee, operator);
+                    var refund = booking.ledger.completeVoucher(voucher, reference, fee, operator);
                     if (refund == null) throw new IllegalArgumentException("核验失败，请检查票号、票款和待处理状态。");
                 }
             } else {
-                os.data.put(view.directory, editor.values());
+                booking.data.put(view.directory, editor.values());
             }
             editor = null;
             query();
@@ -1004,12 +1006,12 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         try {
             if (view == View.QUOTAS) {
                 var quota = (Quota) row.key();
-                os.ledger.clearQuota(quota.train(), quota.date(), quota.fare());
-            } else if (view == View.ROUTES) os.operations.deleteRoute((StationOperations.Route) row.key());
-            else if (view == View.PLANS) os.administration.withdraw((StationAdministration.Plan) row.key());
-            else if (view == View.ROLLS) os.administration.collect((StationAdministration.Roll) row.key());
-            else if (isOrderView()) os.ledger.cancelReservation((Reservation) row.key());
-            else os.data.remove(view.directory, row.cells());
+                booking.ledger.clearQuota(quota.train(), quota.date(), quota.fare());
+            } else if (view == View.ROUTES) booking.operations.deleteRoute((StationOperations.Route) row.key());
+            else if (view == View.PLANS) booking.administration.withdraw((StationAdministration.Plan) row.key());
+            else if (view == View.ROLLS) booking.administration.collect((StationAdministration.Roll) row.key());
+            else if (isOrderView()) booking.ledger.cancelReservation((Reservation) row.key());
+            else booking.data.remove(view.directory, row.cells());
             query();
             notice = "操作完成。";
         } catch (IllegalArgumentException e) {
@@ -1079,7 +1081,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     private void primaryAction() {
         if (view == View.PLANS && selected() != null) {
             try {
-                os.administration.apply((StationAdministration.Plan) selected().key());
+                booking.administration.apply((StationAdministration.Plan) selected().key());
                 query();
                 notice = "计划已执行，票额已更新。";
             } catch (IllegalArgumentException e) {
@@ -1096,7 +1098,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
             editorField = 0;
             replaceText = true;
             notice = "确认联网/POS已恢复、原票已核验后保存。";
-        } else if (view == View.SETTLEMENTS && program.equals(KuaYueOsSession.REVENUE) && selected() != null) {
+        } else if (view == View.SETTLEMENTS && program.equals(BookingSession.REVENUE) && selected() != null) {
             var settlement = (StationAdministration.Settlement) selected().key();
             editor = new Editor(List.of("现金解款(元)", "差额说明"),
                     new ArrayList<>(List.of(StationOperations.money(settlement.cash()), "")), selected());
@@ -1189,7 +1191,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
             }
         } else if (detail != null || print) {
             back();
-        } else if (program.equals(KuaYueOsSession.MONITOR) && inside(x, y, 8, 24, MONITOR_GROUPS.size() * 72, 18)) {
+        } else if (program.equals(BookingSession.MONITOR) && inside(x, y, 8, 24, MONITOR_GROUPS.size() * 72, 18)) {
             int slot = (int) ((x - 8) / 72);
             var group = MONITOR_GROUPS.get(slot);
             monitorMenu = new KuaYueContextMenu(font, 8 + slot * 72, 42, H,
@@ -1198,7 +1200,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
             var action = monitorMenu.action(x, y);
             monitorMenu = null;
             if (action != null) action.run();
-        } else if (!program.equals(KuaYueOsSession.MONITOR) && inside(x, y, 441, 24, 28, 18) && views.size() > 6) {
+        } else if (!program.equals(BookingSession.MONITOR) && inside(x, y, 441, 24, 28, 18) && views.size() > 6) {
             viewOffset = viewOffset == 0 ? 6 : 0;
         } else if (inside(x, y, 8, 24, shownViews() * 72, 18)) {
             choose(views.get(viewOffset + (int) ((x - 8) / 72)));

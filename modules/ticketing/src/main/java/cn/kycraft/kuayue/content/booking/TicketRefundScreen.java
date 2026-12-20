@@ -79,11 +79,11 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
     }
 
     TicketRefundScreen(KuaYueOsSession os, String operator) {
-        this(os.ledger, os, operator, null);
+        this(BookingSession.of(os).ledger, os, operator, null);
     }
 
     TicketRefundScreen(KuaYueOsSession os, String operator, Runnable emergencyReturn) {
-        this(os.ledger, os, operator, emergencyReturn);
+        this(BookingSession.of(os).ledger, os, operator, emergencyReturn);
     }
 
     private TicketRefundScreen(BookingLedger ledger, KuaYueOsSession os, String operator, Runnable emergencyReturn) {
@@ -140,7 +140,7 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
     public void onClose() {
         if (emergencyReturn != null) emergencyReturn.run();
         else if (os == null) super.onClose();
-        else os.close(KuaYueOsSession.REFUND);
+        else os.close(BookingSession.REFUND);
     }
 
     private final class Canvas extends ColorRectTexture {
@@ -160,7 +160,7 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
 
     private void paint(GuiGraphics g) {
         if (os == null) TrsSkin.desktop(g, width, height);
-        else KuaYueDesktop.paintBehindWindow(g, font, width, height, os, emergencyReturn == null ? KuaYueOsSession.REFUND : KuaYueOsSession.EMERGENCY);
+        else KuaYueDesktop.paintBehindWindow(g, font, width, height, os, emergencyReturn == null ? BookingSession.REFUND : BookingSession.EMERGENCY);
         paintWindow(g, true);
     }
 
@@ -614,7 +614,7 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
             return true;
         }
         if (os != null && y >= 6 && y < 17 && x >= W - 41 && x < W - 17) {
-            if (x < W - 29) os.minimize(emergencyReturn == null ? KuaYueOsSession.REFUND : KuaYueOsSession.EMERGENCY);
+            if (x < W - 29) os.minimize(emergencyReturn == null ? BookingSession.REFUND : BookingSession.EMERGENCY);
             else toggleMaximized();
             return true;
         }

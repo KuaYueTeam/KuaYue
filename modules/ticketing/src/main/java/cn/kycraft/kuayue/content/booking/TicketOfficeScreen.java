@@ -158,7 +158,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     private enum DialogKind {
-        MESSAGE, CONFIRM, SEAT, PAY, TICKET, ABOUT, SHIFT, CARD_METHOD, CARD_DEBIT, CARD_SUCCESS, CARD_COMPLETE;
+        MESSAGE, CONFIRM, SEAT, PAY, ABOUT, SHIFT, CARD_METHOD, CARD_DEBIT, CARD_SUCCESS, CARD_COMPLETE;
 
         boolean isCardPayment() {
             return this == CARD_METHOD || this == CARD_DEBIT || this == CARD_SUCCESS || this == CARD_COMPLETE;
@@ -279,6 +279,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     private final List<GridRow> rows = new ArrayList<>();
     private final BookingLedger ledger;
     private final KuaYueOsSession os;
+    private final BookingSession booking;
     private final boolean refundLogin;
     private final KuaYueOsSession.Program workstation;
     private final List<Issued> issued;
@@ -319,7 +320,6 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     private final String[] shiftEntries = new String[CASH_LABELS.length + SHIFT_LABELS.length];
     private int shiftField;
     private boolean shiftSelectAll;
-    private String ticketPreviewNo;
     private int ticketPreviewRow = -1;
 
     private Child child = Child.NONE;
@@ -368,7 +368,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     TicketOfficeScreen(KuaYueOsSession os) {
-        this(os.ledger, false, os);
+        this(BookingSession.of(os).ledger, false, os);
     }
 
     static TicketOfficeScreen refundLogin(BookingLedger ledger) {
@@ -376,21 +376,21 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     static TicketOfficeScreen refundLogin(KuaYueOsSession os) {
-        return new TicketOfficeScreen(os.ledger, true, os);
+        return new TicketOfficeScreen(BookingSession.of(os).ledger, true, os);
     }
 
     static TicketOfficeScreen reservationLogin(KuaYueOsSession os) {
-        return workstationLogin(os, KuaYueOsSession.RESERVATION);
+        return workstationLogin(os, BookingSession.RESERVATION);
     }
 
     static TicketOfficeScreen emergencyLogin(KuaYueOsSession os) {
-        return workstationLogin(os, KuaYueOsSession.EMERGENCY);
+        return workstationLogin(os, BookingSession.EMERGENCY);
     }
 
-    private boolean emergency() { return KuaYueOsSession.EMERGENCY.equals(workstation); }
+    private boolean emergency() { return BookingSession.EMERGENCY.equals(workstation); }
 
     static TicketOfficeScreen workstationLogin(KuaYueOsSession os, KuaYueOsSession.Program program) {
-        return new TicketOfficeScreen(os.ledger, false, program, os);
+        return new TicketOfficeScreen(BookingSession.of(os).ledger, false, program, os);
     }
 
     private TicketOfficeScreen(BookingLedger ledger, boolean refundLogin, KuaYueOsSession os) {
@@ -403,6 +403,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 Component.literal(workstation != null ? workstation.title() : refundLogin ? "退票窗口" : "售票窗口"));
         this.ledger = ledger;
         this.os = os;
+        booking = os == null ? null : BookingSession.of(os);
         this.refundLogin = refundLogin;
         this.workstation = workstation;
         if (emergency()) seatFilter = "无座";
@@ -726,7 +727,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         if (access == Access.LOGIN && refundLogin) {
             passwordInput.setLength(0);
             if (os == null) Minecraft.getInstance().setScreen(new TicketRefundScreen(ledger));
-            else os.finishRefundLogin(operatorId);
+            else booking.finishRefundLogin(operatorId);
             return;
         }
         if (access == Access.LOGIN && workstation != null) {
@@ -737,8 +738,8 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 var viewport = KuaYueDesktop.viewport(width, height);
                 originX = viewport.clampAppX(originX, 3, W - 6);
                 originY = viewport.clampAppY(originY, 3);
-            } else if (workstation.equals(KuaYueOsSession.RESERVATION)) os.finishReservationLogin(operatorId);
-            else os.finishWorkstationLogin(workstation, operatorId);
+            } else if (workstation.equals(BookingSession.RESERVATION)) booking.finishReservationLogin(operatorId);
+            else booking.finishWorkstationLogin(workstation, operatorId);
             return;
         }
         var code = com.google.common.hash.Hashing.sha256().hashUnencodedChars(passwordInput);
@@ -1490,10 +1491,6 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 width = 210;
                 height = 108;
             }
-            case TICKET -> {
-                width = 300;
-                height = 234;
-            }
             case ABOUT -> {
                 width = 286;
                 height = 130;
@@ -1545,7 +1542,6 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         switch (dialog) {
             case SEAT -> paintSeatBody(graphics, x, body, width, height);
             case PAY -> paintPayBody(graphics, x, body, width, height);
-            case TICKET -> paintTicketBody(graphics, x, body, width);
             case ABOUT -> paintAboutBody(graphics, x, body, width);
             default -> paintMessageBody(graphics, x, body, width, height);
         }
@@ -1665,149 +1661,6 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         TrsSkin.text(graphics, font, "找 零:", x + 14, y + 44, TrsSkin.BLACK);
         TrsSkin.text(graphics, font, TicketOfficeModel.formatMoney(paid - dialogAmount), x + 62, y + 44,
                 paid >= dialogAmount ? TrsSkin.NAVY : TrsSkin.RED);
-    }
-
-    private void paintTicketBody(GuiGraphics graphics, float x, float y, float width) {
-        Issued ticket = issued.isEmpty() ? null : issued.get(issued.size() - 1);
-        if (ticket == null) {
-            TrsSkin.textCentered(graphics, font, "没有可预览的车票。", x + width / 2f, y + 20, TrsSkin.BLACK);
-            return;
-        }
-        float cardX = x + 12;
-        float cardY = y + 4;
-        float cardW = width - 24;
-        float left = cardX + 12;
-        float center = cardX + cardW / 2;
-        float right = cardX + cardW - 12;
-        BookingLedger.Connection connection = ledger.connection(ticket.number());
-        boolean through = connection != null;
-        String destination = through ? connection.train().to() : ticket.to();
-        TicketOfficeModel.ThroughTicketExample example = through
-                ? TicketOfficeModel.throughTicketExample(ticket.train(), ticket.from(), ticket.to(), destination) : null;
-        int detailOffset = through ? 12 : 0;
-        TrsSkin.rect(graphics, cardX, cardY, cardW, 166 + detailOffset, TrsSkin.WHITE);
-        TrsSkin.outline(graphics, cardX, cardY, cardW, 166 + detailOffset, TrsSkin.GRID);
-        TrsSkin.text(graphics, font, ticket.number(), left, cardY + 9, TrsSkin.TICKET_RED);
-        if (through) {
-            String issuer = example != null ? example.issuer() : "郑州站";
-            TrsSkin.textRight(graphics, font, issuer + " 售", right, cardY + 9, TrsSkin.SILVER_DARK);
-        }
-
-        String stationSuffix = example != null ? "" : "站";
-        paintTicketRouteText(graphics, ticket.from() + stationSuffix, cardX + 56, cardY + 26);
-        paintTicketRouteText(graphics, through ? ticket.train() + "次" : ticket.train(), center, cardY + 26);
-        paintTicketRouteText(graphics, destination + stationSuffix, cardX + cardW - 56, cardY + 26);
-        TrsSkin.hline(graphics, center - 20, cardY + 42, 40, TrsSkin.BLACK);
-        TrsSkin.textCentered(graphics, font, TicketOfficeModel.stationByName(ticket.from()).pinyin(),
-                cardX + 56, cardY + 44, TrsSkin.SILVER_DARK);
-        TrsSkin.textCentered(graphics, font, TicketOfficeModel.stationByName(destination).pinyin(),
-                cardX + cardW - 56, cardY + 44, TrsSkin.SILVER_DARK);
-        if (through) {
-            String trainType = throughTierName(connection.tier());
-            TrsSkin.text(graphics, font, "（经由" + connection.routeLabel() + "）",
-                    left, cardY + 56, TrsSkin.BLACK);
-            TrsSkin.textRight(graphics, font, "（" + trainType + "至" + destination + "）",
-                    right, cardY + 56, TrsSkin.BLACK);
-        }
-
-        LocalDate departure = LocalDate.parse(ticket.date(), DateTimeFormatter.BASIC_ISO_DATE);
-        String seat = ticket.coach().equals("-") ? "-" : ticket.coach() + "车" + ticket.seat() + "号";
-        TrsSkin.text(graphics, font, departure.format(DateTimeFormatter.ofPattern("yyyy年MM月dd日"))
-                + " " + ticket.depart() + "开", left, cardY + 59 + detailOffset, TrsSkin.BLACK);
-        TrsSkin.textRight(graphics, font, seat, right, cardY + 59 + detailOffset, TrsSkin.BLACK);
-        String price = through ? String.format(Locale.ROOT, "%.2f", ticket.price())
-                : TicketOfficeModel.formatMoney(ticket.price());
-        TrsSkin.text(graphics, font, "￥" + price + "元", left, cardY + 73 + detailOffset, TrsSkin.BLACK);
-        if (!ticket.fareMark().isEmpty()) {
-            paintTicketFareMark(graphics, ticket.fareMark(), center, cardY + 77 + detailOffset);
-        }
-        String seatClass = ticket.seatClass().equals("不占席") ? "-" : ticket.seatClass();
-        if (through) seatClass += "  至" + ticket.to();
-        TrsSkin.textRight(graphics, font, seatClass, right, cardY + 73 + detailOffset, TrsSkin.BLACK);
-        String travelNotice = example != null ? "限乘当日当次车  在" + example.validityDays() + "日内到有效"
-                : through ? "首段限乘当日当次车，换乘时办理签证" : "限乘当日当次车";
-        TrsSkin.text(graphics, font, travelNotice, left, cardY + 88 + detailOffset, TrsSkin.BLACK);
-        paintTicketFooter(graphics, ticket, left, right, cardY + 104 + detailOffset,
-                example == null ? "郑州站售" : example.issuer() + "售");
-    }
-
-    private void paintTicketFooter(GuiGraphics graphics, Issued ticket, float left, float right, float y, String seller) {
-        String maskedId = "";
-        if (ticket.passengerId() != null) {
-            String[] groups = ticket.passengerId().toString().split("-");
-            groups[2] = "****";
-            groups[3] = "****";
-            maskedId = String.join("-", groups) + "  ";
-        }
-        String identity = maskedId + ticket.passengerName();
-        float boxWidth = right - left - 50;
-        float textScale = Math.min(1f, boxWidth / Math.max(1, font.width(identity)));
-        var pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(left, y + 1, 0);
-        pose.scale(textScale, textScale, 1f);
-        TrsSkin.text(graphics, font, identity, 0, 0, TrsSkin.BLACK);
-        pose.popPose();
-
-        float boxTop = y + 14;
-        int boxHeight = 28;
-        for (int offset = 0; offset < boxWidth; offset += 6) {
-            float dash = Math.min(4, boxWidth - offset);
-            TrsSkin.hline(graphics, left + offset, boxTop, dash, TrsSkin.BLACK);
-            TrsSkin.hline(graphics, left + offset, boxTop + boxHeight - 1, dash, TrsSkin.BLACK);
-        }
-        for (int offset = 0; offset < boxHeight; offset += 6) {
-            int dash = Math.min(4, boxHeight - offset);
-            TrsSkin.vline(graphics, left, boxTop + offset, dash, TrsSkin.BLACK);
-            TrsSkin.vline(graphics, left + boxWidth - 1, boxTop + offset, dash, TrsSkin.BLACK);
-        }
-        float center = left + boxWidth / 2;
-        TrsSkin.textCentered(graphics, font, "买票请到12306  发货请到95306", center, boxTop + 4, TrsSkin.BLACK);
-        TrsSkin.textCentered(graphics, font, "中国铁路祝您旅途愉快", center, boxTop + 16, TrsSkin.BLACK);
-        TrsSkin.text(graphics, font, ticket.orderNumber() + ticket.number(), left, y + 49, TrsSkin.BLACK);
-        TrsSkin.textRight(graphics, font, seller, right, y + 49, TrsSkin.BLACK);
-        paintTicketCodeDecoration(graphics, right - 38, y + 2, ticket.number());
-    }
-
-    private void paintTicketCodeDecoration(GuiGraphics graphics, float x, float y, String ticketNumber) {
-        // Decorative pixel pattern. It carries no encoded ticket or passenger data.
-        var pattern = new java.util.Random(ticketNumber.hashCode());
-        for (int row = 0; row < 19; row++) {
-            for (int column = 0; column < 19; column++) {
-                if ((row < 7 && (column < 7 || column >= 12)) || (row >= 12 && column < 7)) continue;
-                if (pattern.nextBoolean()) TrsSkin.rect(graphics, x + column * 2, y + row * 2, 2, 2, TrsSkin.BLACK);
-            }
-        }
-        for (int corner = 0; corner < 3; corner++) {
-            float px = x + (corner == 1 ? 26 : 0);
-            float py = y + (corner == 2 ? 26 : 0);
-            TrsSkin.rect(graphics, px, py, 12, 12, TrsSkin.BLACK);
-            TrsSkin.rect(graphics, px + 2, py + 2, 8, 8, TrsSkin.WHITE);
-            TrsSkin.rect(graphics, px + 4, py + 4, 4, 4, TrsSkin.BLACK);
-        }
-    }
-
-    private void paintTicketRouteText(GuiGraphics graphics, String value, float center, float y) {
-        var pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(center, y, 0);
-        pose.scale(1.5f, 1.5f, 1f);
-        TrsSkin.textCentered(graphics, font, value, 0, 0, TrsSkin.BLACK);
-        pose.popPose();
-    }
-
-    private void paintTicketFareMark(GuiGraphics graphics, String mark, float center, float y) {
-        for (int dy = -7; dy <= 7; dy++) {
-            int outer = (int) Math.sqrt(56 - dy * dy);
-            if (Math.abs(dy) >= 7) {
-                TrsSkin.hline(graphics, center - outer, y + dy, outer * 2 + 1, TrsSkin.BLACK);
-            } else {
-                int inner = (int) Math.sqrt(42 - dy * dy);
-                TrsSkin.hline(graphics, center - outer, y + dy, outer - inner + 1, TrsSkin.BLACK);
-                TrsSkin.hline(graphics, center + inner, y + dy, outer - inner + 1, TrsSkin.BLACK);
-            }
-        }
-        TrsSkin.textInCentered(graphics, font, mark, center, y - 7, 15, TrsSkin.BLACK);
     }
 
     private static final float SHIFT_X = (W - 430) / 2;
@@ -2141,16 +1994,16 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 if (pendingCount() > 0) {
                     message("提示", List.of("请先印票或取消待制车票，再进入退票。"));
                 } else if (emergency()) {
-                    os.showEmergencyRefund(this, operatorId);
+                    booking.showEmergencyRefund(this, operatorId);
                 } else if (os != null) {
-                    os.open(KuaYueOsSession.REFUND);
+                    os.open(BookingSession.REFUND);
                 } else {
                     Minecraft.getInstance().setScreen(refundLogin(ledger));
                 }
             }
             case EMERGENCY_VOUCHER -> {
                 if (pendingCount() > 0) message("提示", List.of("请先结束当前出票业务。"));
-                else os.showEmergencyVouchers(this, operatorId);
+                else booking.showEmergencyVouchers(this, operatorId);
             }
             case EMERGENCY_EXIT -> {
                 if (pendingCount() > 0) {
@@ -2158,8 +2011,8 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 } else if (!issued.isEmpty()) {
                     openShiftForm();
                 } else {
-                    os.close(KuaYueOsSession.EMERGENCY);
-                    os.open(KuaYueOsSession.SALE);
+                    os.close(BookingSession.EMERGENCY);
+                    os.open(BookingSession.SALE);
                 }
             }
             case CHANGE, VISA -> message("提示", List.of("该业务需在退票／签证窗口办理。"));
@@ -2452,7 +2305,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
             GridRow coupon = new GridRow(date, route, row.seat, mode, row.fareKind, row.price() + prepaid);
             coupon.fareMark = row.fareMark;
             coupon.connection = new BookingLedger.Connection(onward, nextDate, tier, prepaid,
-                    os == null ? TicketOfficeModel.throughRouteLabel(route, onward) : os.operations.routeLabel(route, onward));
+                    os == null ? TicketOfficeModel.throughRouteLabel(route, onward) : booking.operations.routeLabel(route, onward));
             through.add(coupon);
         }
         return through;
@@ -2597,7 +2450,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
 
     private KuaYueOsSession.Program program() {
         if (workstation != null) return workstation;
-        return refundLogin ? KuaYueOsSession.REFUND : KuaYueOsSession.SALE;
+        return refundLogin ? BookingSession.REFUND : BookingSession.SALE;
     }
 
     boolean pendingSeat(Train train, String date, Seat seat) {
@@ -2609,14 +2462,18 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     private List<Seat> allocatableSeats(Train train, String date, String seatClass, int limit) {
         if (os == null) return ledger.availableSeats(train, date, seatClass, limit);
         return ledger.availableSeats(train, date, seatClass, Integer.MAX_VALUE).stream()
-                .filter(seat -> !os.pendingSaleSeat(train, date, seat, this)).limit(limit).toList();
+                .filter(seat -> !booking.pendingSaleSeat(train, date, seat, this)).limit(limit).toList();
     }
 
     private String displayNextTicket() {
-        return os != null && !os.administration.canPrint(1) ? "无票卷" : ledger.nextTicketNo;
+        return os != null && !booking.administration.canPrint(1) ? "无票卷" : ledger.nextTicketNo;
     }
 
     private void print() {
+        if (booking != null && booking.printing) {
+            message("提示", List.of("打印机正在制票，请稍候。"));
+            return;
+        }
         List<GridRow> pending = new ArrayList<>();
         for (GridRow row : rows) {
             if (row.selected && !row.issued) {
@@ -2632,40 +2489,67 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
             message("票额变更", List.of("部分席位已不可用，请重新取票。"));
             return;
         }
-        if (os != null && !os.administration.canPrint(pending.size())) {
+        if (os != null && !booking.administration.canPrint(pending.size())) {
             message("票卷不足", List.of("请先在票卷管理为101号窗口发放票卷。"));
             return;
         }
-        ticketNo = ledger.nextTicketNo;
-        String orderNumber = ledger.nextOrderNumber();
         var minecraft = Minecraft.getInstance();
         var player = minecraft.player;
-        var passengerId = player == null ? minecraft.getUser().getProfileId() : player.getUUID();
-        String passengerName = player == null ? minecraft.getUser().getName() : player.getGameProfile().getName();
-        for (GridRow row : pending) {
-            row.issued = true;
-            row.ticketNo = ticketNo;
-            row.selected = false;
-            ledger.issue(new Issued(ticketNo, row.date, row.train.number(), row.from, row.to, row.train.depart(),
-                    row.seat.coach(), row.seat.number(), row.seat.seatClass(), row.price(),
-                    row.ticketKind(), row.fareMark, emergency() ? "应急已制" : "已制", orderNumber, passengerId, passengerName), operatorId, "郑州");
-            ledger.link(ticketNo, row.connection, row.original, row.relation);
-            if (cardPaid) ledger.recordCardPayment(ticketNo);
-            ledger.nextTicketNo = nextTicketNo(ticketNo);
-            if (os != null) os.administration.printed(ticketNo);
-            ticketNo = ledger.nextTicketNo;
-            shiftTickets++;
-            shiftMoney += row.price();
-        }
-        ticketPreviewNo = issued.get(issued.size() - 1).number();
-        openDialog(DialogKind.TICKET, "制票", List.of());
-        if (mode == TicketOfficeModel.Mode.NORMAL) {
-            focusEntry(Entry.TRAIN);
+        var computer = os == null ? null : os.computerPosition();
+        if (player == null || !TicketPrinting.hasPrinter(player, computer)) {
+            message("打印机未连接", List.of("请在当前电脑右侧放置软纸票打印机。"));
             return;
         }
-        // The original jumps straight into the cash box after the stub comes out of the printer.
-        active = Entry.MONEY;
-        carets.put(Entry.MONEY, values.get(Entry.MONEY).length());
+        if (pending.size() > TicketPrinting.MAX_BATCH) {
+            message("提示", List.of("单次制票数量不能超过 " + TicketPrinting.MAX_BATCH + " 张。"));
+            return;
+        }
+        String number = ledger.nextTicketNo;
+        String orderNumber = ledger.nextOrderNumber();
+        var records = new ArrayList<Issued>();
+        var physicalTickets = new net.minecraft.nbt.ListTag();
+        for (GridRow row : pending) {
+            var record = new Issued(number, row.date, row.train.number(), row.from, row.to, row.train.depart(),
+                    row.seat.coach(), row.seat.number(), row.seat.seatClass(), row.price(), row.ticketKind(),
+                    row.fareMark, emergency() ? "应急已制" : "已制", orderNumber, player.getUUID(),
+                    player.getGameProfile().getName());
+            records.add(record);
+            physicalTickets.add(PaperTicketData.snapshot(record, row.connection));
+            number = nextTicketNo(number);
+        }
+        boolean paidByCard = cardPaid;
+        booking.printing = true;
+        if (!TicketPrinting.Client.send(computer, physicalTickets, error -> {
+            booking.printing = false;
+            if (!error.isEmpty()) {
+                message("制票失败", List.of(error));
+                return;
+            }
+            for (int index = 0; index < pending.size(); index++) {
+                GridRow row = pending.get(index);
+                Issued ticket = records.get(index);
+                row.issued = true;
+                row.ticketNo = ticket.number();
+                row.selected = false;
+                ledger.issue(ticket, operatorId, "郑州");
+                ledger.link(ticket.number(), row.connection, row.original, row.relation);
+                if (paidByCard) ledger.recordCardPayment(ticket.number());
+                booking.administration.printed(ticket.number());
+                ledger.nextTicketNo = nextTicketNo(ticket.number());
+                shiftTickets++;
+                shiftMoney += row.price();
+            }
+            ticketNo = ledger.nextTicketNo;
+            if (mode == TicketOfficeModel.Mode.NORMAL) focusEntry(Entry.TRAIN);
+            else {
+                active = Entry.MONEY;
+                carets.put(Entry.MONEY, values.get(Entry.MONEY).length());
+            }
+            KuaYueOsSound.NOTIFY.play();
+        })) {
+            booking.printing = false;
+            message("制票失败", List.of("服务器未启用车票打印功能。"));
+        }
     }
 
     private void toggleTicketSelection(GridRow row) {
@@ -2880,7 +2764,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     private void finishShift() {
-        if (os != null) os.administration.settle(operatorId,
+        if (os != null) booking.administration.settle(operatorId,
                 emergency() ? "应急" : nightShift ? "夜班" : "白班",
                 issued.size(), Math.round(issued.stream().mapToDouble(Issued::price).sum() * 100),
                 Math.round(shiftCash * 100), Math.round(shiftNonCash() * 100), Math.round(shiftTotal() * 100), emergency());
@@ -2931,12 +2815,11 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         dialogOptions = options;
         dialogIndex = 0;
         dialogHasCancel = true;
-        dialogConfirmLabel = kind == DialogKind.TICKET ? "打印" : "确定";
+        dialogConfirmLabel = "确定";
         dialogAmount = pendingMoney();
         dialogAction = switch (kind) {
             case SEAT -> Action.NONE;
             case PAY -> Action.NONE;
-            case TICKET -> Action.NONE;
             case SHIFT -> Action.SHIFT;
             default -> Action.NONE;
         };

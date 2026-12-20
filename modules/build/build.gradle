@@ -16,6 +16,7 @@ def integratedModules = [
         ':modules:coupling',
         ':modules:train-parts',
         ':modules:ui',
+        ':modules:ticketing',
         ':modules:scheduling',
         ':modules:tech-tree',
         ':modules:signage',
