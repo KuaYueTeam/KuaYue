@@ -35,7 +35,7 @@ def pluginVersion = providers.gradleProperty('latticeGradlePluginVersion').getOr
 
 if (!useLocal && !useMavenLocal) {
     if (!mavenUrl) {
-        throw new GradleException('Remote Lattice mode requires latticeMavenUrl; for example -PlatticeMavenUrl=https://maven.kycraft.cn/release/. No local-source fallback will be used.')
+        throw new GradleException('Remote Lattice mode requires latticeMavenUrl; for example -PlatticeMavenUrl=https://maven.kycraft.cn/maven/releases/. No local-source fallback will be used.')
     }
     def uri
     try {

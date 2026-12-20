@@ -34,8 +34,10 @@ Build, Preview, Test & Publish (`:modules:build`)
 - **Full-mod preview client**: `./gradlew :modules:build:runClient`
 - **Build & verify installable JAR** (runs all integrated module checks and JAR validation): `./gradlew :modules:build:build`
 - **Combined headless integration test**: `./gradlew :modules:build:integrationTest`
-- **Inspect publication policy**: `./gradlew :modules:build:printPublicationPolicy -PkuayueChannel=alpha -PkuayueSerial=1`
+- **Inspect publication policy**: `./gradlew :distribution:printPublicationPolicy -PkuayueChannel=alpha -PkuayueSerial=1`
+- **Write nightly publication plan**: `./gradlew :distribution:writeNightlyPlan -PkuayueChannel=nightly -PkuayueSourceSha=<40-char KuaYue SHA> -PkuayueLatticeSourceSha=<40-char Lattice SHA> -PkuayueBuildId=<KuaYue SHA> -PkuayueNightlyPlanFile=build/nightly-plan.json`
 - **Publish to local Maven** (for verification): `./gradlew :modules:build:publishToMavenLocal -PkuayueChannel=alpha -PkuayueSerial=1`
 - **Publish to channel Maven repository** (`nightly`, `alpha`, `beta`, `rc`, `internal`, `release`):
   - Local staging: `./gradlew :modules:build:publish -PkuayueChannel=alpha -PkuayueSerial=1 -PkuayueStagingDir=modules/build/build/staging-repo`
   - Remote Reposilite (requires `KUAYUE_MAVEN_USERNAME` and `KUAYUE_MAVEN_PASSWORD`): `./gradlew :modules:build:publish -PkuayueChannel=release`
+  - Repository slugs follow Lattice: `nightly -> https://maven.kycraft.cn/maven/nightly/`, `alpha/beta/rc -> .../maven/snapshots/`, `internal -> .../maven/internal/`, `release -> .../maven/releases/`.
