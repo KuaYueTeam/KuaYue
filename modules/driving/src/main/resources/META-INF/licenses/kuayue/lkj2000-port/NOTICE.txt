@@ -1,0 +1,5 @@
+Cab and LKJ2000 port from KuaYueTeam/NeoKuayue e9892655.
+Original Java/TSX code: Copyright (c) 2024 KasugaLibGroup, MIT.
+Original models, textures and audio: NeoKuayue contributors, CC BY-SA 4.0.
+The geometry texture reference and native Java/LDLib presentation have been adapted.
+See docs/lkj2000/port-assets.json and PORT.md for provenance and port boundaries.

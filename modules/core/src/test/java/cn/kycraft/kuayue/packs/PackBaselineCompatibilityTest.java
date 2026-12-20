@@ -59,12 +59,11 @@ class PackBaselineCompatibilityTest {
 
     private static Map<String, String> configuredVersions(Path root) throws IOException {
         Properties mod = properties(root.resolve("gradle.properties"));
-        Properties library = properties(root.resolve("../KasugaLibNext/gradle.properties"));
         return Map.of(
                 "minecraft", mod.getProperty("minecraft_version"),
                 "neoforge", mod.getProperty("neo_version"),
                 "kuayue", mod.getProperty("mod_version"),
-                "lattice", library.getProperty("mod_version"),
+                "lattice", System.getProperty("kuayue.test.latticeVersion"),
                 "create", mod.getProperty("create_version").split("-", 2)[0]
         );
     }

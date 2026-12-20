@@ -17,6 +17,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: KasugaLibGroup/KasugaLibNext
+          # The signal branch uses the matching Lattice train-device APIs.
+          ref: ${{ (github.head_ref || github.ref_name) == 'feat/signal-system' && 'feat/signal-system' || 'master' }}
           fetch-depth: 0
           fetch-tags: true
           path: KasugaLibNext
@@ -59,3 +61,10 @@ jobs:
       - name: Run clean published JAR launch check
         working-directory: KuaYue
         run: ./gradlew :modules:build:publishedJarCheck -PlatticeDependencyMode=on -PlatticeMavenLocal=false --no-daemon
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: kuayue-distribution
+          path: KuaYue/distribution/build/libs/*.jar
+          if-no-files-found: error

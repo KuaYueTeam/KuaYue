@@ -1,0 +1,377 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import com.google.gson.*;
+
+import net.minecraft.nbt.CompoundTag;
+
+import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** Versioned compiler-product format, separate from editable project and live state. */
+final class RelayPlanCodec {
+    static final int VERSION = 1;
+    private static final Gson JSON =
+            new GsonBuilder()
+                    .enableComplexMapKeySerialization()
+                    .registerTypeHierarchyAdapter(GraphType.class, new Shapes())
+                    .create();
+
+    private RelayPlanCodec() {}
+
+    static CompoundTag encode(RelayPlan plan) {
+        var root = new CompoundTag();
+        root.putInt("Version", VERSION);
+        root.putByteArray(
+                "Definition", JSON.toJson(plan.definition()).getBytes(StandardCharsets.UTF_8));
+        root.put("Source", plan.source());
+        return root;
+    }
+
+    static RelayPlan decode(CompoundTag root) {
+        if (root.getInt("Version") != VERSION)
+            throw new IllegalArgumentException(
+                    "Unsupported compiled interlocking version " + root.getInt("Version"));
+        if (root.getByteArray("Definition").length == 0
+                || root.getByteArray("Definition").length > 32 << 20)
+            throw new IllegalArgumentException("Invalid compiled definition size");
+        try {
+            var definition =
+                    Objects.requireNonNull(
+                            JSON.fromJson(
+                                    new String(
+                                            root.getByteArray("Definition"),
+                                            StandardCharsets.UTF_8),
+                                    RelayPlan.Definition.class));
+            validate(definition);
+            return new RelayPlan(definition, root.getCompound("Source"));
+        } catch (RuntimeException invalid) {
+            throw new IllegalArgumentException("Invalid compiled relay definition", invalid);
+        }
+    }
+
+    private static void require(boolean valid, String field) {
+        if (!valid) throw new IllegalArgumentException("Invalid compiled " + field);
+    }
+
+    private static void validate(RelayPlan.Definition d) {
+        require(
+                d.racks() >= 1 && d.racks() <= 100000 && d.sockets().size() <= 100000,
+                "installation size");
+        for (var map :
+                List.of(
+                        d.coils(),
+                        d.outputs(),
+                        d.logic(),
+                        d.supply(),
+                        d.counts(),
+                        d.uses(),
+                        d.departures(),
+                        d.indicators(),
+                        d.rackOf(),
+                        d.sites(),
+                        d.schemas(),
+                        d.recipients(),
+                        d.panelElements(),
+                        d.names(),
+                        d.titles(),
+                        d.codes(),
+                        d.hosts()))
+            for (var entry : map.entrySet()) {
+                Objects.requireNonNull(entry.getKey());
+                Objects.requireNonNull(entry.getValue());
+            }
+        require(d.schemas().keySet().equals(d.sites().keySet()), "object schemas");
+        d.sites()
+                .forEach(
+                        (id, site) -> {
+                            require(
+                                    id.equals(site.device().id()) && site.device().kind() != null,
+                                    "site identity");
+                            Objects.requireNonNull(site.ends());
+                        });
+        d.rackOf()
+                .forEach(
+                        (owner, rack) ->
+                                require(
+                                        d.sites().containsKey(owner)
+                                                && rack >= 0
+                                                && rack < d.racks(),
+                                        "rack reference"));
+        var addresses = new HashSet<String>();
+        var copies = new HashMap<InterlockingProject.Page, Integer>();
+        for (int i = 0; i < d.sockets().size(); i++) {
+            var socket = d.sockets().get(i);
+            require(
+                    socket.index() == i
+                            && socket.rack() >= 0
+                            && socket.rack() < d.racks()
+                            && socket.layer() >= 1
+                            && socket.layer() <= RelayPlan.LAYERS
+                            && socket.hole() >= 1
+                            && socket.hole() <= RelayPlan.HOLES
+                            && socket.type() != null
+                            && socket.label() != null
+                            && addresses.add(
+                                    socket.rack() + "/" + socket.layer() + "/" + socket.hole())
+                            && d.coils().containsKey(socket.page())
+                            && Objects.equals(d.rackOf().get(socket.page().owner()), socket.rack())
+                            && socket.copy() == copies.getOrDefault(socket.page(), 0),
+                    "socket address or copy");
+            copies.merge(socket.page(), 1, Integer::sum);
+        }
+        require(copies.keySet().equals(d.coils().keySet()), "coil sockets");
+        d.counts()
+                .forEach(
+                        (page, count) ->
+                                require(
+                                        d.coils().containsKey(page) && count >= 0,
+                                        "contact count"));
+        d.uses()
+                .forEach(
+                        (page, uses) -> {
+                            require(d.coils().containsKey(page), "contact source");
+                            uses.forEach(use -> page(d, use));
+                        });
+        require(
+                Collections.disjoint(d.coils().keySet(), d.outputs().keySet())
+                        && Collections.disjoint(d.coils().keySet(), d.logic().keySet())
+                        && Collections.disjoint(d.outputs().keySet(), d.logic().keySet()),
+                "page definitions");
+        d.coils().forEach((key, winding) -> winding(d, key, winding, true));
+        d.outputs().forEach((key, winding) -> winding(d, key, winding, false));
+        d.logic()
+                .forEach(
+                        (key, expr) -> {
+                            page(d, key);
+                            expression(d, expr);
+                        });
+        d.supply()
+                .forEach(
+                        (source, expr) -> {
+                            source(d, source);
+                            expression(d, expr);
+                        });
+        var edges = d.network().edges();
+        edges.forEach(
+                (from, paths) -> {
+                    page(d, from);
+                    for (var path : paths) {
+                        require(edges.containsKey(path.to()), "network endpoint");
+                        if (path.control() != null)
+                            require(d.supply().containsKey(path.control()), "contact control");
+                    }
+                });
+        d.network()
+                .feeds()
+                .forEach(
+                        (at, sources) -> {
+                            require(edges.containsKey(at), "feed endpoint");
+                            sources.forEach(
+                                    source ->
+                                            require(d.supply().containsKey(source), "feed source"));
+                        });
+        var terminalIds = new HashSet<String>();
+        for (var id : d.terminals())
+            require(d.sites().containsKey(id) && terminalIds.add(id), "terminal identity");
+        d.recipients()
+                .forEach(
+                        (id, recipients) -> {
+                            require(d.sites().containsKey(id), "recipient owner");
+                            recipients.forEach(
+                                    target ->
+                                            require(
+                                                    d.sites().containsKey(target),
+                                                    "recipient target"));
+                        });
+        d.indicators()
+                .forEach(
+                        (id, pages) -> {
+                            require(d.sites().containsKey(id), "indicator owner");
+                            pages.forEach(page -> page(d, page));
+                        });
+        d.departures()
+                .forEach(
+                        (id, display) -> {
+                            require(
+                                    d.sites().containsKey(id)
+                                            && display.directions() >= 0
+                                            && display.directions() <= 7,
+                                    "departure display");
+                            display.indicated()
+                                    .forEach(
+                                            page ->
+                                                    require(
+                                                            display.exits().containsKey(page),
+                                                            "departure direction"));
+                            display.exits()
+                                    .forEach(
+                                            (page, target) -> {
+                                                page(d, page);
+                                                require(
+                                                        d.sites().containsKey(target),
+                                                        "departure target");
+                                            });
+                        });
+        d.panelElements()
+                .forEach(
+                        (id, element) ->
+                                require(
+                                        d.sites().containsKey(id)
+                                                && element.role() != null
+                                                && element.name() != null,
+                                        "panel element"));
+        for (var panel : d.panels()) {
+            require(panel.columns() > 0 && panel.rows() > 0, "panel dimensions");
+            panel.elements()
+                    .forEach(
+                            (id, element) ->
+                                    require(
+                                            element.equals(d.panelElements().get(id)),
+                                            "panel binding"));
+        }
+        var sheetIds = new HashSet<UUID>();
+        for (var sheet : d.sheets())
+            require(
+                    sheet.id() != null && sheet.name() != null && sheetIds.add(sheet.id()),
+                    "sheet identity");
+    }
+
+    private static void page(RelayPlan.Definition d, InterlockingProject.Page page) {
+        require(
+                page != null
+                        && d.sites().containsKey(page.owner())
+                        && page.member() != null
+                        && !page.member().isEmpty(),
+                "page reference");
+    }
+
+    private static void source(RelayPlan.Definition d, CircuitNetwork.Source source) {
+        require(
+                source != null
+                        && d.sites().containsKey(source.owner())
+                        && source.circuit() != null
+                        && !source.circuit().isEmpty()
+                        && source.node() > 0,
+                "digital source");
+    }
+
+    private static void winding(
+            RelayPlan.Definition d,
+            InterlockingProject.Page key,
+            RelayPlan.Winding winding,
+            boolean coil) {
+        page(d, key);
+        require(key.equals(winding.page()), "winding identity");
+        var out = winding.out();
+        var op = out.op();
+        require(
+                op != null
+                        && out.conflict() != null
+                        && out.setDelayTicks() >= 0
+                        && out.resetDelayTicks() >= 0,
+                "winding parameters");
+        require(
+                coil
+                        ? op == LogicGraph.Op.STATE || op == LogicGraph.Op.RESULT
+                        : op == LogicGraph.Op.POINTS || op.rules(),
+                "winding operation");
+        int rows = op.rules() ? out.rules().size() : op.inputs;
+        require(winding.rows().size() == rows && out.labels().size() == rows, "winding inputs");
+        if (op.rules()) {
+            out.outputType();
+            for (var rule : out.rules())
+                require(
+                        rule.key() != null && rule.band() != null && rule.code() != null,
+                        "output rule");
+        }
+        winding.rows().forEach(expr -> expression(d, expr));
+    }
+
+    private static void expression(RelayPlan.Definition d, RelayPlan.Expr root) {
+        var pending = new ArrayDeque<RelayPlan.Expr>();
+        pending.add(Objects.requireNonNull(root));
+        while (!pending.isEmpty()) {
+            var expr = pending.removeLast();
+            var op = expr.op();
+            require(
+                    op != null
+                            && (op == LogicGraph.Op.READ
+                                    || op == LogicGraph.Op.NOT
+                                    || op == LogicGraph.Op.TRUE
+                                    || op == LogicGraph.Op.FALSE
+                                    || op.gate()),
+                    "expression operation");
+            require(expr.group() >= 0, "contact group");
+            if (op == LogicGraph.Op.READ) {
+                require(expr.parts().isEmpty(), "read expression");
+                if (expr.ref() != null) page(d, expr.ref());
+                if (expr.group() > 0)
+                    require(
+                            d.coils().containsKey(expr.ref())
+                                    && expr.group() <= d.counts().getOrDefault(expr.ref(), 0),
+                            "contact group reference");
+            } else {
+                require(expr.ref() == null && expr.group() == 0, "gate reference");
+                require(
+                        op == LogicGraph.Op.NOT
+                                ? expr.parts().size() == 1
+                                : op.gate() || expr.parts().isEmpty(),
+                        "gate inputs");
+            }
+            pending.addAll(expr.parts());
+        }
+    }
+
+    private static final class Shapes
+            implements JsonSerializer<GraphType>, JsonDeserializer<GraphType> {
+        public JsonElement serialize(GraphType value, Type type, JsonSerializationContext context) {
+            var result = new JsonObject();
+            if (value == GraphType.Scalar.BOOL) result.addProperty("kind", "boolean");
+            else if (value instanceof GraphType.Enumeration choices) {
+                result.addProperty("kind", "enumeration");
+                result.addProperty("id", choices.id());
+                result.add("choices", context.serialize(choices.choices()));
+            } else if (value instanceof GraphType.Bundle bundle) {
+                result.addProperty("kind", "bundle");
+                var fields = new JsonObject();
+                bundle.fields()
+                        .forEach(
+                                (key, field) ->
+                                        fields.add(
+                                                key, serialize(field, GraphType.class, context)));
+                result.add("fields", fields);
+            } else throw new JsonParseException("Unknown graph value shape");
+            return result;
+        }
+
+        public GraphType deserialize(
+                JsonElement value, Type type, JsonDeserializationContext context) {
+            var root = value.getAsJsonObject();
+            return switch (root.get("kind").getAsString()) {
+                case "boolean" -> GraphType.Scalar.BOOL;
+                case "enumeration" ->
+                        new GraphType.Enumeration(
+                                root.get("id").getAsString(),
+                                root.getAsJsonArray("choices").asList().stream()
+                                        .map(JsonElement::getAsString)
+                                        .toList());
+                case "bundle" -> {
+                    var fields = new LinkedHashMap<String, GraphType>();
+                    root.getAsJsonObject("fields")
+                            .entrySet()
+                            .forEach(
+                                    e ->
+                                            fields.put(
+                                                    e.getKey(),
+                                                    deserialize(
+                                                            e.getValue(),
+                                                            GraphType.class,
+                                                            context)));
+                    yield new GraphType.Bundle(fields);
+                }
+                default -> throw new JsonParseException("Unknown graph value shape");
+            };
+        }
+    }
+}

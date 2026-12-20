@@ -67,22 +67,6 @@ public class BookingUiModule {
         private static void registerCommand(RegisterClientCommandsEvent event) {
             var dispatcher = event.getDispatcher();
             dispatcher.register(Commands.literal("kuayueos2000").executes(context -> open(null)));
-            dispatcher.register(Commands.literal("kuayue_ticket_office")
-                    .then(Commands.literal("sale").executes(context -> open(KuaYueOsSession.SALE)))
-                    .then(Commands.literal("refund").executes(context -> open(KuaYueOsSession.REFUND)))
-                    .then(Commands.literal("reservation").executes(context -> open(KuaYueOsSession.RESERVATION)))
-                    .then(Commands.literal("reservation_admin").executes(context -> open(KuaYueOsSession.RESERVATION_ADMIN)))
-                    .then(Commands.literal("data_maintenance").executes(context -> open(KuaYueOsSession.DATA_MAINTENANCE)))
-                    .then(Commands.literal("query").executes(context -> open(KuaYueOsSession.GENERAL_QUERY)))
-                    .then(Commands.literal("routes").executes(context -> open(KuaYueOsSession.ROUTES)))
-                    .then(Commands.literal("monitor").executes(context -> open(KuaYueOsSession.MONITOR)))
-                    .then(Commands.literal("flash_report").executes(context -> open(KuaYueOsSession.FLASH_REPORT)))
-                    .then(Commands.literal("electronic_reports").executes(context -> open(KuaYueOsSession.E_REPORTS)))
-                    .then(Commands.literal("plans").executes(context -> open(KuaYueOsSession.PLANS)))
-                    .then(Commands.literal("ticket_stock").executes(context -> open(KuaYueOsSession.TICKET_STOCK)))
-                    .then(Commands.literal("front_audit").executes(context -> open(KuaYueOsSession.FRONT_AUDIT)))
-                    .then(Commands.literal("revenue").executes(context -> open(KuaYueOsSession.REVENUE)))
-                    .then(Commands.literal("emergency").executes(context -> open(KuaYueOsSession.EMERGENCY))));
         }
 
         private static int open(KuaYueOsSession.Program program) {
@@ -107,5 +91,13 @@ public class BookingUiModule {
                 KuaYueOsRecovery.failedLaunch(session, outside, () -> launch(program, outside), error);
             }
         }
+    }
+
+    /**
+     * Opens the desktop on one ticket program. Used by client command branches that live in
+     * another content module, which only need the launcher and not the session internals.
+     */
+    public static int openApplication(KuaYueOsSession.Program program) {
+        return Client.open(program);
     }
 }

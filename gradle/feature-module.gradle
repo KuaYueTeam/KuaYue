@@ -1,0 +1,2 @@
+apply from: rootProject.file('gradle/minecraft-library.gradle')
+dependencies { api project(':modules:core') }

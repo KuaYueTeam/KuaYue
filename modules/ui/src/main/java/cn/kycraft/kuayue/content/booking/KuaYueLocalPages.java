@@ -32,7 +32,6 @@ public final class KuaYueLocalPages {
     static {
         register(HOME, new Page("KYN", List.of("跨越铁路新闻与分类广告。"),
                 List.of(new Link("网络售票", TICKETS), new Link("浏览器帮助", HELP))));
-        register(TICKETS, new Page("网络售票", List.of(), List.of()));
         register(HELP, new Page("浏览器帮助", List.of("地址栏接受 kyos:// 开头的站内地址。",
                 "可用 Ctrl+L 转到地址栏，Alt+左方向键或右方向键浏览历史记录。"),
                 List.of(new Link("返回主页", HOME))));

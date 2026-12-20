@@ -1,0 +1,417 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "printer": "kuayue:block/ticket_printer",
+    "particle": "kuayue:block/ticket_printer"
+  },
+  "elements": [
+    {
+      "from": [
+        2,
+        0,
+        0
+      ],
+      "to": [
+        14,
+        2,
+        6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            8.75,
+            3.0,
+            9.25
+          ],
+          "texture": "#printer"
+        },
+        "east": {
+          "uv": [
+            6.0,
+            4.5,
+            7.5,
+            5.0
+          ],
+          "texture": "#printer"
+        },
+        "south": {
+          "uv": [
+            9.0,
+            0.0,
+            12.0,
+            0.5
+          ],
+          "texture": "#printer"
+        },
+        "west": {
+          "uv": [
+            9.0,
+            2.0,
+            10.5,
+            2.5
+          ],
+          "texture": "#printer"
+        },
+        "up": {
+          "uv": [
+            6.0,
+            1.5,
+            9.0,
+            3.0
+          ],
+          "texture": "#printer"
+        },
+        "down": {
+          "uv": [
+            6.0,
+            3.0,
+            9.0,
+            4.5
+          ],
+          "texture": "#printer"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        0,
+        6
+      ],
+      "to": [
+        14,
+        10,
+        16
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            3.0,
+            2.5
+          ],
+          "texture": "#printer"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            5.0,
+            2.5,
+            7.5
+          ],
+          "texture": "#printer"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            2.5,
+            3.0,
+            5.0
+          ],
+          "texture": "#printer"
+        },
+        "west": {
+          "uv": [
+            2.5,
+            5.0,
+            5.0,
+            7.5
+          ],
+          "texture": "#printer"
+        },
+        "up": {
+          "uv": [
+            3.0,
+            0.0,
+            6.0,
+            2.5
+          ],
+          "texture": "#printer"
+        },
+        "down": {
+          "uv": [
+            3.0,
+            2.5,
+            6.0,
+            5.0
+          ],
+          "texture": "#printer"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        7,
+        0
+      ],
+      "to": [
+        14,
+        10,
+        6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.0,
+            6.5,
+            8.0,
+            7.25
+          ],
+          "texture": "#printer"
+        },
+        "east": {
+          "uv": [
+            9.0,
+            0.5,
+            10.5,
+            1.25
+          ],
+          "texture": "#printer"
+        },
+        "south": {
+          "uv": [
+            5.0,
+            7.25,
+            8.0,
+            8.0
+          ],
+          "texture": "#printer"
+        },
+        "west": {
+          "uv": [
+            9.0,
+            1.25,
+            10.5,
+            2.0
+          ],
+          "texture": "#printer"
+        },
+        "up": {
+          "uv": [
+            5.0,
+            5.0,
+            8.0,
+            6.5
+          ],
+          "texture": "#printer"
+        },
+        "down": {
+          "uv": [
+            6.0,
+            0.0,
+            9.0,
+            1.5
+          ],
+          "texture": "#printer"
+        }
+      }
+    },
+    {
+      "from": [
+        9,
+        2,
+        0
+      ],
+      "to": [
+        14,
+        7,
+        6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            8.5,
+            7.0,
+            9.75,
+            8.25
+          ],
+          "texture": "#printer"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            7.5,
+            1.5,
+            8.75
+          ],
+          "texture": "#printer"
+        },
+        "south": {
+          "uv": [
+            8.5,
+            8.25,
+            9.75,
+            9.5
+          ],
+          "texture": "#printer"
+        },
+        "west": {
+          "uv": [
+            1.5,
+            7.5,
+            3.0,
+            8.75
+          ],
+          "texture": "#printer"
+        },
+        "up": {
+          "uv": [
+            3.0,
+            7.5,
+            4.25,
+            9.0
+          ],
+          "texture": "#printer"
+        },
+        "down": {
+          "uv": [
+            4.25,
+            8.0,
+            5.5,
+            9.5
+          ],
+          "texture": "#printer"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        2,
+        0
+      ],
+      "to": [
+        3,
+        7,
+        6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.5,
+            9.25,
+            0.75,
+            10.5
+          ],
+          "texture": "#printer"
+        },
+        "east": {
+          "uv": [
+            8.0,
+            4.5,
+            9.5,
+            5.75
+          ],
+          "texture": "#printer"
+        },
+        "south": {
+          "uv": [
+            0.75,
+            9.25,
+            1.0,
+            10.5
+          ],
+          "texture": "#printer"
+        },
+        "west": {
+          "uv": [
+            5.5,
+            8.0,
+            7.0,
+            9.25
+          ],
+          "texture": "#printer"
+        },
+        "up": {
+          "uv": [
+            0.0,
+            9.25,
+            0.25,
+            10.75
+          ],
+          "texture": "#printer"
+        },
+        "down": {
+          "uv": [
+            0.25,
+            9.25,
+            0.5,
+            10.75
+          ],
+          "texture": "#printer"
+        }
+      }
+    },
+    {
+      "from": [
+        3,
+        5,
+        1
+      ],
+      "to": [
+        9,
+        7,
+        6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            9.0,
+            2.5,
+            10.5,
+            3.0
+          ],
+          "texture": "#printer"
+        },
+        "east": {
+          "uv": [
+            3.0,
+            9.0,
+            4.25,
+            9.5
+          ],
+          "texture": "#printer"
+        },
+        "south": {
+          "uv": [
+            9.0,
+            3.0,
+            10.5,
+            3.5
+          ],
+          "texture": "#printer"
+        },
+        "west": {
+          "uv": [
+            9.0,
+            3.5,
+            10.25,
+            4.0
+          ],
+          "texture": "#printer"
+        },
+        "up": {
+          "uv": [
+            8.0,
+            5.75,
+            9.5,
+            7.0
+          ],
+          "texture": "#printer"
+        },
+        "down": {
+          "uv": [
+            7.0,
+            8.0,
+            8.5,
+            9.25
+          ],
+          "texture": "#printer"
+        }
+      }
+    }
+  ]
+}

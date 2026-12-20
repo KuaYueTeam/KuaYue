@@ -27,12 +27,13 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     private static final int LIST_TOP = 100;
     private static final int LIST_ROW = 16;
     private static final int LIST_VISIBLE = 14;
-    private static final int PICTURE_W = 48;
-    private static final int PICTURE_H = 32;
+    // Canvas size and palette are shared with KynAttachment's image import (same package); keep one definition.
+    static final int PICTURE_W = 48;
+    static final int PICTURE_H = 32;
     private static final int PIXEL = 8;
     private static final int PICTURE_X = (W - PICTURE_W * PIXEL) / 2;
     private static final int PICTURE_Y = 62;
-    private static final int[] COLORS = {0xFFFFFFFF, 0xFF191919, 0xFF858585, 0xFFCFCFCF,
+    static final int[] COLORS = {0xFFFFFFFF, 0xFF191919, 0xFF858585, 0xFFCFCFCF,
             0xFFAD2D2D, 0xFFEF5244, 0xFFF6943E, 0xFFF5D551, 0xFF275F38, 0xFF65AD59,
             0xFF278480, 0xFF59C7DE, 0xFF294B8D, 0xFF5B8CEE, 0xFF814CA3, 0xFFE088B0};
     private static final List<String> PLACES = List.of(KuaYueFiles.ROOT, KuaYueFiles.DESKTOP, KuaYueFiles.DOCUMENTS, KuaYueFiles.RECYCLE);
@@ -56,7 +57,8 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     private int textAnchor;
     private boolean selectingText;
     private int firstLine;
-    private final KuaYueWebTickets webTickets;
+    private final List<KuaYueBrowserSite> sites;
+    private KuaYueBrowserSite activeSite;
     private final boolean linkedBrowserWindow;
     private final int cascade;
     private final KynPortal kyn;
@@ -108,7 +110,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         mode = app.equals(KuaYueOsSession.WEB) ? Mode.WEB : app.equals(KuaYueOsSession.NOTEPAD) ? Mode.TEXT
                 : app.equals(KuaYueOsSession.PAINT) ? Mode.DRAW
                 : app.equals(KuaYueOsSession.CONTROL_PANEL) ? Mode.CONTROL : Mode.BROWSER;
-        webTickets = mode == Mode.WEB ? new KuaYueWebTickets(os, this::showWebAddress) : null;
+        sites = mode == Mode.WEB ? KuaYueBrowserSite.create(os, this::showWebAddress) : List.of();
         kyn = mode == Mode.WEB ? new KynPortal(this::followWebLink) : null;
         controlPanel = mode == Mode.CONTROL ? new KuaYueControlPanel(os) : null;
         folder = app.equals(KuaYueOsSession.COMPUTER) ? KuaYueFiles.ROOT
@@ -239,7 +241,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     }
 
     private boolean onTicketSite() {
-        return KuaYueLocalPages.isTicketPage(history.get(historyIndex));
+        return activeSite != null;
     }
 
     private boolean onKyn() {
@@ -251,7 +253,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     }
 
     private void followWebLink(String address) {
-        if (KuaYueLocalPages.isTicketPage(address) && !onTicketSite()) {
+        if (sites.stream().anyMatch(site -> site != activeSite && site.handles(address))) {
             os.openBrowserWindow(address);
         } else {
             showWebAddress(address);
@@ -275,7 +277,9 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         address.set(history.get(historyIndex));
         addressFocused = false;
         pageScroll = 0;
-        webTickets.openPage(history.get(historyIndex));
+        String current = history.get(historyIndex);
+        activeSite = sites.stream().filter(site -> site.handles(current)).findFirst().orElse(null);
+        if (activeSite != null) activeSite.openPage(current);
         if (onKyn()) kyn.open(history.get(historyIndex));
     }
 
@@ -463,7 +467,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
                 (int) Math.ceil(bounds.x() + 471 * bounds.scaleX()),
                 (int) Math.ceil(bounds.y() + 329 * bounds.scaleY()));
         if (onKyn()) kyn.paint(g, font, active && !addressFocused);
-        else if (onTicketSite()) webTickets.paint(g, font);
+        else if (onTicketSite()) activeSite.paint(g, font);
         else paintLocalPage(g);
         g.disableScissor();
         TrsSkin.sunken(g, 8, 332, 368, 18);
@@ -549,7 +553,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
                 return;
             }
             if (onTicketSite()) {
-                webTickets.click(font, x, y);
+                activeSite.click(font, x, y);
                 return;
             }
             for (var row : webLinks(webPage())) {
@@ -571,7 +575,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         else if (enter && addressFocused) showWebAddress(address.value());
         else if (addressFocused) return address.keyPressed(minecraft, key, mods);
         else if (onKyn()) return kyn.key(minecraft, key, mods, enter);
-        else if (onTicketSite()) return webTickets.key(minecraft, key, mods, enter);
+        else if (onTicketSite()) return activeSite.key(minecraft, key, mods, enter);
         else return false;
         return true;
     }
@@ -1424,7 +1428,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         } else if (mode == Mode.TEXT) insert(String.valueOf(c));
         else if ((mode == Mode.WEB || mode == Mode.BROWSER) && addressFocused) address.insert(String.valueOf(c));
         else if (mode == Mode.WEB && onKyn()) kyn.type(c);
-        else if (mode == Mode.WEB && onTicketSite()) webTickets.type(c);
+        else if (mode == Mode.WEB && onTicketSite()) activeSite.type(c);
         return true;
     }
 

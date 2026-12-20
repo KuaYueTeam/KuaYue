@@ -1,12 +1,12 @@
 package cn.kycraft.kuayue.content.booking;
 
-import lib.kasuga.rendering.effect.EffectHandle;
-import lib.kasuga.rendering.effect.builtin.light.WorldLight;
-import lib.kasuga.rendering.effect.builtin.light.WorldLights;
-import lib.kasuga.rendering.lighting.LightSource;
-import lib.kasuga.rendering.models.mc.Constants;
-import lib.kasuga.rendering.models.mc.backend.ui.WorldUiInputScreen;
-import lib.kasuga.scene.ScenePose;
+import cn.kycraft.lattice.rendering.effect.EffectHandle;
+import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLight;
+import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLights;
+import cn.kycraft.lattice.rendering.lighting.LightSource;
+import cn.kycraft.lattice.rendering.models.mc.Constants;
+import cn.kycraft.lattice.rendering.models.mc.backend.ui.WorldUiInputScreen;
+import cn.kycraft.lattice.scene.ScenePose;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -160,6 +160,8 @@ final class TicketOfficeComputerPanel extends Screen {
             if (minecraft.screen instanceof WorldUiInputScreen pointer) pointer.onClose();
         }
     }
+
+    BlockPos computerPosition() { return pos; }
 
     Screen currentScreen() { return current; }
 

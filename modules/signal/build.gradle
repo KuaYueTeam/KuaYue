@@ -1,0 +1,18 @@
+plugins {
+    id 'java-library'
+    id 'java-test-fixtures'
+    id 'net.neoforged.moddev'
+}
+apply from: rootProject.file('gradle/feature-module.gradle')
+
+sourceSets.testFixtures {
+    compileClasspath += sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.runtimeClasspath
+}
+
+sourceSets {
+    contentTesting {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}

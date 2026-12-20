@@ -35,25 +35,6 @@ final class KuaYueOsSession {
         @Override public int hashCode() { return id.hashCode(); }
     }
 
-    static final Program SALE = new Program(ResourceLocation.fromNamespaceAndPath("kuayue", "sale"), "售票窗口", ResourceLocation.fromNamespaceAndPath("kuayue", "ticket_sale"), 10, os -> new TicketOfficeScreen(os));
-    static final Program REFUND = new Program(ResourceLocation.fromNamespaceAndPath("kuayue", "refund"), "退票窗口", ResourceLocation.fromNamespaceAndPath("kuayue", "ticket_refund"), 20, TicketOfficeScreen::refundLogin);
-    static final Program RESERVATION = new Program(ResourceLocation.fromNamespaceAndPath("kuayue", "reservation"),
-            "预约预定", ResourceLocation.fromNamespaceAndPath("kuayue", "program"), 30,
-            TicketOfficeScreen::reservationLogin);
-    static final Program RESERVATION_ADMIN = workstation("reservation_admin", "订票管理", 40);
-    static final Program DATA_MAINTENANCE = workstation("data_maintenance", "数据维护", 50);
-    static final Program GENERAL_QUERY = workstation("general_query", "综合查询", 60);
-    static final Program ROUTES = workstation("routes", "经由维护", 70);
-    static final Program MONITOR = workstation("monitor", "管理监控", 80);
-    static final Program FLASH_REPORT = workstation("flash_report", "客票速报", 90);
-    static final Program E_REPORTS = workstation("electronic_reports", "电子报表", 100);
-    static final Program PLANS = workstation("plans", "计划管理", 110);
-    static final Program TICKET_STOCK = workstation("ticket_stock", "票卷管理", 120);
-    static final Program FRONT_AUDIT = workstation("front_audit", "前台查账", 130);
-    static final Program REVENUE = workstation("revenue", "收入管理", 140);
-    static final Program EMERGENCY = new Program(ResourceLocation.fromNamespaceAndPath("kuayue", "emergency"),
-            "应急售票", ResourceLocation.fromNamespaceAndPath("kuayue", "ticket_sale"), 150,
-            TicketOfficeScreen::emergencyLogin);
     static final Program COMPUTER = utility("computer", "我的电脑", "computer", -30);
     static final Program RECYCLE = utility("recycle", "回收站", "recycle", -20);
     static final Program FILE_MANAGER = utility("file_manager", "文件管理器", "folder", -10);
@@ -89,22 +70,10 @@ final class KuaYueOsSession {
                 order < -10 ? "" : "附件", os -> new DesktopUtilityScreen(os, os.program(key)));
     }
 
-    static final List<Program> BUILT_INS = List.of(SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
-            DATA_MAINTENANCE, GENERAL_QUERY, ROUTES, MONITOR, FLASH_REPORT, E_REPORTS,
-            PLANS, TICKET_STOCK, FRONT_AUDIT, REVENUE, EMERGENCY, COMPUTER, RECYCLE, FILE_MANAGER, NOTEPAD, PAINT, WEB, CONTROL_PANEL, CMD, MESSENGER, MAIL, MINEFIELD, SNAKE);
-
-    private static Program workstation(String id, String title, int order) {
-        var key = ResourceLocation.fromNamespaceAndPath("kuayue", id);
-        return new Program(key, title, ResourceLocation.fromNamespaceAndPath("kuayue", "program"), order,
-                os -> TicketOfficeScreen.workstationLogin(os, os.program(key)));
-    }
+    static final List<Program> BUILT_INS = List.of(COMPUTER, RECYCLE, FILE_MANAGER, NOTEPAD, PAINT, WEB, CONTROL_PANEL, CMD, MESSENGER, MAIL, MINEFIELD, SNAKE);
 
     final List<Program> programs;
     final KuaYueOsSettings settings = KuaYueOsSettings.current();
-    final WorkstationData data = new WorkstationData();
-    final BookingLedger ledger = new BookingLedger();
-    final StationAdministration administration = new StationAdministration(ledger);
-    final StationOperations operations = new StationOperations(ledger);
     final Screen outside;
     private final TicketOfficeComputerPanel monitor;
     private KuaYueOsAccounts accounts;
@@ -131,6 +100,7 @@ final class KuaYueOsSession {
     private static final String WINDOW_SUFFIX = "/window/";
     private int windowSequence;
     private final LinkedHashMap<Program, Screen> windows = new LinkedHashMap<>();
+    private final Map<Class<?>, Object> applicationStates = new HashMap<>();
     private final Set<Program> minimized = new HashSet<>();
     private final Set<Program> hiddenByShowDesktop = new HashSet<>();
     private String soundError = "";
@@ -160,6 +130,8 @@ final class KuaYueOsSession {
         if (monitor == null) Minecraft.getInstance().setScreen(screen);
         else monitor.showScreen(screen);
     }
+
+    net.minecraft.core.BlockPos computerPosition() { return monitor == null ? null : monitor.computerPosition(); }
 
     boolean usesMonitor() { return monitor != null; }
 
@@ -252,6 +224,22 @@ final class KuaYueOsSession {
         if (screen != null) activateWindow(program, screen);
     }
 
+    /** Screen bound to a program's window, or null when the program has no window yet. */
+    Screen window(Program program) {
+        return windows.get(program);
+    }
+
+    /** Replaces the screen shown for a program and brings that window to the front. */
+    void replaceWindow(Program program, Screen screen) {
+        activateWindow(program, screen);
+    }
+
+    /** Per-session state bag for content modules that keep their own application objects. */
+    @SuppressWarnings("unchecked")
+    <T> T applicationState(Class<T> type, java.util.function.Supplier<T> factory) {
+        return (T) applicationStates.computeIfAbsent(type, ignored -> factory.get());
+    }
+
     private static boolean supportsMultipleWindows(Program program) {
         return WEB.equals(program) || COMPUTER.equals(program) || FILE_MANAGER.equals(program) || CMD.equals(program);
     }
@@ -287,10 +275,6 @@ final class KuaYueOsSession {
     List<Program> taskbarPrograms() {
         return windows.keySet().stream().sorted(java.util.Comparator.comparingInt(Program::order)
                 .thenComparing(Program::id)).toList();
-    }
-
-    TicketOfficeScreen saleWindow() {
-        return windows.get(SALE) instanceof TicketOfficeScreen sale ? sale : null;
     }
 
     boolean isOpen(Program program) {
@@ -835,51 +819,6 @@ final class KuaYueOsSession {
             }
         }
         open(null);
-    }
-
-    void finishReservationLogin(String operator) {
-        var screen = new ReservationScreen(this, operator);
-        windows.put(program(RESERVATION.id()), screen);
-        showScreen(screen);
-    }
-
-    void finishWorkstationLogin(Program program, String operator) {
-        var screen = new WorkstationScreen(this, program, operator);
-        windows.put(program, screen);
-        showScreen(screen);
-    }
-
-    boolean pendingSaleSeat(TicketOfficeModel.Train train, String date, TicketOfficeModel.Seat seat) {
-        return pendingSaleSeat(train, date, seat, null);
-    }
-
-    boolean pendingSaleSeat(TicketOfficeModel.Train train, String date, TicketOfficeModel.Seat seat,
-                            TicketOfficeScreen except) {
-        return java.util.stream.Stream.of(windows.get(SALE), windows.get(EMERGENCY))
-                .anyMatch(screen -> screen instanceof TicketOfficeScreen sale && sale != except && sale.pendingSeat(train, date, seat));
-    }
-
-    void showEmergencyRefund(TicketOfficeScreen sale, String operator) {
-        var screen = new TicketRefundScreen(this, operator, () -> resumeEmergencySale(sale));
-        windows.put(EMERGENCY, screen);
-        showScreen(screen);
-    }
-
-    void showEmergencyVouchers(TicketOfficeScreen sale, String operator) {
-        var screen = new WorkstationScreen(this, EMERGENCY, operator, () -> resumeEmergencySale(sale));
-        windows.put(EMERGENCY, screen);
-        showScreen(screen);
-    }
-
-    private void resumeEmergencySale(TicketOfficeScreen sale) {
-        windows.put(EMERGENCY, sale);
-        open(EMERGENCY);
-    }
-
-    void finishRefundLogin(String operator) {
-        var screen = new TicketRefundScreen(this, operator);
-        windows.put(REFUND, screen);
-        showScreen(screen);
     }
 
     void finishBoot(Program program) {

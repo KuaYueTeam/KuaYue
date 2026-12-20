@@ -34,8 +34,11 @@ compiled
 /doc/local/
 /plan_detailed*/
 
-# Local runtime output and caches
+# Runtime logs
 logs/
 crash-reports/
-__pycache__/
 /.workbuddy/
+
+# Python bytecode
+__pycache__/
+*.py[cod]

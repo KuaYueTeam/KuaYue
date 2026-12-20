@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuayue:block/ticket_printer"
+    },
+    "facing=east": {
+      "model": "kuayue:block/ticket_printer",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/ticket_printer",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/ticket_printer",
+      "y": 270
+    }
+  }
+}

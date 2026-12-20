@@ -22,8 +22,19 @@ import java.util.function.Function;
 public final class KuaYueOsPrograms {
     private static final Map<ResourceLocation, Function<Context, Screen>> ENTRY_POINTS = new ConcurrentHashMap<>();
     private static final System.Logger LOGGER = System.getLogger(KuaYueOsPrograms.class.getName());
+    private static final List<KuaYueOsSession.Program> EXTRA_BUILT_INS = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private KuaYueOsPrograms() { }
+
+    /**
+     * Registers built-in programs owned by a content module. Call before the KuaYueOS program
+     * list is loaded; entries with the same id as a core built-in replace it.
+     */
+    public static void registerBuiltIns(List<KuaYueOsSession.Program> programs) {
+        Objects.requireNonNull(programs, "programs");
+        EXTRA_BUILT_INS.clear();
+        EXTRA_BUILT_INS.addAll(programs);
+    }
 
     /** A program should call close() from its screen's onClose() to return to KuaYueOS. */
     public record Context(String user, Runnable close) { }
@@ -40,6 +51,11 @@ public final class KuaYueOsPrograms {
     static List<KuaYueOsSession.Program> load(ResourceManager resources) {
         List<KuaYueOsSession.Program> programs = new ArrayList<>();
         programs.addAll(KuaYueOsSession.BUILT_INS);
+        // A content module may register its own definitions for built-in programs; they win by id.
+        for (var registered : EXTRA_BUILT_INS) {
+            programs.removeIf(program -> program.id().equals(registered.id()));
+            programs.add(registered);
+        }
         for (var file : resources.listResources("kuayue_os/programs", id -> id.getPath().endsWith(".json")).entrySet()) {
             try (var reader = file.getValue().openAsReader()) {
                 var json = JsonParser.parseReader(reader).getAsJsonObject();
@@ -49,7 +65,7 @@ public final class KuaYueOsPrograms {
                 if (title.isEmpty()) throw new IllegalArgumentException("Empty program title");
                 var icon = ResourceLocation.parse(GsonHelper.getAsString(json, "icon", "kuayue:program"));
                 int order = GsonHelper.getAsInt(json, "order", 100);
-                var builtIn = KuaYueOsSession.BUILT_INS.stream()
+                var builtIn = programs.stream()
                         .filter(program -> program.id().equals(id)).findFirst();
                 if (builtIn.isPresent()) {
                     var program = builtIn.get();

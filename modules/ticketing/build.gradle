@@ -1,0 +1,15 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+apply from: rootProject.file('gradle/feature-module.gradle')
+
+dependencies {
+    compileOnly project(':modules:ui')
+}
+
+tasks.register('runClient') {
+    group = 'Mod development'
+    description = 'Runs the KuaYue client with the ticketing module loaded.'
+    dependsOn(':distribution:runClient')
+}

@@ -1,0 +1,5 @@
+{
+  "block.kuayue.station_entry": "Station Entry Signal",
+  "block.kuayue.station_exit": "Station Exit Signal",
+  "kuayue.axle_counter.reset": "Axle counter reset"
+}
