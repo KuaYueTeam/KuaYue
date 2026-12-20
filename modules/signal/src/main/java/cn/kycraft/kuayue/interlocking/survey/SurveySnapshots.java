@@ -1,0 +1,165 @@
+package cn.kycraft.kuayue.interlocking.survey;
+
+import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
+
+import java.util.*;
+
+/** Boundary from editable paper documents into railway facts and resolved railway paths. */
+public final class SurveySnapshots {
+    private SurveySnapshots() {}
+
+    public static RailwaySnapshot capture(List<SurveyDocument> documents) {
+        return new RailwaySnapshot(documents.stream().map(SurveySnapshots::area).toList());
+    }
+
+    public static RailwaySnapshot.Area area(SurveyDocument source) {
+        var doc = source.copy();
+        return new RailwaySnapshot.Area(
+                doc.id(),
+                doc.stationId(),
+                doc.name(),
+                doc.dimension(),
+                doc.map(),
+                doc.lines().stream().map(l -> new RailwaySnapshot.Line(l.id(), l.name())).toList(),
+                doc.stocks().stream()
+                        .map(
+                                s ->
+                                        new RailwaySnapshot.Stock(
+                                                s.id(), s.name(), s.point(), s.pending(), s.path()))
+                        .toList(),
+                doc.routes().stream()
+                        .filter(r -> !r.path().isEmpty())
+                        .map(r -> route(doc, r))
+                        .toList());
+    }
+
+    private static RailwaySnapshot.Location location(SurveyDocument.Located p) {
+        return new RailwaySnapshot.Location(
+                p.id(),
+                p.name(),
+                p.point(),
+                p.pending(),
+                p instanceof SurveyDocument.Waypoint w ? w.stockId() : null);
+    }
+
+    private static RailwaySnapshot.Route route(SurveyDocument doc, SurveyDocument.Route route) {
+        return new RailwaySnapshot.Route(
+                route.id(),
+                route.service(),
+                route.startPoint(),
+                route.endPoint(),
+                route.path(),
+                route.waypoints().stream().map(SurveySnapshots::location).toList(),
+                route.centres().stream().map(SurveySnapshots::location).toList(),
+                route.decreasing(),
+                SurveyRoutes.mileageBreaks(route),
+                SurveyRoutes.mileage(doc, route),
+                route.mileage.stream()
+                        .map(m -> new RailwaySnapshot.Mark(location(m), m.millimetres))
+                        .toList(),
+                route.references.stream()
+                        .filter(r -> r.source != null)
+                        .map(
+                                r ->
+                                        new RailwaySnapshot.Reference(
+                                                location(r), r.source.visit, location(r.source)))
+                        .toList());
+    }
+
+    /** Reproject accepted railway annotations onto an alternative physical stock path. */
+    public static RailwaySnapshot.Area withAlternative(
+            RailwaySnapshot.Area area, RailwaySnapshot.Route source, UUID id, List<Leg> path) {
+        var doc = document(area);
+        var original =
+                doc.routes.stream().filter(r -> r.id.equals(source.id())).findFirst().orElseThrow();
+        return area(SurveyRoutes.withAlternative(doc, original, id, path));
+    }
+
+    private static void copyLocation(
+            RailwaySnapshot.Location source, SurveyDocument.Located target) {
+        target.id = source.id();
+        target.name = source.name();
+        target.point = source.point();
+        target.pending = source.pending();
+        if (target instanceof SurveyDocument.Waypoint waypoint) waypoint.stock = source.stockId();
+    }
+
+    private static SurveyDocument document(RailwaySnapshot.Area area) {
+        var doc = new SurveyDocument();
+        doc.id = area.id();
+        doc.station = area.stationId();
+        doc.name = area.name();
+        doc.dimension = area.dimension();
+        doc.map = area.map();
+        for (var line : area.lines())
+            doc.lines.add(new SurveyDocument.Line(line.id(), line.name()));
+        for (var source : area.routes()) {
+            var route = new SurveyDocument.Route(source.service());
+            route.id = source.id();
+            route.decreasing = source.decreasing();
+            route.adopted = new SurveyDocument.RoutePlan();
+            route.adopted.start = new SurveyDocument.Waypoint(source.startPoint());
+            route.adopted.end = new SurveyDocument.Waypoint(source.endPoint());
+            route.adopted.path = source.path();
+            for (var via : source.waypoints()) {
+                var point = new SurveyDocument.Waypoint();
+                copyLocation(via, point);
+                route.adopted.via.add(point);
+            }
+            for (var centre : source.centres()) {
+                var point = new SurveyDocument.Located();
+                copyLocation(centre, point);
+                route.centres.add(point);
+            }
+            for (var mark : source.marks()) {
+                var point = new SurveyDocument.MileageMark();
+                copyLocation(mark.location(), point);
+                point.millimetres = mark.millimetres();
+                route.mileage.add(point);
+            }
+            for (var reference : source.references()) {
+                var point = new SurveyDocument.MileageReference();
+                copyLocation(reference.location(), point);
+                point.source = new SurveyDocument.MileageSource();
+                copyLocation(reference.source(), point.source);
+                point.source.visit = reference.sourceRoute();
+                route.references.add(point);
+            }
+            doc.routes.add(route);
+        }
+        return doc;
+    }
+
+    public static List<List<Leg>> paths(RailwaySnapshot.Area area, RailwaySnapshot.Route route) {
+        var first = route.path().getFirst();
+        var last = route.path().getLast();
+        return area.map()
+                .paths(
+                        route.startPoint(),
+                        route.endPoint(),
+                        leg -> heading(leg, first),
+                        leg -> heading(leg, last));
+    }
+
+    private static boolean heading(Leg a, Leg b) {
+        return a.edge().equals(b.edge())
+                && Math.signum(a.to() - a.from()) == Math.signum(b.to() - b.from());
+    }
+
+    public static List<RailwaySnapshot.Part> resolved(List<SurveyDocument> documents) {
+        var captured = new IdentityHashMap<SurveyDocument, RailwaySnapshot.Area>();
+        return SavedIntervalRoutes.parts(documents).stream()
+                .map(
+                        p -> {
+                            var area =
+                                    captured.computeIfAbsent(p.document(), SurveySnapshots::area);
+                            return new RailwaySnapshot.Part(
+                                    area,
+                                    area.routes().stream()
+                                            .filter(r -> r.id().equals(p.source().id()))
+                                            .findFirst()
+                                            .orElseThrow());
+                        })
+                .toList();
+    }
+}

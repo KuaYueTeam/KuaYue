@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.lattice.registration.Registry;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -12,7 +13,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Content is loaded from {@code data/<namespace>/tech_tree/*.json} (one file per group), the
  * player's unlock state lives in a per-player NBT attachment, and every client/server exchange goes
- * through {@link cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc} (Lattice RPC).</p>
+ * through {@link cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc} (Lattice RPC).
  */
 public final class TechTreeSystem {
 
@@ -21,8 +22,7 @@ public final class TechTreeSystem {
 
     public static final Logger LOGGER = LoggerFactory.getLogger("KuaYue/TechTree");
 
-    private TechTreeSystem() {
-    }
+    private TechTreeSystem() {}
 
     public static void logInfo(String message, Object... args) {
         LOGGER.info(message, args);

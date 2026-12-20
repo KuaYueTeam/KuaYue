@@ -1,0 +1,400 @@
+package cn.kycraft.kuayue.driving;
+
+import com.lowdragmc.lowdraglib2.gui.factory.*;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
+import com.lowdragmc.lowdraglib2.gui.ui.*;
+import com.lowdragmc.lowdraglib2.math.Size;
+import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
+
+import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
+    public static final ResourceLocation ID = ResourceLocation.parse("kuayue:driving_cab");
+    private BlockPos pos;
+    private int entity = -1;
+    private DriverSeatAccess.Seat seat;
+    private final Player owner;
+    public long nextRequest;
+    private long lastRequest = -1;
+    private boolean observer;
+    private boolean maintenanceOnly;
+    public CabPackets.View view = CabPackets.View.empty();
+    private CabPackets.View last;
+    private final java.util.Map<UUID, InstrumentRuntime> observed = new java.util.HashMap<>();
+
+    private CabMenu(Player owner) {
+        this.owner = owner;
+    }
+
+    static void register() {
+        PlayerUIMenuType.register(ID, CabMenu::new);
+    }
+
+    public static void open(ServerPlayer player, BlockPos pos, int entity) {
+        var seat = DriverSeatAccess.current(player);
+        if (seat == null || !pos.equals(DriverSeatAccess.console(player, seat))) return;
+        int expected =
+                player.getVehicle() instanceof CarriageContraptionEntity ? seat.vehicle() : -1;
+        if (entity != expected) return;
+        var holder = new CabMenu(player);
+        holder.seat = seat;
+        holder.pos = pos.immutable();
+        holder.entity = entity;
+        if (!holder.isStillValid(player)) return;
+        player.openMenu(
+                new SimpleMenuProvider(
+                        (id, inventory, p) ->
+                                new ModularUIContainerMenu(
+                                        LDMenuTypes.PLAYER_UI.get(), id, inventory, holder),
+                        Component.translatable(
+                                "block.kuayue.internal_combustion_drive_controller")),
+                b -> b.writeResourceLocation(ID));
+    }
+
+    /** Explicit observer entry; never creates a driver or submits traction. */
+    public static void observe(ServerPlayer player, BlockPos pos, int entity) {
+        openNonDriver(player, pos, entity, true, false, "LKJ 屏显观察");
+    }
+
+    /** Privileged maintenance entry (used by `/lkj maintenance`): allows LKJ maintenance without driver controls. */
+    public static void openMaintenance(ServerPlayer player, BlockPos pos, int entity) {
+        openNonDriver(player, pos, entity, false, true, "LKJ 维护");
+    }
+
+    private static void openNonDriver(
+            ServerPlayer player,
+            BlockPos pos,
+            int entity,
+            boolean observer,
+            boolean maintenanceOnly,
+            String title) {
+        var holder = new CabMenu(player);
+        holder.pos = pos.immutable();
+        holder.entity = entity;
+        holder.observer = observer;
+        holder.maintenanceOnly = maintenanceOnly;
+        if (!holder.isStillValid(player)) return;
+        player.openMenu(
+                new SimpleMenuProvider(
+                        (id, inventory, p) ->
+                                new ModularUIContainerMenu(
+                                        LDMenuTypes.PLAYER_UI.get(), id, inventory, holder),
+                        Component.literal(title)),
+                b -> b.writeResourceLocation(ID));
+    }
+
+    private List<DeviceInventory.Entry> installed() {
+        var access = DeviceAccess.find(owner, pos, entity);
+        return access == null ? List.of() : access.inventory().entries();
+    }
+
+    private InstrumentRuntime instrument(DeviceInventory.Entry item) {
+        var manager = manager();
+        if (manager != null) {
+            var system = manager.getSystem(MonitorModule.DEVICE);
+            return system != null && system.device(item.id()) instanceof InstrumentRuntime runtime
+                    ? runtime
+                    : null;
+        }
+        var access = DeviceAccess.find(owner, pos, entity);
+        return access != null
+                        && access.inventory().stationaryRuntime(item.id())
+                                instanceof InstrumentRuntime runtime
+                ? runtime
+                : null;
+    }
+
+    private void observe(UUID id, InstrumentRuntime runtime) {
+        if (observed.get(id) == runtime) return;
+        var previous = observed.put(id, runtime);
+        if (previous != null) previous.releaseObserver((ServerPlayer) owner);
+        runtime.observe((ServerPlayer) owner);
+    }
+
+    private void releaseObserver() {
+        observed.values().forEach(runtime -> runtime.releaseObserver((ServerPlayer) owner));
+        observed.clear();
+    }
+
+    private CarriageContraptionEntity carriage() {
+        return owner.level().getEntity(entity) instanceof CarriageContraptionEntity c
+                        && c.getCarriage() != null
+                ? c
+                : null;
+    }
+
+    private cn.kycraft.lattice.structure.Pair<
+                    TrainDeviceManager, cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation>
+            external() {
+        return entity < 0
+                        && pos != null
+                        && owner.level().getBlockEntity(pos) instanceof CabBlockEntity be
+                ? cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(be)
+                : null;
+    }
+
+    private TrainDeviceManager manager() {
+        var c = carriage();
+        if (c != null) return TrainDeviceManager.getManager(c.getCarriage().train);
+        var external = external();
+        return external == null ? null : external.getFirst();
+    }
+
+    private UUID deviceId() {
+        if (entity >= 0) return MountedCabDevices.identity(carriage(), pos);
+        return owner.level().getBlockEntity(pos) instanceof CabBlockEntity be ? be.deviceId : null;
+    }
+
+    public CabState state() {
+        var manager = manager();
+        if (manager != null) return manager.getOrCreateSystem(CabModule.DEVICE).state(deviceId());
+        return entity < 0
+                        && pos != null
+                        && owner.level().getBlockEntity(pos) instanceof CabBlockEntity be
+                ? be.state
+                : null;
+    }
+
+    private cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation location() {
+        var c = carriage();
+        if (c == null) {
+            var external = external();
+            return external == null ? null : external.getSecond();
+        }
+        if (!(c.getCarriage()
+                instanceof cn.kycraft.lattice.create.compat.createconsist.CarriageIdentity identity))
+            return null;
+        var car = c.getCarriage();
+        return new cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation(
+                car.train.id, car.train.carriages.indexOf(car), identity.lattice$carriageId(), pos);
+    }
+
+    private CircuitPanelState circuitView() {
+        var manager = manager();
+        if (manager == null) return CircuitPanelState.disconnected();
+        var circuit = manager.circuit();
+        var devices = new ArrayList<CircuitPanelState.Device>();
+        UUID here = deviceId();
+        boolean master = false;
+        for (var device : circuit.devices(location())) {
+            boolean local = device.id().equals(here);
+            master |= local && device.selected();
+            devices.add(
+                    new CircuitPanelState.Device(
+                            device.id(),
+                            device.label()
+                                    + (local ? " (本端)" : "")
+                                    + (device.connected() ? "" : " [离线]"),
+                            device.bypassed(),
+                            device.selected(),
+                            false,
+                            false));
+        }
+        for (var source : manager.security().providers(location()))
+            devices.add(
+                    new CircuitPanelState.Device(
+                            source.id(),
+                            source.label(),
+                            source.bypassed(),
+                            false,
+                            true,
+                            source.selected()));
+        var result = circuit.resolution(location());
+        String status =
+                result.emergency()
+                        ? "紧急制动保持"
+                        : result.tractionBlocked() ? "牵引封锁 / 制动作用" : master ? "本端主控" : "本端非主控";
+        return new CircuitPanelState(
+                true,
+                circuit.tractionMode(location()) == TrainCircuitSystem.TractionMode.LATTICE,
+                master,
+                result.emergency(),
+                status,
+                devices);
+    }
+
+    private void circuitAction(String action, int value) {
+        var manager = manager();
+        if (manager == null) return;
+        CircuitPanelActions.apply(
+                manager.circuit(), manager.security(), location(), deviceId(), action, value);
+    }
+
+    @Override
+    public boolean isStillValid(Player p) {
+        if (!p.isAlive() || p != owner) return false;
+        if (p.level().isClientSide) return true;
+        if (pos == null || (!observer && !Objects.equals(seat, DriverSeatAccess.current(p))))
+            return false;
+        Vec3 target;
+        if (entity < 0) {
+            if (!p.level().hasChunkAt(pos)
+                    || !(p.level().getBlockEntity(pos) instanceof CabBlockEntity)) return false;
+            target = Vec3.atCenterOf(pos);
+            var external = external();
+            if (external != null)
+                for (var carrier :
+                        cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(
+                                external.getFirst()))
+                    if (carrier.location(BlockPos.ZERO)
+                            .carriageId()
+                            .equals(external.getSecond().carriageId()))
+                        target = carrier.worldPosition(pos);
+        } else {
+            var c = carriage();
+            if (c == null || c.isRemoved() || c.getContraption() == null) return false;
+            var block = c.getContraption().getBlocks().get(pos);
+            if (block == null || !block.state().is(CabModule.CAB.get())) return false;
+            target = c.toGlobalVector(Vec3.atCenterOf(pos), 1);
+        }
+        return p.distanceToSqr(target) <= 64;
+    }
+
+    @Override
+    public ModularUI createUI(Player p) {
+        return cn.kycraft.kuayue.spi.ui.ClientUiHooks.create(
+                this,
+                p,
+                () -> {
+                    var root = new UIElement().setId("cab").layout(l -> l.width(512).height(300));
+                    return ModularUI.of(UI.of(root, List.of(), s -> Size.of(512, 300)), p);
+                });
+    }
+
+    void action(UUID device, String action, int value, long epoch, long request) {
+        if (request <= lastRequest || !(owner instanceof ServerPlayer player)) return;
+        lastRequest = request;
+        if (observer) return;
+        if (device == null) {
+            if (maintenanceOnly) return;
+            if (action.startsWith("tcs_")) circuitAction(action, value);
+            else if (action.matches("handle[0-3]")) {
+                var state = state();
+                if (state == null) return;
+                if (manager() == null) state.control(action.charAt(6) - '0', value);
+                else
+                    manager()
+                            .getOrCreateSystem(CabModule.DEVICE)
+                            .control(deviceId(), action.charAt(6) - '0', value);
+                if (entity < 0 && owner.level().getBlockEntity(pos) instanceof CabBlockEntity be)
+                    be.setChanged();
+            }
+            return;
+        }
+        var item = installed().stream().filter(e -> e.id().equals(device)).findFirst().orElse(null);
+        if (item == null) return;
+        var runtime = instrument(item);
+        if (runtime == null) return;
+        if (epoch != runtime.epoch()) {
+            last = null;
+            return;
+        }
+        observe(item.id(), runtime);
+        runtime.action(player, action, value);
+        persist(item.id(), runtime);
+    }
+
+    private void persist(UUID id, InstrumentRuntime runtime) {
+        if (manager() != null) {
+            manager().getSystem(MonitorModule.DEVICE).flush(id);
+            return;
+        }
+        var access = DeviceAccess.find(owner, pos, entity);
+        if (access != null) {
+            access.inventory().state(id, runtime.save());
+            access.save().accept(access.inventory());
+        }
+    }
+
+    public void openMaintenance() {
+        if (observer || !(owner instanceof ServerPlayer player)) return;
+        for (var item : installed())
+            if (instrument(item) instanceof LkjInstrument lkj) {
+                lkj.openMaintenance(player);
+                return;
+            }
+    }
+
+    private CabPackets.View snapshot(ServerPlayer player) {
+        var items = new ArrayList<CabPackets.Instrument>();
+        var present = new java.util.HashSet<UUID>();
+        for (var item : installed()) {
+            var runtime = instrument(item);
+            if (runtime == null) continue;
+            present.add(item.id());
+            observe(item.id(), runtime);
+            items.add(
+                    new CabPackets.Instrument(
+                            item.id(),
+                            item.type().id(),
+                            item.slot(),
+                            runtime.epoch(),
+                            runtime.snapshot(player),
+                            runtime.status()));
+        }
+        for (var id : java.util.Set.copyOf(observed.keySet()))
+            if (!present.contains(id)) {
+                observed.remove(id).releaseObserver((ServerPlayer) owner);
+            }
+        return new CabPackets.View(
+                state() == null ? CabPackets.Controls.empty() : CabPackets.Controls.of(state()),
+                circuitView(),
+                items);
+    }
+
+    public static void closed(PlayerContainerEvent.Close event) {
+        if (event.getContainer() instanceof ModularUIContainerMenu container
+                && container.uiHolder instanceof CabMenu menu) menu.releaseObserver();
+        if (event.getEntity() instanceof ServerPlayer p
+                && event.getContainer() instanceof ModularUIContainerMenu m
+                && m.uiHolder instanceof CabMenu menu
+                && !menu.observer
+                && Objects.equals(menu.seat, DriverSeatAccess.current(p))) p.stopRiding();
+    }
+
+    public static void tick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer p)) return;
+        if (p.containerMenu == p.inventoryMenu && p.isAlive()) {
+            var seat = DriverSeatAccess.current(p);
+            if (seat != null) {
+                var console = DriverSeatAccess.console(p, seat);
+                if (console != null)
+                    open(
+                            p,
+                            console,
+                            p.getVehicle() instanceof CarriageContraptionEntity
+                                    ? seat.vehicle()
+                                    : -1);
+            }
+        }
+        if (!(p.containerMenu instanceof ModularUIContainerMenu m)
+                || !(m.uiHolder instanceof CabMenu menu)) return;
+        if (!menu.isStillValid(p)) {
+            p.closeContainer();
+            return;
+        }
+        var next = menu.snapshot(p);
+        if (!next.equals(menu.last)) {
+            menu.last = next;
+            menu.view = next;
+            PacketDistributor.sendToPlayer(p, new CabPackets.Snapshot(m.containerId, next));
+        }
+    }
+}

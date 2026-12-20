@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "kuayue:block/create_signal_collector"
+    }
+  }
+}

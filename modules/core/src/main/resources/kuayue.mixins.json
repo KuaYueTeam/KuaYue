@@ -7,7 +7,6 @@
         "BogeyStyleMessageMixin",
         "BucketItemMixin",
         "ConfigurationInitializationMixin",
-        "SignalBoundaryMixin",
         "CarriageBogeyAccessor",
         "CarriageContraptionAccessor",
         "ContraptionAccessor",

@@ -6,9 +6,11 @@ import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 import cn.kycraft.kuayue.parts.bogeys.data.BogeyDataDrivenModule;
 import cn.kycraft.kuayue.parts.tracks.TrackDataDrivenModule;
 import io.micronaut.context.annotation.Context;
+
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+
 import cn.kycraft.lattice.registration.Registry;
 import cn.kycraft.lattice.registration.data_driven.reload.ReloadHandlerRegistry;
 import net.neoforged.bus.api.IEventBus;

@@ -40,10 +40,10 @@ plugins {
 
 include ':modules:core'
 include ':modules:coupling'
-include ':modules:decoration'
 include ':modules:train-parts'
 include ':modules:scheduling'
 include ':modules:ui'
+include ':modules:ticketing'
 include ':modules:tech-tree'
 include ':modules:signage'
 
@@ -54,5 +54,5 @@ findProject(':temporal:migration')?.name = 'migration'
 include ':modules:provisions'
 include ':modules:update'
 include ':modules:build'
-
-include ':modules:ticketing'
+include ':modules:signal', ':modules:interlocking', ':modules:driving'
+include ':distribution'

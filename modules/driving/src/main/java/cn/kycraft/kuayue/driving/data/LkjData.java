@@ -1,0 +1,315 @@
+package cn.kycraft.kuayue.driving.data;
+
+import java.util.*;
+
+/** Project-owned railway data. Distances are metres, speeds km/h, grades per mille. */
+public final class LkjData {
+    private LkjData() {}
+
+    public enum Direction {
+        FORWARD,
+        REVERSE;
+
+        public int sign() {
+            return this == FORWARD ? 1 : -1;
+        }
+    }
+
+    public enum LineDirection { UP, DOWN }
+
+    /** One numbered journey, with independently surveyed directional entry paths. */
+    public record Journey(UUID id, int number, String name, UUID upRouteId, UUID downRouteId) {
+        public UUID routeId(LineDirection direction) {
+            return direction == LineDirection.UP ? upRouteId : downRouteId;
+        }
+    }
+
+    /** Directional stock data. Unknown measurements remain null, never fabricated zeroes. */
+    public record Track(
+            UUID id, UUID stockId, UUID stationId, int number, String name, boolean mainLine,
+            UUID entrySignalId, UUID exitSignalId, UUID mainExitSignalId,
+            Double entryTurnoutAt, Double exitTurnoutAt, Double entryDistance,
+            Double exitDistance, Double correctionDistance, Double from, Double to, UUID pathRouteId) {
+        public Track(UUID id, UUID stockId, UUID stationId, int number, String name, boolean mainLine,
+                UUID entrySignalId, UUID exitSignalId, UUID mainExitSignalId,
+                Double entryTurnoutAt, Double exitTurnoutAt, Double entryDistance,
+                Double exitDistance, Double correctionDistance, Double from, Double to) {
+            this(id, stockId, stationId, number, name, mainLine, entrySignalId, exitSignalId,
+                    mainExitSignalId, entryTurnoutAt, exitTurnoutAt, entryDistance, exitDistance,
+                    correctionDistance, from, to, null);
+        }
+    }
+
+    public enum SignalKind {
+        ENTRY,
+        EXIT,
+        BLOCK,
+        CHAIN
+    }
+
+    public enum FacilityKind {
+        CROSSING,
+        BRIDGE,
+        TUNNEL
+    }
+
+    public enum ChoiceKind {
+        BRANCH,
+        SIDING
+    }
+
+    public record Station(UUID id, int number, String name) {}
+
+    public record Mileage(double from, double to, double kilometreAtFrom, int sign) {}
+
+    public record Grade(double from, double to, double perMille) {}
+
+    public record SpeedLimit(double from, double to, double kmh) {}
+
+    public record Curve(UUID id, double from, double to, double radius, boolean right) {}
+
+    public record Signal(
+            UUID id,
+            String number,
+            SignalKind kind,
+            Direction direction,
+            double at,
+            UUID stationId) {}
+
+    public record StationPoint(UUID stationId, double at, double alignmentAt, UUID alignmentSignalId) {
+        public StationPoint(UUID stationId, double at, double alignmentAt) {
+            this(stationId, at, alignmentAt, null);
+        }
+    }
+
+    public record Boundary(UUID id, UUID stationId, Direction direction, double at) {}
+
+    /** Null endpoints mean that only the explicit markers have been surveyed. */
+    public record NeutralSection(
+            UUID id, Direction direction, Double from, Double to, List<Double> markers) {
+        public NeutralSection {
+            markers = List.copyOf(markers);
+        }
+    }
+
+    public record Facility(UUID id, FacilityKind kind, String name, double from, double to) {}
+
+    public record Correction(
+            UUID id, UUID signalId, double at, Direction direction, boolean automatic) {}
+
+    public record Choice(
+            UUID id, int number, String name, UUID routeId, double entryAt, Direction direction) {}
+
+    public record Connection(
+            UUID id,
+            UUID previousSignalId,
+            UUID switchSignalId,
+            ChoiceKind kind,
+            UUID defaultChoiceId,
+            List<Choice> choices) {
+        public Connection {
+            choices = List.copyOf(choices);
+        }
+    }
+
+    public record CombinedChoice(UUID switchSignalId, UUID branchChoiceId, UUID sidingChoiceId,
+            UUID routeId, double entryAt, Direction direction) {}
+
+    public record Route(
+            UUID id,
+            int number,
+            String name,
+            double length,
+            Direction direction,
+            UUID startStationId,
+            UUID endStationId,
+            List<Mileage> mileage,
+            List<Grade> grades,
+            List<SpeedLimit> limits,
+            List<Signal> signals,
+            List<StationPoint> stations,
+            List<Boundary> boundaries,
+            List<NeutralSection> neutralSections,
+            List<Curve> curves,
+            List<Facility> facilities,
+            List<Correction> corrections,
+            List<Connection> connections,
+            UUID journeyId,
+            LineDirection lineDirection,
+            UUID lineId,
+            String lineName,
+            List<Track> tracks,
+            List<CombinedChoice> combinations) {
+        public Route(UUID id, int number, String name, double length, Direction direction,
+                UUID startStationId, UUID endStationId, List<Mileage> mileage, List<Grade> grades,
+                List<SpeedLimit> limits, List<Signal> signals, List<StationPoint> stations,
+                List<Boundary> boundaries, List<NeutralSection> neutralSections, List<Curve> curves,
+                List<Facility> facilities, List<Correction> corrections, List<Connection> connections,
+                UUID journeyId, LineDirection lineDirection, UUID lineId, String lineName, List<Track> tracks) {
+            this(id, number, name, length, direction, startStationId, endStationId, mileage, grades,
+                    limits, signals, stations, boundaries, neutralSections, curves, facilities,
+                    corrections, connections, journeyId, lineDirection, lineId, lineName, tracks, List.of());
+        }
+
+        /** Convenience for independent Java fixtures; persisted data always has explicit metadata. */
+        public Route(UUID id, int number, String name, double length, Direction direction,
+                UUID startStationId, UUID endStationId, List<Mileage> mileage, List<Grade> grades,
+                List<SpeedLimit> limits, List<Signal> signals, List<StationPoint> stations,
+                List<Boundary> boundaries, List<NeutralSection> neutralSections, List<Curve> curves,
+                List<Facility> facilities, List<Correction> corrections, List<Connection> connections) {
+            this(id, number, name, length, direction, startStationId, endStationId, mileage, grades,
+                    limits, signals, stations, boundaries, neutralSections, curves, facilities,
+                    corrections, connections, id, LineDirection.DOWN, id, name, List.of());
+        }
+
+        public Route {
+            mileage = ordered(mileage, v -> direction == Direction.FORWARD ? v.from() : -v.to());
+            grades = ordered(LkjGrades.normalize(grades, length), v -> direction == Direction.FORWARD ? v.from() : -v.to());
+            limits = ordered(limits, v -> direction == Direction.FORWARD ? v.from() : -v.to());
+            signals = ordered(signals, v -> direction.sign() * v.at());
+            stations = ordered(stations, v -> direction.sign() * v.at());
+            boundaries = ordered(boundaries, v -> direction.sign() * v.at());
+            neutralSections = ordered(neutralSections, v -> v.from() == null ? Double.POSITIVE_INFINITY : direction.sign() * v.from());
+            curves = ordered(curves, v -> direction == Direction.FORWARD ? v.from() : -v.to());
+            facilities = ordered(facilities, v -> direction == Direction.FORWARD ? v.from() : -v.to());
+            corrections = ordered(corrections, v -> direction.sign() * v.at());
+            connections = List.copyOf(connections);
+            combinations = List.copyOf(combinations);
+            tracks = ordered(tracks, v -> v.from() == null ? Double.POSITIVE_INFINITY : direction.sign() * v.from());
+        }
+
+        public Route withNumber(int value) {
+            return new Route(
+                    id,
+                    value,
+                    name,
+                    length,
+                    direction,
+                    startStationId,
+                    endStationId,
+                    mileage,
+                    grades,
+                    limits,
+                    signals,
+                    stations,
+                    boundaries,
+                    neutralSections,
+                    curves,
+                    facilities,
+                    corrections,
+                    connections, journeyId, lineDirection, lineId, lineName, tracks, combinations);
+        }
+
+        public Route withCombinations(List<CombinedChoice> values) {
+            return new Route(id, number, name, length, direction, startStationId, endStationId,
+                    mileage, grades, limits, signals, stations, boundaries, neutralSections, curves,
+                    facilities, corrections, connections, journeyId, lineDirection, lineId, lineName,
+                    tracks, values);
+        }
+
+        public double kilometre(double at) {
+            return mileage.stream()
+                    .filter(m -> at >= m.from() && at <= m.to())
+                    // Shared calibration points belong to the segment starting there,
+                    // regardless of input order; the final endpoint remains queryable.
+                    .max(Comparator.comparingDouble(Mileage::from))
+                    .map(m -> m.kilometreAtFrom() + (at - m.from()) * m.sign() / 1000)
+                    .orElse(Double.NaN);
+        }
+    }
+
+    public record Project(
+            UUID id, String name, String outputDirectory, List<Station> stations,
+            List<Route> routes, List<Journey> journeys) {
+        public Project {
+            stations = List.copyOf(stations);
+            routes = List.copyOf(routes);
+            journeys = List.copyOf(journeys);
+        }
+
+        /** Source compatibility only; the set no longer filters compilation. */
+        public Project(UUID id, String name, String outputDirectory, List<Station> stations,
+                List<Route> routes, Set<UUID> ignoredSelection) {
+            this(id, name, outputDirectory, stations, routes, fixtureJourneys(routes));
+        }
+
+        public Set<UUID> includedRoutes() {
+            return routes.stream().map(Route::id).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        }
+
+        public Optional<Route> route(UUID id) {
+            return routes.stream().filter(r -> r.id().equals(id)).findFirst();
+        }
+
+        public Optional<Journey> journey(UUID id) {
+            return journeys.stream().filter(j -> j.id().equals(id)).findFirst();
+        }
+
+        public Optional<Journey> journeyFor(UUID routeId) {
+            return route(routeId).flatMap(r -> journey(r.journeyId()));
+        }
+
+        public static Project empty(String name) {
+            return new Project(UUID.randomUUID(), name, "output", List.of(), List.of(), List.of());
+        }
+    }
+
+    public record LoadedData(UUID batchId, List<Station> stations, List<Route> routes, List<Journey> journeys) {
+        public LoadedData {
+            stations = List.copyOf(stations);
+            routes = List.copyOf(routes);
+            journeys = List.copyOf(journeys);
+        }
+
+        public LoadedData(UUID batchId, List<Station> stations, List<Route> routes) {
+            this(batchId, stations, routes, fixtureJourneys(routes));
+        }
+
+        public Optional<Route> route(UUID id) {
+            return routes.stream().filter(r -> r.id().equals(id)).findFirst();
+        }
+
+        public Optional<Journey> journey(int number) {
+            return journeys.stream().filter(j -> j.number() == number).findFirst();
+        }
+
+        public Optional<Route> route(int number, LineDirection direction) {
+            return journey(number).map(j -> j.routeId(direction)).flatMap(this::route);
+        }
+
+        /** A bare number is usable only for a genuinely single-entry journey. */
+        public Optional<Route> route(int number) {
+            return journey(number).flatMap(j -> {
+                if (j.upRouteId() != null && j.downRouteId() != null) return Optional.empty();
+                return route(j.upRouteId() == null ? j.downRouteId() : j.upRouteId());
+            });
+        }
+    }
+
+    private static <T> List<T> ordered(List<T> values, java.util.function.ToDoubleFunction<T> position) {
+        return values.stream().sorted(Comparator.comparingDouble(position)).toList();
+    }
+
+    private static List<Journey> fixtureJourneys(List<Route> routes) {
+        return routes.stream().map(r -> new Journey(r.journeyId(), r.number(), r.name(),
+                r.lineDirection() == LineDirection.UP ? r.id() : null,
+                r.lineDirection() == LineDirection.DOWN ? r.id() : null)).toList();
+    }
+
+    public enum Severity {
+        ERROR,
+        WARNING
+    }
+
+    public record Issue(Severity severity, String location, String message) {}
+
+    public record LoadResult(LoadedData data, List<Issue> issues) {
+        public LoadResult {
+            issues = List.copyOf(issues);
+        }
+
+        public boolean valid() {
+            return data != null && issues.stream().noneMatch(i -> i.severity() == Severity.ERROR);
+        }
+    }
+}

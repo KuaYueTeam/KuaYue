@@ -322,6 +322,7 @@ public final class KuaYueContentRegistrationProvider {
     private static Set<RegistryClaim.RegistryKey> reservedRegistryClaims() {
         Set<RegistryClaim.RegistryKey> reserved =
                 new LinkedHashSet<>(RegistryClaimSnapshot.collect(KuaYue.REGISTRY));
+        reserved.addAll(cn.kycraft.kuayue.KuaYue.reservedClaims());
         BuiltInRegistries.BLOCK.keySet().forEach(id ->
                 reserved.add(new RegistryClaim.RegistryKey("minecraft:block", id)));
         BuiltInRegistries.ITEM.keySet().forEach(id ->
