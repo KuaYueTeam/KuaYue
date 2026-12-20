@@ -44,9 +44,10 @@
     },
     {
       "id": "kuayue:dfh2_head_end2",
-      "type": "train_panel_proxy",
+      "type": "dfh2_lamp_panel",
       "registry_group": "kuayue:dfh2_panels",
       "params": {
+        "initial_leading": false,
         "shape_bindings": {
           "shape": {
             "ref": "kuayue:dfh2/shapes/full_block"
@@ -61,16 +62,14 @@
         "params": {
           "model": "kuayue:models/block/dfh2/dfh2_head_end2.bbmodel"
         }
-      },
-      "properties": {
-        "light_emission": 6
       }
     },
     {
       "id": "kuayue:dfh2_cab",
-      "type": "train_panel_proxy",
+      "type": "dfh2_lamp_panel",
       "registry_group": "kuayue:dfh2_panels",
       "params": {
+        "initial_leading": true,
         "shape_bindings": {
           "states": [
             {
@@ -134,9 +133,6 @@
         "params": {
           "model": "kuayue:models/block/dfh2/dfh2_cab.bbmodel"
         }
-      },
-      "properties": {
-        "light_emission": 6
       }
     },
     {

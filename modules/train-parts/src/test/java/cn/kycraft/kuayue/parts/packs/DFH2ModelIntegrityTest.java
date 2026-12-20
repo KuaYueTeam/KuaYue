@@ -3,17 +3,25 @@ package cn.kycraft.kuayue.parts.packs;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import cn.kycraft.lattice.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.rendering.lighting.LightSource;
+import cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData;
 import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DFH2ModelIntegrityTest {
@@ -85,27 +93,124 @@ class DFH2ModelIntegrityTest {
     }
 
     @Test
-    void headlightsAndChimneyAttachLatticeModelComponents() throws IOException {
-        var cab = KsgBbModelLoader.loadGeometry(
-                ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/dfh2/dfh2_cab.bbmodel"),
-                Files.readString(MODELS.resolve("dfh2/dfh2_cab.bbmodel")));
-        var cabComponents = (cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData) cab.getModelData();
-        assertTrue(cabComponents != null
-                && cabComponents.components().lights().size() == 10
-                && cabComponents.components().emitters().isEmpty());
+    void bothEndsUseDirectionalBeamsAndEmissiveLenses() throws IOException {
+        checkLampGroup("dfh2_cab", true);
+        checkLampGroup("dfh2_head_end2", false);
+    }
 
-        var head2 = KsgBbModelLoader.loadGeometry(
-                ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/dfh2/dfh2_head_end2.bbmodel"),
-                Files.readString(MODELS.resolve("dfh2/dfh2_head_end2.bbmodel")));
-        var head2Components = (cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData) head2.getModelData();
-        assertTrue(head2Components != null
-                && head2Components.components().lights().size() == 10
-                && head2Components.components().emitters().isEmpty());
+    private static void checkLampGroup(String part, boolean leading) throws IOException {
+        String json = Files.readString(MODELS.resolve("dfh2/" + part + ".bbmodel"));
+        var id = ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/dfh2/" + part + ".bbmodel");
+        var model = KsgBbModelLoader.loadGeometry(id, json);
+        var bones = model.getSkeleton().getBoneMap();
+        assertEquals(leading, bones.get("forward_lenses").isVisible());
+        assertEquals(!leading, bones.get("marker_lenses").isVisible());
+        var data = (ModelComponentsData) model.getModelData();
+        var lights = data.components().lights();
+        assertTrue(data.components().emitters().isEmpty());
+        var byId = lights.stream().collect(Collectors.toMap(light -> light.id(), light -> light));
+        assertEquals(9, byId.size());
+        var main = byId.get(part + "_headlight_top_beam");
+        for (String lamp : List.of("headlight_top", "lowbeam_left", "lowbeam_right")) {
+            String prefix = part + "_" + lamp;
+            var beam = byId.get(prefix + "_beam");
+            var shaft = byId.get(prefix + "_shaft");
+            var glow = byId.get(prefix + "_glow");
+            assertNotNull(beam, prefix + "_beam");
+            assertNotNull(shaft, prefix + "_shaft");
+            assertNotNull(glow, prefix + "_glow");
+            assertEquals(LightSource.Type.SPOT, beam.source().type());
+            assertEquals(LightSource.Type.SPOT, shaft.source().type());
+            assertEquals(LightSource.Type.SPOT, glow.source().type());
+            assertEquals(beam.position(), shaft.position());
+            assertEquals(beam.position(), glow.position());
+            assertTrue(beam.rotation().x() > beam.source().outerAngle(), "keep the road beam below horizontal");
+            assertEquals(0.0f, shaft.source().innerAngle(), "fade from the shaft axis");
+            assertTrue(shaft.source().outerAngle() < beam.source().outerAngle());
+            assertEquals(0.0f, beam.source().density(), "the wide road beam must not scatter in air");
+            assertTrue(shaft.source().density() > 0 && shaft.source().density() <= 0.002f,
+                    "keep the narrow shaft faint in clear weather");
+            assertTrue(shaft.source().range() >= (lamp.equals("headlight_top") ? 100 : 45));
+            assertTrue(shaft.rotation().x() > shaft.source().outerAngle());
+            assertEquals(lamp.equals("headlight_top"), shaft.source().shadows());
+            assertEquals(shaft.rotation(), glow.rotation());
+            assertTrue(glow.source().range() >= 2 && glow.source().range() <= 3);
+            assertEquals(0f, glow.source().innerAngle());
+            assertEquals(81f, glow.source().outerAngle(), "162 degree scatter cone");
+            assertTrue(glow.rotation().x() + glow.source().outerAngle() < 90f);
+            assertFalse(glow.source().shadows());
+            assertTrue(glow.source().density() > 0 && glow.source().density() < 0.02f);
+            if (lamp.startsWith("lowbeam")) {
+                assertTrue(beam.source().range() >= 25 && beam.source().range() < main.source().range());
+                assertTrue(beam.source().intensity() > 0 && beam.source().intensity() < main.source().intensity());
+            }
+        }
 
+        var definition = DataJson.GSON.fromJson(json, JsonObject.class);
+        // The core continues onto the track where the wider beam has already faded.
+        for (var entry : definition.getAsJsonObject("lattice").getAsJsonArray("lights")) {
+            var light = entry.getAsJsonObject();
+            String name = light.get("id").getAsString();
+            if (name.endsWith("_beam")) continue;
+            float dry = light.get("density").getAsFloat();
+            float wet = light.get("rain_density").getAsFloat();
+            assertTrue(wet > dry);
+            float radius = light.get("base_radius").getAsFloat();
+            if (name.endsWith("_shaft")) {
+                assertTrue(light.get("surface_lighting").getAsBoolean());
+                assertEquals("gaussian", light.get("beam_profile").getAsString());
+                assertTrue(radius >= (name.contains("headlight_top") ? 6 : 3));
+                assertTrue(wet >= 2 * dry && wet < 0.006f);
+            } else {
+                assertFalse(light.get("surface_lighting").getAsBoolean());
+                assertTrue(radius > 0);
+            }
+        }
+        var textures = definition.getAsJsonArray("textures");
+        var texture = textures.get(textures.size() - 1).getAsJsonObject();
+        assertEquals("dfh2_lenses", texture.get("id").getAsString());
+        assertEquals("emissive", texture.get("render_mode").getAsString());
+        String source = texture.get("source").getAsString();
+        byte[] png = Base64.getDecoder().decode(source.substring(source.indexOf(',') + 1));
+        var image = ImageIO.read(new ByteArrayInputStream(png));
+        assertEquals(0x2afcfdff, image.getRGB(23, 7), "white headlamp core");
+        // Two 5x9 faces on one sheet. The leading face lights only the lower lens, the
+        // trailing face only the upper lens. Higher nonzero alpha means dimmer emission.
+        for (int y = 4; y <= 6; y++) {
+            for (int x = 2; x <= 4; x++) {
+                int marker = image.getRGB(x + 8, y) >>> 24;
+                int lowBeam = image.getRGB(x, y + 4) >>> 24;
+                assertEquals(x == 3 && y == 5 ? 42 : 80, lowBeam, "soften the low beam lens rim");
+                assertEquals(117, marker, "retain the dim red marker");
+                assertEquals(255, image.getRGB(x, y) >>> 24);
+                assertEquals(255, image.getRGB(x + 8, y + 4) >>> 24);
+            }
+        }
+    }
+
+    @Test
+    void lampPanelsHaveOppositeDefaultsAndNoBlockLight() throws IOException {
+        var blocks = DataJson.GSON.fromJson(Files.readString(
+                PARCEL.resolve("data/kuayue/locomotives/dfh2/blocks.json")), JsonObject.class).getAsJsonArray("blocks");
+        int checked = 0;
+        for (var entry : blocks) {
+            var block = entry.getAsJsonObject();
+            String id = block.get("id").getAsString();
+            if (!Set.of("kuayue:dfh2_cab", "kuayue:dfh2_head_end2").contains(id)) continue;
+            assertEquals("dfh2_lamp_panel", block.get("type").getAsString());
+            assertEquals(id.endsWith("_cab"), block.getAsJsonObject("params").get("initial_leading").getAsBoolean());
+            assertFalse(block.has("properties") && block.getAsJsonObject("properties").has("light_emission"));
+            checked++;
+        }
+        assertEquals(2, checked);
+    }
+
+    @Test
+    void chimneyAttachesOneEmitter() throws IOException {
         var chimney = KsgBbModelLoader.loadGeometry(
                 ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/dfh2/dfh2_chimney.bbmodel"),
                 Files.readString(MODELS.resolve("dfh2/dfh2_chimney.bbmodel")));
-        var chimneyComponents = (cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData) chimney.getModelData();
+        var chimneyComponents = (ModelComponentsData) chimney.getModelData();
         assertTrue(chimneyComponents != null && chimneyComponents.components().emitters().size() == 1);
     }
 }
