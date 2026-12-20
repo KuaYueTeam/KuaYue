@@ -11,7 +11,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import org.lwjgl.glfw.GLFW;
@@ -27,10 +26,7 @@ final class KynMailScreen extends Screen implements KuaYueOsSession.Window {
     static final String TITLE = "KuaYue Outlink Express 5";
     private static final int STARTUP_TICKS = 5 * 20;
     private static final int SPLASH_W = 320, SPLASH_H = 197, SPLASH_BAND = 4;
-    private static final int SPLASH_TEXTURE_W = 1593, SPLASH_TEXTURE_H = 987;
     private static final int SPLASH_X = (RESTORED_WIDTH - SPLASH_W) / 2, SPLASH_Y = (RESTORED_HEIGHT - SPLASH_H) / 2;
-    private static final ResourceLocation SPLASH = ResourceLocation.fromNamespaceAndPath(
-            "kuayue", "textures/gui/booking/outlink_startup.png");
     private static final int LIST_X = 121, LIST_Y = 83, ROW = 14, LIST_ROWS = 6;
     private static final int PREVIEW_Y = 208;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MM-dd HH:mm");
@@ -139,10 +135,24 @@ final class KynMailScreen extends Screen implements KuaYueOsSession.Window {
 
     private void paintStartup(GuiGraphics g) {
         TrsSkin.rect(g, SPLASH_X, SPLASH_Y, SPLASH_W, SPLASH_H, TrsSkin.BLACK);
-        // Sample only the artwork inside the source border and above its static blue strip.
+        int x = SPLASH_X + 1, y = SPLASH_Y + 1;
         int bandY = SPLASH_Y + SPLASH_H - SPLASH_BAND - 1;
-        g.blit(SPLASH, SPLASH_X + 1, SPLASH_Y + 1, SPLASH_W - 2, SPLASH_H - SPLASH_BAND - 2,
-                3, 3, 1587, 951, SPLASH_TEXTURE_W, SPLASH_TEXTURE_H);
+        TrsSkin.rect(g, x, y, SPLASH_W - 2, bandY - y, 0xffedf4f5);
+        TrsSkin.titleBar(g, x, y, SPLASH_W - 2, 26, true);
+        TrsSkin.text(g, font, "KuaYue    /    KYN", x + 13, y + 9, TrsSkin.WHITE);
+        // Postmark and cancellation bars. Use the same sprite as the desktop shortcut.
+        for (int i = 0; i < 4; i++)
+            TrsSkin.rect(g, x + 4 + i * 6, y + 81 + i * 7, 39 - i * 5, 2, 0xff8fa9bf);
+        KuaYueDesktop.programIcon(g, x + 32, y + 56, program.icon(), 70);
+        g.pose().pushPose();
+        g.pose().translate(x + 113, y + 78, 0);
+        g.pose().scale(2, 2, 1);
+        TrsSkin.text(g, font, "Outlink Express 5", 0, 0, 0xff263c76);
+        g.pose().popPose();
+        TrsSkin.text(g, font, "跨越铁路电子邮件", x + 114, y + 108, TrsSkin.TEAL);
+        TrsSkin.hline(g, x + 12, y + 155, SPLASH_W - 26, 0xff9eb3c4);
+        TrsSkin.text(g, font, "KuaYue Team", x + 13, y + 170, 0xff485979);
+        TrsSkin.textRight(g, font, "正在启动…", x + SPLASH_W - 16, y + 170, 0xff485979);
         KuaYueOsScreen.paintStatusBand(g, SPLASH_X + 1, bandY, SPLASH_W - 2, SPLASH_BAND,
                 (startupTicks + partialTick) / 18f);
     }

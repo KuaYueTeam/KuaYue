@@ -18,7 +18,7 @@ final class KuaYueDesktop {
     static final int HEIGHT = 360;
     static final int TASKBAR_HEIGHT = 24;
 
-    /** Icon atlas built from the Windows 2000 icon set: 8 cells per row, 16 and 32 pixel variants. */
+    /** KuaYue desktop artwork: 8 cells per row, 16 and 32 pixel variants. */
     private static final ResourceLocation ICONS_SMALL =
             ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/icons.png");
     private static final ResourceLocation ICONS_LARGE =
@@ -26,7 +26,10 @@ final class KuaYueDesktop {
     private static final java.util.List<String> ICON_KINDS = java.util.List.of(
             "computer", "recycle", "folder", "text", "paint", "web", "control", "run", "logoff",
             "power", "program", "programs", "documents", "recycle_full", "sale", "refund",
-            "floppy", "harddisk", "cdrom", "volume", "volume_muted");
+            "floppy", "harddisk", "cdrom", "volume", "volume_muted",
+            "reservation", "reservation_admin", "data_maintenance", "general_query", "routes", "monitor",
+            "flash_report", "electronic_reports", "plans", "ticket_stock", "front_audit", "revenue",
+            "emergency", "minefield", "snake");
     private static final int ICON_COLUMNS = 8;
     private static final int ICON_ROWS = (ICON_KINDS.size() + ICON_COLUMNS - 1) / ICON_COLUMNS;
     private record IconOffset(float x, float y) {
@@ -304,15 +307,13 @@ final class KuaYueDesktop {
     }
 
     static void programIcon(GuiGraphics graphics, int x, int y, ResourceLocation icon, int size) {
-        if (icon.equals(ResourceLocation.fromNamespaceAndPath("kuayue", "ticket_sale"))) {
-            paintIcon(graphics, x, y, size, "sale");
-        } else if (icon.equals(ResourceLocation.fromNamespaceAndPath("kuayue", "ticket_refund"))) {
-            paintIcon(graphics, x, y, size, "refund");
-        } else if (icon.equals(ResourceLocation.fromNamespaceAndPath("kuayue", "program"))) {
-            paintIcon(graphics, x, y, size, "program");
-        } else if (icon.getNamespace().equals("kuayue")
-                && java.util.Set.of("computer", "recycle", "folder", "text", "paint", "web", "control").contains(icon.getPath())) {
-            paintIcon(graphics, x, y, size, icon.getPath());
+        String kind = switch (icon.getPath()) {
+            case "ticket_sale" -> "sale";
+            case "ticket_refund" -> "refund";
+            default -> icon.getPath();
+        };
+        if (icon.getNamespace().equals("kuayue") && ICON_KINDS.contains(kind)) {
+            paintIcon(graphics, x, y, size, kind);
         } else {
             graphics.blit(icon, x, y, size, size, 0, 0, 16, 16, 16, 16);
         }

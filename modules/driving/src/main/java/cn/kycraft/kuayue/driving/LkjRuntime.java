@@ -78,6 +78,18 @@ public final class LkjRuntime {
     }
 
     private final LkjData.LoadedData data;
+    private LkjNotices notices = new LkjNotices(null);
+    private long pathRevision;
+
+    long pathRevision() {
+        return pathRevision;
+    }
+
+    void notices(LkjNotices orders, boolean freight, java.time.LocalDateTime now) {
+        notices = orders;
+        orders.update(this, freight, now);
+    }
+
     private List<SignalView> cachedSignals;
     private List<Mark> cachedMarks;
     private LkjRouteGrades cachedGrades;
@@ -130,6 +142,11 @@ public final class LkjRuntime {
 
     public UUID station() {
         return station;
+    }
+
+    String departureStationName() {
+        for (var stop : data.stations()) if (stop.id().equals(station)) return stop.name();
+        return "";
     }
 
     public double distanceTravelled() {
@@ -303,6 +320,7 @@ public final class LkjRuntime {
     }
 
     private void build() {
+        pathRevision++;
         cachedSignals = null;
         cachedMarks = null;
         cachedGrades = null;
@@ -464,7 +482,7 @@ public final class LkjRuntime {
 
     public double occupiedLimit() {
         if (!positioned || !Double.isFinite(length)) return LkjCurve.MAX_SPEED_KPH;
-        double low = position - length, limit = Double.POSITIVE_INFINITY;
+        double low = position - length, limit = notices.occupied(low, position);
         for (Piece p : pieces)
             for (var speed : route(p).limits()) {
                 double a = Math.max(p.start(), Math.min(p.axis(speed.from()), p.axis(speed.to()))),
@@ -477,6 +495,7 @@ public final class LkjRuntime {
     public List<LkjCurve.Target> targets() {
         double horizon = Math.max(LkjConfig.previewDistanceMeters(), 4000.0);
         var result = new ArrayList<LkjCurve.Target>();
+        notices.addTargets(result, position, horizon);
         for (int pieceIndex = 0; pieceIndex < pieces.size(); pieceIndex++) {
             Piece p = pieces.get(pieceIndex);
             for (var speed : route(p).limits()) {

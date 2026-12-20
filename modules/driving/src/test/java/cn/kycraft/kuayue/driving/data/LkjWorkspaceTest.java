@@ -22,12 +22,14 @@ class LkjWorkspaceTest {
         final WorkVolume volume = new PathWorkVolume(UUID.randomUUID(), root);
         final WorkFiles card = new WorkFiles();
         boolean valid = true;
+        List<SurveyDocument> drawings = List.of();
 
         public WorkVolume volume() {
             return volume;
         }
 
         public List<SurveyDocument> survey() {
+            if (!drawings.isEmpty()) return drawings;
             throw new LkjWorkspace.Failure(
                     net.minecraft.network.chat.Component.translatable("test.survey_missing"));
         }
@@ -358,5 +360,59 @@ class LkjWorkspaceTest {
         var file = LkjDataCodec.writeProject(LkjFilePipelineTest.project());
         file.putInt("version", 999);
         assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readProject(file));
+    }
+
+    @Test
+    void compiledFolderIsRememberedForDutyButCannotSupplyANoticeChart() throws Exception {
+        var host = new Host();
+        var project = LkjFilePipelineTest.project();
+        String directory = project.outputDirectory();
+        host.volume.publish(directory, LkjDataCodec.compile(project));
+        host.volume.write("partial/2KDATA.DAT", new byte[] {1});
+        var workspace = new LkjWorkspace(host, true);
+        act(workspace, 1, DUTY_FOLDERS);
+        assertEquals(List.of(directory), workspace.snapshot().dutyRows());
+        act(workspace, 2, DUTY_CATALOG, directory, "remember");
+        assertFalse(workspace.snapshot().failed());
+        assertEquals(directory, new LkjWorkspace(host, true).snapshot().directory());
+        var route = project.routes().getFirst();
+        workspace.execute(
+                new LkjWorkspace.Request(3, 0, NOTICE_CHART, route.id(), List.of(), null, null));
+        var view = workspace.snapshot();
+        assertTrue(view.failed());
+        assertNull(view.chart());
+        assertTrue(view.project().routes().isEmpty());
+        act(workspace, 4, DUTY_CATALOG, "partial", "remember");
+        assertTrue(workspace.snapshot().failed());
+        assertNull(workspace.snapshot().chart());
+        assertEquals(directory, new LkjWorkspace(host, true).snapshot().directory());
+    }
+
+    @Test
+    void uncompiledSurveyOffersBothDirectionsAndRoundTripsPlanWithoutLineNumbers() {
+        var host = new Host();
+        host.drawings = cn.kycraft.kuayue.interlocking.survey.LkjSurveyImportTest.papers();
+        var ws = new LkjWorkspace(host, true);
+        act(ws, 1, NOTICE_PATHS);
+        var options = ws.snapshot().dutyRows();
+        assertEquals(2, options.size(), ws.snapshot().status().getString());
+        String row = options.stream().filter(o -> o.contains("下行")).findFirst().orElseThrow();
+        var id = UUID.fromString(row.split("\t")[0]);
+        ws.execute(new LkjWorkspace.Request(2, 0, NOTICE_CHART, id, List.of(), null, null));
+        assertFalse(ws.snapshot().failed(), ws.snapshot().status().getString());
+        var tag =
+                cn.kycraft.kuayue.driving.workspace.LkjWorkspaceCodec.writeChart(
+                        ws.snapshot().chart());
+        var chart = cn.kycraft.kuayue.driving.workspace.LkjWorkspaceCodec.readChart(tag);
+        assertEquals(ws.snapshot().chart(), chart);
+        assertEquals(200, chart.route().length());
+        assertEquals(10.125, chart.route().kilometre(125), 1e-6);
+        assertEquals(2, chart.stations().size());
+        assertEquals(3, chart.path().size());
+        assertEquals(4, chart.rails().size());
+        assertTrue(ws.snapshot().project().routes().isEmpty());
+        act(ws, 3, NOTICE_FILES);
+        assertNull(ws.snapshot().chart());
+        assertFalse(ws.snapshot().failed());
     }
 }

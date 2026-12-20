@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
 import cn.kycraft.kuayue.storage.WorkFiles;
+import cn.kycraft.kuayue.driving.card.DutyCard;
 
 import cn.kycraft.kuayue.driving.data.*;
 
@@ -32,8 +33,10 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
 
     static final class Memory {
         final LkjState state;
+        LkjSettings.Confirmation confirmation = LkjSettings.Confirmation.NONE;
         WorkFiles files = new WorkFiles();
         LkjRuntime runtime;
+        LkjNotices notices = new LkjNotices(null);
         boolean everArmed, shunting, filesValid;
         boolean persistenceDirty = true, startupPending = true;
         long startupSequence;
@@ -64,12 +67,11 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     private String inputError = "";
     private Map<UUID, String> deviceErrors = Map.of();
     private final Map<UUID, TrainDeviceLocation> displayLocations = new HashMap<>();
-    // An opt-in examples command may provide a direction while the production source is deferred.
-    // This is never serialized, broadcast as a setting, or inferred from live train inputs.
-    private LkjData.LineDirection settingsDirectionForTesting;
-
+    // The tutorial command only prefills the display. Confirmation still uses its selected row.
     void selectSettingsDirectionForTesting(LkjData.LineDirection direction) {
-        settingsDirectionForTesting = Objects.requireNonNull(direction);
+        var preview = new LkjSettings(state.settings);
+        preview.direction(direction);
+        publishInitialization(preview);
     }
 
     private boolean sourceValid;
@@ -259,6 +261,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                     lastTick);
             memory.startupPending = false;
         }
+        updateNotices();
         publishInitialization();
         publish();
     }
@@ -317,24 +320,53 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     }
 
     public LkjRuntime.Result applySettings(UUID display, LkjSettings settings) {
+        return applySettings(display, settings, null);
+    }
+
+    private void updateNotices() {
+        if (memory.runtime != null && memory.notices.card() != null)
+            memory.runtime.notices(
+                    memory.notices,
+                    state.settings.get(LkjSettings.Field.CATEGORY).equals("1"),
+                    java.time.LocalDateTime.now(LkjNotices.ZONE));
+    }
+
+    LkjRuntime.Result applySettings(UUID display, LkjSettings settings, DutyCard duty) {
         var allowed = permission(display);
         if (!allowed.accepted()) return allowed;
         if (settings.invalidField().isPresent()) return LkjRuntime.Result.no("参数未填写完整");
         if (memory.runtime == null) return LkjRuntime.Result.no("未装载有效线路信息！");
+        var direction = settings.direction();
+        if (duty != null && !stoppedForMaintenance()) return LkjRuntime.Result.no("停车后方可读卡");
+        // The confirmed fields choose a route in the onboard data. Do not try to
+        // match the issuing computer's project or override the driver's choices.
         boolean routeOrStationChanged =
-                !settings.get(LkjSettings.Field.SECTION).equals(state.settings.get(LkjSettings.Field.SECTION))
-                        || !settings.get(LkjSettings.Field.STATION).equals(state.settings.get(LkjSettings.Field.STATION));
+                direction != state.settings.direction()
+                        || !settings.get(LkjSettings.Field.SECTION)
+                                .equals(state.settings.get(LkjSettings.Field.SECTION))
+                        || !settings.get(LkjSettings.Field.STATION)
+                                .equals(state.settings.get(LkjSettings.Field.STATION));
         if (routeOrStationChanged && !stoppedForMaintenance())
             return LkjRuntime.Result.no("运行中禁止修改交路或站名");
         var configured =
                 memory.runtime.configure(
                         Integer.parseInt(settings.get(LkjSettings.Field.SECTION)),
                         Integer.parseInt(settings.get(LkjSettings.Field.STATION)),
-                        settings.trainLengthMeters(), settingsDirectionForTesting);
+                        settings.trainLengthMeters(),
+                        direction);
         memory.runtime.windows(
                 LkjConfig.automaticWindowMeters(), LkjConfig.manualWindowMeters());
         if (!configured.accepted()) return configured;
+        memory.confirmation =
+                memory.runtime.positioned()
+                        ? LkjSettings.Confirmation.NONE
+                        : settings.compareWith(state.settings, memory.runtime.departureStationName());
         state.settings = new LkjSettings(settings);
+        if (duty != null && !duty.id().equals(memory.notices.view().issue())) {
+            memory.notices = new LkjNotices(duty);
+            unlockedUntil = 0;
+        }
+        updateNotices();
         if (!memory.runtime.positioned() && validSpeed() && Math.abs(signedSpeed) <= STOP_THRESHOLD) {
             memory.everArmed = false;
             output = CLEAR;
@@ -399,6 +431,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             memory.persistenceDirty = true;
             memory.authorizedDisplayId = display;
             memory.shunting = false;
+            clearConfirmation();
             refreshCurve();
         }
         return result;
@@ -410,6 +443,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         if (!validSpeed() || Math.abs(signedSpeed) > STOP_THRESHOLD) return LkjRuntime.Result.no("停车后方可进入调车");
         memory.authorizedDisplayId = null;
         memory.shunting = true;
+        clearConfirmation();
         memory.everArmed = false;
         output = CLEAR;
         if (memory.runtime != null) memory.runtime.missingInput();
@@ -454,10 +488,12 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         if (!validSpeed() || Math.abs(signedSpeed) > STOP_THRESHOLD)
             return LkjRuntime.Result.no("停车且速度有效后重启");
         memory.startupSequence++;
+        memory.confirmation = LkjSettings.Confirmation.NONE;
         var result = LkjDataCodec.load(memory.files);
         memory.filesValid = result.valid();
         memory.runtime = result.valid() ? new LkjRuntime(result.data()) : null;
         if (result.valid()) {
+            updateNotices();
             memory.everArmed = false;
             output = CLEAR;
         }
@@ -478,28 +514,46 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         memory.persistenceDirty = true;
         try {
             var allowed = permission(display);
-            result = !allowed.accepted() ? allowed :
-                    switch (request.action()) {
-                        case SETTINGS -> {
-                            var settings = new LkjSettings();
-                            if (request.settings().size() != LkjSettings.Field.values().length)
-                                yield LkjRuntime.Result.no("参数字段不完整");
-                            boolean valid = true;
-                            for (var field : LkjSettings.Field.values())
-                                valid &=
-                                        settings.set(
-                                                field, request.settings().get(field.ordinal()));
-                            yield valid
-                                    ? applySettings(display, settings)
-                                    : LkjRuntime.Result.no("参数无效");
-                        }
-                        case START -> start(display);
-                        case ENTER_SHUNTING -> enterShunting(display);
-                        case EXIT_SHUNTING -> exitShunting(display);
-                        case CORRECT -> requestCorrection(display, request.value());
-                        case ROUTE_SELECTION -> selectRoute(display, request.routeChoices());
-                        case RESTART -> restart(display);
-                    };
+            result =
+                    !allowed.accepted()
+                            ? allowed
+                            : switch (request.action()) {
+                                case SETTINGS -> {
+                                    var settings = new LkjSettings();
+                                    if (request.settings().size()
+                                            != LkjSettings.Field.values().length)
+                                        yield LkjRuntime.Result.no("参数字段不完整");
+                                    boolean valid = true;
+                                    for (var field : LkjSettings.Field.values())
+                                        valid &=
+                                                settings.set(
+                                                        field,
+                                                        request.settings().get(field.ordinal()));
+                                    yield valid
+                                            ? applySettings(display, settings, request.duty())
+                                            : LkjRuntime.Result.no("参数无效");
+                                }
+                                case RELEASE_NOTICE -> {
+                                    if (request.release() == null
+                                            || !validSpeed()
+                                            || request.release().shortcut()
+                                                    == stoppedForMaintenance())
+                                        yield LkjRuntime.Result.no("运行状态已改变，请重新选择");
+                                    var released = memory.notices.release(request.release());
+                                    if (released.accepted()) {
+                                        unlockedUntil = lastTick + 80;
+                                        updateNotices();
+                                    }
+                                    yield released;
+                                }
+                                case START -> start(display);
+                                case ENTER_SHUNTING -> enterShunting(display);
+                                case EXIT_SHUNTING -> exitShunting(display);
+                                case CORRECT -> requestCorrection(display, request.value());
+                                case ROUTE_SELECTION ->
+                                        selectRoute(display, request.routeChoices());
+                                case RESTART -> restart(display);
+                            };
         } catch (RuntimeException invalid) {
             result = LkjRuntime.Result.no("操作参数无效");
         }
@@ -549,6 +603,8 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                         tick,
                         List.of());
         if (validSpeed() && memory.runtime != null) memory.runtime.speed(tick, signedSpeed);
+        updateNotices();
+        boolean pathMayChange = !pendingRequests.isEmpty() || !joints.isEmpty();
         for (var request : List.copyOf(pendingRequests)) handle(request);
         pendingRequests.clear();
         if (!validSpeed()) {
@@ -570,6 +626,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                         joint.occurredTick());
             }
             try {
+                if (pathMayChange) updateNotices();
                 refreshCurve();
                 evaluate();
             } catch (RuntimeException invalid) {
@@ -670,11 +727,21 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         output = memory.everArmed ? FAULT : CLEAR;
     }
 
+    private void clearConfirmation() {
+        if (!memory.confirmation.visible()) return;
+        memory.confirmation = LkjSettings.Confirmation.NONE;
+        publishInitialization();
+    }
+
     private void publishInitialization() {
+        publishInitialization(state.settings);
+    }
+
+    private void publishInitialization(LkjSettings parameters) {
         if (bus != null)
             bus.emit(
                     LkjHostEvents.INITIALIZATION,
-                    new LkjHostEvents.Initialization(id, state.settings.values()),
+                    new LkjHostEvents.Initialization(id, parameters.values(), memory.confirmation),
                     lastTick);
     }
 
@@ -686,11 +753,18 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                     lastTick);
     }
 
+    private LkjHostEvents.Notices publishedNotices;
+    private long unlockedUntil;
     private LkjCurveInput publishedCurve;
     private LkjHostEvents.Layers publishedLayers;
 
     private void publish() {
         if (bus == null || !bus.active()) return;
+        var orders = new LkjHostEvents.Notices(id, memory.notices.view(), unlockedUntil);
+        if (!orders.equals(publishedNotices)) {
+            bus.emit(LkjHostEvents.NOTICES, orders, lastTick);
+            publishedNotices = orders;
+        }
         var runtime = runtimeSnapshot();
         if (runtime != null) {
             var layers = new LkjHostEvents.Layers(id, runtime.signals(), runtime.marks());
@@ -738,6 +812,12 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.put("Settings", state.save());
+        if (memory.notices.card() != null) {
+            tag.put("Duty", memory.notices.card().save());
+            var released = new CompoundTag();
+            memory.notices.released().forEach((i, order) -> released.putString("" + i, order));
+            tag.put("Released", released);
+        }
         tag.put("Files", LkjDataCodec.writeFileArea(memory.files));
         tag.putBoolean("EverArmed", memory.everArmed);
         if (memory.reference != null) {
@@ -803,6 +883,18 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         for (Tag entry : tag.getList("Displays", Tag.TAG_STRING))
             m.displays.add(UUID.fromString(entry.getAsString()));
         m.files = LkjDataCodec.readFileArea(tag.getCompound("Files"));
+        if (tag.contains("Duty")) {
+            var duty = DutyCard.read(tag.getCompound("Duty"));
+            m.notices = new LkjNotices(duty);
+            var released = tag.getCompound("Released");
+            for (String k : released.getAllKeys())
+                m.notices.release(
+                        new LkjNotices.Release(
+                                duty.id(),
+                                List.of(Integer.parseInt(k)),
+                                released.getString(k),
+                                false));
+        }
         var loaded = LkjDataCodec.load(m.files);
         m.filesValid = loaded.valid();
         if (loaded.valid()) {
@@ -836,6 +928,11 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             if (m.reference == null) m.runtime.missingInput();
             m.runtime.windows(LkjConfig.automaticWindowMeters(), LkjConfig.manualWindowMeters());
         }
+        if (m.runtime != null)
+            m.runtime.notices(
+                    m.notices,
+                    m.state.settings.get(LkjSettings.Field.CATEGORY).equals("1"),
+                    java.time.LocalDateTime.now(LkjNotices.ZONE));
         return m;
     }
 
@@ -843,6 +940,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     public void detach() {
         if (bus != null) bus.close();
         bus = null;
+        publishedNotices = null;
         publishedLayers = null;
         publishedCurve = null;
         connection = null;

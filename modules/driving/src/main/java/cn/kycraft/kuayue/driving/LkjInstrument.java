@@ -49,6 +49,7 @@ public final class LkjInstrument implements InstrumentRuntime {
             reader.stack = carried;
             menu.setCarried(ItemStack.EMPTY);
         }
+        if (!cardInserted()) session.cardRemoved();
         reader.revision++;
         session.epoch++;
         session.maintenance.changedCard(player, reader);
@@ -203,20 +204,63 @@ public final class LkjInstrument implements InstrumentRuntime {
                     () -> request(LkjHostEvents.Action.RESTART, 0, List.of()));
             return;
         }
-        if (action.equals("store")) {
+        state.display.syncNotices(now);
+        if (!session.panels.messageVisible()
+                && (session.page == LkjSession.Page.MAIN || session.pendingCount >= 0)
+                && session.panels.notices.key(
+                        action,
+                        value,
+                        host != null && !host.stoppedForMaintenance(),
+                        change -> state.display.releaseNotice(change, now))) return;
+        if (action.equals("settings")
+                && !session.panels.active()
+                && session.page == LkjSession.Page.MAIN
+                && cardInserted()) {
+            try {
+                reader.load(player);
+                var card =
+                        cn.kycraft.kuayue.driving.card.LkjCardService.readDuty(
+                                player.server,
+                                cn.kycraft.kuayue.driving.card.BoundItemSlot.bind(reader));
+                if (card != null) {
+                    String error =
+                            host != null && !host.stoppedForMaintenance()
+                                    ? "停车后方可读卡"
+                                    : maintenanceError(host);
+                    if (!error.isEmpty()) throw new IllegalArgumentException(error);
+                    session.key(action, monitoringState());
+                    session.duty = card;
+                    session.draft = card.duty().settings();
+                    session.focus(LkjSettings.Field.SPEED_CLASS.ordinal());
+                    return;
+                }
+            } catch (Exception e) {
+                session.panels.open(LkjPanels.Page.MESSAGE);
+                session.panels.notice(
+                        e instanceof IllegalArgumentException
+                                        && e.getMessage() != null
+                                        && e.getMessage().length() < 64
+                                ? e.getMessage()
+                                : "出勤卡读取失败");
+                return;
+            }
+        }
+        if (action.equals("store")
+                && !session.panels.active()
+                && session.page == LkjSession.Page.MAIN) {
             openMaintenance(player);
             return;
         }
         if (action.equals("activate")) {
             session.focus(value);
             apply(player, "confirm", 0);
-        } else if (action.equals("confirm")
+        } else if (!session.panels.active()
                 && session.page == LkjSession.Page.SETTINGS
-                && session.focus == 24) {
+                && (action.equals("settings") || action.equals("confirm") && session.focus == 24)) {
             var invalid = session.draft.invalidField();
             session.invalid = invalid.isPresent();
             if (invalid.isPresent()) session.focus = invalid.get().ordinal();
-            else request(LkjHostEvents.Action.SETTINGS, 0, session.draft.values());
+            else state.display.submit(session, now);
         } else if (session.panels.view().page() == LkjPanels.Page.ROUTE
                 && action.equals("confirm")) {
             try {
@@ -263,9 +307,10 @@ public final class LkjInstrument implements InstrumentRuntime {
                 }
             }
         } else if (action.equals("choice")) {
-            if (session.selecting && session.focus < LkjSettings.Field.values().length) {
+            if (session.selecting && LkjSession.fieldIndex(session.focus) >= 0) {
                 session.draft.set(
-                        LkjSettings.Field.values()[session.focus], Integer.toString(value));
+                        LkjSettings.Field.values()[LkjSession.fieldIndex(session.focus)],
+                        Integer.toString(value));
                 session.selecting = false;
             }
         } else if (action.equals("panel_focus")) session.panels.focus(value);
@@ -273,6 +318,7 @@ public final class LkjInstrument implements InstrumentRuntime {
         else {
             session.speed = observedSpeed();
             session.key(action, monitoringState());
+            if (session.page != LkjSession.Page.SETTINGS) session.duty = null;
             if (session.panels.view().page() == LkjPanels.Page.SYSTEM_FILES)
                 openMaintenance(player);
         }
@@ -308,6 +354,7 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public CompoundTag snapshot(ServerPlayer player) {
         now = player.level().getGameTime();
+        state.display.syncNotices(now);
         var view =
                 LkjDisplayData.View.of(
                         monitoringState(), session, context != null, observedSpeed());

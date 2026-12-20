@@ -50,7 +50,9 @@ class LkjPortTest {
         assertFalse(s.set(LkjSettings.Field.LENGTH, "NaN"));
         assertFalse(s.set(LkjSettings.Field.WEIGHT, "123456789"));
         assertFalse(s.set(LkjSettings.Field.CATEGORY, "-1"));
-        assertFalse(s.set(LkjSettings.Field.TRAIN_TYPE, "7"));
+        assertTrue(s.set(LkjSettings.Field.TRAIN_TYPE, "7"));
+        assertEquals("无", s.display(LkjSettings.Field.TRAIN_TYPE));
+        assertFalse(s.set(LkjSettings.Field.TRAIN_TYPE, "8"));
         assertTrue(s.set(LkjSettings.Field.SPEED_CLASS, "4"));
         assertTrue(s.set(LkjSettings.Field.CATEGORY, "1"));
         assertEquals("货车80", s.display(LkjSettings.Field.SPEED_CLASS));

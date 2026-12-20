@@ -42,6 +42,17 @@ public final class LkjStatusIndicators {
     }
 
     public static List<Cell> cells(LkjRouteView route, LkjSettings settings, boolean card) {
+        return cells(route, settings, card, false);
+    }
+
+    public static List<Cell> cells(
+            LkjRouteView route, LkjSettings settings, boolean card, boolean unlocked) {
+        return cells(route, settings, card, unlocked, false);
+    }
+
+    public static List<Cell> cells(
+            LkjRouteView route, LkjSettings settings, boolean card, boolean unlocked,
+            boolean departureReady) {
         var operating = route.operatingState();
         boolean bound = route.bound();
         boolean braking = bound && route.status().equals(LkjMonitorHost.Status.BRAKING.name());
@@ -56,8 +67,8 @@ public final class LkjStatusIndicators {
                 dark("紧急"), // No exact host emergency-output field in this display snapshot.
                 cell("常用", braking, Palette.RED_YELLOW),
                 cell("卸载", braking, Palette.YELLOW_BLUE),
-                dark("解锁"), // LKJ unlock control is not implemented.
-                dark("开车"), // Position validity does not establish this cell's lit appearance.
+                cell("解锁", unlocked, Palette.GREEN_BLUE),
+                cell("开车", bound && departureReady, Palette.GREEN_BLUE),
                 cell("调车", operating == LkjRouteView.OperatingState.SHUNTING, Palette.GREEN_BLUE),
                 cell(
                         authorized ? "有权" : "无权",

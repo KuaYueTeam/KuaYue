@@ -207,12 +207,31 @@ public final class LkjData {
                     tracks, values);
         }
 
-        public double kilometre(double at) {
+        /** Every occurrence in survey order. Only the new label owns a calibration seam. */
+        public List<Double> positionsAt(double kilometre) {
+            if (!Double.isFinite(kilometre)) return List.of();
+            var hits = new TreeSet<Double>();
+            for (var segment : mileage) {
+                if (segment.sign() == 0) continue;
+                double at = segment.from() + (kilometre - segment.kilometreAtFrom()) * 1000 / segment.sign();
+                if (at < segment.from() - 1e-6 || at > segment.to() + 1e-6) continue;
+                if (Math.abs(at - segment.to()) < 1e-6) at = segment.to();
+                else if (Math.abs(at - segment.from()) < 1e-6) at = segment.from();
+                if (Math.abs(kilometre(at) - kilometre) < 1e-8) hits.add(at);
+            }
+            return List.copyOf(hits);
+        }
+
+        public Optional<Mileage> mileageAt(double at) {
             return mileage.stream()
                     .filter(m -> at >= m.from() && at <= m.to())
                     // Shared calibration points belong to the segment starting there,
                     // regardless of input order; the final endpoint remains queryable.
-                    .max(Comparator.comparingDouble(Mileage::from))
+                    .max(Comparator.comparingDouble(Mileage::from));
+        }
+
+        public double kilometre(double at) {
+            return mileageAt(at)
                     .map(m -> m.kilometreAtFrom() + (at - m.from()) * m.sign() / 1000)
                     .orElse(Double.NaN);
         }

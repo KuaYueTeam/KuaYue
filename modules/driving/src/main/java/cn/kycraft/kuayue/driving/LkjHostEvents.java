@@ -12,6 +12,7 @@ public final class LkjHostEvents {
 
     public enum Action {
         SETTINGS,
+        RELEASE_NOTICE,
         START,
         ENTER_SHUNTING,
         EXIT_SHUNTING,
@@ -21,8 +22,24 @@ public final class LkjHostEvents {
     }
 
     public record Request(
-            UUID requestId, UUID hostId, Action action, List<String> settings, int value,
-            Map<UUID, Integer> routeChoices) {
+            UUID requestId,
+            UUID hostId,
+            Action action,
+            List<String> settings,
+            int value,
+            Map<UUID, Integer> routeChoices,
+            cn.kycraft.kuayue.driving.card.DutyCard duty,
+            LkjNotices.Release release) {
+        public Request(
+                UUID requestId,
+                UUID hostId,
+                Action action,
+                List<String> settings,
+                int value,
+                Map<UUID, Integer> choices) {
+            this(requestId, hostId, action, settings, value, choices, null, null);
+        }
+
         public Request(UUID requestId, UUID hostId, Action action, List<String> settings, int value) {
             this(requestId, hostId, action, settings, value, Map.of());
         }
@@ -58,7 +75,8 @@ public final class LkjHostEvents {
         }
     }
 
-    public record Initialization(UUID hostId, List<String> settings) {
+    public record Initialization(
+            UUID hostId, List<String> settings, LkjSettings.Confirmation confirmation) {
         public Initialization {
             settings = List.copyOf(settings);
         }
@@ -73,6 +91,11 @@ public final class LkjHostEvents {
             marks = List.copyOf(marks);
         }
     }
+
+    public record Notices(UUID hostId, LkjNotices.View view, long unlockedUntil) {}
+
+    public static final CarriageEventBus.Type<Notices> NOTICES =
+            type("notices", Notices.class, true);
 
     public record Correction(UUID hostId, boolean accepted, String reason, long eventTick) {}
 

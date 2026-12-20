@@ -81,7 +81,7 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
         player.openMenu(new net.minecraft.world.SimpleMenuProvider(
                 (id, inventory, p) -> new ModularUIContainerMenu(
                         com.lowdragmc.lowdraglib2.gui.factory.LDMenuTypes.PLAYER_UI.get(), id, inventory, holder),
-                net.minecraft.network.chat.Component.literal(card ? "思维 IC 卡管理" : "DMKF2000")),
+                net.minecraft.network.chat.Component.literal(card ? "跨越 IC 卡管理" : "DMKF2000")),
                 buf -> buf.writeResourceLocation(card ? CARD : EDITOR));
     }
 

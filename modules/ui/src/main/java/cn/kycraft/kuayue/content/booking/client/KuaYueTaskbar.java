@@ -22,7 +22,7 @@ final class KuaYueTaskbar {
     private static final int CLOCK_X = TRAY_X + TRAY_WIDTH - 37, CLOCK_WIDTH = 34;
     private static final ResourceLocation START_ICON =
             ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/taskbar_start.png");
-    private static final int START_TEXTURE_SIZE = 42;
+    private static final int START_TEXTURE_SIZE = 16;
     private static final ResourceLocation DESKTOP_ICON =
             ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/taskbar_desktop.png");
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");

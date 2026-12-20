@@ -11,8 +11,8 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 
-class LkjSurveyImportTest {
-    static List<SurveyDocument> papers() {
+public class LkjSurveyImportTest {
+    public static List<SurveyDocument> papers() {
         UUID downLine = UUID.randomUUID(), upLine = UUID.randomUUID();
         var result = new ArrayList<SurveyDocument>();
         for (int station = 0; station < 2; station++) {

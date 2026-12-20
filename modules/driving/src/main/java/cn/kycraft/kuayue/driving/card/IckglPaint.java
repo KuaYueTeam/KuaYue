@@ -1,13 +1,16 @@
 package cn.kycraft.kuayue.driving.card;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
+import cn.kycraft.kuayue.driving.client.OfficeIcon;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 
-/** XP-era controls in reference-image coordinates; text always follows Minecraft's default Font. */
+/** Workstation controls in reference-image coordinates; text always follows Minecraft's default Font. */
 final class IckglPaint {
-    static final int FACE = 0xffece9d8, BUTTON = 0xffefedde, WHITE = 0xffffffff;
-    static final int BLACK = 0xff000000, SHADOW = 0xffaca899, GRID = 0xffc0c0c0;
-    static final int BLUE = 0xff0054e3, SELECT = 0xff316ac5, TEAL = 0xff008080;
+    static final int FACE = ComputerSkin.FACE, BUTTON = FACE, WHITE = 0xffffffff;
+    static final int BLACK = 0xff000000, SHADOW = ComputerSkin.SHADOW, GRID = 0xffc0c0c0;
+    static final int SELECT = ComputerSkin.SELECT, TEAL = ComputerSkin.TEAL;
     final GuiGraphics g;
     final float fontSize;
 
@@ -101,29 +104,21 @@ final class IckglPaint {
     void title(String text, int width, int height, int barHeight) {
         frame(width, height, barHeight);
         if (barHeight == 31) {
-            IckglGlyphs.SCREEN_APP.draw(this, 4, 3);
+            OfficeIcon.SCREEN_WRITE.draw(this.g, 6, 7);
             text(text, 28, 6, WHITE, 18);
         } else if (barHeight == 30) {
-            IckglGlyphs.NOTICE_APP.draw(this, 4, 7);
+            OfficeIcon.NOTICE.draw(this.g, 4, 7);
             text(text, 24, 8, WHITE, 13.5f);
         } else {
-            IckglGlyphs.APP.draw(this, 4, 6);
+            OfficeIcon.APP.draw(this.g, 4, 4);
             text(text, 21, 8, WHITE, barHeight == 24 ? 11 : 13.5f);
         }
     }
 
     private void frame(int width, int height, int barHeight) {
         fill(0, 0, width, height, FACE);
-        box(0, 0, width, height, 0xff0035b0);
-        box(1, 1, width - 2, height - 2, BLUE);
-        for (int y = 2; y < barHeight - 1; y++) {
-            int color =
-                    y < 6
-                            ? blend(0xff5ca4fc, BLUE, (y - 2) / 4f)
-                            : y > 21 ? blend(BLUE, 0xff0035b0, (y - 21) / 6f) : BLUE;
-            fill(2, y, width - 4, 1, color);
-        }
-        line(2, barHeight - 1, width - 4, WHITE);
+        bevel(0, 0, width, height, false);
+        ComputerSkin.titleBar(g, 3, 3, width - 6, barHeight - 4, true);
     }
 
     void radio(int x, int y, boolean checked) {
@@ -150,10 +145,4 @@ final class IckglPaint {
         }
     }
 
-    private static int blend(int a, int b, float t) {
-        int r = (int) (((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
-        int g = (int) (((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
-        int blue = (int) ((a & 255) * (1 - t) + (b & 255) * t);
-        return 0xff000000 | (r << 16) | (g << 8) | blue;
-    }
 }

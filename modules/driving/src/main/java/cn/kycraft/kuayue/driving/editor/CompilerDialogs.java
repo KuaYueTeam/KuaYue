@@ -41,7 +41,7 @@ final class CompilerDialogs {
                 panel,
                 p -> {
                     p.frame(0, 0, width, height, false);
-                    p.fill(3, 3, width - 6, 24, 0xff000080);
+                    p.titleBar(3, 3, width - 6, 24);
                     p.text(title, 12, 7, WHITE);
                 });
         return panel;

@@ -10,7 +10,7 @@ import java.util.function.*;
 /** Server-side contract between the computer and independently packaged applications. */
 public interface Workstation {
     enum Software {
-        TRS("TRS5.0 售票"), DMKF("DMKF2000"), THINKER("思维 IC 卡管理"), DESIGN("6502 联锁设计台");
+        TRS("TRS5.0 售票"), DMKF("DMKF2000"), THINKER("跨越 IC 卡管理"), DESIGN("6502 联锁设计台");
         public final String title;
         Software(String title) { this.title = title; }
         public String key() { return name().toLowerCase(Locale.ROOT); }
@@ -39,6 +39,9 @@ public interface Workstation {
     boolean valid(ServerPlayer player);
     WorkVolume volume();
     byte[] scan() throws IOException;
+    List<String> scans() throws IOException;
+    String selectedScan();
+    void selectScan(String path) throws IOException;
     Reader reader();
     /** Validate paper and output space before compiling and publishing a pair. */
     void printPair(Supplier<List<ItemStack>> job);

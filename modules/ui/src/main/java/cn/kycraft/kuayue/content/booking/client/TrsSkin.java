@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
@@ -22,15 +23,15 @@ final class TrsSkin {
     private TrsSkin() {
     }
 
-    static final int SILVER = 0xFFC0C0C0;
+    static final int SILVER = ComputerSkin.FACE;
     static final int SILVER_LIGHT = 0xFFDFDFDF;
-    static final int SILVER_DARK = 0xFF808080;
+    static final int SILVER_DARK = ComputerSkin.SHADOW;
     static final int SILVER_DARKER = 0xFF6D6D6D;
     static final int WHITE = 0xFFFFFFFF;
     static final int BLACK = 0xFF000000;
     static final int FIELD_BG = 0xFFF7F7F7;
-    static final int NAVY = 0xFF000080;
-    static final int TEAL = 0xFF007070;
+    static final int NAVY = ComputerSkin.SELECT;
+    static final int TEAL = ComputerSkin.TEAL;
     static final int RED = 0xFFFF0000;
     static final int GRID = 0xFF9C9C9C;
     static final int DESKTOP = 0xFF366EA9;
@@ -120,16 +121,7 @@ final class TrsSkin {
 
     /** Horizontal navy-to-sky gradient of the caption bar. */
     static void titleBar(GuiGraphics graphics, float x, float y, float width, float height, boolean active) {
-        int x0 = Math.round(x);
-        int x1 = Math.round(x + width);
-        int y0 = Math.round(y);
-        int y1 = Math.round(y + height);
-        int from = active ? 0xFF263C76 : 0xFF7C7C7C;
-        int to = active ? 0xFF9FC3EA : 0xFFB4B4B4;
-        int span = Math.max(1, x1 - x0);
-        for (int i = 0; i < span; i++) {
-            graphics.fill(x0 + i, y0, x0 + i + 1, y1, blend(from, to, i / (float) span));
-        }
+        ComputerSkin.titleBar(graphics, x, y, width, height, active);
     }
 
     static void modalTitleBar(GuiGraphics graphics, float x, float y, float width, float height) {
@@ -137,15 +129,7 @@ final class TrsSkin {
     }
 
     static int blend(int from, int to, float t) {
-        int a = Math.min(255, Math.max(0, Math.round(lerp((from >>> 24) & 0xFF, (to >>> 24) & 0xFF, t))));
-        int r = Math.min(255, Math.max(0, Math.round(lerp((from >>> 16) & 0xFF, (to >>> 16) & 0xFF, t))));
-        int g = Math.min(255, Math.max(0, Math.round(lerp((from >>> 8) & 0xFF, (to >>> 8) & 0xFF, t))));
-        int b = Math.min(255, Math.max(0, Math.round(lerp(from & 0xFF, to & 0xFF, t))));
-        return (a << 24) | (r << 16) | (g << 8) | b;
-    }
-
-    private static float lerp(float a, float b, float t) {
-        return a + (b - a) * t;
+        return ComputerSkin.blend(from, to, t);
     }
 
     static void text(GuiGraphics graphics, Font font, String value, float x, float y, int argb) {

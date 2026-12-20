@@ -53,6 +53,7 @@ public class VfsWorkVolume implements WorkVolume {
         }
     }
 
+    @Override
     public List<String> paths() throws IOException {
         return io(() -> files.walk(VfsPath.ROOT).stream().filter(this::visible).filter(files::isRegularFile)
                 .map(VfsPath::toString).sorted().toList());

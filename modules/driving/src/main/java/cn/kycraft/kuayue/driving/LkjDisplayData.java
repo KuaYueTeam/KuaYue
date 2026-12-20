@@ -160,6 +160,10 @@ public final class LkjDisplayData {
         writeValues(b, v.panels.values());
         b.writeUtf(v.panels.message(), 128);
         b.writeVarInt(v.panels.flags());
+        v.panels.notices().write(b);
+        var confirmation = v.panels.confirmation();
+        b.writeUtf(confirmation.station());
+        b.writeVarInt(confirmation.changed());
         LkjCurveSync.write(b, packet.curve);
         packet.route.write(b);
         packet.maintenance.write(b);
@@ -197,7 +201,9 @@ public final class LkjDisplayData {
                         b.readVarInt(),
                         readValues(b),
                         b.readUtf(128),
-                        b.readVarInt());
+                        b.readVarInt(),
+                        LkjNoticePanel.Screen.read(b),
+                        new LkjSettings.Confirmation(b.readUtf(), b.readVarInt()));
         var curve = LkjCurveSync.read(b);
         return new Snapshot(
                 menu,

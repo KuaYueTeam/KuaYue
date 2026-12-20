@@ -17,6 +17,11 @@ import net.minecraft.world.phys.shapes.*;
 
 final class PeripheralBlock extends HorizontalDirectionalBlock implements EntityBlock {
     static final BooleanProperty INSERTED = BooleanProperty.create("inserted");
+    private static final VoxelShape READER = box(5.75, 0, 5.85, 10.25, 2.61, 10.15);
+    private static final VoxelShape NORTH_CARD = Shapes.or(READER, box(6.83, 1.69, 4.55, 9.17, 1.93, 6.21));
+    private static final VoxelShape SOUTH_CARD = Shapes.or(READER, box(6.83, 1.69, 9.79, 9.17, 1.93, 11.45));
+    private static final VoxelShape WEST_CARD = Shapes.or(READER, box(4.55, 1.69, 6.83, 6.21, 1.93, 9.17));
+    private static final VoxelShape EAST_CARD = Shapes.or(READER, box(9.79, 1.69, 6.83, 11.45, 1.93, 9.17));
     private final boolean reader;
 
     PeripheralBlock(boolean reader) {
@@ -35,7 +40,14 @@ final class PeripheralBlock extends HorizontalDirectionalBlock implements Entity
     }
     @Override public OfficeDevice newBlockEntity(BlockPos pos, BlockState state) { return new OfficeDevice(pos, state); }
     @Override protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return reader ? box(3,0,3,13,6,13) : box(1,0,1,15,10,15);
+        if (!reader) return box(1,0,1,15,10,15);
+        if (!state.getValue(INSERTED)) return READER;
+        return switch (state.getValue(FACING)) {
+            case SOUTH -> SOUTH_CARD;
+            case EAST -> EAST_CARD;
+            case WEST -> WEST_CARD;
+            default -> NORTH_CARD;
+        };
     }
 
     @Override protected ItemInteractionResult useItemOn(ItemStack item, BlockState state, Level level,

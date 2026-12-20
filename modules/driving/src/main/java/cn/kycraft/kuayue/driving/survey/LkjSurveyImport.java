@@ -61,17 +61,31 @@ public final class LkjSurveyImport {
         }
         for (var next : available) {
             if (chain.stream().anyMatch(p -> p.source().id().equals(next.source().id()))) continue;
-            if (!first.source().service().line().equals(next.source().service().line())
-                    || first.source().service().up() != next.source().service().up()) continue;
-            if (!last.document().dimension().equals(next.document().dimension())
-                    || !PaperNetwork.matches(last.source().endPoint(), next.source().startPoint())) continue;
-            var outgoing = last.source().path().getLast();
-            var incoming = next.source().path().getFirst();
-            if ((outgoing.to() > outgoing.from()) != (incoming.to() > incoming.from())) continue;
+            if (!connects(last, next)) continue;
             chain.add(next);
             collect(available, chain, result);
             chain.removeLast();
         }
+    }
+
+    static boolean connects(Part last, Part next) {
+        var a = last.source();
+        var b = next.source();
+        if (!a.service().line().equals(b.service().line()) || a.service().up() != b.service().up()
+                || !last.document().dimension().equals(next.document().dimension())
+                || !PaperNetwork.matches(a.endPoint(), b.startPoint())) return false;
+        var outgoing = a.path().getLast();
+        var incoming = b.path().getFirst();
+        return (outgoing.to() > outgoing.from()) == (incoming.to() > incoming.from());
+    }
+
+    static SurveyRails.Rail railFor(RailwaySnapshot.Area doc, SurveyRails.Leg leg) {
+        double from = Math.min(leg.from(), leg.to());
+        double to = Math.max(leg.from(), leg.to());
+        return doc.map().rails.stream()
+                .filter(r -> r.edge().equals(leg.edge()) && r.lo() <= from + 1e-6 && r.hi() >= to - 1e-6)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("测绘径路缺少轨段: " + leg.edge()));
     }
 
     private static String intervalDescription(List<Part> parts) {
@@ -189,26 +203,7 @@ public final class LkjSurveyImport {
                 double length = StationSheet.length(source.path()), cursor = 0;
                 net.minecraft.world.phys.Vec3 last = null;
                 for (var leg : source.path()) {
-                    var rail =
-                            doc.map().rails.stream()
-                                    .filter(
-                                            r ->
-                                                    r.edge().equals(leg.edge())
-                                                            && r.lo()
-                                                                    <= Math.min(
-                                                                                    leg.from(),
-                                                                                    leg.to())
-                                                                            + 1e-6
-                                                            && r.hi()
-                                                                    >= Math.max(
-                                                                                    leg.from(),
-                                                                                    leg.to())
-                                                                            - 1e-6)
-                                    .findFirst()
-                                    .orElseThrow(
-                                            () ->
-                                                    new IllegalArgumentException(
-                                                            "测绘径路缺少轨段: " + leg.edge()));
+                    var rail = railFor(doc, leg);
                     var from = rail.xyz(leg.from());
                     if (last != null && last.distanceTo(from) > 0.05)
                         throw new IllegalArgumentException("测绘径路不连续: " + source.id());

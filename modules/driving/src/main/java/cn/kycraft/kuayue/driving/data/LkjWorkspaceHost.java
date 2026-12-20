@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.driving.data;
 
+import cn.kycraft.kuayue.driving.card.DutyCard;
 import cn.kycraft.kuayue.interlocking.survey.SurveyDocument;
 import cn.kycraft.kuayue.storage.WorkFiles;
 import cn.kycraft.kuayue.storage.WorkVolume;
@@ -14,6 +15,10 @@ public interface LkjWorkspaceHost {
 
     List<SurveyDocument> survey();
 
+    default List<String> scans() throws IOException { return List.of(); }
+    default String selectedScan() { return ""; }
+    default void selectScan(String path) throws IOException { throw new IOException("没有测绘图纸"); }
+
     void validateCard();
 
     List<WorkFiles.Entry> cardFiles() throws IOException;
@@ -23,6 +28,14 @@ public interface LkjWorkspaceHost {
     void writeCard(WorkFiles.Entry file) throws IOException;
 
     void deleteCard(String name) throws IOException;
+
+    default DutyCard readDuty() throws IOException {
+        throw new IOException("无读卡器");
+    }
+
+    default void writeDuty(DutyCard duty) throws IOException {
+        throw new IOException("无读卡器");
+    }
 
     void eraseCard() throws IOException;
 

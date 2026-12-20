@@ -127,13 +127,24 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
     @Override public Workstation connect(Software app) {
         if (!computer() || !installed.contains(app)) return null;
         var pc = this;
-        String source = selected;
+
         var files = volume().excludingRoots("系统", "测绘图纸");
         return new Workstation() {
             public boolean connected() { return pc.connected() && installed.contains(app); }
             public boolean valid(ServerPlayer player) { return pc.nearby(player) && installed.contains(app); }
             public WorkVolume volume() { return files; }
+            private String source = selected;
             public byte[] scan() throws IOException { return scanBytes(source); }
+            public List<String> scans() throws IOException {
+                return pc.volume().paths().stream()
+                        .filter(p -> p.startsWith(SCANS) && p.endsWith(".nbt"))
+                        .sorted().toList();
+            }
+            public String selectedScan() { return source; }
+            public void selectScan(String path) throws IOException {
+                pc.select(path);
+                source = path;
+            }
             public Reader reader() { return peripheral(true); }
 
             public void printPair(Supplier<List<ItemStack>> job) {

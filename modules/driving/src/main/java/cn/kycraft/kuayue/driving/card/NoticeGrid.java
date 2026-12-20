@@ -121,7 +121,7 @@ final class NoticeGrid {
                 p -> {
                     p.fill(0, 0, width, 17, FACE);
                     p.bevel(0, 0, width, 17, true);
-                    p.fill(19 + horizontalOffset / 4, 2, 18, 13, 0xffd6e3f8);
+                    p.bevel(19 + horizontalOffset / 4, 2, 18, 13, false);
                 });
         scrollButton("grid_left", x, y + height - 17, 0, () -> scrollX(-60));
         scrollButton("grid_right", x + width - 34, y + height - 17, 1, () -> scrollX(60));
@@ -146,7 +146,7 @@ final class NoticeGrid {
                                         ui.texture(
                                                 p -> {
                                                     if (direction != 3)
-                                                        p.triangle(5, 5, direction, 0xff4d6185);
+                                                        p.triangle(5, 5, direction, BLACK);
                                                     else
                                                         for (int i = 0; i < 4; i++)
                                                             p.fill(
@@ -154,7 +154,7 @@ final class NoticeGrid {
                                                                     5 + i,
                                                                     1 + 2 * i,
                                                                     1,
-                                                                    0xff4d6185);
+                                                                    BLACK);
                                                 })));
     }
 
@@ -265,6 +265,10 @@ final class NoticeGrid {
 
     private void beginEdit() {
         if (ui.session.busy() || !IckglNotice.editable(column)) return;
+        if (column == 19) {
+            ui.noticeText(ui.session.sourceRow(selected));
+            return;
+        }
         int local = edges()[column];
         int ex = Math.max(0, local), ew = Math.min(local + WIDTHS[column], width - 17) - ex;
         if (ew < 8) return;
@@ -292,13 +296,18 @@ final class NoticeGrid {
 
     private static List<String> displayCells(IckglNotice notice) {
         var cells = new java.util.ArrayList<>(notice.cells());
-        cells.set(2, translated("notice." + notice.direction().name().toLowerCase(java.util.Locale.ROOT)));
-        cells.set(3, translated("notice.temporary_speed_limit"));
+        if (notice.line() == 0) cells.set(1, "");
+        cells.set(
+                2,
+                translated(
+                        "notice." + notice.direction().name().toLowerCase(java.util.Locale.ROOT)));
+        if (notice.kind() == IckglNotice.Kind.LIMIT)
+            cells.set(3, translated("notice.temporary_speed_limit"));
         cells.set(4, translated("notice.day_and_night"));
         cells.set(6, notice.start().longChain() ? translated("notice.long_chain") : "");
         cells.set(9, notice.end().longChain() ? translated("notice.long_chain") : "");
         cells.set(18, translated(notice.reverse() ? "notice.reverse" : "notice.forward"));
-        cells.set(19, translated("notice.main_line"));
+        if (notice.kind() == IckglNotice.Kind.LIMIT) cells.set(19, translated("notice.main_line"));
         return cells;
     }
 
@@ -308,7 +317,10 @@ final class NoticeGrid {
 
     private static String canonicalValue(int column, String input) {
         String value = input.strip();
+        if (column == 1 && value.isEmpty()) return "0";
         if (column == 2) {
+            if (value.matches("[123]"))
+                return IckglNotice.Direction.values()[Integer.parseInt(value) - 1].label;
             for (var direction : IckglNotice.Direction.values()) {
                 if (translated("notice." + direction.name().toLowerCase(java.util.Locale.ROOT)).equals(value))
                     return direction.label;
@@ -326,7 +338,10 @@ final class NoticeGrid {
         if (!editing || committing) return true;
         committing = true;
         try {
-            ui.session.edit(selected, column, canonicalValue(column, editor.getRawText()));
+            ui.session.edit(
+                    ui.session.sourceRow(selected),
+                    column,
+                    canonicalValue(column, editor.getRawText()));
             editing = false;
             editor.setVisible(false);
             error = "";

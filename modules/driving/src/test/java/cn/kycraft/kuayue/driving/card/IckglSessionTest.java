@@ -177,4 +177,33 @@ class IckglSessionTest {
         assertEquals(1, s.notices().getFirst().command());
         assertEquals(5, s.notices().size());
     }
+
+    @Test
+    void newNoticeRequiresExplicitLineAndDoesNotCopyPreviousRow() {
+        var session =
+                new IckglSession(new cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient(null));
+        session.addNotice();
+        assertEquals(0, session.editorRows().getFirst().line());
+        session.edit(session.sourceRow(0), 1, "1");
+        session.addNotice();
+        assertEquals(1, session.editorRows().getFirst().line());
+        assertEquals(0, session.editorRows().getLast().line());
+    }
+
+    @Test
+    void editingCategoryOnlyAffectsItsOwnRows() {
+        var session =
+                new IckglSession(new cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient(null));
+        for (var kind : IckglNotice.Kind.values()) {
+            session.kind = kind;
+            session.addNotice();
+        }
+        session.kind = IckglNotice.Kind.ADVISORY;
+        session.edit(session.sourceRow(0), 19, "注意施工");
+        assertEquals(1, session.editorRows().size());
+        assertEquals("注意施工", session.notices().get(1).text());
+        session.deleteNotice(session.sourceRow(0));
+        assertTrue(session.editorRows().isEmpty());
+        assertEquals(2, session.notices().size());
+    }
 }

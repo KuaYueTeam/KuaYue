@@ -37,6 +37,10 @@ public final class ComputerLkjWorkspaceHost implements LkjWorkspaceHost {
 
     public WorkVolume volume() { return computer.volume(); }
 
+    public List<String> scans() throws IOException { return computer.scans(); }
+    public String selectedScan() { return computer.selectedScan(); }
+    public void selectScan(String path) throws IOException { computer.selectScan(path); }
+
     public List<SurveyDocument> survey() {
         try { return SurveyScan.read(computer.scan()); }
         catch (IOException ex) { throw new IllegalArgumentException("读取扫描件失败", ex); }
@@ -54,6 +58,15 @@ public final class ComputerLkjWorkspaceHost implements LkjWorkspaceHost {
     public Optional<WorkFiles.Entry> readCard(String name) throws IOException { return LkjCardService.open(player.server, media()).read(name); }
     public void writeCard(WorkFiles.Entry file) throws IOException { LkjCardService.writeFile(player.server, media(), file); }
     public void deleteCard(String name) throws IOException { LkjCardService.deleteFile(player.server, media(), name); }
+
+    public DutyCard readDuty() throws IOException {
+        return LkjCardService.readDuty(player.server, media());
+    }
+
+    public void writeDuty(DutyCard duty) throws IOException {
+        LkjCardService.writeDuty(player.server, media(), duty);
+    }
+
     public void eraseCard() throws IOException { LkjCardService.erase(player.server, media()); }
     public long cardSize() throws IOException { return LkjCardService.containerSize(player.server, media()); }
 }

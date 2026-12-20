@@ -26,6 +26,8 @@ public final class LkjDisplay {
     }
 
     public static Box field(int i) {
+        if (i == LkjSettings.Field.DIRECTION.ordinal() || i == LkjSession.DIRECTION_FOCUS)
+            return new Box(INPUT_X[1], 294, INPUT_W[1], 26);
         int col = i < 8 ? 0 : i < 12 ? 1 : 2, row = i - (col == 0 ? 0 : col == 1 ? 8 : 12);
         return new Box(INPUT_X[col], 174 + row * 30, INPUT_W[col], 26);
     }
@@ -72,7 +74,9 @@ public final class LkjDisplay {
         g.pose().pushPose();
         g.pose().translate(0, 0, 10);
         if (v.panels().page() == LkjPanels.Page.NONE) {
-            if (v.page() == LkjSession.Page.SETTINGS) settings(g, v, true);
+            if (v.page() == LkjSession.Page.SETTINGS
+                    && v.panels().notices().mode() != LkjNoticePanel.Mode.SENDING)
+                settings(g, v, true);
             else if (v.page() == LkjSession.Page.QUERY || v.page() == LkjSession.Page.SPECIAL) {
                 boolean query = v.page() == LkjSession.Page.QUERY;
                 window(
@@ -177,8 +181,27 @@ public final class LkjDisplay {
                 28,
                 0xfffcfc54);
         frame(g, 688, 4, 108, 66);
-        text(g, "---- -- --", 692, 10, 18, 0xffc8c8c8);
-        fit(g, "--:--:--", 694, 37, 100, 25, WHITE);
+        var seconds = v.panels().notices().seconds();
+        var clock = java.time.Instant.ofEpochSecond(seconds).atZone(LkjNotices.ZONE);
+        fit(
+                g,
+                seconds == 0 ? "---- -- --" : clock.toLocalDate().toString(),
+                692,
+                10,
+                100,
+                18,
+                0xffc8c8c8);
+        fit(
+                g,
+                seconds == 0
+                        ? "--:--:--"
+                        : clock.toLocalTime()
+                                .format(java.time.format.DateTimeFormatter.ISO_LOCAL_TIME),
+                694,
+                37,
+                100,
+                25,
+                WHITE);
         frame(g, 43, 76, 707, 491);
         double plotMax = 100;
         for (var point : curve.points()) plotMax = Math.max(plotMax, point.allowedSpeedKph());
@@ -194,7 +217,16 @@ public final class LkjDisplay {
         routeRows(g);
         LkjRouteLayers.draw(g, v.route());
         LkjTrainPosition.draw(g, v.route());
-        LkjStatusBadges.draw(g, LkjStatusIndicators.cells(v.route(), v.parameters(false), card));
+        var settings = v.parameters(false);
+        var panels = v.panels();
+        if (panels.confirmation().visible()) LkjParameterWindow.draw(g, settings, panels);
+        if (v.page() == LkjSession.Page.MAIN && panels.page() == LkjPanels.Page.NONE)
+            LkjNoticeLayout.tips(g, panels.notices(), settings);
+        LkjStatusBadges.draw(
+                g,
+                LkjStatusIndicators.cells(
+                        v.route(), settings, card, panels.notices().unlocked(),
+                        panels.confirmation().visible()));
     }
 
     private static void curve(GuiGraphics g, LkjCurve.View curve, double maximumSpeedKph) {
@@ -270,7 +302,8 @@ public final class LkjDisplay {
         group(g, edit ? "参数设定" : "设定参数查询", 75, 112, 650, 402);
         var params = v.parameters(edit);
         for (var f : LkjSettings.Field.values()) {
-            int i = f.ordinal(), col = i < 8 ? 0 : i < 12 ? 1 : 2;
+            int i = f == LkjSettings.Field.DIRECTION ? LkjSession.DIRECTION_FOCUS : f.ordinal(),
+                    col = i < 8 ? 0 : i < 12 || i == LkjSession.DIRECTION_FOCUS ? 1 : 2;
             var b = field(i);
             String name =
                     switch (f) {
@@ -287,6 +320,10 @@ public final class LkjDisplay {
                             : choiceLabel(f, params.display(f));
             int width = b.w - (f.choices.isEmpty() ? 0 : 21);
             input(g, value, b.x, b.y, width, b.h, edit && v.focus() == i && f.choices.isEmpty());
+            if (edit && v.focus() == i && !f.choices.isEmpty()) {
+                fill(g, b.x + 2, b.y + 2, width - 4, b.h - 4, BLUE);
+                fit(g, value, b.x + 3, b.y + 3, width - 6, 20, WHITE);
+            }
             if (!f.choices.isEmpty()) arrow(g, b.x + b.w - 21, b.y, 21, b.h);
         }
         for (int i = 0; i < ACTION.length; i++) {
@@ -298,16 +335,16 @@ public final class LkjDisplay {
             button(g, "0 返回", b.x, b.y, b.w, b.h, true);
         }
         if (edit && v.invalid()) text(g, "参数输入有误", 275, 474, 20, SELECT);
-        if (edit && v.selecting() && v.focus() < 19) {
-            var f = LkjSettings.Field.values()[v.focus()];
+        if (edit && v.selecting() && LkjSession.fieldIndex(v.focus()) >= 0) {
+            var f = LkjSettings.Field.values()[LkjSession.fieldIndex(v.focus())];
             var choices = params.choices(f);
             var b = field(v.focus());
-            int selected = Integer.parseInt(params.get(f)), top = Math.max(0, selected - 3);
+            int selected = Integer.parseInt(params.get(f)), top = 0;
             g.pose().pushPose();
             g.pose().translate(0, 0, 5);
-            fill(g, b.x, b.y + b.h, b.w, 4 * 24, INPUT);
-            border(g, b.x, b.y + b.h, b.w, 4 * 24, BLACK);
-            for (int i = top; i < Math.min(top + 4, choices.size()); i++) {
+            fill(g, b.x, b.y + b.h, b.w, choices.size() * 24, INPUT);
+            border(g, b.x, b.y + b.h, b.w, choices.size() * 24, BLACK);
+            for (int i = top; i < choices.size(); i++) {
                 int y = b.y + b.h + (i - top) * 24;
                 if (i == selected) fill(g, b.x + 1, y, b.w - 2, 24, BLUE);
                 fit(
@@ -323,8 +360,11 @@ public final class LkjDisplay {
         }
     }
 
-    private static String choiceLabel(LkjSettings.Field field, String value) {
-        return field == LkjSettings.Field.SPEED_CLASS ? value + "km/h" : value;
+    static String choiceLabel(LkjSettings.Field field, String value) {
+        if (field != LkjSettings.Field.SPEED_CLASS) return value;
+        return value.startsWith("货车")
+                ? "货车(" + value.substring(2) + "km/h)"
+                : value.replace(":", "(") + "km/h)";
     }
 
     static void arrow(GuiGraphics g, int x, int y, int w, int h) {
@@ -342,22 +382,26 @@ public final class LkjDisplay {
             LkjMaintenanceLayout.click(x, y, v.maintenance(), send);
             return;
         }
-        if (v.panels().page() != LkjPanels.Page.NONE) {
+        if (v.panels().page() != LkjPanels.Page.NONE
+                || v.panels().notices().mode() != LkjNoticePanel.Mode.NONE) {
             LkjPanelLayout.clickNative(x, y, v, send);
             return;
         }
         if (v.page() == LkjSession.Page.SETTINGS) {
-            if (v.selecting() && v.focus() < 19) {
-                var f = LkjSettings.Field.values()[v.focus()];
+            if (v.selecting() && LkjSession.fieldIndex(v.focus()) >= 0) {
+                var f = LkjSettings.Field.values()[LkjSession.fieldIndex(v.focus())];
                 var choices = v.parameters(true).choices(f);
                 var b = field(v.focus());
-                int selected = Integer.parseInt(v.parameters(true).get(f)),
-                        top = Math.max(0, selected - 3);
-                for (int i = top; i < Math.min(top + 4, choices.size()); i++)
+                int top = 0;
+                for (int i = top; i < choices.size(); i++)
                     if (inside(x, y, b.x, b.y + b.h + (i - top) * 24, b.w, 24)) {
                         send.accept("choice", i);
                         return;
                     }
+            }
+            if (field(LkjSession.DIRECTION_FOCUS).hit(x, y)) {
+                send.accept("activate", LkjSession.DIRECTION_FOCUS);
+                return;
             }
             for (int i = 0; i < 19; i++)
                 if (field(i).hit(x, y)) {

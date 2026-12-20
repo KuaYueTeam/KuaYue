@@ -43,7 +43,16 @@ public final class LkjCardService {
     }
 
     public static void erase(MinecraftServer server, BoundItemSlot slot) throws IOException {
-        save(server, slot, new WorkFiles());
+        LkjCardFile.erase(path(server, slot));
+    }
+
+    public static void writeDuty(MinecraftServer server, BoundItemSlot slot, DutyCard duty)
+            throws IOException {
+        LkjCardFile.writeDuty(path(server, slot), duty);
+    }
+
+    public static DutyCard readDuty(MinecraftServer server, BoundItemSlot slot) throws IOException {
+        return LkjCardFile.readDuty(path(server, slot));
     }
 
     public static long containerSize(MinecraftServer server, BoundItemSlot slot)
