@@ -1,0 +1,61 @@
+name: KuaYue CI
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
+permissions:
+  contents: read
+concurrency:
+  group: kuayue-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  resolve:
+    name: Resolve inputs
+    uses: ./.github/workflows/reuse-resolve-inputs.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      kuayue-sha: ${{ github.sha }}
+      lattice-policy: pinned-source
+      retention-days: 14
+
+  verify:
+    name: Verify distribution
+    needs: resolve
+    if: ${{ needs.resolve.result == 'success' }}
+    uses: ./.github/workflows/reuse-verify-kuayue.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      kuayue-sha: ${{ github.sha }}
+      source-lock-artifact-id: ${{ needs.resolve.outputs['source-lock-artifact-id'] }}
+      nightly: false
+      publish: false
+
+  ci-required:
+    name: KuaYue CI Required
+    needs: [resolve, verify]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require resolve and verify success
+        shell: bash
+        env:
+          RESOLVE_RESULT: ${{ needs.resolve.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          set -euo pipefail
+          {
+            echo '### KuaYue CI Required'
+            echo "- resolve: $RESOLVE_RESULT"
+            echo "- verify: $VERIFY_RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$RESOLVE_RESULT" != "success" ] || [ "$VERIFY_RESULT" != "success" ]; then
+            echo "::error::KuaYue CI Required requires both resolve and verify to succeed."
+            exit 1
+          fi

@@ -1,0 +1,152 @@
+import java.net.URI
+
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.107'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+def kuayueVersion = providers.gradleProperty('kuayueVersion').getOrNull()?.trim()
+def kuayueRepositoryUrl = providers.gradleProperty('kuayueRepositoryUrl').getOrNull()?.trim()
+if (!kuayueVersion || !(kuayueVersion ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/)) {
+    throw new GradleException('Set -PkuayueVersion=<exact KuaYue Maven version>.')
+}
+if (!kuayueRepositoryUrl) {
+    throw new GradleException('Set -PkuayueRepositoryUrl=<public or local file Maven repository URL>.')
+}
+def repositoryUri
+try {
+    repositoryUri = new URI(kuayueRepositoryUrl)
+} catch (Exception ignored) {
+    throw new GradleException('kuayueRepositoryUrl must be an absolute URL.')
+}
+if (repositoryUri.scheme == 'https') {
+    if (!repositoryUri.host || repositoryUri.userInfo || repositoryUri.query || repositoryUri.fragment) {
+        throw new GradleException('HTTPS kuayueRepositoryUrl must be a plain repository base URL.')
+    }
+} else if (repositoryUri.scheme == 'file') {
+    if (!repositoryUri.path?.startsWith('/') || repositoryUri.opaque) {
+        throw new GradleException('File kuayueRepositoryUrl must be an absolute file URL.')
+    }
+} else {
+    throw new GradleException('kuayueRepositoryUrl must use HTTPS or file.')
+}
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'KuaYueVerifiedRepository'
+                url = uri(kuayueRepositoryUrl)
+            }
+        }
+        filter {
+            includeGroup 'cn.kycraft.kuayue'
+        }
+    }
+    mavenCentral()
+}
+
+configurations {
+    kuayueRuntime {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+}
+
+dependencies {
+    kuayueRuntime("cn.kycraft.kuayue:kuayue:${kuayueVersion}") { transitive = false }
+}
+
+def resolutionFile = layout.buildDirectory.file('resolved/kuayue-resolution.json')
+tasks.register('resolveKuayue') {
+    group = 'verification'
+    description = 'Resolves the exact KuaYue GAV from the configured repository only.'
+    inputs.property('kuayueVersion', kuayueVersion)
+    inputs.property('kuayueRepositoryUrl', kuayueRepositoryUrl)
+    outputs.file(resolutionFile)
+    doLast {
+        def artifacts = configurations.kuayueRuntime.resolvedConfiguration.resolvedArtifacts.toList()
+        if (artifacts.size() != 1) {
+            throw new GradleException("Expected exactly one KuaYue artifact, found ${artifacts.size()}.")
+        }
+        def artifact = artifacts.first()
+        def id = artifact.moduleVersion.id
+        if (id.group != 'cn.kycraft.kuayue' || id.name != 'kuayue' || id.version != kuayueVersion) {
+            throw new GradleException("Resolved unexpected coordinates ${id.group}:${id.name}:${id.version}.")
+        }
+        def jarFile = artifact.file
+        if (!jarFile.isFile()) {
+            throw new GradleException("Resolved KuaYue JAR does not exist: ${jarFile}")
+        }
+        def digest = java.security.MessageDigest.getInstance('SHA-256').digest(jarFile.bytes)
+                .collect { String.format('%02x', it) }.join()
+        def output = resolutionFile.get().asFile
+        output.parentFile.mkdirs()
+        output.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([
+                groupId    : id.group,
+                artifactId : id.name,
+                version    : id.version,
+                repository : kuayueRepositoryUrl,
+                file       : jarFile.absolutePath,
+                size       : jarFile.length(),
+                sha256     : digest
+        ])) + '\n', 'UTF-8')
+        logger.lifecycle("Resolved ${id.group}:${id.name}:${id.version} from ${kuayueRepositoryUrl} (sha256=${digest})")
+    }
+}
+
+neoForge {
+    version = '21.1.268'
+    runs {
+        publishedModSmoke {
+            type = 'gameTestServer'
+            gameDirectory = layout.buildDirectory.dir('smoke-run')
+            loadedMods = []
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'kuayue'
+            systemProperty 'java.awt.headless', 'true'
+        }
+    }
+}
+
+tasks.register('preparePublishedModSmoke', Sync) {
+    dependsOn tasks.named('resolveKuayue')
+    from({ configurations.kuayueRuntime.files })
+    from({
+        def value = providers.gradleProperty('kuayueRuntimeModsDir').getOrNull()?.trim()
+        if (!value) {
+            throw new GradleException('Set -PkuayueRuntimeModsDir=<directory with recorded runtime mods>.')
+        }
+        def directory = file(value)
+        if (!directory.isAbsolute() || !directory.isDirectory()) {
+            throw new GradleException("kuayueRuntimeModsDir must be an absolute directory: ${value}")
+        }
+        def jars = directory.listFiles()?.findAll { it.isFile() && it.name.endsWith('.jar') } ?: []
+        if (jars.isEmpty()) {
+            throw new GradleException("No runtime mod JARs found in ${directory}")
+        }
+        jars
+    })
+    into layout.buildDirectory.dir('smoke-run/mods')
+}
+
+tasks.matching { it.name == 'runPublishedModSmoke' || it.name == 'preparePublishedModSmokeRun' }
+        .configureEach { dependsOn 'preparePublishedModSmoke' }
+
+tasks.register('publishedModSmoke') {
+    group = 'verification'
+    description = 'Boots a clean NeoForge server with the repository-resolved KuaYue JAR and recorded runtime mods.'
+    dependsOn 'runPublishedModSmoke'
+    doLast {
+        def log = layout.buildDirectory.file('smoke-run/logs/latest.log').get().asFile
+        def text = log.isFile() ? log.getText('UTF-8') : ''
+        def noProductionTests = text.contains('No test functions were given!')
+        if (!(noProductionTests || text.contains('All required tests passed'))
+                || text.contains('Loading errors encountered:')) {
+            throw new GradleException('Published KuaYue JAR did not complete mod and registry initialization. Inspect ' + log)
+        }
+        logger.lifecycle('Published KuaYue JAR completed mod and registry initialization')
+    }
+}
