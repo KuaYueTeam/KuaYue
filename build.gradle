@@ -38,3 +38,5 @@ idea {
     }
 }
 
+
+apply from: 'gradle/feature-assembly.gradle'

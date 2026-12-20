@@ -1,15 +1,16 @@
 package cn.kycraft.kuayue.parts.core.factory;
 
+import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.core.panel.AirVentBlock;
 import cn.kycraft.kuayue.parts.core.panel.FreightC70EndFaceBlock;
 import cn.kycraft.kuayue.parts.core.panel.FreightNX70EndFaceBlock;
 import cn.kycraft.kuayue.parts.core.panel.FullShapeDirectionalBlock;
-import cn.kycraft.kuayue.parts.core.panel.PanelShapeBindings;
 import cn.kycraft.kuayue.parts.core.panel.HeadBlock;
 import cn.kycraft.kuayue.parts.core.panel.HeightSlabBlock;
 import cn.kycraft.kuayue.parts.core.panel.HingeSlabBlock;
 import cn.kycraft.kuayue.parts.core.panel.LadderBlock;
 import cn.kycraft.kuayue.parts.core.panel.LevelPanelBlock;
+import cn.kycraft.kuayue.parts.core.panel.PanelShapeBindings;
 import cn.kycraft.kuayue.parts.core.panel.SingleArmPantographBlock;
 import cn.kycraft.kuayue.parts.core.panel.SkirtBlock;
 import cn.kycraft.kuayue.parts.core.panel.SlabBlock;
@@ -37,7 +38,6 @@ import cn.kycraft.kuayue.parts.core.panel.window.TrainOpenableWindowBlock;
 import cn.kycraft.kuayue.parts.core.panel.window.TrainSmallWindowBlock;
 import cn.kycraft.kuayue.parts.core.panel.window.TrainUnOpenableSmallWindowBlock;
 import cn.kycraft.kuayue.parts.core.panel.window.TrainUnOpenableWindowBlock;
-import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.locomotives.df11.DF11GChimneyBlock;
 import cn.kycraft.kuayue.parts.locomotives.df5.DF5ChimneyBlock;
 import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2CabRightDoorBlock;
@@ -55,10 +55,14 @@ import cn.kycraft.kuayue.parts.locomotives.jy.JYMaintenanceHeadBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JYMaintenanceOutriggerBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JYMaintenancePanelBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JYMaintenanceTailBlock;
-import io.micronaut.context.annotation.Context;
+
 import com.google.gson.JsonObject;
-import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
+
+import io.micronaut.context.annotation.Context;
+
 import cn.kycraft.lattice.registration.factory.FactoryRegistry;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
+
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -356,23 +360,23 @@ public class BlockFactories {
             );
 
     /**
-     * Generic BBModel panel host used by data-driven carriage parcels. Keeps the
-     * TrainPanelBlock interaction and the data-driven collision ({@code params.aabb})
-     * while {@code train_panel_proxy_be} renders the .bbmodel through the proxy path.
+     * Generic BBModel panel host used by data-driven carriage parcels. Keeps the TrainPanelBlock
+     * interaction and the data-driven collision ({@code params.aabb}) while {@code
+     * train_panel_proxy_be} renders the .bbmodel through the proxy path.
      *
      * <p>Registered through {@link PanelReg} like every other panel factory, so the item is a
      * {@link cn.kycraft.kuayue.parts.core.panel.PanelBlockItem}: placement snaps along an existing
      * wall, resolves left/right from the click position, preflights the footprint and hands the
      * extra cells to the company-panel mechanism.
      */
-    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY = (id, params) -> new PanelReg<>(
-            id,
-            params,
-            properties -> new TrainPanelProxyBlock(
-                    properties,
-                    MultiCellFootprint.parse(params)
-            )
-    );
+    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY =
+            (id, params) ->
+                    new PanelReg<>(
+                            id,
+                            params,
+                            properties ->
+                                    new TrainPanelProxyBlock(
+                                            properties, MultiCellFootprint.parse(params)));
 
     public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_LADDER = (id, params) -> new PanelReg<>(
             id,
@@ -415,42 +419,40 @@ public class BlockFactories {
      * Same host as {@link #TRAIN_PANEL_PROXY}, plus the {@code open} block state that selects an
      * authored open/closed model pair and its per-state collision profile.
      */
-    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_OPENABLE = (id, params) -> new PanelReg<>(
-            id,
-            params,
-            properties -> new TrainPanelProxyOpenableBlock(
-                    properties,
-                    MultiCellFootprint.parse(params)
-            )
-    );
+    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_OPENABLE =
+            (id, params) ->
+                    new PanelReg<>(
+                            id,
+                            params,
+                            properties ->
+                                    new TrainPanelProxyOpenableBlock(
+                                            properties, MultiCellFootprint.parse(params)));
 
     /** Panel/grille pair merged into one block: the hinge state picks the right or left model. */
-    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_HINGE = (id, params) -> new PanelReg<>(
-            id,
-            params,
-            properties -> new TrainPanelProxyHingeBlock(
-                    properties,
-                    MultiCellFootprint.parse(params)
-            )
-    );
+    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_HINGE =
+            (id, params) ->
+                    new PanelReg<>(
+                            id,
+                            params,
+                            properties ->
+                                    new TrainPanelProxyHingeBlock(
+                                            properties, MultiCellFootprint.parse(params)));
 
     /**
      * One block for a right-hand + left-hand door pair: the placement side picks the art and a
      * right-click switches the pose, so the separate "…左" block is no longer needed.
      */
-    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_MIRROR_DOOR = (id, params) -> new PanelReg<>(
-            id,
-            params,
-            properties -> new TrainPanelProxyMirrorDoorBlock(
-                    properties,
-                    MultiCellFootprint.parse(params)
-            )
-    );
+    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_MIRROR_DOOR =
+            (id, params) ->
+                    new PanelReg<>(
+                            id,
+                            params,
+                            properties ->
+                                    new TrainPanelProxyMirrorDoorBlock(
+                                            properties, MultiCellFootprint.parse(params)));
 
     private static BlockReg<Block> blockWithDefaultItem(
-            String id,
-            Function<BlockBehaviour.Properties, ? extends Block> supplier
-    ) {
+            String id, Function<BlockBehaviour.Properties, ? extends Block> supplier) {
         return BlockReg.<Block>of(id, properties -> supplier.apply(properties))
                 .withDefaultBlockItem(id);
     }
@@ -458,32 +460,34 @@ public class BlockFactories {
     private static BlockReg<Block> blockWithDefaultItem(
             String id,
             JsonObject params,
-            Function<BlockBehaviour.Properties, ? extends Block> supplier
-    ) {
+            Function<BlockBehaviour.Properties, ? extends Block> supplier) {
         Function<BlockBehaviour.Properties, Block> configured =
                 properties -> supplier.apply(properties);
-        BlockReg<Block> registration = params != null && params.has("shape_bindings")
-                ? KuaYueBlockReg.of(id, configured)
-                : BlockReg.of(id, configured);
+        BlockReg<Block> registration =
+                params != null && params.has("shape_bindings")
+                        ? KuaYueBlockReg.of(id, configured)
+                        : BlockReg.of(id, configured);
         return registration.withDefaultBlockItem(id);
     }
 
     private static <T extends TrainPanelBlock> BlockReg<Block> panelWithDefaultItem(
-            String id,
-            JsonObject params,
-            Function<BlockBehaviour.Properties, T> supplier
-    ) {
-        Function<BlockBehaviour.Properties, Block> configured = properties -> {
-            T block = supplier.apply(properties);
-            block.configureMultiCell(MultiCellFootprint.parse(params));
-            PanelShapeBindings.install(block, params);
-            return block;
-        };
-        BlockReg<Block> registration = params != null && params.has("shape_bindings")
-                ? KuaYueBlockReg.of(id, configured)
-                : BlockReg.of(id, configured);
+            String id, JsonObject params, Function<BlockBehaviour.Properties, T> supplier) {
+        Function<BlockBehaviour.Properties, Block> configured =
+                properties -> {
+                    T block = supplier.apply(properties);
+                    block.configureMultiCell(MultiCellFootprint.parse(params));
+                    PanelShapeBindings.install(block, params);
+                    return block;
+                };
+        BlockReg<Block> registration =
+                params != null && params.has("shape_bindings")
+                        ? KuaYueBlockReg.of(id, configured)
+                        : BlockReg.of(id, configured);
         return registration.withDefaultBlockItem(id);
     }
+
+    /** Initializes the factory definitions before any content registry is dispatched. */
+    public static void install() {}
 
     static {
         FactoryRegistry.register("train_panel", TRAIN_PANEL, true);
@@ -493,7 +497,8 @@ public class BlockFactories {
         FactoryRegistry.register("dfh2_lamp_panel", DFH2_LAMP_PANEL, true);
         FactoryRegistry.register("dfh2_roof_radiator_louver", DFH2_ROOF_RADIATOR_LOUVER, true);
         FactoryRegistry.register("train_panel_proxy_openable", TRAIN_PANEL_PROXY_OPENABLE, true);
-        FactoryRegistry.register("train_panel_proxy_mirror_door", TRAIN_PANEL_PROXY_MIRROR_DOOR, true);
+        FactoryRegistry.register(
+                "train_panel_proxy_mirror_door", TRAIN_PANEL_PROXY_MIRROR_DOOR, true);
         FactoryRegistry.register("train_panel_proxy_hinge", TRAIN_PANEL_PROXY_HINGE, true);
         FactoryRegistry.register("slab", SLAB, true);
         FactoryRegistry.register("slab_top", SLAB_TOP, true);
@@ -530,50 +535,14 @@ public class BlockFactories {
         FactoryRegistry.register("train_door", TRAIN_DOOR, true);
         FactoryRegistry.register("jy290_ac", JY290_AC, true);
         FactoryRegistry.register("jy290_door", JY290_DOOR, true);
-        FactoryRegistry.register(
-                "jy_maintenance_outrigger",
-                JY_MAINTENANCE_OUTRIGGER,
-                true
-        );
-        FactoryRegistry.register(
-                "jy_maintenance_floor",
-                JY_MAINTENANCE_FLOOR,
-                true
-        );
-        FactoryRegistry.register(
-                "jy_maintenance_head",
-                JY_MAINTENANCE_HEAD,
-                true
-        );
-        FactoryRegistry.register(
-                "jy_maintenance_carport",
-                JY_MAINTENANCE_CARPORT,
-                true
-        );
-        FactoryRegistry.register(
-                "jy_maintenance_console",
-                JY_MAINTENANCE_CONSOLE,
-                true
-        );
-        FactoryRegistry.register(
-                "jy_maintenance_endface",
-                JY_MAINTENANCE_ENDFACE,
-                true
-        );
-        FactoryRegistry.register(
-                "jy_maintenance_door",
-                JY_MAINTENANCE_DOOR,
-                true
-        );
-        FactoryRegistry.register(
-                "jy_maintenance_panel",
-                JY_MAINTENANCE_PANEL,
-                true
-        );
-        FactoryRegistry.register(
-                "jy_maintenance_tail",
-                JY_MAINTENANCE_TAIL,
-                true
-        );
+        FactoryRegistry.register("jy_maintenance_outrigger", JY_MAINTENANCE_OUTRIGGER, true);
+        FactoryRegistry.register("jy_maintenance_floor", JY_MAINTENANCE_FLOOR, true);
+        FactoryRegistry.register("jy_maintenance_head", JY_MAINTENANCE_HEAD, true);
+        FactoryRegistry.register("jy_maintenance_carport", JY_MAINTENANCE_CARPORT, true);
+        FactoryRegistry.register("jy_maintenance_console", JY_MAINTENANCE_CONSOLE, true);
+        FactoryRegistry.register("jy_maintenance_endface", JY_MAINTENANCE_ENDFACE, true);
+        FactoryRegistry.register("jy_maintenance_door", JY_MAINTENANCE_DOOR, true);
+        FactoryRegistry.register("jy_maintenance_panel", JY_MAINTENANCE_PANEL, true);
+        FactoryRegistry.register("jy_maintenance_tail", JY_MAINTENANCE_TAIL, true);
     }
 }

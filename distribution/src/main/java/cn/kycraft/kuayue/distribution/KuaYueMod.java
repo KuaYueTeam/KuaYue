@@ -1,0 +1,56 @@
+package cn.kycraft.kuayue.distribution;
+
+import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.packs.bootstrap.KuaYueContentRegistrationProvider;
+import cn.kycraft.kuayue.packs.bootstrap.KuaYuePackBootstrap;
+import cn.kycraft.kuayue.packs.network.PackSetConfigurationGate;
+
+import cn.kycraft.lattice.Lattice;
+import cn.kycraft.lattice.core.resource.ResourceSystem;
+import cn.kycraft.lattice.inject.ModApplicationContext;
+import cn.kycraft.lattice.registration.data_driven.DataDrivenRegistrationProviders;
+
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.event.AddPackFindersEvent;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+
+@Mod(KuaYue.MODID)
+public final class KuaYueMod {
+    public KuaYueMod(IEventBus modEventBus, ModContainer modContainer) {
+        modEventBus.addListener(
+                RegisterPayloadHandlersEvent.class, PackSetConfigurationGate::registerPayloads);
+        KuaYuePackBootstrap.initialize(FMLPaths.GAMEDIR.get(), modContainer, modEventBus);
+        DataDrivenRegistrationProviders.install(
+                KuaYue.MODID, KuaYueContentRegistrationProvider::build);
+        // Content registration can be triggered by any eager application bean.
+        // Install all definition providers before starting that context.
+        cn.kycraft.kuayue.train.TrainDataDrivenModule.install();
+        cn.kycraft.kuayue.parts.core.factory.BlockFactories.install();
+        cn.kycraft.kuayue.parts.bogeys.data.BogeyDataDrivenModule.install();
+        cn.kycraft.kuayue.parts.tracks.TrackDataDrivenModule.install();
+        var context = ModApplicationContext.create(KuaYue.class);
+        KuaYue.setContext(context);
+        ModApplicationContext.init(context, modEventBus, modContainer);
+        KuaYue.REGISTRY.register(modEventBus);
+        if (net.neoforged.fml.loading.FMLEnvironment.dist
+                == net.neoforged.api.distmarker.Dist.CLIENT)
+            KuaYue.REGISTRY.registerClient(modEventBus);
+        modEventBus.addListener(
+                AddPackFindersEvent.class,
+                event ->
+                        KuaYuePackBootstrap.installResources(
+                                Lattice.getBean(ResourceSystem.class)));
+        // Keep the setup hook for launch paths that do not build a PackRepository.
+        modEventBus.addListener(
+                FMLCommonSetupEvent.class,
+                event ->
+                        event.enqueueWork(
+                                () ->
+                                        KuaYuePackBootstrap.installResources(
+                                                Lattice.getBean(ResourceSystem.class))));
+    }
+}

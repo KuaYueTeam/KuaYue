@@ -1,0 +1,98 @@
+{
+  "relay/pickup_1": {
+    "subtitle": "sounds.kuayue.relay.pickup",
+    "sounds": [
+      "kuayue:relay/pickup_1"
+    ]
+  },
+  "relay/pickup_2": {
+    "subtitle": "sounds.kuayue.relay.pickup",
+    "sounds": [
+      "kuayue:relay/pickup_2"
+    ]
+  },
+  "relay/pickup_3": {
+    "subtitle": "sounds.kuayue.relay.pickup",
+    "sounds": [
+      "kuayue:relay/pickup_3"
+    ]
+  },
+  "relay/pickup_4": {
+    "subtitle": "sounds.kuayue.relay.pickup",
+    "sounds": [
+      "kuayue:relay/pickup_4"
+    ]
+  },
+  "relay/pickup_5": {
+    "subtitle": "sounds.kuayue.relay.pickup",
+    "sounds": [
+      "kuayue:relay/pickup_5"
+    ]
+  },
+  "relay/pickup_6": {
+    "subtitle": "sounds.kuayue.relay.pickup",
+    "sounds": [
+      "kuayue:relay/pickup_6"
+    ]
+  },
+  "relay/pickup_7": {
+    "subtitle": "sounds.kuayue.relay.pickup",
+    "sounds": [
+      "kuayue:relay/pickup_7"
+    ]
+  },
+  "relay/pickup_8": {
+    "subtitle": "sounds.kuayue.relay.pickup",
+    "sounds": [
+      "kuayue:relay/pickup_8"
+    ]
+  },
+  "relay/release_1": {
+    "subtitle": "sounds.kuayue.relay.release",
+    "sounds": [
+      "kuayue:relay/release_1"
+    ]
+  },
+  "relay/release_2": {
+    "subtitle": "sounds.kuayue.relay.release",
+    "sounds": [
+      "kuayue:relay/release_2"
+    ]
+  },
+  "relay/release_3": {
+    "subtitle": "sounds.kuayue.relay.release",
+    "sounds": [
+      "kuayue:relay/release_3"
+    ]
+  },
+  "relay/release_4": {
+    "subtitle": "sounds.kuayue.relay.release",
+    "sounds": [
+      "kuayue:relay/release_4"
+    ]
+  },
+  "relay/release_5": {
+    "subtitle": "sounds.kuayue.relay.release",
+    "sounds": [
+      "kuayue:relay/release_5"
+    ]
+  },
+  "relay/release_6": {
+    "subtitle": "sounds.kuayue.relay.release",
+    "sounds": [
+      "kuayue:relay/release_6"
+    ]
+  },
+  "relay/release_7": {
+    "subtitle": "sounds.kuayue.relay.release",
+    "sounds": [
+      "kuayue:relay/release_7"
+    ]
+  },
+  "relay/release_8": {
+    "subtitle": "sounds.kuayue.relay.release",
+    "sounds": [
+      "kuayue:relay/release_8"
+    ]
+  }
+}

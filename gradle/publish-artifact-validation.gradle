@@ -8,11 +8,26 @@ tasks.register('validatePublishArtifact') {
 
     def jarFileProvider = tasks.named('shadowJar').flatMap { it.archiveFile }
     def expectedModId = project.findProperty('mod_id')?.toString() ?: 'kuayue'
+    def expectedModName = project.findProperty('mod_name')?.toString() ?: ''
+    def expectedModDescription = project.findProperty('mod_description')?.toString() ?: ''
     def expectedVersion = project.version.toString()
+    def mavenPublications = project.extensions.findByType(org.gradle.api.publish.PublishingExtension)
+            ?.publications
+            ?.withType(org.gradle.api.publish.maven.MavenPublication)
+            ?.collectEntries { pub ->
+                [(pub.name): [
+                        artifactId: pub.artifactId,
+                        pomName: pub.pom.name.orNull,
+                        pomDescription: pub.pom.description.orNull
+                ]]
+            } ?: [:]
 
     inputs.file(jarFileProvider)
     inputs.property('expectedModId', expectedModId)
+    inputs.property('expectedModName', expectedModName)
+    inputs.property('expectedModDescription', expectedModDescription)
     inputs.property('expectedVersion', expectedVersion)
+    inputs.property('mavenPublications', mavenPublications)
 
     doLast {
         File jarFile = jarFileProvider.get().asFile
@@ -42,16 +57,16 @@ tasks.register('validatePublishArtifact') {
         if (modsTomlCount != 1 || modsTomlContent == null) {
             throw new GradleException("Expected exactly 1 META-INF/neoforge.mods.toml in ${jarFile.name}, found ${modsTomlCount}.")
         }
-        if (!(modsTomlContent =~ /(?m)^\s*modId\s*=\s*"${java.util.regex.Pattern.quote(expectedModId)}"\s*$/)) {
+        if (!(modsTomlContent =~ /(?m)^\s*modId\s*=\s*"${java.util.regex.Pattern.quote(expectedModId)}"\s*(?:#.*)?$/)) {
             throw new GradleException("META-INF/neoforge.mods.toml in ${jarFile.name} does not declare modId=\"${expectedModId}\".")
         }
-        if (!(modsTomlContent =~ /(?m)^\s*version\s*=\s*"${java.util.regex.Pattern.quote(expectedVersion)}"\s*$/)) {
+        if (!(modsTomlContent =~ /(?m)^\s*version\s*=\s*"${java.util.regex.Pattern.quote(expectedVersion)}"\s*(?:#.*)?$/)) {
             throw new GradleException("META-INF/neoforge.mods.toml in ${jarFile.name} does not declare version=\"${expectedVersion}\".")
         }
 
         def requiredDependencies = ['neoforge', 'minecraft', 'lattice', 'create', 'ldlib2']
         def missingDeps = requiredDependencies.findAll { depId ->
-            !(modsTomlContent =~ /(?m)^\s*modId\s*=\s*"${java.util.regex.Pattern.quote(depId)}"\s*$/)
+            !(modsTomlContent =~ /(?m)^\s*modId\s*=\s*"${java.util.regex.Pattern.quote(depId)}"\s*(?:#.*)?$/)
         }
         if (!missingDeps.isEmpty()) {
             throw new GradleException("META-INF/neoforge.mods.toml in ${jarFile.name} is missing required dependencies: ${missingDeps}")
@@ -67,6 +82,7 @@ tasks.register('validatePublishArtifact') {
                 'cn/kycraft/kuayue/KuaYue.class',
                 'cn/kycraft/kuayue/signage/SignageModule.class',
                 'cn/kycraft/kuayue/provisions/ProvisionsModule.class',
+                'cn/kycraft/kuayue/distribution/KuaYueMod.class',
                 'cn/kycraft/lattice/inject/ModApplicationContext.class',
                 'io/micronaut/context/ApplicationContext.class',
                 'io/micronaut/aop/Intercepted.class'
@@ -74,6 +90,21 @@ tasks.register('validatePublishArtifact') {
         def missing = requiredEntries.findAll { !entries.contains(it) }
         if (!missing.isEmpty()) {
             throw new GradleException("Published JAR ${jarFile.name} is missing required entries: ${missing}")
+        }
+
+        if (mavenPublications.isEmpty()) {
+            throw new GradleException("Expected at least one MavenPublication for ${expectedModId}.")
+        }
+        mavenPublications.each { pubName, meta ->
+            if (meta.artifactId != expectedModId) {
+                throw new GradleException("MavenPublication '${pubName}' has artifactId='${meta.artifactId}', expected '${expectedModId}'.")
+            }
+            if (!meta.pomName?.trim() || meta.pomName != expectedModName) {
+                throw new GradleException("MavenPublication '${pubName}' has unexpected pom.name='${meta.pomName}', expected '${expectedModName}'.")
+            }
+            if (!meta.pomDescription?.trim() || meta.pomDescription != expectedModDescription) {
+                throw new GradleException("MavenPublication '${pubName}' has unexpected pom.description='${meta.pomDescription}'.")
+            }
         }
 
         logger.lifecycle("Validated publish artifact: ${jarFile.name} (${entries.size()} entries, modId=${expectedModId}, version=${expectedVersion})")

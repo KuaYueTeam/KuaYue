@@ -33,3 +33,10 @@ compiled
 # Local planning documents
 /doc/local/
 /plan_detailed*/
+
+# Runtime logs
+logs/
+
+# Python bytecode
+__pycache__/
+*.py[cod]

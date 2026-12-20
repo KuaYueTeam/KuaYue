@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "minecraft:block/andesite",
+    "down": "minecraft:block/andesite",
+    "up": "minecraft:block/andesite",
+    "north": "minecraft:block/yellow_concrete",
+    "south": "minecraft:block/andesite",
+    "east": "minecraft:block/andesite",
+    "west": "minecraft:block/andesite"
+  }
+}

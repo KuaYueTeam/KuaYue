@@ -1,0 +1,6 @@
+{
+  "kuayue": [
+    "models/block/drive/*.geo.json",
+    "models/block/seats/double_driver_seat.geo.json"
+  ]
+}

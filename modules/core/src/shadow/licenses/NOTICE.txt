@@ -1,0 +1,9 @@
+Libraries bundled in kuayue's distribution shadow jar
+
+Micronaut Inject 4.9.10 & Micronaut AOP 4.9.10
+Copyright 2017-2025 Object Computing, Inc.
+Distributed under Apache-2.0.
+https://github.com/micronaut-projects/micronaut-core
+
+Lattice Inject (cn.kycraft.lattice:inject)
+Distributed under the project's license alongside KuaYue.
