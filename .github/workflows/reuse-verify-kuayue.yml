@@ -171,7 +171,7 @@ jobs:
           LATTICE_VERSION: ${{ steps.lock.outputs['lattice-maven-version'] }}
           LATTICE_URL: ${{ steps.lock.outputs['lattice-maven-url'] }}
         run: |
-          python3 KuaYue/.github/ci/pipeline.py cache_key \
+          python3 KuaYue/.github/ci/pipeline.py cache-key \
             --policy "$POLICY" \
             --lattice-version "$LATTICE_VERSION" \
             --lattice-url "$LATTICE_URL" \
