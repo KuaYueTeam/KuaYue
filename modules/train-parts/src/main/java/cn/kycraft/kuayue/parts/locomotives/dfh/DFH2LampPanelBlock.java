@@ -3,7 +3,6 @@ package cn.kycraft.kuayue.parts.locomotives.dfh;
 import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyBlockEntity;
-import cn.kycraft.lattice.rendering.models.mc.dynamic.ModelLightRuntime;
 import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelInput;
 import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelProxy;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.animation.scope.RuntimeController;
@@ -39,9 +38,6 @@ public final class DFH2LampPanelBlock extends TrainPanelProxyBlock {
                 var skeleton = instance.getSkeletonInstance();
                 skeleton.setBoneVisible("forward_lenses", leading);
                 skeleton.setBoneVisible("marker_lenses", !leading);
-                // The rear marker has no world light. Release all three beams and their local glows together.
-                if (leading) ModelLightRuntime.register(instance);
-                else ModelLightRuntime.unregister(instance);
             }
 
             @Override
