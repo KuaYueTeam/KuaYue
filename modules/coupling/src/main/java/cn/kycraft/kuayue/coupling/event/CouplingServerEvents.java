@@ -38,6 +38,7 @@ public final class CouplingServerEvents {
     @SubscribeEvent
     public void onServerStopped(ServerStoppedEvent event) {
         pendingMerges.clear();
+        cn.kycraft.kuayue.coupling.attachment.PortInteraction.clear();
         TrainExtensionSystem.getInstance().clearRuntimeState();
     }
 
@@ -66,6 +67,7 @@ public final class CouplingServerEvents {
 
     @SubscribeEvent
     public void onServerTickPre(ServerTickEvent.Pre event) {
+        cn.kycraft.kuayue.coupling.attachment.PortInteraction.tick();
         TrainExtensionSystem system = TrainExtensionSystem.getInstance();
 
         // 1. Clear spurious derailment flag on newly merged trains.
@@ -111,9 +113,7 @@ public final class CouplingServerEvents {
 
     private void scanCouplingCandidates(TrainExtensionSystem system) {
         Map<UUID, Train> trains = Create.RAILWAYS.trains;
-        if (trains.size() < 2) {
-            return;
-        }
+        if (trains.isEmpty()) return;
         List<Train> trainList = new ArrayList<>(trains.values());
         Set<UUID> claimed = new HashSet<>();
 

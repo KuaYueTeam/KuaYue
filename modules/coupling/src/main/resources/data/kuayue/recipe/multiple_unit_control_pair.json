@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "kuayue:multiple_unit_control"
+    },
+    {
+      "item": "kuayue:multiple_unit_control"
+    },
+    {
+      "item": "minecraft:copper_ingot"
+    }
+  ],
+  "result": {
+    "id": "kuayue:multiple_unit_control_pair",
+    "count": 1
+  }
+}

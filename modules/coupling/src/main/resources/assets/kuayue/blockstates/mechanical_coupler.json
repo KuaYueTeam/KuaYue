@@ -1,0 +1,80 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "kuayue:block/mechanical_coupler",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "dual": "true"
+      },
+      "apply": {
+        "model": "kuayue:block/mechanical_coupler",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "kuayue:block/mechanical_coupler",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "dual": "true"
+      },
+      "apply": {
+        "model": "kuayue:block/mechanical_coupler",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "kuayue:block/mechanical_coupler",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "dual": "true"
+      },
+      "apply": {
+        "model": "kuayue:block/mechanical_coupler",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "kuayue:block/mechanical_coupler",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "dual": "true"
+      },
+      "apply": {
+        "model": "kuayue:block/mechanical_coupler",
+        "y": 90
+      }
+    }
+  ]
+}

@@ -2,6 +2,9 @@ package cn.kycraft.kuayue.coupling.device;
 
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
+import cn.kycraft.kuayue.coupling.attachment.PortInteraction;
+import cn.kycraft.kuayue.coupling.attachment.CarriagePorts;
+import cn.kycraft.kuayue.coupling.attachment.TrainLine;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import com.simibubi.create.Create;
@@ -28,7 +31,7 @@ import java.util.Objects;
  * Per-train coupling state managed by Lattice's {@link TrainDeviceSystem} (TDS).
  * Handles NBT persistence and server-to-client synchronization automatically via TDS.
  */
-public class CouplingDeviceSystem extends TrainDeviceSystem {
+public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDeviceManager.TrainLines {
 
     public static final ResourceLocation ID =
             ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "coupling");
@@ -47,6 +50,8 @@ public class CouplingDeviceSystem extends TrainDeviceSystem {
 
     public static synchronized void register() {
         if (!registered && TrainDeviceRegistry.get(ID) == null) {
+            CarriagePorts.TYPE.register(false);
+            cn.kycraft.kuayue.coupling.air.CarriageAir.TYPE.register(true);
             TrainDeviceRegistry.register(ID, TYPE, true);
             registered = true;
         }
@@ -79,9 +84,65 @@ public class CouplingDeviceSystem extends TrainDeviceSystem {
     public void replaceCarriages(List<CarriageAdditionalData> newCarriages) {
         carriages.clear();
         carriages.addAll(Objects.requireNonNull(newCarriages, "newCarriages"));
+        attachPorts(true);
+        if (manager != null && manager.getTrain().carriages.size() == carriages.size()) {
+            for (int i=0; i<carriages.size(); i++) {
+                var ports = carriages.get(i).ports;
+                if (ports.all().isEmpty()) continue;
+                var car = manager.getTrain().carriages.get(i);
+                car.forEachPresentEntity(entity -> ports.all().forEach(fitting -> PortInteraction.update(entity,fitting)));
+            }
+        }
         rebuildConductorMap();
         markSyncDirty();
     }
+
+    private void attachPorts(boolean fromScan) {
+        if (manager == null || manager.getTrain() == null || !registered) return;
+        var cars = manager.carriages();
+        if (cars.size() != carriages.size()) return;
+        for (int i = 0; i < cars.size(); i++) {
+            var local = CarriagePorts.TYPE.get(cars.get(i));
+            var data = carriages.get(i);
+            if (fromScan || !data.ports.all().isEmpty()) local.replaceFrom(data.ports);
+            data.ports = local;
+        }
+    }
+
+    @Override
+    public boolean controlConnected(java.util.UUID from, java.util.UUID to) {
+        return connected(from, to, TrainLine.CONTROL);
+    }
+
+    /** All line types use the same ordered CDSs and the same physical ends. */
+    public boolean connected(java.util.UUID from, java.util.UUID to, TrainLine line) {
+        return connected(from, line, to, line);
+    }
+
+    public boolean connected(java.util.UUID from, TrainLine source, java.util.UUID to, TrainLine destination) {
+        if (manager == null) return false;
+        var a = manager.findCarriage(from);
+        var b = manager.findCarriage(to);
+        if (a == null || b == null) return false;
+        var cars = manager.carriages();
+        if (source.valve() && destination.valve()) {
+            var ports = new ArrayList<CarriagePorts>(cars.size());
+            for (var car : cars) {
+                var local = car.getSystem(CarriagePorts.TYPE);
+                ports.add(local == null ? new CarriagePorts() : local);
+            }
+            return CarriagePorts.reachable(ports, a.index(), source, b.index(), destination);
+        }
+        if (!source.equals(destination)) return false;
+        for (int i = Math.min(a.index(), b.index()); i < Math.max(a.index(), b.index()); ++i) {
+            var left = cars.get(i).getSystem(CarriagePorts.TYPE);
+            var right = cars.get(i + 1).getSystem(CarriagePorts.TYPE);
+            if (left == null || right == null || !left.passesTo(right, source)) return false;
+        }
+        return true;
+    }
+
+    public void portsChanged() { markSyncDirty(); }
 
     public void markHeightDirty() {
         markSyncDirty();
@@ -124,11 +185,29 @@ public class CouplingDeviceSystem extends TrainDeviceSystem {
     @Override
     protected void writeData(CompoundTag data) {
         writeCarriages(data);
+        if (manager == null || manager.getTrain() == null) return;
+        var cars = manager.carriages();
+        if (cars.size() != carriages.size()) return;
+        // Save one canonical copy on the carriage. Sync packets still include the port snapshot.
+        for (int i = 0; i < cars.size(); ++i)
+            if (cars.get(i).getSystem(CarriagePorts.TYPE) == carriages.get(i).ports)
+                data.getCompound("conductor" + i).remove("EndPorts");
     }
 
     @Override
     protected void readData(CompoundTag data, int version) {
         readCarriages(data, Create.RAILWAYS);
+        attachPorts(false);
+        for (var car : carriages) {
+            if (missingHook(car.getFirstConductor(), car.ports, true)
+                    || missingHook(car.getSecondConductor(), car.ports, false))
+                car.extremitiesInitialized = false; // re-index when its physical body is available
+        }
+    }
+
+    private static boolean missingHook(Conductable hook, CarriagePorts ports, boolean leading) {
+        return hook != null && hook.type().equals(cn.kycraft.kuayue.coupling.conductor.AllConductorTypes.JAN)
+                && ports.mechanical(leading) == null;
     }
 
     @Override
@@ -144,6 +223,7 @@ public class CouplingDeviceSystem extends TrainDeviceSystem {
     @Override
     public void readSyncTag(CompoundTag tag, int version) {
         readCarriages(tag, null);
+        attachPorts(true);
     }
 
     @Override

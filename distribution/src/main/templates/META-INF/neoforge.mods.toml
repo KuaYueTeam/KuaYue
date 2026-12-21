@@ -117,4 +117,6 @@ config="kuayue-signal.mixins.json"
 [[mixins]]
 config="kuayue-driving.mixins.json"
 [[mixins]]
+config="kuayue-coupling.mixins.json"
+[[mixins]]
 config="kuayueos.client.mixins.json"

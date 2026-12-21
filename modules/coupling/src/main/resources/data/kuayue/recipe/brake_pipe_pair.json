@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "kuayue:brake_pipe"
+    },
+    {
+      "item": "kuayue:brake_pipe"
+    },
+    {
+      "item": "create:fluid_pipe"
+    }
+  ],
+  "result": {
+    "id": "kuayue:brake_pipe_pair",
+    "count": 1
+  }
+}

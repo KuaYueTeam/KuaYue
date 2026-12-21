@@ -149,6 +149,7 @@ public class SignalModule {
                 TrackCircuitSegment::new
         );
 
+        CarriageTrackContacts.TYPE.register(false);
         TrainDeviceRegistry.register(
                 ResourceLocation.tryBuild(KuaYue.MODID, "bogey_circuit_connector"),
                 BOGEY_CIRCUIT_CONNECTOR,

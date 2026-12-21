@@ -16,6 +16,9 @@ import java.util.Objects;
 
 public class CarriageAdditionalData {
 
+    // Assembly and network snapshots start detached. Live records reference the CDS port set.
+    public cn.kycraft.kuayue.coupling.attachment.CarriagePorts ports =
+            new cn.kycraft.kuayue.coupling.attachment.CarriagePorts();
     public int bogeyCount;
     public int blockCount;
     public BlockPos secondBogeyPos;
@@ -73,6 +76,7 @@ public class CarriageAdditionalData {
         Conductable first = readConductor(nbt, "conductor1", railway);
         Conductable second = readConductor(nbt, "conductor2", railway);
         this.conductors = Pair.of(first, second);
+        ports.read(nbt);
         this.heightOffset = nbt.getFloat("heightOffset");
         this.shouldRemap = nbt.getBoolean("shouldRemap");
     }
@@ -132,6 +136,7 @@ public class CarriageAdditionalData {
                 second.setLocalPos(transform.apply(second.getLocalPos()));
             }
         }
+        ports.reverse(pos -> transform == null ? pos : transform.apply(pos));
         this.conductors = Pair.of(second, first);
         BlockPos oldLead = this.leadingExtremityPos;
         BlockPos oldTrail = this.trailingExtremityPos;
@@ -145,6 +150,7 @@ public class CarriageAdditionalData {
     }
 
     public void write(CompoundTag nbt) {
+        ports.write(nbt);
         nbt.putInt("blockCount", blockCount);
         nbt.putInt("bogeyCount", bogeyCount);
         nbt.putInt("secondBogeyPosX", secondBogeyPos.getX());

@@ -1,0 +1,28 @@
+{
+  "multipart": [
+    {"when":{"facing":"north","linked":"true"},"apply":{"model":"kuayue:block/multiple_unit_control","y":0}},
+    {"when":{"facing":"north","linked":"false","open":"true"},"apply":{"model":"kuayue:block/fittings/multiple_unit_control_base","y":0}},
+    {"when":{"facing":"north","linked":"false","open":"false"},"apply":{"model":"kuayue:block/multiple_unit_control_free","y":0}},
+    {"when":{"facing":"north","dual":"true","linked":"true"},"apply":{"model":"kuayue:block/multiple_unit_control","y":180}},
+    {"when":{"facing":"north","dual":"true","linked":"false","other_open":"true"},"apply":{"model":"kuayue:block/fittings/multiple_unit_control_base","y":180}},
+    {"when":{"facing":"north","dual":"true","linked":"false","other_open":"false"},"apply":{"model":"kuayue:block/multiple_unit_control_free","y":180}},
+    {"when":{"facing":"east","linked":"true"},"apply":{"model":"kuayue:block/multiple_unit_control","y":90}},
+    {"when":{"facing":"east","linked":"false","open":"true"},"apply":{"model":"kuayue:block/fittings/multiple_unit_control_base","y":90}},
+    {"when":{"facing":"east","linked":"false","open":"false"},"apply":{"model":"kuayue:block/multiple_unit_control_free","y":90}},
+    {"when":{"facing":"east","dual":"true","linked":"true"},"apply":{"model":"kuayue:block/multiple_unit_control","y":270}},
+    {"when":{"facing":"east","dual":"true","linked":"false","other_open":"true"},"apply":{"model":"kuayue:block/fittings/multiple_unit_control_base","y":270}},
+    {"when":{"facing":"east","dual":"true","linked":"false","other_open":"false"},"apply":{"model":"kuayue:block/multiple_unit_control_free","y":270}},
+    {"when":{"facing":"south","linked":"true"},"apply":{"model":"kuayue:block/multiple_unit_control","y":180}},
+    {"when":{"facing":"south","linked":"false","open":"true"},"apply":{"model":"kuayue:block/fittings/multiple_unit_control_base","y":180}},
+    {"when":{"facing":"south","linked":"false","open":"false"},"apply":{"model":"kuayue:block/multiple_unit_control_free","y":180}},
+    {"when":{"facing":"south","dual":"true","linked":"true"},"apply":{"model":"kuayue:block/multiple_unit_control","y":0}},
+    {"when":{"facing":"south","dual":"true","linked":"false","other_open":"true"},"apply":{"model":"kuayue:block/fittings/multiple_unit_control_base","y":0}},
+    {"when":{"facing":"south","dual":"true","linked":"false","other_open":"false"},"apply":{"model":"kuayue:block/multiple_unit_control_free","y":0}},
+    {"when":{"facing":"west","linked":"true"},"apply":{"model":"kuayue:block/multiple_unit_control","y":270}},
+    {"when":{"facing":"west","linked":"false","open":"true"},"apply":{"model":"kuayue:block/fittings/multiple_unit_control_base","y":270}},
+    {"when":{"facing":"west","linked":"false","open":"false"},"apply":{"model":"kuayue:block/multiple_unit_control_free","y":270}},
+    {"when":{"facing":"west","dual":"true","linked":"true"},"apply":{"model":"kuayue:block/multiple_unit_control","y":90}},
+    {"when":{"facing":"west","dual":"true","linked":"false","other_open":"true"},"apply":{"model":"kuayue:block/fittings/multiple_unit_control_base","y":90}},
+    {"when":{"facing":"west","dual":"true","linked":"false","other_open":"false"},"apply":{"model":"kuayue:block/multiple_unit_control_free","y":90}}
+  ]
+}
