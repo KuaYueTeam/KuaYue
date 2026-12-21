@@ -271,7 +271,7 @@ class DFH2ModelIntegrityTest {
             assertTrue(shaft.source().density() > 0 && shaft.source().density() <= 0.002f,
                     "keep the narrow shaft faint in clear weather");
             assertTrue(shaft.source().range() >= (top ? 100 : 45));
-            assertEquals(top, shaft.source().shadows());
+            assertTrue(shaft.source().shadows(), prefix + " shaft must stop at the same obstacles as the beam");
             assertEquals(shaft.rotation(), glow.rotation());
             assertTrue(glow.source().range() >= 2 && glow.source().range() <= 3);
             assertEquals(0f, glow.source().innerAngle());
