@@ -17,6 +17,13 @@ public final class LkjPlotAxis {
         return (HEAD - LEFT) * LkjConfig.previewDistanceMeters() / AHEAD_PIXELS;
     }
 
+    /** Quantize absolute positions only here, so sub-pixel travel survives speed changes. */
+    static int historyX(double distance, double start) {
+        double scale = AHEAD_PIXELS / LkjConfig.previewDistanceMeters();
+        double columns = Math.floor(distance * scale + 1e-9) - Math.floor(start * scale + 1e-9);
+        return HEAD - Math.min(HEAD - LEFT, (int) columns);
+    }
+
     public record TrainSpan(int head, int bodyStart, boolean tailVisible, double lengthMeters) {}
 
     /** Fixed initialized reference: backing up never swaps the head and tail. */

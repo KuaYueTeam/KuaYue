@@ -23,6 +23,7 @@ public final class LkjCurveSync {
     }
 
     public static final class Sender {
+        final LkjHistorySync.Sender history = new LkjHistorySync.Sender();
         private LkjCurveInput.Configuration configuration;
 
         /** Called only after the complete logical Cab View has changed and will be sent. */
@@ -40,6 +41,7 @@ public final class LkjCurveSync {
     }
 
     public static final class Receiver {
+        final LkjHistorySync.Receiver history = new LkjHistorySync.Receiver();
         private LkjCurveInput.Configuration configuration;
 
         public LkjCurveInput accept(Update update) {

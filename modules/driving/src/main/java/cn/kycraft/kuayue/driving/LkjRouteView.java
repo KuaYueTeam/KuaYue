@@ -23,7 +23,39 @@ public record LkjRouteView(
         OperatingState operatingState,
         String inputError,
         boolean branchInputAllowed,
-        boolean sidingInputAllowed) {
+        boolean sidingInputAllowed,
+        LkjCabSignal cabSignal,
+        LkjBrakeLights brakes) {
+    public LkjRouteView(boolean bound, boolean authority, boolean shunting, boolean positioned,
+            String status, String signalType, String signalNumber, double kilometre,
+            double signalDistance, int branch, int siding, List<Feature> features, int correction,
+            double trainLengthMeters, OperatingState operatingState, String inputError,
+            boolean branchInputAllowed, boolean sidingInputAllowed, LkjCabSignal cabSignal) {
+        this(bound, authority, shunting, positioned, status, signalType, signalNumber, kilometre,
+                signalDistance, branch, siding, features, correction, trainLengthMeters, operatingState,
+                inputError, branchInputAllowed, sidingInputAllowed, cabSignal, LkjBrakeLights.OFF);
+    }
+
+    /** The next signal and the feature are projected from the very same route coordinate. */
+    public boolean currentSignal(Feature f) {
+        if (!positioned || !(signalDistance > 0) || f.from() != signalDistance
+                || !signalNumber.equals(f.label())) return false;
+        return switch (f.kind()) {
+            case SIGNAL_ENTRY, SIGNAL_EXIT, SIGNAL_BLOCK, SIGNAL_CHAIN -> true;
+            default -> false;
+        };
+    }
+
+    public LkjRouteView(boolean bound, boolean authority, boolean shunting, boolean positioned,
+            String status, String signalType, String signalNumber, double kilometre,
+            double signalDistance, int branch, int siding, List<Feature> features, int correction,
+            double trainLengthMeters, OperatingState operatingState, String inputError,
+            boolean branchInputAllowed, boolean sidingInputAllowed) {
+        this(bound, authority, shunting, positioned, status, signalType, signalNumber, kilometre,
+                signalDistance, branch, siding, features, correction, trainLengthMeters, operatingState,
+                inputError, branchInputAllowed, sidingInputAllowed, LkjCabSignal.NONE);
+    }
+
     /** Operation permission is separate from which display currently owns the host. */
     public enum OperatingState {
         UNBOUND,
@@ -126,7 +158,7 @@ public record LkjRouteView(
                 operatingState,
                 inputError,
                 branchInputAllowed,
-                sidingInputAllowed);
+                sidingInputAllowed, cabSignal, brakes);
     }
 
     public static LkjRouteView empty() {
@@ -163,6 +195,8 @@ public record LkjRouteView(
         b.writeUtf(inputError, 256);
         b.writeBoolean(branchInputAllowed);
         b.writeBoolean(sidingInputAllowed);
+        b.writeEnum(cabSignal);
+        b.writeByte(brakes.packed());
         if (features.size() > 2048) throw new IllegalArgumentException("display features");
         b.writeVarInt(features.size());
         for (var f : features) {
@@ -186,6 +220,8 @@ public record LkjRouteView(
         var operating = b.readEnum(OperatingState.class);
         String inputError = b.readUtf(256);
         boolean branchAllowed = b.readBoolean(), sidingAllowed = b.readBoolean();
+        var signal = b.readEnum(LkjCabSignal.class);
+        var lights = LkjBrakeLights.unpack(b.readUnsignedByte());
         int count = b.readVarInt();
         if (count < 0 || count > 2048) throw new IllegalArgumentException("display features");
         var features = new ArrayList<Feature>();
@@ -215,6 +251,6 @@ public record LkjRouteView(
                 operating,
                 inputError,
                 branchAllowed,
-                sidingAllowed);
+                sidingAllowed, signal, lights);
     }
 }

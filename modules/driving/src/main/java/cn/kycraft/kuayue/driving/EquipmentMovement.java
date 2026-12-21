@@ -21,6 +21,7 @@ final class EquipmentMovement implements MovementBehaviour {
             VirtualRenderWorld world,
             ContraptionMatrices matrices,
             MultiBufferSource buffers) {
+        if (context.state.getBlock() instanceof AirMachineBlock) return;
         cn.kycraft.kuayue.driving.client.EquipmentRenderer.moving(context, matrices, buffers);
     }
 }

@@ -9,16 +9,14 @@ import net.minecraft.world.level.Level;
 import java.util.*;
 
 /** Mounted driver inputs. Vehicle motion is exclusively owned by TCS execution adapters. */
-public final class CabDevice extends TrainDeviceSystem {
-    private static final Map<
-                    com.simibubi.create.content.trains.entity.Carriage, Map<UUID, CabState>>
-            RUNTIME = new WeakHashMap<>();
+public final class CabDevice implements CarriageDeviceSystem {
+    private final CarriageDeviceManager manager;
     private final Map<UUID, CabState> states = new LinkedHashMap<>();
     private final Map<UUID, TrainCircuitSystem.CabConnection> connections = new HashMap<>();
     private final Map<UUID, MountedCabDevices.Mounted> mounted = new HashMap<>();
 
-    public CabDevice(TrainDeviceManager manager) {
-        super(manager);
+    public CabDevice(CarriageDeviceManager manager) {
+        this.manager = manager;
     }
 
     public CabState state(UUID id) {
@@ -40,7 +38,8 @@ public final class CabDevice extends TrainDeviceSystem {
     }
 
     @Override
-    public void updateInputs(Level level) {
+    public void scan(Level level) {
+        if (level == null || level.isClientSide) return;
         var present = new HashSet<UUID>();
         int index = 0;
         var observation = MountedCabDevices.observe(manager, level);
@@ -51,25 +50,24 @@ public final class CabDevice extends TrainDeviceSystem {
             UUID id = equipment.id();
             present.add(id);
             var previous = mounted.put(id, equipment);
-            if (previous != null
-                    && (!previous.location().trainId().equals(equipment.location().trainId())
-                            || previous.location().carriageIndex()
-                                    != equipment.location().carriageIndex()
-                            || !previous.localPos().equals(equipment.localPos()))) {
+            if (previous != null && !previous.localPos().equals(equipment.localPos())) {
+                // Register the replacement first. Its lease supersedes the old position.
                 var old = connections.remove(id);
-                if (old != null) old.close();
+                if (old != null) {
+                    var next =
+                            manager.circuit()
+                                    .registerCab(equipment.location(), id, "驾驶台 " + (index + 1));
+                    connections.put(id, next);
+                    old.close();
+                }
             }
             var state =
-                    RUNTIME.computeIfAbsent(equipment.carriage(), key -> new HashMap<>())
-                            .computeIfAbsent(
-                                    id,
-                                    key ->
-                                            states.getOrDefault(
-                                                    id,
-                                                    CabPersistence.read(
-                                                            equipment.nbt().getCompound("Cab"),
-                                                            level.registryAccess())));
-            states.put(id, state);
+                    states.computeIfAbsent(
+                            id,
+                            key ->
+                                    CabPersistence.read(
+                                            equipment.nbt().getCompound("Cab"),
+                                            level.registryAccess()));
             String label = "驾驶台 " + (++index);
             var connection =
                     connections.computeIfAbsent(
@@ -79,41 +77,33 @@ public final class CabDevice extends TrainDeviceSystem {
             connection.placement(equipment.state().getValue(CabBlock.FACING).getOpposite());
             connection.submit(state.input());
         }
+        if (!observation.observed()) return;
+        states.keySet().retainAll(present);
+        mounted.keySet().retainAll(present);
         connections
                 .entrySet()
                 .removeIf(
                         entry -> {
                             if (present.contains(entry.getKey())) return false;
-                            var previous = mounted.get(entry.getKey());
-                            if (previous != null
-                                    && observation.carriages().contains(previous.carriageId())
-                                    && !observation
-                                            .observedCarriages()
-                                            .contains(previous.carriageId())) return false;
-                            if (previous != null
-                                    && (!observation.carriages().contains(previous.carriageId())
-                                            || observation
-                                                    .observedCarriages()
-                                                    .contains(previous.carriageId()))) {
-                                states.remove(entry.getKey());
-                                var runtime = RUNTIME.get(previous.carriage());
-                                if (runtime != null) {
-                                    runtime.remove(entry.getKey());
-                                    if (runtime.isEmpty()) RUNTIME.remove(previous.carriage());
-                                }
-                            }
                             entry.getValue().close();
-                            mounted.remove(entry.getKey());
                             return true;
                         });
     }
 
     @Override
-    public void notifyDisassemble(net.minecraft.core.Direction direction, net.minecraft.core.BlockPos position) {
-        for (var previous : mounted.values()) {
-            var runtime = RUNTIME.remove(previous.carriage());
-            if (runtime != null) runtime.clear();
-        }
+    public void suspended() {
+        connections.clear();
+        mounted.clear();
+    }
+
+    @Override
+    public void rerouted() {
+        connections.entrySet().removeIf(e -> !e.getValue().active());
+    }
+
+    @Override
+    public void notifyDisassemble(
+            net.minecraft.core.Direction direction, net.minecraft.core.BlockPos position) {
         connections.values().forEach(TrainCircuitSystem.CabConnection::close);
         connections.clear();
         mounted.clear();
@@ -121,7 +111,7 @@ public final class CabDevice extends TrainDeviceSystem {
     }
 
     @Override
-    protected void writeData(CompoundTag tag) {
+    public void saveCarriage(CompoundTag tag) {
         ListTag cabs = new ListTag();
         states.forEach(
                 (id, state) -> {
@@ -133,7 +123,7 @@ public final class CabDevice extends TrainDeviceSystem {
     }
 
     @Override
-    protected void readData(CompoundTag tag, int version) {
+    public void loadCarriage(CompoundTag tag) {
         connections.values().forEach(TrainCircuitSystem.CabConnection::close);
         connections.clear();
         mounted.clear();

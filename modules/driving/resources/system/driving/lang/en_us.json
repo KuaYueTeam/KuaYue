@@ -12,6 +12,8 @@
   "item.kuayue.console_blueprint": "6502 control console drawing",
   "block.kuayue.internal_combustion_drive_controller": "Diesel Driving Console",
   "block.kuayue.double_driver_seat": "Double Driver Seat",
+  "block.kuayue.air_compressor": "Air Compressor",
+  "block.kuayue.air_brake": "Air Brake",
   "block.kuayue.lkj_monitor_host": "LKJ Monitor Host",
   "block.kuayue.create_signal_collector": "Create Signal Collector",
   "block.kuayue.lattice_signal_collector": "Lattice Signal Collector",

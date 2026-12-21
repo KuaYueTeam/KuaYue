@@ -60,6 +60,7 @@ public final class LkjInstrument implements InstrumentRuntime {
         final LkjCurveSync.Sender sender = new LkjCurveSync.Sender();
         LkjDisplayData.View view;
         CompoundTag payload;
+        boolean historySent;
         long epoch = -1;
         List<UUID> hosts = List.of();
     }
@@ -80,7 +81,7 @@ public final class LkjInstrument implements InstrumentRuntime {
         return id;
     }
 
-    private cn.kycraft.lattice.create.content.train.device.TrainDeviceManager manager() {
+    private cn.kycraft.lattice.create.content.train.device.CarriageDeviceManager manager() {
         return context == null ? null : context.manager();
     }
 
@@ -166,8 +167,8 @@ public final class LkjInstrument implements InstrumentRuntime {
                 var manager = manager();
                 if (manager == null) return;
                 var system = manager.getSystem(MonitorModule.DEVICE);
-                if (system != null && system.host(location().carriageId(), id) != null) {
-                    var target = system.host(location().carriageId(), id);
+                var target = system == null ? null : system.host(location().carriageId(), id);
+                if (target != null) {
                     if (!target.deviceError(deviceId()).isEmpty()) {
                         session.panels.notice(target.deviceError(deviceId()));
                         return;
@@ -212,6 +213,11 @@ public final class LkjInstrument implements InstrumentRuntime {
                         value,
                         host != null && !host.stoppedForMaintenance(),
                         change -> state.display.releaseNotice(change, now))) return;
+        if (action.equals("resetBreak") && session.page == LkjSession.Page.MAIN
+                && !session.panels.active()) {
+            request(LkjHostEvents.Action.RELEASE_BRAKE, 0, List.of());
+            return;
+        }
         if (action.equals("settings")
                 && !session.panels.active()
                 && session.page == LkjSession.Page.MAIN
@@ -359,10 +365,12 @@ public final class LkjInstrument implements InstrumentRuntime {
                 LkjDisplayData.View.of(
                         monitoringState(), session, context != null, observedSpeed());
         view =
-                new LkjDisplayData.View(view.dashboard(), state.display.curve())
-                        .withDisplay(
-                                state.display.route().withCorrection(state.display.correction(now)),
-                                session.maintenance.view());
+                new LkjDisplayData.View(
+                        view.dashboard(),
+                        state.display.curve(),
+                        state.display.route().withCorrection(state.display.correction(now)),
+                        session.maintenance.view(),
+                        state.display.history());
         var observer = observers.computeIfAbsent(player.getUUID(), key -> new Observer());
         var hosts =
                 context == null
@@ -371,14 +379,18 @@ public final class LkjInstrument implements InstrumentRuntime {
                                 .stream()
                                 .map(LkjMonitorHost::id)
                                 .toList();
-        if (view.equals(observer.view) && epoch() == observer.epoch && hosts.equals(observer.hosts))
+        // A cached instrument can be re-sent when only another cab control changes. Replace
+        // the initial history window with a cursor-only packet before caching at rest.
+        if (!observer.historySent && view.equals(observer.view)
+                && epoch() == observer.epoch && hosts.equals(observer.hosts))
             return observer.payload.copy();
         var buffer =
                 new net.minecraft.network.RegistryFriendlyByteBuf(
                         io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
         try {
-            LkjDisplayData.write(
-                    buffer, new LkjDisplayData.Snapshot(0, view, observer.sender, epoch()));
+            var snapshot = new LkjDisplayData.Snapshot(0, view, observer.sender, epoch());
+            LkjDisplayData.write(buffer, snapshot);
+            observer.historySent = !snapshot.history().additions().isEmpty();
             var bytes = new byte[buffer.readableBytes()];
             buffer.readBytes(bytes);
             var tag = new CompoundTag();
@@ -440,4 +452,6 @@ public final class LkjInstrument implements InstrumentRuntime {
                 ? Status.offline()
                 : new Status(Lamp.READY, host.displayStatus(), Long.MIN_VALUE);
     }
+    @Override public void refresh(Context context) { connect(context); }
+
 }

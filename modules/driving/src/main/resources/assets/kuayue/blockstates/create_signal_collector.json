@@ -1,7 +1,20 @@
 {
   "variants": {
-    "": {
-      "model": "kuayue:block/create_signal_collector"
+    "facing=north": {
+      "model": "kuayue:block/create_signal_collector",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "kuayue:block/create_signal_collector",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/create_signal_collector",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/create_signal_collector",
+      "y": 270
     }
   }
 }

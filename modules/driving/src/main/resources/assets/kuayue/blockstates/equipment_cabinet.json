@@ -1,7 +1,20 @@
 {
   "variants": {
-    "": {
-      "model": "kuayue:block/equipment_cabinet"
+    "facing=north": {
+      "model": "kuayue:block/equipment_cabinet",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "kuayue:block/equipment_cabinet",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/equipment_cabinet",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/equipment_cabinet",
+      "y": 270
     }
   }
 }

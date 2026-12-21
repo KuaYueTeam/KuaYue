@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create:mechanical_pump"
+    },
+    {
+      "item": "create:fluid_tank"
+    },
+    {
+      "item": "minecraft:iron_block"
+    },
+    {
+      "item": "create:shaft"
+    }
+  ],
+  "result": {
+    "id": "kuayue:air_compressor"
+  }
+}

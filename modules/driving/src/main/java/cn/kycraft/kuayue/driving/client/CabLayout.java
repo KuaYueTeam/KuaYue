@@ -102,6 +102,8 @@ public final class CabLayout {
                     k.w == 22 ? 44 : 38,
                     k.w == 22 ? 44 : 24,
                     256);
+            boolean release = k.action.equals("resetBreak") && v.route().brakes().releaseAllowed();
+            if (release) rect(g, k.x + 1, k.y + 1, k.w - 2, k.h - 2, 0xff57ff57);
             if (!k.digit.isEmpty()) {
                 text(g, k.label, k.x + 2, k.y + 2, 5, 2f / k.label.length(), 0, 0, 0xffeeeeee);
                 text(g, k.digit, k.x + 14, k.y + 7, 4, 1, 0, 0, 0xffffffff);
@@ -115,7 +117,7 @@ public final class CabLayout {
                         1,
                         0,
                         0,
-                        0xffeeeeee);
+                        release ? 0xff0000a8 : 0xffeeeeee);
             }
         }
     }

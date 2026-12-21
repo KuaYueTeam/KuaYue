@@ -85,7 +85,7 @@ class Phase6DrivingRegressionTest {
     }
 
     @Test
-    void shuntingSupervisesSpeedLimitAndClearsLatchOnExitAtStandstill() throws Exception {
+    void shuntingSupervisesSpeedAndReleasesItsOwnEmergencyBeforeExit() throws Exception {
         var rig = new LkjHostEventTest.Rig();
         assertTrue(rig.host.enterShunting(rig.a).accepted());
         assertTrue(rig.host.shunting());
@@ -100,10 +100,13 @@ class Phase6DrivingRegressionTest {
                         true, 1, false),
                 rig.host.output());
         assertFalse(rig.host.output().emergency());
-        rig.cycle(13); // 46.8 km/h > 45 km/h -> emergency fault
-        assertEquals(LkjMonitorHost.FAULT, rig.host.output());
+        rig.cycle(13); // 46.8 km/h > 45 km/h
+        assertTrue(rig.host.output().emergency());
+        assertTrue(rig.host.output().releaseAtStop());
+        assertTrue(rig.circuit.resolution().emergency());
 
         rig.cycle(0);
+        assertFalse(rig.circuit.resolution().emergency());
         assertTrue(rig.host.exitShunting(rig.a).accepted());
         assertFalse(rig.host.shunting());
         assertEquals(LkjMonitorHost.CLEAR, rig.host.output());

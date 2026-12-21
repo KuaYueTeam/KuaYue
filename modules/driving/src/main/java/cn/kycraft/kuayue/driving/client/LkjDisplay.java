@@ -51,12 +51,12 @@ public final class LkjDisplay {
     static void draw(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, boolean card) {
         g.pose().pushPose();
         g.pose().scale(SCALE, SCALE, 1);
-        drawNative(g, v, curve, LkjCabSignal.NONE, card);
+        drawNative(g, v, curve, v.route().cabSignal(), card);
         g.pose().popPose();
     }
 
     public static void drawNative(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve) {
-        drawNative(g, v, curve, LkjCabSignal.NONE);
+        drawNative(g, v, curve, v.route().cabSignal());
     }
 
     static void drawNative(
@@ -121,7 +121,13 @@ public final class LkjDisplay {
         }
         var level = net.minecraft.client.Minecraft.getInstance().level;
         long tick = level == null ? 0 : level.getGameTime();
-        circle(g, 38, 39, 26, signal.face(tick));
+        if (signal.split()) {
+            for (int y = -26; y <= 26; y++) {
+                int dx = (int) Math.sqrt(26 * 26 - y * y);
+                int color = y < -1 ? signal.face(tick) : y > 1 ? signal.lowerFace(tick) : 0xff101010;
+                fill(g, 38 - dx, 39 + y, dx * 2 + 1, 1, color);
+            }
+        } else circle(g, 38, 39, 26, signal.face(tick));
         if (signal.hasTwo()) centered(g, "2", 12, 25, 52, 36, signal.digit(tick));
         frame(g, 122, 4, 96, 66);
         vertical(g, "速度", 102, 10, BLUE);
@@ -203,9 +209,8 @@ public final class LkjDisplay {
                 25,
                 WHITE);
         frame(g, 43, 76, 707, 491);
-        double plotMax = 100;
-        for (var point : curve.points()) plotMax = Math.max(plotMax, point.allowedSpeedKph());
-        plotMax = Math.ceil(plotMax / 100) * 100;
+        var plot = LkjSpeedPlot.project(v, curve, tick);
+        double plotMax = plot.maximum();
         for (int i = 0; i < 5; i++) {
             int y = 445 - (int) Math.round((4 - i) * 362d / 5);
             fit(g, "" + (int) (plotMax * (4 - i) / 5), 2, y - 13, 32, 20, BLACK);
@@ -213,9 +218,9 @@ public final class LkjDisplay {
             fill(g, 45, y, 702, 1, 0xff202020);
         }
         for (int y = 120; y < 446; y += 37) fill(g, 38, y, 5, 1, BLACK);
-        if (v.route().inputError().isEmpty()) curve(g, curve, plotMax);
+        if (v.route().inputError().isEmpty()) curve(g, curve, plot);
         routeRows(g);
-        LkjRouteLayers.draw(g, v.route());
+        LkjRouteLayers.draw(g, v.route(), signal, tick);
         LkjTrainPosition.draw(g, v.route());
         var settings = v.parameters(false);
         var panels = v.panels();
@@ -229,7 +234,8 @@ public final class LkjDisplay {
                         panels.confirmation().visible()));
     }
 
-    private static void curve(GuiGraphics g, LkjCurve.View curve, double maximumSpeedKph) {
+    private static void curve(GuiGraphics g, LkjCurve.View curve, LkjSpeedPlot plot) {
+        LkjSpeedLayers.draw(g, plot);
         if (curve.status() != LkjCurve.Status.READY) {
             String status =
                     switch (curve.status()) {
@@ -244,15 +250,6 @@ public final class LkjDisplay {
                         default -> "";
                     };
             text(g, status, 202, 92, 18, WHITE);
-            return;
-        }
-        int previousX = 0, previousY = 0;
-        for (var point : curve.points()) {
-            int x = LkjPlotAxis.x(point.distanceAheadMeters());
-            int y = 445 - (int) Math.round(point.allowedSpeedKph() / maximumSpeedKph * 362);
-            if (point.distanceAheadMeters() > 0) line(g, previousX, previousY, x, y, 0xfffc0000);
-            previousX = x;
-            previousY = y;
         }
     }
 

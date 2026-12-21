@@ -61,9 +61,8 @@ public class NativeLkjGameTest {
                     bogeyBlock
                             .defaultBlockState()
                             .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
-            level.setBlockAndUpdate(
-                    p.above(), MonitorModule.SIMURAIL_BOX.get().defaultBlockState());
-            level.setBlockAndUpdate(p.above(2), MonitorModule.HOST.get().defaultBlockState());
+            placeEquipment(level, p.above(), MonitorModule.SIMURAIL_BOX.get());
+            placeEquipment(level, p.above(2), MonitorModule.HOST.get());
             bodies[i] =
                     SubLevelAssemblyHelper.assembleBlocks(
                             level,
@@ -83,7 +82,7 @@ public class NativeLkjGameTest {
                         helper.assertTrue(ownership != null, "No native TDS ownership");
                         var manager = ownership.getFirst();
                         trainIds[i] = manager.getTrain().id;
-                        var system = manager.getSystem(MonitorModule.DEVICE);
+                        var system = manager.carriage(ownership.getSecond()).getSystem(MonitorModule.DEVICE);
                         helper.assertTrue(
                                 system != null
                                         && system.hosts(ownership.getSecond().carriageId()).size()
@@ -230,11 +229,8 @@ public class NativeLkjGameTest {
                                     .orElseThrow();
                     structure.placeInWorld(
                             level, origin, origin, new StructurePlaceSettings(), level.random, 3);
-                    level.setBlockAndUpdate(
-                            origin.above(2).south(),
-                            MonitorModule.LOCONAUTICS_BOX.get().defaultBlockState());
-                    level.setBlockAndUpdate(
-                            origin.above(2).south(2), MonitorModule.HOST.get().defaultBlockState());
+                    placeEquipment(level, origin.above(2).south(), MonitorModule.LOCONAUTICS_BOX.get());
+                    placeEquipment(level, origin.above(2).south(2), MonitorModule.HOST.get());
                     level.addFreshEntity(
                             new SuperGlueEntity(
                                     level,
@@ -275,7 +271,7 @@ public class NativeLkjGameTest {
                                                     .lattice$carriageId()),
                             "Native source invented second carriage identity");
                     helper.assertTrue(
-                            manager.getSystem(MonitorModule.DEVICE).collectors().size() == 1,
+                            manager.carriage(ownership).getSystem(MonitorModule.DEVICE).collectors().size() == 1,
                             "Native collector block not scanned");
                     var body =
                             (ServerSubLevel)
@@ -385,11 +381,9 @@ public class NativeLkjGameTest {
                                 p, n == 1 ? Blocks.IRON_BLOCK.defaultBlockState() : bogey);
                         parts.add(p);
                     }
-                    level.setBlockAndUpdate(
-                            origin.above(), MonitorModule.SIMURAIL_BOX.get().defaultBlockState());
+                    placeEquipment(level, origin.above(), MonitorModule.SIMURAIL_BOX.get());
                     parts.add(origin.above());
-                    level.setBlockAndUpdate(
-                            origin.above(2), MonitorModule.HOST.get().defaultBlockState());
+                    placeEquipment(level, origin.above(2), MonitorModule.HOST.get());
                     parts.add(origin.above(2));
                     body[0] =
                             SubLevelAssemblyHelper.assembleBlocks(
@@ -423,7 +417,7 @@ public class NativeLkjGameTest {
                     helper.assertTrue(own != null, "Native body ownership missing");
                     var manager = own.getFirst();
                     var location = own.getSecond();
-                    var system = manager.getSystem(MonitorModule.DEVICE);
+                    var system = manager.carriage(location).getSystem(MonitorModule.DEVICE);
                     manager.security()
                             .selectProvider(location, system.collectors().getFirst().id());
                     var host = system.hosts(location.carriageId()).getFirst();
@@ -453,12 +447,17 @@ public class NativeLkjGameTest {
         helper.runAtTickTime(
                 380,
                 () -> {
-                    helper.assertTrue(
-                            pulses.size() == 1,
-                            "Expected one committed reference passage, got " + pulses.size());
-                    helper.assertTrue(
-                            pulses.getFirst().direction() == 1,
-                            "Reference passage direction was reversed");
+                    // TSS carries both end references. An aligned LKJ accepts only its own.
+                    helper.assertTrue(pulses.size() == 2, "Expected both end references: " + pulses);
+                    for (int direction : new int[] {1, -1}) {
+                        var reference = new cn.kycraft.lattice.create.content.train.security
+                                .TrainInputEvents.CabReference(UUID.randomUUID(), pulses.getFirst().frame(), direction);
+                        var accepted = pulses.stream().filter(reference::accepts).toList();
+                        helper.assertTrue(accepted.size() == 1,
+                                "Each cab must receive one correction per passage: " + pulses);
+                        helper.assertTrue(reference.passageDirection(accepted.getFirst()) == direction,
+                                "Reference passage direction was reversed");
+                    }
                     SubLevelContainer.getContainer(level)
                             .removeSubLevel(body[0], SubLevelRemovalReason.REMOVED);
                     forced.forEach(c -> level.setChunkForced(c.x, c.z, false));
@@ -496,5 +495,13 @@ public class NativeLkjGameTest {
                 .map(b -> (PhysicsBogeyBlockEntity) b)
                 .findFirst()
                 .orElseThrow();
+    }
+
+    // setBlockAndUpdate alone creates an empty enclosure. Exercise the normal item placement path.
+    private static void placeEquipment(net.minecraft.server.level.ServerLevel level, BlockPos pos,
+                                       MonitorEquipmentBlock block) {
+        var state = block.defaultBlockState();
+        level.setBlockAndUpdate(pos, state);
+        block.setPlacedBy(level, pos, state, null, new net.minecraft.world.item.ItemStack(block));
     }
 }

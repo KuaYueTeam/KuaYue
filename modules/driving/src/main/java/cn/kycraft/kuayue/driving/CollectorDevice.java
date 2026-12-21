@@ -38,4 +38,9 @@ public final class CollectorDevice implements DeviceRuntime {
         collector.close();
         context = null;
     }
+
+    @Override
+    public void refresh(Context context) {
+        connect(context);
+    }
 }

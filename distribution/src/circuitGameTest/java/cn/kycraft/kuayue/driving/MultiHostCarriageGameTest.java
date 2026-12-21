@@ -13,6 +13,7 @@ import com.simibubi.create.content.trains.track.*;
 
 import cn.kycraft.lattice.create.compat.createconsist.CarriageDeviceState;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.drive.TrainDynamicsSystem;
 import cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem;
 
 import net.minecraft.core.*;
@@ -214,8 +215,8 @@ public final class MultiHostCarriageGameTest {
                     train != null && train.carriages.size() == 1,
                     "one real Create carriage assembled");
             manager = TrainDeviceManager.getManager(train);
-            monitors = manager.getSystem(MonitorModule.DEVICE);
-            var mounted = MountedCabDevices.observe(manager, level).mounted();
+            monitors = manager.carriages().getFirst().getSystem(MonitorModule.DEVICE);
+            var mounted = MountedCabDevices.observe(manager.carriages().getFirst(), level).mounted();
             displays =
                     mounted.stream()
                             .filter(m -> m.type() == BuiltinDevices.LKJ_DISPLAY)
@@ -267,8 +268,8 @@ public final class MultiHostCarriageGameTest {
                     displayState(1).session.epoch,
                     ++menus[1].nextRequest);
             check(
-                    displayState(0).displayHostId.equals(hosts[0].id())
-                            && displayState(1).displayHostId.equals(hosts[1].id()),
+                    hosts[0].id().equals(displayState(0).displayHostId)
+                            && hosts[1].id().equals(displayState(1).displayHostId),
                     "display menus explicitly bind different hosts");
             poll(2);
             check(
@@ -521,8 +522,13 @@ public final class MultiHostCarriageGameTest {
                     hosts[0].authorizedDisplayId().equals(displays.get(0).id())
                             && hosts[1].authorizedDisplayId().equals(displays.get(1).id()),
                     "independent operation authorities survive rejected requests");
+            // On level track the LKJ unloads traction before the service threshold.
+            // A descending vehicle can still accelerate while coasting. Feed only the
+            // dynamics model, leaving the speed probe and both LKJ inputs unmodified.
+            manager.carriages().getFirst().reportDynamics(new TrainDynamicsSystem.CarEquipment(
+                    40_000, List.of(new TrainDynamicsSystem.Axle(80_000, 120_000)), 0, 400, -30));
             manager.circuit().selectCab(displays.get(0).location(), controlId(0));
-            var cabs = manager.getSystem(CabModule.DEVICE);
+            var cabs = manager.carriages().getFirst().getSystem(CabModule.DEVICE);
             cabs.control(controlId(0), 1, 0);
             cabs.control(controlId(0), 0, 8);
         }
@@ -596,7 +602,7 @@ public final class MultiHostCarriageGameTest {
                     Arrays.equals(
                             bBytes, hosts[1].fileArea().read("2KDATA.DAT").orElseThrow().bytes()),
                     "removing host A does not modify host B file bytes");
-            var cabs = manager.getSystem(CabModule.DEVICE);
+            var cabs = manager.carriages().getFirst().getSystem(CabModule.DEVICE);
             cabs.control(controlId(0), 0, 0);
             cabs.control(controlId(0), 3, 8);
         }
@@ -689,10 +695,10 @@ public final class MultiHostCarriageGameTest {
                     };
             player.setPos(
                     entity.toGlobalVector(Vec3.atCenterOf(display.localPos()), 1).add(0, 0, 2));
-            CabMenu.observe(player, display.localPos(), entity.getId());
+            CabMenu.openMaintenance(player, display.localPos(), entity.getId());
             check(
                     player.containerMenu instanceof ModularUIContainerMenu,
-                    "actual server observer menu opens for " + name);
+                    "actual server maintenance menu opens for " + name);
             return player;
         }
 

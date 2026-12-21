@@ -74,8 +74,8 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
             var external =
                     physical == null
                             ? null
-                            : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(
-                                    physical);
+                            : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers
+                                    .ownership(physical);
             if (external != null)
                 for (var carrier :
                         cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(
@@ -121,16 +121,17 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         lastRequest = request;
         var be = equipment();
         try {
-            if (action.equals("slot")) {
+            if (action.equals("slot") || action.equals("operate")) {
                 var access = devices();
                 if (access == null) return;
                 var context = equipmentContext();
                 var system =
-                        context == null ? null : context.getFirst().getSystem(MonitorModule.DEVICE);
+                        context == null ? null : context.getFirst().carriage(context.getSecond()).getSystem(MonitorModule.DEVICE);
                 // Flush before reading the moving inventory so removal includes the newest state.
                 if (system != null)
                     for (var item : access.inventory().entries()) system.flush(item.id());
                 access = devices();
+                if (access == null || access.inventory().origin(slot) != slot) return;
                 var old =
                         access.inventory().entries().stream()
                                 .filter(i -> i.slot() == slot)
@@ -139,13 +140,30 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                     result = "槽位已变化，请重试";
                     return;
                 }
+                if (action.equals("operate")) {
+                    if (old.isEmpty()) return;
+                    var runtime =
+                            system != null
+                                    ? system.device(expected)
+                                    : context == null && entity < 0
+                                            ? access.inventory().stationaryRuntime(expected)
+                                            : null;
+                    if (runtime == null || runtime.selector().isEmpty()) return;
+                    runtime.operate(owner);
+                    if (system != null) system.flush(expected);
+                    else access.save().accept(access.inventory());
+                    result = runtime.selector();
+                    return;
+                }
                 result = access.inventory().exchange(owner, slot);
                 access.save().accept(access.inventory());
                 if (old.isPresent()
                         && access.inventory().entries().stream()
                                 .noneMatch(i -> i.id().equals(old.get().id()))
-                        && system != null) system.removeDevice(context.getSecond(), old.get().id());
-                MountedCabDevices.invalidate(context == null ? null : context.getFirst());
+                        && system != null
+                        && system.device(old.get().id()) != null)
+                    system.removeDevice(context.getSecond(), old.get().id());
+                if (context != null) MountedCabDevices.invalidate(context.getFirst().carriage(context.getSecond()));
                 return;
             }
             if (be instanceof PassingSignalBlockEntity signal) {
@@ -171,29 +189,43 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         var be = equipment();
         var access = devices();
         if (access != null) {
-            rows.add("设备槽位 · " + access.inventory().size() + " 槽");
+            var inventory = access.inventory();
+            boolean fixed = inventory.layout().fixed() != null;
+            rows.add(
+                    fixed
+                            ? inventory.layout().fixed().title()
+                            : "设备槽位 · " + inventory.size() + " 槽");
             var context = equipmentContext();
             var system =
-                    context == null ? null : context.getFirst().getSystem(MonitorModule.DEVICE);
+                    context == null ? null : context.getFirst().carriage(context.getSecond()).getSystem(MonitorModule.DEVICE);
             for (int i = 0; i < access.inventory().size(); i++) {
+                if (inventory.origin(i) != i) continue;
                 int slot = i;
                 var item =
                         access.inventory().entries().stream()
                                 .filter(e -> e.slot() == slot)
                                 .findFirst();
                 var e = item.orElse(null);
-                var runtime = e == null || system == null ? null : system.device(e.id());
+                var runtime =
+                        e == null
+                                ? null
+                                : system != null
+                                        ? system.device(e.id())
+                                        : context == null && entity < 0
+                                                ? inventory.stationaryRuntime(e.id())
+                                                : null;
+                if(runtime instanceof AirMachine machine)rows.addAll(machine.gauges());
                 slots.add(
                         new EquipmentPackets.Slot(
                                 i,
                                 e == null ? null : e.id(),
                                 e == null ? null : e.type().id(),
-                                e == null ? "空槽位" : e.type().title(),
-                                runtime == null
-                                        ? DeviceRuntime.Status.offline()
-                                        : runtime.status()));
+                                e == null ? "空槽位" : inventory.title(i),
+                                runtime == null ? DeviceRuntime.Status.offline() : runtime.status(),
+                                runtime == null ? "" : runtime.selector(),
+                                fixed));
             }
-            rows.add("手持设备点击空槽安装，点击已安装设备卸载");
+            if (!fixed) rows.add("手持设备点击空槽安装，点击设备名称卸载");
         } else if (be instanceof PassingSignalBlockEntity signal) {
             rows.add("通过信号机");
             rows.add(signal.signal() == null ? "未关联轨道" : "编号：" + signal.signal().number());

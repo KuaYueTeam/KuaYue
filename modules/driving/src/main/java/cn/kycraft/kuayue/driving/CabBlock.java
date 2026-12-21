@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.lattice.registration.lattice.equipment.DeviceContainerReg;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 
 import net.minecraft.core.*;
@@ -88,14 +89,9 @@ public final class CabBlock extends Block implements EntityBlock, IWrenchable, D
     }
 
     @Override
-    public int deviceSlots() {
-        return 4;
-    }
+    public DeviceContainerReg deviceLayout() { return LAYOUT; }
 
-    @Override
-    public DeviceType.Role deviceRole() {
-        return DeviceType.Role.INSTRUMENT;
-    }
+    public static final DeviceContainerReg LAYOUT = CabState.LAYOUT;
 
     @Override
     public boolean controls() {

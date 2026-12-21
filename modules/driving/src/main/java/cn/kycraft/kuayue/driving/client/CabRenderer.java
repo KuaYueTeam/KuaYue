@@ -163,7 +163,7 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
         // readings from Create's shared physical speed; the bound menu uses host events.
         var info = context.contraption.getBlocks().get(context.localPos);
         var tag = info != null ? info.nbt() : context.blockEntityData;
-        var inventory = new DeviceInventory(4, DeviceType.Role.INSTRUMENT);
+        var inventory = new DeviceInventory(CabBlock.LAYOUT);
         if (tag != null) inventory.read(tag.getCompound("Cab"), context.world.registryAccess());
         int entity = context.contraption.entity == null ? -1 : context.contraption.entity.getId();
         boolean card = EquipmentRenderer.inserted(entity, p, inventory);

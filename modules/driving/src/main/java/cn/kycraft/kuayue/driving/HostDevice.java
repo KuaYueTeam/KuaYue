@@ -31,6 +31,20 @@ public final class HostDevice implements DeviceRuntime {
         return host.consumePersistenceDirty();
     }
 
+    @Override
+    public String selector() {
+        return switch (host.dutyPosition()) {
+            case MAIN -> "本务";
+            case HELPER -> "补机";
+            case ISOLATED -> "隔离";
+        };
+    }
+
+    @Override
+    public void operate(net.minecraft.world.entity.player.Player player) {
+        host.cycleDuty();
+    }
+
     public Status status() {
         return new Status(
                 switch (host.status()) {
@@ -50,5 +64,10 @@ public final class HostDevice implements DeviceRuntime {
 
     public void detach() {
         host.detach();
+    }
+
+    @Override
+    public void refresh(Context context) {
+        connect(context);
     }
 }

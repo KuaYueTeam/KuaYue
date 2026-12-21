@@ -203,7 +203,8 @@ public final class CabUiWrapper extends UIElement {
                     focus();
                 },
                 true);
-        addEventListener(UIEvents.TICK, e -> refresh());
+        menu.onInstrumentUpdate(this::refresh);
+        refresh();
         addEventListener(
                 UIEvents.KEY_DOWN,
                 e -> {

@@ -55,7 +55,7 @@ public final class LkjStatusIndicators {
             boolean departureReady) {
         var operating = route.operatingState();
         boolean bound = route.bound();
-        boolean braking = bound && route.status().equals(LkjMonitorHost.Status.BRAKING.name());
+        var brakes = bound ? route.brakes() : LkjBrakeLights.OFF;
         boolean authorized = operating == LkjRouteView.OperatingState.AUTHORIZED;
         boolean configured = bound && settings.invalidField().isEmpty();
         String category =
@@ -64,9 +64,9 @@ public final class LkjStatusIndicators {
         return List.of(
                 cell("故障", bound && route.status().equals(LkjMonitorHost.Status.FAULT.name()), Palette.RED_YELLOW),
                 cell("降级", operating == LkjRouteView.OperatingState.DEGRADED, Palette.YELLOW_BLUE),
-                dark("紧急"), // No exact host emergency-output field in this display snapshot.
-                cell("常用", braking, Palette.RED_YELLOW),
-                cell("卸载", braking, Palette.YELLOW_BLUE),
+                cell("紧急", brakes.emergency(), Palette.RED_YELLOW),
+                cell("常用", brakes.service(), Palette.RED_YELLOW),
+                cell("卸载", brakes.unload(), Palette.YELLOW_BLUE),
                 cell("解锁", unlocked, Palette.GREEN_BLUE),
                 cell("开车", bound && departureReady, Palette.GREEN_BLUE),
                 cell("调车", operating == LkjRouteView.OperatingState.SHUNTING, Palette.GREEN_BLUE),

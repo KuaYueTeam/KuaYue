@@ -99,7 +99,7 @@ public final class LkjRuntime {
     private final Set<UUID> handledJoints = new LinkedHashSet<>();
     private final NavigableMap<Long, Double> history = new TreeMap<>();
     private UUID initialRoute, station;
-    private double length = Double.NaN, position, distance, previousSpeed;
+    private double length = Double.NaN, position, distance, previousSpeed, lastDisplacement;
     private long previousTick = Long.MIN_VALUE;
     private boolean positioned;
     private double automaticWindow = 50, manualWindow = 300;
@@ -212,6 +212,7 @@ public final class LkjRuntime {
         position = pieces.getFirst().axis(point.alignmentAt());
         positioned = true;
         distance = 0;
+        lastDisplacement = 0;
         previousTick = tick;
         previousSpeed = signedSpeed;
         history.clear();
@@ -219,14 +220,25 @@ public final class LkjRuntime {
         return Result.yes();
     }
 
+    /** Signed motion of the last sample pair, independent of alignment, splices and corrections. */
+    double lastDisplacement() {
+        return lastDisplacement;
+    }
+
+    static double displacement(long previousTick, double previousSpeed, long tick, double speed) {
+        return previousTick != Long.MIN_VALUE && tick == previousTick + 1
+                ? (previousSpeed + speed) * .5 / 20
+                : 0;
+    }
+
     /** Signed trapezoidal integration, exactly adjacent game ticks only. */
     public void speed(long tick, double signedMetersPerSecond) {
         if (!Double.isFinite(signedMetersPerSecond)) throw new IllegalArgumentException("speed");
         if (tick <= previousTick) return;
-        if (positioned && previousTick != Long.MIN_VALUE && tick == previousTick + 1) {
-            double delta = (previousSpeed + signedMetersPerSecond) * .5 / 20;
-            position += delta;
-            distance += Math.abs(delta);
+        lastDisplacement = displacement(previousTick, previousSpeed, tick, signedMetersPerSecond);
+        if (positioned) {
+            position += lastDisplacement;
+            distance += Math.abs(lastDisplacement);
         }
         previousSpeed = signedMetersPerSecond;
         previousTick = tick;
@@ -241,6 +253,7 @@ public final class LkjRuntime {
      */
     public void suspendSamples() {
         previousTick = Long.MIN_VALUE;
+        lastDisplacement = 0;
         history.clear();
     }
 
@@ -482,19 +495,48 @@ public final class LkjRuntime {
 
     public double occupiedLimit() {
         if (!positioned || !Double.isFinite(length)) return LkjCurve.MAX_SPEED_KPH;
-        double low = position - length, limit = notices.occupied(low, position);
+        return limitBetween(position - length, position);
+    }
+
+    double limitBetween(double low, double high) {
+        double limit = notices.occupied(low, high);
         for (Piece p : pieces)
             for (var speed : route(p).limits()) {
                 double a = Math.max(p.start(), Math.min(p.axis(speed.from()), p.axis(speed.to()))),
                         b = Math.min(p.end(), Math.max(p.axis(speed.from()), p.axis(speed.to())));
-                if (a <= b && b >= low && a <= position) limit = Math.min(limit, speed.kmh());
+                if (a <= b && b >= low && a <= high) limit = Math.min(limit, speed.kmh());
             }
         return Double.isFinite(limit) ? limit : LkjCurve.MAX_SPEED_KPH;
     }
 
+    /** Follow the spliced path to its own turnout, including a siding selected in advance. */
+    double sideEnd(SignalView signal) {
+        double at = signal.at();
+        double last = at;
+        for (var p : pieces) {
+            if (!p.contains(at)) continue;
+            for (var source : data.routes())
+                for (var track : source.tracks()) {
+                    if (track.mainLine() || !p.routeId().equals(track.pathRouteId())) continue;
+                    Double turnout = signal.id().equals(track.entrySignalId()) ? track.entryTurnoutAt()
+                            : signal.id().equals(track.exitSignalId()) ? track.exitTurnoutAt() : null;
+                    if (turnout == null) continue;
+                    double end = p.axis(turnout);
+                    if (end >= at && p.contains(end)) last = Math.max(last, end);
+                }
+        }
+        return last;
+    }
+
     public List<LkjCurve.Target> targets() {
+        return targets(null, null);
+    }
+
+    List<LkjCurve.Target> targets(LkjCurve.Target cab, LkjCurve.Target underTrain) {
         double horizon = Math.max(LkjConfig.previewDistanceMeters(), 4000.0);
         var result = new ArrayList<LkjCurve.Target>();
+        if (cab != null) result.add(cab);
+        if (underTrain != null) result.add(underTrain);
         notices.addTargets(result, position, horizon);
         for (int pieceIndex = 0; pieceIndex < pieces.size(); pieceIndex++) {
             Piece p = pieces.get(pieceIndex);
@@ -525,7 +567,7 @@ public final class LkjRuntime {
             var stops = new ArrayList<LkjCurve.Target>();
             var limits = new ArrayList<LkjCurve.Target>();
             for (var target : result) {
-                if (target.speedKph() <= 0) stops.add(target);
+                if (target.speedKph() <= 0 || target == cab || target == underTrain) stops.add(target);
                 else limits.add(target);
             }
             var selected = new ArrayList<LkjCurve.Target>(LkjCurve.MAX_TARGETS);
@@ -749,7 +791,6 @@ public final class LkjRuntime {
         this.redSignals.clear();
         this.redSignals.addAll(reds);
         build();
-        previousTick = Long.MIN_VALUE;
-        history.clear();
+        suspendSamples();
     }
 }

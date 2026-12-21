@@ -1,11 +1,17 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrainSignalCollector;
+import cn.kycraft.lattice.create.compat.drive.ReferenceRailContact;
 import cn.kycraft.lattice.create.content.train.security.JointTransition;
+import cn.kycraft.lattice.create.content.train.security.TrainInputEvents;
 import cn.kycraft.lattice.create.content.train.security.TrainSignalMessage;
 import cn.kycraft.lattice.create.content.train.security.TrainSignalProvider;
 
+import com.simibubi.create.content.trains.entity.Train;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -24,7 +30,7 @@ public final class SignalCollector implements TrainSignalProvider {
     private final List<TrainSignalMessage> transitions = new ArrayList<>();
     private long transitionSequence;
     private cn.kycraft.lattice.create.content.train.drive.TrainGradeModel publishedModel;
-    private cn.kycraft.lattice.create.content.train.security.TrainInputEvents.Speed motion;
+    private TrainInputEvents.Speed motion;
 
     public SignalCollector(UUID id, MonitorEquipmentBlock.Kind kind) {
         this.id = Objects.requireNonNull(id);
@@ -107,16 +113,17 @@ public final class SignalCollector implements TrainSignalProvider {
         resetTransientInput();
     }
 
-    public void publish(com.simibubi.create.content.trains.entity.Train train, long tick) {
+    public void publish(Train train, long tick) {
         if (connection == null || !connection.active()) return;
         var manager = cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(train);
+        var circuit = manager.carriage(connection.location()).circuit();
         var actual =
                 cn.kycraft.lattice.create.compat.drive.ActualTrainSpeed.input(
                         train,
                         connection.location(),
                         kind.name(),
-                        manager.circuit().selectedCab(connection.location()),
-                        manager.circuit().cabPlacements(connection.location()));
+                        circuit.selectedCab(connection.location()),
+                        circuit.cabPlacements(connection.location()));
         // CreateDriveAdapter uses this same resolved execution to decide whether the fixed
         // Lattice integrator replaces Create physics. A collector label is not the drive mode.
         var execution = manager.circuit().resolution();
@@ -128,17 +135,23 @@ public final class SignalCollector implements TrainSignalProvider {
                                                 .TrainCircuitSystem.TractionMode.LATTICE);
         if (!model.equals(publishedModel)) {
             connection.emit(
-                    cn.kycraft.lattice.create.content.train.security.TrainInputEvents.MODEL,
-                    new cn.kycraft.lattice.create.content.train.security.TrainInputEvents.Model(model),
+                    TrainInputEvents.MODEL,
+                    new TrainInputEvents.Model(model),
                     tick);
             publishedModel = model;
         }
         motion = actual.orElse(null);
         if (actual.isPresent()) {
             connection.emit(
-                    cn.kycraft.lattice.create.content.train.security.TrainInputEvents.SPEED,
+                    TrainInputEvents.SPEED,
                     actual.get(),
                     tick);
+            if (motion.frame() != null)
+                connection.emit(
+                        TrainInputEvents.TRACK_CODES,
+                        new TrainInputEvents.TrackCodes(
+                                motion.frame(), codes(train, true), codes(train, false)),
+                        tick);
             input =
                     new Input(
                             OptionalDouble.of(Math.abs(actual.get().metersPerSecond()) * 3.6),
@@ -151,11 +164,17 @@ public final class SignalCollector implements TrainSignalProvider {
         } else input = Input.unavailable();
         if (insulatedJoint.isPresent())
             connection.emit(
-                    cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JOINT_LEVEL,
-                    new cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JointLevel(
+                    TrainInputEvents.JOINT_LEVEL,
+                    new TrainInputEvents.JointLevel(
                             insulatedJoint.get()),
                     tick);
         transitions.clear();
+    }
+
+    private Map<String, String> codes(Train train, boolean forward) {
+        return ReferenceRailContact.find(train, connection.location(), kind.name(), motion.frame(), forward)
+                .map(contact -> TrainSignalCollector.codesAt(contact.graph(), contact.point()))
+                .orElseGet(Map::of);
     }
 
     cn.kycraft.lattice.create.content.train.drive.TrainGradeModel gradeModel(boolean latticeExecution) {
@@ -174,8 +193,8 @@ public final class SignalCollector implements TrainSignalProvider {
             UUID eventId, cn.kycraft.lattice.create.content.train.device.AxleReference axle) {
         if (connection != null && connection.active() && motion != null && motion.frame() != null)
             connection.emit(
-                    cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JOINT,
-                    new cn.kycraft.lattice.create.content.train.security.TrainInputEvents.JointPassage(
+                    TrainInputEvents.JOINT,
+                    new TrainInputEvents.JointPassage(
                             eventId,
                             axle.direction(),
                             motion.frame(),

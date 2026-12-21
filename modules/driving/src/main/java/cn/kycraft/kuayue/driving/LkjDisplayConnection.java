@@ -13,6 +13,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
     private UUID display;
     private LkjHostEvents.State status;
     private LkjHostEvents.Layers layers;
+    private LkjSpeedHistory.View history = LkjSpeedHistory.EMPTY;
     private LkjCurveInput curve = LkjCurveInput.unavailable(LkjCurve.Status.DISCONNECTED);
     private LkjSettings settings = new LkjSettings();
     private final Map<UUID, LkjHostEvents.Action> pending = new HashMap<>();
@@ -83,6 +84,8 @@ public final class LkjDisplayConnection implements AutoCloseable {
         subscriptions.add(
                 port.subscribe(LkjHostEvents.CURVE, target.id(), m -> curve = m.payload().input()));
         subscriptions.add(
+                port.subscribe(LkjHostEvents.HISTORY, target.id(), m -> history = m.payload().view()));
+        subscriptions.add(
                 port.subscribe(
                         LkjHostEvents.RESULT,
                         target.id(),
@@ -138,6 +141,10 @@ public final class LkjDisplayConnection implements AutoCloseable {
 
     public LkjCurveInput curve() {
         return curve;
+    }
+
+    public LkjSpeedHistory.View history() {
+        return ready() ? history : LkjSpeedHistory.EMPTY;
     }
 
     public LkjSettings settings() {
@@ -229,6 +236,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
         host = null;
         status = null;
         layers = null;
+        history = LkjSpeedHistory.EMPTY;
         curve = LkjCurveInput.unavailable(LkjCurve.Status.DISCONNECTED);
         pending.clear();
         notices = LkjNotices.View.EMPTY;

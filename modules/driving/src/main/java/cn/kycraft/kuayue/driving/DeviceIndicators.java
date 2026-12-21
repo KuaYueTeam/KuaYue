@@ -21,12 +21,13 @@ final class DeviceIndicators {
     void update(
             TrainDeviceManager manager,
             Collection<MountedCabDevices.Mounted> mounted,
-            Function<UUID, DeviceRuntime> runtime,
+            Function<UUID, cn.kycraft.lattice.content.equipment.InstalledDevice> runtime,
             long tick) {
         var groups = new LinkedHashMap<Address, List<MountedCabDevices.Mounted>>();
         for (var entry : mounted) {
-            if (entry.type() == null || ((DeviceContainer) entry.state().getBlock()).controls() && entry.type() != BuiltinDevices.LKJ_DISPLAY)
-                continue;
+            if (entry.type() == null
+                    || !(entry.state().getBlock() instanceof DeviceContainer host)
+                    || host.controls() && entry.type() != BuiltinDevices.LKJ_DISPLAY) continue;
             groups.computeIfAbsent(
                             new Address(entry.carriageId(), entry.localPos()),
                             key -> new ArrayList<>())
@@ -57,13 +58,20 @@ final class DeviceIndicators {
                                                 device == null
                                                         ? DeviceRuntime.Lamp.OFF
                                                         : device.status().lamp(),
-                                                device instanceof LkjInstrument lkj && lkj.cardInserted());
+                                                device instanceof LkjInstrument lkj
+                                                        && lkj.cardInserted(),
+                                                ((DeviceContainer) item.state().getBlock())
+                                                        .deviceLayout()
+                                                        .span(item.type()),
+                                                item.title(),
+                                                device == null ? "" : device.selector());
                                     })
                             .toList();
             BlockPos position = entry.localPos();
             if (entry.entity() == null) {
                 for (var carrier :
-                        cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(manager))
+                        cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(
+                                manager))
                     if (carrier.location(BlockPos.ZERO).carriageId().equals(entry.carriageId())) {
                         position = carrier.origin().offset(entry.localPos());
                         break;

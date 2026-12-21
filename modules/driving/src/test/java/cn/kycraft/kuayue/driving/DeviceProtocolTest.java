@@ -24,8 +24,13 @@ class DeviceProtocolTest {
         }
         var state = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(
                 root.resolve("assets/kuayue/blockstates/lattice_signal_collector.json"))).getAsJsonObject();
-        assertEquals("kuayue:block/lattice_signal_collector", state.getAsJsonObject("variants")
-                .getAsJsonObject("").get("model").getAsString());
+        int rotation = 0;
+        for (String direction : List.of("north", "east", "south", "west")) {
+            var variant = state.getAsJsonObject("variants").getAsJsonObject("facing=" + direction);
+            assertEquals("kuayue:block/lattice_signal_collector", variant.get("model").getAsString());
+            assertEquals(rotation, variant.get("y").getAsInt());
+            rotation += 90;
+        }
         for (String language : List.of("en_us", "zh_cn")) {
             var text = java.nio.file.Files.readString(java.nio.file.Path.of(
                     "resources/system/driving/lang", language + ".json"));

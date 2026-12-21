@@ -2,7 +2,9 @@ package cn.kycraft.kuayue.driving;
 
 /** Driver handle positions and installed instrument items; never integrates vehicle speed. */
 public final class CabState {
-    public final DeviceInventory devices = new DeviceInventory(4, DeviceType.Role.INSTRUMENT);
+    public static final cn.kycraft.lattice.registration.lattice.equipment.DeviceContainerReg LAYOUT =
+            cn.kycraft.lattice.registration.lattice.equipment.DeviceContainerReg.instruments(4);
+    public final DeviceInventory devices = new DeviceInventory(LAYOUT);
     public int power, direction = 1, brakeI, brakeD;
     public boolean engaged;
 
