@@ -80,13 +80,13 @@ class PresetPackSourceLayoutTest {
             "kuayue-preset-passenger-25",
             "kuayue-preset-passenger-new-25",
             "kuayue-preset-df",
-            "kuayue-preset-dfh",
             "kuayue-preset-ss",
             "kuayue-preset-hxd",
             "kuayue-preset-emu",
             "kuayue-preset-meter-gauge",
             "kuayue-preset-freight",
-            "kuayue-preset-industrial"
+            "kuayue-preset-industrial",
+            "kuayue-preset-dfh"
     );
 
     @Test
@@ -104,26 +104,38 @@ class PresetPackSourceLayoutTest {
                     while (!Files.isRegularFile(parcel.resolve("parcel.json"))) {
                         parcel = parcel.getParent();
                     }
-                    Path configPath = parcel.resolve("models/model_proxy.json");
+                    Path legacyConfig = parcel.resolve("models/model_proxy.json");
+                    Path standardConfig = parcel.resolve("assets/kuayue/models/model_proxy.json");
+                    boolean useStandard = !Files.isRegularFile(legacyConfig) && Files.isRegularFile(standardConfig);
+                    Path configPath = useStandard ? standardConfig : legacyConfig;
+                    Path assetRoot = useStandard ? parcel.resolve("assets/kuayue") : parcel;
                     assertTrue(Files.isRegularFile(configPath), configPath.toString());
                     var config = ModelProxyConfig.fromJson(
                             DataJson.GSON.fromJson(Files.readString(configPath), JsonObject.class));
-                    var groups = block.getAsJsonObject("block_entity").getAsJsonObject("params")
-                            .getAsJsonObject("model_groups");
-                    for (JsonElement group : groups.asMap().values()) {
-                        for (JsonElement part : group.getAsJsonObject().getAsJsonArray("parts")) {
-                            var partDefinition = part.getAsJsonObject();
-                            var id = ResourceLocation.parse(partDefinition.get("model").getAsString());
-                            assertTrue(config.matches(id), () -> configPath + " does not select " + id);
-                            Path modelPath = parcel.resolve(id.getPath());
-                            assertTrue(Files.isRegularFile(modelPath), modelPath.toString());
-                            if (checked.add(id) && partDefinition.get("id").getAsString().equals("door")) {
-                                var model = KsgBbModelLoader.loadGeometry(id, Files.readString(modelPath));
-                                assertTrue(model.getMeshes().length > 0, id::toString);
-                                assertTrue(model.getAnimations().contains("open"), id::toString);
-                                assertTrue(model.getAnimations().contains("close"), id::toString);
+                    var beParams = block.getAsJsonObject("block_entity").getAsJsonObject("params");
+                    if (beParams.has("model_groups")) {
+                        var groups = beParams.getAsJsonObject("model_groups");
+                        for (JsonElement group : groups.asMap().values()) {
+                            for (JsonElement part : group.getAsJsonObject().getAsJsonArray("parts")) {
+                                var partDefinition = part.getAsJsonObject();
+                                var id = ResourceLocation.parse(partDefinition.get("model").getAsString());
+                                assertTrue(config.matches(id), () -> configPath + " does not select " + id);
+                                Path modelPath = assetRoot.resolve(id.getPath());
+                                assertTrue(Files.isRegularFile(modelPath), modelPath.toString());
+                                if (checked.add(id) && partDefinition.get("id").getAsString().equals("door")) {
+                                    var model = KsgBbModelLoader.loadGeometry(id, Files.readString(modelPath));
+                                    assertTrue(model.getMeshes().length > 0, id::toString);
+                                    assertTrue(model.getAnimations().contains("open"), id::toString);
+                                    assertTrue(model.getAnimations().contains("close"), id::toString);
+                                }
                             }
                         }
+                    } else if (beParams.has("model")) {
+                        var id = ResourceLocation.parse(beParams.get("model").getAsString());
+                        assertTrue(config.matches(id), () -> configPath + " does not select " + id);
+                        Path modelPath = assetRoot.resolve(id.getPath());
+                        assertTrue(Files.isRegularFile(modelPath), modelPath.toString());
+                        checked.add(id);
                     }
                 }
             }

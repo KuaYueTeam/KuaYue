@@ -1,0 +1,68 @@
+{
+  "variants": {
+    "corridor_open=false,facing=north,open=false": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 0
+    },
+    "corridor_open=true,facing=north,open=false": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 0
+    },
+    "corridor_open=false,facing=north,open=true": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 0
+    },
+    "corridor_open=true,facing=north,open=true": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 0
+    },
+    "corridor_open=false,facing=east,open=false": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 90
+    },
+    "corridor_open=true,facing=east,open=false": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 90
+    },
+    "corridor_open=false,facing=east,open=true": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 90
+    },
+    "corridor_open=true,facing=east,open=true": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 90
+    },
+    "corridor_open=false,facing=south,open=false": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 180
+    },
+    "corridor_open=true,facing=south,open=false": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 180
+    },
+    "corridor_open=false,facing=south,open=true": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 180
+    },
+    "corridor_open=true,facing=south,open=true": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 180
+    },
+    "corridor_open=false,facing=west,open=false": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 270
+    },
+    "corridor_open=true,facing=west,open=false": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 270
+    },
+    "corridor_open=false,facing=west,open=true": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 270
+    },
+    "corridor_open=true,facing=west,open=true": {
+      "model": "kuayue:block/dfh2/dfh2_cab_door_right",
+      "y": 270
+    }
+  }
+}

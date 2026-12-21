@@ -112,6 +112,29 @@ final class JYContraptionDoorTestRig {
         return entity.handlePlayerInteraction(null, pos, Direction.NORTH, InteractionHand.MAIN_HAND);
     }
 
+    boolean clickAimingAt(BlockPos pos, Vec3 localEye, Vec3 localTarget) throws Exception {
+        AimingPlayer player = allocate(AimingPlayer.class);
+        Vec3 worldEye = world(localEye);
+        var posField = net.minecraft.world.entity.Entity.class.getDeclaredField("position");
+        posField.setAccessible(true);
+        posField.set(player, worldEye);
+        player.look = world(localTarget).subtract(worldEye).normalize();
+        return entity.handlePlayerInteraction(player, pos, Direction.NORTH, InteractionHand.MAIN_HAND);
+    }
+
+    static final class AimingPlayer extends Player {
+        Vec3 look;
+
+        private AimingPlayer() {
+            super(null, BlockPos.ZERO, 0f, null);
+        }
+
+        @Override public Vec3 getLookAngle() { return look; }
+        @Override public double blockInteractionRange() { return 6.0; }
+        @Override public boolean isSpectator() { return false; }
+        @Override public boolean isCreative() { return true; }
+    }
+
     BlockState doorState() {
         return contraption.getBlocks().get(ANCHOR).state();
     }

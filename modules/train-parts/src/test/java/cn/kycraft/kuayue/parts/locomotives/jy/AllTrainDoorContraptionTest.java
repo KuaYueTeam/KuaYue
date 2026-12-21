@@ -7,6 +7,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import cn.kycraft.kuayue.parts.core.panel.door.OpenableTrainDoor;
+import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2CabRightDoorBlock;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
@@ -178,5 +181,71 @@ class AllTrainDoorContraptionTest {
         assertFalse(rig.doorState().getValue(BlockStateProperties.OPEN));
         assertEquals(0, rig.entity.blockChanges);
         assertTrue(rig.level.sounds.isEmpty());
+    }
+
+    @Test
+    void dfh2CabRightDoorTogglesCorridorAndSideLeafIndependentlyOnContraption() throws Exception {
+        var block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("kuayue:dfh2_cab_door_right"));
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            var rig = new JYContraptionDoorTestRig(false);
+            rig.addDoor(block.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                    .setValue(DFH2CabRightDoorBlock.OPEN, false)
+                    .setValue(DFH2CabRightDoorBlock.CORRIDOR_OPEN, false));
+
+            // Canonical north leaf centers (in block-local [0..1] coordinates):
+            // corridor door leaf: (5.25/16, 1.0, 9.25/16), approached from +Z (walkway)
+            // side door leaf: (0.5/16, 1.0, 4.0/16), approached from -X (exterior)
+            Vec3 corridorTarget = toLocalBlockPoint(ANCHOR, facing, 5.25 / 16.0, 1.2, 9.25 / 16.0);
+            Vec3 corridorEye = toLocalBlockPoint(ANCHOR, facing, 5.25 / 16.0, 1.2, 1.5);
+            Vec3 sideTarget = toLocalBlockPoint(ANCHOR, facing, 0.5 / 16.0, 1.0, 4.0 / 16.0);
+            Vec3 sideEye = toLocalBlockPoint(ANCHOR, facing, -1.0, 1.0, 4.0 / 16.0);
+
+            // Clicking the corridor door toggles CORRIDOR_OPEN without opening the side door.
+            assertTrue(rig.clickAimingAt(ANCHOR, corridorEye, corridorTarget), facing + " open corridor");
+            assertTrue(rig.doorState().getValue(DFH2CabRightDoorBlock.CORRIDOR_OPEN), facing + " corridor opened");
+            assertFalse(rig.doorState().getValue(DFH2CabRightDoorBlock.OPEN), facing + " side stayed closed");
+
+            // Clicking the side door toggles OPEN without closing the corridor door.
+            assertTrue(rig.clickAimingAt(ANCHOR, sideEye, sideTarget), facing + " open side");
+            assertTrue(rig.doorState().getValue(DFH2CabRightDoorBlock.OPEN), facing + " side opened");
+            assertTrue(rig.doorState().getValue(DFH2CabRightDoorBlock.CORRIDOR_OPEN), facing + " corridor stayed open");
+
+            // Clicking the corridor door again (including its upper half, Y > 1.0) closes CORRIDOR_OPEN.
+            assertTrue(rig.clickAimingAt(ANCHOR, corridorEye, corridorTarget), facing + " close corridor");
+            assertFalse(rig.doorState().getValue(DFH2CabRightDoorBlock.CORRIDOR_OPEN), facing + " corridor closed");
+            assertTrue(rig.doorState().getValue(DFH2CabRightDoorBlock.OPEN), facing + " side stayed open");
+
+            // Slight motion-drift miss near the corridor door still resolves to CORRIDOR_OPEN via nearest-leaf fallback.
+            Vec3 driftedTarget = toLocalBlockPoint(ANCHOR, facing, 10.5 / 16.0, 1.2, 9.25 / 16.0);
+            Vec3 driftedEye = toLocalBlockPoint(ANCHOR, facing, 10.5 / 16.0, 1.2, 1.5);
+            assertTrue(rig.clickAimingAt(ANCHOR, driftedEye, driftedTarget), facing + " drifted corridor click");
+            assertTrue(rig.doorState().getValue(DFH2CabRightDoorBlock.CORRIDOR_OPEN), facing + " drifted click opened corridor");
+            assertEquals(4, rig.contraption.colliderInvalidations, facing + " collider invalidations");
+        }
+    }
+
+    private static Vec3 toLocalBlockPoint(BlockPos origin, Direction facing, double nx, double ny, double nz) {
+        double rx;
+        double rz;
+        switch (facing) {
+            case EAST -> {
+                rx = 1.0 - nz;
+                rz = nx;
+            }
+            case SOUTH -> {
+                rx = 1.0 - nx;
+                rz = 1.0 - nz;
+            }
+            case WEST -> {
+                rx = nz;
+                rz = 1.0 - nx;
+            }
+            default -> {
+                rx = nx;
+                rz = nz;
+            }
+        }
+        return new Vec3(origin.getX() + rx, origin.getY() + ny, origin.getZ() + rz);
     }
 }

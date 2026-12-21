@@ -27,6 +27,7 @@ import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelClipDoorBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelClipEndFaceBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyClipBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyHingeBlock;
+import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyLadderBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyMirrorDoorBlock;
 import cn.kycraft.kuayue.parts.core.panel.proxy.TrainPanelProxyOpenableBlock;
 import cn.kycraft.kuayue.parts.core.panel.registration.PanelReg;
@@ -39,6 +40,9 @@ import cn.kycraft.kuayue.parts.core.panel.window.TrainUnOpenableSmallWindowBlock
 import cn.kycraft.kuayue.parts.core.panel.window.TrainUnOpenableWindowBlock;
 import cn.kycraft.kuayue.parts.locomotives.df11.DF11GChimneyBlock;
 import cn.kycraft.kuayue.parts.locomotives.df5.DF5ChimneyBlock;
+import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2CabRightDoorBlock;
+import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2LampPanelBlock;
+import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2RoofRadiatorLouverBlock;
 import cn.kycraft.kuayue.parts.locomotives.hxd3d.HXD3DCowCatcherBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JY290ACBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JY290DoorBlock;
@@ -223,15 +227,23 @@ public class BlockFactories {
                     "train_panel_proxy_clip requires params.clip: " + id);
         }
         String clipIdPrefix = FactoryParams.getStringOr(params, "clip_id_prefix", id);
+        boolean hinge = FactoryParams.getBooleanOr(params, "hinge", false);
         return blockWithDefaultItem(
                 id,
                 params,
-                properties -> new TrainPanelProxyClipBlock(
-                        properties,
-                        MultiCellFootprint.parse(params),
-                        clip,
-                        clipIdPrefix
-                )
+                properties -> hinge
+                        ? new TrainPanelProxyClipBlock.Hinge(
+                                properties,
+                                MultiCellFootprint.parse(params),
+                                clip,
+                                clipIdPrefix
+                        )
+                        : new TrainPanelProxyClipBlock(
+                                properties,
+                                MultiCellFootprint.parse(params),
+                                clip,
+                                clipIdPrefix
+                        )
         );
     };
 
@@ -374,6 +386,43 @@ public class BlockFactories {
                                     new TrainPanelProxyBlock(
                                             properties, MultiCellFootprint.parse(params)));
 
+    public static FactoryRegistry.BlockFactory TRAIN_PANEL_PROXY_LADDER = (id, params) -> new PanelReg<>(
+            id,
+            params,
+            properties -> new TrainPanelProxyLadderBlock(
+                    properties,
+                    MultiCellFootprint.parse(params)
+            )
+    );
+
+    public static FactoryRegistry.BlockFactory DFH2_CAB_RIGHT_DOOR = (id, params) -> new PanelReg<>(
+            id,
+            params,
+            properties -> new DFH2CabRightDoorBlock(
+                    properties,
+                    MultiCellFootprint.parse(params)
+            )
+    );
+
+    public static FactoryRegistry.BlockFactory DFH2_LAMP_PANEL = (id, params) -> new PanelReg<>(
+            id,
+            params,
+            properties -> new DFH2LampPanelBlock(
+                    properties,
+                    MultiCellFootprint.parse(params),
+                    FactoryParams.getBooleanOr(params, "initial_leading", false)
+            )
+    );
+
+    public static FactoryRegistry.BlockFactory DFH2_ROOF_RADIATOR_LOUVER = (id, params) -> new PanelReg<>(
+            id,
+            params,
+            properties -> new DFH2RoofRadiatorLouverBlock(
+                    properties,
+                    MultiCellFootprint.parse(params)
+            )
+    );
+
     /**
      * Same host as {@link #TRAIN_PANEL_PROXY}, plus the {@code open} block state that selects an
      * authored open/closed model pair and its per-state collision profile.
@@ -451,6 +500,10 @@ public class BlockFactories {
     static {
         FactoryRegistry.register("train_panel", TRAIN_PANEL, true);
         FactoryRegistry.register("train_panel_proxy", TRAIN_PANEL_PROXY, true);
+        FactoryRegistry.register("train_panel_proxy_ladder", TRAIN_PANEL_PROXY_LADDER, true);
+        FactoryRegistry.register("dfh2_cab_right_door", DFH2_CAB_RIGHT_DOOR, true);
+        FactoryRegistry.register("dfh2_lamp_panel", DFH2_LAMP_PANEL, true);
+        FactoryRegistry.register("dfh2_roof_radiator_louver", DFH2_ROOF_RADIATOR_LOUVER, true);
         FactoryRegistry.register("train_panel_proxy_openable", TRAIN_PANEL_PROXY_OPENABLE, true);
         FactoryRegistry.register(
                 "train_panel_proxy_mirror_door", TRAIN_PANEL_PROXY_MIRROR_DOOR, true);

@@ -5,11 +5,13 @@ import cn.kycraft.lattice.create.interaction.ContraptionShapeProvider;
 import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
 import cn.kycraft.lattice.registration.minecraft.block.shape.ShapeSlot;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
@@ -17,6 +19,8 @@ import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import cn.kycraft.kuayue.parts.core.panel.TrainPanelBlock;
@@ -47,6 +51,33 @@ public final class MultiCellCompanionBlock extends BaseEntityBlock implements Co
     }
 
     @Override
+    public @Nullable <T extends BlockEntity> BlockEntityTicker<T> getTicker(
+            Level level,
+            BlockState state,
+            BlockEntityType<T> type
+    ) {
+        if (level.isClientSide) {
+            return null;
+        }
+        return createTickerHelper(
+                type,
+                MultiCellRegistry.MULTI_CELL_COMPANION_ENTITY.getEntry(),
+                (tickLevel, pos, tickState, blockEntity) -> {
+                    if (tickLevel instanceof ServerLevel serverLevel
+                            && serverLevel.getGameTime() % 20L == 0L
+                            && !isActivelyOwned(serverLevel, pos)) {
+                        serverLevel.removeBlock(pos, false);
+                    }
+                }
+        );
+    }
+
+    @Override
+    protected boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
+        return !isActivelyOwned(context.getLevel(), context.getClickedPos());
+    }
+
+    @Override
     public RenderShape getRenderShape(BlockState state) {
         return RenderShape.INVISIBLE;
     }
@@ -63,14 +94,14 @@ public final class MultiCellCompanionBlock extends BaseEntityBlock implements Co
             BlockPos pos,
             CollisionContext context
     ) {
+        if (!isValidParentCell(level, pos)) {
+            return Shapes.empty();
+        }
         BlockPos parentPos = parentPos(level, pos);
         if (parentPos == null) {
             return Shapes.empty();
         }
         BlockState parentState = level.getBlockState(parentPos);
-        if (parentState.isAir() || parentState.getBlock() instanceof MultiCellCompanionBlock) {
-            return Shapes.empty();
-        }
         BlockPos offset = parentPos.subtract(pos);
         VoxelShape parentShape = parentState.getShape(level, parentPos, context);
         return shapeForCell(parentShape, offset);
@@ -83,6 +114,9 @@ public final class MultiCellCompanionBlock extends BaseEntityBlock implements Co
             BlockPos pos,
             CollisionContext context
     ) {
+        if (!isValidParentCell(level, pos)) {
+            return Shapes.empty();
+        }
         BlockPos parentPos = parentPos(level, pos);
         if (parentPos == null) {
             return Shapes.empty();
@@ -118,14 +152,14 @@ public final class MultiCellCompanionBlock extends BaseEntityBlock implements Co
             Player player,
             BlockHitResult hitResult
     ) {
+        if (!isValidParentCell(level, pos)) {
+            return InteractionResult.PASS;
+        }
         BlockPos parentPos = parentPos(level, pos);
         if (parentPos == null) {
             return InteractionResult.PASS;
         }
         BlockState parentState = level.getBlockState(parentPos);
-        if (parentState.isAir() || parentState.getBlock() instanceof MultiCellCompanionBlock) {
-            return InteractionResult.PASS;
-        }
         return parentState.useWithoutItem(level, player, parentHit(parentPos, hitResult));
     }
 
@@ -139,14 +173,14 @@ public final class MultiCellCompanionBlock extends BaseEntityBlock implements Co
             InteractionHand hand,
             BlockHitResult hitResult
     ) {
+        if (!isValidParentCell(level, pos)) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
         BlockPos parentPos = parentPos(level, pos);
         if (parentPos == null) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         BlockState parentState = level.getBlockState(parentPos);
-        if (parentState.isAir() || parentState.getBlock() instanceof MultiCellCompanionBlock) {
-            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-        }
         return parentState.useItemOn(stack, level, player, hand, parentHit(parentPos, hitResult));
     }
 
@@ -208,6 +242,9 @@ public final class MultiCellCompanionBlock extends BaseEntityBlock implements Co
             BlockState state,
             Player player
     ) {
+        if (!isValidParentCell(level, pos)) {
+            return state;
+        }
         BlockPos parentPos = parentPos(level, pos);
         if (parentPos != null) {
             BlockState parentState = level.getBlockState(parentPos);
@@ -250,6 +287,9 @@ public final class MultiCellCompanionBlock extends BaseEntityBlock implements Co
             boolean willHarvest,
             FluidState fluid
     ) {
+        if (!isValidParentCell(level, pos)) {
+            return level.setBlock(pos, fluid.createLegacyBlock(), Block.UPDATE_ALL);
+        }
         BlockPos parentPos = parentPos(level, pos);
         if (parentPos == null) {
             return level.setBlock(pos, fluid.createLegacyBlock(), Block.UPDATE_ALL);
@@ -294,6 +334,30 @@ public final class MultiCellCompanionBlock extends BaseEntityBlock implements Co
                 parentPos,
                 hitResult.isInside()
         );
+    }
+
+    static boolean isValidParentCell(BlockGetter level, BlockPos pos) {
+        BlockPos parentPos = parentPos(level, pos);
+        if (parentPos == null || parentPos.equals(pos)) {
+            return false;
+        }
+        BlockState parentState = level.getBlockState(parentPos);
+        if (!(parentState.getBlock() instanceof TrainPanelBlock parent)) {
+            return false;
+        }
+        return parent.multiCellFootprint().allRelativeCells().contains(pos.subtract(parentPos));
+    }
+
+    static boolean isActivelyOwned(BlockGetter level, BlockPos pos) {
+        BlockPos parentPos = parentPos(level, pos);
+        if (parentPos == null || parentPos.equals(pos)) {
+            return false;
+        }
+        BlockState parentState = level.getBlockState(parentPos);
+        if (!(parentState.getBlock() instanceof TrainPanelBlock parent)) {
+            return false;
+        }
+        return parent.multiCellFootprint().relativeCells(parentState).contains(pos.subtract(parentPos));
     }
 
     private static @Nullable BlockPos parentPos(BlockGetter level, BlockPos pos) {
