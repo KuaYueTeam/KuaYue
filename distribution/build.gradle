@@ -35,12 +35,15 @@ neoForge {
     addModdingDependenciesTo(sourceSets.publishedJarCheck)
     mods {
         "${mod_id}" {
-            sourceSet(sourceSets.main)
+            // Module resource roots must come before the distribution root: in development
+            // only one resource per location wins, and the distribution root holds the
+            // merged lang files (each module has a partial assets/kuayue/lang/*.json).
             releaseModules.each { sourceSet(it.sourceSets.main) }
             releaseModules.each { module ->
                 def contentTesting = module.sourceSets.findByName('contentTesting')
                 if (contentTesting != null) sourceSet(contentTesting)
             }
+            sourceSet(sourceSets.main)
         }
     }
     runs {
