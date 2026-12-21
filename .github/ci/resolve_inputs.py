@@ -4,6 +4,12 @@
 The lock artifact is the single source of truth for both repository revisions.
 It is created once per workflow run (`source-lock-<run_id>`) and restored and
 validated on reruns instead of resolving the upstream default branch again.
+
+Because upload-artifact v4 clears the run's artifacts when a new attempt starts,
+reruns also accept a workflow cache copy of the lock (`--frozen-lock`) and
+restore and validate it instead of resolving a new upstream HEAD. Deterministic
+policies (`pinned-source`, `maven`) may resolve again on a rerun when no cached
+lock exists; `default-head` still fails without a frozen lock.
 """
 from __future__ import annotations
 
@@ -478,8 +484,8 @@ def verify_git_head(root, expected_sha, label):
 def resolve_inputs(*, destination, kuayue_sha, policy, kuayue_repository=KUAYUE_REPOSITORY,
                    kuayue_ref='', lock_file=DEFAULT_LOCK_FILE, lattice_sha='',
                    lattice_version='', lattice_maven_url='', run_id='', api_url=DEFAULT_API_URL,
-                   token='', restore=True, kuayue_root='', opener=None, retries=3,
-                   sleep=time.sleep, backoff=1.0):
+                   token='', restore=True, kuayue_root='', frozen_lock='', opener=None,
+                   retries=3, sleep=time.sleep, backoff=1.0):
     kuayue_sha = validate_sha(kuayue_sha, 'kuayue-sha')
     kuayue_repository = validate_repository(kuayue_repository, 'kuayueRepository')
     kuayue_ref = validate_text(kuayue_ref, 'kuayueRef')
@@ -513,9 +519,43 @@ def resolve_inputs(*, destination, kuayue_sha, policy, kuayue_repository=KUAYUE_
             except ValueError:
                 attempt_number = 1
             if attempt_number > 1:
-                raise ResolveError(
-                    f'No frozen {artifact_name} artifact exists for rerun attempt {attempt_number}; '
-                    'start a new workflow run instead of resolving a new upstream HEAD')
+                if frozen_lock and Path(frozen_lock).is_file():
+                    raw_record = read_json(frozen_lock, 'frozen source lock cache')
+                    record = validate_restored_record(
+                        raw_record, kuayue_sha=kuayue_sha, policy=policy,
+                        kuayue_repository=kuayue_repository, kuayue_ref=kuayue_ref,
+                        lock_file_sha=lock['sha'] if lock else '',
+                        diagnostic_lattice_sha=validate_sha(lattice_sha, 'lattice-sha') if lattice_sha else '',
+                        lattice_sha=lattice_sha, lattice_version=lattice_version,
+                        lattice_maven_url=lattice_maven_url)
+                    destination = Path(destination)
+                    destination.mkdir(parents=True, exist_ok=True)
+                    write_json(destination / 'source-lock.json', record)
+                    print(f'Restored frozen source lock from cache for rerun attempt {attempt_number}: {frozen_lock}')
+                    print(f'Source lock policy={policy} kuayue={record["kuayueRepository"]}@{record["kuayueSha"]} '
+                          f'lattice={record["latticeRepository"]} ref={record["latticeRef"]} sha={record["latticeSha"]}')
+                    cached_summary = [
+                        '### Source input lock (restored from cache)',
+                        f'- Result: restored cached source lock for rerun attempt {attempt_number}',
+                        f'- Policy: `{record["policy"]}`',
+                        f'- KuaYue: `{record["kuayueRepository"]}` `{record["kuayueSha"]}` ({record["kuayueRef"] or "ref not set"})',
+                        f'- Lattice: `{record["latticeRepository"]}` `{record["latticeSha"]}` ({record["latticeRef"] or "ref not set"})',
+                    ]
+                    run_url = workflow_run_url()
+                    if run_url:
+                        cached_summary.append(f'- Workflow run: {run_url}')
+                        print(f'Workflow run: {run_url}')
+                    append_summary(cached_summary)
+                    output('needs-upload', 'true')
+                    output('kuayue-sha', record['kuayueSha'])
+                    output('lattice-sha', record['latticeSha'])
+                    output('policy', record['policy'])
+                    output('lock-file', str(destination / 'source-lock.json'))
+                    return record, None, True
+                if policy == 'default-head':
+                    raise ResolveError(
+                        f'No frozen {artifact_name} artifact exists for rerun attempt {attempt_number}; '
+                        'start a new workflow run instead of resolving a new upstream HEAD')
         if found is not None:
             existing_artifact_id, raw_record = found
             record = validate_restored_record(
@@ -612,6 +652,7 @@ def main(argv=None):
     resolve.add_argument('--kuayue-repository', default=os.environ.get('GITHUB_REPOSITORY', KUAYUE_REPOSITORY))
     resolve.add_argument('--kuayue-ref', default=os.environ.get('GITHUB_REF', ''))
     resolve.add_argument('--lock-file', default=str(DEFAULT_LOCK_FILE))
+    resolve.add_argument('--frozen-lock', default='')
     resolve.add_argument('--lattice-sha', default='')
     resolve.add_argument('--lattice-version', default='')
     resolve.add_argument('--lattice-maven-url', default='')
@@ -632,6 +673,7 @@ def main(argv=None):
                 kuayue_repository=args.kuayue_repository,
                 kuayue_ref=args.kuayue_ref,
                 lock_file=args.lock_file,
+                frozen_lock=args.frozen_lock,
                 lattice_sha=args.lattice_sha,
                 lattice_version=args.lattice_version,
                 lattice_maven_url=args.lattice_maven_url,

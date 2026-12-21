@@ -55,6 +55,13 @@ jobs:
           fetch-tags: false
           persist-credentials: false
 
+      - name: Restore source lock cache for reruns
+        id: restore_lock_cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # actions/cache v4
+        with:
+          path: build/ci-lock-cache
+          key: source-lock-cache-${{ github.run_id }}
+
       - name: Resolve source lock
         id: resolve
         shell: bash
@@ -74,7 +81,15 @@ jobs:
             --lattice-version "$LATTICE_VERSION" \
             --lattice-maven-url "$LATTICE_MAVEN_URL" \
             --lock-file KuaYue/.github/ci/lattice.lock.json \
+            --frozen-lock build/ci-lock-cache/source-lock.json \
             --kuayue-root KuaYue
+
+      - name: Stage source lock cache
+        if: ${{ steps.resolve.outputs['needs-upload'] == 'true' && steps.restore_lock_cache.outputs['cache-hit'] != 'true' }}
+        shell: bash
+        run: |
+          mkdir -p build/ci-lock-cache
+          cp build/ci-lock/source-lock.json build/ci-lock-cache/source-lock.json
 
       - name: Upload frozen source lock
         id: upload
@@ -85,3 +100,10 @@ jobs:
           path: build/ci-lock
           if-no-files-found: error
           retention-days: ${{ inputs['retention-days'] }}
+
+      - name: Save source lock cache
+        if: ${{ steps.resolve.outputs['needs-upload'] == 'true' && steps.restore_lock_cache.outputs['cache-hit'] != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # actions/cache v4
+        with:
+          path: build/ci-lock-cache
+          key: source-lock-cache-${{ github.run_id }}
