@@ -122,7 +122,7 @@ def stage(args, fixture_runner=None):
     version = plan['version']
     kuayue_sha = plan['kuayueSha']
     lattice_sha = plan['latticeSha']
-    staging = Path(args.staging)
+    staging = Path(args.staging).resolve()
     if not staging.is_dir():
         raise StageError('Gradle staging directory does not exist')
     artifact_dir = staging / 'cn/kycraft/kuayue/kuayue' / version
@@ -206,7 +206,7 @@ def stage(args, fixture_runner=None):
     if not set(REQUIRED_STAGE_CHECKS).issubset(checks):
         raise StageError('Stage verification evidence is missing required build or runtime checks')
 
-    bundle = Path(args.bundle)
+    bundle = Path(args.bundle).resolve()
     if bundle.exists():
         shutil.rmtree(bundle)
     bundle.mkdir(parents=True, exist_ok=True)
@@ -220,7 +220,7 @@ def stage(args, fixture_runner=None):
     metadata_bundle_path = maven_root / 'cn/kycraft/kuayue/kuayue/maven-metadata.xml'
     metadata_bundle_path.parent.mkdir(parents=True, exist_ok=True)
     metadata_bundle_path.write_bytes(metadata_bytes)
-    runtime_bundle_dir = bundle / 'runtime-mods'
+    runtime_bundle_dir = (bundle / 'runtime-mods').resolve()
     runtime_bundle_dir.mkdir(parents=True, exist_ok=True)
     for name, info in sorted(runtime_mods.items()):
         destination = runtime_bundle_dir / name
@@ -230,9 +230,9 @@ def stage(args, fixture_runner=None):
 
     repository_url = staging_file_uri(staging)
     temp_root = os.environ.get('RUNNER_TEMP') or tempfile.gettempdir()
-    gradle_user_home = Path(temp_root) / f'kuayue-stage-fixture-gradle-{os.getpid()}'
+    gradle_user_home = (Path(temp_root) / f'kuayue-stage-fixture-gradle-{os.getpid()}').resolve()
     runner = fixture_runner or mn.default_fixture_runner
-    fixture_dir = root / '.github/ci/fixtures/published-mod'
+    fixture_dir = (root / '.github/ci/fixtures/published-mod').resolve()
     fixture_result = runner(root, fixture_dir, repository_url, version, runtime_bundle_dir, gradle_user_home)
     if not isinstance(fixture_result, dict) or fixture_result.get('exitCode') != 0:
         tail = ''

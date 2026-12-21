@@ -103,7 +103,7 @@ neoForge {
     runs {
         publishedModSmoke {
             type = 'gameTestServer'
-            gameDirectory = layout.buildDirectory.dir('smoke-run')
+            gameDirectory = layout.buildDirectory.dir('smoke-run').get().asFile
             loadedMods = []
             systemProperty 'neoforge.enabledGameTestNamespaces', 'kuayue'
             systemProperty 'java.awt.headless', 'true'

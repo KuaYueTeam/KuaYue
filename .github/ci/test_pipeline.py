@@ -164,6 +164,41 @@ class PipelineStageTests(unittest.TestCase):
         with self.assertRaises(pl.StageError):
             self.stage()
 
+    def test_stage_normalizes_relative_staging_bundle_and_fixture_paths(self):
+        captured = {}
+
+        def runner(root, fixture_dir, repository_url, version, runtime_mods_dir, gradle_user_home):
+            captured.update({
+                'root': Path(root), 'fixture_dir': Path(fixture_dir),
+                'runtime_mods_dir': Path(runtime_mods_dir),
+                'gradle_user_home': Path(gradle_user_home),
+                'version': version,
+            })
+            return {'exitCode': 0, 'command': ['gradle'], 'stdoutTail': '', 'stderrTail': ''}
+
+        args = types.SimpleNamespace(
+            lock='source-lock.json', plan='nightly-plan.json', staging='staging',
+            bundle='relative-bundle', root='repo',
+            check=['build', 'checkFeatureBoundaries', 'integrationTest', 'publishedJarCheck'],
+        )
+        previous = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                pl.stage(args, fixture_runner=runner)
+        finally:
+            os.chdir(previous)
+        self.assertTrue(captured['root'].is_absolute())
+        self.assertEqual(captured['root'], self.repo.resolve())
+        self.assertTrue(captured['fixture_dir'].is_absolute())
+        self.assertEqual(captured['fixture_dir'], (self.repo / '.github/ci/fixtures/published-mod').resolve())
+        self.assertTrue(captured['runtime_mods_dir'].is_absolute())
+        self.assertEqual(captured['runtime_mods_dir'], (self.root / 'relative-bundle/runtime-mods').resolve())
+        self.assertTrue(captured['runtime_mods_dir'].is_dir())
+        self.assertTrue(captured['gradle_user_home'].is_absolute())
+        self.assertTrue((self.root / 'relative-bundle/manifest.json').is_file())
+        self.assertTrue((self.root / 'relative-bundle/verification.json').is_file())
+
     def test_stage_fails_when_local_fixture_fails(self):
         with self.assertRaises(pl.StageError):
             self.stage(fixture_runner=lambda *a, **k: {'exitCode': 1, 'stderrTail': 'boom'})
