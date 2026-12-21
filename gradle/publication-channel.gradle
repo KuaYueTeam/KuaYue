@@ -1,4 +1,7 @@
 import java.net.URI
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.authentication.http.BasicAuthentication
@@ -48,6 +51,19 @@ if (latticeVersionValue && !(latticeVersionValue ==~ /[A-Za-z0-9][A-Za-z0-9._+-]
     throw new GradleException('kuayueLatticeVersion must be a valid Maven version token.')
 }
 def artifactRevision = sourceSha ? sourceSha.substring(0, 12) : buildId
+def nightlyDate = propertyValue('kuayueNightlyDate', '')
+if (nightlyDate) {
+    if (!(nightlyDate ==~ /[0-9]{8}/)) {
+        throw new GradleException('kuayueNightlyDate must be an 8-digit UTC date in YYYYMMDD format.')
+    }
+    try {
+        LocalDate.parse(nightlyDate, DateTimeFormatter.BASIC_ISO_DATE)
+    } catch (java.time.format.DateTimeParseException ignored) {
+        throw new GradleException('kuayueNightlyDate must be a valid calendar date in YYYYMMDD format.')
+    }
+} else {
+    nightlyDate = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.BASIC_ISO_DATE)
+}
 
 def publicationVersion
 switch (channel) {
@@ -56,7 +72,7 @@ switch (channel) {
         if (!(buildId ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/)) {
             throw new GradleException('Nightly/internal kuayueBuildId must contain only letters, digits, dots, underscores or hyphens.')
         }
-        publicationVersion = "${baseVersion}-${channelName}-${artifactRevision}"
+        publicationVersion = "${baseVersion}-${channelName}-${nightlyDate}-${artifactRevision}"
         break
     case KuaYuePublicationChannel.ALPHA:
     case KuaYuePublicationChannel.BETA:
@@ -142,6 +158,7 @@ ext.kuayuePublicationChannel = channelName
 ext.kuayuePublicationBaseVersion = baseVersion
 ext.kuayuePublicationVersion = publicationVersion
 ext.kuayuePublicationSerial = serial
+ext.kuayuePublicationNightlyDate = nightlyDate
 ext.kuayuePublicationBuildId = buildId
 ext.kuayuePublicationSourceSha = sourceSha
 ext.kuayuePublicationLatticeSourceSha = latticeSourceSha

@@ -107,10 +107,10 @@ modules/train-parts/resources/packs/<pack-id>/
   "dependencies": {
     "mods": {
       "minecraft": ">=1.21.1",
-      "neoforge": ">=21.1.0",
+      "neoforge": ">=21.1.219",
       "kuayue": ">=2.0.0",
       "lattice": ">=1.0.0",
-      "create": ">=6.0.0"
+      "create": ">=6.0.10"
     },
     "packs": {
       "kuayue-preset-running-gear": ">=2.0.0"

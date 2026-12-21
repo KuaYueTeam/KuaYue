@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline as pl
 import maven_nightly as mn
 from test_maven_nightly import (
-    GROUP, ARTIFACT, KUAYUE_SHA, LATTICE_SHA, VERSION,
+    GROUP, ARTIFACT, KUAYUE_SHA, LATTICE_SHA, BUILD_DATE, LATTICE_NIGHTLY_VERSION, VERSION,
     build_bundle, make_pom, make_jar,
 )
 
@@ -34,12 +34,14 @@ def write_lock(path, *, policy='pinned-source', kuayue_sha=KUAYUE_SHA, lattice_s
     Path(path).write_text(json.dumps(lock, indent=2) + '\n')
 
 
-def write_plan(path, *, version=VERSION, kuayue_sha=KUAYUE_SHA, lattice_sha=LATTICE_SHA, **extra):
+def write_plan(path, *, version=VERSION, kuayue_sha=KUAYUE_SHA, lattice_sha=LATTICE_SHA,
+               nightly_date=BUILD_DATE, **extra):
     plan = {
         'schema': 1,
         'groupId': GROUP,
         'artifactId': ARTIFACT,
         'version': version,
+        'nightlyDate': nightly_date,
         'repository': 'nightly',
         'kuayueSha': kuayue_sha,
         'latticeSha': lattice_sha,
@@ -140,7 +142,16 @@ class PipelineStageTests(unittest.TestCase):
         write_plan(self.plan, kuayue_sha='d' * 40)
         with self.assertRaises(pl.StageError):
             self.stage()
-        write_plan(self.plan, version='2.0.0-nightly-000000000000')
+        write_plan(self.plan, version=f'2.0.0-nightly-{BUILD_DATE}-000000000000')
+        with self.assertRaises(pl.StageError):
+            self.stage()
+        write_plan(self.plan, version=f'2.0.0-nightly-20261220-{KUAYUE_SHA[:12]}')
+        with self.assertRaises(pl.StageError):
+            self.stage()
+        write_plan(self.plan, nightly_date='20260230')
+        with self.assertRaises(pl.StageError):
+            self.stage()
+        write_plan(self.plan, version=f'2.0.0-nightly-{KUAYUE_SHA[:12]}')
         with self.assertRaises(pl.StageError):
             self.stage()
         write_plan(self.plan)
@@ -207,18 +218,18 @@ class PipelineStageTests(unittest.TestCase):
     def test_stage_maven_policy_requires_lattice_version(self):
         write_lock(self.lock, policy='maven', latticeMaven={
             'groupId': 'cn.kycraft.lattice', 'artifactId': 'lattice',
-            'version': '1.0.0-nightly-abcdefabcdef',
+            'version': LATTICE_NIGHTLY_VERSION,
             'repositoryUrl': 'https://maven.kycraft.cn/maven/nightly/',
         })
         write_plan(self.plan)
         with self.assertRaises(pl.StageError):
             self.stage()
-        write_plan(self.plan, latticeVersion='1.0.0-nightly-abcdefabcdef')
+        write_plan(self.plan, latticeVersion=LATTICE_NIGHTLY_VERSION)
         pom_path = self.staging / 'cn/kycraft/kuayue/kuayue' / VERSION / f'kuayue-{VERSION}.pom'
-        pom_path.write_bytes(make_pom(lattice_version='1.0.0-nightly-abcdefabcdef'))
+        pom_path.write_bytes(make_pom(lattice_version=LATTICE_NIGHTLY_VERSION))
         manifest, _ = self.stage()
-        self.assertEqual(manifest['latticeVersion'], '1.0.0-nightly-abcdefabcdef')
-        self.assertEqual(manifest['latticeMaven']['version'], '1.0.0-nightly-abcdefabcdef')
+        self.assertEqual(manifest['latticeVersion'], LATTICE_NIGHTLY_VERSION)
+        self.assertEqual(manifest['latticeMaven']['version'], LATTICE_NIGHTLY_VERSION)
 
 
 class CacheKeyTests(unittest.TestCase):
@@ -272,16 +283,16 @@ class CacheKeyTests(unittest.TestCase):
 
     def test_maven_mode_uses_version_and_url_and_allows_missing_lattice_checkout(self):
         source_key = self.key()
-        maven_key1 = self.key(policy='maven', lattice_version='1.0.0-nightly-abcdefabcdef',
+        maven_key1 = self.key(policy='maven', lattice_version=LATTICE_NIGHTLY_VERSION,
                               lattice_url='https://maven.kycraft.cn/maven/nightly/',
                               lattice_root=self.root / 'missing-lattice')
         self.assertRegex(maven_key1, r'^kuayue-deps-v1-Linux-X64-jdk21-maven-[0-9a-f]{64}$')
         self.assertNotEqual(source_key.replace('source', 'maven'), maven_key1)
-        maven_key2 = self.key(policy='maven', lattice_version='1.0.1-nightly-abcdefabcdef',
+        maven_key2 = self.key(policy='maven', lattice_version='1.0.1-nightly-20261221-abcdefabcdef',
                               lattice_url='https://maven.kycraft.cn/maven/nightly/',
                               lattice_root=self.root / 'missing-lattice')
         self.assertNotEqual(maven_key1, maven_key2)
-        maven_key3 = self.key(policy='maven', lattice_version='1.0.0-nightly-abcdefabcdef',
+        maven_key3 = self.key(policy='maven', lattice_version=LATTICE_NIGHTLY_VERSION,
                               lattice_url='https://maven.kycraft.cn/maven/snapshots/',
                               lattice_root=self.root / 'missing-lattice')
         self.assertNotEqual(maven_key1, maven_key3)
@@ -413,6 +424,13 @@ class WorkflowMirrorRetryStaticTests(unittest.TestCase):
                      ':distribution:writeNightlyPlan',
                      ':modules:build:publish'):
             self.assertIn(task, text)
+
+    def test_verify_workflow_passes_one_utc_date_to_every_gradle_step(self):
+        text = (self.github / 'workflows/reuse-verify-kuayue.yml').read_text()
+        self.assertIn('- name: Resolve UTC nightly build date', text)
+        self.assertIn('echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"', text)
+        self.assertEqual(text.count('-PkuayueNightlyDate=$NIGHTLY_DATE'), 5)
+        self.assertEqual(text.count('NIGHTLY_DATE: ${{ steps.nightly_date.outputs.date }}'), 5)
 
 
 if __name__ == '__main__':

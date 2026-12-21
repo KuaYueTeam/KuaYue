@@ -171,15 +171,25 @@ class ResolveInputsTests(unittest.TestCase):
             ri.resolve_default_head(self.github.base, diagnostic_lattice_sha='invalid')
 
     def test_maven_policy_validates_and_records_coordinates(self):
-        resolved = ri.resolve_maven('f' * 40, '1.0.0-nightly-abc', 'https://maven.kycraft.cn/maven/nightly/')
+        nightly_version = '1.0.0-nightly-20261221-abcdefabcdef'
+        resolved = ri.resolve_maven('f' * 40, nightly_version, 'https://maven.kycraft.cn/maven/nightly/')
         self.assertEqual(resolved['latticeMaven']['groupId'], 'cn.kycraft.lattice')
         self.assertEqual(resolved['latticeMaven']['artifactId'], 'lattice')
-        self.assertEqual(resolved['latticeMaven']['version'], '1.0.0-nightly-abc')
+        self.assertEqual(resolved['latticeMaven']['version'], nightly_version)
         self.assertEqual(resolved['latticeMaven']['repositoryUrl'], 'https://maven.kycraft.cn/maven/nightly/')
+        internal = ri.resolve_maven('f' * 40, '1.0.0-internal-20261221-abcdefabcdef',
+                                    'https://maven.kycraft.cn/maven/internal/')
+        self.assertEqual(internal['latticeMaven']['version'], '1.0.0-internal-20261221-abcdefabcdef')
         with self.assertRaises(ri.ResolveError):
             ri.resolve_maven('bad', '1.0.0', 'https://maven.kycraft.cn/maven/nightly/')
         with self.assertRaises(ri.ResolveError):
             ri.resolve_maven('f' * 40, 'bad version', 'https://maven.kycraft.cn/maven/nightly/')
+        with self.assertRaises(ri.ResolveError):
+            ri.resolve_maven('f' * 40, '1.0.0-nightly-abcdefabcdef', 'https://maven.kycraft.cn/maven/nightly/')
+        with self.assertRaises(ri.ResolveError):
+            ri.resolve_maven('f' * 40, '1.0.0-nightly-20260230-abcdefabcdef', 'https://maven.kycraft.cn/maven/nightly/')
+        with self.assertRaises(ri.ResolveError):
+            ri.resolve_maven('f' * 40, '1.0.0-internal-abcdefabcdef', 'https://maven.kycraft.cn/maven/internal/')
         with self.assertRaises(ri.ResolveError):
             ri.resolve_maven('f' * 40, '1.0.0', 'http://maven.kycraft.cn/maven/nightly/')
         with self.assertRaises(ri.ResolveError):
@@ -313,6 +323,159 @@ class ResolveInputsTests(unittest.TestCase):
         self.assertFalse((self.root / 'out' / 'source-lock.json').exists())
         self.assertEqual([path.split('?')[0] for path, _ in self.github.requests],
                          ['/repos/KuaYueTeam/KuaYue/actions/runs/559/artifacts'])
+
+    def test_rerun_restores_frozen_lock_cache_for_default_head(self):
+        kuayue_sha = 'b' * 40
+        lattice_sha = 'c' * 40
+        existing = lock_record(kuayue_sha=kuayue_sha, lattice_sha=lattice_sha, policy='default-head')
+        frozen_lock = self.root / 'ci-lock-cache' / 'source-lock.json'
+        frozen_lock.parent.mkdir(parents=True)
+        frozen_lock.write_text(json.dumps(existing))
+        self.github.json('/repos/KuaYueTeam/KuaYue/actions/runs/560/artifacts',
+                         {'total_count': 0, 'artifacts': []})
+        # If resolve tried the API for a new default HEAD it would hit this path and fail.
+        self.github.raw('/repos/LatticeTeam/Lattice', b'', status=500)
+        output_file = self.root / 'github_output'
+        destination = self.root / 'out'
+        with mock.patch.dict(os.environ, {'GITHUB_OUTPUT': str(output_file),
+                                          'GITHUB_RUN_ATTEMPT': '2'}, clear=False):
+            record, artifact_id, needs_upload = ri.resolve_inputs(
+                destination=destination,
+                kuayue_sha=kuayue_sha,
+                policy='default-head',
+                kuayue_ref='refs/heads/main',
+                run_id='560',
+                api_url=self.github.base,
+                token='token',
+                restore=True,
+                frozen_lock=frozen_lock,
+                sleep=lambda _: None,
+            )
+        self.assertEqual(record, existing)
+        self.assertIsNone(artifact_id)
+        self.assertTrue(needs_upload)
+        self.assertEqual(json.loads((destination / 'source-lock.json').read_text()), existing)
+        outputs = output_file.read_text()
+        self.assertIn('needs-upload=true\n', outputs)
+        self.assertIn('lattice-sha=' + lattice_sha + '\n', outputs)
+        self.assertIn('kuayue-sha=' + kuayue_sha + '\n', outputs)
+        self.assertIn('policy=default-head\n', outputs)
+        self.assertNotIn('existing-artifact-id=', outputs)
+        paths = [path.split('?')[0] for path, _ in self.github.requests]
+        self.assertEqual(paths, ['/repos/KuaYueTeam/KuaYue/actions/runs/560/artifacts'])
+        self.assertNotIn('/repos/LatticeTeam/Lattice', paths)
+
+    def test_rerun_restores_frozen_lock_cache_for_pinned_source(self):
+        kuayue_sha = 'b' * 40
+        lattice_sha = 'c' * 40
+        existing = lock_record(kuayue_sha=kuayue_sha, lattice_sha=lattice_sha)
+        frozen_lock = self.root / 'ci-lock-cache' / 'source-lock.json'
+        frozen_lock.parent.mkdir(parents=True)
+        frozen_lock.write_text(json.dumps(existing))
+        lock_file = self.root / 'lock.json'
+        lock_file.write_text(json.dumps({'repository': 'LatticeTeam/Lattice', 'sha': lattice_sha, 'ref': 'master'}))
+        self.github.json('/repos/KuaYueTeam/KuaYue/actions/runs/561/artifacts',
+                         {'total_count': 0, 'artifacts': []})
+        output_file = self.root / 'github_output'
+        destination = self.root / 'out'
+        with mock.patch.dict(os.environ, {'GITHUB_OUTPUT': str(output_file),
+                                          'GITHUB_RUN_ATTEMPT': '3'}, clear=False):
+            record, artifact_id, needs_upload = ri.resolve_inputs(
+                destination=destination,
+                kuayue_sha=kuayue_sha,
+                policy='pinned-source',
+                kuayue_ref='refs/heads/main',
+                lock_file=lock_file,
+                run_id='561',
+                api_url=self.github.base,
+                token='token',
+                restore=True,
+                frozen_lock=frozen_lock,
+                sleep=lambda _: None,
+            )
+        self.assertEqual(record, existing)
+        self.assertIsNone(artifact_id)
+        self.assertTrue(needs_upload)
+        self.assertEqual(json.loads((destination / 'source-lock.json').read_text()), existing)
+        outputs = output_file.read_text()
+        self.assertIn('needs-upload=true\n', outputs)
+        self.assertIn('lattice-sha=' + lattice_sha + '\n', outputs)
+        self.assertIn('policy=pinned-source\n', outputs)
+        self.assertNotIn('existing-artifact-id=', outputs)
+        paths = [path.split('?')[0] for path, _ in self.github.requests]
+        self.assertEqual(paths, ['/repos/KuaYueTeam/KuaYue/actions/runs/561/artifacts'])
+
+    def test_rerun_rejects_mismatched_or_invalid_frozen_lock_cache(self):
+        kuayue_sha = 'b' * 40
+        lattice_sha = 'c' * 40
+        lock_file = self.root / 'lock.json'
+        lock_file.write_text(json.dumps({'repository': 'LatticeTeam/Lattice', 'sha': lattice_sha, 'ref': 'master'}))
+        self.github.json('/repos/KuaYueTeam/KuaYue/actions/runs/562/artifacts',
+                         {'total_count': 0, 'artifacts': []})
+        cases = [
+            lock_record(kuayue_sha=kuayue_sha, lattice_sha='d' * 40),
+            lock_record(kuayue_sha='e' * 40, lattice_sha=lattice_sha),
+            lock_record(kuayue_sha=kuayue_sha, lattice_sha=lattice_sha, policy='default-head'),
+        ]
+        for index, existing in enumerate(cases):
+            frozen_lock = self.root / f'frozen-{index}.json'
+            frozen_lock.write_text(json.dumps(existing))
+            destination = self.root / f'out-{index}'
+            with mock.patch.dict(os.environ, {'GITHUB_RUN_ATTEMPT': '2'}, clear=False):
+                with self.assertRaises(ri.ResolveError):
+                    ri.resolve_inputs(destination=destination, kuayue_sha=kuayue_sha,
+                                      policy='pinned-source', kuayue_ref='refs/heads/main',
+                                      lock_file=lock_file, run_id='562', api_url=self.github.base,
+                                      token='token', restore=True, frozen_lock=frozen_lock,
+                                      sleep=lambda _: None)
+            self.assertFalse((destination / 'source-lock.json').exists())
+        invalid_json = self.root / 'frozen-bad.json'
+        invalid_json.write_text('{not json')
+        destination = self.root / 'out-bad'
+        with mock.patch.dict(os.environ, {'GITHUB_RUN_ATTEMPT': '2'}, clear=False):
+            with self.assertRaises(ri.ResolveError):
+                ri.resolve_inputs(destination=destination, kuayue_sha=kuayue_sha,
+                                  policy='pinned-source', kuayue_ref='refs/heads/main',
+                                  lock_file=lock_file, run_id='562', api_url=self.github.base,
+                                  token='token', restore=True, frozen_lock=invalid_json,
+                                  sleep=lambda _: None)
+        self.assertFalse((destination / 'source-lock.json').exists())
+
+    def test_rerun_pinned_source_without_cache_resolves_fresh(self):
+        kuayue_sha = 'b' * 40
+        lattice_sha = 'c' * 40
+        lock_file = self.root / 'lock.json'
+        lock_file.write_text(json.dumps({'repository': 'LatticeTeam/Lattice', 'sha': lattice_sha, 'ref': 'master'}))
+        self.github.json('/repos/KuaYueTeam/KuaYue/actions/runs/563/artifacts',
+                         {'total_count': 0, 'artifacts': []})
+        output_file = self.root / 'github_output'
+        destination = self.root / 'out'
+        with mock.patch.dict(os.environ, {'GITHUB_OUTPUT': str(output_file),
+                                          'GITHUB_RUN_ATTEMPT': '2'}, clear=False):
+            record, artifact_id, needs_upload = ri.resolve_inputs(
+                destination=destination,
+                kuayue_sha=kuayue_sha,
+                policy='pinned-source',
+                kuayue_ref='refs/heads/main',
+                lock_file=lock_file,
+                run_id='563',
+                api_url=self.github.base,
+                token='token',
+                restore=True,
+                frozen_lock=self.root / 'missing-frozen-lock.json',
+                sleep=lambda _: None,
+            )
+        self.assertIsNone(artifact_id)
+        self.assertTrue(needs_upload)
+        self.assertEqual(record['kuayueSha'], kuayue_sha)
+        self.assertEqual(record['latticeSha'], lattice_sha)
+        self.assertEqual(record['policy'], 'pinned-source')
+        self.assertEqual(json.loads((destination / 'source-lock.json').read_text()), record)
+        outputs = output_file.read_text()
+        self.assertIn('needs-upload=true\n', outputs)
+        self.assertIn('lattice-sha=' + lattice_sha + '\n', outputs)
+        paths = [path.split('?')[0] for path, _ in self.github.requests]
+        self.assertEqual(paths, ['/repos/KuaYueTeam/KuaYue/actions/runs/563/artifacts'])
 
     def test_restore_rejects_expired_or_malformed_artifact(self):
         self.github.json('/repos/KuaYueTeam/KuaYue/actions/runs/557/artifacts',
