@@ -498,6 +498,41 @@ class MavenNightlyTests(unittest.TestCase):
         # If the version already exists, existing bytes are preserved untouched.
         self.assertEqual(mn.merge_metadata(merged, template), merged)
 
+    def test_metadata_merge_nightly_latest_follows_publication_order(self):
+        old = '2.0.0-nightly-b4c6084c1474'
+        new = '2.0.0-nightly-6559a161be72'
+        merged = mn.merge_metadata(
+            make_metadata(old), make_metadata(new),
+            now=mn.datetime(2026, 12, 21, 3, 29, tzinfo=mn.timezone.utc))
+        root = mn.ET.fromstring(merged)
+        versioning = mn._child(root, 'versioning')
+        self.assertEqual((mn._child(versioning, 'latest').text or ''), new)
+        versions = [(n.text or '') for n in mn._children(mn._child(versioning, 'versions'), 'version')]
+        self.assertEqual(versions, [old, new])
+        self.assertEqual((mn._child(versioning, 'lastUpdated').text or ''), '20261221032900')
+        # Republishing the already-present older version keeps latest at new.
+        replayed = mn.merge_metadata(merged, make_metadata(old))
+        self.assertEqual(replayed, merged)
+        replayed_versioning = mn._child(mn.ET.fromstring(replayed), 'versioning')
+        self.assertEqual((mn._child(replayed_versioning, 'latest').text or ''), new)
+        # Republishing the same version is idempotent.
+        self.assertEqual(mn.merge_metadata(merged, make_metadata(new)), merged)
+
+    def test_publish_newer_nightly_publication_updates_latest_despite_sha_order(self):
+        old_sha = 'b4c6084c1474' + '0' * 28
+        new_sha = '6559a161be72' + '0' * 28
+        old_version = f'2.0.0-nightly-{old_sha[:12]}'
+        new_version = f'2.0.0-nightly-{new_sha[:12]}'
+        metadata_key = 'cn/kycraft/kuayue/kuayue/maven-metadata.xml'
+        self.server._store(metadata_key, make_metadata(old_version), 'false')
+        bundle, _, _ = build_bundle(self.root, version=new_version, kuayue_sha=new_sha)
+        receipt = self.publish(bundle, now=mn.datetime(2026, 12, 21, 3, 29, tzinfo=mn.timezone.utc))
+        self.assertEqual(receipt['status'], 'published')
+        root = mn.ET.fromstring(self.server.store[metadata_key])
+        versioning = mn._child(root, 'versioning')
+        self.assertEqual((mn._child(versioning, 'latest').text or ''), new_version)
+        self.assertEqual((mn._child(versioning, 'lastUpdated').text or ''), '20261221032900')
+
     def test_publish_merges_metadata_and_keeps_prior_versions(self):
         bundle, _, _ = build_bundle(self.root)
         metadata_key = 'cn/kycraft/kuayue/kuayue/maven-metadata.xml'

@@ -165,6 +165,10 @@ def version_key(value):
     return base, ranks[match[4]], serial
 
 
+def is_nightly_version(value):
+    return isinstance(value, str) and VERSION_RE.fullmatch(value) is not None
+
+
 def artifact_directory(group_id, artifact_id, version):
     return f'{group_id.replace(".", "/")}/{artifact_id}/{version}'
 
@@ -655,6 +659,7 @@ def merge_metadata(existing, template, now=None):
     if len(incoming_entries) != 1 or not VERSION_TOKEN_RE.fullmatch(incoming_entries[0]):
         raise PublicationError('Bundle maven-metadata.xml template must contain exactly one version')
     target = incoming_entries[0]
+    nightly = is_nightly_version(target)
     if existing is None:
         root = incoming
     else:
@@ -686,14 +691,14 @@ def merge_metadata(existing, template, now=None):
         ET.SubElement(versions, 'version').text = target
         incoming_latest = _child(incoming_versioning, 'latest') if incoming_versioning is not None else None
         if incoming_latest is not None and (incoming_latest.text or '').strip():
-            update_version_field(versioning, 'latest', (incoming_latest.text or '').strip())
+            update_version_field(versioning, 'latest', (incoming_latest.text or '').strip(), newest=nightly)
         incoming_release = _child(incoming_versioning, 'release') if incoming_versioning is not None else None
         if incoming_release is not None and (incoming_release.text or '').strip():
-            update_version_field(versioning, 'release', (incoming_release.text or '').strip())
+            update_version_field(versioning, 'release', (incoming_release.text or '').strip(), newest=nightly)
     versioning = _child(root, 'versioning')
     if versioning is None:
         raise PublicationError('maven-metadata.xml template has no versioning element')
-    update_version_field(versioning, 'latest', target)
+    update_version_field(versioning, 'latest', target, newest=nightly)
     current = _child(versioning, 'lastUpdated')
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime('%Y%m%d%H%M%S')
     if current is None:
@@ -705,7 +710,7 @@ def merge_metadata(existing, template, now=None):
     return ET.tostring(root, encoding='utf-8', xml_declaration=True)
 
 
-def update_version_field(versioning, name, value):
+def update_version_field(versioning, name, value, *, newest=False):
     node = _child(versioning, name)
     if node is None:
         node = ET.SubElement(versioning, name)
@@ -717,6 +722,9 @@ def update_version_field(versioning, name, value):
         return
     if name == 'lastUpdated':
         node.text = max(current, value)
+        return
+    if newest:
+        node.text = value
         return
     try:
         if version_key(value) > version_key(current):
