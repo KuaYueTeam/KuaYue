@@ -124,15 +124,18 @@ class DFH2ModelIntegrityTest {
             assertEquals(LightSource.Type.SPOT, glow.source().type());
             assertEquals(beam.position(), shaft.position());
             assertEquals(beam.position(), glow.position());
+            boolean top = lamp.equals("headlight_top");
+            assertEquals(top ? 6.8f : 10.4f, beam.rotation().x(), prefix + " road pitch");
+            assertEquals(top ? 4.2f : 5.7f, shaft.rotation().x(), prefix + " shaft pitch");
             assertTrue(beam.rotation().x() > beam.source().outerAngle(), "keep the road beam below horizontal");
             assertEquals(0.0f, shaft.source().innerAngle(), "fade from the shaft axis");
             assertTrue(shaft.source().outerAngle() < beam.source().outerAngle());
             assertEquals(0.0f, beam.source().density(), "the wide road beam must not scatter in air");
             assertTrue(shaft.source().density() > 0 && shaft.source().density() <= 0.002f,
                     "keep the narrow shaft faint in clear weather");
-            assertTrue(shaft.source().range() >= (lamp.equals("headlight_top") ? 100 : 45));
+            assertTrue(shaft.source().range() >= (top ? 100 : 45));
             assertTrue(shaft.rotation().x() > shaft.source().outerAngle());
-            assertEquals(lamp.equals("headlight_top"), shaft.source().shadows());
+            assertEquals(top, shaft.source().shadows());
             assertEquals(shaft.rotation(), glow.rotation());
             assertTrue(glow.source().range() >= 2 && glow.source().range() <= 3);
             assertEquals(0f, glow.source().innerAngle());
@@ -151,6 +154,7 @@ class DFH2ModelIntegrityTest {
         for (var entry : definition.getAsJsonObject("lattice").getAsJsonArray("lights")) {
             var light = entry.getAsJsonObject();
             String name = light.get("id").getAsString();
+            assertEquals(name.endsWith("_glow") ? .08f : .002f, light.get("daylight_factor").getAsFloat(), name);
             if (name.endsWith("_beam")) continue;
             float dry = light.get("density").getAsFloat();
             float wet = light.get("rain_density").getAsFloat();
