@@ -239,6 +239,10 @@ final class RelayField {
                             if (feed.feedback(lens, lv)) live.add(lens);
                         });
                 var contacts = p.schemas.get(key).signalFeedback(live);
+                // A saved brightness snapshot has no flash phase or lamp command. Restore
+                // the individual contacts, then wait for sampleSignals to prove the aspect.
+                for (var aspect : ObjectSchema.ASPECTS)
+                    if (!aspect.equals("显示 H")) contacts.put(aspect, false);
                 contacts.forEach((k, v) -> sim.input(key, k, Value.of(v)));
                 feedbackIndicator(sim, key, saved);
             }
@@ -247,7 +251,7 @@ final class RelayField {
         if (!changing.remove(key) && !flashing.contains(key) && feed.revision == faults.revision())
             return;
         feed.revision = faults.revision();
-        boolean broken = false;
+        boolean broken = false, flashingYellow = false;
         flashing.remove(key);
         var levels = brightness.computeIfAbsent(key, x -> new LinkedHashMap<>());
         var command = wired ? sim.lamps.getOrDefault(key, Map.of()) : Map.<String, String>of();
@@ -262,7 +266,10 @@ final class RelayField {
                 broken |= requested && fault.mainBroken();
                 int old = levels.getOrDefault(id, 0);
                 boolean pulse = lamp.flashing() || mode.equals("闪");
-                if (pulse && requested && fault.available()) flashing.add(key);
+                if (pulse && requested && fault.available()) {
+                    flashing.add(key);
+                    if (id.startsWith("U")) flashingYellow = true;
+                }
                 int next = feed.step(id, now, old, requested, pulse, fault);
                 if (next != old) {
                     levels.put(id, next);
@@ -288,8 +295,7 @@ final class RelayField {
         }
         if (!levels.equals(signal.levels())) signal.levels(levels);
         if (wired) {
-            var contacts = p.schemas.get(key).signalFeedback(live);
-            if (!LampFeed.matches(command, live)) contacts.put("开放", false);
+            var contacts = p.schemas.get(key).provedAspect(live, flashingYellow, command);
             contacts.forEach((k, v) -> sim.input(key, k, Value.of(v)));
             feedbackIndicator(sim, key, levels);
             sim.input(key, "主灯丝断丝", Value.of(broken));
@@ -435,7 +441,7 @@ final class RelayField {
                 (key, endpoint) -> {
                     if (endpoint instanceof ConfiguredSignal) changing.add(key);
                     if (endpoint instanceof TrackCircuitSegment t)
-                        t.codes(sim.codes.getOrDefault(key, Map.of()));
+                        t.codes(sim.endpoints.containsKey(key) ? sim.codes.getOrDefault(key, Map.of()) : Map.of());
                     if (endpoint instanceof LogicalTurnout.Drive t) {
                         t.motor.command(
                                 t.active() && sim.endpoints.containsKey(key)

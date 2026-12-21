@@ -15,7 +15,7 @@ public final class RailwayOutputs {
             new GraphType.Enumeration(
                     "cab_code",
                     List.of(
-                            "L", "LS", "LU", "U", "US", "U2", "U2S", "UU", "UUS", "HU", "H", "B",
+                            "L", "LS", "LU", "U", "US", "U2", "U2S", "UU", "UUS", "HB", "HU", "H", "B",
                             "无码"));
 
     static final OutputTypes.Type LAMPS =

@@ -36,7 +36,7 @@ public record ObjectSchema(Kind kind, Map<String, Field> members, List<String> l
     }
 
     // Aspect feedback is optional on the merged reader. Its labels never identify a physical lens.
-    static final List<String> ASPECTS = List.of("显示 L", "显示 LU", "显示 U", "显示 H");
+    static final List<String> ASPECTS = List.of("显示 L", "显示 LU", "显示 U", "显示 UU", "显示 UUS", "显示 HB", "显示 H");
 
     static List<String> lamps(SignalConfiguration layout) {
         if (layout == null) return List.of();
@@ -117,6 +117,22 @@ public record ObjectSchema(Kind kind, Map<String, Field> members, List<String> l
 
     /** One physical lens per key, including repeated colors with different numbers. */
     public Map<String, Boolean> signalFeedback(Collection<String> lit) {
+        return signalFeedback(lit, false);
+    }
+
+    Map<String, Boolean> provedAspect(Collection<String> lit, boolean flashingYellow,
+            Map<String, String> command) {
+        var contacts = signalFeedback(lit, flashingYellow);
+        if (!LampFeed.matches(command, lit)) {
+            // A failing second yellow or a lamp in transition cannot prove a single yellow.
+            contacts.put("开放", false);
+            for (var aspect : ASPECTS)
+                if (!aspect.equals("显示 H")) contacts.put(aspect, false);
+        }
+        return contacts;
+    }
+
+    private Map<String, Boolean> signalFeedback(Collection<String> lit, boolean flashingYellow) {
         if (kind != Kind.SIGNAL || !lamps.containsAll(lit))
             throw new IllegalArgumentException("请选用已安装的灯位");
         var result = new LinkedHashMap<String, Boolean>();
@@ -128,9 +144,14 @@ public record ObjectSchema(Kind kind, Map<String, Field> members, List<String> l
         result.put("开放", !lit.isEmpty() && !closed);
         result.put("有效", !lit.isEmpty());
         result.put("显示 H", colors.contains("H"));
+        result.put("显示 HB", colors.equals(Set.of("H", "B")));
         result.put("显示 LU", colors.equals(Set.of("L", "U")));
         result.put("显示 L", colors.equals(Set.of("L")));
-        result.put("显示 U", colors.equals(Set.of("U")));
+        boolean yellow = colors.equals(Set.of("U"));
+        int count = new HashSet<>(lit).size();
+        result.put("显示 U", yellow && count == 1);
+        result.put("显示 UU", yellow && count == 2 && !flashingYellow);
+        result.put("显示 UUS", yellow && count == 2 && flashingYellow);
         return result;
     }
 

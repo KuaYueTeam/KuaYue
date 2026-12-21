@@ -99,6 +99,13 @@ public class Station6502Test {
         return p.edits.instances.keySet().stream().anyMatch(k -> title.equals(p.name(k)));
     }
 
+    public static void registerMainLines(SurveyDocument doc) {
+        var line = UUID.randomUUID();
+        doc.lines.add(new SurveyDocument.Line(line, "清河线"));
+        route(doc, line, false, "X", "SF");
+        route(doc, line, true, "S", "XF");
+    }
+
     private static void route(SurveyDocument doc, UUID line, boolean up, String from, String to) {
         var a =
                 doc.map.gates.stream()
@@ -119,6 +126,49 @@ public class Station6502Test {
         r.adopted.path = doc.map.path(List.of(a, b));
         assertFalse(r.path().isEmpty());
         doc.routes.add(r);
+    }
+
+    @Test
+    void twoMeasuredBlocksPreannounceFlashingTurnoutOnTheRightCarrier() {
+        var papers = SurveyFixtures.papers(false);
+        var doc = papers.getLast();
+        var map = doc.map;
+        var r = map.rails.get(1);
+        var gates = new ArrayList<>(map.gates);
+        gates.replaceAll(g -> g.kind() != SignalKind.ENTRY ? g
+                : new Gate(g.point(),g.forward(),g.kind(),g.id(),g.number(),
+                        SignalConfiguration.Preset.ENTRY.configuration()));
+        doc.map = new SurveyRails(map.rails, gates,
+                List.of(new Insulator(r.point(150), UUID.randomUUID())), map.turns);
+        var p = new InterlockingProject(papers, new InterlockingProject.Edits());
+        var last = p.plan.ways.values().stream().filter(w -> w.block()
+                && p.plan.signals.get(w.from()).kind() == SignalKind.BLOCK
+                && p.plan.signals.get(w.to()).entry()).findFirst().orElseThrow();
+        var prior = p.plan.ways.values().stream().filter(w -> w.block() && w.to().equals(last.from()))
+                .findFirst().orElseThrow();
+        var t = new DesignTrial(p);
+        t.set(last.from(), "开放", LogicGraph.Value.ON);
+        t.set(last.from(), "显示 L", LogicGraph.Value.ON);
+        t.set(last.to(), "显示 H", LogicGraph.Value.OFF);
+        t.set(last.to(), "显示 UUS", LogicGraph.Value.ON);
+        var sent = t.advance(p,"",null).trackCodes();
+        assertEquals("UUS", sent.get(last.tracks().getFirst()).get("下行"));
+        assertEquals("U2S", sent.get(prior.tracks().getFirst()).get("下行"));
+        assertNotEquals("U2S", sent.get(prior.tracks().getFirst()).get("上行"));
+
+        String track = prior.tracks().getFirst();
+        var manual = new LogicGraph();
+        var off = manual.add(LogicGraph.Op.FALSE, "", "", 0, 0);
+        var out = manual.add(LogicGraph.Op.RESULT, track, "U2S码条件", 120, 0);
+        manual.wire(off.id, out, 0);
+        p.edits.graphs.put(new InterlockingProject.Page(track, "U2S码条件").id(), manual);
+        p.rebuild();
+        var revised = new DesignTrial(p);
+        revised.set(last.from(), "开放", LogicGraph.Value.ON);
+        revised.set(last.from(), "显示 L", LogicGraph.Value.ON);
+        revised.set(last.to(), "显示 H", LogicGraph.Value.OFF);
+        revised.set(last.to(), "显示 UUS", LogicGraph.Value.ON);
+        assertEquals("L", revised.advance(p, "", null).trackCodes().get(track).get("下行"));
     }
 
     @Test

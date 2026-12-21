@@ -144,6 +144,34 @@ class StationRouteTest {
     }
 
     @Test
+    void measuredDirectionAndSelectedRouteFeedOnlyTheirTrackCircuits() throws Exception {
+        var doc = RelayPlantTest.station("清河列车进路").sheets.getFirst().copy();
+        Station6502Test.registerMainLines(doc);
+        var source = new InterlockingProject(List.of(doc), new InterlockingProject.Edits());
+        for (var gate : source.station.ends.keySet())
+            source.station.configure(gate, new StationDesign.Profile(StationDesign.Block.FOUR, true, false));
+        p = DesignFiles.decode(DesignFiles.encode(
+                Station6502.generate(source, Station6502Test.standardPacks()).project()));
+        var arrival = p.plan.ways.values().stream()
+                .filter(w -> p.plan.signals.get(w.from()).number().equals("X")
+                        && p.plan.signals.get(w.to()).number().equals("X3"))
+                .findFirst().orElseThrow();
+        x = arrival.from();
+        reset();
+        assertTrue(sim.codes.values().stream().noneMatch(c -> c.containsValue("HU")));
+        assertEquals(Set.of("U1", "U2"), receive("S3"));
+        assertEquals(Value.ON, sim.inputs.get(new InterlockingProject.Page(x, "显示 UU")));
+        assertEquals(Value.OFF, sim.inputs.get(new InterlockingProject.Page(x, "显示 U")));
+        var sent = new HashSet<String>();
+        sim.codes.forEach((k, v) -> {
+            if ("HU".equals(v.get("下行"))) sent.add(k);
+            assertNotEquals("HU", v.get("上行"));
+        });
+        assertFalse(sent.isEmpty(), sim.codes::toString);
+        assertEquals(Set.copyOf(arrival.tracks()), sent);
+    }
+
+    @Test
     void deletedAcceptanceIsBlockedAtTheNearEndButOtherStockIsAvailable() throws Exception {
         load(true, false, false);
         assertEquals(Set.of("H"), receive("S3"));

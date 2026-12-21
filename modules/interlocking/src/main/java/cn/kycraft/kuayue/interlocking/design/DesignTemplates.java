@@ -365,10 +365,18 @@ public final class DesignTemplates {
             output.rule("", lampCodes.get(i), lampInputs.get(i).id);
     }
 
-    static final List<String> CODES = List.of("L", "LU", "U", "HU");
+    static final List<String> CODES = List.of("HB", "HU", "UU", "UUS", "U2", "U2S", "U", "LU", "L");
 
     /** Both carriers use the same route and feedback checks. Keep these as editable attributes. */
     private Node codeRequest(Way w, String code, String track) {
+        if (code.equals("U2") || code.equals("U2S")) {
+            // Only an unambiguous following block can preannounce the next turnout.
+            if (!w.block()) return add(Op.FALSE, "", "");
+            var next = plan.next(w.id(), true).stream().map(plan.ways::get).filter(Way::block).toList();
+            if (next.size() != 1) return add(Op.FALSE, "", "");
+            return all(read(w.to(), "开放"), read(next.getFirst().to(),
+                    code.equals("U2S") ? "显示 UUS" : "显示 UU"));
+        }
         var lamp = read(w.to(), "显示 " + (code.equals("HU") ? "H" : code));
         return w.block() ? lamp : all(read(key("part/" + w.id() + "/" + track), "持有"), lamp);
     }
@@ -379,9 +387,33 @@ public final class DesignTemplates {
         var areas = tracks.stream().map(t -> project.objects.get(t).area()).distinct().toList();
         if (type == Op.CODE) {
             var inputs = new ArrayList<Node>();
+            var blocks = plan.ways.values().stream().filter(Way::block)
+                    .filter(w -> !Collections.disjoint(w.tracks(), tracks)).toList();
+            boolean measured = !blocks.isEmpty()
+                    && blocks.stream().noneMatch(w -> project.station.blockBand(w).isEmpty());
+            // A single measured direction still uses the editable per-code attributes.
+            // Only separate the opposing block requests where they share the same track.
+            boolean oneBand = measured && areas.size() == 1
+                    && blocks.stream().allMatch(w -> w.area().equals(areas.getFirst()))
+                    && blocks.stream().map(project.station::blockBand).distinct().count() == 1;
             for (String direction : List.of("下行", "上行")) {
                 for (String code : CODES) {
                     var requests = new ArrayList<Node>();
+                    if (measured) {
+                        String port = code + "码条件";
+                        boolean override = project.combinations.graph(
+                                new InterlockingProject.Page(id, port)) != null;
+                        for (var block : blocks) {
+                            if (!project.station.blockBand(block).equals(direction)) continue;
+                            if (oneBand || override) {
+                                requests.add(read(id, port));
+                                break;
+                            }
+                            requests.add(codeRequest(block, code, id));
+                        }
+                        inputs.add(join(Op.OR, requests));
+                        continue;
+                    }
                     if (areas.size() == 1)
                         requests.add(
                                 all(read(id, code + "码条件"), read(areas.getFirst(), direction)));

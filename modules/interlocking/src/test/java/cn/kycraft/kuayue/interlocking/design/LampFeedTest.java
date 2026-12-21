@@ -12,6 +12,21 @@ import java.util.*;
 
 class LampFeedTest {
     @Test
+    void doubleYellowIsNotAFilteredSingleYellowOrAStandaloneNumberTwo() {
+        var schema = new ObjectSchema(cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.SIGNAL,
+                Map.of(), List.of("U1","U2","H"));
+        var command = Map.of("U1","闪","U2","亮");
+        var live = List.of("U1","U2");
+        var flashing = schema.provedAspect(live,true,command);
+        assertTrue(flashing.get("显示 UUS"));
+        assertFalse(flashing.get("显示 UU"));
+        assertFalse(flashing.get("显示 U"));
+        assertTrue(schema.signalFeedback(live).get("显示 UU"));
+        assertFalse(schema.provedAspect(List.of("U1"),true,command).get("显示 U"));
+        assertTrue(schema.signalFeedback(List.of("U2")).get("显示 U"));
+    }
+
+    @Test
     void aShortTerminalSelectionIsVisibleAtEveryStartPhase() {
         var elements = Map.of("LA", new Td5Layout.Element("LA", Td5Layout.Role.BUTTON, "X"));
         for (int phase = 0; phase < 20; phase++) {

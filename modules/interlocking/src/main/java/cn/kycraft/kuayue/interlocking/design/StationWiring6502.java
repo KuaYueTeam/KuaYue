@@ -611,6 +611,59 @@ public final class StationWiring6502 {
         }
     }
 
+    /**
+     * A receiving route codes toward its far departure signal. The near receiving button is
+     * not that signal. Keep the selected path after the entrance signal closes behind the train.
+     * Never infer a carrier from a signal name, nor use a reverse-facing boundary as an exit.
+     */
+    private void receivingCodes() {
+        record Request(String band, String signal, Object active) {}
+        var byOutput = new LinkedHashMap<String, Set<Request>>();
+        for (var way : p.plan.ways.values()) {
+            var end = p.station.ends.get(way.from());
+            if (end == null || end.service().isEmpty() || !p.enabledRoutes.contains(way.id())
+                    || p.plan.signals.get(way.to()).kind() != SignalKind.EXIT) continue;
+            String head = main.get(way.from());
+            if (head == null) continue;
+            var band = end.service();
+            if (end.use() == StationDesign.Use.OUT) band = band.equals("上行") ? "下行" : "上行";
+            for (String track : way.tracks()) {
+                String owner = p.sectionOf.getOrDefault(track, track);
+                if (p.combinations.graph(new Page(owner, "output")) != null) continue;
+                Object active = routeActive(way, all(read(head, "@LXJ"), read(way.from(), "开放")));
+                var q = qByTrack.get(track);
+                if (q != null) active = all(active, not(read(q, "@SJ")));
+                byOutput.computeIfAbsent(owner, k -> new LinkedHashSet<>())
+                        .add(new Request(band, way.to(), active));
+            }
+        }
+        byOutput.forEach((owner, requests) -> {
+            var graph = new LogicGraph();
+            int[] y = {-70};
+            var out = graph.add(Op.CODE, owner, "output", 0, 0);
+            for (String band : List.of("下行", "上行")) {
+                for (String code : DesignTemplates.CODES) {
+                    String port = code + "码条件";
+                    boolean override = p.combinations.graph(new Page(owner, port)) != null;
+                    if (!override && (code.equals("U2") || code.equals("U2S"))) continue;
+                    var conditions = new ArrayList<Object>();
+                    for (var r : requests) {
+                        if (!r.band().equals(band)) continue;
+                        String aspect = code.equals("HU") ? "H" : code;
+                        conditions.add(all(r.active(), override ? read(owner, port)
+                                : read(r.signal(), "显示 " + aspect)));
+                    }
+                    if (conditions.isEmpty()) continue;
+                    var node = draw(graph, any(conditions.toArray()), y);
+                    out.rule(band, code, node.id);
+                    out.x = Math.max(out.x, node.x + 220);
+                }
+            }
+            out.y = y[0] / 2;
+            p.edits.graphs.put(new Page(owner, "output").id(), graph);
+        });
+    }
+
     private void install(Set<String> insideShunts) {
         strips();
         var throats = new HashMap<String, String>();
@@ -852,6 +905,7 @@ public final class StationWiring6502 {
         }
         for (var dx : insideShunts) keys.computeIfAbsent(dx, k -> new LinkedHashMap<>());
         routeConditions(auxiliary);
+        receivingCodes();
         for (var unit : extras.keySet()) keys.computeIfAbsent(unit, k -> new LinkedHashMap<>());
         var bindings = bindingPages(p, "TD5", "控制盘按钮与进路条件", keys.keySet());
         keys.forEach(

@@ -8,7 +8,12 @@ import java.util.*;
 
 /** Import-time routing of saved interval geometry. Enumerates physical alternatives, never shortest paths. */
 public final class SavedIntervalRoutes {
-    public record Part(SurveyDocument document, SurveyDocument.Route source) {}
+    /** Resolved interval copies have per-route ids. Keep the physical sheet id for other consumers. */
+    public record Part(SurveyDocument document, SurveyDocument.Route source, UUID sheetId) {
+        public Part(SurveyDocument document, SurveyDocument.Route source) {
+            this(document, source, document.id());
+        }
+    }
     private record Port(Point point, boolean positive) {}
     private record Section(SurveyDocument document, List<Leg> path, Route manual) {}
     private final List<SurveyDocument> documents;
@@ -121,6 +126,6 @@ public final class SavedIntervalRoutes {
         UUID id=route.id();
         copy.id=UUID.nameUUIDFromBytes((section.document().id()+"/"+id).getBytes(StandardCharsets.UTF_8));
         copy.routes.removeIf(r -> r.id().equals(id));copy.routes.add(route);
-        resolved.put(key,new Part(copy,route));
+        resolved.put(key,new Part(copy, route, section.document().id()));
     }
 }

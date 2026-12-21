@@ -100,6 +100,35 @@ public final class StationDesign {
     private final Map<String, SurveyDocument> sheets = new LinkedHashMap<>();
     private final InterlockingProject p;
     public final StationFlanks flanks;
+    private final Map<String, String> blockBands = new HashMap<>();
+
+    private Map<String, List<SurveyDocument.Route>> intervalRoutes;
+
+    /** Use the same saved path resolution as LKJ compilation, including interval-only sheets. */
+    String blockBand(Way way) {
+        if (!way.block()) return "";
+        if (intervalRoutes == null) {
+            intervalRoutes = new HashMap<>();
+            for (var sheet : sheets.values())
+                if (sheet.stationId() == null)
+                    intervalRoutes.put(sheet.id().toString(), new ArrayList<>(sheet.routes()));
+            for (var part : SavedIntervalRoutes.parts(p.sheets))
+                if (part.document().stationId() == null)
+                    intervalRoutes.get(part.sheetId().toString()).add(part.source());
+        }
+        return blockBands.computeIfAbsent(way.id(), k -> {
+            var bands = new HashSet<String>();
+            for (var r : intervalRoutes.getOrDefault(way.area(), List.of())) {
+                if (r.pending() || r.editing()) continue;
+                var path = r.path();
+                var a = SurveyRails.offsets(path, p.plan.signals.get(way.from()).point());
+                var b = SurveyRails.offsets(path, p.plan.signals.get(way.to()).point());
+                if (a.size() == 1 && b.size() == 1 && a.getFirst() < b.getFirst())
+                    bands.add(r.service().up() ? "上行" : "下行");
+            }
+            return bands.size() == 1 ? bands.iterator().next() : "";
+        });
+    }
 
     private record Service(UUID line, boolean up, boolean incoming) {}
 
