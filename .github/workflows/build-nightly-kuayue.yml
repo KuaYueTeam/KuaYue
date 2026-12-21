@@ -14,12 +14,6 @@ on:
         type: string
         required: false
         default: ''
-  # Temporary validation trigger for the pre-release dev/pipeline branch.
-  # GitHub only exposes workflow_dispatch once a workflow exists on the default branch.
-  # Remove this push trigger before merging dev/pipeline into main.
-  push:
-    branches:
-      - dev/pipeline
 permissions:
   contents: read
   actions: read
@@ -74,8 +68,8 @@ jobs:
               if lattice_input:
                   fail('schedule does not accept a diagnostic lattice_sha input')
           elif event == 'workflow_dispatch':
-              if ref not in ('refs/heads/main', 'refs/heads/dev/pipeline'):
-                  fail('manual nightly runs are only allowed on refs/heads/main or refs/heads/dev/pipeline')
+              if ref != 'refs/heads/main':
+                  fail('manual nightly runs are only allowed on refs/heads/main')
               if publish_input not in ('true', 'false'):
                   fail('publish input must be a boolean value')
               publish = publish_input
@@ -87,12 +81,6 @@ jobs:
                       fail('the diagnostic lattice_sha input is only allowed for workflow_dispatch on refs/heads/main')
                   if publish == 'true':
                       fail('the diagnostic lattice_sha input is mutually exclusive with publish=true')
-          elif event == 'push':
-              if ref != 'refs/heads/dev/pipeline':
-                  fail('push validation runs are only allowed on refs/heads/dev/pipeline')
-              publish = 'false'
-              if lattice_input:
-                  fail('push validation runs do not accept a diagnostic lattice_sha input')
           else:
               fail(f'unsupported event {event}')
 
@@ -105,8 +93,6 @@ jobs:
                    f'- Publish requested: `{publish}`']
           if lattice_input:
               lines.append(f'- Diagnostic Lattice SHA: `{lattice_input}`')
-          if ref == 'refs/heads/dev/pipeline':
-              lines.append('- Validation branch: verification run on the pre-release dev/pipeline branch')
           if publish != 'true':
               lines.append('- Dry run: verification and local Maven staging only; the publish job is skipped')
           append(lines)
