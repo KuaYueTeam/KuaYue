@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import cn.kycraft.lattice.rendering.lighting.LightSource;
+import cn.kycraft.lattice.rendering.models.mc.component.ModelComponents.LightDefinition;
 import cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData;
 import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
 import net.minecraft.resources.ResourceLocation;
@@ -125,11 +126,11 @@ class DFH2ModelIntegrityTest {
             assertEquals(beam.position(), shaft.position());
             assertEquals(beam.position(), glow.position());
             boolean top = lamp.equals("headlight_top");
-            assertEquals(top ? 4.0f : 6.5f, beam.rotation().x(), prefix + " road pitch");
-            assertEquals(top ? 1.6f : 2.5f, shaft.rotation().x(), prefix + " shaft pitch");
+            checkRoadAim(beam, top);
+            assertEquals(top ? 1.1f : 2.5f, shaft.rotation().x(), prefix + " shaft pitch");
             assertTrue(beam.rotation().x() > beam.source().outerAngle(), "keep the road beam below horizontal");
             assertEquals(0.0f, shaft.source().innerAngle(), "fade from the shaft axis");
-            assertTrue(shaft.rotation().x() < beam.rotation().x());
+            assertTrue(Math.abs(shaft.rotation().x() - beam.rotation().x()) <= .25f);
             assertEquals("forward_lenses", beam.visibleWhenBone());
             assertEquals("forward_lenses", shaft.visibleWhenBone());
             assertEquals("forward_lenses", glow.visibleWhenBone());
@@ -138,7 +139,10 @@ class DFH2ModelIntegrityTest {
             assertFalse(shaft.source().surfaceLighting());
             assertTrue(beam.daylightFactor() * beam.source().intensity() < (top ? 25f : 3f));
             assertEquals(top ? 4.5f : 4.1f, shaft.source().outerAngle());
-            assertEquals(0.0f, beam.source().density(), "the wide road beam must not scatter in air");
+            assertTrue(beam.source().gaussianBeam(), "direct beam should taper into the distant footprint");
+            assertTrue(beam.source().shadows());
+            assertEquals(0.0f, beam.source().density(), "the road beam must not scatter in air");
+            assertEquals(0.0f, beam.source().rainDensity(), "rain scattering belongs to the air shaft");
             assertTrue(shaft.source().density() > 0 && shaft.source().density() <= 0.002f,
                     "keep the narrow shaft faint in clear weather");
             assertTrue(shaft.source().range() >= (top ? 100 : 45));
@@ -175,8 +179,8 @@ class DFH2ModelIntegrityTest {
         for (var entry : definition.getAsJsonObject("lattice").getAsJsonArray("lights")) {
             var light = entry.getAsJsonObject();
             String name = light.get("id").getAsString();
-            if (!name.endsWith("_shaft"))
-                assertEquals(name.endsWith("_glow") ? .08f : .0002f, light.get("daylight_factor").getAsFloat(), name);
+            if (name.endsWith("_glow"))
+                assertEquals(.08f, light.get("daylight_factor").getAsFloat(), name);
             if (name.endsWith("_beam")) continue;
             float dry = light.get("density").getAsFloat();
             float wet = light.get("rain_density").getAsFloat();
@@ -210,6 +214,31 @@ class DFH2ModelIntegrityTest {
                 assertEquals(117, marker, "retain the dim red marker");
                 assertEquals(255, image.getRGB(x, y) >>> 24);
                 assertEquals(255, image.getRGB(x + 8, y + 4) >>> 24);
+            }
+        }
+    }
+
+    private static void checkRoadAim(LightDefinition beam, boolean main) {
+        // DFH2 places these model roots two blocks above ballast. Check the local beam axis on both
+        // ballast and the raised rail/tie plane; the rendered brightness peak is measured in-game.
+        double pitch = Math.toRadians(beam.rotation().x());
+        double yaw = Math.toRadians(beam.rotation().y());
+        double minimum = main ? 200.0 : 40.0;
+        double maximum = main ? 250.0 : 50.0;
+        assertTrue(beam.source().range() > maximum, beam.id() + " cutoff must follow the target");
+        assertTrue(beam.daylightFactor() > 0 && beam.daylightFactor() <= .0001f);
+        for (double surfaceHeight : List.of(0.0, 2.0 / 16.0)) {
+            double height = 2.0 + beam.position().y() / 16.0 - surfaceHeight;
+            double axis = height / Math.tan(pitch);
+            double forward = -axis * Math.cos(yaw);
+            assertTrue(forward >= minimum && forward <= maximum,
+                    beam.id() + " axis meets the reference plane at " + forward + " blocks");
+            double lateral = beam.position().x() / 16.0 + axis * Math.sin(yaw);
+            if (main) {
+                assertEquals(0, lateral, 1e-6, beam.id());
+            } else {
+                assertTrue(Math.abs(lateral) > .30 && Math.abs(lateral) < .85,
+                        beam.id() + " pool should straddle the corresponding rail: x=" + lateral);
             }
         }
     }
