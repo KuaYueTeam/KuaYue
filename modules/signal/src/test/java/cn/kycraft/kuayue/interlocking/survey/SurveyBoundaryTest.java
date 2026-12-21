@@ -16,6 +16,7 @@ class SurveyBoundaryTest {
                 Set.of(
                         "SurveyDocumentCodec.java",
                         "PaperArchive.java",
+                        "BoundaryArchive.java",
                         "LineCardCodec.java",
                         "PlayerRoutePreferences.java",
                         "StockPreviewTransport.java");

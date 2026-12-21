@@ -11,7 +11,7 @@ import java.util.List;
 final class PaperSymbols {
     enum Kind {
         SIGNAL,
-        ELECTRICAL_JOINT
+        ELECTRICAL_JOINT, DIVISION
     }
 
     record Point(double x, double y) {}
@@ -42,6 +42,10 @@ final class PaperSymbols {
                             length < 1e-9 ? size : size * dx / length,
                             length < 1e-9 ? 0 : size * dy / length,
                             size);
+            if (kind == Kind.DIVISION) {
+                for (int mark = -11; mark <= 8; mark += 5) pen.line(0, mark, 0, mark + 3);
+                return pen.glyph(0, 18);
+            }
             if (kind == Kind.ELECTRICAL_JOINT) {
                 pen.circle(0, 3.6, 2, true);
                 pen.circle(0, -3.6, 2, true);

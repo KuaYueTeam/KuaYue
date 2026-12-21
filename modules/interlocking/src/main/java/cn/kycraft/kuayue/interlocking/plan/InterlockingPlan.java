@@ -121,6 +121,19 @@ public final class InterlockingPlan {
     }
     private final Map<String, Piece> pieces = new LinkedHashMap<>();
     private final List<Sheet> sheets = new ArrayList<>();
+    private final Map<String, Sheet> byArea = new HashMap<>();
+    // Store the local rail address on each side. Rebuilding a track graph can change edge ids.
+    private final Map<String, Map<String, Point>> boundaryPoints = new LinkedHashMap<>();
+    private final Map<String, List<Sheet>> intervalCuts = new HashMap<>();
+    private final Map<String, List<Leg>> blockPaths = new HashMap<>();
+
+    public Point boundaryPoint(String id, String area) {
+        return boundaryPoints.getOrDefault(id, Map.of()).get(area);
+    }
+
+    public List<Leg> blockPath(String way) {
+        return blockPaths.getOrDefault(way, List.of());
+    }
 
     public static String key(String value) {
         return UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)).toString();
@@ -160,10 +173,42 @@ public final class InterlockingPlan {
         for (var entry : plan.arms.entrySet())
             if (entry.getValue().size() > 2)
                 plan.warnings.add(plan.devices.get(entry.getKey()).title + " 有多于两种走向，请复核");
+        plan.describeDivisions();
         plan.sheets.clear();
+        plan.byArea.clear();
+        plan.intervalCuts.clear();
         plan.pieces.clear();
         plan.adjacent.clear();
         return plan;
+    }
+
+    // Find a station on the protected piece of line. Other pieces of the same
+    // interval drawing, and stations beyond another division, are not evidence.
+    private void describeDivisions() {
+        signals.forEach((id, signal) -> {
+            if (!signal.division()) return;
+            var device = devices.get(id);
+            var sheet = byArea.get(device.area());
+            var candidates = new HashSet<String>();
+            if (!external.contains(id)) {
+                if (sheet.doc.stationId() != null) candidates.add(sheet.area);
+                else for (var gate : sheet.doc.map().gates) {
+                    if (!gate.entry()) continue;
+                    var path = sheet.doc.map().betweenBoundaries(signal.point(), gate.point(), signal.forward());
+                    if (path.isEmpty()) continue;
+                    var end = sheet.cutVertex.get(gate.point().key());
+                    for (var station : sheet.gates.getOrDefault(end, List.of())) {
+                        if (!signals.get(station).entry()) continue;
+                        for (var area : boundaries.get(station)) {
+                            if (byArea.get(area).doc.stationId() != null) candidates.add(area);
+                        }
+                    }
+                }
+            }
+            String owner = candidates.size() == 1 ? devices.get(candidates.iterator().next()).title() + "管" : "管辖待定";
+            devices.put(id, new Device(id, device.kind(), device.area(),
+                    SurveySignalNumbers.label(signal) + "〔" + owner + "〕", device.point()));
+        });
     }
 
     public List<String> of(Kind kind) {
@@ -272,6 +317,14 @@ public final class InterlockingPlan {
                             ? (doc.stationId() == null ? "区间 " : "站场 ") + area.substring(0, 6)
                             : doc.name();
             devices.put(area, new Device(area, Kind.AREA, area, name, first.xyz(first.lo())));
+            byArea.put(area, this);
+            for (var point : map.divisions) {
+                cut(point);
+                String v = cutVertex.get(point.key());
+                boundary(key("division/" + v), point);
+                if (doc.stationId() == null)
+                    intervalCuts.computeIfAbsent(v, k -> new ArrayList<>()).add(this);
+            }
             for (var gate : map.gates) cut(gate.point());
             for (var joint : map.insulators) cut(joint.point());
             for (var rail : map.rails) addRail(rail);
@@ -286,8 +339,9 @@ public final class InterlockingPlan {
                     warnings.add("相邻图幅设备资料不同 " + previous.number() + " / " + gate.number());
                 if (!gates.computeIfAbsent(v, k -> new ArrayList<>()).contains(id))
                     gates.get(v).add(id);
-                if (gate.boundary())
-                    boundaries.computeIfAbsent(id, k -> new ArrayList<>()).add(area);
+                if (gate.boundary()) boundary(id, gate.point());
+                if (gate.division() && doc.stationId() == null)
+                    intervalCuts.computeIfAbsent(v, k -> new ArrayList<>()).add(this);
                 boolean controls =
                         arcs.getOrDefault(v, List.of()).stream()
                                 .anyMatch(a -> a.forward == gate.forward() && sameEdge(gate, a));
@@ -308,8 +362,7 @@ public final class InterlockingPlan {
                                     id,
                                     Kind.SIGNAL,
                                     area,
-                                    SurveySignalNumbers.label(gate)
-                                            + (gate.division() ? "〔分管〕" : ""),
+                                    SurveySignalNumbers.label(gate),
                                     gate.point().xyz()));
                 }
             }
@@ -381,7 +434,17 @@ public final class InterlockingPlan {
         }
 
         boolean sameEdge(Gate gate, Step s) {
-            return gate.point().edge().equals(s.p.rail.edge());
+            if (gate.point().edge().equals(s.p.rail.edge())) return true;
+            // A shared signal may have been surveyed before an edge split on one side.
+            return doc.map().gates.stream().anyMatch(local ->
+                    local.kind() == gate.kind() && local.forward() == gate.forward()
+                            && local.point().key().equals(gate.point().key())
+                            && local.point().edge().equals(s.p.rail.edge()));
+        }
+
+        void boundary(String id, Point point) {
+            boundaryPoints.computeIfAbsent(id, k -> new HashMap<>()).put(area, point);
+            boundaries.computeIfAbsent(id, k -> new ArrayList<>()).add(area);
         }
 
         void cut(Point p) {
@@ -462,9 +525,10 @@ public final class InterlockingPlan {
                 path.add(s);
                 if (++traversed > 200000) throw new IllegalArgumentException("岔路过多，请检查站场回路");
                 boolean stop = false;
-                for (var to : gates.getOrDefault(s.end(), List.of())) {
+                var current = byArea.get(s.p.area);
+                for (var to : current.gates.getOrDefault(s.end(), List.of())) {
                     var end = signals.get(to);
-                    boolean facing = end.forward() == s.forward && sameEdge(end, s);
+                    boolean facing = end.forward() == s.forward && current.sameEdge(end, s);
                     // A shunt target does not truncate a train route or a block section.
                     // At the end of a stub it also terminates the reverse shunt move.
                     if (end.kind() == SignalKind.SHUNT) {
@@ -475,16 +539,25 @@ public final class InterlockingPlan {
                         }
                         continue;
                     }
-                    if (end.boundary() || facing) {
+                    if (end.entry() || facing || (doc.stationId() != null && end.division())) {
                         stop = true;
                         if (doc.stationId() == null || !(signals.get(from).entry() && end.entry()))
                             addWay(from, to, path);
                     }
                 }
                 if (stop) continue;
-                for (var next : arcs.getOrDefault(s.end(), List.of()))
-                    if (!visited.contains(next.end()) && doc.map().continues(s.leg(), next.leg()))
+                for (var next : current.arcs.getOrDefault(s.end(), List.of()))
+                    if (!visited.contains(next.end()) && current.doc.map().continues(s.leg(), next.leg()))
                         pending.push(new Branch(next, path.size()));
+                // Cross a bare cut or the back of a passing signal to find the next facing signal.
+                if (doc.stationId() == null) {
+                    for (var other : intervalCuts.getOrDefault(s.end(), List.of())) {
+                        if (other == current) continue;
+                        for (var next : other.arcs.getOrDefault(s.end(), List.of()))
+                            if (s.forward == next.forward && !visited.contains(next.end()))
+                                pending.push(new Branch(next, path.size()));
+                    }
+                }
             }
         }
 
@@ -532,8 +605,9 @@ public final class InterlockingPlan {
                 var track = spans.get(s.p.id).track;
                 if (tracks.isEmpty() || !tracks.getLast().equals(track)) tracks.add(track);
                 length += s.p.hi - s.p.lo;
-                if (prev != null && pointIds.containsKey(prev.end())) {
-                    var point = pointIds.get(prev.end());
+                var localPoints = byArea.get(s.p.area).pointIds;
+                if (prev != null && localPoints.containsKey(prev.end())) {
+                    var point = localPoints.get(prev.end());
                     String arm =
                             key(
                                     new TreeSet<>(List.of(prev.p.rail.edge(), s.p.rail.edge()))
@@ -574,6 +648,7 @@ public final class InterlockingPlan {
             boolean block = doc.stationId() == null;
             String id = key(area + "/" + from + "/" + to + "/" + geometry);
             if (ways.containsKey(id)) id = key(id + "/" + parts);
+            if (block) blockPaths.put(id, path.stream().map(Step::leg).toList());
             if (!exits.isEmpty()) wayExits.put(id, Map.copyOf(exits));
             if (incomplete) incompleteWays.add(id);
             boolean shunt =

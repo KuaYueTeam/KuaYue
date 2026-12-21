@@ -58,7 +58,8 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
     }
 
     public void apply(SignalConfiguration value) {
-        apply(value, number);
+        var current = signal();
+        apply(value, !numberCommitted && number.isEmpty() && current != null ? current.number() : number);
     }
 
     public void apply(SignalConfiguration value, String signalNumber) {

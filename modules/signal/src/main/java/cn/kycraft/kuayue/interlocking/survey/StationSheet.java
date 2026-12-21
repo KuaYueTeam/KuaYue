@@ -316,6 +316,12 @@ public final class StationSheet {
                 + " 架进站机";
     }
 
+    private static boolean validBoundary(SurveyRails map, Point point, TrackEdgePoint device) {
+        if (!map.boundaryAt(point)) return false;
+        return CreateSurveyRails.cutsSurvey(device)
+                || map.divisions.stream().anyMatch(p -> p.key().equals(point.key()));
+    }
+
     String field(
             Mark action, TrackGraphLocation loc, TrackEdgePoint device, String text, Vec3 look) {
         var snap = map();
@@ -324,8 +330,8 @@ public final class StationSheet {
         if (point == null) return "所点钢轨在已保存的底图范围外";
         selectVisitAt(point);
         if (action == Mark.START || action == Mark.END)
-            if (!CreateSurveyRails.cutsSurvey(device) || !snap.boundaryAt(point))
-                return "请点进站或分管信号机设置正线" + (action == Mark.START ? "起点" : "终点");
+            if (!validBoundary(snap, point, device))
+                return "请点进站信号机或管界点设置正线" + (action == Mark.START ? "起点" : "终点");
         if (action == Mark.REBIND) {
             var matches =
                     allMarks().stream()
@@ -343,8 +349,8 @@ public final class StationSheet {
             var mark = matches.getFirst();
             boolean endpoint =
                     document.routes.stream().anyMatch(r -> mark == r.start() || mark == r.end());
-            if (endpoint && (!CreateSurveyRails.cutsSurvey(device) || !snap.boundaryAt(point)))
-                return "请点替代的进站或分管信号机";
+            if (endpoint && (!validBoundary(snap, point, device)))
+                return "请点替代的进站信号机或管界点";
             locate(mark, point, snap);
             if (mark instanceof Stock stock) {
                 var path = snap.track(point);

@@ -148,7 +148,8 @@ public final class SurveySnapshots {
 
     public static List<RailwaySnapshot.Part> resolved(List<SurveyDocument> documents) {
         var captured = new IdentityHashMap<SurveyDocument, RailwaySnapshot.Area>();
-        return SavedIntervalRoutes.parts(documents).stream()
+        var resolved = SavedIntervalRoutes.resolve(documents);
+        return resolved.parts().stream()
                 .map(
                         p -> {
                             var area =
@@ -158,7 +159,8 @@ public final class SurveySnapshots {
                                     area.routes().stream()
                                             .filter(r -> r.id().equals(p.source().id()))
                                             .findFirst()
-                                            .orElseThrow());
+                                            .orElseThrow(),
+                                    Optional.of(resolved.successors().getOrDefault(p.source().id(), Set.of())));
                         })
                 .toList();
     }
@@ -170,6 +172,9 @@ public final class SurveySnapshots {
         if (!a.service().line().equals(b.service().line()) || a.service().up() != b.service().up()
                 || !last.document().dimension().equals(next.document().dimension())
                 || !PaperNetwork.matches(a.endPoint(), b.startPoint())) return false;
+        if (last.successors().isPresent() && next.successors().isPresent()) {
+            if (!last.successors().get().contains(b.id())) return false;
+        } else if (a.service().pass() != b.service().pass()) return false;
         var outgoing = a.path().getLast();
         var incoming = b.path().getFirst();
         return (outgoing.to() > outgoing.from()) == (incoming.to() > incoming.from());

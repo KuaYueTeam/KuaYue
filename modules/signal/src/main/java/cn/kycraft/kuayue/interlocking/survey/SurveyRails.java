@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.function.Predicate;
 
 /**
- * Paper copy of one connected area, clipped at signal cross sections. All offsets are in metres.
+ * One drawing may hold several physically disconnected survey areas. All offsets are in metres.
  */
 public final class SurveyRails {
     public static final double EPS = 1e-6;
@@ -153,6 +153,13 @@ public final class SurveyRails {
     public final List<Rail> rails;
     public final List<Gate> gates;
     public final List<Insulator> insulators;
+    /** Survey-only cuts. Real signals remain in gates, even at a shared boundary. */
+    public final List<Point> divisions;
+    private final List<Point> boundaries;
+
+    public List<Point> boundaries() {
+        return boundaries;
+    }
     public final Set<String> turns;
 
     SurveyRails(List<Rail> rails, List<Gate> gates, Set<String> turns) {
@@ -169,6 +176,20 @@ public final class SurveyRails {
             List<Insulator> insulators,
             Set<String> turns,
             Map<String, MeasuredFork> forks) {
+        this(rails, gates, insulators, turns, forks, List.of());
+    }
+
+    public SurveyRails(
+            List<Rail> rails,
+            List<Gate> gates,
+            List<Insulator> insulators,
+            Set<String> turns,
+            Map<String, MeasuredFork> forks,
+            List<Point> divisions) {
+        var cuts = new LinkedHashMap<String, Point>();
+        for (var gate : gates) if (gate.boundary()) cuts.put(gate.point.key(), gate.point);
+        this.divisions = divisions.stream().filter(p -> cuts.putIfAbsent(p.key(), p) == null).toList();
+        this.boundaries = List.copyOf(cuts.values());
         this.forks = Map.copyOf(forks);
         this.rails = List.copyOf(rails);
         this.gates = List.copyOf(gates);
@@ -183,6 +204,7 @@ public final class SurveyRails {
         return o instanceof SurveyRails map
                 && rails.equals(map.rails)
                 && gates.equals(map.gates)
+                && divisions.equals(map.divisions)
                 && insulators.equals(map.insulators)
                 && forks.equals(map.forks)
                 && turns.equals(map.turns);
@@ -190,7 +212,7 @@ public final class SurveyRails {
 
     @Override
     public int hashCode() {
-        return Objects.hash(rails, gates, insulators, turns, forks);
+        return Objects.hash(rails, gates, insulators, turns, forks, divisions);
     }
 
     private static String cutId(String edge, double at) {
@@ -265,7 +287,7 @@ public final class SurveyRails {
     }
 
     boolean boundaryAt(Point p) {
-        return gates.stream().anyMatch(g -> g.boundary() && g.point.key().equals(p.key()));
+        return p != null && boundaries.stream().anyMatch(q -> q.key().equals(p.key()));
     }
 
     boolean entryAt(Point p) {
@@ -278,11 +300,8 @@ public final class SurveyRails {
         var after = new HashSet<String>();
         for (var map : maps) {
             var gatesByEdge = new HashMap<String, List<Point>>();
-            for (var gate : map.gates)
-                if (gate.boundary())
-                    gatesByEdge
-                            .computeIfAbsent(gate.point.edge, k -> new ArrayList<>())
-                            .add(gate.point);
+            for (var point : map.boundaries)
+                gatesByEdge.computeIfAbsent(point.edge, k -> new ArrayList<>()).add(point);
             for (var rail : map.rails) {
                 var points = gatesByEdge.get(rail.edge);
                 if (points == null) continue;
@@ -334,6 +353,19 @@ public final class SurveyRails {
      */
     public List<Leg> path(List<Point> pins) {
         return path(pins, l -> true, l -> true);
+    }
+
+    /** Follow this side of a cut only, even when both ends came back on one drawing. */
+    public List<Leg> betweenBoundaries(Point from, Point to, boolean positive) {
+        var legs = path(List.of(from, to),
+                first -> first.edge().equals(from.edge()) && (first.to() > first.from()) == positive,
+                last -> last.edge().equals(to.edge()));
+        if (legs.isEmpty()) return legs;
+        double total = length(legs);
+        for (var p : boundaries)
+            for (double offset : offsets(legs, p))
+                if (offset > EPS && offset < total - EPS) return List.of();
+        return legs;
     }
 
     List<Leg> path(List<Point> pins, Predicate<Leg> firstLeg, Predicate<Leg> lastLeg) {
@@ -432,7 +464,8 @@ public final class SurveyRails {
                 insulators.stream()
                         .filter(i -> path.stream().anyMatch(l -> l.contains(i.point())))
                         .toList(),
-                turns);
+                turns, forks,
+                divisions.stream().filter(p -> path.stream().anyMatch(l -> l.contains(p))).toList());
     }
 
     record PathResult(List<Leg> legs, boolean unique) {}

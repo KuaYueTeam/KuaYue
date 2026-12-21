@@ -32,49 +32,34 @@ final class StockOutline {
     private static StockPreview shown;
     private static java.util.concurrent.CompletableFuture<StockOutline> pending;
 
+    private record Layer(StockPreview.Role role, Leg leg) {}
+    private final Map<String, List<Layer>> layers = new HashMap<>();
+
+    private boolean overlaps(StockPreview.Role role, String edge, double at) {
+        for (var layer : layers.getOrDefault(edge, List.of())) {
+            var leg = layer.leg();
+            if (layer.role() != role && Math.min(leg.from(), leg.to()) - EPS <= at
+                    && at <= Math.max(leg.from(), leg.to()) + EPS) return true;
+        }
+        return false;
+    }
+
     private StockOutline(StockPreview view) {
         this.view = view;
+        // Append previews can contain thousands of short rail segments.
+        for (var path : view.paths())
+            for (var leg : path.legs())
+                layers.computeIfAbsent(leg.edge(), k -> new ArrayList<>()).add(new Layer(path.role(), leg));
         for (var path : view.paths()) {
             var geometry = new SurveyPreviewGeometry.Path(view.map(), path.legs());
-            paths.add(new PathDrawing(path, geometry));
+            if (!path.label().isBlank()) paths.add(new PathDrawing(path, geometry));
             var samples = geometry.samples();
             for (int i = 1; i < samples.size(); i++) {
                 var a = samples.get(i - 1);
                 var b = samples.get(i);
                 if (!a.edge().equals(b.edge()) || a.position().distanceToSqr(b.position()) < 1e-10)
                     continue;
-                boolean overlap =
-                        view.paths().stream()
-                                .anyMatch(
-                                        other ->
-                                                other.role() != path.role()
-                                                        && other.legs().stream()
-                                                                .anyMatch(
-                                                                        leg ->
-                                                                                leg.edge()
-                                                                                                .equals(
-                                                                                                        a
-                                                                                                                .edge())
-                                                                                        && (a.at()
-                                                                                                                + b
-                                                                                                                        .at())
-                                                                                                        / 2
-                                                                                                >= Math
-                                                                                                        .min(
-                                                                                                                leg
-                                                                                                                        .from(),
-                                                                                                                leg
-                                                                                                                        .to())
-                                                                                        && (a.at()
-                                                                                                                + b
-                                                                                                                        .at())
-                                                                                                        / 2
-                                                                                                <= Math
-                                                                                                        .max(
-                                                                                                                leg
-                                                                                                                        .from(),
-                                                                                                                leg
-                                                                                                                        .to())));
+                boolean overlap = overlaps(path.role(), a.edge(), (a.at() + b.at()) * .5);
                 var canonical = view.map().tangent(new Point(a.edge(), a.at(), a.position()));
                 var offset = SurveyPreviewGeometry.lineOffset(canonical, path.role(), overlap);
                 strokes.add(
@@ -126,21 +111,7 @@ final class StockOutline {
     }
 
     Vec3 pathLabelBaseline(StockPreview.Path path, SurveyPreviewGeometry.Sample sample) {
-        boolean overlap =
-                view.paths().stream()
-                        .anyMatch(
-                                other ->
-                                        other.role() != path.role()
-                                                && other.legs().stream()
-                                                        .anyMatch(
-                                                                leg ->
-                                                                        leg.contains(
-                                                                                new Point(
-                                                                                        sample
-                                                                                                .edge(),
-                                                                                        sample.at(),
-                                                                                        sample
-                                                                                                .position()))));
+        boolean overlap = overlaps(path.role(), sample.edge(), sample.at());
         var canonical =
                 view.map().tangent(new Point(sample.edge(), sample.at(), sample.position()));
         return sample.position()

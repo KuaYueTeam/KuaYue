@@ -14,7 +14,7 @@ record SurveyToolState(UUID document, Tool tool, Action action, boolean editing,
         String title, String message, long dialogId, String dialog, String value,
         List<SurveyDocument.Line> lines) implements CustomPacketPayload {
     enum Tool {
-        VIEW("查看图纸"), SURVEY("测绘"), STOCK("股道"), MAINLINE("定正线"), MILEAGE("里程标定"), CENTRE("站中心");
+        VIEW("查看图纸"), SURVEY("测绘"), STOCK("股道"), MAINLINE("定正线"), MILEAGE("里程标定"), CENTRE("站中心"), APPEND("追加测绘");
         final String title;
         Tool(String title) { this.title = title; }
     }
@@ -23,6 +23,10 @@ record SurveyToolState(UUID document, Tool tool, Action action, boolean editing,
         final String title;
         Action(String title) { this.title = title; }
     }
+    static List<Action> actions(Tool tool) {
+        return tool == Tool.APPEND ? List.of(Action.FINISH, Action.CANCEL) : List.of(Action.values());
+    }
+
     private static volatile java.util.function.Consumer<SurveyToolState> clientReceiver = m -> {};
     static void setClientReceiver(java.util.function.Consumer<SurveyToolState> receiver) {
         clientReceiver = receiver == null ? m -> {} : receiver;

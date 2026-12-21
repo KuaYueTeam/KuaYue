@@ -178,6 +178,7 @@ public final class SurveyDocumentCodec {
         var t = new CompoundTag();
         t.put("Rails", list(map.rails, SurveyDocumentCodec::rail));
         t.put("Gates", list(map.gates, SurveyDocumentCodec::gate));
+        if (!map.divisions.isEmpty()) t.put("Divisions", list(map.divisions, SurveyDocumentCodec::point));
         t.put("Insulators", list(map.insulators, SurveyDocumentCodec::insulator));
         if (!map.forks.isEmpty())
             t.put(
@@ -217,7 +218,7 @@ public final class SurveyDocumentCodec {
                 list(t, "Gates", SurveyDocumentCodec::gate),
                 list(t, "Insulators", SurveyDocumentCodec::insulator),
                 turns,
-                forks);
+                forks, list(t, "Divisions", SurveyDocumentCodec::point));
     }
 
     private static CompoundTag insulator(Insulator joint) {
@@ -427,6 +428,7 @@ public final class SurveyDocumentCodec {
         if (!d.dimension.isEmpty()) t.putString("Dimension", d.dimension);
         if (d.map != null) t.put("Map", rails(d.map));
         if (d.seed != null) t.put("Seed", point(d.seed));
+        if (!d.additionalSeeds.isEmpty()) t.put("AdditionalSeeds", list(d.additionalSeeds, SurveyDocumentCodec::point));
         var s = d.selection;
         uuid(t, "ActiveLine", s.line);
         uuid(t, "ActiveVisit", s.route);
@@ -465,6 +467,7 @@ public final class SurveyDocumentCodec {
         d.dimension = t.getString("Dimension");
         d.map = t.contains("Map") ? rails(t.getCompound("Map")) : null;
         d.seed = t.contains("Seed") ? point(t.getCompound("Seed")) : null;
+        d.additionalSeeds.addAll(list(t, "AdditionalSeeds", SurveyDocumentCodec::point));
         var s = d.selection;
         s.line = uuid(t, "ActiveLine");
         s.route = uuid(t, "ActiveVisit");

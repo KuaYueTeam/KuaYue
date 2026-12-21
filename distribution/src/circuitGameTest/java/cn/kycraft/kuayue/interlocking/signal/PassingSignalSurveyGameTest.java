@@ -13,6 +13,26 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public class PassingSignalSurveyGameTest {
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 400)
+    public static void oneMarkerTwoSeparateLines(GameTestHelper helper) {
+        var site = new StationSurveyGameTest.Site(helper, 29300) {
+            @Override BlockPos rail(int x, int lane) { return base.offset(x, 0, lane); }
+        };
+        for (int x = 0; x <= 48; x++) {
+            site.layStraight(x, 0);
+            site.layStraight(x, 8);
+        }
+        helper.runAtTickTime(60, () -> site.device("signal", SignalModule.PASSING_SIGNAL, 20, 0, true));
+        helper.runAtTickTime(100, () -> site.device("joint", SignalModule.INSULATOR, 20, 0, true, 2));
+        helper.runAtTickTime(150, () -> {
+            var work = new PassingSignalPaperAcceptance(helper, site::rail, site.sites::get);
+            work.boundaries();
+            for (var chunk : site.forced) site.level.setChunkForced(chunk.x, chunk.z, false);
+            helper.succeed();
+        });
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 400)
     public static void savedPassingSignalsReachLkjImport(GameTestHelper helper) {
         var site =
                 new StationSurveyGameTest.Site(helper, 28000) {

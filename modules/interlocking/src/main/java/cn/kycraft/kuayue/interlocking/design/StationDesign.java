@@ -52,7 +52,10 @@ public final class StationDesign {
             Use use,
             String interval,
             String neighbor,
+            String neighborGate,
             String issue) {}
+
+    private record RemoteEnd(String station, String gate) {}
 
     public record Route(Map<String, Boolean> guards, Map<String, Boolean> followers) {
         public Route() {
@@ -105,7 +108,7 @@ public final class StationDesign {
     private Map<String, List<SurveyDocument.Route>> intervalRoutes;
 
     /** Use the same saved path resolution as LKJ compilation, including interval-only sheets. */
-    String blockBand(Way way) {
+    public String blockBand(Way way) {
         if (!way.block()) return "";
         if (intervalRoutes == null) {
             intervalRoutes = new HashMap<>();
@@ -117,16 +120,26 @@ public final class StationDesign {
                     intervalRoutes.get(part.sheetId().toString()).add(part.source());
         }
         return blockBands.computeIfAbsent(way.id(), k -> {
-            var bands = new HashSet<String>();
-            for (var r : intervalRoutes.getOrDefault(way.area(), List.of())) {
-                if (r.pending() || r.editing()) continue;
-                var path = r.path();
-                var a = SurveyRails.offsets(path, p.plan.signals.get(way.from()).point());
-                var b = SurveyRails.offsets(path, p.plan.signals.get(way.to()).point());
-                if (a.size() == 1 && b.size() == 1 && a.getFirst() < b.getFirst())
-                    bands.add(r.service().up() ? "上行" : "下行");
+            var path = p.plan.blockPath(way.id());
+            Set<RouteService> common = null;
+            for (int i = 0; i < path.size(); i++) {
+                var area = p.plan.spans.get(way.spans().get(i)).area();
+                var leg = path.get(i);
+                var services = new HashSet<RouteService>();
+                for (var r : intervalRoutes.getOrDefault(area, List.of())) {
+                    if (r.pending() || r.editing()) continue;
+                    if (r.path().stream().anyMatch(l -> l.edge().equals(leg.edge())
+                            && (l.to() > l.from()) == (leg.to() > leg.from())
+                            && Math.max(l.from(), l.to()) > Math.min(leg.from(), leg.to()) + SurveyRails.EPS
+                            && Math.min(l.from(), l.to()) < Math.max(leg.from(), leg.to()) - SurveyRails.EPS))
+                        services.add(r.service());
+                }
+                if (common == null) common = services;
+                else common.retainAll(services);
+                if (common.isEmpty()) return "";
             }
-            return bands.size() == 1 ? bands.iterator().next() : "";
+            if (common == null || common.stream().map(RouteService::up).distinct().count() != 1) return "";
+            return common.iterator().next().up() ? "上行" : "下行";
         });
     }
 
@@ -193,7 +206,7 @@ public final class StationDesign {
         for (var entry : p.plan.boundaries.entrySet()) {
             String id = entry.getKey();
             var gate = p.plan.signals.get(id);
-            if (!entry.getValue().contains(area) || !gate.entry()) continue;
+            if (!entry.getValue().contains(area) || gate == null || !gate.entry()) continue;
             var services = new LinkedHashSet<Service>();
             for (var r : routes) {
                 if (r.pending()
@@ -232,8 +245,9 @@ public final class StationDesign {
                     && e.getValue().stream().map(Service::incoming).distinct().count() == 2)
                 use = Use.BOTH;
             var intervals = intervals(id);
-            var neighbors = new LinkedHashSet<String>();
-            for (var interval : intervals) follow(interval, id, area, neighbors, new HashSet<>());
+            var neighbors = new LinkedHashSet<RemoteEnd>();
+            for (var interval : intervals)
+                follow(interval, id, !p.plan.signals.get(id).forward(), area, neighbors, new HashSet<>());
             String problem =
                     intervals.size() > 1 || neighbors.size() > 1
                             ? "区间衔接不唯一"
@@ -247,6 +261,7 @@ public final class StationDesign {
                     neighbors.clear();
                 }
             }
+            var remote = neighbors.size() == 1 ? neighbors.iterator().next() : null;
             ends.put(
                     id,
                     new End(
@@ -258,7 +273,8 @@ public final class StationDesign {
                             s == null ? "" : s.up ? "上行" : "下行",
                             use,
                             intervals.size() == 1 ? intervals.getFirst() : "",
-                            neighbors.size() == 1 ? neighbors.iterator().next() : "",
+                            remote == null ? "" : remote.station(),
+                            remote == null ? "" : remote.gate(),
                             problem));
         }
     }
@@ -273,22 +289,34 @@ public final class StationDesign {
     private void follow(
             String interval,
             String incoming,
+            boolean positive,
             String home,
-            Set<String> neighbors,
+            Set<RemoteEnd> neighbors,
             Set<String> seen) {
-        if (!seen.add(interval)) return;
+        if (!seen.add(interval + "/" + incoming + "/" + positive)) return;
         for (var e : p.plan.boundaries.entrySet()) {
             if (!e.getValue().contains(interval) || e.getKey().equals(incoming)) continue;
             // An interval sheet may contain parallel but disconnected lines.
-            var a = p.plan.signals.get(incoming).point();
-            var b = p.plan.signals.get(e.getKey()).point();
-            if (sheets.get(interval).map().path(List.of(a, b)).isEmpty()) continue;
+            var a = p.plan.boundaryPoint(incoming, interval);
+            var b = p.plan.boundaryPoint(e.getKey(), interval);
+            var map = sheets.get(interval).map();
+            var path = map.betweenBoundaries(a, b, positive);
+            if (path.isEmpty()) continue;
+            var last = path.getLast();
             for (String next : e.getValue()) {
                 if (next.equals(home) || next.equals(interval)) continue;
                 var sheet = sheets.get(next);
-                if (sheet.stationId() != null) neighbors.add(next);
-                else if (p.plan.signals.get(e.getKey()).division())
-                    follow(next, e.getKey(), home, neighbors, seen);
+                var point = p.plan.boundaryPoint(e.getKey(), next);
+                if (point == null || sheet.map().rails.stream().noneMatch(rail ->
+                        rail.edge().equals(point.edge()) && Math.abs(
+                            (last.to() > last.from() ? rail.lo() : rail.hi()) - point.at()) < SurveyRails.EPS)) continue;
+                var gate = p.plan.signals.get(e.getKey());
+                if (sheet.stationId() != null) {
+                    if (gate != null && gate.entry())
+                        neighbors.add(new RemoteEnd(next, e.getKey()));
+                } else if (gate == null || gate.division()) {
+                    follow(next, e.getKey(), last.to() > last.from(), home, neighbors, seen);
+                }
             }
         }
     }

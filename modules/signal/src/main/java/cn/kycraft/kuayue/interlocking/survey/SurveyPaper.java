@@ -129,6 +129,9 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
         }
         if (loc == null) return;
         var sheet = StationSheet.of(stack);
+        if (session.tool == SurveyToolState.Tool.APPEND
+                || (session.tool == SurveyToolState.Tool.SURVEY && !sheet.measured()))
+            BoundaryLinks.get(level).prepareSurvey(level, loc.graph);
         String result;
         try {
             var device = target == null ? null : target.getEdgePoint();
@@ -143,7 +146,9 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
                                                             loc.edge.map(loc.graph::locateNode))
                                                     .getDirectionAt(loc.position))
                             : live;
-            if (session.tool == SurveyToolState.Tool.SURVEY && !sheet.measured()) {
+            if (session.tool == SurveyToolState.Tool.APPEND) {
+                result = session.previewAddition(sheet, loc);
+            } else if (session.tool == SurveyToolState.Tool.SURVEY && !sheet.measured()) {
                 result = sheet.survey(loc);
                 sheet.save(stack);
             } else if (point == null || !sheet.measured()) result = "未测绘";

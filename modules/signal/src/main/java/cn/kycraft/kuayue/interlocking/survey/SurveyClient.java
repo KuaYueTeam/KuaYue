@@ -34,6 +34,7 @@ public final class SurveyClient {
                 net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
             cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(PaperMenu.class, PaperLayout::build);
             LineApproval.setClientOpener(LineApprovalScreen::open);
+            BoundaryEditor.receive = BoundaryClient::receive;
             SurveyToolState.setClientReceiver(SurveyClient::receive);
         }
     }
@@ -130,10 +131,9 @@ public final class SurveyClient {
     static void drawToolbar(net.minecraft.client.gui.GuiGraphics g, boolean mouse, SurveyToolState snapshot) {
         var mc = Minecraft.getInstance(); var font = mc.font;
         boolean editing = snapshot != null && snapshot.editing();
-        String[] labels = editing
-                ? java.util.Arrays.stream(SurveyToolState.Action.values()).map(a -> a.title).toArray(String[]::new)
-                : java.util.Arrays.stream(SurveyToolState.Tool.values()).map(a -> a.title).toArray(String[]::new);
-        int selected = snapshot != null ? editing ? snapshot.action().ordinal() : snapshot.tool().ordinal() : 0;
+        String[] labels = labels(snapshot);
+        int selected = editing ? SurveyToolState.actions(snapshot.tool()).indexOf(snapshot.action())
+                : snapshot != null ? snapshot.tool().ordinal() : 0;
         int total = java.util.Arrays.stream(labels).mapToInt(s -> font.width(s) + 16).sum();
         float scale = Math.min(1f, (mc.getWindow().getGuiScaledWidth() - 12f) / total);
         g.pose().pushPose(); g.pose().scale(scale, scale, 1);
@@ -154,17 +154,24 @@ public final class SurveyClient {
         return font.width(text)<=width?text:font.plainSubstrByWidth(text,Math.max(0,width-font.width("…")))+"…";
     }
 
+    private static String[] labels(SurveyToolState snapshot) {
+        return snapshot != null && snapshot.editing()
+                ? SurveyToolState.actions(snapshot.tool()).stream().map(a -> a.title).toArray(String[]::new)
+                : java.util.Arrays.stream(SurveyToolState.Tool.values()).map(t -> t.title).toArray(String[]::new);
+    }
+
     static int toolbarHit(double mouseX, double mouseY) {
         var mc=Minecraft.getInstance();
-        String[] labels=current() && state.editing()
-                ? java.util.Arrays.stream(SurveyToolState.Action.values()).map(a->a.title).toArray(String[]::new)
-                : java.util.Arrays.stream(SurveyToolState.Tool.values()).map(t->t.title).toArray(String[]::new);
+        var snapshot = current() ? state : null;
+        String[] labels = labels(snapshot);
         int total=java.util.Arrays.stream(labels).mapToInt(t->mc.font.width(t)+16).sum();
         float scale=Math.min(1f,(mc.getWindow().getGuiScaledWidth()-12f)/total);
         double x=(mc.getWindow().getGuiScaledWidth()-total*scale)/2, y=mc.getWindow().getGuiScaledHeight()-120;
         for(int i=0;i<labels.length;i++) {
             double cell=(mc.font.width(labels[i])+16)*scale;
-            if(mouseX>=x && mouseX<x+cell && mouseY>=y && mouseY<y+20*scale) return i;
+            if(mouseX>=x && mouseX<x+cell && mouseY>=y && mouseY<y+20*scale)
+                return snapshot != null && snapshot.editing()
+                        ? SurveyToolState.actions(snapshot.tool()).get(i).ordinal() : i;
             x+=cell;
         }
         return -1;

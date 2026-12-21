@@ -255,7 +255,7 @@ public final class PaperNetwork {
             for (var sheet : indexed)
                 if (!sheet.isStation()) {
                     var map = maps.get(sheet);
-                    for (var g : map.gates) if (g.boundary()) intervalEnds.add(g.point().key());
+                    for (var p : map.boundaries()) intervalEnds.add(p.key());
                 }
         }
         joinedBoundaries = SurveyRails.joinedBoundaries(maps.values());

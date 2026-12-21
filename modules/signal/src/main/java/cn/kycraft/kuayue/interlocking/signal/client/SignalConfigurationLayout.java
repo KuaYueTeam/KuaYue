@@ -180,15 +180,7 @@ public final class SignalConfigurationLayout {
                     18);
         }
         if (menu.preset == SignalConfiguration.Preset.PASSING)
-            button(
-                    division ? "[√] 分管信号机" : "[ ] 分管信号机",
-                    292,
-                    8,
-                    104,
-                    () -> {
-                        division = !division;
-                        rebuild();
-                    });
+            label(menu.configuration.division() ? "分管信号机" : "未绑定管界标", 292, 10, 104);
         button("选择灯型", 404, 8, 86, this::templates);
         button("恢复默认", 497, 8, 90, () -> load(menu.preset.configuration()));
         button(

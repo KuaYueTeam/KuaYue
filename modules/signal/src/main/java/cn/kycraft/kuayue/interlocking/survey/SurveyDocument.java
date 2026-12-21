@@ -12,6 +12,7 @@ public final class SurveyDocument {
     String stationCode = "", name = "", dimension = "";
     SurveyRails map;
     Point seed;
+    final List<Point> additionalSeeds = new ArrayList<>();
     Selection selection = new Selection();
     final List<Line> lines = new ArrayList<>();
     final List<Stock> stocks = new ArrayList<>();
@@ -59,6 +60,7 @@ public final class SurveyDocument {
         d.dimension = dimension;
         d.map = map;
         d.seed = seed;
+        d.additionalSeeds.addAll(additionalSeeds);
         d.selection = selection.copy();
         d.lines.addAll(lines);
         stocks.forEach(s -> d.stocks.add(s.copy()));
@@ -81,6 +83,7 @@ public final class SurveyDocument {
                 && dimension.equals(d.dimension)
                 && Objects.equals(map, d.map)
                 && Objects.equals(seed, d.seed)
+                && additionalSeeds.equals(d.additionalSeeds)
                 && selection.equals(d.selection)
                 && lines.equals(d.lines)
                 && stocks.equals(d.stocks)
@@ -97,7 +100,7 @@ public final class SurveyDocument {
                 name,
                 dimension,
                 map,
-                seed,
+                seed, additionalSeeds,
                 selection,
                 lines,
                 stocks,

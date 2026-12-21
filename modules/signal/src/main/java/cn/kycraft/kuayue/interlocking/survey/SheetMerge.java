@@ -14,7 +14,11 @@ final class SheetMerge {
                 || !base.document.dimension.equals(incoming.document.dimension))
             throw new IllegalArgumentException("请放入同维度的实测图纸");
         var result = new StationSheet(base.document);
-        if (geometry) result.document.map = union(base.map(), incoming.map());
+        if (geometry) {
+            result.document.map = union(base.map(), incoming.map());
+            addSeed(result.document, incoming.document.seed);
+            incoming.document.additionalSeeds.forEach(p -> addSeed(result.document, p));
+        }
         String mismatch = mismatch(base, incoming);
         if (!geometry && !mismatch.isEmpty()) throw new IllegalArgumentException(mismatch);
         boolean mileageOnly = !mismatch.isEmpty();
@@ -28,13 +32,20 @@ final class SheetMerge {
         for (var source : mapped.document.routes)
             for (var dest : result.document.routes)
                 if (dest.service.equals(source.service)
-                        && (sameStation || sameSection(dest, source)))
+                        && (sameStation || sameSection(dest, source))) {
+                    if (sameStation && !dest.id.equals(source.id) && !sameSection(dest, source)
+                            && dest.adopted != null && source.adopted != null)
+                        throw new IllegalArgumentException("同一线路、行别和经过次数对应不同正线，请核对经过次数");
                     visitIds.put(source.id, dest.id);
+                }
         var stockIds = new HashMap<UUID, UUID>();
         if (!mileageOnly)
             for (var stock : mapped.document.stocks)
                 for (var local : result.document.stocks)
-                    if (local.name.equals(stock.name)) stockIds.put(stock.id, local.id);
+                    if (local.id.equals(stock.id) || local.name.equals(stock.name)
+                            && !local.pending && !stock.pending && !stock.path.isEmpty()
+                            && SurveyRails.samePath(target, local.path, target, stock.path))
+                        stockIds.put(stock.id, local.id);
         for (var line : mapped.document.lines) {
             var local =
                     result.document.lines.stream()
@@ -135,6 +146,33 @@ final class SheetMerge {
         return result;
     }
 
+    private static void addSeed(SurveyDocument target, SurveyRails.Point point) {
+        if (point == null) return;
+        if (target.seed == null) target.seed = point;
+        else if (!target.seed.key().equals(point.key())
+                && target.additionalSeeds.stream().noneMatch(p -> p.key().equals(point.key())))
+            target.additionalSeeds.add(point);
+    }
+
+    /** Appending a survey has no incoming annotations. Preserve the identity and edits of the first drawing. */
+    static StationSheet append(SurveyDocument original, SurveyRails captured, SurveyRails.Point seed, String dimension) {
+        if (original.map == null || original.map.rails.isEmpty())
+            throw new IllegalArgumentException("请先测绘第一处钢轨");
+        if (!original.dimension.equals(dimension)) throw new IllegalArgumentException("请在原图所在维度追加测绘");
+        if (captured.rails.isEmpty()) throw new IllegalArgumentException("此处没有可测钢轨");
+        if (captured.rails.stream().allMatch(r -> covered(r, original.map.rails)))
+            throw new IllegalArgumentException("这段钢轨已在图内");
+        var out = new StationSheet(original);
+        var map = SurveySignalNumbers.initialise(original.map, union(original.map, captured));
+        out.document.map = map;
+        addSeed(out.document, seed);
+        // Disjoint additions cannot invalidate an existing route. Recheck only when the
+        // original survey has actually been resegmented or replaced.
+        if (!new HashSet<>(map.rails).containsAll(original.map.rails))
+            out.revalidate(map, original.map);
+        return out;
+    }
+
     static String mismatch(StationSheet base, StationSheet incoming) {
         if (!base.isStation() && !incoming.isStation()) return "";
         if (!base.isStation()
@@ -198,6 +236,10 @@ final class SheetMerge {
                                 .findFirst();
                 if (source.isEmpty()) continue;
                 var r = source.get();
+                if (begin == r.lo() && hi == r.hi()) {
+                    result.add(r);
+                    continue;
+                }
                 int n =
                         Math.max(
                                 1,
@@ -256,8 +298,14 @@ final class SheetMerge {
         forks.putAll(b.forks);
         forks.keySet()
                 .removeIf(k -> result.stream().noneMatch(r -> k.equals(r.a()) || k.equals(r.b())));
+        var divisions = new ArrayList<>(b.divisions);
+        for (var cut : a.divisions) {
+            if (b.rail(cut) != null && !b.boundaryAt(cut)) continue;
+            var point = combined.rebind(cut, a.tangent(cut));
+            if (point != null) divisions.add(point);
+        }
         return new SurveyRails(
-                result, List.copyOf(gates), List.copyOf(joints.values()), turns, forks);
+                result, List.copyOf(gates), List.copyOf(joints.values()), turns, forks, divisions);
     }
 
     private static void validateSubdivision(

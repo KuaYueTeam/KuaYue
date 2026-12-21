@@ -21,6 +21,19 @@ final class StockSurvey {
     Tool tool = Tool.VIEW;
     Action action = Action.SELECT;
     SurveyDraft draft;
+    private record Addition(SurveyDocument original, SurveyRails captured, StationSheet candidate) {}
+    private Addition addition;
+
+    private boolean editing() { return draft != null || addition != null; }
+
+    String previewAddition(StationSheet sheet, com.simibubi.create.content.trains.graph.TrackGraphLocation loc) {
+        var rail = CreateSurveyRails.capture(loc);
+        var candidate = SheetMerge.append(sheet.document, rail, CreateSurveyRails.point(loc),
+                loc.edge.getFirst().dimension.location().toString());
+        addition = new Addition(sheet.snapshot(), rail, candidate);
+        action = Action.FINISH;
+        return "追加 " + rail.rails.size() + " 段 · 完成或取消";
+    }
     private long sent = -1, version, sentVersion = -1;
     private String message = "", dialog = "", value = "";
     private long dialogId;
@@ -39,7 +52,7 @@ final class StockSurvey {
 
     static boolean active(ServerPlayer player, ItemStack item) {
         var map = sessions.get(player); var s = map == null ? null : map.get(PaperArchive.id(item));
-        return s != null && s.draft != null;
+        return s != null && s.editing();
     }
 
     static void stop(ServerPlayer player) {
@@ -63,7 +76,7 @@ final class StockSurvey {
     void refresh() { sent = -1; }
 
     void context(ServerPlayer player) {
-        if (draft != null) { report("先完成或取消当前草稿，才能更换线路和行别"); return; }
+        if (editing()) { report("先完成或取消当前草稿，才能更换线路和行别"); return; }
         if (!dialog.isEmpty()) return;
         tool = Tool.MAINLINE;
         var sheet = StationSheet.of(player.getMainHandItem()); PaperMenu.resume(player, sheet);
@@ -71,26 +84,45 @@ final class StockSurvey {
     }
 
     void selectTool(int index) {
-        if (draft != null || !dialog.isEmpty() || index < 0 || index >= Tool.values().length) return;
+        if (editing() || !dialog.isEmpty() || index < 0 || index >= Tool.values().length) return;
         tool = Tool.values()[index]; version++;
     }
 
     void selectAction(int index, boolean execute, ServerPlayer player) {
-        if (draft == null || !dialog.isEmpty() || index < 0 || index >= Action.values().length) return;
+        if (!editing() || !dialog.isEmpty() || index < 0 || index >= Action.values().length) return;
+        if (!SurveyToolState.actions(tool).contains(Action.values()[index])) return;
         action = Action.values()[index]; version++;
         if (execute && action != Action.SELECT) action(player);
     }
 
     void cycle(int step) {
         if (!dialog.isEmpty()) return;
-        if (draft == null) tool = Tool.values()[Math.floorMod(tool.ordinal() + Integer.signum(step), Tool.values().length)];
-        else action = Action.values()[Math.floorMod(action.ordinal() + Integer.signum(step), Action.values().length)];
+        if (!editing()) tool = Tool.values()[Math.floorMod(tool.ordinal() + Integer.signum(step), Tool.values().length)];
+        else {
+            var actions = SurveyToolState.actions(tool);
+            action = actions.get(Math.floorMod(actions.indexOf(action) + Integer.signum(step), actions.size()));
+        }
         version++;
     }
 
     /** Returns true when the current edit action consumed the click, including clicks in air. */
     boolean action(ServerPlayer player) {
         if (!dialog.isEmpty()) return true;
+        if (addition != null) {
+            if (action == Action.SELECT) return false;
+            if (action == Action.FINISH) {
+                var item = player.getMainHandItem();
+                if (!Objects.equals(addition.original(), StationSheet.of(item).document)) {
+                    report("原图已变化，请重新追加测绘");
+                } else {
+                    addition.candidate().save(item);
+                    report("已追加测绘");
+                }
+            } else report("已取消追加测绘");
+            addition = null;
+            action = Action.SELECT;
+            return true;
+        }
         if (draft == null || action == Action.SELECT) return false;
         switch (action) {
             case UNDO -> { message = draft.undo() ? "已撤销一步" : "没有可撤销的选轨步骤"; action = Action.SELECT; }
@@ -183,7 +215,8 @@ final class StockSurvey {
         }
         if (s.draft != null && s.draft.mainline) { geometry = doc.copy(); geometry.selection = s.draft.original.selection.copy(); geometry.selection.route = s.draft.route.id; }
         StockPreviewTransport.send(player, player.inventoryMenu.containerId, s.document,
-                StockPreview.of(geometry, geometry.selection.line, s.draft == null || s.draft.mainline ? null : s.draft.stock.id,
+                s.addition != null ? StockPreview.addition(s.addition.candidate().document, s.addition.captured())
+                        : StockPreview.of(geometry, geometry.selection.line, s.draft == null || s.draft.mainline ? null : s.draft.stock.id,
                         s.draft == null ? null : s.draft.path(), null, null));
         String title = new StationSheet(doc).name();
         if (s.tool == Tool.MAINLINE) {
@@ -191,7 +224,7 @@ final class StockSurvey {
             title += " · " + doc.lines.stream().filter(l -> l.id().equals(selection.line)).map(SurveyDocument.Line::name).findFirst().orElse("未选线路")
                     + " · " + (selection.line == null || PlayerRoutePreferences.read(player, selection.line) == null ? "未选行别" : selection.up ? "上行" : "下行");
         } else if (s.draft != null) title += " · " + (s.draft.name().isBlank() ? "未命名股道" : s.draft.name());
-        new SurveyToolState(s.document, s.tool, s.action, s.draft != null, title, s.message, s.dialogId, s.dialog, s.value, List.copyOf(doc.lines)).send(player);
+        new SurveyToolState(s.document, s.tool, s.action, s.editing(), title, s.message, s.dialogId, s.dialog, s.value, List.copyOf(doc.lines)).send(player);
         visible.put(player, s.document); s.sent = archive.revision; s.sentVersion = s.version;
     }
 }

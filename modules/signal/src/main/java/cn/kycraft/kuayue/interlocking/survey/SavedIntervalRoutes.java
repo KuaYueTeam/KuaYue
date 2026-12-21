@@ -19,7 +19,10 @@ public final class SavedIntervalRoutes {
     private final List<SurveyDocument> documents;
     private final List<Part> stations;
     private final Map<String, Part> resolved = new LinkedHashMap<>();
+    private final Map<UUID, Set<UUID>> successors = new HashMap<>();
     private int alternatives;
+
+    record Resolution(List<Part> parts, Map<UUID, Set<UUID>> successors) {}
 
     private SavedIntervalRoutes(List<SurveyDocument> source) {
         documents = source.stream().filter(d -> d.map() != null).map(SurveyDocument::copy)
@@ -29,6 +32,10 @@ public final class SavedIntervalRoutes {
                 .map(r -> new Part(d,r))).toList();
     }
     public static List<Part> parts(List<SurveyDocument> documents) {
+        return resolve(documents).parts();
+    }
+
+    static Resolution resolve(List<SurveyDocument> documents) {
         var builder = new SavedIntervalRoutes(documents);
         for (var station : builder.stations) {
             var last = station.source().path().getLast();
@@ -36,7 +43,8 @@ public final class SavedIntervalRoutes {
         }
         var result = new ArrayList<>(builder.stations);
         result.addAll(builder.resolved.values());
-        return List.copyOf(result);
+        builder.successors.replaceAll((id, set) -> Set.copyOf(set));
+        return new Resolution(List.copyOf(result), Map.copyOf(builder.successors));
     }
 
     private void follow(Part origin, Port from, Set<String> visited, List<Section> chain) {
@@ -47,9 +55,16 @@ public final class SavedIntervalRoutes {
                     && s.document().dimension().equals(origin.document().dimension())
                     && compatible(origin,s) && PaperNetwork.matches(s.source().startPoint(),from.point())
                     && (s.source().path().getFirst().to()>s.source().path().getFirst().from()) == from.positive()).toList();
-            if (!chain.isEmpty() && !arrivals.isEmpty()) {
-                if (++alternatives > 1024) throw new IllegalArgumentException("已保存路线候选过多");
-                for (var section : chain) materialise(origin,section);
+            if (!arrivals.isEmpty()) {
+                if (!chain.isEmpty() && ++alternatives > 1024) throw new IllegalArgumentException("已保存路线候选过多");
+                UUID last = origin.source().id();
+                for (var section : chain) {
+                    var next = materialise(origin, section);
+                    successors.computeIfAbsent(last, k -> new HashSet<>()).add(next);
+                    last = next;
+                }
+                for (var arrival : arrivals)
+                    successors.computeIfAbsent(last, k -> new HashSet<>()).add(arrival.source().id());
                 return;
             }
             // A station boundary cannot be crossed as if it were another interval fragment.
@@ -58,12 +73,12 @@ public final class SavedIntervalRoutes {
             for (var document : documents) {
                 if (document.stationId()!=null || !document.dimension().equals(origin.document().dimension())) continue;
                 var map=document.map();
-                var start=map.gates.stream().filter(Gate::boundary).map(Gate::point)
+                var start=map.boundaries().stream()
                         .filter(p -> PaperNetwork.matches(p,from.point())).findFirst().orElse(null);
                 if (start==null) continue;
                 var manual=document.routes().stream().filter(r -> r.service().equals(origin.source().service())
                         && r.adopted!=null && PaperNetwork.matches(r.startPoint(),start)).toList();
-                for (var end:map.gates.stream().filter(Gate::boundary).map(Gate::point)
+                for (var end:map.boundaries().stream()
                         .filter(p -> !PaperNetwork.matches(p,start)).distinct().toList()) {
                     var paths = manual.isEmpty() ? map.paths(start,end,
                             l -> l.edge().equals(start.edge()) && (l.to()>l.from())==from.positive(), l -> true)
@@ -71,7 +86,7 @@ public final class SavedIntervalRoutes {
                                     && (r.path().getFirst().to()>r.path().getFirst().from())==from.positive()).map(Route::path).toList();
                     for (var path:paths) {
                         double length=StationSheet.length(path);
-                        if (map.gates.stream().filter(Gate::boundary).flatMap(g -> offsets(path,g.point()).stream())
+                        if (map.boundaries().stream().flatMap(p -> offsets(path,p).stream())
                                 .anyMatch(at -> at>EPS && at<length-EPS)) continue;
                         var last=path.getLast();
                         var existing=manual.stream().filter(r -> SurveyRails.samePath(map,r.path(),map,path)).findFirst().orElse(null);
@@ -92,7 +107,7 @@ public final class SavedIntervalRoutes {
                     && PaperNetwork.matches(declaration.local,origin.source().end())) pass=declaration.remotePass;
         return a.line().equals(b.line()) && a.up()==b.up() && b.pass()==pass;
     }
-    private void materialise(Part origin, Section section) {
+    private UUID materialise(Part origin, Section section) {
         var map=section.document().map();var path=section.path();
         String physical=SurveyRails.continuousLegs(path).stream().map(l -> map.pointAt(l.edge(),l.from()).key()+">"+map.pointAt(l.edge(),l.to()).key())
                 .collect(java.util.stream.Collectors.joining("/"));
@@ -127,5 +142,6 @@ public final class SavedIntervalRoutes {
         copy.id=UUID.nameUUIDFromBytes((section.document().id()+"/"+id).getBytes(StandardCharsets.UTF_8));
         copy.routes.removeIf(r -> r.id().equals(id));copy.routes.add(route);
         resolved.put(key,new Part(copy, route, section.document().id()));
+        return id;
     }
 }

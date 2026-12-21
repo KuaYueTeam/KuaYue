@@ -65,5 +65,9 @@ public record RailwaySnapshot(List<Area> areas) {
         }
     }
 
-    public record Part(Area document, Route source) {}
+    /** Resolved routes retain verified successors, including explicit changes of passage number. */
+    public record Part(Area document, Route source, Optional<Set<UUID>> successors) {
+        public Part(Area document, Route source) { this(document, source, Optional.empty()); }
+        public Part { successors = successors.map(Set::copyOf); }
+    }
 }

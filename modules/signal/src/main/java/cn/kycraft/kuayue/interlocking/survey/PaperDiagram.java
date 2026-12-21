@@ -65,7 +65,7 @@ public final class PaperDiagram {
                 diagram.owners.put(diagram.strokes.get(i), sheet.document.id);
             diagram.ends.put(
                     sheet.document.id,
-                    map.gates.stream().filter(Gate::boundary).map(g -> g.point().xyz()).toList());
+                    map.boundaries().stream().map(Point::xyz).toList());
             if (network == null) maps.add(map);
         }
         if (network == null)
@@ -108,6 +108,7 @@ public final class PaperDiagram {
                 + String.join("/", dirs)
                 + " "
                 + String.join(" — ", bounds)
+                + (d.map.divisions.isEmpty() ? "" : " 管界×" + d.map.divisions.size())
                 + " · "
                 + Math.round(d.map.rails.stream().mapToDouble(r -> r.hi() - r.lo()).sum())
                 + " m(轨长)";
@@ -148,6 +149,13 @@ public final class PaperDiagram {
                     "signal/" + g.id() + "/" + g.forward(),
                     new PaperSymbols.Marker(
                             p, tangent, PaperSymbols.Kind.SIGNAL, label, g.configuration()));
+        }
+        for (var cut : snap.divisions) {
+            if (snap.rail(cut) == null) continue;
+            if (network == null || network.openBoundary(cut.key(), filter))
+                openBoundaries.putIfAbsent(cut.key(), cut.xyz());
+            markers.putIfAbsent("division/" + cut.key(), new PaperSymbols.Marker(
+                    cut.xyz(), snap.tangent(cut), PaperSymbols.Kind.DIVISION, "管界"));
         }
         for (var joint : snap.insulators) {
             if (snap.rail(joint.point()) == null) continue;
