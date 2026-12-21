@@ -337,6 +337,48 @@ class SummaryTests(unittest.TestCase):
                         '--staging', str(self.root), '--bundle', str(self.root / 'bundle')])
         self.assertEqual(code, 1)
 
+class WorkflowMirrorRetryStaticTests(unittest.TestCase):
+    def setUp(self):
+        self.github = Path(__file__).resolve().parents[2] / '.github'
+
+    def test_maven_mirror_script_targets_central_and_plugin_portal(self):
+        text = (self.github / 'ci/maven-mirror.gradle').read_text()
+        self.assertIn('https://maven-central.storage-download.googleapis.com/maven2/', text)
+        self.assertIn("uri.host in ['repo.maven.apache.org', 'repo1.maven.org']", text)
+        self.assertIn("path == '/maven2'", text)
+        self.assertIn("uri.host == 'plugins.gradle.org' && path == '/m2'", text)
+        self.assertIn('kuayueCiMavenCentralMirrorInstalled', text)
+        self.assertIn("def mirrorName = 'kuayueCiMavenCentralMirror'", text)
+        self.assertIn('repositoryDescriptorCopy', text)
+        self.assertIn('repositoryContentDescriptor', text)
+        self.assertNotIn('latticeCiMavenCentralMirror', text)
+
+    def test_verify_workflow_installs_mirror_before_any_gradle_call(self):
+        text = (self.github / 'workflows/reuse-verify-kuayue.yml').read_text()
+        setup = text.index('- name: Setup JDK 21')
+        mirror = text.index('- name: Configure Maven Central mirror for Gradle')
+        first_gradle = text.index('./gradlew')
+        self.assertLess(setup, mirror)
+        self.assertLess(mirror, first_gradle)
+        segment = text[mirror:first_gradle]
+        for token in (
+            'gradle_dir="${GRADLE_USER_HOME:-$HOME/.gradle}"',
+            '"$gradle_dir/init.d"',
+            'KuaYue/.github/ci/maven-mirror.gradle',
+            '"$gradle_dir/init.d/kuayue-ci-mirror.gradle"',
+        ):
+            self.assertIn(token, segment)
+        self.assertEqual(text.count('./gradlew'), 6)
+        self.assertEqual(text.count('gradle_retry.py'), 6)
+        self.assertIn('python3 ../KuaYue/.github/ci/gradle_retry.py -- ./gradlew build -x test --no-daemon', text)
+        self.assertIn('LIBGL_ALWAYS_SOFTWARE=1 python3 .github/ci/gradle_retry.py --', text)
+        for task in (':modules:build:build checkFeatureBoundaries',
+                     ':modules:build:integrationTest',
+                     ':modules:build:publishedJarCheck',
+                     ':distribution:writeNightlyPlan',
+                     ':modules:build:publish'):
+            self.assertIn(task, text)
+
 
 if __name__ == '__main__':
     unittest.main()

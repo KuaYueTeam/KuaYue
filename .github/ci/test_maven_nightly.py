@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gradle_retry as gr
 import maven_nightly as mn
 
 GROUP = 'cn.kycraft.kuayue'
@@ -698,6 +699,271 @@ class MavenNightlyTests(unittest.TestCase):
             pom_overrides={'kuayue.lattice.version': '9.9.9'})
         with self.assertRaises(mn.PublicationError):
             mn.load_bundle(bundle_bad)
+
+
+
+
+TRANSIENT_429 = """FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':modules:library:compileJava'.
+> Could not resolve all files for configuration ':compileClasspath'.
+   > Could not download gson-2.10.1.jar (com.google.code.gson:gson:2.10.1)
+      > Could not get 'https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.10.1/gson-2.10.1.pom'. Received status code 429 from server: Too Many Requests
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+"""
+
+TRANSIENT_503 = """FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':modules:gradle-plugin:compileJava'.
+> Could not resolve all files for configuration ':compileClasspath'.
+   > Could not get 'https://plugins.gradle.org/m2/com/google/code/gson/gson/2.10.1/gson-2.10.1.pom'. Received status code 503 from server: Service Unavailable
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+"""
+
+TRANSIENT_TIMEOUT = """FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileJava'.
+> Could not resolve all files for configuration ':compileClasspath'.
+   > Could not download gson-2.10.1.jar (com.google.code.gson:gson:2.10.1)
+      > Read timed out
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+"""
+
+
+class GradleRetryTests(unittest.TestCase):
+    def test_transient_dependency_download_classification(self):
+        for output in (TRANSIENT_429, TRANSIENT_503, TRANSIENT_TIMEOUT,
+                       'Could not resolve org.example:lib:1.0.\nConnection reset'):
+            self.assertTrue(gr.is_transient_download_error(output), output[:80])
+        self.assertFalse(gr.is_transient_download_error('Build succeeded with No test functions'))
+        self.assertFalse(gr.is_transient_download_error(
+            'Could not get https://repo.maven.apache.org/maven2/x.pom. Received status code 404 from server'))
+        for status in (401, 403):
+            self.assertFalse(gr.is_transient_download_error(
+                f"Could not get 'https://repo.maven.apache.org/maven2/x.pom'. "
+                f'Received status code {status} from server'))
+
+    def test_compilation_and_test_failures_never_retry(self):
+        compile_failure = (
+            "> Task :compileJava FAILED\n"
+            "Could not get 'https://repo.maven.apache.org/maven2/x.pom'. Received status code 429 from server: Too Many Requests\n"
+            "FAILURE: Build failed with an exception.\n\n"
+            "* What went wrong:\n"
+            "Execution failed for task ':compileJava'.\n"
+            "> Compilation failed; see the compiler error output for details.\n\n"
+            "* Try:\n> Run with --stacktrace option to get the stack trace.\n"
+        )
+        test_failure = (
+            "FAILURE: Build failed with an exception.\n\n"
+            "* What went wrong:\n"
+            "Execution failed for task ':test'.\n"
+            "> There were failing tests. See the report at: file:///tmp/report (status code 429)\n\n"
+            "* Try:\n> Run with --stacktrace option to get the stack trace.\n"
+        )
+        assertion_failure = (
+            "FAILURE: Build failed with an exception.\n\n"
+            "* What went wrong:\n"
+            "Execution failed for task ':test'.\n"
+            "> java.lang.AssertionError: expected Could not get status code 503\n\n"
+            "* Try:\n> Run with --stacktrace option to get the stack trace.\n"
+        )
+        for output in (compile_failure, test_failure, assertion_failure):
+            self.assertFalse(gr.is_transient_download_error(output), output[:120])
+
+    def test_three_attempts_then_success_with_five_and_ten_second_delays(self):
+        calls = []
+        sleeps = []
+        outcomes = [
+            {'returnCode': 1, 'output': TRANSIENT_429, 'timedOut': False},
+            {'returnCode': 1, 'output': TRANSIENT_503, 'timedOut': False},
+            {'returnCode': 0, 'output': 'BUILD SUCCESSFUL', 'timedOut': False},
+        ]
+
+        def fake_execute(command, **kwargs):
+            calls.append((list(command), kwargs))
+            return dict(outcomes[len(calls) - 1])
+
+        result = gr.run_with_retries(['./gradlew', 'build'], cwd='Lattice', timeout=99,
+                                     sleep=sleeps.append, execute=fake_execute)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(sleeps, [5, 10])
+        self.assertEqual(result['returnCode'], 0)
+        self.assertEqual(result['attempts'], 3)
+        self.assertFalse(result['transientFailure'])
+        self.assertEqual(calls[0][0], ['./gradlew', 'build'])
+        self.assertEqual(calls[0][1]['cwd'], 'Lattice')
+        self.assertEqual(calls[0][1]['timeout'], 99)
+
+    def test_non_transient_failures_return_without_retry(self):
+        for output in (
+            "FAILURE: Build failed with an exception.\n* What went wrong:\n> Compilation failed; see the compiler error output\n* Try:\n",
+            "FAILURE: Build failed with an exception.\n* What went wrong:\n> There were failing tests. See the report at: x\n* Try:\n",
+            "Could not get 'https://plugins.gradle.org/m2/x.pom'. Received status code 401 from server",
+            "Could not get 'https://repo.maven.apache.org/maven2/x.pom'. Received status code 403 from server",
+        ):
+            calls = []
+            sleeps = []
+
+            def fake_execute(command, **kwargs):
+                calls.append(command)
+                return {'returnCode': 1, 'output': output, 'timedOut': False}
+
+            result = gr.run_with_retries(['./gradlew', 'build'], sleep=sleeps.append, execute=fake_execute)
+            self.assertEqual(len(calls), 1, output)
+            self.assertEqual(sleeps, [])
+            self.assertEqual(result['returnCode'], 1)
+            self.assertEqual(result['attempts'], 1)
+            self.assertFalse(result['transientFailure'])
+
+    def test_exhausted_retries_preserve_last_output(self):
+        calls = []
+        outputs = [TRANSIENT_429, TRANSIENT_503, TRANSIENT_TIMEOUT]
+        sleeps = []
+
+        def fake_execute(command, **kwargs):
+            calls.append(command)
+            return {'returnCode': 1, 'output': outputs[len(calls) - 1], 'timedOut': False}
+
+        result = gr.run_with_retries(['./gradlew', 'build'], sleep=sleeps.append, execute=fake_execute)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(sleeps, [5, 10])
+        self.assertEqual(result['returnCode'], 1)
+        self.assertEqual(result['attempts'], 3)
+        self.assertEqual(result['output'], outputs[-1])
+        self.assertTrue(result['transientFailure'])
+
+    def test_timed_out_attempts_are_retried(self):
+        calls = []
+        sleeps = []
+        outcomes = [
+            {'returnCode': gr.TIMEOUT_RETURN_CODE, 'output': '', 'timedOut': True},
+            {'returnCode': 0, 'output': 'ok', 'timedOut': False},
+        ]
+
+        def fake_execute(command, **kwargs):
+            calls.append(command)
+            return dict(outcomes[len(calls) - 1])
+
+        result = gr.run_with_retries(['./gradlew', 'build'], timeout=1, sleep=sleeps.append,
+                                     execute=fake_execute)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sleeps, [5])
+        self.assertEqual(result['returnCode'], 0)
+
+    def test_execute_command_reports_real_timeout(self):
+        result = gr.execute_command(
+            [sys.executable, '-c', "import time; print('started', flush=True); time.sleep(5)"],
+            timeout=0.2)
+        self.assertTrue(result['timedOut'])
+        self.assertEqual(result['returnCode'], gr.TIMEOUT_RETURN_CODE)
+        self.assertIn('started', result['output'])
+
+    def test_parse_cli_accepts_cwd_timeout_and_double_dash(self):
+        cwd, timeout, command = gr.parse_cli(
+            ['--cwd', 'Lattice', '--timeout', '12', '--', './gradlew', 'build', '-x', 'test', '--no-daemon'])
+        self.assertEqual(cwd, 'Lattice')
+        self.assertEqual(timeout, 12)
+        self.assertEqual(command, ['./gradlew', 'build', '-x', 'test', '--no-daemon'])
+        cwd, timeout, command = gr.parse_cli(['./gradlew', ':build'])
+        self.assertEqual((cwd, timeout, command), ('', None, ['./gradlew', ':build']))
+        with self.assertRaises(ValueError):
+            gr.parse_cli(['--unknown', '--', './gradlew'])
+        with self.assertRaises(ValueError):
+            gr.parse_cli(['--'])
+
+
+class FixtureRunnerMirrorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / 'gradlew').write_text('#!/bin/sh\n')
+        self.fixture_dir = self.root / '.github/ci/fixtures/published-mod'
+        self.fixture_dir.mkdir(parents=True)
+        self.mirror = self.root / '.github/ci/maven-mirror.gradle'
+        self.runtime_mods = self.root / 'runtime-mods'
+        self.runtime_mods.mkdir()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_fixture(self, *, mirror, outcome=None):
+        if mirror:
+            self.mirror.write_text('// mirror\n')
+        elif self.mirror.exists():
+            self.mirror.unlink()
+        captured = {}
+
+        def fake_run_with_retries(command, **kwargs):
+            captured['command'] = command
+            captured['kwargs'] = kwargs
+            return dict(outcome or {'returnCode': 0, 'output': 'fixture output', 'attempts': 2,
+                                    'timedOut': False})
+
+        gm = self.root / ('gradle-home-with-mirror' if mirror else 'gradle-home-without-mirror')
+        env = {'KUAYUE_MAVEN_USERNAME': 'user', 'KUAYUE_MAVEN_PASSWORD': 'secret', 'GITHUB_TOKEN': 'token'}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with mock.patch.object(mn.gradle_retry, 'run_with_retries', side_effect=fake_run_with_retries):
+                result = mn.default_fixture_runner(
+                    self.root, self.fixture_dir, 'https://maven.kycraft.cn/maven/nightly/',
+                    VERSION, self.runtime_mods, gm, timeout=77)
+        return captured, result, gm
+
+    def test_fixture_command_includes_existing_absolute_init_script(self):
+        captured, result, gradle_home = self.run_fixture(mirror=True)
+        command = captured['command']
+        self.assertEqual(command[:2], ['bash', str(self.root / 'gradlew')])
+        self.assertIn('--init-script', command)
+        index = command.index('--init-script')
+        init_script = Path(command[index + 1])
+        self.assertTrue(init_script.is_absolute())
+        self.assertEqual(init_script, self.mirror.resolve())
+        self.assertTrue(init_script.is_file())
+        self.assertIn('-p', command)
+        self.assertIn('--no-daemon', command)
+        self.assertIn('--refresh-dependencies', command)
+        self.assertIn('resolveKuayue', command)
+        self.assertIn('publishedModSmoke', command)
+        self.assertIn(f'-PkuayueVersion={VERSION}', command)
+        self.assertIn('-PkuayueRepositoryUrl=https://maven.kycraft.cn/maven/nightly/', command)
+        self.assertIn(f'-PkuayueRuntimeModsDir={self.runtime_mods}', command)
+        kwargs = captured['kwargs']
+        self.assertEqual(kwargs['cwd'], self.root)
+        self.assertEqual(kwargs['timeout'], 77)
+        self.assertEqual(kwargs['env']['GRADLE_USER_HOME'], str(gradle_home))
+        self.assertEqual(kwargs['env']['GRADLE_OPTS'], '-Dorg.gradle.jvmargs=-Xmx2g')
+        self.assertNotIn('KUAYUE_MAVEN_USERNAME', kwargs['env'])
+        self.assertNotIn('KUAYUE_MAVEN_PASSWORD', kwargs['env'])
+        self.assertNotIn('GITHUB_TOKEN', kwargs['env'])
+        self.assertEqual(result['exitCode'], 0)
+        self.assertEqual(result['stdoutTail'], 'fixture output')
+        self.assertEqual(result['attempts'], 2)
+        self.assertFalse(result['timedOut'])
+
+    def test_fixture_command_omits_init_script_when_mirror_missing(self):
+        captured, result, _ = self.run_fixture(mirror=False)
+        self.assertNotIn('--init-script', captured['command'])
+        self.assertEqual(captured['command'][:3], ['bash', str(self.root / 'gradlew'), '-p'])
+        self.assertEqual(result['exitCode'], 0)
+
+    def test_fixture_failure_preserves_last_output_and_attempts(self):
+        outcome = {'returnCode': 1, 'output': 'first line\nlast failure line\n', 'attempts': 3,
+                   'timedOut': False}
+        captured, result, _ = self.run_fixture(mirror=True, outcome=outcome)
+        self.assertIn('--init-script', captured['command'])
+        self.assertEqual(result['exitCode'], 1)
+        self.assertEqual(result['attempts'], 3)
+        self.assertIn('last failure line', result['stdoutTail'])
+        self.assertIn('last failure line', result['output'])
+        self.assertEqual(result['stderrTail'], '')
 
 
 if __name__ == '__main__':

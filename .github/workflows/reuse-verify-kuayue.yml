@@ -163,6 +163,16 @@ jobs:
           java-version: '21'
           distribution: temurin
 
+      - name: Configure Maven Central mirror for Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_dir="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_dir/init.d"
+          gradle_dir="$(cd "$gradle_dir" && pwd)"
+          cp KuaYue/.github/ci/maven-mirror.gradle "$gradle_dir/init.d/kuayue-ci-mirror.gradle"
+          echo "Installed Maven Central mirror init script: $gradle_dir/init.d/kuayue-ci-mirror.gradle"
+
       - name: Compute Gradle dependency cache key
         id: cache_key
         shell: bash
@@ -195,7 +205,7 @@ jobs:
         working-directory: Lattice
         shell: bash
         run: |
-          ./gradlew build -x test --no-daemon
+          python3 ../KuaYue/.github/ci/gradle_retry.py -- ./gradlew build -x test --no-daemon
 
       - name: Build distribution and check feature boundaries
         id: build
@@ -217,7 +227,8 @@ jobs:
           else
             source_args+=(-PlatticeDependencyMode=on)
           fi
-          ./gradlew :modules:build:build checkFeatureBoundaries "${source_args[@]}" "${version_args[@]}" --no-daemon
+          python3 .github/ci/gradle_retry.py -- \
+            ./gradlew :modules:build:build checkFeatureBoundaries "${source_args[@]}" "${version_args[@]}" --no-daemon
 
       - name: Prepare local display action
         shell: bash
@@ -252,7 +263,8 @@ jobs:
           fi
           rm -rf "$INTEGRATION_DIR"
           mkdir -p "$INTEGRATION_DIR"
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x720x24' \
+          LIBGL_ALWAYS_SOFTWARE=1 python3 .github/ci/gradle_retry.py -- \
+            xvfb-run -a -s '-screen 0 1280x720x24' \
             ./gradlew :modules:build:integrationTest "${source_args[@]}" "${version_args[@]}" \
               "-PkuayueIntegrationTestDirectory=$INTEGRATION_DIR" --no-daemon
 
@@ -276,7 +288,8 @@ jobs:
           else
             source_args+=(-PlatticeDependencyMode=on)
           fi
-          ./gradlew :modules:build:publishedJarCheck "${source_args[@]}" "${version_args[@]}" --no-daemon
+          python3 .github/ci/gradle_retry.py -- \
+            ./gradlew :modules:build:publishedJarCheck "${source_args[@]}" "${version_args[@]}" --no-daemon
 
       - name: Write nightly publication plan
         id: plan
@@ -300,8 +313,9 @@ jobs:
           else
             source_args+=(-PlatticeDependencyMode=on)
           fi
-          ./gradlew :distribution:writeNightlyPlan "${source_args[@]}" "${version_args[@]}" \
-            "-PkuayueNightlyPlanFile=$PLAN_FILE" --no-daemon
+          python3 .github/ci/gradle_retry.py -- \
+            ./gradlew :distribution:writeNightlyPlan "${source_args[@]}" "${version_args[@]}" \
+              "-PkuayueNightlyPlanFile=$PLAN_FILE" --no-daemon
 
       - name: Stage nightly Maven repository and verify local consumer
         id: stage
@@ -329,8 +343,9 @@ jobs:
             source_args+=(-PlatticeDependencyMode=on)
           fi
           rm -rf "$STAGING_DIR" "$BUNDLE_DIR"
-          ./gradlew :modules:build:publish "${source_args[@]}" "${version_args[@]}" \
-            "-PkuayueStagingDir=$STAGING_DIR" --no-daemon
+          python3 .github/ci/gradle_retry.py -- \
+            ./gradlew :modules:build:publish "${source_args[@]}" "${version_args[@]}" \
+              "-PkuayueStagingDir=$STAGING_DIR" --no-daemon
           python3 .github/ci/pipeline.py stage \
             --lock "$LOCK_FILE" \
             --plan "$PLAN_FILE" \

@@ -16,7 +16,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -27,6 +26,9 @@ import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gradle_retry  # noqa: E402
 
 ALLOWED_WRITE_BASE = 'https://maven.kycraft.cn/maven/nightly/'
 ALLOWED_READ_BASE = 'https://maven.kycraft.cn/maven/nightly/'
@@ -982,8 +984,12 @@ def default_fixture_runner(root, fixture_dir, repository_url, version, runtime_m
     gradlew = root / 'gradlew'
     if not gradlew.is_file():
         raise PublicationError(f'Gradle wrapper is missing: {gradlew}')
-    args = [
-        'bash', str(gradlew), '-p', str(fixture_dir), '--no-daemon', '--refresh-dependencies',
+    mirror_file = root / '.github/ci/maven-mirror.gradle'
+    args = ['bash', str(gradlew)]
+    if mirror_file.is_file():
+        args += ['--init-script', str(mirror_file.resolve())]
+    args += [
+        '-p', str(fixture_dir), '--no-daemon', '--refresh-dependencies',
         'resolveKuayue', 'publishedModSmoke',
         f'-PkuayueVersion={version}',
         f'-PkuayueRepositoryUrl={repository_url}',
@@ -994,13 +1000,17 @@ def default_fixture_runner(root, fixture_dir, repository_url, version, runtime_m
         env.pop(name, None)
     env['GRADLE_USER_HOME'] = str(gradle_user_home)
     env['GRADLE_OPTS'] = '-Dorg.gradle.jvmargs=-Xmx2g'
-    try:
-        completed = subprocess.run(args, cwd=str(root), env=env, capture_output=True, text=True,
-                                   timeout=timeout, encoding='utf-8', errors='replace')
-    except subprocess.TimeoutExpired as error:
-        raise PublicationError('Independent published-mod fixture timed out') from error
-    return {'command': args, 'exitCode': completed.returncode,
-            'stdoutTail': (completed.stdout or '')[-4000:], 'stderrTail': (completed.stderr or '')[-4000:]}
+    result = gradle_retry.run_with_retries(args, cwd=root, timeout=timeout, env=env, stream=False)
+    output = result.get('output', '')
+    return {
+        'command': args,
+        'exitCode': result.get('returnCode', 1),
+        'stdoutTail': output[-4000:],
+        'stderrTail': '',
+        'output': output,
+        'attempts': result.get('attempts', 1),
+        'timedOut': bool(result.get('timedOut', False)),
+    }
 
 
 def default_fixture_dir(root):
@@ -1123,12 +1133,16 @@ def verify_public(bundle_dir, repository_url, receipt_path, *, destination=None,
                 'exitCode': fixture_result.get('exitCode') if isinstance(fixture_result, dict) else None,
                 'command': fixture_result.get('command') if isinstance(fixture_result, dict) else None,
                 'stderrTail': tail,
+                'attempts': fixture_result.get('attempts') if isinstance(fixture_result, dict) else None,
+                'timedOut': bool(fixture_result.get('timedOut')) if isinstance(fixture_result, dict) else False,
             }
             raise PublicationError('Independent public consumer fixture failed to start cleanly')
         evidence['fixture'] = {
             'exitCode': fixture_result.get('exitCode'),
             'command': fixture_result.get('command'),
             'gradleUserHome': str(gradle_user_home),
+            'attempts': fixture_result.get('attempts'),
+            'timedOut': bool(fixture_result.get('timedOut', False)),
         }
         evidence['success'] = True
         evidence['status'] = 'verified'
