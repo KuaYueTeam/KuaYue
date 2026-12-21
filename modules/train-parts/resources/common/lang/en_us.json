@@ -57,6 +57,7 @@
     "tooltip.kuayue.get_share_overlay_toast.content": "Press \" %s \" to save.",
     "tooltip.kuayue.get_share_overlay_toast.title": "New Color Template.",
     "tooltip.kuayue.type_screen.title": "Edit type panel.",
+    "tooltip.kuayue.vehicle.unfinished": "This vehicle type is not fully commissioned yet.",
     "kuayue.bogey.style.loco": "Locomotive Bogey",
     "kuayue.bogey.style.meter_loco": "Meter-gauge Loco Bogey",
     "kuayue.bogey.style.asymmetry_loco": "Asymmetric Loco Bogey",
