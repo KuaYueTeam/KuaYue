@@ -2,7 +2,9 @@ package cn.kycraft.kuayue.parts.core.panel.proxy;
 
 import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.core.panel.window.TrainOpenableWindowBlock;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -35,5 +37,10 @@ public final class TrainPanelProxyHingeBlock extends TrainPanelProxyBlock {
                 ? null
                 : state.setValue(BlockStateProperties.DOOR_HINGE,
                         TrainOpenableWindowBlock.getHinge(context));
+    }
+
+    @Override
+    public InteractionResult onWrenched(BlockState state, UseOnContext context) {
+        return cycleHingeOnWrenched(state, context);
     }
 }

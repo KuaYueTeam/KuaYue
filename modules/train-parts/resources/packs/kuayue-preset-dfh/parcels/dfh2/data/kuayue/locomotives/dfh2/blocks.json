@@ -338,12 +338,61 @@
       "registry_group": "kuayue:dfh2_panels",
       "params": {
         "shape_bindings": {
-          "shape": {
-            "ref": "kuayue:dfh2/shapes/carport_half"
-          },
-          "collision": {
-            "from": "shape"
-          }
+          "states": [
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_standard_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_standard_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_standard_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_standard_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            }
+          ]
         }
       },
       "block_entity": {
@@ -355,35 +404,170 @@
     },
     {
       "id": "kuayue:dfh2_side_roof_window_transition",
-      "type": "train_panel_proxy",
-      "registry_group": "kuayue:dfh2_panels",
-      "params": {
-        "shape_bindings": {
-          "shape": {
-            "ref": "kuayue:dfh2/shapes/carport_half"
-          },
-          "collision": {
-            "from": "shape"
-          }
-        }
-      },
-      "block_entity": {
-        "type": "train_panel_proxy_be",
-        "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_side_roof_window_transition.bbmodel"
-        }
-      }
-    },
-    {
-      "id": "kuayue:dfh2_side_roof_window_multicell",
-      "type": "train_panel_proxy",
+      "type": "train_panel_proxy_hinge",
       "registry_group": "kuayue:dfh2_panels",
       "params": {
         "shape_bindings": {
           "states": [
             {
               "when": {
-                "facing": "north"
+                "facing": "north",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_transition_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_transition_right_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_transition_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_transition_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_transition_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_transition_right_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_transition_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_transition_right_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            }
+          ]
+        }
+      },
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_side_roof_window_transition.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_side_roof_window_transition_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "kuayue:dfh2_side_roof_window_multicell",
+      "type": "train_panel_proxy_hinge",
+      "registry_group": "kuayue:dfh2_panels",
+      "params": {
+        "shape_bindings": {
+          "states": [
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/side_roof_multicell_north"
@@ -394,7 +578,20 @@
             },
             {
               "when": {
-                "facing": "east"
+                "facing": "north",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_multicell_right_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/side_roof_multicell_north",
@@ -408,7 +605,23 @@
             },
             {
               "when": {
-                "facing": "south"
+                "facing": "east",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_multicell_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/side_roof_multicell_north",
@@ -422,10 +635,41 @@
             },
             {
               "when": {
-                "facing": "west"
+                "facing": "south",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_multicell_right_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/side_roof_multicell_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_multicell_right_north",
                 "transform": {
                   "rotate_y": 270
                 }
@@ -440,20 +684,45 @@
       "block_entity": {
         "type": "train_panel_proxy_be",
         "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_side_roof_window_multicell.bbmodel"
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_side_roof_window_multicell.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_side_roof_window_multicell_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
         }
       }
     },
     {
       "id": "kuayue:dfh2_roof_above_louver",
-      "type": "train_panel_proxy",
+      "type": "train_panel_proxy_hinge",
       "registry_group": "kuayue:dfh2_panels",
       "params": {
         "shape_bindings": {
           "states": [
             {
               "when": {
-                "facing": "north"
+                "facing": "north",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/roof_above_louver_north"
@@ -464,7 +733,20 @@
             },
             {
               "when": {
-                "facing": "east"
+                "facing": "north",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/roof_above_louver_right_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/roof_above_louver_north",
@@ -478,7 +760,23 @@
             },
             {
               "when": {
-                "facing": "south"
+                "facing": "east",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/roof_above_louver_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/roof_above_louver_north",
@@ -492,10 +790,41 @@
             },
             {
               "when": {
-                "facing": "west"
+                "facing": "south",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/roof_above_louver_right_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/roof_above_louver_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/roof_above_louver_right_north",
                 "transform": {
                   "rotate_y": 270
                 }
@@ -510,7 +839,186 @@
       "block_entity": {
         "type": "train_panel_proxy_be",
         "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_roof_above_louver.bbmodel"
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_roof_above_louver.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_roof_above_louver_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "kuayue:dfh2_side_roof_intake_louver",
+      "type": "train_panel_proxy_hinge",
+      "registry_group": "kuayue:dfh2_panels",
+      "params": {
+        "shape_bindings": {
+          "states": [
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_intake_louver_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_intake_louver_right_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_intake_louver_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_intake_louver_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_intake_louver_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_intake_louver_right_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_intake_louver_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/side_roof_intake_louver_right_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            }
+          ]
+        }
+      },
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_side_roof_intake_louver.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_side_roof_intake_louver_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
         }
       }
     },
@@ -532,6 +1040,76 @@
         "type": "train_panel_proxy_be",
         "params": {
           "model": "kuayue:models/block/dfh2/dfh2_center_roof.bbmodel"
+        }
+      }
+    },
+    {
+      "id": "kuayue:dfh2_center_roof_transition",
+      "type": "train_panel_proxy",
+      "registry_group": "kuayue:dfh2_panels",
+      "params": {
+        "shape_bindings": {
+          "states": [
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/center_roof_transition_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/center_roof_transition_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/center_roof_transition_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/center_roof_transition_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            }
+          ]
+        }
+      },
+      "block_entity": {
+        "type": "train_panel_proxy_be",
+        "params": {
+          "model": "kuayue:models/block/dfh2/dfh2_center_roof_transition.bbmodel"
         }
       }
     },
@@ -579,35 +1157,170 @@
     },
     {
       "id": "kuayue:dfh2_radiator_intake_louver",
-      "type": "train_panel_proxy",
+      "type": "train_panel_proxy_hinge",
       "registry_group": "kuayue:dfh2_panels",
       "params": {
         "shape_bindings": {
-          "shape": {
-            "ref": "kuayue:dfh2/shapes/full_block"
-          },
-          "collision": {
-            "from": "shape"
-          }
+          "states": [
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            }
+          ]
         }
       },
       "block_entity": {
         "type": "train_panel_proxy_be",
         "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_radiator_intake_louver.bbmodel"
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_radiator_intake_louver.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_radiator_intake_louver_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
         }
       }
     },
     {
       "id": "kuayue:dfh2_walkway_handrail_standard",
-      "type": "train_panel_proxy",
+      "type": "train_panel_proxy_hinge",
       "registry_group": "kuayue:dfh2_panels",
       "params": {
         "shape_bindings": {
           "states": [
             {
               "when": {
-                "facing": "north"
+                "facing": "north",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/handrail_north"
@@ -618,7 +1331,20 @@
             },
             {
               "when": {
-                "facing": "east"
+                "facing": "north",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/handrail_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/handrail_north",
@@ -632,7 +1358,23 @@
             },
             {
               "when": {
-                "facing": "south"
+                "facing": "east",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/handrail_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/handrail_north",
@@ -646,7 +1388,38 @@
             },
             {
               "when": {
-                "facing": "west"
+                "facing": "south",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/handrail_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/handrail_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/handrail_north",
@@ -664,23 +1437,48 @@
       "block_entity": {
         "type": "train_panel_proxy_be",
         "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_walkway_handrail_standard.bbmodel"
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_walkway_handrail_standard.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_walkway_handrail_standard_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
         }
       }
     },
     {
       "id": "kuayue:dfh2_walkway_handrail_transition",
-      "type": "train_panel_proxy",
+      "type": "train_panel_proxy_hinge",
       "registry_group": "kuayue:dfh2_panels",
       "params": {
         "shape_bindings": {
           "states": [
             {
               "when": {
-                "facing": "north"
+                "facing": "north",
+                "hinge": "left"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/handrail_north"
+                "ref": "kuayue:dfh2/shapes/handrail_transition_north"
               },
               "collision": {
                 "from": "shape"
@@ -688,10 +1486,23 @@
             },
             {
               "when": {
-                "facing": "east"
+                "facing": "north",
+                "hinge": "right"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/handrail_north",
+                "ref": "kuayue:dfh2/shapes/handrail_transition_right_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/handrail_transition_north",
                 "transform": {
                   "rotate_y": 90
                 }
@@ -702,10 +1513,26 @@
             },
             {
               "when": {
-                "facing": "south"
+                "facing": "east",
+                "hinge": "right"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/handrail_north",
+                "ref": "kuayue:dfh2/shapes/handrail_transition_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/handrail_transition_north",
                 "transform": {
                   "rotate_y": 180
                 }
@@ -716,10 +1543,41 @@
             },
             {
               "when": {
-                "facing": "west"
+                "facing": "south",
+                "hinge": "right"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/handrail_north",
+                "ref": "kuayue:dfh2/shapes/handrail_transition_right_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "left"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/handrail_transition_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/handrail_transition_right_north",
                 "transform": {
                   "rotate_y": 270
                 }
@@ -734,7 +1592,31 @@
       "block_entity": {
         "type": "train_panel_proxy_be",
         "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_walkway_handrail_transition.bbmodel"
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_walkway_handrail_transition.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_walkway_handrail_transition_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
         }
       }
     },
@@ -872,6 +1754,7 @@
             {
               "when": {
                 "facing": "north",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
@@ -884,6 +1767,7 @@
             {
               "when": {
                 "facing": "north",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
@@ -893,7 +1777,32 @@
             },
             {
               "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_multicell_right_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_multicell_right_north"
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
                 "facing": "east",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
@@ -909,6 +1818,7 @@
             {
               "when": {
                 "facing": "east",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
@@ -921,7 +1831,38 @@
             },
             {
               "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_multicell_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_multicell_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
                 "facing": "south",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
@@ -937,10 +1878,41 @@
             {
               "when": {
                 "facing": "south",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/panel_multicell_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_multicell_right_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_multicell_right_north",
                 "transform": {
                   "rotate_y": 180
                 }
@@ -950,6 +1922,7 @@
             {
               "when": {
                 "facing": "west",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
@@ -965,10 +1938,41 @@
             {
               "when": {
                 "facing": "west",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/panel_multicell_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_multicell_right_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/panel_multicell_right_north",
                 "transform": {
                   "rotate_y": 270
                 }
@@ -977,21 +1981,37 @@
             }
           ]
         },
-        "multi_cell": {
-          "cells": [
-            [
-              -1,
-              0,
-              0
-            ]
-          ]
-        },
-        "clip": "animation"
+        "clip": "animation",
+        "hinge": true
       },
       "block_entity": {
         "type": "train_panel_proxy_be",
         "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_louver_lower_door_multicell.bbmodel"
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_louver_lower_door_multicell.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_louver_lower_door_multicell_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
         }
       }
     },
@@ -1129,10 +2149,11 @@
             {
               "when": {
                 "facing": "north",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/tall_panel_north"
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_north"
               },
               "collision": {
                 "from": "shape"
@@ -1141,20 +2162,46 @@
             {
               "when": {
                 "facing": "north",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/tall_panel_north"
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_north"
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_right_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_right_north"
               },
               "collision": "empty"
             },
             {
               "when": {
                 "facing": "east",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/tall_panel_north",
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_north",
                 "transform": {
                   "rotate_y": 90
                 }
@@ -1166,10 +2213,41 @@
             {
               "when": {
                 "facing": "east",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/tall_panel_north",
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_right_north",
                 "transform": {
                   "rotate_y": 90
                 }
@@ -1179,10 +2257,11 @@
             {
               "when": {
                 "facing": "south",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/tall_panel_north",
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_north",
                 "transform": {
                   "rotate_y": 180
                 }
@@ -1194,10 +2273,41 @@
             {
               "when": {
                 "facing": "south",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/tall_panel_north",
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_right_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_right_north",
                 "transform": {
                   "rotate_y": 180
                 }
@@ -1207,10 +2317,11 @@
             {
               "when": {
                 "facing": "west",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/tall_panel_north",
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_north",
                 "transform": {
                   "rotate_y": 270
                 }
@@ -1222,10 +2333,41 @@
             {
               "when": {
                 "facing": "west",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
-                "ref": "kuayue:dfh2/shapes/tall_panel_north",
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_right_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_transition_right_north",
                 "transform": {
                   "rotate_y": 270
                 }
@@ -1234,12 +2376,37 @@
             }
           ]
         },
-        "clip": "animation"
+        "clip": "animation",
+        "hinge": true
       },
       "block_entity": {
         "type": "train_panel_proxy_be",
         "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_engine_room_wall_transition.bbmodel"
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_engine_room_wall_transition.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_engine_room_wall_transition_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
         }
       }
     },
@@ -1253,6 +2420,7 @@
             {
               "when": {
                 "facing": "north",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
@@ -1265,6 +2433,7 @@
             {
               "when": {
                 "facing": "north",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
@@ -1274,7 +2443,32 @@
             },
             {
               "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_multicell_right_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "north",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_multicell_right_north"
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
                 "facing": "east",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
@@ -1290,6 +2484,7 @@
             {
               "when": {
                 "facing": "east",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
@@ -1302,7 +2497,38 @@
             },
             {
               "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_multicell_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_multicell_right_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
                 "facing": "south",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
@@ -1318,10 +2544,41 @@
             {
               "when": {
                 "facing": "south",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/tall_panel_multicell_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_multicell_right_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_multicell_right_north",
                 "transform": {
                   "rotate_y": 180
                 }
@@ -1331,6 +2588,7 @@
             {
               "when": {
                 "facing": "west",
+                "hinge": "left",
                 "open": "false"
               },
               "shape": {
@@ -1346,10 +2604,41 @@
             {
               "when": {
                 "facing": "west",
+                "hinge": "left",
                 "open": "true"
               },
               "shape": {
                 "ref": "kuayue:dfh2/shapes/tall_panel_multicell_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": "empty"
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "false"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_multicell_right_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west",
+                "hinge": "right",
+                "open": "true"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/tall_panel_multicell_right_north",
                 "transform": {
                   "rotate_y": 270
                 }
@@ -1358,31 +2647,37 @@
             }
           ]
         },
-        "multi_cell": {
-          "cells": [
-            [
-              -1,
-              0,
-              0
-            ],
-            [
-              0,
-              1,
-              0
-            ],
-            [
-              -1,
-              1,
-              0
-            ]
-          ]
-        },
-        "clip": "animation"
+        "clip": "animation",
+        "hinge": true
       },
       "block_entity": {
         "type": "train_panel_proxy_be",
         "params": {
-          "model": "kuayue:models/block/dfh2/dfh2_engine_room_wall_multicell.bbmodel"
+          "default_model": "left",
+          "model_groups": {
+            "left": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_engine_room_wall_multicell.bbmodel"
+                }
+              ]
+            },
+            "right": {
+              "parts": [
+                {
+                  "id": "body",
+                  "model": "kuayue:models/block/dfh2/dfh2_engine_room_wall_multicell_right.bbmodel"
+                }
+              ]
+            }
+          },
+          "model_by_state": {
+            "hinge": {
+              "left": "left",
+              "right": "right"
+            }
+          }
         }
       }
     },
@@ -1565,9 +2860,7 @@
               "shape": {
                 "ref": "kuayue:dfh2/shapes/cab_right_both_closed_north"
               },
-              "collision": {
-                "ref": "kuayue:dfh2/shapes/cab_right_both_open_north"
-              }
+              "collision": "empty"
             },
             {
               "when": {
@@ -1638,12 +2931,7 @@
                   "rotate_y": 90
                 }
               },
-              "collision": {
-                "ref": "kuayue:dfh2/shapes/cab_right_both_open_north",
-                "transform": {
-                  "rotate_y": 90
-                }
-              }
+              "collision": "empty"
             },
             {
               "when": {
@@ -1714,12 +3002,7 @@
                   "rotate_y": 180
                 }
               },
-              "collision": {
-                "ref": "kuayue:dfh2/shapes/cab_right_both_open_north",
-                "transform": {
-                  "rotate_y": 180
-                }
-              }
+              "collision": "empty"
             },
             {
               "when": {
@@ -1790,12 +3073,7 @@
                   "rotate_y": 270
                 }
               },
-              "collision": {
-                "ref": "kuayue:dfh2/shapes/cab_right_both_open_north",
-                "transform": {
-                  "rotate_y": 270
-                }
-              }
+              "collision": "empty"
             }
           ]
         }
@@ -1812,13 +3090,67 @@
       "type": "dfh2_roof_radiator_louver",
       "registry_group": "kuayue:dfh2_panels",
       "params": {
+        "multi_cell": {
+          "cells": [
+            [0, 0, 1]
+          ]
+        },
         "shape_bindings": {
-          "shape": {
-            "ref": "kuayue:dfh2/shapes/carport_half"
-          },
-          "collision": {
-            "from": "shape"
-          }
+          "states": [
+            {
+              "when": {
+                "facing": "north"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/roof_radiator_louver_north"
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "east"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/roof_radiator_louver_north",
+                "transform": {
+                  "rotate_y": 90
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "south"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/roof_radiator_louver_north",
+                "transform": {
+                  "rotate_y": 180
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            },
+            {
+              "when": {
+                "facing": "west"
+              },
+              "shape": {
+                "ref": "kuayue:dfh2/shapes/roof_radiator_louver_north",
+                "transform": {
+                  "rotate_y": 270
+                }
+              },
+              "collision": {
+                "from": "shape"
+              }
+            }
+          ]
         }
       },
       "block_entity": {

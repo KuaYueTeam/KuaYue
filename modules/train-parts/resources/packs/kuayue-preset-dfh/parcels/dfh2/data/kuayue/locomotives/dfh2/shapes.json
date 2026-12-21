@@ -45,35 +45,35 @@
     {
       "id": "kuayue:dfh2/shapes/handrail_north",
       "nodes": {
-        "handrail_bar": [0.0,0.0,7.0,16.0,16.0,9.0]
+        "handrail_bar": [0.0,0.0,15.0,16.0,17.0,16.0]
       },
       "output": "handrail_bar"
     },
     {
       "id": "kuayue:dfh2/shapes/panel_north",
       "nodes": {
-        "panel_wall": [0.0,0.0,9.0,16.0,16.0,11.5]
+        "panel_wall": [0.0,0.0,11.5,16.0,16.0,14.0]
       },
       "output": "panel_wall"
     },
     {
       "id": "kuayue:dfh2/shapes/panel_multicell_north",
       "nodes": {
-        "panel_wall_multicell": [-7.0,0.0,9.0,16.0,16.0,11.5]
+        "panel_wall_multicell": [-7.0,0.0,11.5,16.0,16.0,14.0]
       },
       "output": "panel_wall_multicell"
     },
     {
       "id": "kuayue:dfh2/shapes/tall_panel_north",
       "nodes": {
-        "tall_panel_wall": [0.0,0.0,9.0,16.0,30.0,11.5]
+        "tall_panel_wall": [0.0,0.0,11.5,16.0,30.0,14.0]
       },
       "output": "tall_panel_wall"
     },
     {
       "id": "kuayue:dfh2/shapes/tall_panel_multicell_north",
       "nodes": {
-        "tall_panel_wall_multicell": [-7.0,0.0,9.0,9.0,30.0,11.5]
+        "tall_panel_wall_multicell": [-7.0,0.0,11.5,9.0,30.0,14.0]
       },
       "output": "tall_panel_wall_multicell"
     },
@@ -94,8 +94,8 @@
     {
       "id": "kuayue:dfh2/shapes/cab_right_both_closed_north",
       "nodes": {
-        "side_door": [0.0,3.0,0.0,2.0,34.0,8.5],
-        "corridor_door": [1.0,3.0,8.0,9.5,34.0,10.5],
+        "side_door": [0.0,3.0,0.0,1.0,34.0,8.0],
+        "corridor_door": [1.0,3.0,8.5,9.5,34.0,10.0],
         "both_closed": {"op": "union", "args": ["side_door", "corridor_door"]}
       },
       "output": "both_closed"
@@ -103,23 +103,16 @@
     {
       "id": "kuayue:dfh2/shapes/cab_right_corridor_only_north",
       "nodes": {
-        "corridor_door": [1.0,3.0,8.0,9.5,34.0,10.5]
+        "corridor_door": [1.0,3.0,8.5,9.5,34.0,10.0]
       },
       "output": "corridor_door"
     },
     {
       "id": "kuayue:dfh2/shapes/cab_right_side_only_north",
       "nodes": {
-        "side_door": [0.0,3.0,0.0,2.0,34.0,8.5]
+        "side_door": [0.0,3.0,0.0,1.0,34.0,8.0]
       },
       "output": "side_door"
-    },
-    {
-      "id": "kuayue:dfh2/shapes/cab_right_both_open_north",
-      "nodes": {
-        "corner_post": [0.0,3.0,8.0,2.0,34.0,10.5]
-      },
-      "output": "corner_post"
     },
     {
       "id": "kuayue:dfh2/shapes/boarding_ladder_left_north",
@@ -140,6 +133,114 @@
         "ladder_steps_right": {"op": "union", "args": ["step_bottom", "step_middle", "step_top"]}
       },
       "output": "ladder_steps_right"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_above_louver_right_north",
+      "nodes": {
+        "louver_roof_strip_right": [-16.0,4.0,9.0,23.0,9.0,16.0]
+      },
+      "output": "louver_roof_strip_right"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/side_roof_transition_north",
+      "nodes": {
+        "side_roof_transition_strip": [0.0,0.0,9.0,22.0,9.0,16.0]
+      },
+      "output": "side_roof_transition_strip"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/side_roof_transition_right_north",
+      "nodes": {
+        "side_roof_transition_strip_right": [-6.0,0.0,9.0,16.0,9.0,16.0]
+      },
+      "output": "side_roof_transition_strip_right"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/side_roof_multicell_right_north",
+      "nodes": {
+        "side_roof_multicell_strip_right": [7.0,0.0,9.0,23.0,9.0,16.0]
+      },
+      "output": "side_roof_multicell_strip_right"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/handrail_transition_north",
+      "nodes": {
+        "handrail_transition_bar": [0.0,0.0,15.0,22.0,17.0,16.0]
+      },
+      "output": "handrail_transition_bar"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/handrail_transition_right_north",
+      "nodes": {
+        "handrail_transition_bar_right": [-6.0,0.0,15.0,16.0,17.0,16.0]
+      },
+      "output": "handrail_transition_bar_right"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/panel_multicell_right_north",
+      "nodes": {
+        "panel_wall_multicell_right": [0.0,0.0,11.5,23.0,16.0,14.0]
+      },
+      "output": "panel_wall_multicell_right"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/tall_panel_transition_north",
+      "nodes": {
+        "tall_panel_wall_transition": [0.0,0.0,11.5,22.0,30.0,14.0]
+      },
+      "output": "tall_panel_wall_transition"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/tall_panel_transition_right_north",
+      "nodes": {
+        "tall_panel_wall_transition_right": [-6.0,0.0,11.5,16.0,30.0,14.0]
+      },
+      "output": "tall_panel_wall_transition_right"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/tall_panel_multicell_right_north",
+      "nodes": {
+        "tall_panel_wall_multicell_right": [7.0,0.0,11.5,23.0,30.0,14.0]
+      },
+      "output": "tall_panel_wall_multicell_right"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/side_roof_standard_north",
+      "nodes": {
+        "side_roof_standard_strip": [0.0,0.0,9.0,16.0,9.0,16.0]
+      },
+      "output": "side_roof_standard_strip"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/roof_radiator_louver_north",
+      "nodes": {
+        "roof_base": [0.0,5.0,0.0,16.0,9.0,32.0],
+        "louver_frame": [-5.0,7.0,0.0,21.0,11.5,29.0],
+        "catwalk": [3.0,11.5,0.5,13.0,12.5,28.5],
+        "roof_radiator_louver": {"op": "union", "args": ["roof_base", "louver_frame", "catwalk"]}
+      },
+      "output": "roof_radiator_louver"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/center_roof_transition_north",
+      "nodes": {
+        "center_roof_transition_slab": [0.0,5.0,0.0,16.0,9.0,22.0]
+      },
+      "output": "center_roof_transition_slab"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/side_roof_intake_louver_north",
+      "nodes": {
+        "side_roof_intake_louver_strip": [0.0,0.0,9.0,32.0,9.0,16.0]
+      },
+      "output": "side_roof_intake_louver_strip"
+    },
+    {
+      "id": "kuayue:dfh2/shapes/side_roof_intake_louver_right_north",
+      "nodes": {
+        "side_roof_intake_louver_strip_right": [-16.0,0.0,9.0,16.0,9.0,16.0]
+      },
+      "output": "side_roof_intake_louver_strip_right"
     }
   ]
 }

@@ -53,6 +53,8 @@ public final class MultiCellStructureManager {
                     BlockState state = level.getBlockState(pos);
                     return state.isAir()
                             || state.canBeReplaced()
+                            || (state.getBlock() instanceof MultiCellCompanionBlock
+                                    && !MultiCellCompanionBlock.isActivelyOwned(level, pos))
                             || pos.equals(parentPos) && state.is(parentState.getBlock());
                 },
                 pos -> componentOwner(level, pos)
@@ -82,11 +84,13 @@ public final class MultiCellStructureManager {
                 WARNED_CONFLICTS.remove(conflictKey(level, companionPos));
                 continue;
             }
-            if (!current.isAir() && !current.canBeReplaced()) {
+            boolean staleCompanion = current.getBlock() instanceof MultiCellCompanionBlock
+                    && !MultiCellCompanionBlock.isActivelyOwned(level, companionPos);
+            if (!current.isAir() && !current.canBeReplaced() && !staleCompanion) {
                 warnConflict(level, parentPos, companionPos, current);
                 continue;
             }
-            if (currentEntity instanceof MultiCellCompanionBlockEntity) {
+            if (currentEntity instanceof MultiCellCompanionBlockEntity && !staleCompanion) {
                 warnConflict(level, parentPos, companionPos, current);
                 continue;
             }
@@ -126,7 +130,10 @@ public final class MultiCellStructureManager {
 
     private static BlockPos componentOwner(BlockGetter level, BlockPos pos) {
         BlockEntity entity = level.getBlockEntity(pos);
-        return entity instanceof MultiCellCompanionBlockEntity companion
+        if (!(entity instanceof MultiCellCompanionBlockEntity companion)) {
+            return null;
+        }
+        return MultiCellCompanionBlock.isActivelyOwned(level, pos)
                 ? companion.getParentPos()
                 : null;
     }

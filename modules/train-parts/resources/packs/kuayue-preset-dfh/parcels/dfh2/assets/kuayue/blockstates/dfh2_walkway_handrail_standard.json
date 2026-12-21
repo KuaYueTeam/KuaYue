@@ -1,18 +1,34 @@
 {
   "variants": {
-    "facing=north": {
+    "facing=north,hinge=left": {
       "model": "kuayue:block/dfh2/dfh2_walkway_handrail_standard",
       "y": 0
     },
-    "facing=east": {
+    "facing=north,hinge=right": {
+      "model": "kuayue:block/dfh2/dfh2_walkway_handrail_standard",
+      "y": 0
+    },
+    "facing=east,hinge=left": {
       "model": "kuayue:block/dfh2/dfh2_walkway_handrail_standard",
       "y": 90
     },
-    "facing=south": {
+    "facing=east,hinge=right": {
+      "model": "kuayue:block/dfh2/dfh2_walkway_handrail_standard",
+      "y": 90
+    },
+    "facing=south,hinge=left": {
       "model": "kuayue:block/dfh2/dfh2_walkway_handrail_standard",
       "y": 180
     },
-    "facing=west": {
+    "facing=south,hinge=right": {
+      "model": "kuayue:block/dfh2/dfh2_walkway_handrail_standard",
+      "y": 180
+    },
+    "facing=west,hinge=left": {
+      "model": "kuayue:block/dfh2/dfh2_walkway_handrail_standard",
+      "y": 270
+    },
+    "facing=west,hinge=right": {
       "model": "kuayue:block/dfh2/dfh2_walkway_handrail_standard",
       "y": 270
     }

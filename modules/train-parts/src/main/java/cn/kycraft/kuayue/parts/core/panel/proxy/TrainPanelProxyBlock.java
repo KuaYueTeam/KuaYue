@@ -8,10 +8,13 @@ import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelInput;
 import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelProxy;
 import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyTickers;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.proxy.ProxyComposition;
+import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.Mirror;
@@ -120,6 +123,26 @@ public class TrainPanelProxyBlock extends TrainPanelBlock implements EntityBlock
     @Override
     protected RenderShape getRenderShape(BlockState state) {
         return RenderShape.ENTITYBLOCK_ANIMATED;
+    }
+
+    protected static InteractionResult cycleHingeOnWrenched(
+            BlockState state,
+            UseOnContext context
+    ) {
+        if (!state.hasProperty(BlockStateProperties.DOOR_HINGE)) {
+            return InteractionResult.PASS;
+        }
+        Level level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        BlockState flipped = state.cycle(BlockStateProperties.DOOR_HINGE);
+        if (!flipped.canSurvive(level, pos)) {
+            return InteractionResult.PASS;
+        }
+        if (!level.isClientSide()) {
+            level.setBlock(pos, flipped, 3);
+            IWrenchable.playRotateSound(level, pos);
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide());
     }
 
     public ProxyComposition<TrainPanelProxyBlockEntity, ProxyModelInput, Void, Void, Void>

@@ -3020,6 +3020,9 @@
         "clip_id_prefix": {
           "type": "string"
         },
+        "hinge": {
+          "type": "boolean"
+        },
         "shape_bindings": {
           "$ref": "#/$defs/shapeBindings"
         },

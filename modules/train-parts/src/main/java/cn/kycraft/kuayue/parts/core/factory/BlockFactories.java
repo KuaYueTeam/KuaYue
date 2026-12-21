@@ -227,15 +227,23 @@ public class BlockFactories {
                     "train_panel_proxy_clip requires params.clip: " + id);
         }
         String clipIdPrefix = FactoryParams.getStringOr(params, "clip_id_prefix", id);
+        boolean hinge = FactoryParams.getBooleanOr(params, "hinge", false);
         return blockWithDefaultItem(
                 id,
                 params,
-                properties -> new TrainPanelProxyClipBlock(
-                        properties,
-                        MultiCellFootprint.parse(params),
-                        clip,
-                        clipIdPrefix
-                )
+                properties -> hinge
+                        ? new TrainPanelProxyClipBlock.Hinge(
+                                properties,
+                                MultiCellFootprint.parse(params),
+                                clip,
+                                clipIdPrefix
+                        )
+                        : new TrainPanelProxyClipBlock(
+                                properties,
+                                MultiCellFootprint.parse(params),
+                                clip,
+                                clipIdPrefix
+                        )
         );
     };
 

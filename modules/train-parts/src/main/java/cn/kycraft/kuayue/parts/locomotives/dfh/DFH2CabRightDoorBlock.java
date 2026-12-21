@@ -43,6 +43,15 @@ public final class DFH2CabRightDoorBlock extends TrainPanelProxyBlock implements
     }
 
     @Override
+    public BooleanProperty doorOpenPropertyForHit(
+            BlockState state,
+            BlockPos pos,
+            @Nullable Vec3 hitLocation
+    ) {
+        return hitLocation == null ? OPEN : selectDoorProperty(state, pos, hitLocation);
+    }
+
+    @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         super.createBlockStateDefinition(builder.add(OPEN, CORRIDOR_OPEN));
     }

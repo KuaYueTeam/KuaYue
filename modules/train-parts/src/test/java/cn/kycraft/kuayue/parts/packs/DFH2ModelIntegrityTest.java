@@ -6,7 +6,10 @@ import cn.kycraft.lattice.registration.data_driven.json.DataJson;
 import cn.kycraft.lattice.rendering.lighting.LightSource;
 import cn.kycraft.lattice.rendering.models.mc.component.ModelComponentsData;
 import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
+import cn.kycraft.lattice.rendering.models.uml.structure.basic.Mesh;
+import cn.kycraft.lattice.rendering.models.uml.structure.basic.Vertex;
 import net.minecraft.resources.ResourceLocation;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import javax.imageio.ImageIO;
@@ -14,6 +17,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
@@ -52,15 +56,136 @@ class DFH2ModelIntegrityTest {
             JsonObject block = entry.getAsJsonObject();
             if (!"train_panel_proxy_clip".equals(block.get("type").getAsString())) continue;
             String clip = block.getAsJsonObject("params").get("clip").getAsString();
-            String modelRef = block.getAsJsonObject("block_entity").getAsJsonObject("params")
-                    .get("model").getAsString();
-            ResourceLocation id = ResourceLocation.parse(modelRef);
-            var model = KsgBbModelLoader.loadGeometry(id, Files.readString(
-                    PARCEL.resolve("assets/kuayue").resolve(id.getPath())));
-            assertTrue(model.getAnimations().contains(clip), () -> id + " lacks clip " + clip);
+            JsonObject beParams = block.getAsJsonObject("block_entity").getAsJsonObject("params");
+            List<String> modelRefs = new ArrayList<>();
+            if (beParams.has("model")) {
+                modelRefs.add(beParams.get("model").getAsString());
+            }
+            if (beParams.has("model_groups")) {
+                for (JsonElement group : beParams.getAsJsonObject("model_groups").asMap().values()) {
+                    for (JsonElement part : group.getAsJsonObject().getAsJsonArray("parts")) {
+                        modelRefs.add(part.getAsJsonObject().get("model").getAsString());
+                    }
+                }
+            }
+            assertFalse(modelRefs.isEmpty(), () -> block.get("id") + " declares no models");
+            for (String modelRef : modelRefs) {
+                ResourceLocation id = ResourceLocation.parse(modelRef);
+                var model = KsgBbModelLoader.loadGeometry(id, Files.readString(
+                        PARCEL.resolve("assets/kuayue").resolve(id.getPath())));
+                assertTrue(model.getAnimations().contains(clip), () -> id + " lacks clip " + clip);
+                checked++;
+            }
+        }
+        assertTrue(checked >= 9, "Expected at least 9 clip model checks, got " + checked);
+    }
+
+    @Test
+    void multicellSideWallsDoNotClaimBlockingCompanions() throws IOException {
+        JsonObject data = DataJson.GSON.fromJson(
+                Files.readString(PARCEL.resolve("data/kuayue/locomotives/dfh2/blocks.json")), JsonObject.class);
+        Set<String> multicellWalls = Set.of(
+                "kuayue:dfh2_engine_room_wall_multicell",
+                "kuayue:dfh2_louver_lower_door_multicell"
+        );
+        int checked = 0;
+        for (JsonElement entry : data.getAsJsonArray("blocks")) {
+            JsonObject block = entry.getAsJsonObject();
+            String id = block.get("id").getAsString();
+            if (!multicellWalls.contains(id)) continue;
+            JsonObject params = block.getAsJsonObject("params");
+            assertFalse(params.has("multi_cell"), () -> id + " must not claim blocking multi_cell companions");
+            assertTrue(params.has("hinge") && params.get("hinge").getAsBoolean(),
+                    () -> id + " must enable hinge mirroring");
             checked++;
         }
-        assertTrue(checked > 0);
+        assertEquals(multicellWalls.size(), checked);
+    }
+
+    @Test
+    void mirroredSidePartsMatchLeftGeometryAndNormals() throws IOException {
+        List<String> mirroredParts = List.of(
+                "dfh2_engine_room_wall_transition",
+                "dfh2_engine_room_wall_multicell",
+                "dfh2_louver_lower_door_multicell",
+                "dfh2_radiator_intake_louver",
+                "dfh2_side_roof_window_transition",
+                "dfh2_side_roof_window_multicell",
+                "dfh2_roof_above_louver",
+                "dfh2_side_roof_intake_louver",
+                "dfh2_walkway_handrail_transition",
+                "dfh2_walkway_handrail_standard"
+        );
+        for (String name : mirroredParts) {
+            ResourceLocation leftId = ResourceLocation.fromNamespaceAndPath(
+                    "kuayue", "models/block/dfh2/" + name + ".bbmodel");
+            ResourceLocation rightId = ResourceLocation.fromNamespaceAndPath(
+                    "kuayue", "models/block/dfh2/" + name + "_right.bbmodel");
+            var left = KsgBbModelLoader.loadGeometry(leftId, Files.readString(MODELS.resolve("dfh2/" + name + ".bbmodel")));
+            var right = KsgBbModelLoader.loadGeometry(rightId, Files.readString(MODELS.resolve("dfh2/" + name + "_right.bbmodel")));
+
+            assertEquals(left.getMeshes().length, right.getMeshes().length, () -> name + " mesh count mismatch");
+            assertEquals(left.getAnimations().contains("animation"), right.getAnimations().contains("animation"),
+                    () -> name + " animation presence mismatch");
+
+            float[] lb = boundsOf(left.getMeshes());
+            float[] rb = boundsOf(right.getMeshes());
+            assertEquals(-lb[3], rb[0], 1e-4f, () -> name + " minX mirror mismatch");
+            assertEquals(-lb[0], rb[3], 1e-4f, () -> name + " maxX mirror mismatch");
+            assertEquals(lb[1], rb[1], 1e-4f, () -> name + " minY mismatch");
+            assertEquals(lb[4], rb[4], 1e-4f, () -> name + " maxY mismatch");
+            assertEquals(lb[2], rb[2], 1e-4f, () -> name + " minZ mismatch");
+            assertEquals(lb[5], rb[5], 1e-4f, () -> name + " maxZ mismatch");
+
+            boolean[] matched = new boolean[right.getMeshes().length];
+            for (Mesh lm : left.getMeshes()) {
+                Vector3f ln = lm.getNormal();
+                Vector3f lc = centroidOf(lm);
+                int found = -1;
+                for (int i = 0; i < right.getMeshes().length; i++) {
+                    if (matched[i]) continue;
+                    Mesh rm = right.getMeshes()[i];
+                    Vector3f rn = rm.getNormal();
+                    Vector3f rc = centroidOf(rm);
+                    if (Math.abs(rn.x + ln.x) < 1e-3f
+                            && Math.abs(rn.y - ln.y) < 1e-3f
+                            && Math.abs(rn.z - ln.z) < 1e-3f
+                            && Math.abs(rc.x + lc.x) < 1e-3f
+                            && Math.abs(rc.y - lc.y) < 1e-3f
+                            && Math.abs(rc.z - lc.z) < 1e-3f) {
+                        found = i;
+                        break;
+                    }
+                }
+                assertTrue(found >= 0, () -> name + " missing mirrored outward face for centroid " + lc + " normal " + ln);
+                matched[found] = true;
+            }
+        }
+    }
+
+    private static float[] boundsOf(Mesh[] meshes) {
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        for (Mesh mesh : meshes) {
+            for (Vertex v : mesh.getVertices()) {
+                Vector3f p = v.getPosition();
+                minX = Math.min(minX, p.x);
+                minY = Math.min(minY, p.y);
+                minZ = Math.min(minZ, p.z);
+                maxX = Math.max(maxX, p.x);
+                maxY = Math.max(maxY, p.y);
+                maxZ = Math.max(maxZ, p.z);
+            }
+        }
+        return new float[]{minX, minY, minZ, maxX, maxY, maxZ};
+    }
+
+    private static Vector3f centroidOf(Mesh mesh) {
+        Vector3f sum = new Vector3f();
+        for (Vertex v : mesh.getVertices()) {
+            sum.add(v.getPosition());
+        }
+        return sum.div(mesh.getVertices().length);
     }
 
     @Test
