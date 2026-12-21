@@ -16,7 +16,7 @@ import java.util.List;
 public final class EquipmentLayout {
     public static ModularUI build(EquipmentMenu menu, Player player) {
         var root =
-                new cn.kycraft.kuayue.driving.client.render.SupersampledPanel("equipment")
+                new cn.kycraft.kuayue.client.ui.SupersampledPanel("equipment")
                         .layout(l -> l.width(540).height(330));
         root.setFocusable(true);
         long[] request = {0};

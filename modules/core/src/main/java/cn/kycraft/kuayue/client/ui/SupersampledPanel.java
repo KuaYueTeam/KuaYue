@@ -1,14 +1,14 @@
-package cn.kycraft.kuayue.driving.client.render;
+package cn.kycraft.kuayue.client.ui;
 
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 
 /** Leaves LDLib layout, focus and hit-testing unchanged, resolving only this subtree's pixels. */
 public final class SupersampledPanel extends UIElement {
-    private final LkjPanelSurface surface;
+    private final PanelSurface surface;
 
     public SupersampledPanel(String label) {
-        surface = new LkjPanelSurface(label);
+        surface = new PanelSurface(label);
     }
 
     @Override

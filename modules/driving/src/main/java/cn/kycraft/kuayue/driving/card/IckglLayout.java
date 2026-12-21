@@ -41,7 +41,7 @@ final class IckglLayout {
     final int width, height;
     final float fontSize;
     final UIElement root = new UIElement(),
-            desktop = new cn.kycraft.kuayue.driving.client.render.SupersampledPanel("card"),
+            desktop = new cn.kycraft.kuayue.client.ui.SupersampledPanel("card"),
             content = new UIElement();
     private final UIElement modal = new UIElement();
     private boolean modalVisible;

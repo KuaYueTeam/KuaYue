@@ -45,7 +45,7 @@ final class CompilerLayout {
     private static final int TREE_ROW_HEIGHT = 16, TREE_CENTER_Y = 8;
     private static final int TREE_GUIDE = 0xff6d6d6d;
     private final UIElement root = new UIElement(),
-            desktop = new cn.kycraft.kuayue.driving.client.render.SupersampledPanel("compiler");
+            desktop = new cn.kycraft.kuayue.client.ui.SupersampledPanel("compiler");
     private final UIElement tree = new ClippedPanel(),
             properties = new UIElement(),
             branchList = new ClippedPanel();

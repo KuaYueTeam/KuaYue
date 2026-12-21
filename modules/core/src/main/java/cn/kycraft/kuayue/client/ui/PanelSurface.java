@@ -1,4 +1,4 @@
-package cn.kycraft.kuayue.driving.client.render;
+package cn.kycraft.kuayue.client.ui;
 
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -35,9 +35,9 @@ import java.util.function.Consumer;
  * Per-panel 2x SSAA. No shared texture, font, window or full-screen rendering state is modified.
  */
 @EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
-public final class LkjPanelSurface implements AutoCloseable {
+public final class PanelSurface implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Set<LkjPanelSurface> LIVE =
+    private static final Set<PanelSurface> LIVE =
             Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Map<String, String> DIAGNOSTICS = new LinkedHashMap<>();
     private static long tick;
@@ -48,7 +48,7 @@ public final class LkjPanelSurface implements AutoCloseable {
     private long lastUse;
     private boolean failed, rendering, announced, closeRequested;
 
-    public LkjPanelSurface(String label) {
+    public PanelSurface(String label) {
         this.label = label;
     }
 
@@ -339,7 +339,7 @@ public final class LkjPanelSurface implements AutoCloseable {
                         + "; render state restored";
         DIAGNOSTICS.put(label, status);
         if (!announced) {
-            LOGGER.info("LKJ panel {}: {}", label, status);
+            LOGGER.info("UI panel {}: {}", label, status);
             announced = true;
         }
         return true;
@@ -347,8 +347,8 @@ public final class LkjPanelSurface implements AutoCloseable {
 
     private void diagnose(String reason, Throwable failure) {
         if (Objects.equals(DIAGNOSTICS.put(label, reason), reason)) return;
-        if (failure == null) LOGGER.warn("LKJ panel {}: {}", label, reason);
-        else LOGGER.warn("LKJ panel {}: {}", label, reason, failure);
+        if (failure == null) LOGGER.warn("UI panel {}: {}", label, reason);
+        else LOGGER.warn("UI panel {}: {}", label, reason, failure);
     }
 
     @Override
