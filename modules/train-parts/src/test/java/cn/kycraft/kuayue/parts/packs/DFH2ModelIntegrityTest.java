@@ -109,7 +109,7 @@ class DFH2ModelIntegrityTest {
         var lights = data.components().lights();
         assertTrue(data.components().emitters().isEmpty());
         var byId = lights.stream().collect(Collectors.toMap(light -> light.id(), light -> light));
-        assertEquals(9, byId.size());
+        assertEquals(11, byId.size());
         var main = byId.get(part + "_headlight_top_beam");
         for (String lamp : List.of("headlight_top", "lowbeam_left", "lowbeam_right")) {
             String prefix = part + "_" + lamp;
@@ -125,16 +125,23 @@ class DFH2ModelIntegrityTest {
             assertEquals(beam.position(), shaft.position());
             assertEquals(beam.position(), glow.position());
             boolean top = lamp.equals("headlight_top");
-            assertEquals(top ? 6.8f : 10.4f, beam.rotation().x(), prefix + " road pitch");
-            assertEquals(top ? 4.2f : 5.7f, shaft.rotation().x(), prefix + " shaft pitch");
+            assertEquals(top ? 4.0f : 6.5f, beam.rotation().x(), prefix + " road pitch");
+            assertEquals(top ? 1.6f : 2.5f, shaft.rotation().x(), prefix + " shaft pitch");
             assertTrue(beam.rotation().x() > beam.source().outerAngle(), "keep the road beam below horizontal");
             assertEquals(0.0f, shaft.source().innerAngle(), "fade from the shaft axis");
-            assertTrue(shaft.source().outerAngle() < beam.source().outerAngle());
+            assertTrue(shaft.rotation().x() < beam.rotation().x());
+            assertEquals("forward_lenses", beam.visibleWhenBone());
+            assertEquals("forward_lenses", shaft.visibleWhenBone());
+            assertEquals("forward_lenses", glow.visibleWhenBone());
+            assertEquals(1f, shaft.daylightFactor(), "daytime dimming applies to the road, not the air column");
+            assertTrue(beam.source().surfaceLighting());
+            assertFalse(shaft.source().surfaceLighting());
+            assertTrue(beam.daylightFactor() * beam.source().intensity() < (top ? 25f : 3f));
+            assertEquals(top ? 4.5f : 4.1f, shaft.source().outerAngle());
             assertEquals(0.0f, beam.source().density(), "the wide road beam must not scatter in air");
             assertTrue(shaft.source().density() > 0 && shaft.source().density() <= 0.002f,
                     "keep the narrow shaft faint in clear weather");
             assertTrue(shaft.source().range() >= (top ? 100 : 45));
-            assertTrue(shaft.rotation().x() > shaft.source().outerAngle());
             assertEquals(top, shaft.source().shadows());
             assertEquals(shaft.rotation(), glow.rotation());
             assertTrue(glow.source().range() >= 2 && glow.source().range() <= 3);
@@ -149,19 +156,34 @@ class DFH2ModelIntegrityTest {
             }
         }
 
+        for (String side : List.of("left", "right")) {
+            var marker = byId.get(part + "_taillight_" + side + "_glow");
+            var front = byId.get(part + "_lowbeam_" + side + "_glow");
+            assertNotNull(marker);
+            assertEquals("marker_lenses", marker.visibleWhenBone());
+            assertEquals(LightSource.Type.SPOT, marker.source().type());
+            assertEquals(0f, marker.source().innerAngle());
+            assertEquals(front.source().outerAngle(), marker.source().outerAngle());
+            assertTrue(marker.source().range() <= front.source().range());
+            assertTrue(marker.source().intensity() < front.source().intensity());
+            assertTrue(marker.source().color().red() > 10 * marker.source().color().green());
+            assertFalse(marker.source().surfaceLighting(), "the rear must not project a road beam");
+            assertFalse(marker.source().shadows());
+        }
+
         var definition = DataJson.GSON.fromJson(json, JsonObject.class);
-        // The core continues onto the track where the wider beam has already faded.
         for (var entry : definition.getAsJsonObject("lattice").getAsJsonArray("lights")) {
             var light = entry.getAsJsonObject();
             String name = light.get("id").getAsString();
-            assertEquals(name.endsWith("_glow") ? .08f : .002f, light.get("daylight_factor").getAsFloat(), name);
+            if (!name.endsWith("_shaft"))
+                assertEquals(name.endsWith("_glow") ? .08f : .0002f, light.get("daylight_factor").getAsFloat(), name);
             if (name.endsWith("_beam")) continue;
             float dry = light.get("density").getAsFloat();
             float wet = light.get("rain_density").getAsFloat();
             assertTrue(wet > dry);
             float radius = light.get("base_radius").getAsFloat();
             if (name.endsWith("_shaft")) {
-                assertTrue(light.get("surface_lighting").getAsBoolean());
+                assertFalse(light.get("surface_lighting").getAsBoolean());
                 assertEquals("gaussian", light.get("beam_profile").getAsString());
                 assertTrue(radius >= (name.contains("headlight_top") ? 6 : 3));
                 assertTrue(wet >= 2 * dry && wet < 0.006f);
