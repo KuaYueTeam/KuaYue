@@ -93,7 +93,8 @@ neoForge {
     }
 }
 def metadata = tasks.register('generateModMetadata', ProcessResources) {
-    def keys = ['minecraft_version', 'minecraft_version_range', 'neo_version', 'loader_version_range',
+    def keys = ['minecraft_version', 'minecraft_version_range', 'neo_version', 'neo_version_range',
+                'create_version_range', 'latticeVersion', 'loader_version_range',
                 'mod_id', 'mod_name', 'mod_license', 'mod_version', 'ldlib2_version', 'mod_authors', 'mod_description']
     def values = keys.collectEntries { [(it): project.property(it)] }
     values.mod_version = project.version.toString()
