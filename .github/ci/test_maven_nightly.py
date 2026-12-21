@@ -920,7 +920,7 @@ class FixtureRunnerMirrorTests(unittest.TestCase):
     def test_fixture_command_includes_existing_absolute_init_script(self):
         captured, result, gradle_home = self.run_fixture(mirror=True)
         command = captured['command']
-        self.assertEqual(command[:2], ['bash', str(self.root / 'gradlew')])
+        self.assertEqual(command[:2], ['bash', str((self.root / 'gradlew').resolve())])
         self.assertIn('--init-script', command)
         index = command.index('--init-script')
         init_script = Path(command[index + 1])
@@ -934,11 +934,11 @@ class FixtureRunnerMirrorTests(unittest.TestCase):
         self.assertIn('publishedModSmoke', command)
         self.assertIn(f'-PkuayueVersion={VERSION}', command)
         self.assertIn('-PkuayueRepositoryUrl=https://maven.kycraft.cn/maven/nightly/', command)
-        self.assertIn(f'-PkuayueRuntimeModsDir={self.runtime_mods}', command)
+        self.assertIn(f'-PkuayueRuntimeModsDir={self.runtime_mods.resolve()}', command)
         kwargs = captured['kwargs']
-        self.assertEqual(kwargs['cwd'], self.root)
+        self.assertEqual(kwargs['cwd'], self.root.resolve())
         self.assertEqual(kwargs['timeout'], 77)
-        self.assertEqual(kwargs['env']['GRADLE_USER_HOME'], str(gradle_home))
+        self.assertEqual(kwargs['env']['GRADLE_USER_HOME'], str(gradle_home.resolve()))
         self.assertEqual(kwargs['env']['GRADLE_OPTS'], '-Dorg.gradle.jvmargs=-Xmx2g')
         self.assertNotIn('KUAYUE_MAVEN_USERNAME', kwargs['env'])
         self.assertNotIn('KUAYUE_MAVEN_PASSWORD', kwargs['env'])
@@ -951,8 +951,52 @@ class FixtureRunnerMirrorTests(unittest.TestCase):
     def test_fixture_command_omits_init_script_when_mirror_missing(self):
         captured, result, _ = self.run_fixture(mirror=False)
         self.assertNotIn('--init-script', captured['command'])
-        self.assertEqual(captured['command'][:3], ['bash', str(self.root / 'gradlew'), '-p'])
+        self.assertEqual(captured['command'][:3], ['bash', str((self.root / 'gradlew').resolve()), '-p'])
         self.assertEqual(result['exitCode'], 0)
+
+    def test_fixture_runner_resolves_relative_directories_and_mirror(self):
+        self.mirror.write_text('// mirror\n')
+        captured = {}
+        previous = os.getcwd()
+        os.chdir(self.root.parent)
+        try:
+            def fake_run_with_retries(command, **kwargs):
+                captured['command'] = command
+                captured['kwargs'] = kwargs
+                return {'returnCode': 0, 'output': 'ok', 'attempts': 1, 'timedOut': False}
+
+            with mock.patch.object(mn.gradle_retry, 'run_with_retries', side_effect=fake_run_with_retries):
+                result = mn.default_fixture_runner(
+                    Path(self.root.name),
+                    Path(self.root.name) / '.github/ci/fixtures/published-mod',
+                    'https://maven.kycraft.cn/maven/nightly/', VERSION,
+                    Path(self.root.name) / 'runtime-mods',
+                    Path(self.root.name) / 'relative-gradle-home', timeout=55)
+        finally:
+            os.chdir(previous)
+        command = captured['command']
+        init_script = Path(command[command.index('--init-script') + 1])
+        self.assertTrue(init_script.is_absolute())
+        self.assertEqual(init_script, self.mirror.resolve())
+        project_arg = Path(command[command.index('-p') + 1])
+        self.assertTrue(project_arg.is_absolute())
+        self.assertEqual(project_arg, self.fixture_dir.resolve())
+        runtime_arg = next(part for part in command if part.startswith('-PkuayueRuntimeModsDir='))
+        runtime_path = Path(runtime_arg.split('=', 1)[1])
+        self.assertTrue(runtime_path.is_absolute())
+        self.assertEqual(runtime_path, self.runtime_mods.resolve())
+        self.assertTrue(runtime_path.is_dir())
+        self.assertTrue(Path(captured['kwargs']['cwd']).is_absolute())
+        self.assertEqual(Path(captured['kwargs']['cwd']), self.root.resolve())
+        self.assertEqual(captured['kwargs']['timeout'], 55)
+        self.assertEqual(captured['kwargs']['env']['GRADLE_USER_HOME'],
+                         str((self.root / 'relative-gradle-home').resolve()))
+        self.assertEqual(result['exitCode'], 0)
+
+    def test_fixture_runner_rejects_missing_runtime_mods_directory(self):
+        self.runtime_mods.rmdir()
+        with self.assertRaises(mn.PublicationError):
+            self.run_fixture(mirror=True)
 
     def test_fixture_failure_preserves_last_output_and_attempts(self):
         outcome = {'returnCode': 1, 'output': 'first line\nlast failure line\n', 'attempts': 3,
@@ -964,6 +1008,84 @@ class FixtureRunnerMirrorTests(unittest.TestCase):
         self.assertIn('last failure line', result['stdoutTail'])
         self.assertIn('last failure line', result['output'])
         self.assertEqual(result['stderrTail'], '')
+
+class PublicVerificationRelativePathTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.server = FakeMavenServer()
+        self.bundle, self.manifest, self.files = build_bundle(self.root)
+        self.receipt_path = self.root / 'publication-receipt.json'
+        mn.publish(
+            self.bundle, self.server.base, self.receipt_path,
+            allowed_base=self.server.base, username='user', password='password',
+            backoff=0, sleep=lambda _: None,
+        )
+        self.workdir = self.root / 'runner-workspace'
+        self.workdir.mkdir()
+        (self.root / '.github/ci/fixtures/published-mod').mkdir(parents=True)
+
+    def tearDown(self):
+        self.server.close()
+        self.temp.cleanup()
+
+    def verify_with(self, bundle_argument, *, gradle_home_argument):
+        captured = {}
+
+        def fake_fixture(root, fixture_dir, repository_url, version, runtime_mods_dir, gradle_user_home):
+            captured.update({
+                'root': Path(root),
+                'fixture_dir': Path(fixture_dir),
+                'repository_url': repository_url,
+                'version': version,
+                'runtime_mods_dir': Path(runtime_mods_dir),
+                'gradle_user_home': Path(gradle_user_home),
+            })
+            return {'exitCode': 0, 'command': ['gradle'], 'stdoutTail': '', 'stderrTail': '',
+                    'attempts': 1, 'timedOut': False}
+
+        evidence_path = self.root / 'public-verification.json'
+        previous = os.getcwd()
+        os.chdir(self.workdir)
+        try:
+            evidence = mn.verify_public(
+                bundle_argument, self.server.base, self.receipt_path,
+                allowed_base=self.server.base, fixture_runner=fake_fixture,
+                root=Path('..'), gradle_user_home=gradle_home_argument,
+                destination=evidence_path, sleep=lambda _: None, backoff=0,
+            )
+        finally:
+            os.chdir(previous)
+        self.assertTrue(evidence['success'])
+        return captured
+
+    def assert_normalized(self, captured):
+        bundle = (self.root / 'bundle').resolve()
+        runtime_mods = (bundle / 'runtime-mods').resolve()
+        self.assertTrue(captured['root'].is_absolute())
+        self.assertEqual(captured['root'], self.root.resolve())
+        self.assertTrue(captured['fixture_dir'].is_absolute())
+        self.assertEqual(captured['fixture_dir'], (self.root / '.github/ci/fixtures/published-mod').resolve())
+        self.assertTrue(captured['runtime_mods_dir'].is_absolute())
+        self.assertEqual(captured['runtime_mods_dir'], runtime_mods)
+        self.assertTrue(captured['runtime_mods_dir'].is_dir())
+        self.assertTrue((captured['runtime_mods_dir'] / 'lattice-1.0.0.jar').is_file())
+        self.assertTrue(captured['gradle_user_home'].is_absolute())
+        self.assertEqual(captured['repository_url'], self.server.base)
+        self.assertEqual(captured['version'], VERSION)
+
+    def test_relative_bundle_and_relative_gradle_home_are_resolved(self):
+        relative_bundle = os.path.relpath(self.bundle, self.workdir)
+        self.assertFalse(Path(relative_bundle).is_absolute())
+        captured = self.verify_with(relative_bundle, gradle_home_argument='relative-gradle-home')
+        self.assert_normalized(captured)
+        self.assertEqual(captured['gradle_user_home'], (self.workdir / 'relative-gradle-home').resolve())
+
+    def test_absolute_bundle_path_stays_absolute(self):
+        captured = self.verify_with(str(self.bundle), gradle_home_argument=self.root / 'abs-gradle-home')
+        self.assert_normalized(captured)
+        self.assertEqual(captured['gradle_user_home'], (self.root / 'abs-gradle-home').resolve())
+
 
 
 if __name__ == '__main__':

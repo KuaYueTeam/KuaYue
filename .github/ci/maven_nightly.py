@@ -510,7 +510,7 @@ def validate_verification(verification, manifest, manifest_sha256):
 
 
 def load_bundle(bundle_dir):
-    bundle = Path(bundle_dir)
+    bundle = Path(bundle_dir).resolve()
     if not bundle.is_dir():
         raise PublicationError(f'Nightly bundle directory does not exist: {bundle}')
     manifest_path = bundle / 'manifest.json'
@@ -975,9 +975,14 @@ def parse_checksum_sidecar(data, algorithm):
 def default_fixture_runner(root, fixture_dir, repository_url, version, runtime_mods_dir,
                            gradle_user_home, *, env_remove=('KUAYUE_MAVEN_USERNAME', 'KUAYUE_MAVEN_PASSWORD',
                                                              'GITHUB_TOKEN'), timeout=1200):
-    root = Path(root)
-    fixture_dir = Path(fixture_dir)
-    gradle_user_home = Path(gradle_user_home)
+    root = Path(root).resolve()
+    fixture_dir = Path(fixture_dir).resolve()
+    runtime_mods_dir = Path(runtime_mods_dir).resolve()
+    gradle_user_home = Path(gradle_user_home).resolve()
+    if not fixture_dir.is_dir():
+        raise PublicationError(f'Independent fixture directory is missing: {fixture_dir}')
+    if not runtime_mods_dir.is_dir():
+        raise PublicationError(f'Runtime mods directory is missing: {runtime_mods_dir}')
     if gradle_user_home.exists():
         shutil.rmtree(gradle_user_home)
     gradle_user_home.mkdir(parents=True, exist_ok=True)
@@ -1114,17 +1119,18 @@ def verify_public(bundle_dir, repository_url, receipt_path, *, destination=None,
         evidence['checksums'] = checksums
         evidence['metadataChecksums'] = metadata_checksums
 
-        fixture_root = Path(root) if root else Path(__file__).resolve().parents[2]
-        fixture_dir = default_fixture_dir(fixture_root)
-        runtime_mods_dir = bundle_data['runtime_mods_dir']
+        fixture_root = (Path(root) if root else Path(__file__).resolve().parents[2]).resolve()
+        fixture_dir = default_fixture_dir(fixture_root).resolve()
+        runtime_mods_dir = Path(bundle_data['runtime_mods_dir']).resolve()
         if not runtime_mods_dir.is_dir():
-            raise PublicationError('Nightly bundle has no runtime-mods directory')
+            raise PublicationError(f'Nightly bundle has no runtime-mods directory: {runtime_mods_dir}')
         if gradle_user_home is None:
             temp_root = os.environ.get('RUNNER_TEMP') or tempfile.gettempdir()
             gradle_user_home = Path(temp_root) / f'kuayue-public-fixture-gradle-{os.getpid()}'
+        gradle_user_home = Path(gradle_user_home).resolve()
         runner = fixture_runner or default_fixture_runner
         fixture_result = runner(fixture_root, fixture_dir, normalized_base, manifest['version'],
-                                runtime_mods_dir, Path(gradle_user_home))
+                                runtime_mods_dir, gradle_user_home)
         if not isinstance(fixture_result, dict) or fixture_result.get('exitCode') != 0:
             tail = ''
             if isinstance(fixture_result, dict):
