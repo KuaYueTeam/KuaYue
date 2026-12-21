@@ -1,0 +1,13 @@
+name: Setup headless display for client checks
+description: Installs Xvfb and Mesa software OpenGL libraries on Ubuntu runners.
+runs:
+  using: composite
+  steps:
+    - name: Install Xvfb and Mesa software display libraries
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --no-install-recommends -y \
+          xvfb xauth libgl1-mesa-dri libglx-mesa0 mesa-utils
+        command -v xvfb-run >/dev/null
+        command -v xauth >/dev/null

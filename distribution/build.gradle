@@ -315,5 +315,53 @@ dependencies {
 
 }
 
+tasks.register('writeNightlyPlan') {
+    group = 'publishing'
+    description = 'Writes the machine-readable nightly publication plan derived from the publication policy.'
+    def planFileValue = providers.gradleProperty('kuayueNightlyPlanFile').getOrNull()?.trim()
+    def channelName = project.ext.kuayuePublicationChannel
+    def repository = project.ext.kuayuePublicationRepository
+    def kuayueSha = project.ext.kuayuePublicationSourceSha
+    def latticeSha = project.ext.kuayuePublicationLatticeSourceSha
+    def groupId = project.ext.kuayuePublicationGroupId
+    def artifactId = project.ext.kuayuePublicationArtifactId
+    def publicationVersion = project.ext.kuayuePublicationVersion
+    def latticeVersion = project.ext.kuayuePublicationLatticeVersion
+    def resolvedPlanFile = planFileValue ? rootProject.file(planFileValue) : null
+    doLast {
+        if (!planFileValue) {
+            throw new GradleException('Set -PkuayueNightlyPlanFile=<path> to write the nightly publication plan.')
+        }
+        if (channelName != 'nightly') {
+            throw new GradleException("writeNightlyPlan requires -PkuayueChannel=nightly, got '${channelName}'.")
+        }
+        if (repository != 'nightly') {
+            throw new GradleException("writeNightlyPlan requires the nightly repository slug, got '${repository}'.")
+        }
+        if (!(kuayueSha ==~ /[0-9a-f]{40}/)) {
+            throw new GradleException('writeNightlyPlan requires -PkuayueSourceSha=<full 40-character KuaYue commit SHA>.')
+        }
+        if (!(latticeSha ==~ /[0-9a-f]{40}/)) {
+            throw new GradleException('writeNightlyPlan requires -PkuayueLatticeSourceSha=<full 40-character Lattice commit SHA>.')
+        }
+        if (!groupId || !artifactId) {
+            throw new GradleException('mod_group_id and mod_id are required to write the nightly plan.')
+        }
+        def plan = [schema    : 1,
+                    groupId   : groupId,
+                    artifactId: artifactId,
+                    version   : publicationVersion,
+                    repository: repository,
+                    kuayueSha : kuayueSha,
+                    latticeSha: latticeSha]
+        if (latticeVersion) {
+            plan.latticeVersion = latticeVersion
+        }
+        resolvedPlanFile.parentFile?.mkdirs()
+        resolvedPlanFile.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(plan)) + '\n', 'UTF-8')
+        logger.lifecycle("Wrote nightly plan: ${groupId}:${artifactId}:${publicationVersion} (repository=${repository}) -> ${resolvedPlanFile}")
+    }
+}
+
 apply from: rootProject.file('gradle/publish-artifact-validation.gradle')
 tasks.matching { it.name.startsWith('publish') }.configureEach { dependsOn tasks.named('validatePublishArtifact') }

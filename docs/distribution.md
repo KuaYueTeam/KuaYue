@@ -22,6 +22,14 @@ KUAYUE_DEVICE_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTe
 
 发行包包含 KuaYue 使用的 Micronaut 与 Lattice inject 运行时。Lattice 模组已重定位自己的注入框架，KuaYue 的这部分依赖继续随本模组打包。其他 Lattice 游戏模块、Create 和 LDLib 均由外部模组提供。
 
+## 发布与 CI
+
+`gradle/publication-channel.gradle` 按 Lattice 的仓库映射发布：`nightly` 对应 `https://maven.kycraft.cn/maven/nightly/`，`alpha`/`beta`/`rc` 对应 `.../maven/snapshots/`，`internal` 对应 `.../maven/internal/`，`release` 对应 `.../maven/releases/`。旧属性名 `kuayueMavenSnapshotUrl` / `kuayueMavenReleaseUrl` 会被明确拒绝。发行版本由 `kuayueChannel`、`mod_version` 和 `kuayueSourceSha` 的 12 位前缀生成；nightly POM 记录完整 `kuayue.sourceSha`、`kuayue.buildId` 与可选的 `kuayue.lattice.sourceSha`（由 `-PkuayueLatticeSourceSha=<40 位 SHA>` 提供，缺失不写）。
+
+`./gradlew :distribution:writeNightlyPlan -PkuayueNightlyPlanFile=<path>` 输出机器可读的 nightly 计划 JSON（`groupId`、`artifactId`、`version`、`repository`、`kuayueSha`、`latticeSha` 与可选 `latticeVersion`），供 CI 暂存、校验与发布脚本使用。构建出的归档固定文件顺序并去除文件时间戳，以支持可复现归档核对。
+
+GitHub Actions 由三部分组成：`KuaYue CI` 在 push 和 PR 上使用 `.github/ci/lattice.lock.json` 固定的 Lattice 源码提交验证并给出 `KuaYue CI Required` 门禁；`build nightly for KuaYue` 定时解析 `LatticeTeam/Lattice` 默认分支 HEAD，验证后在本地 Maven 暂存并由受信任 job 发布到 nightly 仓；`reuse-*.yml` 和 `.github/ci/` 脚本承载共享输入锁定、验证与发布校验。迁移期保留 `.github/workflows/build.yml`。
+
 `KUAYUE_RUN_DIR` 可指定普通开发运行的游戏目录。启用 `kuayueCircuitGameTests` 时，GameTest 使用 `distribution/build/circuit-game-test`，测试依赖和夹具不会进入发行 JAR。
 
 ## 检查范围
