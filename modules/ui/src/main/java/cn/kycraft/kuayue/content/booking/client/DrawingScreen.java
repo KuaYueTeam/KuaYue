@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
 import cn.kycraft.kuayue.content.booking.ComputerNetwork;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -90,6 +91,8 @@ final class DrawingScreen extends Screen {
 
     @Override public void render(GuiGraphics g, int x, int y, float t) {
         renderBackground(g, x, y, t);
+        int rim = Math.clamp(Math.min(left, 2 * top / 3), 0, 8);
+        if (rim >= 5) new ComputerSkin.Monitor(left, top, 300, 212, 1, rim).draw(g);
         TrsSkin.windowChrome(g, left, top, 300, 212);
         TrsSkin.modalTitleBar(g, left + 3, top + 3, 294, 19);
         TrsSkin.textIn(g, font, title.getString(), left + 10, top + 3, 19, TrsSkin.WHITE);

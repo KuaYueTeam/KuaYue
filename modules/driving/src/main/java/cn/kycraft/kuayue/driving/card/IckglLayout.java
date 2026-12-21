@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.driving.card;
 
 import static cn.kycraft.kuayue.driving.card.IckglPaint.*;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
 import cn.kycraft.kuayue.driving.client.OfficeIcon;
 
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
@@ -93,9 +94,11 @@ final class IckglLayout {
                 root,
                 List.of(),
                 size -> {
-                    scale = Math.min(size.width / (float) width, size.height / (float) height);
-                    offsetX = (size.width - width * scale) / 2;
-                    offsetY = (size.height - height * scale) / 2;
+                    var screen = ComputerSkin.Monitor.fit(size.width, size.height, width, height, false);
+                    scale = screen.scale();
+                    offsetX = screen.x();
+                    offsetY = screen.y();
+                    paint(root, p -> screen.draw(p.g));
                     desktop.layout(l -> l.left(offsetX).top(offsetY));
                     desktop.transform(t -> t.pivot(0, 0).scale(scale));
                     return size;
@@ -850,6 +853,14 @@ final class IckglLayout {
 
     double screenY(double y) {
         return offsetY + scale * y;
+    }
+
+    void afterInput(Runnable task) {
+        Minecraft.getInstance().tell(task);
+    }
+
+    boolean shiftDown() {
+        return net.minecraft.client.gui.screens.Screen.hasShiftDown();
     }
 
     boolean modalVisible() {

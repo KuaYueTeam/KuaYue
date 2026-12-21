@@ -67,7 +67,8 @@ final class KuaYueStopScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float tick) {
-        var viewport = KuaYueDesktop.viewport(width, height);
+        var viewport = KuaYueDesktop.monitor(width, height);
+        viewport.draw(g);
         var pose = g.pose();
         pose.pushPose();
         pose.translate(viewport.x(), viewport.y(), 0);

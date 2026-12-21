@@ -172,6 +172,7 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     private void enter() {
         inApp = awaitingMenu = refreshing = false;
         var mc = Minecraft.getInstance();
+        boolean wasWorld = world;
         world = ComputerSettings.world() && Constants.UI_BACKEND != null;
         if (!world) detach();
         if (session == null) session = new KuaYueOsSession(null, this);
@@ -184,7 +185,7 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             catch (RuntimeException e) { KuaYueOsRecovery.failedLaunch(session, null, session::restartAfterStop, e); }
         }
         if (world) {
-            if (current != null && (current.width != WIDTH || current.height != HEIGHT)) current.resize(mc, WIDTH, HEIGHT);
+            if (current != null && (!wasWorld || current.width != WIDTH || current.height != HEIGHT)) current.resize(mc, WIDTH, HEIGHT);
             width = WIDTH;
             height = HEIGHT;
             var backend = Constants.UI_BACKEND;
@@ -199,6 +200,10 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     }
 
     @Override public boolean isPauseScreen() { return false; }
+
+    static boolean hasPhysicalFrame() {
+        return focused != null && focused.world && !focused.inApp;
+    }
 
     static TicketOfficeComputerView activeView() {
         return focused != null && focused.world && focused.interactive() ? focused.view : null;

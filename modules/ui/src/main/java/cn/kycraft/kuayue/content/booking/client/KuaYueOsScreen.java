@@ -302,6 +302,7 @@ final class KuaYueOsScreen extends ModularUIScreen {
     }
 
     private void paint(GuiGraphics g, float partialTick) {
+        KuaYueDesktop.monitor(width, height).draw(g);
         int background = switch (page) {
             case BOOT -> startupTicks < bootMode.splashStart() ? TrsSkin.BLACK : TrsSkin.WHITE;
             case POWER_OFF -> TrsSkin.BLACK;

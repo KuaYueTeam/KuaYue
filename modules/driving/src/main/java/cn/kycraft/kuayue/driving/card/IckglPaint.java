@@ -23,6 +23,16 @@ final class IckglPaint {
         g.fill(x, y, x + w, y + h, color);
     }
 
+    void stroke(SurveyPlan.Pixel a, SurveyPlan.Pixel b, int color, int width) {
+        double dx = b.x() - a.x(), dy = b.y() - a.y();
+        var pose = g.pose();
+        pose.pushPose();
+        pose.translate(a.x(), a.y(), 0);
+        pose.mulPose(com.mojang.math.Axis.ZP.rotation((float) Math.atan2(dy, dx)));
+        fill(0, -width / 2, (int) Math.ceil(Math.hypot(dx, dy)), width, color);
+        pose.popPose();
+    }
+
     void line(int x, int y, int width, int color) {
         fill(x, y, width, 1, color);
     }

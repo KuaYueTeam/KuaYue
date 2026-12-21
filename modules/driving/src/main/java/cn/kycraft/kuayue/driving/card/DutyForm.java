@@ -147,8 +147,8 @@ final class DutyForm {
         var matching = session.matches(train);
         if (matching.size() == 1) fill(matching.getFirst());
         else if (!matching.isEmpty())
-            net.minecraft.client.Minecraft.getInstance()
-                    .tell(
+            ui
+                    .afterInput(
                             () -> {
                                 if (!ui.modalVisible()) pick(matching);
                             });

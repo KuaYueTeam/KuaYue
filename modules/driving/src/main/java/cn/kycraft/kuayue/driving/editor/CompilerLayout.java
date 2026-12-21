@@ -4,6 +4,7 @@ import static cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.*;
 import static cn.kycraft.kuayue.driving.editor.CompilerPaint.*;
 import static cn.kycraft.kuayue.driving.editor.CompilerWidgets.*;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
 import cn.kycraft.kuayue.driving.client.OfficeIcon;
 import cn.kycraft.kuayue.driving.data.*;
 import cn.kycraft.kuayue.driving.data.LkjProjectEdits.*;
@@ -108,9 +109,11 @@ final class CompilerLayout {
                 root,
                 List.of(),
                 size -> {
-                    scale = Math.min(size.width / (float) WIDTH, size.height / (float) HEIGHT);
-                    offsetX = (size.width - WIDTH * scale) / 2;
-                    offsetY = (size.height - HEIGHT * scale) / 2;
+                    var screen = ComputerSkin.Monitor.fit(size.width, size.height, WIDTH, HEIGHT, false);
+                    scale = screen.scale();
+                    offsetX = screen.x();
+                    offsetY = screen.y();
+                    paint(root, p -> screen.draw(p.g));
                     desktop.layout(l -> l.left(offsetX).top(offsetY));
                     desktop.transform(t -> t.pivot(0, 0).scale(scale));
                     return size;

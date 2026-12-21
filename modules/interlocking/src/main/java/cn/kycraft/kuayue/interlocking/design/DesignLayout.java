@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
@@ -60,6 +61,28 @@ final class DesignLayout {
 
     private ModularUI build() {
         var window = new EditorWindow(() -> root = new DesignWorkspace(this));
+        // Let LDLib lay out the editor and its dock targets inside the glass at native scale.
+        int rim = 8;
+        var monitor = new UIElement();
+        monitor.layout(
+                l ->
+                        l.widthPercent(100)
+                                .heightPercent(100)
+                                .paddingAll(rim)
+                                .paddingBottom(rim + rim / 2));
+        monitor.style(
+                s ->
+                        s.backgroundTexture(
+                                (g, mx, my, x, y, w, h, tick) ->
+                                        new ComputerSkin.Monitor(
+                                                        Math.round(x) + rim,
+                                                        Math.round(y) + rim,
+                                                        Math.round(w) - 2 * rim,
+                                                        Math.round(h) - 2 * rim - rim / 2,
+                                                        1,
+                                                        rim)
+                                                .draw(g)));
+        monitor.addChild(window);
         root.modes.shortcuts(window);
         library.install();
         trialPanel.install();
@@ -100,7 +123,7 @@ final class DesignLayout {
                 tree.layout(l -> l.flex(1).widthPercent(100)));
         root.addEventListener(UIEvents.TICK, e -> tick());
         return ModularUI.of(
-                        UI.of(window, com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager.GDP),
+                        UI.of(monitor, com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager.GDP),
                         player)
                 .shouldCloseOnKeyInventory(false);
     }

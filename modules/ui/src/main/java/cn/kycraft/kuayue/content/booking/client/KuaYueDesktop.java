@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
 import cn.kycraft.kuayue.content.booking.KuaYueFiles;
 
 import com.mojang.blaze3d.platform.NativeImage;
@@ -137,14 +138,19 @@ final class KuaYueDesktop {
     }
 
     static Viewport viewport(int width, int height) {
-        float fit = Math.min(width / (float) WIDTH, height / (float) HEIGHT);
-        float scale = fit < 1 ? fit : (float) Math.floor(fit);
-        return new Viewport(scale, Math.round((width - WIDTH * scale) / 2),
-                Math.round((height - HEIGHT * scale) / 2));
+        var screen = monitor(width, height);
+        return new Viewport(screen.scale(), screen.x(), screen.y());
+    }
+
+    static ComputerSkin.Monitor monitor(int width, int height) {
+        if (width == WIDTH && height == HEIGHT && TicketOfficeComputerPanel.hasPhysicalFrame())
+            return new ComputerSkin.Monitor(0, 0, WIDTH, HEIGHT, 1, 0);
+        return ComputerSkin.Monitor.fit(width, height, WIDTH, HEIGHT, true);
     }
 
     static void paintBehindWindow(GuiGraphics graphics, Font font, int width, int height, KuaYueOsSession session, KuaYueOsSession.Program active) {
-        Viewport viewport = viewport(width, height);
+        var viewport = monitor(width, height);
+        viewport.draw(graphics);
         var minecraft = Minecraft.getInstance();
         var window = minecraft.getWindow();
         double mouseX = minecraft.mouseHandler.xpos() * width / window.getScreenWidth();

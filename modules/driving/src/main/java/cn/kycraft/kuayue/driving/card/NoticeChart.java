@@ -8,7 +8,6 @@ import cn.kycraft.kuayue.driving.survey.NoticeSurvey;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 
-import net.minecraft.client.gui.screens.Screen;
 
 import java.util.*;
 
@@ -183,7 +182,7 @@ final class NoticeChart {
         plot.addEventListener(
                 UIEvents.TICK,
                 e -> {
-                    if (Double.isFinite(mousePixel) && free != Screen.hasShiftDown())
+                    if (Double.isFinite(mousePixel) && free != ui.shiftDown())
                         hover(mousePixel, mouseY);
                 });
         plot.addEventListener(
@@ -278,7 +277,7 @@ final class NoticeChart {
         error = "";
         mousePixel = x;
         mouseY = y;
-        free = Screen.hasShiftDown();
+        free = ui.shiftDown();
         if (y >= 216) cursor = axis.position(x - LEFT, !free);
         else {
             cursor = plan.nearest(x, y);
@@ -306,13 +305,7 @@ final class NoticeChart {
 
     private void stroke(
             IckglPaint p, SurveyPlan.Pixel a, SurveyPlan.Pixel b, int color, int width) {
-        double dx = b.x() - a.x(), dy = b.y() - a.y();
-        var pose = p.g.pose();
-        pose.pushPose();
-        pose.translate(a.x(), a.y(), 0);
-        pose.mulPose(com.mojang.math.Axis.ZP.rotation((float) Math.atan2(dy, dx)));
-        p.fill(0, -width / 2, (int) Math.ceil(Math.hypot(dx, dy)), width, color);
-        pose.popPose();
+        p.stroke(a, b, color, width);
     }
 
     private void draw(IckglPaint p) {
