@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation;
 import cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem;
 
@@ -25,7 +27,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
                 status == null || status.runtime() == null ? 0 : status.runtime().position();
         physical.session.panels.notices.tick(tick);
         physical.session.panels.notices.update(
-                notices, tick < unlockedUntil, position, System.currentTimeMillis() / 1000);
+                notices, tick < unlockedUntil, position, RailwayClock.millis() / 1000);
     }
 
     private boolean corrected;

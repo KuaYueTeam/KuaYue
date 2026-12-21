@@ -1,10 +1,11 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
-import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
 final class KuaYueTaskbar {
@@ -121,7 +122,7 @@ final class KuaYueTaskbar {
                 userX, BUTTON_Y, BUTTON_HEIGHT, TrsSkin.BLACK);
         boolean clockHover = contains(hoverX, CLOCK_X, CLOCK_WIDTH);
         paintTile(g, CLOCK_X, CLOCK_WIDTH, clockHover, clockHover && mouseDown);
-        TrsSkin.textInCentered(g, font, LocalTime.now().format(CLOCK), CLOCK_X + CLOCK_WIDTH / 2f,
+        TrsSkin.textInCentered(g, font, RailwayClock.time().format(CLOCK), CLOCK_X + CLOCK_WIDTH / 2f,
                 BUTTON_Y, BUTTON_HEIGHT, TrsSkin.BLACK);
 
         if (desktopHover) paintHint(g, font, DESKTOP_X, desktopActive ? "恢复窗口" : "返回桌面");

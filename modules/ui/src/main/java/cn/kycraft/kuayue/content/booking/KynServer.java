@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.EdgePointType;
@@ -57,7 +59,7 @@ public final class KynServer {
         var server = event.getServer();
         if (server.getTickCount() % 100 != 0 || server.getPlayerList().getPlayerCount() == 0) return;
         var archive = archive(server);
-        archive.publishOddity(System.currentTimeMillis());
+        archive.publishOddity(RailwayClock.millis());
         var stations = new HashSet<UUID>();
         for (var graph : Create.RAILWAYS.trackNetworks.values()) {
             for (var station : graph.getPoints(EdgePointType.STATION)) {
@@ -85,7 +87,7 @@ public final class KynServer {
         if (players.isOp(player.getGameProfile())) {
             var archive = archive(player.server);
             archive.updateMemorial(archive.mourning.death(player.getUUID(), player.getGameProfile().getName(),
-                    System.currentTimeMillis(), obituaryIncident(event.getSource())));
+                    RailwayClock.millis(), obituaryIncident(event.getSource())));
         } else if (event.getSource().is(TRAIN_DAMAGE)) archive(player.server).news(KynFeed.Kind.RUN_OVER, "");
     }
 
@@ -108,7 +110,7 @@ public final class KynServer {
     private static void respawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.isEndConquered() || !(event.getEntity() instanceof ServerPlayer player)) return;
         var archive = archive(player.server);
-        var followUp = archive.mourning.respawn(player.getUUID(), System.currentTimeMillis());
+        var followUp = archive.mourning.respawn(player.getUUID(), RailwayClock.millis());
         if (followUp != null) archive.updateMemorial(followUp);
     }
 
@@ -117,7 +119,7 @@ public final class KynServer {
     }
 
     public static void operatorChange(MinecraftServer server, GameProfile player, boolean added) {
-        recordModeration(server, player, System.currentTimeMillis(),
+        recordModeration(server, player, RailwayClock.millis(),
                 new KynModeration(added ? KynModeration.Action.GRANT : KynModeration.Action.REVOKE, false, "", "", 0));
     }
 
@@ -130,7 +132,7 @@ public final class KynServer {
     public static void playerKicked(CommandSourceStack source, GameProfile player, boolean admin, Component reason) {
         String text = reason.getContents() instanceof TranslatableContents translated
                 && "multiplayer.disconnect.kicked".equals(translated.getKey()) ? "" : reason.getString();
-        recordModeration(source.getServer(), player, System.currentTimeMillis(),
+        recordModeration(source.getServer(), player, RailwayClock.millis(),
                 new KynModeration(KynModeration.Action.KICK, admin, source.getTextName(), text, 0));
     }
 
@@ -171,7 +173,7 @@ public final class KynServer {
         KynFeed.write(snapshot, "news", archive.news);
         KynFeed.write(snapshot, "ads", archive.ads);
         KynFeed.write(snapshot, "posts", archive.posts);
-        KynFeed.write(snapshot, "mourning", archive.mourning.active(now));
+        KynFeed.write(snapshot, "mourning", archive.mourning.active(RailwayClock.millis()));
         return snapshot;
     }
 

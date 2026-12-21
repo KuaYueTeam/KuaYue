@@ -162,4 +162,16 @@ public final class SurveySnapshots {
                         })
                 .toList();
     }
+
+    /** Both services must cross the same physical boundary in the same heading. */
+    public static boolean connects(RailwaySnapshot.Part last, RailwaySnapshot.Part next) {
+        var a = last.source();
+        var b = next.source();
+        if (!a.service().line().equals(b.service().line()) || a.service().up() != b.service().up()
+                || !last.document().dimension().equals(next.document().dimension())
+                || !PaperNetwork.matches(a.endPoint(), b.startPoint())) return false;
+        var outgoing = a.path().getLast();
+        var incoming = b.path().getFirst();
+        return (outgoing.to() > outgoing.from()) == (incoming.to() > incoming.from());
+    }
 }

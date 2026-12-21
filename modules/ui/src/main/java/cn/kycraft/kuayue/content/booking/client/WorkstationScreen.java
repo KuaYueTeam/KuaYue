@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.client.BookingLedger.Reservation;
 import cn.kycraft.kuayue.content.booking.client.BookingLedger.ReservedLeg;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Fare;
@@ -869,7 +871,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         var legs = new ArrayList<ReservedLeg>();
         for (var leg : order.legs()) {
             LocalDate day = WorkstationData.parseDate(leg.date());
-            if (day.isBefore(LocalDate.now()) || day.isAfter(LocalDate.now().plusDays(os.data.horizon(order.legs().size() > 1, false)))) {
+            if (day.isBefore(RailwayClock.date()) || day.isAfter(RailwayClock.date().plusDays(os.data.horizon(order.legs().size() > 1, false)))) {
                 notice = "发车日期需在预售期内。";
                 return;
             }

@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -318,13 +320,13 @@ final class TicketOfficeModel {
     }
 
     static String today() {
-        java.time.LocalDate now = java.time.LocalDate.now();
+        java.time.LocalDate now = RailwayClock.date();
         return String.format(Locale.ROOT, "%04d%02d%02d", now.getYear(), now.getMonthValue(), now.getDayOfMonth());
     }
 
     /** Ten selling days around today, the window's F1 list. */
     static List<String> sellingDays() {
-        java.time.LocalDate now = java.time.LocalDate.now().minusDays(2);
+        java.time.LocalDate now = RailwayClock.date().minusDays(2);
         List<String> days = new ArrayList<>();
         for (int i = 0; i < 18; i++) {
             java.time.LocalDate day = now.plusDays(i);

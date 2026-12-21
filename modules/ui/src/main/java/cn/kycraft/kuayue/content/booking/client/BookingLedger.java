@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Issued;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Seat;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Train;
@@ -10,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 /** Client-side ticket records shared by the two preview windows. */
 final class BookingLedger {
@@ -100,7 +103,22 @@ final class BookingLedger {
         ticketEvent(EventKind.ISSUE, ticket, operator, station, 0);
     }
 
-    record OnlineOrder(String number, ReservedLeg leg, long expiresAt) {
+    private static final long HOLD_NANOS = 900_000_000_000L;
+    private final LongSupplier nanoTime;
+
+    BookingLedger() {
+        this(System::nanoTime);
+    }
+
+    BookingLedger(LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
+    }
+
+    long remainingSeconds(OnlineOrder order) {
+        return Math.max(0, Math.ceilDiv(order.expiresAtNanos() - nanoTime.getAsLong(), 1_000_000_000L));
+    }
+
+    record OnlineOrder(String number, ReservedLeg leg, long expiresAtNanos) {
         Seat seat() { return leg.seats().getFirst(); }
     }
 
@@ -108,7 +126,7 @@ final class BookingLedger {
 
     OnlineOrder onlineOrder(String user) {
         var order = onlineOrders.get(user);
-        if (order != null && order.expiresAt() <= System.currentTimeMillis()) {
+        if (order != null && remainingSeconds(order) == 0) {
             onlineOrders.remove(user);
             return null;
         }
@@ -120,7 +138,7 @@ final class BookingLedger {
         var seats = availableSeats(train, date, seatClass, 1);
         if (seats.isEmpty()) return null;
         var order = new OnlineOrder(nextOrderNumber(), new ReservedLeg(train, date, seatClass, seats),
-                System.currentTimeMillis() + 15 * 60_000L);
+                nanoTime.getAsLong() + HOLD_NANOS);
         onlineOrders.put(user, order);
         return order;
     }
@@ -188,7 +206,7 @@ final class BookingLedger {
             throw new IllegalArgumentException("该原票已退或已有待处理凭证。");
         }
         var voucher = new Voucher("YJ%06d".formatted(vouchers.size() + 1), reference, kind, reason, operator,
-                LocalDateTime.now(), false);
+                RailwayClock.now(), false);
         vouchers.add(voucher);
         events.add(new Event(voucher.time(), EventKind.VOUCHER, voucher.number(), "郑州", operator,
                 known == null ? "" : known.train(), kind.title, 1, 0, 0));
@@ -315,7 +333,7 @@ final class BookingLedger {
         if (!tickets.remove(ticket.number(), ticket)) return null;
         int ticketShift = issuedThisShift.remove(ticket) ? shift : -1;
         Refund refund = new Refund(ticket, reason, quota, Math.round(ticket.price() * 100), fee,
-                LocalTime.now(), ticketShift);
+                RailwayClock.time(), ticketShift);
         refunds.put(ticket.number(), refund);
         ticketEvent(EventKind.REFUND, ticket, operator, station, fee);
         return refund;
@@ -347,16 +365,16 @@ final class BookingLedger {
     List<Event> events() { return List.copyOf(events); }
 
     void recordAdministration(EventKind kind, String reference, String operator, String train, String action, int count) {
-        events.add(new Event(LocalDateTime.now(), kind, reference, "郑州", operator, train, action, count, 0, 0));
+        events.add(new Event(RailwayClock.now(), kind, reference, "郑州", operator, train, action, count, 0, 0));
     }
 
     private void ticketEvent(EventKind kind, Issued ticket, String operator, String station, long fee) {
-        events.add(new Event(LocalDateTime.now(), kind, ticket.number(), station, operator, ticket.train(),
+        events.add(new Event(RailwayClock.now(), kind, ticket.number(), station, operator, ticket.train(),
                 (ticket.state().startsWith("应急") ? "应急 " : "") + ticket.kind(), 1, Math.round(ticket.price() * 100), fee));
     }
 
     private void reservationEvent(EventKind kind, Reservation order) {
-        events.add(new Event(LocalDateTime.now(), kind, order.number(), "郑州", order.operator(),
+        events.add(new Event(RailwayClock.now(), kind, order.number(), "郑州", order.operator(),
                 order.legs().getFirst().train().number(), order.fareKind(), order.quantity(), Math.round(order.total() * 100), 0));
     }
 
@@ -399,10 +417,10 @@ final class BookingLedger {
 
     private java.util.stream.Stream<ReservedLeg> heldLegs(String train, String date, String from,
                                                          String to, String seatClass) {
-        long now = System.currentTimeMillis();
+        long now = nanoTime.getAsLong();
         var reserved = reservations.values().stream().filter(order -> !order.cancelled() && !order.appointment())
                 .flatMap(order -> order.legs().stream());
-        var online = onlineOrders.values().stream().filter(order -> order.expiresAt() > now).map(OnlineOrder::leg);
+        var online = onlineOrders.values().stream().filter(order -> order.expiresAtNanos() - now > 0).map(OnlineOrder::leg);
         return java.util.stream.Stream.concat(reserved, online)
                 .filter(leg -> leg.matches(date, train, from, to, seatClass));
     }
@@ -412,7 +430,7 @@ final class BookingLedger {
     }
 
     void nextShift(String operator, String station) {
-        events.add(new Event(LocalDateTime.now(), EventKind.SHIFT, Integer.toString(shift + 1), station, operator,
+        events.add(new Event(RailwayClock.now(), EventKind.SHIFT, Integer.toString(shift + 1), station, operator,
                 "", "", issuedThisShift.size(), issuedThisShift.stream().mapToLong(ticket -> Math.round(ticket.price() * 100)).sum(), 0));
         shift++;
         issuedThisShift.clear();

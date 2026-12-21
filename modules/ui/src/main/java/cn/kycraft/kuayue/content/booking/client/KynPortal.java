@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.KynFeed;
 import cn.kycraft.kuayue.content.booking.KynNetwork;
 
@@ -13,7 +15,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import org.lwjgl.glfw.GLFW;
 
-import java.time.LocalDate;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -170,7 +171,7 @@ final class KynPortal {
         TrsSkin.rect(g, 10, 85, 460, 3, tone(BLUE));
         TrsSkin.text(g, font, "◆ KYN", 18, 96, tone(INK));
         TrsSkin.text(g, font, mourning.isEmpty() ? "跨越铁路新闻与分类广告" : "谨致哀悼", 83, 96, tone(INK));
-        var today = LocalDate.now();
+        var today = RailwayClock.date();
         TrsSkin.textRight(g, font, today.getMonthValue() + " 月 " + today.getDayOfMonth() + " 日",
                 461, 96, tone(INK));
         TrsSkin.rect(g, 10, 113, 460, 15, tone(BLUE));

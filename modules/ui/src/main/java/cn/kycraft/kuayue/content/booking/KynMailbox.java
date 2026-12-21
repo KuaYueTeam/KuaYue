@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -115,7 +117,7 @@ final class KynMailbox extends SavedData {
         mail.putString("to", name);
         mail.putString("subject", subject);
         mail.putString("body", body);
-        mail.putLong("time", System.currentTimeMillis());
+        mail.putLong("time", RailwayClock.millis());
         inbox.add(mail);
 
         ListTag sent = folder(player.getUUID(), "sent");

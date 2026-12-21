@@ -1,9 +1,10 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.KynFeed;
 
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +21,7 @@ final class KynObituary {
 
     static List<String> paragraphs(KynFeed.Entry notice) {
         String name = notice.text() + "同志";
-        String date = DATE.format(Instant.ofEpochMilli(notice.time()).atZone(ZoneId.systemDefault()));
+        String date = DATE.format(Instant.ofEpochMilli(notice.time()).atZone(RailwayClock.ZONE));
         String incident = notice.incident().isEmpty() ? "" : notice.incident() + "，";
         var text = new ArrayList<String>();
         text.add("服务器管理员、共同游戏世界运行秩序的维护者" + name + "，于" + date

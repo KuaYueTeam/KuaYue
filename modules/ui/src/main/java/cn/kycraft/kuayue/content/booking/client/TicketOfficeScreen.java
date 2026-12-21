@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Fare;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Issued;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Seat;
@@ -675,7 +677,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         button(graphics, (nightShift ? "● " : "○ ") + "夜班[2]", x + 16, y + 36, 84, 18, true);
         button(graphics, (!nightShift ? "● " : "○ ") + "白班[3]", x + 16, y + 64, 84, 18, true);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = RailwayClock.now();
         String date = now.format(DateTimeFormatter.ofPattern("yyyy/MM/dd"));
         String time = now.format(DateTimeFormatter.ofPattern("HH:mm:ss"));
         TrsSkin.textInRight(graphics, font, "记账日期", x + 166, y + 30, 16, TrsSkin.BLACK);
@@ -821,7 +823,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
             TrsSkin.textIn(graphics, font, MENU_NAMES[index], x + 4, y + 1, MENU_H - 2, TrsSkin.BLACK);
             x += itemWidth + 2;
         }
-        String clock = LocalDateTime.now().format(DateTimeFormatter.ofPattern("MM月dd日HH:mm"));
+        String clock = RailwayClock.now().format(DateTimeFormatter.ofPattern("MM月dd日HH:mm"));
         TrsSkin.textInRight(graphics, font, clock, W - 8, y, MENU_H, TrsSkin.NAVY);
         TrsSkin.hline(graphics, 3, y + MENU_H, W - 6, TrsSkin.SILVER_DARK);
         TrsSkin.hline(graphics, 3, y + MENU_H + 1, W - 6, TrsSkin.WHITE);

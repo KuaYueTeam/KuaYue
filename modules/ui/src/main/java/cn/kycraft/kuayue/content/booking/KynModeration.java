@@ -1,9 +1,10 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import net.minecraft.nbt.CompoundTag;
 
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,7 +74,7 @@ public record KynModeration(Action action, boolean admin, String authority, Stri
         return List.copyOf(sections);
     }
 
-    private static String time(long value) { return TIME.format(Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault())); }
+    private static String time(long value) { return TIME.format(Instant.ofEpochMilli(value).atZone(RailwayClock.ZONE)); }
 
     CompoundTag save() {
         var tag = new CompoundTag();

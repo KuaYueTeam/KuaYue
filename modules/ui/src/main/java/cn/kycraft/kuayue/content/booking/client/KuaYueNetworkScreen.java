@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.KuaYueFiles;
 import cn.kycraft.kuayue.content.booking.KynFeed;
 import cn.kycraft.kuayue.content.booking.KynNetwork;
@@ -15,8 +17,6 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
-import java.time.LocalDate;
-import java.time.LocalTime;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -593,8 +593,8 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
             case "cls" -> lines.clear();
             case "ver" -> print("KuaYueOS2000 [版本 5.00]");
             case "echo" -> print(argument.isEmpty() ? "ECHO 处于打开状态。" : argument);
-            case "date" -> print(LocalDate.now().toString());
-            case "time" -> print(LocalTime.now().withNano(0).toString());
+            case "date" -> print(RailwayClock.date().toString());
+            case "time" -> print(RailwayClock.time().withNano(0).toString());
             case "whoami" -> print(os.user);
             case "exit" -> onClose();
             case "dir", "cd", "type", "tree", "mkdir", "md", "rmdir", "rd", "del", "erase",

@@ -1,4 +1,6 @@
 package cn.kycraft.kuayue.content.booking.client;
+
+import cn.kycraft.kuayue.time.RailwayClock;
 import cn.kycraft.kuayue.content.booking.OutlinkAddress;
 
 import cn.kycraft.kuayue.content.booking.KynNetwork;
@@ -16,7 +18,6 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import org.lwjgl.glfw.GLFW;
 
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -225,7 +226,7 @@ final class KynMailScreen extends Screen implements KuaYueOsSession.Window {
             if (!item.getBoolean("read")) TrsSkin.rect(g, 126, y + 5, 4, 4, selected ? TrsSkin.WHITE : 0xFF3159A2);
             TrsSkin.textIn(g, font, font.plainSubstrByWidth(peer(item), 80), 134, y, ROW, ink);
             TrsSkin.textIn(g, font, font.plainSubstrByWidth(item.getString("subject"), windowWidth - 305), 220, y, ROW, ink);
-            String time = DATE.format(Instant.ofEpochMilli(item.getLong("time")).atZone(ZoneId.systemDefault()));
+            String time = DATE.format(Instant.ofEpochMilli(item.getLong("time")).atZone(RailwayClock.ZONE));
             TrsSkin.textIn(g, font, time, windowWidth - 76, y, ROW, ink);
         }
 

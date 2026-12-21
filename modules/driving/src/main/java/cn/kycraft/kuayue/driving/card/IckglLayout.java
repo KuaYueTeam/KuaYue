@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving.card;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import static cn.kycraft.kuayue.driving.card.IckglPaint.*;
 
 import cn.kycraft.kuayue.client.ui.ComputerSkin;
@@ -119,7 +121,7 @@ final class IckglLayout {
                     p.bevel(3, 471, 646, 16, true);
                     p.fit(I18n.get("screen.kuayue.card.version_4_1_0_0"), 5, 474, 190, BLACK);
                     p.fit(
-                            java.time.LocalDateTime.now(cn.kycraft.kuayue.driving.LkjNotices.ZONE)
+                            RailwayClock.now()
                                     .format(
                                             java.time.format.DateTimeFormatter.ofPattern(
                                                     "yyyy-MM-dd   HH:mm:ss")),

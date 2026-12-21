@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.storage.WorkFiles;
 import cn.kycraft.kuayue.driving.card.DutyCard;
 
@@ -370,7 +372,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             memory.runtime.notices(
                     memory.notices,
                     state.settings.get(LkjSettings.Field.CATEGORY).equals("1"),
-                    java.time.LocalDateTime.now(LkjNotices.ZONE));
+                    RailwayClock.now());
     }
 
     LkjRuntime.Result applySettings(UUID display, LkjSettings settings, DutyCard duty) {
@@ -1065,7 +1067,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             m.runtime.notices(
                     m.notices,
                     m.state.settings.get(LkjSettings.Field.CATEGORY).equals("1"),
-                    java.time.LocalDateTime.now(LkjNotices.ZONE));
+                    RailwayClock.now());
         return m;
     }
 

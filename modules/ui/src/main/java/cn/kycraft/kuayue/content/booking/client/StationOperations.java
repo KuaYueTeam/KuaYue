@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.client.BookingLedger.Event;
 import cn.kycraft.kuayue.content.booking.client.BookingLedger.EventKind;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Train;
@@ -76,7 +78,7 @@ final class StationOperations {
 
     void send(String operator, String window, String text) {
         if (window.isBlank() || text.isBlank()) throw new IllegalArgumentException("请填写接收窗口和消息。");
-        messages.add(new Message(LocalDateTime.now(), operator, window, text));
+        messages.add(new Message(RailwayClock.now(), operator, window, text));
     }
 
     private static RouteKey key(Route route) {
@@ -254,7 +256,7 @@ final class StationOperations {
             }
             throw e;
         }
-        exports.add(new Export(LocalDateTime.now(), report.title, station, date, batch));
+        exports.add(new Export(RailwayClock.now(), report.title, station, date, batch));
         return batch;
     }
 

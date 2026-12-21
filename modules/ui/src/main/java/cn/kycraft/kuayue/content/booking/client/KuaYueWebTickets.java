@@ -199,8 +199,8 @@ final class KuaYueWebTickets {
         var leg = payment.leg();
         TrsSkin.text(g, font, leg.date() + "   " + leg.train().number() + "   " + leg.seatClass(), 35, 191, INK);
         TrsSkin.text(g, font, "应付  ¥" + formatMoney(payment.seat().price()), 35, 214, INK);
-        long seconds = Math.max(0, (payment.expiresAt() - System.currentTimeMillis() + 999) / 1000);
-        TrsSkin.text(g, font, seconds == 0 ? "订单已超时" : "席位保留  %02d:%02d".formatted(seconds / 60, seconds % 60),
+        long seconds = os.ledger.remainingSeconds(payment);
+        TrsSkin.text(g, font, seconds == 0 ? "订单已超时" : "席位保留  " + seconds + " 现实秒",
                 35, 235, INK);
         action(g, font, "取消订单", 22, 274, 74, false);
         action(g, font, "模拟支付", 369, 274, 83, true);

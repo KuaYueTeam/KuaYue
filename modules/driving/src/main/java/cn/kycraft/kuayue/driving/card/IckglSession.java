@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving.card;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.driving.data.LkjData.LineDirection;
 import cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation;
 import cn.kycraft.kuayue.driving.survey.NoticeSurvey;
@@ -517,7 +519,7 @@ public final class IckglSession {
         int number = notices.stream().mapToInt(IckglNotice::command).max().orElse(0) + 1;
         if (!remote) return referenceNotices().getFirst().edit(0, "" + number);
         var time =
-                LocalDateTime.now(cn.kycraft.kuayue.driving.LkjNotices.ZONE)
+                RailwayClock.now()
                         .withSecond(0)
                         .withNano(0);
         var pt = new IckglNotice.Point(BigDecimal.ZERO, false, "");

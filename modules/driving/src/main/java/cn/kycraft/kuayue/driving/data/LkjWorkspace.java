@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving.data;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.driving.card.*;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport;
 import cn.kycraft.kuayue.driving.survey.NoticeSurvey;
@@ -694,7 +696,7 @@ public final class LkjWorkspace {
             host.validateCard();
             if (writing) {
                 var bytes = volume.read(directory + "/" + current);
-                host.writeCard(new WorkFiles.Entry(current, bytes, System.currentTimeMillis()));
+                host.writeCard(new WorkFiles.Entry(current, bytes, RailwayClock.millis()));
             } else {
                 var file =
                         host.readCard(current)

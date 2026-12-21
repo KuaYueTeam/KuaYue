@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -45,7 +47,7 @@ public final class KynFeed {
         }
 
         Entry(Kind kind, String text) {
-            this(UUID.randomUUID().toString(), kind, clean(text, 140), System.currentTimeMillis(), null, 0);
+            this(UUID.randomUUID().toString(), kind, clean(text, 140), RailwayClock.millis(), null, 0);
         }
 
         public String headline() {

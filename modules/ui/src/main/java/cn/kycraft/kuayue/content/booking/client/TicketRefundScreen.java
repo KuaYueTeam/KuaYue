@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.client.BookingLedger.Refund;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Issued;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
@@ -12,7 +14,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -189,7 +190,7 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
             case REPORT -> "退票报告";
         };
         TrsSkin.textIn(g, font, title + "   郑州站 101号窗口", 10, 3, 16, TrsSkin.WHITE);
-        TrsSkin.textInRight(g, font, LocalDateTime.now().format(DateTimeFormatter.ofPattern("MM月dd日 HH:mm")),
+        TrsSkin.textInRight(g, font, RailwayClock.now().format(DateTimeFormatter.ofPattern("MM月dd日 HH:mm")),
                 os == null ? W - 10 : W - 46, 3, 16, TrsSkin.WHITE);
         if (os != null) {
             KuaYueDesktop.paintWindowButtons(g, font, W, maximized);

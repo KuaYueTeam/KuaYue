@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.client.BookingLedger.Reservation;
 import cn.kycraft.kuayue.content.booking.client.BookingLedger.ReservedLeg;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Seat;
@@ -424,7 +426,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
         } catch (DateTimeParseException | NumberFormatException e) {
             return fail("请输入有效日期（YYYYMMDD）和票数。");
         }
-        if (travel.isBefore(LocalDate.now()) || count < 1 || count > 20) return fail("日期不能早于今天，票数应为 1～20。");
+        if (travel.isBefore(RailwayClock.date()) || count < 1 || count > 20) return fail("日期不能早于今天，票数应为 1～20。");
         if (value(Field.CONTRACT).isBlank() || value(Field.PICKUP).isBlank()) return fail("请填写合同号和取票点。");
         String from = station(Field.FROM);
         String to = station(Field.TO);
@@ -443,10 +445,10 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
             return fail("铺位数量不能超过票数，铺位调整用于占座硬卧票。");
         }
         boolean through = mode != 0;
-        if (travel.isAfter(LocalDate.now().plusDays(os.data.horizon(through, true)))) {
+        if (travel.isAfter(RailwayClock.date().plusDays(os.data.horizon(through, true)))) {
             return fail("发车日期超出可预约范围。");
         }
-        boolean appointment = travel.isAfter(LocalDate.now().plusDays(os.data.horizon(through, false)));
+        boolean appointment = travel.isAfter(RailwayClock.date().plusDays(os.data.horizon(through, false)));
         boolean withoutSeats = appointment || fare == FareKind.FREE;
         var legs = new ArrayList<ReservedLeg>();
         var firstLeg = leg(first, travel, seatClass, count, withoutSeats);

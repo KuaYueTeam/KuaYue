@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.KuaYueFiles;
 
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
@@ -778,7 +780,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     }
 
     private void insertTimestamp() {
-        String stamp = java.time.LocalDateTime.now()
+        String stamp = RailwayClock.now()
                 .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm yyyy-MM-dd"));
         text.replace(cursor, cursor, stamp);
         cursor += stamp.length();

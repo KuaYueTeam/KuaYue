@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Fare;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Train;
 
@@ -46,7 +48,7 @@ final class StationAdministration {
     List<Remittance> remittances() { return List.copyOf(remittances); }
 
     void savePlan(Plan previous, String date, Train train, Fare fare, int quota, String usage, String operator) {
-        if (WorkstationData.parseDate(date).isBefore(LocalDate.now())) throw new IllegalArgumentException("不能修改已经过去的发车日期。");
+        if (WorkstationData.parseDate(date).isBefore(RailwayClock.date())) throw new IllegalArgumentException("不能修改已经过去的发车日期。");
         if (quota < 0 || quota > fare.remaining() || usage.isBlank()) throw new IllegalArgumentException("用途或计划票额无效。");
         if (previous == null) {
             plans.add(new Plan("P%06d".formatted(sequence++), date, train, fare, quota, usage, operator, PlanStatus.DRAFT, null));
@@ -60,7 +62,7 @@ final class StationAdministration {
     void apply(Plan plan) {
         int index = plans.indexOf(plan);
         if (index < 0 || plan.status() != PlanStatus.DRAFT) throw new IllegalArgumentException("请选择草稿计划。");
-        if (WorkstationData.parseDate(plan.date()).isBefore(LocalDate.now())) throw new IllegalArgumentException("计划发车日期已过。");
+        if (WorkstationData.parseDate(plan.date()).isBefore(RailwayClock.date())) throw new IllegalArgumentException("计划发车日期已过。");
         if (plans.stream().anyMatch(other -> other.status() == PlanStatus.ACTIVE && other.date().equals(plan.date())
                 && other.train().equals(plan.train()) && other.fare().equals(plan.fare()))) {
             throw new IllegalArgumentException("该区间席别已有生效计划。");
@@ -148,7 +150,7 @@ final class StationAdministration {
     void settle(String operator, String shift, int tickets, long expected, long cash, long nonCash,
                 long received, boolean emergency) {
         var issued = ledger.issuedThisShift;
-        settlements.add(new Settlement(LocalDateTime.now(), operator, "101", shift,
+        settlements.add(new Settlement(RailwayClock.now(), operator, "101", shift,
                 issued.isEmpty() ? "" : issued.getFirst().number(), issued.isEmpty() ? "" : issued.getLast().number(),
                 tickets, expected, cash, nonCash, received, emergency));
     }
@@ -160,6 +162,6 @@ final class StationAdministration {
         }
         if (amount != settlement.cash() && note.isBlank()) throw new IllegalArgumentException("解款与现金数不同，请录入差额说明。");
         remittances.add(new Remittance("JK%06d".formatted(remittances.size() + 1), settlement,
-                LocalDateTime.now(), clerk, amount, note));
+                RailwayClock.now(), clerk, amount, note));
     }
 }

@@ -7,7 +7,7 @@ import cn.kycraft.kuayue.driving.LkjMaintenance;
 import net.minecraft.client.gui.GuiGraphics;
 
 import java.time.Instant;
-import java.time.ZoneOffset;
+import cn.kycraft.kuayue.time.RailwayClock;
 import java.time.format.DateTimeFormatter;
 import java.util.function.BiConsumer;
 
@@ -20,7 +20,7 @@ final class LkjMaintenanceLayout {
             DARK = 0xff575757;
     private static final int[] BUTTON_Y = {72, 97, 172, 197, 222, 247, 272, 430};
     private static final DateTimeFormatter DATE =
-            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneOffset.UTC);
+            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(RailwayClock.ZONE);
 
     static void draw(GuiGraphics g, LkjMaintenance.View v) {
         g.pose().pushPose();

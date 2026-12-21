@@ -1,9 +1,10 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
-import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -19,14 +20,14 @@ final class KuaYueCalendar {
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("yyyy年M月", Locale.CHINA);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA);
 
-    private YearMonth month = YearMonth.now();
+    private YearMonth month = YearMonth.from(RailwayClock.date());
 
     void open() {
-        month = YearMonth.now();
+        month = YearMonth.from(RailwayClock.date());
     }
 
     void paint(GuiGraphics g, Font font, TrsSkin.ButtonPress press, float x, float y) {
-        var today = LocalDate.now();
+        var today = RailwayClock.date();
         TrsSkin.windowChrome(g, X, Y, WIDTH, HEIGHT);
         TrsSkin.titleBar(g, X + 2, Y + 2, WIDTH - 4, 16, true);
         TrsSkin.textIn(g, font, "日期和时间", X + 8, Y + 2, 16, TrsSkin.WHITE);

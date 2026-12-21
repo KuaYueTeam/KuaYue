@@ -40,6 +40,7 @@ final class KuaYueOsSession {
             if (equals(EDITOR)) return Software.DMKF;
             if (equals(CARD)) return Software.THINKER;
             if (equals(DESIGN)) return Software.DESIGN;
+            if (equals(TIMETABLE)) return Software.TIMETABLE;
             return TICKET_PROGRAMS.contains(this) ? Software.TRS : null;
         }
 
@@ -117,12 +118,13 @@ final class KuaYueOsSession {
     static final Program CARD = professional("thinker", "跨越 IC 卡管理", 2);
     static final Program DESIGN = professional("design", "6502 联锁设计台", 3);
     static final Program SCANNER = professional("scanner", "扫描与打印", 4);
+    static final Program TIMETABLE = professional("timetable", "列车运行图编制", 6);
 
     private static final Set<Program> TICKET_PROGRAMS = Set.of(SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
             DATA_MAINTENANCE, GENERAL_QUERY, ROUTES, MONITOR, FLASH_REPORT, E_REPORTS, PLANS, TICKET_STOCK,
             FRONT_AUDIT, REVENUE, EMERGENCY);
 
-    static final List<Program> BUILT_INS = List.of(EDITOR, CARD, DESIGN, SCANNER, SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
+    static final List<Program> BUILT_INS = List.of(EDITOR, CARD, DESIGN, SCANNER, TIMETABLE, SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
             DATA_MAINTENANCE, GENERAL_QUERY, ROUTES, MONITOR, FLASH_REPORT, E_REPORTS,
             PLANS, TICKET_STOCK, FRONT_AUDIT, REVENUE, EMERGENCY, COMPUTER, RECYCLE, FILE_MANAGER, NOTEPAD, PAINT, WEB, CONTROL_PANEL, CMD, MESSENGER, MAIL, MINEFIELD, SNAKE);
 
@@ -356,6 +358,7 @@ final class KuaYueOsSession {
         if (entry.kind() == KuaYueFiles.Kind.RAIL && monitor != null) {
             var path = entry.content();
             if (path.startsWith(ComputerNetwork.SCANS)) monitor.choose(path);
+            else if (path.startsWith("运行图/")) open(TIMETABLE);
             else if (path.startsWith("联锁设计/") || path.startsWith("组合模板/") || path.startsWith("组合交换/")) open(DESIGN);
             else if (path.contains("2KDATA.")) open(CARD);
             else open(EDITOR);
