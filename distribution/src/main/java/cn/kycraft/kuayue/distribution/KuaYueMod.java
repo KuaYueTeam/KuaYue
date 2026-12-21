@@ -1,6 +1,8 @@
 package cn.kycraft.kuayue.distribution;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.notice.NightlyNoticeNetwork;
+import cn.kycraft.kuayue.notice.NightlyNoticeServerEvents;
 import cn.kycraft.kuayue.packs.bootstrap.KuaYueContentRegistrationProvider;
 import cn.kycraft.kuayue.packs.bootstrap.KuaYuePackBootstrap;
 import cn.kycraft.kuayue.packs.network.PackSetConfigurationGate;
@@ -15,7 +17,9 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddPackFindersEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 @Mod(KuaYue.MODID)
@@ -23,6 +27,11 @@ public final class KuaYueMod {
     public KuaYueMod(IEventBus modEventBus, ModContainer modContainer) {
         modEventBus.addListener(
                 RegisterPayloadHandlersEvent.class, PackSetConfigurationGate::registerPayloads);
+        modEventBus.addListener(
+                RegisterPayloadHandlersEvent.class, NightlyNoticeNetwork::registerPayloads);
+        NeoForge.EVENT_BUS.addListener(
+                PlayerEvent.PlayerLoggedInEvent.class,
+                NightlyNoticeServerEvents::onPlayerLoggedIn);
         KuaYuePackBootstrap.initialize(FMLPaths.GAMEDIR.get(), modContainer, modEventBus);
         DataDrivenRegistrationProviders.install(
                 KuaYue.MODID, KuaYueContentRegistrationProvider::build);
