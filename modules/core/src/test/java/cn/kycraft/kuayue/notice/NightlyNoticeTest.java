@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NightlyNoticeTest {
     @Test
     void detectsNightlyBuildsFromVersionSuffix() {
+        assertTrue(NightlyNotice.isNightlyVersion("2.0.0-nightly-20261221-0123456789ab"));
         assertTrue(NightlyNotice.isNightlyVersion("2.0.0-nightly-0123456789ab"));
+        assertTrue(NightlyNotice.isNightlyVersion("2.0.0-nightly-20261221-local"));
         assertTrue(NightlyNotice.isNightlyVersion("2.0.0-nightly-local"));
         assertTrue(NightlyNotice.isNightlyVersion("3.4.5-nightly-deadbeef0000"));
     }

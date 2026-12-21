@@ -114,6 +114,13 @@ jobs:
                 f"lattice={lock['latticeRepository']} ref={refs['latticeRef']} sha={lattice_sha}")
           PY
 
+      - name: Resolve UTC nightly build date
+        id: nightly_date
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
       - name: Checkout Lattice
         if: ${{ steps.lock.outputs.policy != 'maven' }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -214,13 +221,14 @@ jobs:
         env:
           POLICY: ${{ steps.lock.outputs.policy }}
           KUAYUE_SHA: ${{ steps.lock.outputs['kuayue-sha'] }}
+          NIGHTLY_DATE: ${{ steps.nightly_date.outputs.date }}
           LATTICE_SHA: ${{ steps.lock.outputs['lattice-sha'] }}
           LATTICE_VERSION: ${{ steps.lock.outputs['lattice-maven-version'] }}
           LATTICE_URL: ${{ steps.lock.outputs['lattice-maven-url'] }}
         run: |
           set -euo pipefail
           source_args=(-PlatticeMavenLocal=false)
-          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA")
+          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA" "-PkuayueNightlyDate=$NIGHTLY_DATE")
           if [ "$POLICY" = "maven" ]; then
             source_args+=(-PlatticeDependencyMode=off "-PlatticeVersion=$LATTICE_VERSION" "-PlatticeMavenUrl=$LATTICE_URL")
             version_args+=("-PkuayueLatticeVersion=$LATTICE_VERSION")
@@ -247,6 +255,7 @@ jobs:
         env:
           POLICY: ${{ steps.lock.outputs.policy }}
           KUAYUE_SHA: ${{ steps.lock.outputs['kuayue-sha'] }}
+          NIGHTLY_DATE: ${{ steps.nightly_date.outputs.date }}
           LATTICE_SHA: ${{ steps.lock.outputs['lattice-sha'] }}
           LATTICE_VERSION: ${{ steps.lock.outputs['lattice-maven-version'] }}
           LATTICE_URL: ${{ steps.lock.outputs['lattice-maven-url'] }}
@@ -254,7 +263,7 @@ jobs:
         run: |
           set -euo pipefail
           source_args=(-PlatticeMavenLocal=false)
-          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA")
+          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA" "-PkuayueNightlyDate=$NIGHTLY_DATE")
           if [ "$POLICY" = "maven" ]; then
             source_args+=(-PlatticeDependencyMode=off "-PlatticeVersion=$LATTICE_VERSION" "-PlatticeMavenUrl=$LATTICE_URL")
             version_args+=("-PkuayueLatticeVersion=$LATTICE_VERSION")
@@ -275,13 +284,14 @@ jobs:
         env:
           POLICY: ${{ steps.lock.outputs.policy }}
           KUAYUE_SHA: ${{ steps.lock.outputs['kuayue-sha'] }}
+          NIGHTLY_DATE: ${{ steps.nightly_date.outputs.date }}
           LATTICE_SHA: ${{ steps.lock.outputs['lattice-sha'] }}
           LATTICE_VERSION: ${{ steps.lock.outputs['lattice-maven-version'] }}
           LATTICE_URL: ${{ steps.lock.outputs['lattice-maven-url'] }}
         run: |
           set -euo pipefail
           source_args=(-PlatticeMavenLocal=false)
-          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA")
+          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA" "-PkuayueNightlyDate=$NIGHTLY_DATE")
           if [ "$POLICY" = "maven" ]; then
             source_args+=(-PlatticeDependencyMode=off "-PlatticeVersion=$LATTICE_VERSION" "-PlatticeMavenUrl=$LATTICE_URL")
             version_args+=("-PkuayueLatticeVersion=$LATTICE_VERSION")
@@ -299,6 +309,7 @@ jobs:
         env:
           POLICY: ${{ steps.lock.outputs.policy }}
           KUAYUE_SHA: ${{ steps.lock.outputs['kuayue-sha'] }}
+          NIGHTLY_DATE: ${{ steps.nightly_date.outputs.date }}
           LATTICE_SHA: ${{ steps.lock.outputs['lattice-sha'] }}
           LATTICE_VERSION: ${{ steps.lock.outputs['lattice-maven-version'] }}
           LATTICE_URL: ${{ steps.lock.outputs['lattice-maven-url'] }}
@@ -306,7 +317,7 @@ jobs:
         run: |
           set -euo pipefail
           source_args=(-PlatticeMavenLocal=false)
-          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA")
+          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA" "-PkuayueNightlyDate=$NIGHTLY_DATE")
           if [ "$POLICY" = "maven" ]; then
             source_args+=(-PlatticeDependencyMode=off "-PlatticeVersion=$LATTICE_VERSION" "-PlatticeMavenUrl=$LATTICE_URL")
             version_args+=("-PkuayueLatticeVersion=$LATTICE_VERSION")
@@ -325,6 +336,7 @@ jobs:
         env:
           POLICY: ${{ steps.lock.outputs.policy }}
           KUAYUE_SHA: ${{ steps.lock.outputs['kuayue-sha'] }}
+          NIGHTLY_DATE: ${{ steps.nightly_date.outputs.date }}
           LATTICE_SHA: ${{ steps.lock.outputs['lattice-sha'] }}
           LATTICE_VERSION: ${{ steps.lock.outputs['lattice-maven-version'] }}
           LATTICE_URL: ${{ steps.lock.outputs['lattice-maven-url'] }}
@@ -335,7 +347,7 @@ jobs:
         run: |
           set -euo pipefail
           source_args=(-PlatticeMavenLocal=false)
-          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA")
+          version_args=(-PkuayueChannel=nightly "-PkuayueSourceSha=$KUAYUE_SHA" "-PkuayueBuildId=$KUAYUE_SHA" "-PkuayueLatticeSourceSha=$LATTICE_SHA" "-PkuayueNightlyDate=$NIGHTLY_DATE")
           if [ "$POLICY" = "maven" ]; then
             source_args+=(-PlatticeDependencyMode=off "-PlatticeVersion=$LATTICE_VERSION" "-PlatticeMavenUrl=$LATTICE_URL")
             version_args+=("-PkuayueLatticeVersion=$LATTICE_VERSION")

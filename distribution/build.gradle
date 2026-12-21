@@ -330,6 +330,7 @@ tasks.register('writeNightlyPlan') {
     def groupId = project.ext.kuayuePublicationGroupId
     def artifactId = project.ext.kuayuePublicationArtifactId
     def publicationVersion = project.ext.kuayuePublicationVersion
+    def nightlyDate = project.ext.kuayuePublicationNightlyDate
     def latticeVersion = project.ext.kuayuePublicationLatticeVersion
     def resolvedPlanFile = planFileValue ? rootProject.file(planFileValue) : null
     doLast {
@@ -351,13 +352,14 @@ tasks.register('writeNightlyPlan') {
         if (!groupId || !artifactId) {
             throw new GradleException('mod_group_id and mod_id are required to write the nightly plan.')
         }
-        def plan = [schema    : 1,
-                    groupId   : groupId,
-                    artifactId: artifactId,
-                    version   : publicationVersion,
-                    repository: repository,
-                    kuayueSha : kuayueSha,
-                    latticeSha: latticeSha]
+        def plan = [schema     : 1,
+                    groupId    : groupId,
+                    artifactId : artifactId,
+                    version    : publicationVersion,
+                    nightlyDate: nightlyDate,
+                    repository : repository,
+                    kuayueSha  : kuayueSha,
+                    latticeSha : latticeSha]
         if (latticeVersion) {
             plan.latticeVersion = latticeVersion
         }

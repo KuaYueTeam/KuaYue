@@ -37,7 +37,8 @@ REPOSITORY_ID = 'nightly'
 GROUP_ID = 'cn.kycraft.kuayue'
 ARTIFACT_ID = 'kuayue'
 POLICIES = ('pinned-source', 'default-head', 'maven')
-VERSION_RE = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+-nightly-[0-9a-f]{12}$')
+VERSION_RE = re.compile(r'^([0-9]+\.[0-9]+\.[0-9]+)-nightly-([0-9]{8})-([0-9a-f]{12})$')
+BUILD_DATE_RE = re.compile(r'^[0-9]{8}$')
 SHA_RE = re.compile(r'^[0-9a-f]{40}$')
 DIGEST_RE = re.compile(r'^[0-9a-f]{64}$')
 REPOSITORY_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
@@ -165,8 +166,27 @@ def version_key(value):
     return base, ranks[match[4]], serial
 
 
+def validate_build_date(value, label='nightly build date'):
+    if not isinstance(value, str) or not BUILD_DATE_RE.fullmatch(value):
+        raise PublicationError(f'{label} must be an 8-digit UTC date in YYYYMMDD format')
+    try:
+        datetime.strptime(value, '%Y%m%d')
+    except ValueError as error:
+        raise PublicationError(f'{label} must be a valid calendar date') from error
+    return value
+
+
 def is_nightly_version(value):
-    return isinstance(value, str) and VERSION_RE.fullmatch(value) is not None
+    if not isinstance(value, str):
+        return False
+    match = VERSION_RE.fullmatch(value)
+    if match is None:
+        return False
+    try:
+        validate_build_date(match.group(2))
+    except PublicationError:
+        return False
+    return True
 
 
 def artifact_directory(group_id, artifact_id, version):
@@ -417,12 +437,16 @@ def validate_manifest(manifest):
     if manifest.get('groupId') != GROUP_ID or manifest.get('artifactId') != ARTIFACT_ID:
         raise PublicationError('Nightly bundle manifest has unexpected Maven coordinates')
     version = manifest.get('version')
-    if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
+    match = VERSION_RE.fullmatch(version) if isinstance(version, str) else None
+    if match is None:
         raise PublicationError('Nightly bundle manifest has an invalid version')
+    validate_build_date(match.group(2), 'manifest version build date')
     kuayue_sha = validate_sha(manifest.get('kuayueSha'), 'manifest kuayueSha')
     lattice_sha = validate_sha(manifest.get('latticeSha'), 'manifest latticeSha')
-    if version != f"{version.split('-nightly-')[0]}-nightly-{kuayue_sha[:12]}":
+    if match.group(3) != kuayue_sha[:12]:
         raise PublicationError('Nightly version does not match the KuaYue source SHA')
+    if 'nightlyDate' in manifest and manifest['nightlyDate'] != match.group(2):
+        raise PublicationError('Nightly manifest build date does not match the version')
     if manifest.get('repository') != REPOSITORY_ID:
         raise PublicationError('Nightly bundle manifest targets an unexpected repository')
     policy = manifest.get('policy')

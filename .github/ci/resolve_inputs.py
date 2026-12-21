@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from datetime import datetime
 from pathlib import Path
 
 SCHEMA = 1
@@ -32,6 +33,8 @@ SHA_INPUT_RE = re.compile(r'^[0-9a-fA-F]{40}$')
 SHA_RE = re.compile(r'^[0-9a-f]{40}$')
 REPOSITORY_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 VERSION_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+-]*$')
+NIGHTLY_VERSION_RE = re.compile(r'^([0-9]+\.[0-9]+\.[0-9]+)-(?:nightly|internal)-([0-9]{8})-([0-9a-f]{12})$')
+NIGHTLY_CHANNEL_PREFIX_RE = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+-(?:nightly|internal)(?:$|[-.].*)')
 LOCK_ARTIFACT_MAX_BYTES = 1024 * 1024
 
 
@@ -86,7 +89,16 @@ def validate_text(value, label, limit=200):
 def validate_version(value, label='latticeVersion'):
     if not isinstance(value, str) or not VERSION_RE.fullmatch(value.strip()):
         raise ResolveError(f'{label} must be a valid Maven version token')
-    return value.strip()
+    value = value.strip()
+    if NIGHTLY_CHANNEL_PREFIX_RE.fullmatch(value):
+        match = NIGHTLY_VERSION_RE.fullmatch(value)
+        if match is None:
+            raise ResolveError(f'{label} must use the YYYYMMDD-<sha12> nightly/internal version format')
+        try:
+            datetime.strptime(match.group(2), '%Y%m%d')
+        except ValueError as error:
+            raise ResolveError(f'{label} contains an invalid UTC build date') from error
+    return value
 
 
 def validate_maven_url(value, label='latticeMavenUrl'):

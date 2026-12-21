@@ -171,15 +171,25 @@ class ResolveInputsTests(unittest.TestCase):
             ri.resolve_default_head(self.github.base, diagnostic_lattice_sha='invalid')
 
     def test_maven_policy_validates_and_records_coordinates(self):
-        resolved = ri.resolve_maven('f' * 40, '1.0.0-nightly-abc', 'https://maven.kycraft.cn/maven/nightly/')
+        nightly_version = '1.0.0-nightly-20261221-abcdefabcdef'
+        resolved = ri.resolve_maven('f' * 40, nightly_version, 'https://maven.kycraft.cn/maven/nightly/')
         self.assertEqual(resolved['latticeMaven']['groupId'], 'cn.kycraft.lattice')
         self.assertEqual(resolved['latticeMaven']['artifactId'], 'lattice')
-        self.assertEqual(resolved['latticeMaven']['version'], '1.0.0-nightly-abc')
+        self.assertEqual(resolved['latticeMaven']['version'], nightly_version)
         self.assertEqual(resolved['latticeMaven']['repositoryUrl'], 'https://maven.kycraft.cn/maven/nightly/')
+        internal = ri.resolve_maven('f' * 40, '1.0.0-internal-20261221-abcdefabcdef',
+                                    'https://maven.kycraft.cn/maven/internal/')
+        self.assertEqual(internal['latticeMaven']['version'], '1.0.0-internal-20261221-abcdefabcdef')
         with self.assertRaises(ri.ResolveError):
             ri.resolve_maven('bad', '1.0.0', 'https://maven.kycraft.cn/maven/nightly/')
         with self.assertRaises(ri.ResolveError):
             ri.resolve_maven('f' * 40, 'bad version', 'https://maven.kycraft.cn/maven/nightly/')
+        with self.assertRaises(ri.ResolveError):
+            ri.resolve_maven('f' * 40, '1.0.0-nightly-abcdefabcdef', 'https://maven.kycraft.cn/maven/nightly/')
+        with self.assertRaises(ri.ResolveError):
+            ri.resolve_maven('f' * 40, '1.0.0-nightly-20260230-abcdefabcdef', 'https://maven.kycraft.cn/maven/nightly/')
+        with self.assertRaises(ri.ResolveError):
+            ri.resolve_maven('f' * 40, '1.0.0-internal-abcdefabcdef', 'https://maven.kycraft.cn/maven/internal/')
         with self.assertRaises(ri.ResolveError):
             ri.resolve_maven('f' * 40, '1.0.0', 'http://maven.kycraft.cn/maven/nightly/')
         with self.assertRaises(ri.ResolveError):

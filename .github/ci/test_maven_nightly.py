@@ -20,7 +20,9 @@ GROUP = 'cn.kycraft.kuayue'
 ARTIFACT = 'kuayue'
 KUAYUE_SHA = 'a' * 40
 LATTICE_SHA = 'b' * 40
-VERSION = f'2.0.0-nightly-{KUAYUE_SHA[:12]}'
+BUILD_DATE = '20261221'
+LATTICE_NIGHTLY_VERSION = f'1.0.0-nightly-{BUILD_DATE}-abcdefabcdef'
+VERSION = f'2.0.0-nightly-{BUILD_DATE}-{KUAYUE_SHA[:12]}'
 
 
 def make_pom(version=VERSION, kuayue_sha=KUAYUE_SHA, lattice_sha=LATTICE_SHA, lattice_version=None, overrides=None):
@@ -136,7 +138,7 @@ def build_bundle(root, *, version=VERSION, kuayue_sha=KUAYUE_SHA, lattice_sha=LA
     if policy == 'maven':
         manifest['latticeMaven'] = lattice_maven or {
             'groupId': 'cn.kycraft.lattice', 'artifactId': 'lattice',
-            'version': lattice_version or '1.0.0-nightly-abcdefabcdef',
+            'version': lattice_version or LATTICE_NIGHTLY_VERSION,
             'repositoryUrl': 'https://maven.kycraft.cn/maven/nightly/',
         }
     manifest_bytes = (json.dumps(manifest, sort_keys=True, indent=2) + '\n').encode('utf-8')
@@ -460,7 +462,7 @@ class MavenNightlyTests(unittest.TestCase):
         self.server._store(pom_key, old_pom, 'false')
         self.server._store(jar_key, old_jar, 'false')
         # Metadata does not list the version: incomplete coordinate.
-        self.server._store(metadata_key, make_metadata('2.0.0-nightly-ffffffffffff'), 'false')
+        self.server._store(metadata_key, make_metadata('2.0.0-nightly-20261220-ffffffffffff'), 'false')
         before = dict(self.server.store)
         with self.assertRaises(mn.PublicationError):
             self.publish(bundle)
@@ -481,10 +483,10 @@ class MavenNightlyTests(unittest.TestCase):
         existing = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<metadata><groupId>cn.kycraft.kuayue</groupId><artifactId>kuayue</artifactId>'
-            '<versioning><latest>2.0.0-nightly-111111111111</latest>'
+            '<versioning><latest>2.0.0-nightly-20261220-111111111111</latest>'
             '<release>2.0.0-beta.1</release>'
             '<versions><version>2.0.0-beta.1</version>'
-            '<version>2.0.0-nightly-111111111111</version></versions>'
+            '<version>2.0.0-nightly-20261220-111111111111</version></versions>'
             '<lastUpdated>20260101000000</lastUpdated></versioning></metadata>'
         ).encode()
         template = make_metadata(VERSION)
@@ -492,15 +494,15 @@ class MavenNightlyTests(unittest.TestCase):
         root = mn.ET.fromstring(merged)
         versioning = mn._child(root, 'versioning')
         versions = [(n.text or '') for n in mn._children(mn._child(versioning, 'versions'), 'version')]
-        self.assertEqual(versions, ['2.0.0-beta.1', '2.0.0-nightly-111111111111', VERSION])
+        self.assertEqual(versions, ['2.0.0-beta.1', '2.0.0-nightly-20261220-111111111111', VERSION])
         self.assertEqual((mn._child(versioning, 'release').text or ''), '2.0.0-beta.1')
         self.assertEqual((mn._child(versioning, 'lastUpdated').text or ''), '20261221024500')
         # If the version already exists, existing bytes are preserved untouched.
         self.assertEqual(mn.merge_metadata(merged, template), merged)
 
     def test_metadata_merge_nightly_latest_follows_publication_order(self):
-        old = '2.0.0-nightly-b4c6084c1474'
-        new = '2.0.0-nightly-6559a161be72'
+        old = '2.0.0-nightly-20261220-b4c6084c1474'
+        new = '2.0.0-nightly-20261221-6559a161be72'
         merged = mn.merge_metadata(
             make_metadata(old), make_metadata(new),
             now=mn.datetime(2026, 12, 21, 3, 29, tzinfo=mn.timezone.utc))
@@ -521,8 +523,8 @@ class MavenNightlyTests(unittest.TestCase):
     def test_publish_newer_nightly_publication_updates_latest_despite_sha_order(self):
         old_sha = 'b4c6084c1474' + '0' * 28
         new_sha = '6559a161be72' + '0' * 28
-        old_version = f'2.0.0-nightly-{old_sha[:12]}'
-        new_version = f'2.0.0-nightly-{new_sha[:12]}'
+        old_version = f'2.0.0-nightly-20261220-{old_sha[:12]}'
+        new_version = f'2.0.0-nightly-20261221-{new_sha[:12]}'
         metadata_key = 'cn/kycraft/kuayue/kuayue/maven-metadata.xml'
         self.server._store(metadata_key, make_metadata(old_version), 'false')
         bundle, _, _ = build_bundle(self.root, version=new_version, kuayue_sha=new_sha)
@@ -536,7 +538,7 @@ class MavenNightlyTests(unittest.TestCase):
     def test_publish_merges_metadata_and_keeps_prior_versions(self):
         bundle, _, _ = build_bundle(self.root)
         metadata_key = 'cn/kycraft/kuayue/kuayue/maven-metadata.xml'
-        old_version = '2.0.0-nightly-111111111111'
+        old_version = '2.0.0-nightly-20261220-111111111111'
         self.server._store(metadata_key, make_metadata(old_version), 'false')
         receipt = self.publish(bundle)
         self.assertEqual(receipt['status'], 'published')
@@ -587,7 +589,7 @@ class MavenNightlyTests(unittest.TestCase):
         bundle3, _, _ = build_bundle(self.root / 'third', pom_overrides={'kuayue.lattice.sourceSha': 'e' * 40})
         with self.assertRaises(mn.PublicationError):
             mn.load_bundle(bundle3)
-        bundle4, _, _ = build_bundle(self.root / 'fourth', metadata_bytes=make_metadata('2.0.0-nightly-ffffffffffff'))
+        bundle4, _, _ = build_bundle(self.root / 'fourth', metadata_bytes=make_metadata('2.0.0-nightly-20261220-ffffffffffff'))
         with self.assertRaises(mn.PublicationError):
             mn.load_bundle(bundle4)
         bundle5, _, _ = build_bundle(self.root / 'fifth')
@@ -726,16 +728,53 @@ class MavenNightlyTests(unittest.TestCase):
 
     def test_maven_policy_bundle_validates_lattice_version(self):
         bundle, manifest, _ = build_bundle(
-            self.root, policy='maven', lattice_version='1.0.0-nightly-abcdefabcdef')
+            self.root, policy='maven', lattice_version=LATTICE_NIGHTLY_VERSION)
         loaded = mn.load_bundle(bundle)
-        self.assertEqual(loaded['manifest']['latticeMaven']['version'], '1.0.0-nightly-abcdefabcdef')
+        self.assertEqual(loaded['manifest']['latticeMaven']['version'], LATTICE_NIGHTLY_VERSION)
         bundle_bad, _, _ = build_bundle(
-            self.root / 'bad', policy='maven', lattice_version='1.0.0-nightly-abcdefabcdef',
+            self.root / 'bad', policy='maven', lattice_version=LATTICE_NIGHTLY_VERSION,
             pom_overrides={'kuayue.lattice.version': '9.9.9'})
         with self.assertRaises(mn.PublicationError):
             mn.load_bundle(bundle_bad)
 
 
+
+
+    def test_version_format_requires_valid_utc_build_date(self):
+        self.assertTrue(mn.is_nightly_version(VERSION))
+        self.assertTrue(mn.is_nightly_version(f'2.0.0-nightly-{BUILD_DATE}-abcdefabcdef'))
+        self.assertEqual(mn.validate_build_date(BUILD_DATE), BUILD_DATE)
+        for invalid_date in ('2026121', '202612210', '20261301', '20260230', '20261221x'):
+            with self.assertRaises(mn.PublicationError, msg=invalid_date):
+                mn.validate_build_date(invalid_date)
+        for invalid in (
+            f'2.0.0-nightly-{KUAYUE_SHA[:12]}',
+            '2.0.0-nightly-local',
+            '2.0.0-nightly-20261221-ABCDEFABCDEF',
+            '2.0.0-nightly-20261221-abcdefabcde',
+            '2.0.0-nightly-20261221-abcdefabcdef0',
+            '2.0.0-nightly-20261301-abcdefabcdef',
+            '2.0.0-nightly-20260230-abcdefabcdef',
+            '2.0.0-internal-20261221-abcdefabcdef',
+        ):
+            self.assertFalse(mn.is_nightly_version(invalid), invalid)
+        self.assertGreater(
+            mn.version_key('2.0.0-nightly-20261221-aaaaaaaaaaaa'),
+            mn.version_key('2.0.0-nightly-20261220-ffffffffffff'))
+
+    def test_bundle_validation_rejects_old_format_invalid_dates_and_date_mismatch(self):
+        for index, version in enumerate((
+                f'2.0.0-nightly-{KUAYUE_SHA[:12]}',
+                '2.0.0-nightly-20260230-aaaaaaaaaaaa',
+                '2.0.0-nightly-20261221-AAAAAAAAAAAA')):
+            bundle, _, _ = build_bundle(self.root / f'invalid-{index}', version=version)
+            with self.assertRaises(mn.PublicationError, msg=version):
+                mn.load_bundle(bundle)
+        _, manifest, _ = build_bundle(self.root / 'mismatched-date')
+        self.assertEqual(manifest['version'], VERSION)
+        mismatched = dict(manifest, nightlyDate='20261220')
+        with self.assertRaises(mn.PublicationError):
+            mn.validate_manifest(mismatched)
 
 
 TRANSIENT_429 = """FAILURE: Build failed with an exception.
