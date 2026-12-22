@@ -351,18 +351,27 @@ class RelayExchangeTest {
                 NullPointerException.class,
                 () -> AuthoringCodec.edits(editsJson.toString().getBytes(StandardCharsets.UTF_8)));
 
-        // RelayPlanCodec v4 round-trip.
+        var source = DesignFiles.encode(rig.project());
+        assertEquals(3, source.getInt("Version"));
+        source.putInt("Version", 2);
+        assertThrows(IllegalArgumentException.class, () -> DesignFiles.decode(source));
+
+        // RelayPlanCodec v5 round-trip.
         var plan = new RelayPlan(rig.project());
         var tag = RelayPlanCodec.encode(plan);
-        assertEquals(4, tag.getInt("Version"));
+        assertEquals(5, tag.getInt("Version"));
         var restored = RelayPlanCodec.decode(tag);
         assertEquals(plan.externalReads, restored.externalReads);
         assertEquals(plan.externalWrites, restored.externalWrites);
 
-        // Reject old RelayPlanCodec v2.
-        var oldVersion = tag.copy();
-        oldVersion.putInt("Version", 2);
-        assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(oldVersion));
+        for (int version : List.of(2, 4)) {
+            var oldVersion = tag.copy();
+            oldVersion.putInt("Version", version);
+            assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(oldVersion));
+        }
+        var oldSource = tag.copy();
+        oldSource.put("Source", source);
+        assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(oldSource));
 
         // Reject blank channel field.
         rejectDef(

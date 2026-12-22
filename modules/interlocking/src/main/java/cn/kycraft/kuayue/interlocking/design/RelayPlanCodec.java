@@ -10,7 +10,7 @@ import java.util.*;
 
 /** Versioned compiler-product format, separate from editable project and live state. */
 final class RelayPlanCodec {
-    static final int VERSION = 4;
+    static final int VERSION = 5;
     private static final Gson JSON =
             new GsonBuilder()
                     .enableComplexMapKeySerialization()
@@ -67,16 +67,14 @@ final class RelayPlanCodec {
                                     && project.station.profile(gate).equals(site.profile()),
                             "station wiring");
                 }
-                if (!project.edits.externalBindings.isEmpty()
-                        || !definition.externalReads().isEmpty()
-                        || !definition.externalWrites().isEmpty()) {
-                    var check = new RelayCompiler(project);
-                    require(
-                            check.externalReads.equals(definition.externalReads())
-                                    && check.externalWrites.equals(definition.externalWrites())
-                                    && check.axleBindings.equals(definition.axleBindings()),
-                            "source ports");
-                }
+                require(Station6502.blockProblems(project).isEmpty(), "source direction");
+                // An empty saved port table can itself be the mismatch.
+                var check = new RelayCompiler(project);
+                require(
+                        check.externalReads.equals(definition.externalReads())
+                                && check.externalWrites.equals(definition.externalWrites())
+                                && check.axleBindings.equals(definition.axleBindings()),
+                        "source ports");
             }
             return new RelayPlan(definition, root.getCompound("Source"));
         } catch (RuntimeException invalid) {

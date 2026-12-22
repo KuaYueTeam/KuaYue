@@ -9,6 +9,7 @@ import java.io.*;
 import java.util.*;
 
 public final class DesignFiles {
+    private static final int VERSION = 3;
     private static final String DIR = "联锁设计";
     private final WorkVolume volume;
 
@@ -43,7 +44,7 @@ public final class DesignFiles {
 
     public static CompoundTag encode(InterlockingProject project) {
         var root = new CompoundTag();
-        root.putInt("Version", 2);
+        root.putInt("Version", VERSION);
         var sheets = new ListTag();
         for (var paper : project.sheets) sheets.add(SurveyDocumentCodec.encode(paper));
         root.put("Survey", sheets);
@@ -52,9 +53,9 @@ public final class DesignFiles {
     }
 
     public static InterlockingProject decode(CompoundTag root) {
-        if (root.getInt("Version") != 2)
+        if (root.getInt("Version") != VERSION)
             throw new IllegalArgumentException(
-                    "Unsupported interlocking project version " + root.getInt("Version"));
+                    "联锁工程版本 " + root.getInt("Version") + " 不受支持，请从完整测绘图重新生成并出图");
         var papers =
                 root.getList("Survey", Tag.TAG_COMPOUND).stream()
                         .map(t -> SurveyDocumentCodec.decode((CompoundTag) t))
