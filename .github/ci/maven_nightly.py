@@ -37,7 +37,8 @@ REPOSITORY_ID = 'nightly'
 GROUP_ID = 'cn.kycraft.kuayue'
 ARTIFACT_ID = 'kuayue'
 POLICIES = ('pinned-source', 'default-head', 'maven')
-VERSION_RE = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+-nightly-[0-9a-f]{12}$')
+VERSION_RE = re.compile(r'^([0-9]+\.[0-9]+\.[0-9]+)-nightly-([0-9]{8})-([0-9a-f]{12})$')
+BUILD_DATE_RE = re.compile(r'^[0-9]{8}$')
 SHA_RE = re.compile(r'^[0-9a-f]{40}$')
 DIGEST_RE = re.compile(r'^[0-9a-f]{64}$')
 REPOSITORY_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
@@ -163,6 +164,29 @@ def version_key(value):
         raise PublicationError('Unsupported channel in Maven metadata')
     serial = tuple((1, int(v)) if v.isdigit() else (0, v) for v in re.split(r'[.-]', match[5] or ''))
     return base, ranks[match[4]], serial
+
+
+def validate_build_date(value, label='nightly build date'):
+    if not isinstance(value, str) or not BUILD_DATE_RE.fullmatch(value):
+        raise PublicationError(f'{label} must be an 8-digit UTC date in YYYYMMDD format')
+    try:
+        datetime.strptime(value, '%Y%m%d')
+    except ValueError as error:
+        raise PublicationError(f'{label} must be a valid calendar date') from error
+    return value
+
+
+def is_nightly_version(value):
+    if not isinstance(value, str):
+        return False
+    match = VERSION_RE.fullmatch(value)
+    if match is None:
+        return False
+    try:
+        validate_build_date(match.group(2))
+    except PublicationError:
+        return False
+    return True
 
 
 def artifact_directory(group_id, artifact_id, version):
@@ -413,12 +437,16 @@ def validate_manifest(manifest):
     if manifest.get('groupId') != GROUP_ID or manifest.get('artifactId') != ARTIFACT_ID:
         raise PublicationError('Nightly bundle manifest has unexpected Maven coordinates')
     version = manifest.get('version')
-    if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
+    match = VERSION_RE.fullmatch(version) if isinstance(version, str) else None
+    if match is None:
         raise PublicationError('Nightly bundle manifest has an invalid version')
+    validate_build_date(match.group(2), 'manifest version build date')
     kuayue_sha = validate_sha(manifest.get('kuayueSha'), 'manifest kuayueSha')
     lattice_sha = validate_sha(manifest.get('latticeSha'), 'manifest latticeSha')
-    if version != f"{version.split('-nightly-')[0]}-nightly-{kuayue_sha[:12]}":
+    if match.group(3) != kuayue_sha[:12]:
         raise PublicationError('Nightly version does not match the KuaYue source SHA')
+    if 'nightlyDate' in manifest and manifest['nightlyDate'] != match.group(2):
+        raise PublicationError('Nightly manifest build date does not match the version')
     if manifest.get('repository') != REPOSITORY_ID:
         raise PublicationError('Nightly bundle manifest targets an unexpected repository')
     policy = manifest.get('policy')
@@ -655,6 +683,7 @@ def merge_metadata(existing, template, now=None):
     if len(incoming_entries) != 1 or not VERSION_TOKEN_RE.fullmatch(incoming_entries[0]):
         raise PublicationError('Bundle maven-metadata.xml template must contain exactly one version')
     target = incoming_entries[0]
+    nightly = is_nightly_version(target)
     if existing is None:
         root = incoming
     else:
@@ -686,14 +715,14 @@ def merge_metadata(existing, template, now=None):
         ET.SubElement(versions, 'version').text = target
         incoming_latest = _child(incoming_versioning, 'latest') if incoming_versioning is not None else None
         if incoming_latest is not None and (incoming_latest.text or '').strip():
-            update_version_field(versioning, 'latest', (incoming_latest.text or '').strip())
+            update_version_field(versioning, 'latest', (incoming_latest.text or '').strip(), newest=nightly)
         incoming_release = _child(incoming_versioning, 'release') if incoming_versioning is not None else None
         if incoming_release is not None and (incoming_release.text or '').strip():
-            update_version_field(versioning, 'release', (incoming_release.text or '').strip())
+            update_version_field(versioning, 'release', (incoming_release.text or '').strip(), newest=nightly)
     versioning = _child(root, 'versioning')
     if versioning is None:
         raise PublicationError('maven-metadata.xml template has no versioning element')
-    update_version_field(versioning, 'latest', target)
+    update_version_field(versioning, 'latest', target, newest=nightly)
     current = _child(versioning, 'lastUpdated')
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime('%Y%m%d%H%M%S')
     if current is None:
@@ -705,7 +734,7 @@ def merge_metadata(existing, template, now=None):
     return ET.tostring(root, encoding='utf-8', xml_declaration=True)
 
 
-def update_version_field(versioning, name, value):
+def update_version_field(versioning, name, value, *, newest=False):
     node = _child(versioning, name)
     if node is None:
         node = ET.SubElement(versioning, name)
@@ -717,6 +746,9 @@ def update_version_field(versioning, name, value):
         return
     if name == 'lastUpdated':
         node.text = max(current, value)
+        return
+    if newest:
+        node.text = value
         return
     try:
         if version_key(value) > version_key(current):

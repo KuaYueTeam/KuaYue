@@ -11,7 +11,7 @@
         "sound_type": "wool"
       },
       "item_properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       }
     },
     {
@@ -25,14 +25,14 @@
         "sound_type": "metal"
       },
       "item_properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       }
     },
     {
       "id": "kuayue:meals_simple",
       "properties": {},
       "item_properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       }
     }
   ],
@@ -95,7 +95,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       }
     },
     {
@@ -103,7 +103,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       }
     },
     {
@@ -111,7 +111,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       }
     },
     {
@@ -119,7 +119,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       },
       "params": {
         "food": {
@@ -134,7 +134,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       },
       "params": {
         "food": {
@@ -149,7 +149,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       },
       "params": {
         "food": {
@@ -164,7 +164,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       },
       "params": {
         "food": {
@@ -179,7 +179,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       },
       "params": {
         "food": {
@@ -194,7 +194,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       },
       "params": {
         "food": {
@@ -209,7 +209,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       }
     },
     {
@@ -217,7 +217,7 @@
       "type": "simple_item",
       "registry_group": "kuayue:meals_simple",
       "properties": {
-        "tab": "kuayue:provisions_tab"
+        "tab": "kuayue:kuayue_diet"
       }
     }
   ]

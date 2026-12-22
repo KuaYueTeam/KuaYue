@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue;
 
+import cn.kycraft.kuayue.creative.KuaYueCreativeTabs;
 import cn.kycraft.kuayue.train.TrainDataDrivenModule;
 
 import com.mojang.logging.LogUtils;
@@ -23,6 +24,7 @@ public class KuaYueApplication {
         // Initialize the application
         logger.info("KuaYue initialized.");
         logger.info("Application ID:" + modContainer.getModId());
+        KuaYueCreativeTabs.init();
         TrainDataDrivenModule.install();
     }
 }

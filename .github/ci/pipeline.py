@@ -80,7 +80,14 @@ def validate_plan(plan_path, lock, root):
     base_version = read_gradle_property(root, 'mod_version', '2.0.0')
     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', base_version):
         raise StageError('mod_version in gradle.properties is not a base version')
-    expected_version = f'{base_version}-nightly-{kuayue_sha[:12]}'
+    nightly_date = plan.get('nightlyDate')
+    if not isinstance(nightly_date, str):
+        raise StageError('Nightly plan nightlyDate is missing')
+    try:
+        mn.validate_build_date(nightly_date, 'plan nightlyDate')
+    except mn.PublicationError as error:
+        raise StageError(str(error)) from error
+    expected_version = f'{base_version}-nightly-{nightly_date}-{kuayue_sha[:12]}'
     version = plan.get('version')
     if not isinstance(version, str) or version != expected_version or not mn.VERSION_RE.fullmatch(version):
         raise StageError('Nightly plan version does not match the publication version rule')
@@ -270,6 +277,8 @@ def stage(args, fixture_runner=None):
         manifest['latticeMaven'] = lock['latticeMaven']
     if 'latticeVersion' in plan:
         manifest['latticeVersion'] = plan['latticeVersion']
+    if 'nightlyDate' in plan:
+        manifest['nightlyDate'] = plan['nightlyDate']
     manifest_path = bundle / 'manifest.json'
     write_json(manifest_path, manifest)
     manifest_bytes = manifest_path.read_bytes()

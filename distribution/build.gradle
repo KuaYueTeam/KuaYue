@@ -35,12 +35,15 @@ neoForge {
     addModdingDependenciesTo(sourceSets.publishedJarCheck)
     mods {
         "${mod_id}" {
-            sourceSet(sourceSets.main)
+            // Module resource roots must come before the distribution root: in development
+            // only one resource per location wins, and the distribution root holds the
+            // merged lang files (each module has a partial assets/kuayue/lang/*.json).
             releaseModules.each { sourceSet(it.sourceSets.main) }
             releaseModules.each { module ->
                 def contentTesting = module.sourceSets.findByName('contentTesting')
                 if (contentTesting != null) sourceSet(contentTesting)
             }
+            sourceSet(sourceSets.main)
         }
     }
     runs {
@@ -93,7 +96,8 @@ neoForge {
     }
 }
 def metadata = tasks.register('generateModMetadata', ProcessResources) {
-    def keys = ['minecraft_version', 'minecraft_version_range', 'neo_version', 'loader_version_range',
+    def keys = ['minecraft_version', 'minecraft_version_range', 'neo_version', 'neo_version_range',
+                'create_version_range', 'latticeVersion', 'loader_version_range',
                 'mod_id', 'mod_name', 'mod_license', 'mod_version', 'ldlib2_version', 'mod_authors', 'mod_description']
     def values = keys.collectEntries { [(it): project.property(it)] }
     values.mod_version = project.version.toString()
@@ -326,6 +330,7 @@ tasks.register('writeNightlyPlan') {
     def groupId = project.ext.kuayuePublicationGroupId
     def artifactId = project.ext.kuayuePublicationArtifactId
     def publicationVersion = project.ext.kuayuePublicationVersion
+    def nightlyDate = project.ext.kuayuePublicationNightlyDate
     def latticeVersion = project.ext.kuayuePublicationLatticeVersion
     def resolvedPlanFile = planFileValue ? rootProject.file(planFileValue) : null
     doLast {
@@ -347,13 +352,14 @@ tasks.register('writeNightlyPlan') {
         if (!groupId || !artifactId) {
             throw new GradleException('mod_group_id and mod_id are required to write the nightly plan.')
         }
-        def plan = [schema    : 1,
-                    groupId   : groupId,
-                    artifactId: artifactId,
-                    version   : publicationVersion,
-                    repository: repository,
-                    kuayueSha : kuayueSha,
-                    latticeSha: latticeSha]
+        def plan = [schema     : 1,
+                    groupId    : groupId,
+                    artifactId : artifactId,
+                    version    : publicationVersion,
+                    nightlyDate: nightlyDate,
+                    repository : repository,
+                    kuayueSha  : kuayueSha,
+                    latticeSha : latticeSha]
         if (latticeVersion) {
             plan.latticeVersion = latticeVersion
         }

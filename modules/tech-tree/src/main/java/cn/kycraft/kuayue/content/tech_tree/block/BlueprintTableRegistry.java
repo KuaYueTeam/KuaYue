@@ -1,11 +1,14 @@
 package cn.kycraft.kuayue.content.tech_tree.block;
 
 import cn.kycraft.kuayue.content.tech_tree.TechTreeSystem;
+import cn.kycraft.kuayue.creative.KuaYueCreativeTabs;
 
 import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
 import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityReg;
+import cn.kycraft.lattice.registration.minecraft.item.ItemReg;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.SoundType;
 
 /**
@@ -22,8 +25,13 @@ public final class BlueprintTableRegistry {
                             .sound(SoundType.WOOD)
                             .noOcclusion()
                             .lightLevel(state -> state.getValue(BlueprintTableBlock.LIT) ? 10 : 0)))
-                    .withBlockItem("blueprint_table", () -> (block, props) -> new net.minecraft.world.item.BlockItem(block, props))
                     .setParent(TechTreeSystem.REGISTRY);
+
+    public static final ItemReg<BlockItem> ITEM =
+            new ItemReg<BlockItem>("blueprint_table",
+                    item -> props -> new BlockItem(item.transform(BlockReg.SCOPE, null), props))
+                    .tabToByKey(KuaYueCreativeTabs.KUAYUE_MAIN_TAB::resolveId)
+                    .setParent(BLOCK);
 
     public static final BlockEntityReg<BlueprintTableBlockEntity> BLOCK_ENTITY =
             BlockEntityReg.of("blueprint_table", BlueprintTableBlockEntity::new)
