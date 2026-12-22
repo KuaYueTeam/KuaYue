@@ -149,7 +149,7 @@ public record ObjectSchema(Kind kind, Map<String, Field> members, List<String> l
         result.put("显示 L", colors.equals(Set.of("L")));
         boolean yellow = colors.equals(Set.of("U"));
         int count = new HashSet<>(lit).size();
-        result.put("显示 U", yellow && count == 1);
+        result.put("显示 U", yellow && count == 1 && !flashingYellow);
         result.put("显示 UU", yellow && count == 2 && !flashingYellow);
         result.put("显示 UUS", yellow && count == 2 && flashingYellow);
         return result;

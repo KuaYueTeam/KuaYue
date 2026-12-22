@@ -379,8 +379,8 @@ final class DesignLayout {
     }
 
     String primary() {
-        if (project.edits.draft == null && !project.station.data.area.isEmpty())
-            return project.station.data.area;
+        if (project.edits.draft == null && !project.station.data.managedAreas.isEmpty())
+            return project.station.data.managedAreas.getFirst().toString();
         return project.edits.draft == null
                 ? project.plan.of(Kind.AREA).getFirst()
                 : CombinationTemplate.SELF;
@@ -817,11 +817,7 @@ final class DesignLayout {
                                                             || p.enabledRoutes.contains(r.id())))
                             .count();
             boolean station =
-                    p.sheets.stream()
-                            .anyMatch(
-                                    sheet ->
-                                            sheet.id().toString().equals(id)
-                                                    && sheet.stationId() != null);
+                    p.plan.areaKinds.get(id) == AreaKind.STATION;
             label(station ? count + " 条进路" : count + " 个闭塞分区");
             if (root.modes.active() == DesignModes.Mode.DESIGN) button("新建总线", wiring::create);
             button(station ? "查看进路" : "查看闭塞分区", () -> filter(station ? Kind.ROUTE : Kind.BLOCK));

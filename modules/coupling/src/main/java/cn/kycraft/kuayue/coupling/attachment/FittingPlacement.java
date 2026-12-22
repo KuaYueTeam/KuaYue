@@ -113,8 +113,10 @@ public final class FittingPlacement {
         var port = EndPort.read(tag.getCompound("Port"));
         if (port == null) return true;
         if (existing.isAir()) level.setBlock(pos, state, 3);
-        if (level.getBlockEntity(pos) instanceof FittingEntity mount)
+        if (level.getBlockEntity(pos) instanceof FittingEntity mount) {
             mount.install(state.getValue(FACING), port, false);
+            level.scheduleTick(pos, level.getBlockState(pos).getBlock(), 1);
+        }
         return true;
     }
 }

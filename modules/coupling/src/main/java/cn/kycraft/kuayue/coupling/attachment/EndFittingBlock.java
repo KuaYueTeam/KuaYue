@@ -133,6 +133,11 @@ public final class EndFittingBlock extends Block implements EntityBlock, IWrench
             if (port != null && !supported(level, pos.relative(side.getOpposite()), port.line())) {
                 mount.take(side, false);
                 popResource(level, pos, item(port));
+            } else if (FittingEntity.cleanOrphan(
+                    port,
+                    mount.port(side.getOpposite()),
+                    () -> popResource(level, pos, new ItemStack(EndFittings.CABLE.get())))) {
+                mount.portsChanged();
             }
         }
     }

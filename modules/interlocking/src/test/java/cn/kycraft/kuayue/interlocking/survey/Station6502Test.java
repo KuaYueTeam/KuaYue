@@ -37,7 +37,7 @@ public class Station6502Test {
             standard.add(CombinationTemplate.collect(t.uuid, Map.of(t.uuid, t)));
         }
         for (String code :
-                "1lxf 2lxf dd dual_light dx dxf dy entry_light exit_light f indication_break key_check l lxz q sdf sdz1 sdz2 shunt_light yx"
+                "1lxf 2lxf 64d_b1 64d_b2 axle_block dd dual_light dx dxf dy entry_light exit_light f indication_break key_check l lxz q sdf sdz1 sdz2 shunt_light yx"
                         .split(" ")) {
             var t = CombinationLibraryTest.fixture("standard/" + code);
             standard.add(CombinationTemplate.collect(t.uuid, Map.of(t.uuid, t)));
@@ -84,7 +84,9 @@ public class Station6502Test {
                         m.gates.stream().map(change).toList(),
                         m.insulators,
                         m.turns,
-                        m.forks);
+                        m.forks,
+                        m.divisions,
+                        m.axleCounters);
     }
 
     private static String signal(InterlockingProject p, String label) {
@@ -104,6 +106,13 @@ public class Station6502Test {
         doc.lines.add(new SurveyDocument.Line(line, "清河线"));
         route(doc, line, false, "X", "SF");
         route(doc, line, true, "S", "XF");
+    }
+
+    public static void registerSingleTrack(SurveyDocument doc) {
+        var line = UUID.randomUUID();
+        doc.lines.add(new SurveyDocument.Line(line, "单线"));
+        route(doc, line, false, "X", "SF");
+        route(doc, line, true, "S3", "X");
     }
 
     private static void route(SurveyDocument doc, UUID line, boolean up, String from, String to) {
@@ -140,7 +149,9 @@ public class Station6502Test {
                         SignalConfiguration.Preset.ENTRY.configuration()));
         doc.map = new SurveyRails(map.rails, gates,
                 List.of(new Insulator(r.point(150), UUID.randomUUID())), map.turns);
-        var p = new InterlockingProject(papers, new InterlockingProject.Edits());
+        var edits = new InterlockingProject.Edits();
+        edits.station.managedAreas.add(doc.id());
+        var p = new InterlockingProject(papers, edits);
         var last = p.plan.ways.values().stream().filter(w -> w.block()
                 && p.plan.signals.get(w.from()).kind() == SignalKind.BLOCK
                 && p.plan.signals.get(w.to()).entry()).findFirst().orElseThrow();
@@ -246,9 +257,24 @@ public class Station6502Test {
                                         g.number(),
                                         config.get(g.number().equals("S3") ? 3 : 0).layout())
                                 : g);
+        // Phase 3 requires every AUTO/STATION block end to match an axle-counter point on the
+        // survey sheet; Qinghe historical NBT predates axle counters, so attach synthetic ones on X*.
+        var axles = new ArrayList<>(doc.map.axleCounters);
+        for (var g : doc.map.gates)
+            if (g.kind() == SignalKind.ENTRY && g.number().startsWith("X"))
+                axles.add(new AxlePoint(g.point(), g.forward(), UUID.randomUUID()));
+        doc.map =
+                new SurveyRails(
+                        doc.map.rails,
+                        doc.map.gates,
+                        doc.map.insulators,
+                        doc.map.turns,
+                        doc.map.forks,
+                        doc.map.divisions,
+                        axles);
         var src = raw(doc);
         for (var e : src.station.ends.values())
-            if (e.side().equals("西端"))
+            if (src.plan.signals.get(e.gate()).number().startsWith("X"))
                 src.station.configure(
                         e.gate(),
                         new StationDesign.Profile(StationDesign.Block.STATION, false, false));
@@ -373,7 +399,8 @@ public class Station6502Test {
     void sixDirectionsDoNotChangeTheDeskOrEraseAHandDrawnStrip() throws Exception {
         var doc = sheet("清河列车进路");
         var p = raw(doc);
-        var initial = Td5Layout.generate(doc, p.plan, p.edits.names, p.edits.paired);
+        var initial =
+                Td5Layout.generate(doc, p.plan, p.edits.names, p.edits.paired, null, Map.of());
         replace(
                 doc,
                 g -> {
@@ -397,7 +424,9 @@ public class Station6502Test {
         var next = raw(doc);
         assertEquals(6, next.plan.signals.get(signal(next, "S3")).configuration().indicator());
         assertEquals(
-                initial, Td5Layout.generate(doc, next.plan, next.edits.names, next.edits.paired));
+                initial,
+                Td5Layout.generate(
+                        doc, next.plan, next.edits.names, next.edits.paired, null, Map.of()));
         var id = initial.bandId("test");
         initial.elements().put(id, new Td5Layout.Element("手绘", Td5Layout.Role.BAND, "manual"));
         var segment =
@@ -405,7 +434,8 @@ public class Station6502Test {
                         id, "", List.of(new Td5Layout.XY(1, 1), new Td5Layout.XY(2, 1)));
         initial.strips().add(segment);
         var fresh =
-                Td5Layout.generate(doc, next.plan, next.edits.names, next.edits.paired, initial);
+                Td5Layout.generate(
+                        doc, next.plan, next.edits.names, next.edits.paired, initial, Map.of());
         assertEquals(initial, fresh);
         assertEquals(
                 2,
@@ -560,14 +590,18 @@ public class Station6502Test {
     void alarmIsIndependentPerThroatAndAcknowledgementDoesNotClearTheLamp() throws Exception {
         var p = Station6502.generate(raw(sheet("清河调车与二方向")), standard).project();
         var b = p.edits.panels.values().iterator().next();
+        var zones = SwitchZones.decompose(p.plan, b.area());
+        assertEquals(2, zones.size());
+        var westZone = zones.getFirst();
+        var eastZone = zones.getLast();
         var trial = new DesignTrial(p);
         String key = signal(p, "S"), other = signal(p, "XII");
-        String dsa = Td5Layout.elementId(b.area(), b.area(), "东咽喉 DSA");
+        String dsa = Td5Layout.elementId(b.area(), b.area(), eastZone.id() + " DSA");
         var bell = new InterlockingProject.Page(dsa, "鸣铃");
-        String dsd = Td5Layout.elementId(b.area(), b.area(), "东咽喉 DSD");
-        String west = Td5Layout.elementId(b.area(), b.area(), "西咽喉 DSD");
+        String dsd = Td5Layout.elementId(b.area(), b.area(), eastZone.id() + " DSD");
+        String west = Td5Layout.elementId(b.area(), b.area(), westZone.id() + " DSD");
         for (var code : List.of("DSA", "TCA", "YZSA", "TGA", "ZQA", "ZRA")) {
-            var e = b.elements().get(Td5Layout.elementId(b.area(), b.area(), "东咽喉 " + code));
+            var e = b.elements().get(Td5Layout.elementId(b.area(), b.area(), eastZone.id() + " " + code));
             assertEquals(Set.of("DSA", "TCA", "YZSA").contains(code), e.maintained());
         }
         assertEquals(LogicGraph.Value.OFF, trial.current(p, bell));
@@ -631,7 +665,8 @@ public class Station6502Test {
                         .findFirst()
                         .orElseThrow();
         p.station.configure(x, new StationDesign.Profile(StationDesign.Block.FOUR, false, false));
-        assertEquals(p.station.profile(x), p.station.profile(xf));
+        assertNotEquals(p.station.profile(x), p.station.profile(xf));
+        assertTrue(p.station.profile(xf).reverse());
         assertTrue(p.station.profile(signal(p, "S")).reverse());
         var preview = new StationDiff(p);
         assertTrue(
@@ -784,7 +819,7 @@ public class Station6502Test {
         all.rebuild();
         var built = Station6502.generate(all, standard).project();
         assertEquals(arm, built.edits.normal.get(points));
-        assertEquals(Set.of(p.station.data.area), built.edits.panels.keySet());
+        assertEquals(Set.of(p.station.managedStationAreas().getFirst()), built.edits.panels.keySet());
         assertEquals(List.of(), built.check());
     }
 
@@ -796,8 +831,8 @@ public class Station6502Test {
         var all = new InterlockingProject(docs, p.edits);
         var built = Station6502.generate(all, standard).project();
         assertEquals(docs.size(), built.sheets.size());
-        assertEquals(Set.of(p.station.data.area), built.edits.panels.keySet());
-        assertEquals(p.station.data.area, built.station.data.area);
+        assertEquals(Set.of(p.station.managedStationAreas().getFirst()), built.edits.panels.keySet());
+        assertEquals(p.station.data.managedAreas, built.station.data.managedAreas);
         assertEquals(List.of(), built.check());
     }
 
@@ -861,7 +896,7 @@ public class Station6502Test {
         replace(doc, g -> g.number().equals("S3") ? fitted(g, "L H U B", 6) : g);
         var p = new InterlockingProject(List.of(doc), new InterlockingProject.Edits());
         assertTrue(Station6502.signalProblems(p).isEmpty());
-        var generator = new Departure6502(p, p.station.data.area);
+        var generator = new Departure6502(p, p.station.managedStationAreas().getFirst());
         var id = signal(p, "S3");
         var error =
                 assertThrows(

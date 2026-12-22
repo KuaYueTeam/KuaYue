@@ -23,6 +23,8 @@ class LampFeedTest {
         assertFalse(flashing.get("显示 U"));
         assertTrue(schema.signalFeedback(live).get("显示 UU"));
         assertFalse(schema.provedAspect(List.of("U1"),true,command).get("显示 U"));
+        assertFalse(schema.provedAspect(List.of("U1"),true,Map.of("U1","闪")).get("显示 U"));
+        assertTrue(schema.provedAspect(List.of("U1"),false,Map.of("U1","亮")).get("显示 U"));
         assertTrue(schema.signalFeedback(List.of("U2")).get("显示 U"));
     }
 

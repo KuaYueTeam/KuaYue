@@ -82,7 +82,9 @@ final class BoundaryLinks {
             throw new IllegalArgumentException("请选择通过信号机或普通钢轨");
         if (nearest != null) loc.position = nearest.getLocationOn(e);
         var at = CreateSurveyRails.point(loc);
-        if (nearest instanceof PassingSignal p)
+        if (nearest instanceof PassingSignal p) {
+            if (p.installation() == null || p.getBlockEntityPos() == null)
+                throw new IllegalArgumentException("通过信号机未完成安装");
             return new Link(
                     UUID.randomUUID(),
                     RailRef.of(loc),
@@ -92,11 +94,15 @@ final class BoundaryLinks {
                     p.getBlockEntityPos(),
                     p.isPrimary(e.node2) == CreateSurveyRails.positive(e),
                     p.number());
+        }
+        UUID pointId = nearest == null ? UUID.randomUUID() : nearest.id;
+        if (!canInstallDivision(e, loc.position, pointId))
+            throw new IllegalArgumentException("此处已有其他轨道设备，无法绑定管界标");
         return new Link(
                 UUID.randomUUID(),
                 RailRef.of(loc),
                 at,
-                nearest == null ? UUID.randomUUID() : nearest.id,
+                pointId,
                 null,
                 null,
                 false,
@@ -133,8 +139,19 @@ final class BoundaryLinks {
         return null;
     }
 
+    private static boolean canInstallDivision(TrackEdge edge, double position, UUID pointId) {
+        var type = SignalModule.DIVISION_POINT.getEntry();
+        for (var p : edge.getEdgeData().getPoints()) {
+            if (Math.abs(p.getLocationOn(edge) - position) > SurveyRails.EPS) continue;
+            if (p instanceof DivisionPoint && Objects.equals(pointId, p.id)) continue;
+            if (!p.canCoexistWith(type, true)) return false;
+        }
+        return true;
+    }
+
     private static boolean install(Link link, TrackGraphLocation loc) {
         if (!link.owned()) {
+            if (link.installation() == null || link.device() == null) return false;
             var p = signal(link, loc);
             if (p == null) return false;
             if (!p.managed()) {
@@ -145,10 +162,10 @@ final class BoundaryLinks {
         }
         var type = SignalModule.DIVISION_POINT.getEntry();
         var e = edge(loc);
+        if (!canInstallDivision(e, loc.position, link.pointId)) return false;
         for (var p : e.getEdgeData().getPoints()) {
             if (Math.abs(p.getLocationOn(e) - loc.position) > SurveyRails.EPS) continue;
             if (p instanceof DivisionPoint && link.pointId.equals(p.id)) return true;
-            if (!p.canCoexistWith(type, true)) return false;
         }
         var point = type.create();
         point.setId(link.pointId);
@@ -158,6 +175,7 @@ final class BoundaryLinks {
     }
 
     boolean bind(BlockPos owner, Link link) {
+        if (!link.owned() && (link.installation() == null || link.device() == null)) return false;
         if (index.owner(link.address()) != null
                 || index.targets(owner).stream()
                         .anyMatch(t -> t.bindingId().equals(link.bindingId()))) return false;
@@ -229,6 +247,19 @@ final class BoundaryLinks {
             p.managed(false);
             Create.RAILWAYS.markTracksDirty();
         }
+        var divisionType = SignalModule.DIVISION_POINT.getEntry();
+        var orphans = new ArrayList<UUID>();
+        for (var p : graph.getPoints(divisionType)) {
+            var e = graph.getConnection(p.edgeLocation.map(graph::locateNode));
+            if (e == null || !e.node1.getLocation().dimension.equals(level.dimension())) continue;
+            var owner = index.owner(CreateSurveyRails.point(e, p.getLocationOn(e)).key());
+            if (owner != null
+                    && index.targets(owner).stream()
+                            .anyMatch(t -> t.owned() && t.pointId.equals(p.id)))
+                continue;
+            orphans.add(p.id);
+        }
+        for (var id : orphans) graph.removePoint(divisionType, id);
         for (var pos : index.owners()) for (var link : index.targets(pos)) refresh(link);
     }
 }

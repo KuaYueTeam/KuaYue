@@ -134,7 +134,8 @@ public abstract class EquipmentBlock extends Block
     protected InteractionResult useWithoutItem(
             BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (player instanceof ServerPlayer server) {
-            if (hit.getDirection() == state.getValue(FACING)
+            if (player.mayBuild()
+                    && hit.getDirection() == state.getValue(FACING)
                     && level.getBlockEntity(pos) instanceof DeviceContainerEntity host
                     && cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(
                                     level.getBlockEntity(pos))
@@ -179,7 +180,9 @@ public abstract class EquipmentBlock extends Block
         var level = context.getLevel();
         var pos = context.getClickedPos();
         var player = context.getPlayer();
-        if (player == null || !(level.getBlockEntity(pos) instanceof DeviceContainerEntity host))
+        if (player == null
+                || !player.mayBuild()
+                || !(level.getBlockEntity(pos) instanceof DeviceContainerEntity host))
             return InteractionResult.PASS;
         if (!level.isClientSide) {
             host.devices().closeRuntimes();

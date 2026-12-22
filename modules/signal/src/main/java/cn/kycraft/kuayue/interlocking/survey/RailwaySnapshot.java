@@ -12,7 +12,20 @@ public record RailwaySnapshot(List<Area> areas) {
         areas = List.copyOf(areas);
     }
 
-    public record Line(UUID id, String name) {}
+    public record Line(UUID id, String name, UUID approvalId, String approvalName) {
+        public Line {
+            name = name == null ? "" : name;
+            approvalName = approvalName == null ? "" : approvalName;
+        }
+
+        public UUID directionKey() {
+            return approvalId != null ? approvalId : id;
+        }
+
+        public String directionName() {
+            return approvalName.isBlank() ? name : approvalName;
+        }
+    }
 
     public record Location(UUID id, String name, Point point, boolean pending, UUID stockId) {}
 

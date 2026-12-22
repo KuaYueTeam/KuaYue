@@ -44,8 +44,8 @@ public interface Workstation {
     String selectedScan();
     void selectScan(String path) throws IOException;
     Reader reader();
-    /** Validate paper and output space before compiling and publishing a pair. */
-    void printPair(Supplier<List<ItemStack>> job);
+    /** Validate paper and output space before compiling and publishing blueprint sheets. */
+    void printSheets(Supplier<List<ItemStack>> job);
 
     final class Programs {
         private static final Map<Software, BiConsumer<ServerPlayer, Workstation>> LAUNCHERS =

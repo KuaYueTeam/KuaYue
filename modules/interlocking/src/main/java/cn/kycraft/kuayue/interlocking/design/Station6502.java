@@ -1,7 +1,10 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.plan.*;
+import cn.kycraft.kuayue.interlocking.plan.SwitchZones.SwitchZone;
 import cn.kycraft.kuayue.interlocking.survey.*;
+
+import net.minecraft.world.phys.Vec3;
 
 import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
@@ -31,13 +34,12 @@ public final class Station6502 {
             // Local assembly scopes the track graph, but edits can refer to another sheet.
             // Resolve those references against the whole book before validating the drawing.
             var drawing = job.p;
-            if (source.sheets.size() > 1) {
-                job.p.edits.station.area = source.station.data.area;
+            if (source.sheets.size() > job.managedDocs.size()) {
                 drawing = new InterlockingProject(source.sheets, job.p.edits);
             }
             var issues = drawing.check();
             require(issues.isEmpty(), String.join("\n", issues.stream().limit(10).toList()));
-            return new Drawing(drawing, job.bus);
+            return new Drawing(drawing, job.firstBus);
         } catch (Problem e) {
             throw e;
         } catch (IllegalArgumentException e) {
@@ -49,11 +51,12 @@ public final class Station6502 {
     public static List<String> signalProblems(InterlockingProject p) {
         var problems = new ArrayList<String>();
         for (var sheet : p.sheets) {
-            if (sheet.stationId() == null || !sheet.id().toString().equals(p.station.data.area))
+            String area = sheet.id().toString();
+            if (!p.station.manages(area) || p.plan.areaKinds.get(area) != AreaKind.STATION)
                 continue;
-            var departures = new Departure6502(p, sheet.id().toString());
+            var departures = new Departure6502(p, area);
             for (String key : p.plan.of(Kind.SIGNAL)) {
-                if (!p.plan.devices.get(key).area().equals(sheet.id().toString())
+                if (!p.plan.devices.get(key).area().equals(area)
                         || p.plan.external.contains(key)) continue;
                 var gate = p.plan.signals.get(key);
                 try {
@@ -83,11 +86,25 @@ public final class Station6502 {
     private final List<Runnable> options = new ArrayList<>();
     final InterlockingProject p;
     private final InterlockingPlan plan;
-    private final Td5Layout panel;
-    private final StationCoordinates axis;
+    private final List<SurveyDocument> managedDocs;
+    private final List<SurveyDocument> stationDocs;
+    private final InterlockingProject.Edits edits;
+    private final Map<String, String> neighborChannelKeys = new LinkedHashMap<>();
+    private final Map<String, List<String>> approachTracks = new LinkedHashMap<>();
+    private Td5Layout panel;
+    private String currentArea = "";
+    private String currentBus = "";
+    private String firstBus = "";
+    private Vec3 localAxis = new Vec3(1, 0, 0);
+    private Vec3 localNormal = new Vec3(0, 0, 1);
+    private double currentStockMeanX = 0;
+    private List<SwitchZone> currentZones = List.of();
+    private final Map<String, SwitchZone> zoneByDevice = new HashMap<>();
+    private final Map<String, SwitchZone> zoneByF = new LinkedHashMap<>();
+    private final Map<String, Boolean> stockLeftByF = new LinkedHashMap<>();
+    private final Set<String> stockTracks = new HashSet<>();
     private final Map<String, CombinationTemplate> library = new TreeMap<>();
     private final Map<String, String> pairs;
-    private final String bus;
     private final Map<String, String> zone = new LinkedHashMap<>(),
             q = new HashMap<>(),
             swap = new HashMap<>(),
@@ -114,20 +131,43 @@ public final class Station6502 {
     }
 
     private Station6502(InterlockingProject src, Collection<Pack> standard) {
-        var selected =
+        managedDocs =
                 src.sheets.stream()
-                        .filter(
-                                d ->
-                                        d.id().toString().equals(src.station.data.area)
-                                                && d.stationId() != null)
-                        .findFirst();
-        require(src.edits.draft == null && selected.isPresent(), "请选择本站测绘图");
+                        .filter(d -> d.id() != null && src.station.manages(d.id().toString()))
+                        .toList();
+        require(src.edits.draft == null && !managedDocs.isEmpty(), "请选择受管测绘图");
         require(
                 src.edits.instances.isEmpty() && src.edits.buses.isEmpty(),
                 "本工程已有组合或总线。请在未装配的站场上生成，原图不会被覆盖。");
-        var e = DesignFiles.decodeEdits(DesignFiles.edits(src.edits));
-        p = new InterlockingProject(List.of(selected.orElseThrow()), e);
+        edits = DesignFiles.decodeEdits(DesignFiles.edits(src.edits));
+        p = new InterlockingProject(managedDocs, edits);
         plan = p.plan;
+        for (var e : src.station.ends.values()) {
+            if (!p.station.manages(e.area())) continue;
+            if (!e.neighborGate().isBlank()) {
+                var neighbor = src.plan.signals.get(e.neighborGate());
+                if (neighbor != null)
+                    neighborChannelKeys.put(
+                            e.gate(), neighbor.point().key() + (neighbor.forward() ? "+" : "-"));
+            }
+            var site = src.plan.sites.get(e.gate());
+            if (site != null) {
+                var tracks = new LinkedHashSet<String>();
+                for (var leg : src.bus.topology.legs(site).values()) {
+                    String track = src.plan.spans.get(leg.span()).track();
+                    var dev = src.plan.devices.get(track);
+                    if (dev != null
+                            && !e.area().equals(dev.area())
+                            && src.plan.areaKinds.get(dev.area()) == AreaKind.INTERVAL)
+                        tracks.add(track);
+                }
+                if (!tracks.isEmpty()) approachTracks.put(e.gate(), List.copyOf(tracks));
+            }
+        }
+        stationDocs =
+                managedDocs.stream()
+                        .filter(d -> plan.areaKinds.get(d.id().toString()) == AreaKind.STATION)
+                        .toList();
         for (var pack : standard) {
             var t = pack.main();
             // Practice packs deliberately reuse LXZ, DD and Q. Only bind the
@@ -142,24 +182,33 @@ public final class Station6502 {
             if (library.putIfAbsent(t.id, t.copy()) != null)
                 throw new IllegalArgumentException("内置组合代号重复 " + t.id);
         }
-        require(library.containsKey("Q"), "尚未载入内置 6502 组合");
-        var sheet = p.sheets.getFirst();
-        pairs = e.paired;
-        axis = new StationCoordinates(sheet, plan, e.names, pairs);
+        require(stationDocs.isEmpty() || library.containsKey("Q"), "尚未载入内置 6502 组合");
+        pairs = edits.paired;
         for (String id : plan.incompleteWays) throw problem(id, "经由的转辙机未装齐");
-        for (String id : plan.external) throw problem(id, "设备由其他图幅管辖");
+        for (String id : plan.external) {
+            var dev = plan.devices.get(id);
+            if (dev != null && plan.areaKinds.get(dev.area()) == AreaKind.INTERVAL) continue;
+            throw problem(id, "设备由其他图幅管辖");
+        }
 
         for (var id : plan.of(Kind.SIGNAL)) {
-            if (e.graphs.containsKey(new InterlockingProject.Page(id, "output").id()))
+            var dev = plan.devices.get(id);
+            if (dev == null
+                    || plan.external.contains(id)
+                    || plan.areaKinds.get(dev.area()) != AreaKind.STATION) continue;
+            if (edits.graphs.containsKey(new InterlockingProject.Page(id, "output").id()))
                 throw problem(id, "已有手工点灯图，不能自动接管");
         }
-        // Validate the station end before deriving any departure indication from it.
+        // Validate each managed station end before deriving any departure indication from it.
         for (String id : p.station.ends.keySet()) {
+            var end = p.station.ends.get(id);
+            if (plan.areaKinds.get(end.area()) != AreaKind.STATION) continue;
             String issue = src.station.problem(id);
             if (!issue.isEmpty()) throw problem(id, issue);
         }
         for (String id : p.enabledRoutes) {
             var w = plan.ways.get(id);
+            if (plan.areaKinds.get(w.area()) != AreaKind.STATION) continue;
             String end = p.station.blockedEnd(w);
             if (!end.isEmpty()) {
                 throw problem(end, p.name(id) + " 未允许反方向运行。请核对方向或在「查看差异」中移除不办理的进路");
@@ -167,9 +216,9 @@ public final class Station6502 {
             var conflict = p.station.pairConflict(w);
             if (!conflict.isEmpty()) throw problem(id, conflict);
         }
-        inferForks();
         if (p.enabledRoutes.stream()
-                .map(e.station.routes::get)
+                .map(edits.station.routes::get)
+                .filter(Objects::nonNull)
                 .anyMatch(r -> !r.guards().isEmpty() || !r.followers().isEmpty())) {
             for (String code : List.of("DD", "SDF"))
                 library.put(code, flankInputs(library.get(code)));
@@ -188,11 +237,6 @@ public final class Station6502 {
                             return r;
                         });
         }
-        var previous = e.panels.get(sheet.id().toString());
-        panel = Td5Layout.generate(sheet, plan, e.names, pairs, previous);
-        e.panels.put(panel.area(), panel);
-        bus = p.bus.create(sheet.name() + " · 十五线");
-        e.buses.get(bus).bundle("区段接点", library.get("Q").board.circuits.get("区段接点").fields);
     }
 
     Problem problem(String id, String reason) {
@@ -210,8 +254,92 @@ public final class Station6502 {
         return new Problem(id, p.name(id) + loc + " · " + reason);
     }
 
-    String throat(String id) {
-        return axis.u(plan.devices.get(id).point()) > axis.center() ? "东咽喉" : "西咽喉";
+    private SwitchZone zoneOf(String id) {
+        var found = zoneByDevice.get(id);
+        if (found != null) return found;
+        for (var z : currentZones)
+            if (z.points().contains(id) || z.signals().contains(id) || z.tracks().contains(id))
+                return z;
+        if (!currentZones.isEmpty()) return currentZones.getFirst();
+        throw problem(id, "未找到所属岔区");
+    }
+
+    private String deviceArea(String id) {
+        var d = plan.devices.get(id);
+        return d == null ? "" : d.area();
+    }
+
+    private boolean isTowardOuter(SwitchZone sz, String id, Leg leg) {
+        var site = plan.sites.get(id);
+        if (site == null) return false;
+        var ends = plan.ends.get(leg.span());
+        if (ends == null) return false;
+        if (stockTracks.contains(plan.spans.get(leg.span()).track())) return false;
+        String next = site.equals(ends.a()) ? ends.b() : ends.a();
+        int dsHere = sz.distStock(site), dsNext = sz.distStock(next);
+        if (dsNext != dsHere) return dsNext > dsHere;
+        int doHere = sz.distOuter(site), doNext = sz.distOuter(next);
+        if (doNext != doHere) return doNext < doHere;
+        int diffHere = doHere - dsHere, diffNext = doNext - dsNext;
+        if (diffNext != diffHere) return diffNext < diffHere;
+        return (leg.toward().dot(localAxis) > u(id)) == (u(id) > currentStockMeanX);
+    }
+
+    private void computeLocalFrame(String areaId) {
+        var areaStockTracks = new HashSet<String>();
+        for (var d : plan.devices.values())
+            if (d.kind() == Kind.STOCK && areaId.equals(d.area()))
+                areaStockTracks.addAll(plan.members.getOrDefault(d.id(), List.of()));
+        Vec3 best = Vec3.ZERO;
+        double bestLen = 0;
+        for (var span : plan.spans.values()) {
+            if (!areaId.equals(span.area()) || span.line().size() < 2) continue;
+            if (!areaStockTracks.isEmpty() && !areaStockTracks.contains(span.track())) continue;
+            var delta = span.line().getLast().subtract(span.line().getFirst());
+            double len = delta.length();
+            if (len > bestLen) {
+                bestLen = len;
+                best = delta;
+            }
+        }
+        if (bestLen <= 1e-6) {
+            for (var span : plan.spans.values()) {
+                if (!areaId.equals(span.area()) || span.line().size() < 2) continue;
+                var delta = span.line().getLast().subtract(span.line().getFirst());
+                double len = delta.length();
+                if (len > bestLen) {
+                    bestLen = len;
+                    best = delta;
+                }
+            }
+        }
+        if (bestLen > 1e-6) {
+            var n = best.normalize();
+            if (Math.abs(n.x) >= Math.abs(n.z) ? n.x < 0 : n.z < 0) n = n.scale(-1);
+            localAxis = n;
+        } else {
+            localAxis = new Vec3(1, 0, 0);
+        }
+        localNormal = new Vec3(-localAxis.z, 0, localAxis.x);
+    }
+
+    private double computeStockMeanX(String areaId) {
+        double sum = 0;
+        int count = 0;
+        for (var d : plan.devices.values()) {
+            if (d.kind() == Kind.STOCK && areaId.equals(d.area()) && d.point() != null) {
+                sum += d.point().dot(localAxis);
+                count++;
+            }
+        }
+        if (count > 0) return sum / count;
+        for (var d : plan.devices.values()) {
+            if (areaId.equals(d.area()) && d.point() != null) {
+                sum += d.point().dot(localAxis);
+                count++;
+            }
+        }
+        return count == 0 ? 0 : sum / count;
     }
 
     String gate(String id) {
@@ -413,7 +541,7 @@ public final class Station6502 {
         var m = new StationBus.Mount(host, site);
         var t = p.edits.templates.get(p.edits.instances.get(owner).template());
         m.leg = p.bus.topology.placement(site, t.board.terminals.size(), branch);
-        p.edits.buses.get(bus).children.put(owner, m);
+        p.edits.buses.get(currentBus).children.put(owner, m);
         var ends =
                 order.length == 0
                         ? p.bus.topology.directions(m)
@@ -437,6 +565,7 @@ public final class Station6502 {
 
     private void inferForks() {
         for (var id : plan.of(Kind.POINTS)) {
+            if (!currentArea.equals(deviceArea(id))) continue;
             current = id;
             var a = classify(id);
             forks.put(id, a);
@@ -450,7 +579,9 @@ public final class Station6502 {
                 var peer = pairs.get(id);
                 if (!forks.containsKey(peer)
                         || !id.equals(pairs.get(peer))
-                        || !throat(id).equals(throat(peer))) throw problem(id, "双动道岔配对不完整或跨咽喉");
+                        || !deviceArea(id).equals(deviceArea(peer))
+                        || !zoneOf(id).id().equals(zoneOf(peer).id()))
+                    throw problem(id, "双动道岔配对不完整或跨岔区");
                 continue;
             }
         }
@@ -469,16 +600,24 @@ public final class Station6502 {
 
     private void infer() {
         for (var id : plan.of(Kind.STOCK)) {
+            if (!currentArea.equals(deviceArea(id))) continue;
             current = id;
             var track = one(plan.members.getOrDefault(id, List.of()), "股道必须落在一个绝缘区段内，实际区段数");
+            stockTracks.add(track);
             var exit = p.station.stockSignals(id);
             require(
-                    exit.size() == 2 && !throat(exit.getFirst()).equals(throat(exit.getLast())),
+                    exit.size() == 2
+                            && !plan.sites.get(exit.getFirst()).equals(plan.sites.get(exit.getLast()))
+                            && plan.directions
+                                            .get(exit.getFirst())
+                                            .dot(plan.directions.get(exit.getLast()))
+                                    < 0,
                     "股道两端");
             byStock.put(track, exit);
             for (var x : exit) require(stockByExit.put(x, track) == null, "多股共用出站");
         }
         for (var g : plan.of(Kind.SIGNAL)) {
+            if (!currentArea.equals(deviceArea(g)) || plan.external.contains(g)) continue;
             current = g;
             lenses.put(g, SignalLamps6502.resolve(plan.signals.get(g), p.lamps(g)));
             if (plan.signals.get(g).kind() == SHUNT) {
@@ -493,7 +632,11 @@ public final class Station6502 {
                     "进站信号机需要在站场边界，当前轨道端数 " + legs(g).size());
             var candidates =
                     plan.ways.values().stream()
-                            .filter(w -> w.from().equals(g) && stockByExit.containsKey(w.to()))
+                            .filter(
+                                    w ->
+                                            currentArea.equals(w.area())
+                                                    && w.from().equals(g)
+                                                    && stockByExit.containsKey(w.to()))
                             .toList();
             var far = best(g, candidates, "未找到通往股道的接车径路");
             through.put(g, far);
@@ -537,7 +680,7 @@ public final class Station6502 {
 
     // An outlet YX is shared by the whole throat. Never let the last head win.
     private void inferDirections() {
-        var departures = new Departure6502(p, p.sheets.getFirst().id().toString());
+        var departures = new Departure6502(p, currentArea);
         Map<String, String> primary = new HashMap<>(), alternate = new HashMap<>();
         for (String s : stockByExit.keySet()) {
             current = s;
@@ -574,7 +717,9 @@ public final class Station6502 {
     }
 
     private void sections() {
-        var all = new LinkedHashSet<>(plan.of(Kind.TRACK));
+        var all = new LinkedHashSet<String>();
+        for (var z : plan.of(Kind.TRACK))
+            if (currentArea.equals(deviceArea(z))) all.add(z);
         all.removeAll(byStock.keySet());
         for (var z : all) {
             current = z;
@@ -601,7 +746,7 @@ public final class Station6502 {
                 swap.put(a, b);
                 swap.put(b, a);
             }
-            String side = throat(points.isEmpty() ? z : points.getFirst());
+            var sz = zoneOf(points.isEmpty() ? z : points.getFirst());
             var id =
                     box(
                             "Q",
@@ -609,13 +754,14 @@ public final class Station6502 {
                             "host",
                             z,
                             "F",
-                            f.get(side),
+                            f.get(sz.id()),
                             "panel",
-                            power.get(side));
+                            power.get(sz.id()));
             mount(id, z, loc, "");
             q.put(z, id);
         }
         for (var j : plan.of(Kind.JOINT)) {
+            if (!currentArea.equals(deviceArea(j))) continue;
             current = j;
             var sides = legs(j);
             if (sides.size() == 2
@@ -626,21 +772,20 @@ public final class Station6502 {
     }
 
     private double u(String k) {
-        return axis.u(plan.devices.get(k).point());
+        return plan.devices.get(k).point().dot(localAxis);
     }
 
     private double v(String k) {
-        return axis.v(plan.devices.get(k).point());
+        return plan.devices.get(k).point().dot(localNormal);
     }
 
     private void blades() {
         for (var k : forks.keySet()) {
             current = k;
             var a = forks.get(k);
+            var sz = zoneOf(k);
             String code = pairs.containsKey(k) ? "SDF" : "DD";
-            boolean ddInner =
-                    code.equals("DD")
-                            && (axis.u(a.toe.toward()) > u(k)) != (u(k) > axis.center());
+            boolean ddInner = code.equals("DD") && !isTowardOuter(sz, k, a.toe);
             boolean ddMainRev = code.equals("DD") && mainReversePoints.contains(k);
             var tmpl =
                     code.equals("DD")
@@ -656,14 +801,14 @@ public final class Station6502 {
                             "Q",
                             q.get(zone.get(k)),
                             "F",
-                            f.get(throat(k)),
+                            f.get(sz.id()),
                             "alarm",
-                            power.get(throat(k)));
+                            power.get(sz.id()));
             branchControl.put(k, id);
             if (code.equals("DD")) mount(id, k, "", "", a.toe, a.normal, a.reverse);
             else {
                 // In a transposed pair keep its shared Q between the two SDZs.
-                boolean outer = (axis.u(a.toe.toward()) > u(k)) == (u(k) > axis.center());
+                boolean outer = isTowardOuter(sz, k, a.toe);
                 var out = swap.containsKey(k) || outer ? a.toe : a.normal;
                 mount(id, k, "", out.id());
             }
@@ -677,11 +822,12 @@ public final class Station6502 {
                 if (u(k) < u(other)) enable(control, "other", "repeat");
                 current = k;
                 var a = forks.get(k);
+                var sz = zoneOf(k);
                 var target = swap.getOrDefault(k, k);
                 var peer = pairs.get(target);
                 var code = (u(peer) - u(target)) * (v(peer) - v(target)) < 0 ? "SDZ1" : "SDZ2";
                 var termA = swap.containsKey(k) ? a.normal : a.toe;
-                boolean toeInner = (axis.u(termA.toward()) > u(k)) != (u(k) > axis.center());
+                boolean toeInner = !isTowardOuter(sz, k, termA);
                 boolean mainRev = mainReversePoints.contains(target);
                 var owner =
                         box(
@@ -699,7 +845,10 @@ public final class Station6502 {
     private boolean singleShunt(String s) {
         if (legs(s).size() == 1) return false;
         for (var other : plan.signals.keySet()) {
-            if (other.equals(s) || plan.signals.get(other).kind() != SHUNT) continue;
+            if (other.equals(s)
+                    || !currentArea.equals(deviceArea(other))
+                    || plan.external.contains(other)
+                    || plan.signals.get(other).kind() != SHUNT) continue;
             if (plan.sites.get(s).equals(plan.sites.get(other))) return false;
             if (plan.directions.get(s).dot(plan.directions.get(other)) >= 0) continue;
             if (legs(s).stream()
@@ -719,8 +868,10 @@ public final class Station6502 {
     private void signals() {
         var banks = new LinkedHashMap<String, List<String>>();
         for (var s : plan.of(Kind.SIGNAL)) {
+            if (!currentArea.equals(deviceArea(s)) || plan.external.contains(s)) continue;
             current = s;
-            var side = throat(s);
+            var sz = zoneOf(s);
+            var side = sz.id();
             boolean dx = plan.signals.get(s).kind() == SHUNT;
             var l =
                     box(
@@ -754,7 +905,7 @@ public final class Station6502 {
                                     : allLegs.getFirst();
                     mount(l, s, "", "", front, back);
                 } else mount(l, s, "", "");
-                boolean inside = (axis.u(front.toward()) > u(s)) == (u(s) > axis.center());
+                boolean inside = isTowardOuter(sz, s, front);
                 if (inside) insideShunts.add(l);
                 if (singleShunt(s))
                     mount(box("DXF", "DXF " + gate(s), "DX", l, "F", f.get(side)), s, "", "");
@@ -768,7 +919,7 @@ public final class Station6502 {
                                         .filter(t -> !track(t).equals(stockByExit.get(s)))
                                         .toList(),
                                 "出站岔侧");
-                p.edits.buses.get(bus).children.get(l).bind("A", throatLeg.id());
+                p.edits.buses.get(currentBus).children.get(l).bind("A", throatLeg.id());
             }
         }
         for (var bank : banks.values())
@@ -789,10 +940,11 @@ public final class Station6502 {
                             "second",
                             head.get(b),
                             "F",
-                            f.get(throat(a)));
+                            f.get(zoneOf(a).id()));
                 }
         for (var s : through.keySet()) {
             current = s;
+            var fId = f.get(zoneOf(s).id());
             var y =
                     box(
                             "YX",
@@ -802,14 +954,14 @@ public final class Station6502 {
                             "main",
                             head.get(s),
                             "F",
-                            f.get(throat(s)),
+                            fId,
                             "through",
                             head.get(through.get(s)));
             mount(y, s, "", "");
             var light =
                     box("ENTRY_LIGHT", "进站点灯 " + gate(s), "signal", s, "LXZ", head.get(s), "YX", y);
             if (secondary.contains(s)) enable(light, "YX", "secondary");
-            if (u(s) > axis.center()) enable(y, "F", "stockLeft");
+            if (stockLeftByF.getOrDefault(fId, false)) enable(y, "F", "stockLeft");
         }
         for (var s : stockByExit.keySet()) {
             current = s;
@@ -824,7 +976,7 @@ public final class Station6502 {
                             "main",
                             head.get(s),
                             "F",
-                            f.get(throat(s)),
+                            f.get(zoneOf(s).id()),
                             "stock",
                             z);
             aux.put(s, id);
@@ -850,18 +1002,119 @@ public final class Station6502 {
                 pair(aux.get(halves.get(j)), "opposite", aux.get(halves.get(1 - j)));
     }
 
-    private void build() {
-        infer();
-        for (var side : List.of("西咽喉", "东咽喉")) {
-            power.put(side, box("DY", "DY " + side));
-            f.put(side, box("F", side, "power", power.get(side)));
+    static Map<String, Td5Layout.BlockKind> blockModes(InterlockingProject p, String area) {
+        var modes = new LinkedHashMap<String, Td5Layout.BlockKind>();
+        for (var e : p.station.ends.values()) {
+            if (!area.equals(e.area()) || !p.station.manages(area)) continue;
+            var b = p.station.profile(e.gate()).block();
+            if (b == StationDesign.Block.SEMI) modes.put(e.gate(), Td5Layout.BlockKind.SEMI);
+            else if (b == StationDesign.Block.STATION)
+                modes.put(e.gate(), Td5Layout.BlockKind.STATION);
         }
-        sections();
-        blades();
-        signals();
-        p.rebuild();
-        current = "";
-        options.forEach(Runnable::run);
-        StationWiring6502.connect(p, panel, indications, insideShunts, shuntLights);
+        return modes;
+    }
+
+    private void build() {
+        boolean multiStation = stationDocs.size() > 1;
+        for (var sheet : stationDocs) {
+            currentArea = sheet.id().toString();
+            computeLocalFrame(currentArea);
+            currentStockMeanX = computeStockMeanX(currentArea);
+            currentZones =
+                    SwitchZones.decompose(
+                            plan,
+                            currentArea,
+                            multiStation ? sheet.name() : "",
+                            pt -> pt.dot(localAxis));
+            zoneByDevice.clear();
+            for (var sz : currentZones) {
+                for (var pt : sz.points()) zoneByDevice.put(pt, sz);
+                for (var sig : sz.signals()) zoneByDevice.put(sig, sz);
+                for (var trk : sz.tracks()) zoneByDevice.putIfAbsent(trk, sz);
+            }
+            aspects.clear();
+            lenses.clear();
+            indications.clear();
+            insideShunts.clear();
+            mainReversePoints.clear();
+            shuntLights.clear();
+            dual.clear();
+            secondary.clear();
+            options.clear();
+            zone.clear();
+            q.clear();
+            swap.clear();
+            branchControl.clear();
+            stockByExit.clear();
+            aux.clear();
+            head.clear();
+            through.clear();
+            f.clear();
+            power.clear();
+            zoneByF.clear();
+            stockLeftByF.clear();
+            stockTracks.clear();
+            forks.clear();
+            byStock.clear();
+            straightStocks.clear();
+
+            inferForks();
+            infer();
+            var previous = edits.panels.get(currentArea);
+            var modes = blockModes(p, currentArea);
+            panel = Td5Layout.generate(sheet, plan, edits.names, pairs, previous, modes);
+            edits.panels.put(panel.area(), panel);
+            currentBus = p.bus.create(sheet.name() + " · 十五线");
+            if (firstBus.isEmpty()) firstBus = currentBus;
+            edits.buses
+                    .get(currentBus)
+                    .bundle("区段接点", library.get("Q").board.circuits.get("区段接点").fields);
+            for (var sz : currentZones) {
+                var pId = box("DY", "DY " + sz.name());
+                var fId = box("F", sz.name(), "power", pId);
+                power.put(sz.id(), pId);
+                f.put(sz.id(), fId);
+                zoneByF.put(fId, sz);
+                stockLeftByF.put(fId, SwitchZones.stockLeft(sz, plan, pt -> pt.dot(localAxis)));
+            }
+            sections();
+            blades();
+            signals();
+            var blockUnits = new LinkedHashMap<String, StationWiring6502.BlockUnit>();
+            for (var entry : modes.entrySet()) {
+                String g = entry.getKey();
+                if (entry.getValue() == Td5Layout.BlockKind.SEMI) {
+                    require(
+                            library.containsKey("64D_B1") && library.containsKey("64D_B2"),
+                            "尚未载入内置 64D 半自动闭塞组合");
+                    var b1 = box("64D_B1", "64D B1 " + gate(g));
+                    var b2 = box("64D_B2", "64D B2 " + gate(g));
+                    pair(b1, "B2", b2);
+                    pair(b2, "B1", b1);
+                    blockUnits.put(g, new StationWiring6502.BlockUnit(Td5Layout.BlockKind.SEMI, b1, b2));
+                } else {
+                    require(library.containsKey("AZB"), "尚未载入内置 AZB 计轴自动站间闭塞组合");
+                    var azb = box("AZB", "AZB " + gate(g));
+                    blockUnits.put(
+                            g, new StationWiring6502.BlockUnit(Td5Layout.BlockKind.STATION, azb, ""));
+                }
+            }
+            p.rebuild();
+            current = "";
+            options.forEach(Runnable::run);
+            StationWiring6502.connect(
+                    p,
+                    panel,
+                    zoneByF,
+                    stockLeftByF,
+                    stockByExit,
+                    indications,
+                    insideShunts,
+                    shuntLights,
+                    blockUnits,
+                    neighborChannelKeys,
+                    approachTracks);
+        }
+        if (!stationDocs.isEmpty()) p.rebuild();
     }
 }

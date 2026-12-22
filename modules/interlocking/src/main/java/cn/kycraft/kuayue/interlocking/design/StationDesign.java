@@ -45,15 +45,19 @@ public final class StationDesign {
     public record End(
             String gate,
             String area,
-            String side,
-            String line,
-            String name,
-            String service,
+            String lineId,
+            String lineName,
+            UUID approvalId,
+            String directionName,
+            String receivingBand,
+            String departingBand,
             Use use,
             String interval,
             String neighbor,
             String neighborGate,
             String issue) {}
+
+    public record DirectionGroup(UUID key, String name, List<End> ends) {}
 
     private record RemoteEnd(String station, String gate) {}
 
@@ -68,19 +72,20 @@ public final class StationDesign {
     }
 
     public static final class Data {
-        public String area = "";
+        public final List<UUID> managedAreas = new ArrayList<>();
         public Map<String, Route> routes;
         public final Map<String, Profile> profiles = new LinkedHashMap<>();
         public final Map<String, Use> uses = new LinkedHashMap<>();
         public final Map<String, String> lines = new LinkedHashMap<>(),
-                names = new LinkedHashMap<>();
+                names = new LinkedHashMap<>(),
+                axleCounters = new LinkedHashMap<>();
         public final Set<String> singles = new LinkedHashSet<>(),
                 safetyTracks = new LinkedHashSet<>();
         public final Map<String, StationDiff.Fact> baseline = new LinkedHashMap<>();
 
         public Data copy() {
             var d = new Data();
-            d.area = area;
+            d.managedAreas.addAll(managedAreas);
             if (routes != null) {
                 d.routes = new LinkedHashMap<>();
                 routes.forEach((k, v) -> d.routes.put(k, v.copy()));
@@ -89,6 +94,7 @@ public final class StationDesign {
             d.uses.putAll(uses);
             d.lines.putAll(lines);
             d.names.putAll(names);
+            d.axleCounters.putAll(axleCounters);
             d.singles.addAll(singles);
             d.safetyTracks.addAll(safetyTracks);
             d.baseline.putAll(baseline);
@@ -113,10 +119,11 @@ public final class StationDesign {
         if (intervalRoutes == null) {
             intervalRoutes = new HashMap<>();
             for (var sheet : sheets.values())
-                if (sheet.stationId() == null)
+                if (p.plan.areaKinds.get(sheet.id().toString()) == InterlockingPlan.AreaKind.INTERVAL)
                     intervalRoutes.put(sheet.id().toString(), new ArrayList<>(sheet.routes()));
             for (var part : SavedIntervalRoutes.parts(p.sheets))
-                if (part.document().stationId() == null)
+                if (p.plan.areaKinds.get(part.sheetId().toString())
+                        == InterlockingPlan.AreaKind.INTERVAL)
                     intervalRoutes.get(part.sheetId().toString()).add(part.source());
         }
         return blockBands.computeIfAbsent(way.id(), k -> {
@@ -157,30 +164,82 @@ public final class StationDesign {
         for (var s : p.sheets) {
             String id = s.id().toString();
             sheets.put(id, s);
-            if (s.stationId() != null) areas.put(id, s.name());
+            if (p.plan.areaKinds.get(id) == InterlockingPlan.AreaKind.STATION)
+                areas.put(id, s.name());
         }
-        if (initialize && !areas.containsKey(data.area))
-            data.area = areas.keySet().stream().findFirst().orElse("");
+        if (initialize) {
+            var valid = new HashSet<UUID>();
+            for (var s : p.sheets) if (s.id() != null) valid.add(s.id());
+            data.managedAreas.removeIf(id -> !valid.contains(id));
+            if (data.managedAreas.isEmpty()) {
+                var first =
+                        areas.keySet().stream()
+                                .findFirst()
+                                .or(() -> sheets.keySet().stream().findFirst());
+                first.ifPresent(id -> data.managedAreas.add(UUID.fromString(id)));
+            }
+        }
         for (String area : areas.keySet()) discover(sheets.get(area));
         flanks = new StationFlanks(p, initialize);
         if (initialize && data.routes == null) {
             data.routes = new LinkedHashMap<>();
             for (var w : p.plan.ways.values())
-                if (!w.block() && allowed(w)) data.routes.put(w.id(), flanks.suggest(w));
+                if (!w.block()
+                        && p.plan.managedAreas.contains(w.area())
+                        && allowed(w))
+                    data.routes.put(w.id(), flanks.suggest(w));
             data.baseline.putAll(StationDiff.facts(p, this));
+        }
+    }
+
+    public boolean manages(String area) {
+        return data.managedAreas.stream().anyMatch(id -> id.toString().equals(area));
+    }
+
+    public List<String> managedStationAreas() {
+        return data.managedAreas.stream()
+                .map(UUID::toString)
+                .filter(areas::containsKey)
+                .toList();
+    }
+
+    public List<DirectionGroup> directionGroups() {
+        var groups = new LinkedHashMap<String, List<End>>();
+        var keys = new LinkedHashMap<String, UUID>();
+        var names = new LinkedHashMap<String, String>();
+        for (var e : ends.values()) {
+            UUID key = directionKey(e);
+            String bucket = e.area() + "/" + key;
+            groups.computeIfAbsent(bucket, k -> new ArrayList<>()).add(e);
+            keys.putIfAbsent(bucket, key);
+            names.putIfAbsent(bucket, title(e.gate()));
+        }
+        var result = new ArrayList<DirectionGroup>(groups.size());
+        groups.forEach(
+                (bucket, list) ->
+                        result.add(
+                                new DirectionGroup(
+                                        keys.get(bucket), names.get(bucket), List.copyOf(list))));
+        return List.copyOf(result);
+    }
+
+    private UUID directionKey(End e) {
+        if (data.lines.containsKey(e.gate())) return parseUuid(data.lines.get(e.gate()), e.gate());
+        if (e.approvalId() != null) return e.approvalId();
+        return parseUuid(line(e.gate()), e.gate());
+    }
+
+    private static UUID parseUuid(String value, String fallback) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException ignored) {
+            return UUID.fromString(InterlockingPlan.key(fallback));
         }
     }
 
     private void discover(SurveyDocument sheet) {
         String area = sheet.id().toString();
         var at = new LinkedHashMap<String, Set<Service>>();
-        var sides = new HashMap<String, String>();
-        StationCoordinates axis;
-        try {
-            axis = new StationCoordinates(sheet, p.plan, p.edits.names, p.edits.paired);
-        } catch (IllegalArgumentException ex) {
-            axis = null;
-        }
         var routes = sheet.routes();
         for (var stock : sheet.stocks()) {
             if (stock.pending() || stock.point() == null) continue;
@@ -222,41 +281,73 @@ public final class StationDesign {
                     services.add(new Service(s.line(), s.up(), false));
             }
             at.put(id, services);
-            sides.put(
-                    id,
-                    axis == null
-                            ? gate.number()
-                            : axis.u(gate.point().xyz()) > axis.center() ? "东端" : "西端");
         }
         for (var e : at.entrySet()) {
-            String id = e.getKey(), side = sides.get(id);
+            String id = e.getKey();
             var lines = e.getValue().stream().map(Service::line).distinct().toList();
-            String line = lines.size() == 1 ? lines.getFirst().toString() : "";
-            String name =
+            String lineId = lines.size() == 1 ? lines.getFirst().toString() : "";
+            var lineObj =
                     sheet.lines().stream()
-                            .filter(l -> l.id().toString().equals(line))
-                            .map(SurveyDocument.Line::name)
+                            .filter(l -> l.id().toString().equals(lineId))
                             .findFirst()
-                            .orElse("");
+                            .orElse(null);
+            String lineName = lineObj == null ? "" : lineObj.name();
+            UUID approvalId = lineObj == null ? null : lineObj.approvalId();
+            String directionName = lineObj == null ? "" : lineObj.directionName();
             var s = e.getValue().size() == 1 ? e.getValue().iterator().next() : null;
             Use use = Use.UNKNOWN;
             if (s != null) use = s.incoming ? Use.IN : Use.OUT;
-            else if (!line.isEmpty()
+            else if (!lineId.isEmpty()
                     && e.getValue().stream().map(Service::incoming).distinct().count() == 2)
                 use = Use.BOTH;
+            var incomingBands =
+                    e.getValue().stream()
+                            .filter(Service::incoming)
+                            .map(sv -> sv.up ? "上行" : "下行")
+                            .distinct()
+                            .toList();
+            String receivingBand = "";
+            if (incomingBands.size() == 1) {
+                receivingBand = incomingBands.getFirst();
+            } else if (incomingBands.isEmpty()) {
+                var outgoingBands =
+                        e.getValue().stream()
+                                .filter(sv -> !sv.incoming)
+                                .map(sv -> sv.up ? "下行" : "上行")
+                                .distinct()
+                                .toList();
+                if (outgoingBands.size() == 1) receivingBand = outgoingBands.getFirst();
+            }
+            var outgoingBands =
+                    e.getValue().stream()
+                            .filter(sv -> !sv.incoming)
+                            .map(sv -> sv.up ? "上行" : "下行")
+                            .distinct()
+                            .toList();
+            String departingBand = outgoingBands.size() == 1 ? outgoingBands.getFirst() : "";
             var intervals = intervals(id);
             var neighbors = new LinkedHashSet<RemoteEnd>();
-            for (var interval : intervals)
-                follow(interval, id, !p.plan.signals.get(id).forward(), area, neighbors, new HashSet<>());
+            for (var interval : intervals) {
+                var entryPoint = p.plan.boundaryPoint(id, interval);
+                var exitDir = p.plan.directions.get(id).scale(-1);
+                boolean positive =
+                        outgoingPositive(
+                                sheets.get(interval).map(),
+                                entryPoint,
+                                p.plan.signals.get(id).point().edge(),
+                                !p.plan.signals.get(id).forward(),
+                                exitDir);
+                follow(interval, id, positive, area, neighbors, new HashSet<>());
+            }
             String problem =
                     intervals.size() > 1 || neighbors.size() > 1
                             ? "区间衔接不唯一"
                             : lines.size() > 1 ? "多条正线共用站口" : "";
-            if (intervals.size() == 1 && !line.isEmpty()) {
+            if (intervals.size() == 1 && !lineId.isEmpty()) {
                 var interval = sheets.get(intervals.getFirst());
                 if (!interval.lines().isEmpty()
                         && interval.lines().stream()
-                                .noneMatch(l -> l.id().toString().equals(line))) {
+                                .noneMatch(l -> l.id().toString().equals(lineId))) {
                     problem = "区间线路与本站不一致 · " + interval.name();
                     neighbors.clear();
                 }
@@ -267,10 +358,12 @@ public final class StationDesign {
                     new End(
                             id,
                             area,
-                            side,
-                            line,
-                            name,
-                            s == null ? "" : s.up ? "上行" : "下行",
+                            lineId,
+                            lineName,
+                            approvalId,
+                            directionName,
+                            receivingBand,
+                            departingBand,
                             use,
                             intervals.size() == 1 ? intervals.getFirst() : "",
                             remote == null ? "" : remote.station(),
@@ -282,8 +375,84 @@ public final class StationDesign {
     private List<String> intervals(String gate) {
         return p.plan.boundaries.getOrDefault(gate, List.of()).stream()
                 .distinct()
-                .filter(a -> sheets.get(a).stationId() == null)
+                .filter(a -> p.plan.areaKinds.get(a) == InterlockingPlan.AreaKind.INTERVAL)
                 .toList();
+    }
+
+    private static net.minecraft.world.phys.Vec3 railDirection(
+            SurveyRails.Rail rail, double at, boolean positive) {
+        double other =
+                positive ? Math.min(rail.hi(), at + 0.1) : Math.max(rail.lo(), at - 0.1);
+        var delta = rail.xyz(other).subtract(rail.xyz(at));
+        return delta.lengthSqr() > SurveyRails.EPS ? delta.normalize() : delta;
+    }
+
+    private static boolean outgoingPositive(
+            SurveyRails map,
+            SurveyRails.Point point,
+            String fromEdge,
+            boolean sameEdgePositive,
+            net.minecraft.world.phys.Vec3 heading) {
+        if (point == null || point.edge().equals(fromEdge)) return sameEdgePositive;
+        Boolean match = findOutgoingPositive(map, point, fromEdge, sameEdgePositive, heading);
+        return match != null ? match : sameEdgePositive;
+    }
+
+    private static Boolean findOutgoingPositive(
+            SurveyRails map,
+            SurveyRails.Point point,
+            String fromEdge,
+            boolean sameEdgePositive,
+            net.minecraft.world.phys.Vec3 heading) {
+        if (point == null) return null;
+        if (point.edge().equals(fromEdge)) {
+            boolean matches =
+                    map.rails.stream()
+                            .anyMatch(
+                                    rail ->
+                                            rail.edge().equals(point.edge())
+                                                    && Math.abs(
+                                                                    (sameEdgePositive
+                                                                                    ? rail.lo()
+                                                                                    : rail.hi())
+                                                                            - point.at())
+                                                            < SurveyRails.EPS);
+            return matches ? sameEdgePositive : null;
+        }
+        if (heading.lengthSqr() <= SurveyRails.EPS) return null;
+        Boolean best = null;
+        double bestDot = 0;
+        for (var rail : map.rails) {
+            if (!rail.edge().equals(point.edge())) continue;
+            for (boolean positive : List.of(true, false)) {
+                double end = positive ? rail.lo() : rail.hi();
+                if (Math.abs(end - point.at()) >= SurveyRails.EPS) continue;
+                double dot = heading.dot(railDirection(rail, point.at(), positive));
+                if (dot > bestDot) {
+                    bestDot = dot;
+                    best = positive;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static net.minecraft.world.phys.Vec3 legDirection(
+            SurveyRails map, SurveyRails.Leg leg) {
+        double lo = Math.min(leg.from(), leg.to()), hi = Math.max(leg.from(), leg.to());
+        for (var rail : map.rails) {
+            if (!rail.edge().equals(leg.edge())
+                    || lo < rail.lo() - SurveyRails.EPS
+                    || hi > rail.hi() + SurveyRails.EPS) continue;
+            boolean positive = leg.to() > leg.from();
+            double prev =
+                    positive
+                            ? Math.max(lo, leg.to() - 0.1)
+                            : Math.min(hi, leg.to() + 0.1);
+            var delta = rail.xyz(leg.to()).subtract(rail.xyz(prev));
+            return delta.lengthSqr() > SurveyRails.EPS ? delta.normalize() : delta;
+        }
+        return net.minecraft.world.phys.Vec3.ZERO;
     }
 
     private void follow(
@@ -303,19 +472,22 @@ public final class StationDesign {
             var path = map.betweenBoundaries(a, b, positive);
             if (path.isEmpty()) continue;
             var last = path.getLast();
+            boolean lastPositive = last.to() > last.from();
+            var heading = legDirection(map, last);
             for (String next : e.getValue()) {
                 if (next.equals(home) || next.equals(interval)) continue;
                 var sheet = sheets.get(next);
                 var point = p.plan.boundaryPoint(e.getKey(), next);
-                if (point == null || sheet.map().rails.stream().noneMatch(rail ->
-                        rail.edge().equals(point.edge()) && Math.abs(
-                            (last.to() > last.from() ? rail.lo() : rail.hi()) - point.at()) < SurveyRails.EPS)) continue;
+                Boolean nextPositive =
+                        findOutgoingPositive(
+                                sheet.map(), point, last.edge(), lastPositive, heading);
+                if (nextPositive == null) continue;
                 var gate = p.plan.signals.get(e.getKey());
-                if (sheet.stationId() != null) {
+                if (p.plan.areaKinds.get(next) == InterlockingPlan.AreaKind.STATION) {
                     if (gate != null && gate.entry())
                         neighbors.add(new RemoteEnd(next, e.getKey()));
                 } else if (gate == null || gate.division()) {
-                    follow(next, e.getKey(), last.to() > last.from(), home, neighbors, seen);
+                    follow(next, e.getKey(), nextPositive, home, neighbors, seen);
                 }
             }
         }
@@ -354,24 +526,22 @@ public final class StationDesign {
 
     public String line(String id) {
         var e = ends.get(id);
-        return data.lines.getOrDefault(id, e.line.isBlank() ? id : e.line);
+        return data.lines.getOrDefault(id, e.lineId.isBlank() ? id : e.lineId);
     }
 
     public String title(String id) {
         var e = ends.get(id);
-        return data.names.getOrDefault(
-                line(id), e.name.isBlank() ? p.plan.signals.get(id).number() + " 方向" : e.name);
+        String fallback =
+                !e.directionName.isBlank()
+                        ? e.directionName
+                        : !e.lineName.isBlank()
+                                ? e.lineName
+                                : p.plan.signals.get(id).number() + " 方向";
+        return data.names.getOrDefault(line(id), fallback);
     }
 
     public List<String> peers(String id) {
-        var e = ends.get(id);
-        return ends.keySet().stream()
-                .filter(
-                        k ->
-                                ends.get(k).area.equals(e.area)
-                                        && ends.get(k).side.equals(e.side)
-                                        && line(id).equals(line(k)))
-                .toList();
+        return List.of(id);
     }
 
     public Use use(String id) {
@@ -379,18 +549,151 @@ public final class StationDesign {
     }
 
     public Profile profile(String gate) {
-        if (data.profiles.containsKey(gate)) return data.profiles.get(gate);
-        var values =
-                peers(gate).stream()
-                        .map(data.profiles::get)
-                        .filter(Objects::nonNull)
-                        .distinct()
-                        .toList();
-        return values.size() == 1 ? values.getFirst() : Profile.EMPTY;
+        return data.profiles.getOrDefault(gate, Profile.EMPTY);
     }
 
     public void configure(String id, Profile profile) {
-        for (String peer : peers(id)) data.profiles.put(peer, profile);
+        data.profiles.put(id, profile);
+    }
+
+    public void configureGroup(DirectionGroup group, Profile profile) {
+        for (var e : group.ends()) data.profiles.put(e.gate(), profile);
+    }
+
+    public List<String> axleCandidates(String gate) {
+        var e = ends.get(gate);
+        var signal = p.plan.signals.get(gate);
+        if (e == null || signal == null) return List.of();
+        var allowedAreas = new LinkedHashSet<String>();
+        if (manages(e.area())) allowedAreas.add(e.area());
+        if (!e.interval().isBlank() && manages(e.interval())) allowedAreas.add(e.interval());
+        var walkedRails = new LinkedHashSet<SurveyRails.Rail>();
+        var dir = p.plan.directions.get(gate);
+        var outward = dir == null ? null : dir.scale(-1);
+        for (var doc : p.sheets) {
+            var map = doc.map();
+            if (!allowedAreas.contains(doc.id().toString()) || map == null) continue;
+            var start = map.rail(signal.point());
+            if (start == null) continue;
+            // Collect rails outward from the entry signal without crossing turnouts or other signals.
+            var visited = new HashSet<String>();
+            var queue = new ArrayDeque<SurveyRails.Rail>();
+            var startVertex = start.vertex(signal.point().at());
+            for (var r : map.rails) {
+                boolean touches = r.a().equals(startVertex) || r.b().equals(startVertex)
+                        || (r.edge().equals(signal.point().edge())
+                                && signal.point().at() >= r.lo() - SurveyRails.EPS
+                                && signal.point().at() <= r.hi() + SurveyRails.EPS);
+                if (!touches) continue;
+                var dVec = r.xyz(r.hi()).subtract(r.xyz(r.lo()));
+                if (outward != null
+                        && r.edge().equals(signal.point().edge())
+                        && dVec.lengthSqr() > 1e-9) {
+                    boolean incOutward = dVec.dot(outward) > 0;
+                    if (incOutward && signal.point().at() >= r.hi() - SurveyRails.EPS) continue;
+                    if (!incOutward && signal.point().at() <= r.lo() + SurveyRails.EPS) continue;
+                }
+                if (visited.add(r.edge() + "/" + r.lo() + "/" + r.hi())) {
+                    walkedRails.add(r);
+                    queue.add(r);
+                }
+            }
+            while (!queue.isEmpty()) {
+                var r = queue.removeFirst();
+                for (var vertex : List.of(r.a(), r.b())) {
+                    long deg =
+                            map.rails.stream()
+                                    .filter(x -> x.a().equals(vertex) || x.b().equals(vertex))
+                                    .count();
+                    if (deg != 2) continue;
+                    boolean blockedBySignal =
+                            map.gates.stream()
+                                    .anyMatch(
+                                            g ->
+                                                    (g.entry() || g.exit())
+                                                            && !g.point().key().equals(signal.point().key())
+                                                            && (g.point().edge().equals(r.edge())
+                                                                    && vertex.equals(
+                                                                            r.vertex(
+                                                                                    g.point()
+                                                                                            .at()))));
+                    if (blockedBySignal) continue;
+                    for (var next : map.rails) {
+                        if (next == r || !(next.a().equals(vertex) || next.b().equals(vertex)))
+                            continue;
+                        if (next.edge().equals(signal.point().edge())
+                                && signal.point().at() >= next.lo() - SurveyRails.EPS
+                                && signal.point().at() <= next.hi() + SurveyRails.EPS) continue;
+                        if (outward != null) {
+                            var mid = next.xyz((next.lo() + next.hi()) * 0.5);
+                            if (mid.subtract(signal.point().xyz()).dot(outward) < -0.5) continue;
+                        }
+                        if (visited.add(next.edge() + "/" + next.lo() + "/" + next.hi())) {
+                            walkedRails.add(next);
+                            queue.add(next);
+                        }
+                    }
+                }
+            }
+        }
+        var candidates = new ArrayList<String>();
+        for (var entry : p.plan.axlePoints.entrySet()) {
+            String id = entry.getKey();
+            var dev = p.plan.devices.get(id);
+            if (dev == null || !allowedAreas.contains(dev.area())) continue;
+            var pt = entry.getValue().point();
+            boolean near = pt.xyz().distanceToSqr(signal.point().xyz()) <= 2.25;
+            boolean onApproach =
+                    walkedRails.stream()
+                            .anyMatch(
+                                    r -> {
+                                        if (!r.edge().equals(pt.edge())
+                                                || pt.at() < r.lo() - SurveyRails.EPS
+                                                || pt.at() > r.hi() + SurveyRails.EPS)
+                                            return false;
+                                        if (outward != null && r.edge().equals(signal.point().edge()))
+                                            return pt.xyz()
+                                                            .subtract(signal.point().xyz())
+                                                            .dot(outward)
+                                                    >= -1.5;
+                                        return true;
+                                    });
+            if (near || onApproach) candidates.add(id);
+        }
+        candidates.sort(
+                Comparator.comparingDouble(
+                                (String id) ->
+                                        p.plan.devices
+                                                .get(id)
+                                                .point()
+                                                .distanceToSqr(signal.point().xyz()))
+                        .thenComparing(Comparator.naturalOrder()));
+        return List.copyOf(candidates);
+    }
+
+    public String axleCounter(String gate) {
+        var candidates = axleCandidates(gate);
+        if (candidates.size() == 1) return candidates.getFirst();
+        String chosen = data.axleCounters.getOrDefault(gate, "");
+        return candidates.contains(chosen) ? chosen : "";
+    }
+
+    public boolean axleIntoIntervalPositive(String gate, String axleDeviceId) {
+        var ap = p.plan.axlePoints.get(axleDeviceId);
+        var tangent = p.plan.axleTangents.get(axleDeviceId);
+        var dir = p.plan.directions.get(gate);
+        if (ap == null || tangent == null || dir == null) return true;
+        boolean increasingIsOutward = tangent.dot(dir.scale(-1)) > 0;
+        return ap.forward() == increasingIsOutward;
+    }
+
+    public String axleProblem(String gate) {
+        if (profile(gate).block() != Block.STATION) return "";
+        var candidates = axleCandidates(gate);
+        if (candidates.isEmpty()) return p.name(gate) + " 未检测到计轴器，请在现场安装后重新测绘";
+        if (candidates.size() > 1 && axleCounter(gate).isEmpty())
+            return p.name(gate) + " 存在多台计轴器，请在站场设计中选择";
+        return "";
     }
 
     public String problem(String id) {
@@ -399,8 +702,8 @@ public final class StationDesign {
             return e.issue;
         if (profile(id).block == Block.UNKNOWN) return "请选择闭塞制式";
         if (use(id) == Use.UNKNOWN) return "请指定本站接发方向";
-        if (peers(id).stream().anyMatch(k -> !profile(k).equals(profile(id))))
-            return "同线站端的制式或反向条件冲突";
+        var axle = axleProblem(id);
+        if (!axle.isEmpty()) return axle;
         return "";
     }
 

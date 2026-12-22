@@ -32,6 +32,7 @@ public final class RailwayTimeSync {
     private static final DateTimeFormatter ELAPSED =
             DateTimeFormatter.ofPattern("HH:mm:ss.S", Locale.ROOT);
     private static volatile Anchor anchor;
+    private static volatile Long remoteOffset;
 
     // Overworld gameTime is itself saved. Persist only the offset, including manual corrections.
     private static final class Anchor extends SavedData {
@@ -91,7 +92,7 @@ public final class RailwayTimeSync {
 
         // Keep the planned times and actual reports intact. This is not a simulation step.
         saved.rebase(tick, after);
-        broadcast(after);
+        broadcast(saved.offset, after);
         String to = STAMP.format(RailwayClock.dateTime(after));
         String direction = after < before ? "回拨" : "推进";
         String amount =
@@ -117,34 +118,60 @@ public final class RailwayTimeSync {
                                                         ? new Anchor(tag.getLong("mcDayOffset"))
                                                         : Anchor.initial(level)),
                                 "kuayue_railway_clock");
+        remoteOffset = null;
         RailwayClock.publish(RailwayClock.at(anchor.offset, level.getGameTime()));
     }
 
     @SubscribeEvent
     public static void stop(ServerStoppedEvent event) {
         anchor = null;
+        remoteOffset = null;
         RailwayClock.publish(Long.MIN_VALUE);
     }
 
     @SubscribeEvent
     public static void tick(ServerTickEvent.Post event) {
         if (anchor == null) return;
-        long now = RailwayClock.at(anchor.offset, event.getServer().overworld().getGameTime());
-        if (now != RailwayClock.millis()) broadcast(now);
+        RailwayClock.publish(
+                RailwayClock.at(anchor.offset, event.getServer().overworld().getGameTime()));
     }
 
-    private static void broadcast(long now) {
+    private static void broadcast(long offset, long now) {
         RailwayClock.publish(now);
-        PacketDistributor.sendToAllPlayers(new Stamp(now));
+        PacketDistributor.sendToAllPlayers(new Stamp(offset, now));
     }
 
     @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player)
-            PacketDistributor.sendToPlayer(player, new Stamp(RailwayClock.millis()));
+        var saved = anchor;
+        if (saved != null && event.getEntity() instanceof ServerPlayer player) {
+            long now = RailwayClock.at(saved.offset, player.server.overworld().getGameTime());
+            RailwayClock.publish(now);
+            PacketDistributor.sendToPlayer(player, new Stamp(saved.offset, now));
+        }
     }
 
-    private record Stamp(long millis) implements CustomPacketPayload {
+    static void applyRemoteStamp(long offset, long millis) {
+        // An integrated client already shares the server clock. A remote
+        // client must also accept a deliberate small backward correction.
+        if (anchor == null) {
+            remoteOffset = offset;
+            RailwayClock.publish(millis);
+        }
+    }
+
+    static void advanceClient(long gameTick) {
+        var offset = remoteOffset;
+        if (anchor == null && offset != null)
+            RailwayClock.publish(RailwayClock.at(offset, gameTick));
+    }
+
+    static void resetClient() {
+        remoteOffset = null;
+        if (anchor == null) RailwayClock.publish(Long.MIN_VALUE);
+    }
+
+    private record Stamp(long offset, long millis) implements CustomPacketPayload {
         static final Type<Stamp> TYPE = new Type<>(ResourceLocation.parse("kuayue:railway_time"));
 
         public Type<Stamp> type() {
@@ -158,11 +185,11 @@ public final class RailwayTimeSync {
                 .playToClient(
                         Stamp.TYPE,
                         StreamCodec.of(
-                                (b, s) -> b.writeLong(s.millis()), b -> new Stamp(b.readLong())),
-                        (s, ctx) -> {
-                            // An integrated client already shares the server clock. A remote
-                            // client must also accept a deliberate small backward correction.
-                            if (anchor == null) RailwayClock.publish(s.millis());
-                        });
+                                (b, s) -> {
+                                    b.writeLong(s.offset());
+                                    b.writeLong(s.millis());
+                                },
+                                b -> new Stamp(b.readLong(), b.readLong())),
+                        (s, ctx) -> applyRemoteStamp(s.offset(), s.millis()));
     }
 }

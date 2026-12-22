@@ -118,6 +118,11 @@ public record Td5Layout(
         return key("td5/" + area + "/draw/" + name);
     }
 
+    public enum BlockKind {
+        SEMI,
+        STATION
+    }
+
     public static class Limit extends IllegalArgumentException {
         public Limit(String why) {
             super(why);
@@ -128,17 +133,10 @@ public record Td5Layout(
             SurveyDocument doc,
             InterlockingPlan plan,
             Map<String, String> names,
-            Map<String, String> paired) {
-        return generate(doc, plan, names, paired, null);
-    }
-
-    public static Td5Layout generate(
-            SurveyDocument doc,
-            InterlockingPlan plan,
-            Map<String, String> names,
             Map<String, String> paired,
-            Td5Layout previous) {
-        var next = new Td5Planner(doc, plan, names, paired).generate();
+            Td5Layout previous,
+            Map<String, BlockKind> blockModes) {
+        var next = new Td5Planner(doc, plan, names, paired, blockModes).generate();
         if (previous != null && previous.area().equals(next.area())) {
             previous.elements.forEach(
                     (id, e) -> {

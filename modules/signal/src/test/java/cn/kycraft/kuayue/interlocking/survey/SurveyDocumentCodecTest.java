@@ -25,10 +25,15 @@ class SurveyDocumentCodecTest {
                 new SurveyRails(
                         List.of(rail),
                         List.of(new Gate(rail.point(0), true, SignalKind.ENTRY)),
-                        Set.of("a"));
+                        List.of(),
+                        Set.of("a"),
+                        Map.of(),
+                        List.of(),
+                        List.of(new AxlePoint(rail.point(10), true, UUID.randomUUID())));
         d.seed = rail.point(20);
         var line = UUID.randomUUID();
-        d.lines.add(new Line(line, "测试线"));
+        var approval = UUID.randomUUID();
+        d.lines.add(new Line(line, "测试线上行", approval, "测试线批复"));
         var stock = new Stock();
         stock.name = "I股";
         stock.point = rail.point(50);
@@ -92,8 +97,14 @@ class SurveyDocumentCodecTest {
     void completeDocumentAndDraftSurviveStorageRoundTrip() {
         var original = complete();
         var encoded = SurveyDocumentCodec.encode(original);
+        assertEquals(3, encoded.getInt("Version"));
         var restored = SurveyDocumentCodec.decode(encoded);
         assertEquals(original, restored);
+        assertEquals(original.map.axleCounters, restored.map.axleCounters);
+        assertEquals(original.lines.getFirst().approvalId(), restored.lines.getFirst().approvalId());
+        assertEquals(
+                original.lines.getFirst().approvalName(),
+                restored.lines.getFirst().approvalName());
         assertEquals(original.hashCode(), restored.hashCode());
         restored.routes.getFirst().draft.via.clear();
         restored.routes.getFirst().references.getFirst().source.visit = null;

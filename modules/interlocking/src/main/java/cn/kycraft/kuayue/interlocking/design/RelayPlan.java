@@ -191,6 +191,28 @@ public final class RelayPlan {
         }
     }
 
+    record ExternalRead(
+            Page page,
+            ChannelKey channel,
+            boolean all,
+            boolean initial,
+            boolean requireLinked) {}
+
+    record ExternalWrite(
+            ChannelKey channel, String sourceOwner, String terminalDevice, Expr expr) {
+        ExternalWrite {
+            terminalDevice = terminalDevice == null ? "" : terminalDevice;
+        }
+    }
+
+    record AxleBinding(
+            ChannelKey channel,
+            String deviceId,
+            boolean intoIntervalPositive,
+            Page healthyPage,
+            Page clearPage,
+            Page resetCmdPage) {}
+
     record Definition(
             Map<Page, Winding> coils,
             Map<Page, Winding> outputs,
@@ -214,7 +236,10 @@ public final class RelayPlan {
             Map<String, String> names,
             Map<Page, String> titles,
             Map<String, String> codes,
-            Map<String, String> hosts) {}
+            Map<String, String> hosts,
+            Map<Page, ExternalRead> externalReads,
+            List<ExternalWrite> externalWrites,
+            List<AxleBinding> axleBindings) {}
 
     final Map<Page, Winding> coils, outputs;
     final Map<Page, Expr> logic;
@@ -237,6 +262,9 @@ public final class RelayPlan {
     final Map<String, List<String>> recipients;
     final Map<String, Td5Layout.Element> panelElements;
     final List<Sheet> sheets;
+    final Map<Page, ExternalRead> externalReads;
+    final List<ExternalWrite> externalWrites;
+    final List<AxleBinding> axleBindings;
     private final Map<String, String> names, codes, hosts;
     private final Map<Page, String> titles;
     private final net.minecraft.nbt.CompoundTag source;
@@ -302,7 +330,10 @@ public final class RelayPlan {
                 names,
                 titles,
                 codes,
-                hosts);
+                hosts,
+                c.externalReads,
+                c.externalWrites,
+                c.axleBindings);
     }
 
     RelayPlan(Definition d, net.minecraft.nbt.CompoundTag source) {
@@ -331,6 +362,9 @@ public final class RelayPlan {
         titles = ordered(d.titles);
         codes = ordered(d.codes);
         hosts = ordered(d.hosts);
+        externalReads = ordered(d.externalReads);
+        externalWrites = List.copyOf(d.externalWrites);
+        axleBindings = List.copyOf(d.axleBindings);
         var byPage = new LinkedHashMap<Page, List<Socket>>();
         var byModule = new LinkedHashMap<String, List<Socket>>();
         var byRack = new LinkedHashMap<Integer, List<Socket>>();
@@ -383,7 +417,10 @@ public final class RelayPlan {
                 names,
                 titles,
                 codes,
-                hosts);
+                hosts,
+                externalReads,
+                externalWrites,
+                axleBindings);
     }
 
     net.minecraft.nbt.CompoundTag source() {

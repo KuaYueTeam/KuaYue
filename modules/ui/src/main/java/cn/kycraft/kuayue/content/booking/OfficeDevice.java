@@ -147,18 +147,23 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
             }
             public Reader reader() { return peripheral(true); }
 
-            public void printPair(Supplier<List<ItemStack>> job) {
+            public void printSheets(Supplier<List<ItemStack>> job) {
                 var tray = printer().slots;
-                if (!tray.getItem(1).is(Items.PAPER) || tray.getItem(1).getCount() < 2)
-                    throw new IllegalArgumentException("请在打印机内放入至少 2 张纸");
+                if (!tray.getItem(1).is(Items.PAPER) || tray.getItem(1).isEmpty())
+                    throw new IllegalArgumentException("请在打印机内放入白纸");
                 if (!tray.getItem(2).isEmpty() || !tray.getItem(3).isEmpty())
-                    throw new IllegalArgumentException("请先取走两张成品");
+                    throw new IllegalArgumentException("请先取走成品图纸");
                 var outputs = job.get();
-                if (outputs.size() != 2 || outputs.stream().anyMatch(ItemStack::isEmpty))
+                if (outputs.isEmpty() || outputs.stream().anyMatch(ItemStack::isEmpty))
                     throw new IllegalStateException("图纸不完整");
-                tray.removeItem(1, 2);
+                if (outputs.size() > 2)
+                    throw new IllegalStateException("单次最多输出两张图纸");
+                if (tray.getItem(1).getCount() < outputs.size())
+                    throw new IllegalArgumentException(
+                            "请在打印机内放入至少 " + outputs.size() + " 张纸");
+                tray.removeItem(1, outputs.size());
                 tray.setItem(2, outputs.getFirst());
-                tray.setItem(3, outputs.getLast());
+                if (outputs.size() > 1) tray.setItem(3, outputs.get(1));
             }
         };
     }

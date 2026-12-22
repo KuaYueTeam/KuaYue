@@ -403,11 +403,18 @@ public final class DesignTemplates {
                         String port = code + "码条件";
                         boolean override = project.combinations.graph(
                                 new InterlockingProject.Page(id, port)) != null;
+                        var seenAreas = new HashSet<String>();
                         for (var block : blocks) {
                             if (!project.station.blockBand(block).equals(direction)) continue;
-                            if (oneBand || override) {
+                            if (oneBand) {
                                 requests.add(read(id, port));
                                 break;
+                            }
+                            if (override) {
+                                if (seenAreas.add(block.area()))
+                                    requests.add(
+                                            all(read(id, port), read(block.area(), direction)));
+                                continue;
                             }
                             requests.add(codeRequest(block, code, id));
                         }

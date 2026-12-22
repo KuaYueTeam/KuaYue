@@ -5,6 +5,7 @@ import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignalBlock;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.context.*;
@@ -17,6 +18,7 @@ public final class BoundarySignItem extends BlockItem {
 
     @Override
     public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
+        if (context.getHand() != InteractionHand.MAIN_HAND) return InteractionResult.FAIL;
         if (!(context.getPlayer() instanceof ServerPlayer player)) return InteractionResult.SUCCESS;
         var block = context.getLevel().getBlockState(context.getClickedPos()).getBlock();
         if (block instanceof ITrackBlock || block instanceof ConfiguredSignalBlock<?>) {

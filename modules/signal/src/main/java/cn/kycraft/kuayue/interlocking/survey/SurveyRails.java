@@ -126,6 +126,9 @@ public final class SurveyRails {
     /** A surveyed electrical joint, independent of any signal at the same cross section. */
     public record Insulator(Point point, UUID id) {}
 
+    /** A surveyed axle counter point, independent of survey cuts and track circuit joints. */
+    public record AxlePoint(Point point, boolean forward, UUID id) {}
+
     /** One site per physical junction. An empty fitted mask is a surveyed, bare fork. */
     public record MeasuredFork(String vertex, List<String> exits, int normal, int fitted) {
         public MeasuredFork {
@@ -153,6 +156,7 @@ public final class SurveyRails {
     public final List<Rail> rails;
     public final List<Gate> gates;
     public final List<Insulator> insulators;
+    public final List<AxlePoint> axleCounters;
     /** Survey-only cuts. Real signals remain in gates, even at a shared boundary. */
     public final List<Point> divisions;
     private final List<Point> boundaries;
@@ -186,6 +190,17 @@ public final class SurveyRails {
             Set<String> turns,
             Map<String, MeasuredFork> forks,
             List<Point> divisions) {
+        this(rails, gates, insulators, turns, forks, divisions, List.of());
+    }
+
+    public SurveyRails(
+            List<Rail> rails,
+            List<Gate> gates,
+            List<Insulator> insulators,
+            Set<String> turns,
+            Map<String, MeasuredFork> forks,
+            List<Point> divisions,
+            List<AxlePoint> axleCounters) {
         var cuts = new LinkedHashMap<String, Point>();
         for (var gate : gates) if (gate.boundary()) cuts.put(gate.point.key(), gate.point);
         this.divisions = divisions.stream().filter(p -> cuts.putIfAbsent(p.key(), p) == null).toList();
@@ -194,6 +209,7 @@ public final class SurveyRails {
         this.rails = List.copyOf(rails);
         this.gates = List.copyOf(gates);
         this.insulators = List.copyOf(insulators);
+        this.axleCounters = List.copyOf(axleCounters);
         this.turns = Set.copyOf(turns);
     }
 
@@ -206,13 +222,14 @@ public final class SurveyRails {
                 && gates.equals(map.gates)
                 && divisions.equals(map.divisions)
                 && insulators.equals(map.insulators)
+                && axleCounters.equals(map.axleCounters)
                 && forks.equals(map.forks)
                 && turns.equals(map.turns);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(rails, gates, insulators, turns, forks, divisions);
+        return Objects.hash(rails, gates, insulators, axleCounters, turns, forks, divisions);
     }
 
     private static String cutId(String edge, double at) {
@@ -465,7 +482,10 @@ public final class SurveyRails {
                         .filter(i -> path.stream().anyMatch(l -> l.contains(i.point())))
                         .toList(),
                 turns, forks,
-                divisions.stream().filter(p -> path.stream().anyMatch(l -> l.contains(p))).toList());
+                divisions.stream().filter(p -> path.stream().anyMatch(l -> l.contains(p))).toList(),
+                axleCounters.stream()
+                        .filter(a -> path.stream().anyMatch(l -> l.contains(a.point())))
+                        .toList());
     }
 
     record PathResult(List<Leg> legs, boolean unique) {}

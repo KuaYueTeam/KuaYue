@@ -17,7 +17,6 @@ final class SheetMerge {
         if (geometry) {
             result.document.map = union(base.map(), incoming.map());
             addSeed(result.document, incoming.document.seed);
-            incoming.document.additionalSeeds.forEach(p -> addSeed(result.document, p));
         }
         String mismatch = mismatch(base, incoming);
         if (!geometry && !mismatch.isEmpty()) throw new IllegalArgumentException(mismatch);
@@ -147,11 +146,7 @@ final class SheetMerge {
     }
 
     private static void addSeed(SurveyDocument target, SurveyRails.Point point) {
-        if (point == null) return;
-        if (target.seed == null) target.seed = point;
-        else if (!target.seed.key().equals(point.key())
-                && target.additionalSeeds.stream().noneMatch(p -> p.key().equals(point.key())))
-            target.additionalSeeds.add(point);
+        if (point != null && target.seed == null) target.seed = point;
     }
 
     /** Appending a survey has no incoming annotations. Preserve the identity and edits of the first drawing. */
@@ -304,8 +299,28 @@ final class SheetMerge {
             var point = combined.rebind(cut, a.tangent(cut));
             if (point != null) divisions.add(point);
         }
+        var axles = new LinkedHashMap<UUID, SurveyRails.AxlePoint>();
+        var occupiedAxles = new HashSet<String>();
+        for (var axle : b.axleCounters) {
+            axles.put(axle.id(), axle);
+            occupiedAxles.add(axle.point().key());
+        }
+        for (var axle : a.axleCounters) {
+            if (axles.containsKey(axle.id()) || occupiedAxles.contains(axle.point().key())) continue;
+            var point = combined.rebind(axle.point(), a.tangent(axle.point()));
+            if (point != null)
+                axles.put(
+                        axle.id(),
+                        new SurveyRails.AxlePoint(point, axle.forward(), axle.id()));
+        }
         return new SurveyRails(
-                result, List.copyOf(gates), List.copyOf(joints.values()), turns, forks, divisions);
+                result,
+                List.copyOf(gates),
+                List.copyOf(joints.values()),
+                turns,
+                forks,
+                divisions,
+                List.copyOf(axles.values()));
     }
 
     private static void validateSubdivision(

@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.interlocking.survey;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
 import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignal;
+import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounter;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulator;
 import cn.kycraft.kuayue.interlocking.signal.entry.StationEntry;
 import cn.kycraft.kuayue.interlocking.signal.passing.PassingSignal;
@@ -121,6 +122,7 @@ public final class CreateSurveyRails {
         var signals = new LinkedHashSet<Gate>();
         var divisions = new LinkedHashSet<Point>();
         var insulators = new LinkedHashMap<UUID, Insulator>();
+        var axleCounters = new LinkedHashMap<UUID, AxlePoint>();
         var turns = new HashSet<String>();
         for (var a : arcs) {
             var e = a.edge();
@@ -160,6 +162,16 @@ public final class CreateSurveyRails {
                     if (p instanceof DivisionPoint) {
                         double at = p.getLocationOn(e);
                         if (at >= a.start() - EPS && at <= a.end() + EPS) divisions.add(point(e, at));
+                    }
+                    if (p instanceof AxleCounter) {
+                        double at = p.getLocationOn(e);
+                        if (at >= a.start() - EPS && at <= a.end() + EPS)
+                            axleCounters.putIfAbsent(
+                                    p.id,
+                                    new AxlePoint(
+                                            point(e, at),
+                                            p.isPrimary(e.node2) == positive(e),
+                                            p.id));
                     }
                     if (!(p instanceof TrackInsulator)) continue;
                     double at = p.getLocationOn(e);
@@ -216,7 +228,11 @@ public final class CreateSurveyRails {
                         .sorted(Comparator.comparing(i -> i.point().key()))
                         .toList(),
                 turns,
-                forks, List.copyOf(divisions));
+                forks,
+                List.copyOf(divisions),
+                axleCounters.values().stream()
+                        .sorted(Comparator.comparing(ap -> ap.point().key()))
+                        .toList());
     }
 
     private static void addGate(Set<Gate> out, TrackEdgePoint p, TrackEdge e) {

@@ -119,6 +119,10 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                 || !(owner instanceof ServerPlayer player)
                 || !isStillValid(player)) return;
         lastRequest = request;
+        if (!player.mayBuild()) {
+            result = "无操作权限";
+            return;
+        }
         var be = equipment();
         try {
             if (action.equals("slot") || action.equals("operate")) {

@@ -42,7 +42,7 @@ class DiagramFileTest {
             return null;
         }
 
-        public void printPair(Supplier<List<ItemStack>> job) {
+        public void printSheets(Supplier<List<ItemStack>> job) {
             throw new UnsupportedOperationException();
         }
     }

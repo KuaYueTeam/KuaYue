@@ -10,7 +10,7 @@ import java.util.*;
 
 /** Versioned compiler-product format, separate from editable project and live state. */
 final class RelayPlanCodec {
-    static final int VERSION = 1;
+    static final int VERSION = 3;
     private static final Gson JSON =
             new GsonBuilder()
                     .enableComplexMapKeySerialization()
@@ -76,11 +76,14 @@ final class RelayPlanCodec {
                         d.names(),
                         d.titles(),
                         d.codes(),
-                        d.hosts()))
+                        d.hosts(),
+                        d.externalReads()))
             for (var entry : map.entrySet()) {
                 Objects.requireNonNull(entry.getKey());
                 Objects.requireNonNull(entry.getValue());
             }
+        Objects.requireNonNull(d.externalWrites(), "externalWrites");
+        Objects.requireNonNull(d.axleBindings(), "axleBindings");
         require(d.schemas().keySet().equals(d.sites().keySet()), "object schemas");
         d.sites()
                 .forEach(
@@ -136,8 +139,41 @@ final class RelayPlanCodec {
         require(
                 Collections.disjoint(d.coils().keySet(), d.outputs().keySet())
                         && Collections.disjoint(d.coils().keySet(), d.logic().keySet())
-                        && Collections.disjoint(d.outputs().keySet(), d.logic().keySet()),
+                        && Collections.disjoint(d.outputs().keySet(), d.logic().keySet())
+                        && Collections.disjoint(d.externalReads().keySet(), d.coils().keySet())
+                        && Collections.disjoint(d.externalReads().keySet(), d.outputs().keySet())
+                        && Collections.disjoint(d.externalReads().keySet(), d.logic().keySet()),
                 "page definitions");
+        d.externalReads()
+                .forEach(
+                        (key, read) -> {
+                            page(d, key);
+                            require(key.equals(read.page()), "external read identity");
+                            channel(read.channel());
+                        });
+        for (var write : d.externalWrites()) {
+            Objects.requireNonNull(write, "external write");
+            channel(write.channel());
+            require(
+                    write.sourceOwner() != null && d.sites().containsKey(write.sourceOwner()),
+                    "external write source");
+            require(
+                    write.terminalDevice() != null
+                            && (write.terminalDevice().isEmpty()
+                                    || d.sites().containsKey(write.terminalDevice())),
+                    "external write terminal");
+            expression(d, write.expr());
+        }
+        for (var axle : d.axleBindings()) {
+            Objects.requireNonNull(axle, "axle binding");
+            channel(axle.channel());
+            require(
+                    axle.deviceId() != null && d.sites().containsKey(axle.deviceId()),
+                    "axle device");
+            page(d, axle.healthyPage());
+            page(d, axle.clearPage());
+            page(d, axle.resetCmdPage());
+        }
         d.coils().forEach((key, winding) -> winding(d, key, winding, true));
         d.outputs().forEach((key, winding) -> winding(d, key, winding, false));
         d.logic()
@@ -235,6 +271,18 @@ final class RelayPlanCodec {
             require(
                     sheet.id() != null && sheet.name() != null && sheetIds.add(sheet.id()),
                     "sheet identity");
+    }
+
+    private static void channel(ChannelKey channel) {
+        require(
+                channel != null
+                        && channel.dimension() != null
+                        && !channel.dimension().isBlank()
+                        && channel.boundary() != null
+                        && !channel.boundary().isBlank()
+                        && channel.slot() != null
+                        && !channel.slot().isBlank(),
+                "external channel");
     }
 
     private static void page(RelayPlan.Definition d, InterlockingProject.Page page) {

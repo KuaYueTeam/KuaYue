@@ -64,6 +64,47 @@ final class RelayRuntime {
         return i != null ? islands[i] : endpoints.getOrDefault(owner, -1);
     }
 
+    int writeIsland(ExternalWrite write) {
+        String owner = write.sourceOwner();
+        if (plan.rackOf.containsKey(owner)
+                || plan.terminals.contains(owner)
+                || plan.panelElements.containsKey(owner)) {
+            return island(owner);
+        }
+        int referenced = findExprIsland(write.expr());
+        if (referenced != Integer.MIN_VALUE) return referenced;
+        for (int part : islands) if (part >= 0) return part;
+        return -1;
+    }
+
+    private int findExprIsland(Expr e) {
+        if (e.ref() != null) {
+            String owner = e.ref().owner();
+            int found = island(owner);
+            if (found >= 0) return found;
+            if (plan.rackOf.containsKey(owner)
+                    || plan.terminals.contains(owner)
+                    || plan.panelElements.containsKey(owner)) {
+                return -1;
+            }
+        }
+        for (var part : e.parts()) {
+            int found = findExprIsland(part);
+            if (found != Integer.MIN_VALUE) return found;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    Value evaluateExternal(ExternalWrite write) {
+        int part = writeIsland(write);
+        if (part < 0) return UNKNOWN;
+        try {
+            return new Frame(part).eval(write.expr());
+        } catch (IllegalStateException | IllegalArgumentException invalid) {
+            return UNKNOWN;
+        }
+    }
+
     private final class Frame {
         final int island;
         final Map<Page, Value> cache = new HashMap<>(), taps = new HashMap<>();

@@ -108,6 +108,7 @@ final class RelayWorld extends SavedData {
             long now = level.getGameTime();
             if (now % 200 == 0) world.archiveUnplaced();
             RelayField.Index index = null;
+            var active = new ArrayList<RelayPlant>();
             for (var p : world.plants.values()) {
                 if (p.units.isEmpty()) continue;
                 if (!p.bindings.isEmpty()
@@ -115,7 +116,14 @@ final class RelayWorld extends SavedData {
                     if (index == null) index = new RelayField.Index(p.dimension);
                     p.field.rebind(index);
                 }
-                if (p.tick(now)) {
+                p.prepare(now);
+                active.add(p);
+            }
+            // Phase 1 & 2: collect all online writes and publish aggregated values before stepping.
+            RelayExchange.transfer(active);
+            // Phase 3: step every active plant against the same cross-project snapshot.
+            for (var p : active) {
+                if (p.finishTick(now)) {
                     world.setDirty();
                     for (var e : p.tiles.entrySet())
                         if (p.redraw(e.getValue())

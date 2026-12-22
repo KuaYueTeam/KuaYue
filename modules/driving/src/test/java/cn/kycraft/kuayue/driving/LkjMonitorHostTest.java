@@ -151,4 +151,22 @@ class LkjMonitorHostTest {
         moved.accept(TrainSignalProvider.Input.unavailable());
         assertTrue(nextCircuit.resolve().emergency());
     }
+
+    @Test
+    void invalidDutySwitchTagFallsBackSafelyToMain() {
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("DutySwitch", "CORRUPTED_VALUE");
+        var host = new LkjMonitorHost(UUID.randomUUID(), tag);
+        assertEquals(LkjMonitorHost.DutyPosition.MAIN, host.dutyPosition());
+
+        var intTag = new net.minecraft.nbt.CompoundTag();
+        intTag.putInt("DutySwitch", 99);
+        assertEquals(
+                LkjMonitorHost.DutyPosition.MAIN, LkjMonitorHost.parseDutyPosition(intTag));
+
+        var validTag = new net.minecraft.nbt.CompoundTag();
+        validTag.putString("DutySwitch", "ISOLATED");
+        assertEquals(
+                LkjMonitorHost.DutyPosition.ISOLATED, LkjMonitorHost.parseDutyPosition(validTag));
+    }
 }

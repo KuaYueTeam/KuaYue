@@ -164,7 +164,17 @@ public final class StationDiff {
                     id,
                     name(p, id),
                     "线路制式",
-                    s.line(id) + "/" + s.use(id) + "/" + a + "/" + e.service() + "/" + e.side(),
+                    s.line(id)
+                            + "/"
+                            + s.use(id)
+                            + "/"
+                            + a
+                            + "/"
+                            + e.receivingBand()
+                            + "/"
+                            + e.departingBand()
+                            + "/"
+                            + (e.approvalId() == null ? "" : e.approvalId()),
                     detail);
             put(
                     map,

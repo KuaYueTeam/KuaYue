@@ -171,13 +171,18 @@ class Phase5CircuitRegressionTest {
                         .findFirst()
                         .orElseThrow();
         assertTrue(lockBtn.getValue().maintained(), "Point single-lock button must be maintained");
-        assertNotNull(elementByName(p, "西咽喉 JCA 挤岔切铃"));
-        assertNotNull(elementByName(p, "西咽喉 JCJ 挤岔报警"));
-        assertNotNull(elementByName(p, "西咽喉 SGA 故障解锁"));
-        assertNotNull(elementByName(p, "西咽喉 3' 3'"));
-        assertNotNull(elementByName(p, "西咽喉 30\" 30\""));
-        assertNotNull(elementByName(p, "西咽喉 GDA 轨道停电"));
-        assertNotNull(elementByName(p, "西咽喉 ZFDA 电源切换"));
+        var zones = SwitchZones.decompose(p.plan, p.station.managedStationAreas().getFirst());
+        assertEquals(2, zones.size());
+        var z1 = zones.getFirst().name();
+        var z2 = zones.getLast().name();
+        assertNotNull(elementByName(p, z1 + " JCA 挤岔切铃"));
+        assertNotNull(elementByName(p, z1 + " JCJ 挤岔报警"));
+        assertNotNull(elementByName(p, z1 + " SGA 故障解锁"));
+        assertNotNull(elementByName(p, z1 + " 3' 3'"));
+        assertNotNull(elementByName(p, z1 + " 30\" 30\""));
+        assertNotNull(elementByName(p, z1 + " GDA 轨道停电"));
+        assertNotNull(elementByName(p, z1 + " ZFDA 电源切换"));
+        assertNotNull(z2);
 
         // Verify DX mounts with 2 terminals (A and B) on intermediate shunts like D1
         String dxD1 = instanceByName(p, "DX D1");
@@ -213,10 +218,14 @@ class Phase5CircuitRegressionTest {
                                         p.name(k).equals("1LXF X")
                                                 || p.name(k).equals("1LXF S")));
 
-        // 2. East throat turnouts must bind alarm to DY 东咽喉 (not West)
-        String dyWest = instanceByName(p, "DY 西咽喉");
-        String dyEast = instanceByName(p, "DY 东咽喉");
-        String fEast = instanceByName(p, "东咽喉");
+        // 2. Second switch-zone turnouts must bind alarm to its own DY (not first zone)
+        var zones = SwitchZones.decompose(p.plan, p.station.managedStationAreas().getFirst());
+        assertEquals(2, zones.size());
+        var zone1 = zones.getFirst().name();
+        var zone2 = zones.getLast().name();
+        String dyWest = instanceByName(p, "DY " + zone1);
+        String dyEast = instanceByName(p, "DY " + zone2);
+        String fEast = instanceByName(p, zone2);
         int eastBladesChecked = 0;
         for (var e : p.edits.instances.entrySet()) {
             var tmpl = p.edits.templates.get(e.getValue().template());
@@ -237,15 +246,15 @@ class Phase5CircuitRegressionTest {
             String fTarget = children.get(fRole).target();
             String alarmTarget = children.get(alarmRole).target();
             if (fEast.equals(fTarget)) {
-                assertEquals(dyEast, alarmTarget, "East throat blade must wire alarm to DY 东咽喉");
+                assertEquals(dyEast, alarmTarget, "Second-zone blade must wire alarm to DY " + zone2);
                 eastBladesChecked++;
             } else {
-                assertEquals(dyWest, alarmTarget, "West throat blade must wire alarm to DY 西咽喉");
+                assertEquals(dyWest, alarmTarget, "First-zone blade must wire alarm to DY " + zone1);
             }
         }
-        assertTrue(eastBladesChecked > 0, "Expected at least one east throat turnout");
+        assertTrue(eastBladesChecked > 0, "Expected at least one second-zone turnout");
 
-        // 3. DY 西咽喉 & YX X #enemy must check same-throat exits (S1/S3), NOT opposite-throat (X1/X3)
+        // 3. DY zone1 & YX X #enemy must check opposing zone exits (S1/S3), NOT far-end (X1/X3)
         String lxzS3 = instanceByName(p, "LXZ S3");
         String lxzX3 = instanceByName(p, "LXZ X3");
         String yxX = instanceByName(p, "YX X");

@@ -180,6 +180,8 @@ public final class SurveyDocumentCodec {
         t.put("Gates", list(map.gates, SurveyDocumentCodec::gate));
         if (!map.divisions.isEmpty()) t.put("Divisions", list(map.divisions, SurveyDocumentCodec::point));
         t.put("Insulators", list(map.insulators, SurveyDocumentCodec::insulator));
+        if (!map.axleCounters.isEmpty())
+            t.put("AxleCounters", list(map.axleCounters, SurveyDocumentCodec::axleCounter));
         if (!map.forks.isEmpty())
             t.put(
                     "Forks",
@@ -218,7 +220,9 @@ public final class SurveyDocumentCodec {
                 list(t, "Gates", SurveyDocumentCodec::gate),
                 list(t, "Insulators", SurveyDocumentCodec::insulator),
                 turns,
-                forks, list(t, "Divisions", SurveyDocumentCodec::point));
+                forks,
+                list(t, "Divisions", SurveyDocumentCodec::point),
+                list(t, "AxleCounters", SurveyDocumentCodec::axleCounter));
     }
 
     private static CompoundTag insulator(Insulator joint) {
@@ -229,6 +233,17 @@ public final class SurveyDocumentCodec {
 
     private static Insulator insulator(CompoundTag t) {
         return new Insulator(point(t), t.getUUID("Id"));
+    }
+
+    private static CompoundTag axleCounter(AxlePoint axle) {
+        var t = point(axle.point());
+        t.putBoolean("Forward", axle.forward());
+        t.putUUID("Id", axle.id());
+        return t;
+    }
+
+    private static AxlePoint axleCounter(CompoundTag t) {
+        return new AxlePoint(point(t), t.getBoolean("Forward"), t.getUUID("Id"));
     }
 
     private static CompoundTag located(Located p) {
@@ -420,7 +435,7 @@ public final class SurveyDocumentCodec {
 
     public static CompoundTag encode(SurveyDocument d) {
         var t = new CompoundTag();
-        t.putInt("Version", 1);
+        t.putInt("Version", 3);
         uuid(t, "SheetId", d.id);
         uuid(t, "StationId", d.station);
         if (!d.name.isEmpty()) t.putString("Name", d.name);
@@ -428,7 +443,6 @@ public final class SurveyDocumentCodec {
         if (!d.dimension.isEmpty()) t.putString("Dimension", d.dimension);
         if (d.map != null) t.put("Map", rails(d.map));
         if (d.seed != null) t.put("Seed", point(d.seed));
-        if (!d.additionalSeeds.isEmpty()) t.put("AdditionalSeeds", list(d.additionalSeeds, SurveyDocumentCodec::point));
         var s = d.selection;
         uuid(t, "ActiveLine", s.line);
         uuid(t, "ActiveVisit", s.route);
@@ -447,6 +461,9 @@ public final class SurveyDocumentCodec {
                                 var x = new CompoundTag();
                                 x.putUUID("Id", l.id());
                                 x.putString("Name", l.name());
+                                uuid(x, "ApprovalId", l.approvalId());
+                                if (!l.approvalName().isEmpty())
+                                    x.putString("ApprovalName", l.approvalName());
                                 return x;
                             }));
         if (!d.stocks.isEmpty()) t.put("Tracks", list(d.stocks, SurveyDocumentCodec::stock));
@@ -456,7 +473,7 @@ public final class SurveyDocumentCodec {
     }
 
     public static SurveyDocument decode(CompoundTag t) {
-        if (t.getInt("Version") != 1)
+        if (t.getInt("Version") != 3)
             throw new IllegalArgumentException(
                     "Unsupported survey document version " + t.getInt("Version"));
         var d = new SurveyDocument();
@@ -467,7 +484,6 @@ public final class SurveyDocumentCodec {
         d.dimension = t.getString("Dimension");
         d.map = t.contains("Map") ? rails(t.getCompound("Map")) : null;
         d.seed = t.contains("Seed") ? point(t.getCompound("Seed")) : null;
-        d.additionalSeeds.addAll(list(t, "AdditionalSeeds", SurveyDocumentCodec::point));
         var s = d.selection;
         s.line = uuid(t, "ActiveLine");
         s.route = uuid(t, "ActiveVisit");
@@ -480,7 +496,16 @@ public final class SurveyDocumentCodec {
         s.pass = t.getInt("Pass");
         s.page = t.getInt("Page");
         s.pageCount = t.getInt("PageCount");
-        d.lines.addAll(list(t, "Lines", x -> new Line(x.getUUID("Id"), x.getString("Name"))));
+        d.lines.addAll(
+                list(
+                        t,
+                        "Lines",
+                        x ->
+                                new Line(
+                                        x.getUUID("Id"),
+                                        x.getString("Name"),
+                                        uuid(x, "ApprovalId"),
+                                        x.getString("ApprovalName"))));
         d.stocks.addAll(list(t, "Tracks", SurveyDocumentCodec::stock));
         d.routes.addAll(list(t, "Visits", SurveyDocumentCodec::route));
         d.base = t.contains("BasePick") ? source(t.getCompound("BasePick")) : null;

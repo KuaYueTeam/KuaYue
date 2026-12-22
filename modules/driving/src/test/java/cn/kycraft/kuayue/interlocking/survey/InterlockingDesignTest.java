@@ -89,9 +89,9 @@ class InterlockingDesignTest {
         var docs = split();
         var a = docs.getLast();
         var b = docs.get(2);
-        var west = InterlockingPlan.build(List.of(a));
-        var east = InterlockingPlan.build(List.of(b));
-        var one = InterlockingPlan.build(List.of(a, b));
+        var west = InterlockingPlan.build(List.of(a), null);
+        var east = InterlockingPlan.build(List.of(b), null);
+        var one = InterlockingPlan.build(List.of(a, b), null);
         String id =
                 one.signals.entrySet().stream()
                         .filter(e -> e.getValue().division())
@@ -113,7 +113,7 @@ class InterlockingDesignTest {
         assertEquals(2, way.tracks().size());
         a.map = new SurveyRails(a.map.rails, a.map.gates, Set.of());
         b.map = new SurveyRails(b.map.rails, b.map.gates, Set.of());
-        assertEquals(1, InterlockingPlan.build(List.of(b, a)).of(Kind.TRACK).size());
+        assertEquals(1, InterlockingPlan.build(List.of(b, a), null).of(Kind.TRACK).size());
     }
 
 
@@ -267,7 +267,7 @@ class InterlockingDesignTest {
                         List.of(replacement, b.map.gates.getLast()),
                         b.map.insulators,
                         b.map.turns);
-        var plan = InterlockingPlan.build(docs);
+        var plan = InterlockingPlan.build(docs, null);
         assertEquals(1, plan.signals.values().stream().filter(Gate::division).count());
         var compiled = LkjSurveyImportTest.append(LkjData.Project.empty("替换分管"), docs);
         for (var route : compiled.routes())

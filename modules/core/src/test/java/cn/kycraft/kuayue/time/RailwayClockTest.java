@@ -82,4 +82,27 @@ class RailwayClockTest {
             assertEquals(later, RailwayClock.calibratedTime(later, sky + 32000));
         }
     }
+
+    @Test
+    void remoteClientAdvancesLocallyAndResetsOnLogout() {
+        long epoch =
+                LocalDateTime.of(2026, 12, 31, 10, 0, 0)
+                        .atZone(RailwayClock.ZONE)
+                        .toInstant()
+                        .toEpochMilli();
+        long tick = 500;
+        long offset = RailwayClock.offset(tick, epoch);
+        try {
+            RailwayTimeSync.applyRemoteStamp(offset, epoch);
+            assertEquals(epoch, RailwayClock.millis());
+            RailwayTimeSync.advanceClient(tick + 20);
+            assertEquals(epoch + 72_000L, RailwayClock.millis());
+            RailwayTimeSync.resetClient();
+            // After logout, advancing with old ticks is a no-op and millis falls back to host time.
+            RailwayTimeSync.advanceClient(tick + 100);
+            assertTrue(Math.abs(RailwayClock.millis() - System.currentTimeMillis()) < 5_000L);
+        } finally {
+            RailwayTimeSync.resetClient();
+        }
+    }
 }

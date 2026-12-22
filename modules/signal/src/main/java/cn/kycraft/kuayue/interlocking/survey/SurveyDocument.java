@@ -12,7 +12,6 @@ public final class SurveyDocument {
     String stationCode = "", name = "", dimension = "";
     SurveyRails map;
     Point seed;
-    final List<Point> additionalSeeds = new ArrayList<>();
     Selection selection = new Selection();
     final List<Line> lines = new ArrayList<>();
     final List<Stock> stocks = new ArrayList<>();
@@ -60,7 +59,6 @@ public final class SurveyDocument {
         d.dimension = dimension;
         d.map = map;
         d.seed = seed;
-        d.additionalSeeds.addAll(additionalSeeds);
         d.selection = selection.copy();
         d.lines.addAll(lines);
         stocks.forEach(s -> d.stocks.add(s.copy()));
@@ -83,7 +81,6 @@ public final class SurveyDocument {
                 && dimension.equals(d.dimension)
                 && Objects.equals(map, d.map)
                 && Objects.equals(seed, d.seed)
-                && additionalSeeds.equals(d.additionalSeeds)
                 && selection.equals(d.selection)
                 && lines.equals(d.lines)
                 && stocks.equals(d.stocks)
@@ -100,7 +97,7 @@ public final class SurveyDocument {
                 name,
                 dimension,
                 map,
-                seed, additionalSeeds,
+                seed,
                 selection,
                 lines,
                 stocks,
@@ -108,7 +105,24 @@ public final class SurveyDocument {
                 base);
     }
 
-    public record Line(UUID id, String name) {}
+    public record Line(UUID id, String name, UUID approvalId, String approvalName) {
+        public Line {
+            name = name == null ? "" : name;
+            approvalName = approvalName == null ? "" : approvalName;
+        }
+
+        public Line(UUID id, String name) {
+            this(id, name, null, "");
+        }
+
+        public UUID directionKey() {
+            return approvalId != null ? approvalId : id;
+        }
+
+        public String directionName() {
+            return approvalName.isBlank() ? name : approvalName;
+        }
+    }
 
     static final class Selection {
         UUID line, route, filter;

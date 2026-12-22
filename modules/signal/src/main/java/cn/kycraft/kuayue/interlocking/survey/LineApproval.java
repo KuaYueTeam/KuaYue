@@ -55,7 +55,12 @@ public final class LineApproval extends Item {
         }
     }
 
-    public record Card(UUID id, String name) {}
+    public record Card(UUID id, String name, UUID approvalId, String approvalName) {
+        public Card {
+            name = name == null ? "" : name;
+            approvalName = approvalName == null ? "" : approvalName;
+        }
+    }
 
     public static Card data(ItemStack stack) {
         return LineCardCodec.read(stack);
@@ -113,7 +118,25 @@ public final class LineApproval extends Item {
             result.set(
                     DataComponents.WRITTEN_BOOK_CONTENT,
                     new WrittenBookContent(Filterable.passThrough(""), "", 0, pages, true));
-            LineCardCodec.name(result, name.strip());
+            var lineName = name.strip();
+            LineCardCodec.name(result, lineName);
+            var approval = LineCardCodec.read(right);
+            var approvalId = approval.approvalId();
+            var approvalName = approval.approvalName();
+            if (approvalId == null && !event.getPlayer().level().isClientSide) {
+                approvalId = UUID.randomUUID();
+                approvalName =
+                        right.has(DataComponents.CUSTOM_NAME)
+                                ? right.getHoverName().getString().strip()
+                                : lineName;
+                LineCardCodec.approval(right, approvalId, approvalName);
+            } else if (approvalName.isBlank()) {
+                approvalName =
+                        right.has(DataComponents.CUSTOM_NAME)
+                                ? right.getHoverName().getString().strip()
+                                : lineName;
+            }
+            LineCardCodec.approval(result, approvalId, approvalName);
             event.setOutput(result);
         } else if (left.is(SignalModule.PENDING_LINE_CARD.getEntry())
                 && right.is(SignalModule.SEAL.getEntry())

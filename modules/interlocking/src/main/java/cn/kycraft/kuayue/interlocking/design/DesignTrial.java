@@ -11,8 +11,12 @@ import java.util.*;
  * A scratch pad for testing author drafts. Only explicit steps commit memory. Simulated field
  * equipment and test inputs stay local to this document, independent of world devices.
  */
-public final class DesignTrial {
+public final class DesignTrial implements RelayExchange.Endpoint {
     private final Map<String, Value> inputs = new HashMap<>(), memory = new HashMap<>();
+    private final Map<ChannelKey, Value> externalMocks = new HashMap<>();
+    private final Map<String, Value> externalInputs = new HashMap<>();
+    private final Map<ChannelKey, RelayExchange.AxleReading> localAxleReadings = new HashMap<>();
+    private boolean jointMode;
 
     public static final int TICKS_PER_SECOND = 20;
 
@@ -109,10 +113,130 @@ public final class DesignTrial {
         reset();
     }
 
+    boolean hasProject() {
+        return station != null;
+    }
+
+    public void mockExternal(ChannelKey channel, Value value) {
+        Objects.requireNonNull(channel, "channel");
+        if (value == null || value == Value.UNKNOWN) externalMocks.remove(channel);
+        else externalMocks.put(channel, value);
+    }
+
+    public void clearExternalMocks() {
+        externalMocks.clear();
+    }
+
+    public Map<ChannelKey, Value> externalMocks() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(externalMocks));
+    }
+
+    public void clearExternalInputs() {
+        externalInputs.clear();
+        jointMode = false;
+    }
+
+    public void setAxleReading(ChannelKey channel, RelayExchange.AxleReading reading) {
+        Objects.requireNonNull(channel, "channel");
+        if (reading == null) localAxleReadings.remove(channel);
+        else localAxleReadings.put(channel, reading);
+    }
+
+    public void clearAxleReadings() {
+        localAxleReadings.clear();
+    }
+
+    @Override
+    public List<ChannelKey> axleChannels() {
+        if (station == null || station.edits.externalBindings.isEmpty()) return List.of();
+        var channels = new LinkedHashSet<ChannelKey>();
+        for (var entry : station.edits.externalBindings.entrySet()) {
+            var b = entry.getValue();
+            if (!b.subscribe() && !b.publish() && entry.getKey().endsWith("#axleHealthy"))
+                channels.add(b.channel());
+        }
+        return List.copyOf(channels);
+    }
+
+    @Override
+    public List<RelayExchange.AxleReading> axleReadings() {
+        return List.copyOf(localAxleReadings.values());
+    }
+
+    @Override
+    public void deliverAxle(ChannelKey channel, RelayExchange.AxleState state) {
+        jointMode = true;
+        if (station == null) return;
+        for (var entry : station.edits.externalBindings.entrySet()) {
+            var b = entry.getValue();
+            if (b.subscribe() || b.publish() || !b.channel().equals(channel)) continue;
+            if (entry.getKey().endsWith("#axleHealthy"))
+                externalInputs.put(entry.getKey(), Value.of(state.healthy()));
+            else if (entry.getKey().endsWith("#axleClear"))
+                externalInputs.put(entry.getKey(), Value.of(state.clear()));
+        }
+    }
+
+    @Override
+    public List<RelayExchange.ReadSlot> externalReads() {
+        if (station == null || station.edits.externalBindings.isEmpty()) return List.of();
+        var list = new ArrayList<RelayExchange.ReadSlot>();
+        for (var entry : station.edits.externalBindings.entrySet()) {
+            var binding = entry.getValue();
+            if (!binding.subscribe()) continue;
+            var pin = station.combinations.inputs.get(entry.getKey());
+            if (pin == null) continue;
+            list.add(
+                    new RelayExchange.ReadSlot(
+                            entry.getKey(),
+                            binding.channel(),
+                            pin.all(),
+                            pin.initial(),
+                            binding.requireLinked()));
+        }
+        return list;
+    }
+
+    @Override
+    public List<RelayExchange.WriteContribution> collectExternalWrites() {
+        if (station == null || station.edits.externalBindings.isEmpty()) return List.of();
+        var frame = new Frame(station);
+        var list = new ArrayList<RelayExchange.WriteContribution>();
+        for (var entry : station.edits.externalBindings.entrySet()) {
+            var binding = entry.getValue();
+            if (!binding.publish()) continue;
+            var k = InterlockingProject.Page.parse(entry.getKey());
+            if (!station.combinations.inputs.containsKey(entry.getKey())) continue;
+            for (var source : station.combinations.drivers.getOrDefault(k, List.of())) {
+                var out = frame.graph(source).output();
+                int idx = out.bindings.indexOf(k.member());
+                if (idx < 0 || out.sources.get(idx) == 0) continue;
+                var val =
+                        frame.graph(source)
+                                .contribution(
+                                        out.sources.get(idx),
+                                        (n, state) -> frame.read(source.owner(), n, state));
+                list.add(new RelayExchange.WriteContribution(binding.channel(), val));
+            }
+        }
+        return list;
+    }
+
+    @Override
+    public void deliverExternal(String readId, Value value) {
+        jointMode = true;
+        externalInputs.put(readId, value == null ? Value.UNKNOWN : value);
+    }
+
+    void stepJoint() {
+        if (station != null) advance(station, "", null);
+    }
+
     public void reset() {
         field.reset();
         resetMemory();
         inputs.clear();
+        externalMocks.clear();
         if (station == null) return;
         for (var device : station.objects.values()) {
             if (station.partWays.containsKey(device.id())) continue;
@@ -148,6 +272,8 @@ public final class DesignTrial {
         memory.clear();
         pending.clear();
         requests.clear();
+        externalInputs.clear();
+        jointMode = false;
         step = 0;
     }
 
@@ -536,6 +662,20 @@ public final class DesignTrial {
             }
             var m = project.definition(k);
             var pin = project.combinations.inputs.get(k.id());
+            var ext = project.edits.externalBindings.get(k.id());
+            if (pin != null && ext != null && !ext.subscribe() && !ext.publish()) {
+                if (jointMode && externalInputs.containsKey(k.id()))
+                    return externalInputs.get(k.id());
+                return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
+            }
+            if (pin != null && ext != null && ext.subscribe()) {
+                if (jointMode)
+                    return externalInputs.getOrDefault(
+                            k.id(), ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial()));
+                if (externalMocks.containsKey(ext.channel()))
+                    return externalMocks.get(ext.channel());
+                return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
+            }
             if (pin != null) {
                 if (pins.containsKey(k)) return pins.get(k);
                 if (!enter(k)) return Value.UNKNOWN;

@@ -168,4 +168,37 @@ class CarAirTest {
                 20 * loc.mainPipe() + 16 * middle.trainPipe(),
                 .1);
     }
+
+    @Test
+    void compressorOnlyCarDoesNotProvideAppliedBrakeFeedback() {
+        var lines = new cn.kycraft.lattice.create.content.train.circuit.CircuitLines();
+        var air = new CarAir();
+        var compressor =
+                lines.provide(
+                        cn.kycraft.lattice.create.content.train.circuit.CircuitLines.COMPRESSOR,
+                        () -> 1);
+        var feedback = CarriageAir.syncBrakeFeedback(lines, null, air);
+        assertNull(feedback);
+        assertFalse(
+                lines.driven(
+                        cn.kycraft.lattice.create.content.train.circuit.CircuitLines.APPLIED_BRAKE));
+
+        var distributor =
+                lines.provide(
+                        cn.kycraft.lattice.create.content.train.circuit.CircuitLines.DISTRIBUTOR,
+                        () -> 1);
+        feedback = CarriageAir.syncBrakeFeedback(lines, feedback, air);
+        assertNotNull(feedback);
+        assertTrue(
+                lines.driven(
+                        cn.kycraft.lattice.create.content.train.circuit.CircuitLines.APPLIED_BRAKE));
+
+        distributor.close();
+        feedback = CarriageAir.syncBrakeFeedback(lines, feedback, air);
+        assertNull(feedback);
+        assertFalse(
+                lines.driven(
+                        cn.kycraft.lattice.create.content.train.circuit.CircuitLines.APPLIED_BRAKE));
+        compressor.close();
+    }
 }

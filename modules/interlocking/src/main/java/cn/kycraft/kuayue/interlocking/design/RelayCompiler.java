@@ -4,8 +4,9 @@ import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlan.*;
 
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.AreaKind;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
-import cn.kycraft.kuayue.interlocking.plan.StationCoordinates;
+import cn.kycraft.kuayue.interlocking.plan.SwitchZones;
 import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import java.util.*;
@@ -16,6 +17,9 @@ final class RelayCompiler {
     final Map<Page, Winding> coils = new LinkedHashMap<>(), outputs = new LinkedHashMap<>();
     final Map<Page, Expr> logic = new LinkedHashMap<>();
     final Map<CircuitNetwork.Source, Expr> supply = new LinkedHashMap<>();
+    final Map<Page, ExternalRead> externalReads = new LinkedHashMap<>();
+    final List<ExternalWrite> externalWrites = new ArrayList<>();
+    final List<AxleBinding> axleBindings = new ArrayList<>();
     final Map<Page, Integer> counts = new LinkedHashMap<>();
     final Map<Page, Set<Page>> uses = new LinkedHashMap<>();
     final Map<Page, List<Socket>> sockets = new LinkedHashMap<>();
@@ -27,6 +31,14 @@ final class RelayCompiler {
     final Map<String, Integer> rackOf = new HashMap<>();
     final List<Td5Layout> panels;
     final Map<Integer, List<Socket>> rackSockets = new HashMap<>();
+    private record PendingWrite(
+            Page page,
+            ChannelKey channel,
+            String sourceOwner,
+            String terminalDevice,
+            Expr expr) {}
+
+    private final List<PendingWrite> pendingWrites = new ArrayList<>();
     private final Map<Page, Expr> expressions = new LinkedHashMap<>();
     private final Set<Page> deferred = new LinkedHashSet<>();
     private final Set<Page> visiting = new LinkedHashSet<>();
@@ -46,7 +58,10 @@ final class RelayCompiler {
         project = p;
         panels = List.copyOf(p.edits.panels.values());
         for (var d : p.plan.devices.values())
-            if ((d.kind() == Kind.TRACK || d.kind() == Kind.POINTS || d.kind() == Kind.SIGNAL)
+            if ((d.kind() == Kind.TRACK
+                            || d.kind() == Kind.POINTS
+                            || d.kind() == Kind.SIGNAL
+                            || d.kind() == Kind.AXLE_COUNTER)
                     && !p.plan.external.contains(d.id())) terminals.add(d.id());
         for (var k : p.pages()) {
             var m = p.definition(k);
@@ -67,6 +82,8 @@ final class RelayCompiler {
                             var g = p.bus.board(s.owner()).circuits.get(s.circuit()).logic;
                             supply.put(s, build(s.owner(), g, s.node(), true, new HashMap<>()));
                         });
+        compileExternalBindings();
+        compileAxleBindings();
         while (!deferred.isEmpty()) {
             var k = deferred.iterator().next();
             deferred.remove(k);
@@ -76,6 +93,14 @@ final class RelayCompiler {
         outputs.replaceAll((k, w) -> wire(w));
         supply.replaceAll(
                 (s, e) -> wire(new Page(s.owner(), "%" + s.circuit() + " #" + s.node()), e));
+        for (var pw : pendingWrites)
+            externalWrites.add(
+                    new ExternalWrite(
+                            pw.channel(),
+                            pw.sourceOwner(),
+                            pw.terminalDevice(),
+                            wire(pw.page(), pw.expr())));
+        pendingWrites.clear();
         for (var k : new ArrayList<>(expressions.keySet()))
             if (p.panelElements.containsKey(k.owner())) link(k);
         for (var display : departures.values())
@@ -83,6 +108,83 @@ final class RelayCompiler {
         arrange();
         expressions.clear();
         reads.clear();
+    }
+
+    private void compileExternalBindings() {
+        var p = project;
+        for (var entry : p.edits.externalBindings.entrySet()) {
+            String pageId = entry.getKey();
+            var binding = entry.getValue();
+            var k = Page.parse(pageId);
+            var pin = p.combinations.inputs.get(pageId);
+            if (pin == null)
+                throw new IllegalArgumentException("跨工程绑定必须对应已存在的输入口: " + pageId);
+            if (!binding.terminalDevice().isEmpty()
+                    && !p.objects.containsKey(binding.terminalDevice()))
+                throw new IllegalArgumentException(
+                        "跨工程绑定引用了不存在的现场设备: " + binding.terminalDevice());
+            if (binding.subscribe()) {
+                externalReads.putIfAbsent(
+                        k,
+                        new ExternalRead(
+                                k,
+                                binding.channel(),
+                                pin.all(),
+                                pin.initial(),
+                                binding.requireLinked()));
+            }
+            if (binding.publish()) {
+                for (var driver : p.combinations.drivers.getOrDefault(k, List.of())) {
+                    var g = p.graph(driver);
+                    var out = g.output();
+                    int idx = out.bindings.indexOf(k.member());
+                    if (idx >= 0 && out.sources.get(idx) != 0) {
+                        var expr =
+                                build(driver.owner(), g, out.sources.get(idx), false, new HashMap<>());
+                        pendingWrites.add(
+                                new PendingWrite(
+                                        k,
+                                        binding.channel(),
+                                        driver.owner(),
+                                        binding.terminalDevice(),
+                                        expr));
+                    }
+                }
+            }
+        }
+    }
+
+    private void compileAxleBindings() {
+        var p = project;
+        for (var e : p.station.ends.values()) {
+            if (!p.station.manages(e.area())
+                    || p.station.profile(e.gate()).block() != StationDesign.Block.STATION) continue;
+            String axleId = p.station.axleCounter(e.gate());
+            if (axleId.isEmpty() || !p.objects.containsKey(axleId)) continue;
+            for (var entry : p.edits.externalBindings.entrySet()) {
+                var binding = entry.getValue();
+                if (binding.subscribe()
+                        || binding.publish()
+                        || !axleId.equals(binding.terminalDevice())) continue;
+                var page = Page.parse(entry.getKey());
+                if (!page.member().equals("#axleHealthy")) continue;
+                var inst = p.edits.instances.get(page.owner());
+                if (inst == null) continue;
+                var tpl = p.edits.templates.get(inst.template());
+                if (tpl == null || !tpl.id.equals("AZB")) continue;
+                var clearPage = new Page(page.owner(), "#axleClear");
+                var resetCmdPage = new Page(page.owner(), "@RST_CMD");
+                axleBindings.add(
+                        new AxleBinding(
+                                binding.channel(),
+                                axleId,
+                                p.station.axleIntoIntervalPositive(e.gate(), axleId),
+                                page,
+                                clearPage,
+                                resetCmdPage));
+                break;
+            }
+        }
     }
 
     private void compileIndicators() {
@@ -208,6 +310,14 @@ final class RelayCompiler {
         Page k = new Page(target, port);
         reads.merge(k, 1, Integer::sum);
         var pin = p.combinations.inputs.get(k.id());
+        var ext = p.edits.externalBindings.get(k.id());
+        if (pin != null && ext != null && ext.subscribe()) {
+            externalReads.putIfAbsent(
+                    k,
+                    new ExternalRead(
+                            k, ext.channel(), pin.all(), pin.initial(), ext.requireLinked()));
+            return Expr.read(k);
+        }
         if (pin != null && !expressions.containsKey(k)) {
             if (!visiting.add(k))
                 throw new IllegalArgumentException("输入循环 " + p.name(target) + " · " + pin.name());
@@ -301,70 +411,74 @@ final class RelayCompiler {
         return target.isEmpty() ? owner : target;
     }
 
-    private StationCoordinates axisOrNull() {
-        if (project.edits.draft != null || project.sheets.isEmpty()) return null;
-        try {
-            var sheet =
-                    project.sheets.stream()
-                            .filter(
-                                    d ->
-                                            d.stationId() != null
-                                                    && d.id()
-                                                            .toString()
-                                                            .equals(project.station.data.area))
-                            .findFirst()
-                            .orElse(project.sheets.getFirst());
-            if (sheet.map() == null || sheet.stocks().isEmpty()) return null;
-            return new StationCoordinates(
-                    sheet, project.plan, project.edits.names, project.edits.paired);
-        } catch (IllegalArgumentException ignored) {
-            return null;
+    private record ZoneSlot(int area, int zone) implements Comparable<ZoneSlot> {
+        @Override
+        public int compareTo(ZoneSlot other) {
+            int c = Integer.compare(area, other.area);
+            return c != 0 ? c : Integer.compare(zone, other.zone);
         }
     }
 
-    private double coord(String owner, StationCoordinates axis) {
-        var d = project.objects.get(host(owner));
-        if (d == null || d.point() == null) return Double.NaN;
-        return axis != null ? axis.u(d.point()) : d.point().x;
-    }
+    private Map<String, ZoneSlot> resolveZones(Collection<String> owners) {
+        var areaOrder = new LinkedHashMap<String, Integer>();
+        for (var id : project.station.data.managedAreas)
+            areaOrder.putIfAbsent(id.toString(), areaOrder.size());
+        for (var s : project.sheets)
+            if (s.id() != null) areaOrder.putIfAbsent(s.id().toString(), areaOrder.size());
 
-    private Map<String, Integer> resolveThroats(Collection<String> owners, StationCoordinates axis) {
-        var sides = new HashMap<String, Integer>();
-        var coords = new HashMap<String, Double>();
-        double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
-        for (String owner : owners) {
-            double c = coord(owner, axis);
-            if (!Double.isNaN(c)) {
-                coords.put(owner, c);
-                min = Math.min(min, c);
-                max = Math.max(max, c);
+        var deviceSlot = new HashMap<String, ZoneSlot>();
+        var fNameSlot = new HashMap<String, ZoneSlot>();
+        boolean multiStation = project.station.managedStationAreas().size() > 1;
+        for (var e : areaOrder.entrySet()) {
+            String areaId = e.getKey();
+            int areaIdx = e.getValue();
+            if (project.plan.areaKinds.get(areaId) != AreaKind.STATION) continue;
+            String prefix =
+                    multiStation && project.plan.devices.containsKey(areaId)
+                            ? project.name(areaId)
+                            : "";
+            var zones = SwitchZones.decompose(project.plan, areaId, prefix, null);
+            for (var z : zones) {
+                var slot = new ZoneSlot(areaIdx, z.index());
+                fNameSlot.put(z.name(), slot);
+                for (var pt : z.points()) deviceSlot.putIfAbsent(pt, slot);
+                for (var sig : z.signals()) deviceSlot.putIfAbsent(sig, slot);
+                for (var trk : z.tracks()) deviceSlot.putIfAbsent(trk, slot);
             }
-            String n = project.name(owner);
-            if (n.contains("西咽喉")) sides.put(owner, 0);
-            else if (n.contains("东咽喉")) sides.put(owner, 1);
         }
-        double center =
-                axis != null
-                        ? axis.center()
-                        : Double.isFinite(min) && Double.isFinite(max) ? (min + max) / 2.0 : 0.0;
-        for (var e : coords.entrySet())
-            sides.putIfAbsent(e.getKey(), e.getValue() < center ? 0 : 1);
-        for (int pass = 0; pass < 4; pass++) {
+
+        var slots = new HashMap<String, ZoneSlot>();
+        for (String owner : owners) {
+            if (code(owner).equals("F") && fNameSlot.containsKey(project.name(owner))) {
+                slots.put(owner, fNameSlot.get(project.name(owner)));
+                continue;
+            }
+            String h = host(owner);
+            if (deviceSlot.containsKey(h)) {
+                slots.put(owner, deviceSlot.get(h));
+                continue;
+            }
+            var dev = project.objects.get(h);
+            if (dev != null && areaOrder.containsKey(dev.area()))
+                slots.put(owner, new ZoneSlot(areaOrder.get(dev.area()), 0));
+        }
+
+        for (int pass = 0; pass < 6; pass++) {
             boolean progress = false;
             for (var e : project.combinations.instances.entrySet()) {
                 String owner = e.getKey();
                 var inst = e.getValue();
-                if (sides.containsKey(owner)) {
-                    int s = sides.get(owner);
+                if (slots.containsKey(owner)) {
+                    var s = slots.get(owner);
                     for (var link : inst.children().values())
-                        if (link.bound() && !sides.containsKey(link.target())) {
-                            sides.put(link.target(), s);
+                        if (link.bound() && !slots.containsKey(link.target())) {
+                            slots.put(link.target(), s);
                             progress = true;
                         }
                 } else {
                     for (var link : inst.children().values())
-                        if (link.bound() && sides.containsKey(link.target())) {
-                            sides.put(owner, sides.get(link.target()));
+                        if (link.bound() && slots.containsKey(link.target())) {
+                            slots.put(owner, slots.get(link.target()));
                             progress = true;
                             break;
                         }
@@ -372,7 +486,7 @@ final class RelayCompiler {
             }
             if (!progress) break;
         }
-        return sides;
+        return slots;
     }
 
     private void arrange() {
@@ -380,26 +494,22 @@ final class RelayCompiler {
         coils.keySet()
                 .forEach(k -> groups.computeIfAbsent(k.owner(), i -> new ArrayList<>()).add(k));
         var order = new ArrayList<>(groups.keySet());
-        var axis = axisOrNull();
-        var throats = resolveThroats(order, axis);
+        var zones = resolveZones(order);
+        var fallback = new ZoneSlot(0, 0);
         order.sort(
-                Comparator.<String>comparingInt(s -> throats.getOrDefault(s, 0))
+                Comparator.<String, ZoneSlot>comparing(s -> zones.getOrDefault(s, fallback))
                         .thenComparingInt(
                                 s -> code(s).equals("F") ? 0 : code(s).equals("DY") ? 1 : 2)
-                        .thenComparingDouble(
-                                s -> {
-                                    double c = coord(s, axis);
-                                    return Double.isNaN(c) ? 0.0 : c;
-                                })
                         .thenComparing(project::name)
                         .thenComparing(s -> s));
         var space = new ArrayList<Integer>();
         int first = 0;
-        boolean east = false;
+        ZoneSlot currentSlot = null;
         for (String owner : order) {
-            if (!east && throats.getOrDefault(owner, 0) == 1) {
+            var slot = zones.getOrDefault(owner, fallback);
+            if (!slot.equals(currentSlot)) {
                 first = space.size();
-                east = true;
+                currentSlot = slot;
             }
             var group = groups.get(owner);
             int size = group.stream().mapToInt(this::copies).sum();

@@ -93,7 +93,7 @@ class InterstationBoundaryTest {
                         List.of(b),
                         List.of(divider, gate(b, 250, true, SignalKind.ENTRY)),
                         Set.of());
-        var plan = InterlockingPlan.build(docs);
+        var plan = InterlockingPlan.build(docs, null);
         var id =
                 plan.signals.entrySet().stream()
                         .filter(e -> e.getValue().division())
@@ -104,7 +104,7 @@ class InterstationBoundaryTest {
         assertTrue(plan.devices.get(id).title().contains("管辖待定"));
         docs.add(right);
         for (var order : List.of(docs, docs.reversed())) {
-            var connected = InterlockingPlan.build(order);
+            var connected = InterlockingPlan.build(order, null);
             assertFalse(connected.external.contains(id));
             assertEquals(right.id.toString(), connected.devices.get(id).area());
             assertTrue(connected.devices.get(id).title().contains("105〔乙管〕"));

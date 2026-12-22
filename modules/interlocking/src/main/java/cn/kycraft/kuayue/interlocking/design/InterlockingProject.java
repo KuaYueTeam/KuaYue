@@ -76,6 +76,23 @@ public final class InterlockingProject {
     private final Map<String, Map<String, Member>> definitions = new LinkedHashMap<>();
     private final Map<Page, LogicGraph> defaults = new HashMap<>();
 
+    public record ExternalBinding(
+            ChannelKey channel,
+            boolean publish,
+            boolean subscribe,
+            boolean requireLinked,
+            String terminalDevice) {
+        public ExternalBinding {
+            Objects.requireNonNull(channel, "channel");
+            terminalDevice = terminalDevice == null ? "" : terminalDevice;
+        }
+
+        public ExternalBinding(
+                ChannelKey channel, boolean publish, boolean subscribe, boolean requireLinked) {
+            this(channel, publish, subscribe, requireLinked, "");
+        }
+    }
+
     public static final class Edits {
         public CombinationTemplate draft;
         public final Map<String, Td5Layout> panels = new LinkedHashMap<>();
@@ -86,6 +103,7 @@ public final class InterlockingProject {
         public final Map<String, CombinationTemplate> templates = new LinkedHashMap<>();
         public final Map<String, CombinationTemplate.Instance> instances = new LinkedHashMap<>();
         public final Map<String, CombinationTemplate.Input> inputs = new LinkedHashMap<>();
+        public final Map<String, ExternalBinding> externalBindings = new LinkedHashMap<>();
         public final Map<String, String> names = new LinkedHashMap<>();
         public final Map<String, String> normal = new LinkedHashMap<>();
         public final Map<String, Integer> frog = new LinkedHashMap<>();
@@ -120,6 +138,7 @@ public final class InterlockingProject {
                                     new CombinationTemplate.Instance(
                                             v.template(), new LinkedHashMap<>(v.children()))));
             e.inputs.putAll(inputs);
+            e.externalBindings.putAll(externalBindings);
             e.names.putAll(names);
             e.normal.putAll(normal);
             e.frog.putAll(frog);
@@ -137,12 +156,13 @@ public final class InterlockingProject {
             e.ids.putAll(ids);
             e.basic.putAll(basic);
             var copiedStation = station.copy();
-            e.station.area = copiedStation.area;
+            e.station.managedAreas.addAll(copiedStation.managedAreas);
             e.station.routes = copiedStation.routes;
             e.station.profiles.putAll(copiedStation.profiles);
             e.station.uses.putAll(copiedStation.uses);
             e.station.lines.putAll(copiedStation.lines);
             e.station.names.putAll(copiedStation.names);
+            e.station.axleCounters.putAll(copiedStation.axleCounters);
             e.station.singles.addAll(copiedStation.singles);
             e.station.safetyTracks.addAll(copiedStation.safetyTracks);
             e.station.baseline.putAll(copiedStation.baseline);
@@ -172,7 +192,10 @@ public final class InterlockingProject {
         this.sheets = papers.stream().map(SurveyDocument::copy).toList();
         this.edits = edits;
         edits.graphs.values().forEach(LogicGraph::checkNodeTypes);
-        plan = edits.draft == null ? InterlockingPlan.build(sheets) : new InterlockingPlan();
+        plan =
+                edits.draft == null
+                        ? InterlockingPlan.build(sheets, resolveManaged(sheets, edits.station))
+                        : new InterlockingPlan();
         combinations = new CombinationModel(this);
         bus = new BusModel(this);
         normalize();
@@ -206,8 +229,81 @@ public final class InterlockingProject {
                         e ->
                                 plan.ways.containsKey(e.getValue())
                                         && !edits.station.routes.containsKey(e.getValue()));
-        for (var route : enabledRoutes) edits.basic.putIfAbsent(endpoints(route), route);
+        for (var route :
+                enabledRoutes.stream()
+                        .sorted(
+                                Comparator.comparingInt((String r) -> mainLineRank(plan.ways.get(r)))
+                                        .thenComparingInt(r -> reverseCount(plan.ways.get(r)))
+                                        .thenComparingDouble(r -> plan.ways.get(r).length())
+                                        .thenComparing(r -> r))
+                        .toList())
+            edits.basic.putIfAbsent(endpoints(route), route);
         rebuild();
+    }
+
+    private static Set<UUID> resolveManaged(
+            List<SurveyDocument> sheets, StationDesign.Data station) {
+        var valid = new LinkedHashSet<UUID>();
+        for (var s : sheets) if (s.id() != null) valid.add(s.id());
+        if (!station.managedAreas.isEmpty()) {
+            var chosen = new LinkedHashSet<UUID>();
+            for (var id : station.managedAreas) if (valid.contains(id)) chosen.add(id);
+            if (!chosen.isEmpty()) return chosen;
+        }
+        // Derive default managed sheet without touching stationId: first sheet with an inward entry signal.
+        for (var s : sheets) {
+            if (s.id() == null || s.map() == null || s.map().rails.isEmpty()) continue;
+            var probe = InterlockingPlan.build(List.of(s), Set.of(s.id()));
+            if (probe.areaKinds.get(s.id().toString()) == InterlockingPlan.AreaKind.STATION)
+                return Set.of(s.id());
+        }
+        return valid.isEmpty() ? Set.of() : Set.of(valid.iterator().next());
+    }
+
+    private int mainLineRank(Way way) {
+        if (way == null || way.spans().isEmpty()) return 1;
+        var doc =
+                sheets.stream()
+                        .filter(s -> s.id() != null && s.id().toString().equals(way.area()))
+                        .findFirst()
+                        .orElse(null);
+        if (doc == null) return 1;
+        for (var r : doc.routes()) {
+            if (r.pending() || r.editing() || r.path().isEmpty()) continue;
+            boolean allCovered = true;
+            for (var spanId : way.spans()) {
+                var range = plan.spanRange(spanId);
+                if (range == null) {
+                    allCovered = false;
+                    break;
+                }
+                double sLo = Math.min(range.start(), range.stop());
+                double sHi = Math.max(range.start(), range.stop());
+                boolean hit =
+                        r.path().stream()
+                                .anyMatch(
+                                        leg ->
+                                                leg.edge().equals(range.rail().edge())
+                                                        && Math.min(leg.from(), leg.to())
+                                                                <= sLo + SurveyRails.EPS
+                                                        && Math.max(leg.from(), leg.to())
+                                                                >= sHi - SurveyRails.EPS);
+                if (!hit) {
+                    allCovered = false;
+                    break;
+                }
+            }
+            if (allCovered) return 0;
+        }
+        return 1;
+    }
+
+    private int reverseCount(Way way) {
+        if (way == null) return Integer.MAX_VALUE;
+        int n = 0;
+        for (var e : way.points().entrySet())
+            if (!e.getValue().equals(normal(e.getKey()))) n++;
+        return n;
     }
 
     public void rebuild() {
@@ -833,6 +929,7 @@ public final class InterlockingProject {
                                             "接续全部直向",
                                             "接续侧向均≥18号");
                             case BUTTON -> List.of("按下", "按下已知");
+                            case AXLE_COUNTER -> List.of("计轴正常", "计轴空闲", "计轴占用");
                             case BUS, COMBINATION, INDICATOR -> List.<String>of();
                         });
         if (partWays.containsKey(id)) list.addAll(List.of("持有", "已交还"));
@@ -985,6 +1082,11 @@ public final class InterlockingProject {
         for (var k : edits.normal.keySet())
             if (!plan.arms.getOrDefault(k, List.of()).contains(edits.normal.get(k)))
                 errors.add("定位支路失效 " + name(k));
+        for (var e : station.ends.values()) {
+            if (!station.manages(e.area())) continue;
+            var axleIssue = station.axleProblem(e.gate());
+            if (!axleIssue.isEmpty()) errors.add(axleIssue);
+        }
         for (String id : enabledRoutes) {
             var w = plan.ways.get(id);
             var route = station.data.routes.get(id);

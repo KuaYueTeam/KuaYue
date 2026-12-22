@@ -11,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 /** Face the cabinet. Racks count up from the lower left, TD5 drawings down from the upper left. */
-final class RelayPlant {
+final class RelayPlant implements RelayExchange.Endpoint {
     enum Kind {
         RACK(Direction.UP),
         FRAME(Direction.UP),
@@ -289,7 +289,63 @@ final class RelayPlant {
         return true;
     }
 
-    boolean tick(long now) {
+    boolean active() {
+        return !units.isEmpty() && sim.fault.isEmpty();
+    }
+
+    @Override
+    public List<RelayExchange.ReadSlot> externalReads() {
+        if (!active() || plan.externalReads.isEmpty()) return List.of();
+        var list = new ArrayList<RelayExchange.ReadSlot>(plan.externalReads.size());
+        for (var r : plan.externalReads.values())
+            list.add(
+                    new RelayExchange.ReadSlot(
+                            r.page().id(), r.channel(), r.all(), r.initial(), r.requireLinked()));
+        return list;
+    }
+
+    @Override
+    public List<RelayExchange.WriteContribution> collectExternalWrites() {
+        if (!active() || plan.externalWrites.isEmpty()) return List.of();
+        var list = new ArrayList<RelayExchange.WriteContribution>(plan.externalWrites.size());
+        for (var w : plan.externalWrites) {
+            if (!writeOnline(w)) continue;
+            list.add(new RelayExchange.WriteContribution(w.channel(), sim.evaluateExternal(w)));
+        }
+        return list;
+    }
+
+    private boolean writeOnline(RelayPlan.ExternalWrite w) {
+        if (!w.terminalDevice().isEmpty()) {
+            if (!bindings.containsKey(w.terminalDevice())
+                    || field.missing.contains(w.terminalDevice())
+                    || !sim.endpoints.containsKey(w.terminalDevice())) return false;
+        }
+        return sim.writeIsland(w) >= 0;
+    }
+
+    @Override
+    public void deliverExternal(String readId, Value value) {
+        var page = InterlockingProject.Page.parse(readId);
+        sim.input(page.owner(), page.member(), value);
+    }
+
+    @Override
+    public List<ChannelKey> axleChannels() {
+        return active() ? field.axleChannels() : List.of();
+    }
+
+    @Override
+    public List<RelayExchange.AxleReading> axleReadings() {
+        return active() ? field.axleReadings() : List.of();
+    }
+
+    @Override
+    public void deliverAxle(ChannelKey channel, RelayExchange.AxleState state) {
+        field.deliverAxle(channel, state);
+    }
+
+    void prepare(long now) {
         pressed.entrySet()
                 .removeIf(
                         e -> {
@@ -299,15 +355,18 @@ final class RelayPlant {
                             refresh = true;
                             return true;
                         });
+        if (reloading) field.sample(now, false);
+        else field.sample(now, true);
+    }
+
+    boolean finishTick(long now) {
         boolean changed;
         if (reloading) {
-            field.sample(now, false);
             sim.wake();
             changed = sim.tick(now);
             reloading = false;
             field.sampleSignals(now);
         } else {
-            field.sample(now, true);
             changed = sim.tick(now);
         }
         if (changed) field.publish();
@@ -349,6 +408,11 @@ final class RelayPlant {
             buttons.update(plan.panelElements, sim.panel, now);
         }
         return true;
+    }
+
+    boolean tick(long now) {
+        prepare(now);
+        return finishTick(now);
     }
 
     CompoundTag save() {
@@ -400,6 +464,11 @@ final class RelayPlant {
                     if (until == Long.MAX_VALUE) retained.putBoolean(key, true);
                 });
         tag.put("Retained", retained);
+        if (!field.axleResetGens.isEmpty()) {
+            var resets = new CompoundTag();
+            field.axleResetGens.forEach(resets::putInt);
+            tag.put("AxleResets", resets);
+        }
         tag.put("Light", field.save());
         return tag;
     }
@@ -457,6 +526,8 @@ final class RelayPlant {
             var button = plant.plan.panelElements.get(key);
             if (button != null && button.maintained()) plant.pressed.put(key, Long.MAX_VALUE);
         }
+        var resets = tag.getCompound("AxleResets");
+        for (String k : resets.getAllKeys()) plant.field.axleResetGens.put(k, resets.getInt(k));
         plant.field.load(tag.getCompound("Light"));
         plant.rebuild();
         plant.reloading = true;

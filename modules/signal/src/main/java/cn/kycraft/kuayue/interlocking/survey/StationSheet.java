@@ -123,7 +123,8 @@ public final class StationSheet {
         if (!LineApproval.isIssued(card)) return false;
         var line = LineApproval.data(card);
         if (document.lines.stream().noneMatch(l -> l.id().equals(line.id())))
-            document.lines.add(new Line(line.id(), line.name()));
+            document.lines.add(
+                    new Line(line.id(), line.name(), line.approvalId(), line.approvalName()));
         activate(line.id());
         return true;
     }

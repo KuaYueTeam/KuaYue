@@ -93,13 +93,7 @@ public final class CarriageAir implements CarriageDeviceSystem {
                 if (mount.port().line().equals(TrainLine.BRAKE)) brakePaths++;
                 if (mount.port().line().equals(TrainLine.RESERVOIR)) mainPaths++;
             }
-        boolean fitted = lines.driven(DISTRIBUTOR) || lines.driven(COMPRESSOR);
-        if (fitted && brakeFeedback == null)
-            brakeFeedback = lines.provide(APPLIED_BRAKE, air::force);
-        if (!fitted && brakeFeedback != null) {
-            brakeFeedback.close();
-            brakeFeedback = null;
-        }
+        brakeFeedback = syncBrakeFeedback(lines, brakeFeedback, air);
         demand =
                 new CarAir.Control(
                         lines.read(COMPRESSOR_ENABLE) > 0 ? lines.count(COMPRESSOR) : 0,
@@ -111,6 +105,17 @@ public final class CarriageAir implements CarriageDeviceSystem {
                         lines.read(INDEPENDENT_BRAKE),
                         lines.read(EMERGENCY) > 0);
         sample = tick;
+    }
+
+    static CircuitLines.Provider syncBrakeFeedback(
+            CircuitLines lines, CircuitLines.Provider current, CarAir air) {
+        boolean fitted = lines.driven(DISTRIBUTOR);
+        if (fitted && current == null) return lines.provide(APPLIED_BRAKE, air::force);
+        if (!fitted && current != null) {
+            current.close();
+            return null;
+        }
+        return current;
     }
 
     private CarAir.Chamber chamber(EndPort port) {

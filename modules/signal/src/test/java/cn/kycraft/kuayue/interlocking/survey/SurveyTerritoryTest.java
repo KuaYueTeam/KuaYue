@@ -37,7 +37,6 @@ class SurveyTerritoryTest {
         assertEquals(doc.stationId(), merged.document.stationId());
         assertEquals(stock, merged.document.stocks.getFirst());
         assertEquals(doc.routes, merged.document.routes);
-        assertEquals(List.of(extra.point(10)), merged.document.additionalSeeds);
         var saved = SurveyDocumentCodec.decode(SurveyDocumentCodec.encode(merged.document));
         assertEquals(merged.document, saved);
         assertTrue(saved.map.path(List.of(doc.seed, boundary)).isEmpty());

@@ -32,7 +32,7 @@ final class BoundaryArchive extends SavedData {
                 t.put("Location", SurveyDocumentCodec.point(link.at()));
                 if (!link.owned()) {
                     t.putUUID("Signal", link.installation());
-                    t.putLong("Block", link.device().asLong());
+                    if (link.device() != null) t.putLong("Block", link.device().asLong());
                     t.putBoolean("Forward", link.forward());
                     t.putString("Name", link.label());
                 }
@@ -47,6 +47,10 @@ final class BoundaryArchive extends SavedData {
         for (var entry : tag.getList("Bindings", Tag.TAG_COMPOUND)) {
             var t = (CompoundTag) entry;
             boolean signal = t.hasUUID("Signal");
+            BlockPos device =
+                    signal && t.contains("Block", Tag.TAG_LONG)
+                            ? BlockPos.of(t.getLong("Block"))
+                            : null;
             archive.links.index.bind(
                     BlockPos.of(t.getLong("Owner")),
                     new Link(
@@ -55,7 +59,7 @@ final class BoundaryArchive extends SavedData {
                             SurveyDocumentCodec.point(t.getCompound("Location")),
                             t.getUUID("Point"),
                             signal ? t.getUUID("Signal") : null,
-                            signal ? BlockPos.of(t.getLong("Block")) : null,
+                            device,
                             t.getBoolean("Forward"),
                             t.getString("Name")));
         }

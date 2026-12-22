@@ -172,6 +172,102 @@ class StationRouteTest {
     }
 
     @Test
+    void singleTrackBothEndEmitsReceivingCodeOnlyAfterLxjAndOpen() throws Exception {
+        var doc = RelayPlantTest.station("清河列车进路").sheets.getFirst().copy();
+        Station6502Test.registerSingleTrack(doc);
+        var source = new InterlockingProject(List.of(doc), new InterlockingProject.Edits());
+        var arrival =
+                source.plan.ways.values().stream()
+                        .filter(
+                                w ->
+                                        source.plan.signals.get(w.from()).number().equals("X")
+                                                && source.plan
+                                                        .signals
+                                                        .get(w.to())
+                                                        .number()
+                                                        .equals("X3"))
+                        .findFirst()
+                        .orElseThrow();
+        x = arrival.from();
+        assertEquals(StationDesign.Use.BOTH, source.station.ends.get(x).use());
+        assertEquals("下行", source.station.ends.get(x).receivingBand());
+        for (var gate : source.station.ends.keySet()) {
+            if (!gate.equals(x) && source.station.use(gate) == StationDesign.Use.UNKNOWN)
+                source.station.data.uses.put(gate, StationDesign.Use.BOTH);
+            source.station.configure(
+                    gate, new StationDesign.Profile(StationDesign.Block.FOUR, true, false));
+        }
+        guard =
+                source.plan.of(InterlockingPlan.Kind.POINTS).stream()
+                        .filter(
+                                k ->
+                                        !source.edits.paired.containsKey(k)
+                                                && !arrival.points().containsKey(k))
+                        .max(
+                                Comparator.comparingDouble(
+                                        k -> source.plan.devices.get(k).point().x))
+                        .orElseThrow();
+        source.station.data.routes.get(arrival.id()).guards().put(guard, true);
+        p =
+                DesignFiles.decode(
+                        DesignFiles.encode(
+                                Station6502.generate(source, Station6502Test.standardPacks())
+                                        .project()));
+        String head =
+                p.edits.instances.keySet().stream()
+                        .filter(k -> p.name(k).equals("LXZ X"))
+                        .findFirst()
+                        .orElseThrow();
+        String lockId = "routeActive_" + arrival.id().substring(0, 8);
+        String codeId = "routeCode_" + arrival.id().substring(0, 8);
+        var lockPage =
+                p.pages().stream()
+                        .filter(
+                                pg ->
+                                        pg.owner().equals(head)
+                                                && lockId.equals(p.definition(pg).id()))
+                        .findFirst()
+                        .orElseThrow();
+        var codePage =
+                p.pages().stream()
+                        .filter(
+                                pg ->
+                                        pg.owner().equals(head)
+                                                && codeId.equals(p.definition(pg).id()))
+                        .findFirst()
+                        .orElseThrow();
+        assertNotEquals(lockPage, codePage);
+        var codePorts =
+                p.graph(codePage).nodes.stream()
+                        .filter(n -> n.op == LogicGraph.Op.READ)
+                        .map(n -> n.port)
+                        .collect(java.util.stream.Collectors.toSet());
+        assertTrue(codePorts.contains("@LXJ"), codePorts::toString);
+        assertTrue(codePorts.contains("开放"), codePorts::toString);
+        assertFalse(codePorts.contains("@start"), codePorts::toString);
+        assertFalse(codePorts.contains("@FKJ"), codePorts::toString);
+        assertFalse(codePorts.contains("@KJ"), codePorts::toString);
+
+        lost = true;
+        reset();
+        assertEquals(Set.of("H"), receive("S3"));
+        assertTrue(
+                sim.codes.values().stream().noneMatch(c -> "HU".equals(c.get("下行"))),
+                () -> "Must not emit HU while X is closed: " + sim.codes);
+
+        lost = false;
+        reset();
+        assertEquals(Set.of("U1", "U2"), receive("S3"));
+        var sent = new HashSet<String>();
+        sim.codes.forEach(
+                (k, v) -> {
+                    if ("HU".equals(v.get("下行"))) sent.add(k);
+                    assertNotEquals("HU", v.get("上行"));
+                });
+        assertEquals(Set.copyOf(arrival.tracks()), sent);
+    }
+
+    @Test
     void deletedAcceptanceIsBlockedAtTheNearEndButOtherStockIsAvailable() throws Exception {
         load(true, false, false);
         assertEquals(Set.of("H"), receive("S3"));

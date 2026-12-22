@@ -31,6 +31,7 @@ public final class DesignOperations {
         p.edits.detachedOutputs.remove(id);
         p.edits.buses.values().forEach(b -> b.children.remove(id));
         p.edits.inputs.keySet().removeIf(k -> k.startsWith(id + "/"));
+        p.edits.externalBindings.keySet().removeIf(k -> k.startsWith(id + "/"));
         p.edits.groups.remove(id);
         p.edits.names.remove(id);
         p.edits.outputs.remove(id);
@@ -153,6 +154,7 @@ public final class DesignOperations {
                                                         + "/"
                                                         + CombinationTemplate.binding(role)));
         p.edits.inputs.keySet().removeIf(path -> path.startsWith(role + "/"));
+        p.edits.externalBindings.keySet().removeIf(path -> path.startsWith(role + "/"));
         p.edits.definitions.keySet().removeIf(path -> path.startsWith(role + "/"));
     }
 

@@ -13,14 +13,14 @@ class RailwayProjectionTest {
     void interlockingConsumesFactsWithoutDrawingOrPanelState() {
         var doc = SurveyFixtures.station();
         var snapshot = SurveySnapshots.capture(List.of(doc));
-        var before = InterlockingPlan.fromRailway(snapshot);
+        var before = InterlockingPlan.fromRailway(snapshot, null);
         doc.selection.page = 9;
         doc.selection.filter = UUID.randomUUID();
-        var after = InterlockingPlan.build(List.of(doc));
+        var after = InterlockingPlan.build(List.of(doc), null);
         assertEquals(before.devices, after.devices);
         assertEquals(before.ways, after.ways);
         assertEquals(before.warnings, after.warnings);
         doc.map = new SurveyRails(List.of(), List.of(), Set.of());
-        assertEquals(before.devices, InterlockingPlan.fromRailway(snapshot).devices);
+        assertEquals(before.devices, InterlockingPlan.fromRailway(snapshot, null).devices);
     }
 }

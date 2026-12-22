@@ -43,11 +43,24 @@ public final class FittingEntity extends BlockEntity
         refresh(outward, false);
     }
 
+    /** Clears dangling mate/cable state when a port is no longer coupled to the opposite side. */
+    static boolean cleanOrphan(EndPort port, EndPort other, Runnable refundCable) {
+        if (port == null || port.coupled(other)) return false;
+        boolean hadMate = port.mate() != null;
+        boolean hadCable = port.takeCable();
+        if (hadCable) refundCable.run();
+        if (hadMate) port.detach();
+        return hadMate || hadCable;
+    }
+
     public EndPort take(Direction outward, boolean moving) {
         var removed = port(outward);
         if (removed == null) return null;
-        if (!moving && first.coupled(second))
-            EndFittingBlock.dropCable(level, worldPosition, first, second);
+        if (!moving) {
+            if (first.coupled(second))
+                EndFittingBlock.dropCable(level, worldPosition, first, second);
+            else EndFittingBlock.dropCable(level, worldPosition, removed);
+        }
         boolean flip = removed == first;
         if (flip) first = second;
         second = null;
@@ -67,6 +80,8 @@ public final class FittingEntity extends BlockEntity
                 if (level.getBlockEntity(worldPosition) instanceof FittingEntity next)
                     next.install(outward.getOpposite(), survivor, false);
             } else refresh(null, flip);
+            if (moving && level != null && !level.isClientSide)
+                level.scheduleTick(worldPosition, level.getBlockState(worldPosition).getBlock(), 1);
         }
         return removed;
     }

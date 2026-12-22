@@ -219,4 +219,33 @@ class EndPortTest {
         assertTrue(a.passes(other));
         assertFalse(a.takeCable() | other.takeCable());
     }
+
+    @Test
+    void cleanOrphanDropsDanglingCableAndMateOnlyWhenNotCoupledOpposite() {
+        var a = new EndPort(TrainLine.CONTROL);
+        var b = new EndPort(TrainLine.CONTROL);
+        var unrelated = new EndPort(TrainLine.CONTROL);
+        a.toggleLid();
+        a.installCable(b, true);
+
+        int[] refunds = {0};
+        // Coupled opposite port stays untouched.
+        assertFalse(FittingEntity.cleanOrphan(a, b, () -> refunds[0]++));
+        assertEquals(0, refunds[0]);
+        assertTrue(a.coupled(b));
+
+        // Half-assembled / non-overlapping landing (no opposite port).
+        assertTrue(FittingEntity.cleanOrphan(a, null, () -> refunds[0]++));
+        assertEquals(1, refunds[0]);
+        assertNull(a.mate());
+        assertFalse(a.takeCable());
+
+        // Mismatched opposite port also clears dangling mate on the other side.
+        assertTrue(FittingEntity.cleanOrphan(b, unrelated, () -> refunds[0]++));
+        assertEquals(1, refunds[0]);
+        assertNull(b.mate());
+
+        // Clean single port is a no-op.
+        assertFalse(FittingEntity.cleanOrphan(a, null, () -> refunds[0]++));
+    }
 }

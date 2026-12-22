@@ -65,8 +65,8 @@ final class StationDesk {
     boolean inArea(String area) {
         return !active()
                 || ui.update != null
-                || p().station.data.area.isEmpty()
-                || area.equals(p().station.data.area);
+                || p().station.data.managedAreas.isEmpty()
+                || p().station.manages(area);
     }
 
     void clearSelection() {
@@ -195,7 +195,7 @@ final class StationDesk {
         if (table.equals("进路")) return false;
         for (var d : p.plan.devices.values()) {
             String id = d.id();
-            if (!s.data.area.isEmpty() && !d.area().equals(s.data.area)) continue;
+            if (!s.data.managedAreas.isEmpty() && !s.manages(d.area())) continue;
             int fg = id.equals(ui.selected) ? 0xffffce6e : 0xffdae3ed;
             switch (table) {
                 case "区间" -> {
@@ -205,8 +205,11 @@ final class StationDesk {
                     row(
                             list,
                             id,
-                            end.side() + " · " + p.plan.signals.get(id).number(),
-                            s.title(id) + " " + end.service() + " " + s.use(id).title,
+                            p.plan.signals.get(id).number(),
+                            s.title(id)
+                                    + (end.lineName().isBlank() ? "" : " · " + end.lineName())
+                                    + " "
+                                    + s.use(id).title,
                             profile.block().title + (profile.reverse() ? " · 可反向" : ""),
                             s.problem(id).isEmpty() ? fg : 0xffffaf57);
                 }
@@ -252,8 +255,9 @@ final class StationDesk {
                                     w.id(),
                                     p.name(w.id()),
                                     s.title(out)
-                                            + " "
-                                            + s.ends.get(out).service()
+                                            + (s.ends.get(out).lineName().isBlank()
+                                                    ? ""
+                                                    : " · " + s.ends.get(out).lineName())
                                             + " · "
                                             + s.profile(out).block().title,
                                     display.aspect(out)
@@ -426,14 +430,17 @@ final class StationDesk {
         var s = p().station;
         var e = s.ends.get(id);
         var a = s.profile(id);
-        ui.label(e.side() + " · " + s.title(id) + " " + e.service());
+        ui.label(
+                p().plan.signals.get(id).number()
+                        + " · "
+                        + s.title(id)
+                        + (e.lineName().isBlank() ? "" : " (" + e.lineName() + ")"));
         ui.label("邻站 · " + (e.neighbor().isBlank() ? "未测绘" : p().name(e.neighbor())));
         if (!e.interval().isBlank()) ui.label("区间 · " + p().name(e.interval()));
         if (!s.problem(id).isBlank()) ui.label(s.problem(id));
         var lines = new LinkedHashMap<String, String>();
         for (var k : s.ends.values())
-            if (k.area().equals(e.area()) && k.side().equals(e.side()))
-                lines.put(s.line(k.gate()), s.title(k.gate()));
+            if (k.area().equals(e.area())) lines.put(s.line(k.gate()), s.title(k.gate()));
         for (var paper : p().sheets)
             if (paper.id().toString().equals(e.area()))
                 for (var l : paper.lines()) lines.put(l.id().toString(), l.name());
@@ -457,6 +464,17 @@ final class StationDesk {
                         s.configure(
                                 id,
                                 new Profile(v, a.reverse(), v.automatic() ? false : a.minor())));
+        if (a.block() == Block.STATION) {
+            var candidates = s.axleCandidates(id);
+            if (candidates.size() == 1)
+                ui.label("计轴器 · " + p().name(candidates.getFirst()) + "（自动匹配）");
+            else if (candidates.size() > 1)
+                ui.options(
+                        candidates,
+                        s.axleCounter(id),
+                        p()::name,
+                        v -> ui.edit(() -> s.data.axleCounters.put(id, v)));
+        }
         if (s.use(id) != Use.BOTH)
             ui.button(
                     "反方向运行 · " + (a.reverse() ? "允许" : "不允许"),
@@ -492,18 +510,19 @@ final class StationDesk {
             if (s.areas.size() > 1)
                 ui.options(
                         List.copyOf(s.areas.keySet()),
-                        s.data.area,
+                        s.managedStationAreas().stream().findFirst().orElse(id),
                         p::name,
                         v -> {
-                            if (s.data.area.equals(v)) return;
-                            ui.edit(() -> s.data.area = v);
+                            var vid = UUID.fromString(v);
+                            if (s.data.managedAreas.contains(vid)) return;
+                            ui.edit(() -> s.data.managedAreas.add(vid));
                             reset();
                             ui.select(v);
                             ui.canvas.reset();
                         });
             ui.label("站端线路");
             for (var e : s.ends.values())
-                if (e.area().equals(s.data.area))
+                if (s.manages(e.area()))
                     ui.button(
                             p.name(e.gate()) + " · " + s.profile(e.gate()).block().title,
                             () -> ui.select(e.gate()));

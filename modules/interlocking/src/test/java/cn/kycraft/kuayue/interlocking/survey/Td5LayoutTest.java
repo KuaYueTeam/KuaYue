@@ -49,7 +49,12 @@ class Td5LayoutTest {
             var sheet = project.sheets.getFirst();
             var board =
                     Td5Layout.generate(
-                            sheet, project.plan, project.edits.names, project.edits.paired);
+                            sheet,
+                            project.plan,
+                            project.edits.names,
+                            project.edits.paired,
+                            null,
+                            Map.of());
             var middle = new HashMap<String, Double>();
             for (var s : board.strips()) {
                 if (!board.isStockMiddle(s)) continue;
@@ -104,7 +109,8 @@ class Td5LayoutTest {
                 cn.kycraft.kuayue.interlocking.design.HistoricalDesignFixture.read(
                         NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
         var sheet = p.sheets.getFirst();
-        var board = Td5Layout.generate(sheet, p.plan, p.edits.names, p.edits.paired);
+        var board =
+                Td5Layout.generate(sheet, p.plan, p.edits.names, p.edits.paired, null, Map.of());
         var guides = new HashMap<String, String>();
         var locks = new HashSet<String>();
         var positions = new HashSet<Td5Layout.XY>();
@@ -143,7 +149,12 @@ class Td5LayoutTest {
         var copy = DesignFiles.decode(DesignFiles.encode(p));
         var redrawn =
                 Td5Layout.generate(
-                        copy.sheets.getFirst(), copy.plan, copy.edits.names, copy.edits.paired);
+                        copy.sheets.getFirst(),
+                        copy.plan,
+                        copy.edits.names,
+                        copy.edits.paired,
+                        null,
+                        Map.of());
         assertEquals(board.elements().get(key), redrawn.elements().get(key));
         var trial = new DesignTrial(copy);
         assertEquals(LogicGraph.Value.OFF, trial.current(copy, page));
@@ -170,9 +181,9 @@ class Td5LayoutTest {
         interval.id = UUID.randomUUID();
         interval.map = new SurveyRails(List.of(outside), List.of(entry), Set.of());
         for (var docs : List.of(List.of(station, interval), List.of(interval, station))) {
-            var plan = InterlockingPlan.build(docs);
+            var plan = InterlockingPlan.build(docs, null);
             for (var doc : docs) {
-                var board = Td5Layout.generate(doc, plan, Map.of(), Map.of());
+                var board = Td5Layout.generate(doc, plan, Map.of(), Map.of(), null, Map.of());
                 assertEquals(
                         doc == station ? 1 : 0,
                         board.elements().values().stream()
@@ -214,7 +225,8 @@ class Td5LayoutTest {
 
         Td5Layout generate() {
             var p = project();
-            return Td5Layout.generate(p.sheets.getFirst(), p.plan, Map.of(), Map.of());
+            return Td5Layout.generate(
+                    p.sheets.getFirst(), p.plan, Map.of(), Map.of(), null, Map.of());
         }
     }
 
@@ -279,9 +291,13 @@ class Td5LayoutTest {
 
     @Test
     void buttonFeedsARealLightGraphAndSurvivesRebuild() {
-        var p = parallel(40, 40, 100, true, 40).project();
+        var s = parallel(40, 40, 100, true, 40);
+        var w = s.rails.getFirst();
+        s.signals.add(new Gate(w.point(0), true, SignalKind.ENTRY, UUID.randomUUID(), "X"));
+        var p = s.project();
         var sheet = p.sheets.getFirst();
-        var board = Td5Layout.generate(sheet, p.plan, p.edits.names, p.edits.paired);
+        var board =
+                Td5Layout.generate(sheet, p.plan, p.edits.names, p.edits.paired, null, Map.of());
         p.edits.panels.put(board.area(), board);
         p.rebuild();
         var button =

@@ -20,7 +20,12 @@ public final class SurveySnapshots {
                 doc.name(),
                 doc.dimension(),
                 doc.map(),
-                doc.lines().stream().map(l -> new RailwaySnapshot.Line(l.id(), l.name())).toList(),
+                doc.lines().stream()
+                        .map(
+                                l ->
+                                        new RailwaySnapshot.Line(
+                                                l.id(), l.name(), l.approvalId(), l.approvalName()))
+                        .toList(),
                 doc.stocks().stream()
                         .map(
                                 s ->
@@ -92,7 +97,9 @@ public final class SurveySnapshots {
         doc.dimension = area.dimension();
         doc.map = area.map();
         for (var line : area.lines())
-            doc.lines.add(new SurveyDocument.Line(line.id(), line.name()));
+            doc.lines.add(
+                    new SurveyDocument.Line(
+                            line.id(), line.name(), line.approvalId(), line.approvalName()));
         for (var source : area.routes()) {
             var route = new SurveyDocument.Route(source.service());
             route.id = source.id();

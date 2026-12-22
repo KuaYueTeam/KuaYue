@@ -123,7 +123,16 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
 
     public LkjMonitorHost(UUID id, CompoundTag tag) {
         this(id, readMemory(tag));
-        if (tag.contains("DutySwitch")) dutyPosition = DutyPosition.valueOf(tag.getString("DutySwitch"));
+        dutyPosition = parseDutyPosition(tag);
+    }
+
+    static DutyPosition parseDutyPosition(CompoundTag tag) {
+        if (tag == null || !tag.contains("DutySwitch", Tag.TAG_STRING)) return DutyPosition.MAIN;
+        try {
+            return DutyPosition.valueOf(tag.getString("DutySwitch"));
+        } catch (IllegalArgumentException ignored) {
+            return DutyPosition.MAIN;
+        }
     }
 
     LkjMonitorHost(UUID id, Memory memory) {
