@@ -1,7 +1,7 @@
 name: build nightly for KuaYue
 on:
   schedule:
-    - cron: '43 2 * * *'
+    - cron: '43 22 * * *'
   workflow_dispatch:
     inputs:
       publish:
