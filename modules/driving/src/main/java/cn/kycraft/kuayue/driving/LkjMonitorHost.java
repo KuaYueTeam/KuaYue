@@ -263,10 +263,14 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             TrainSecuritySystem security,
             TrainDeviceLocation location) {
         if (this.location != null
-                && this.location.equals(location)
+                && this.location.carriageId().equals(location.carriageId())
+                && this.location.position().equals(location.position())
+                && this.circuit == circuit
+                && this.security == security
                 && bus != null
                 && bus.active()
-                && connection != null) {
+                && connection != null
+                && connection.active()) {
             this.location = location;
             displayLocations.replaceAll((id, at) -> new TrainDeviceLocation(
                     location.trainId(), location.carriageIndex(), location.carriageId(), at.position()));

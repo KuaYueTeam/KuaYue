@@ -94,4 +94,23 @@ class PlanTimeFieldTest {
         "32".codePoints().forEach(clock::character);
         assertEquals(32 * 60, clock.seconds());
     }
+
+    @Test
+    void extendedDepartureHoursOnlyNormalizeWhenDefaultDayZeroIsSelected() {
+        var normalized = PlanForm.normalizeDeparture(86400 + 600, java.util.List.of(0));
+        assertEquals(86400 + 600, normalized.seconds());
+        assertEquals(java.util.List.of(1), normalized.dates());
+
+        // Concrete day 1 with 24:10 must be rejected rather than silently turning into day 1 00:10.
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> PlanForm.normalizeDeparture(86400 + 600, java.util.List.of(1)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> PlanForm.normalizeDeparture(86400 + 600, java.util.List.of(0, 1)));
+
+        var normalDay1 = PlanForm.normalizeDeparture(600, java.util.List.of(1));
+        assertEquals(86400 + 600, normalDay1.seconds());
+        assertEquals(java.util.List.of(1), normalDay1.dates());
+    }
 }

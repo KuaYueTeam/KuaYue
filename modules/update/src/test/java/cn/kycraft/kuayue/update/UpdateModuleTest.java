@@ -115,6 +115,17 @@ class UpdateModuleTest {
         assertNotNull(fromNbt);
         assertEquals(37.0f, fromNbt.maxWeight(), 0.001f);
 
+        // Reload-to-empty with forceRefresh=true must clear previously bound entries.
+        var manager = UpdateManager.getInstance();
+        var key = new BogeyWeightDeviceSystem.BogeyKey(styleId, sizeId);
+        var target = new BogeyWeightDeviceSystem(null);
+        new BogeyAdditionalDataToTdsUpgrader().applyToSystem(List.of(fromNbt), target);
+        assertFalse(target.getEntries().isEmpty());
+        assertFalse(manager.bindBogeyKeysToSystem(List.of(key), target, false));
+        assertFalse(target.getEntries().isEmpty(), "non-refresh must keep existing entries");
+        assertFalse(manager.bindBogeyKeysToSystem(List.of(key), target, true));
+        assertTrue(target.getEntries().isEmpty(), "forceRefresh with empty reload definitions must clear stale weights");
+
         // 2. Legacy bogey_extension/*.json form
         String json = """
                 {

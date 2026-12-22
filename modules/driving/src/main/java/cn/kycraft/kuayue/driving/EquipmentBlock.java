@@ -175,6 +175,20 @@ public abstract class EquipmentBlock extends Block
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
+    static void detachFromCarrier(DeviceContainerEntity host) {
+        if (!(host instanceof BlockEntity be)) return;
+        var owner = cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(be);
+        if (owner == null) return;
+        var carriage = owner.getFirst().carriage(owner.getSecond());
+        var monitors = carriage.getSystem(MonitorModule.DEVICE);
+        for (var entry : host.devices().entries())
+            monitors.detachDevice(owner.getSecond(), entry.id());
+        if (be.getBlockState().getBlock() instanceof DeviceContainer container
+                && container.controls())
+            carriage.getSystem(CabModule.DEVICE).removeCab(host.controlIdentity());
+        MountedCabDevices.invalidate(carriage);
+    }
+
     @Override
     public InteractionResult onSneakWrenched(BlockState state, UseOnContext context) {
         var level = context.getLevel();
@@ -185,6 +199,7 @@ public abstract class EquipmentBlock extends Block
                 || !(level.getBlockEntity(pos) instanceof DeviceContainerEntity host))
             return InteractionResult.PASS;
         if (!level.isClientSide) {
+            detachFromCarrier(host);
             host.devices().closeRuntimes();
             ItemStack stack;
             if (layout.fixed() != null) stack = host.devices().remove(0);
@@ -211,6 +226,7 @@ public abstract class EquipmentBlock extends Block
                 && !moving
                 && !level.isClientSide
                 && level.getBlockEntity(pos) instanceof DeviceContainerEntity host) {
+            detachFromCarrier(host);
             for (var loose : host.devices().takeLoose()) Block.popResource(level, pos, loose);
             for (int i = 0; i < deviceSlots(); i++)
                 Block.popResource(level, pos, host.devices().remove(i));

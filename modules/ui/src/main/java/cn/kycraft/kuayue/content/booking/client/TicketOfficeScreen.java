@@ -470,13 +470,19 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         return false;
     }
 
+    boolean canCloseForSession() {
+        if (pendingCount() > 0) {
+            message("提示", List.of("请先印票或取消待制车票，再返回桌面。"));
+            return false;
+        }
+        return true;
+    }
+
     @Override
     public void onClose() {
         if (os == null) {
             super.onClose();
-        } else if (pendingCount() > 0) {
-            message("提示", List.of("请先印票或取消待制车票，再返回桌面。"));
-        } else {
+        } else if (canCloseForSession()) {
             os.close(program());
         }
     }

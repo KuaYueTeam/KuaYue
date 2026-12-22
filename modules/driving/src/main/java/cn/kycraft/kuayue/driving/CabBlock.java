@@ -81,10 +81,12 @@ public final class CabBlock extends Block implements EntityBlock, IWrenchable, D
         if (!state.is(next.getBlock())
                 && !moving
                 && !level.isClientSide
-                && level.getBlockEntity(pos) instanceof DeviceContainerEntity container)
+                && level.getBlockEntity(pos) instanceof DeviceContainerEntity container) {
+            EquipmentBlock.detachFromCarrier(container);
             for (int slot = 0; slot < container.devices().size(); slot++)
                 net.minecraft.world.level.block.Block.popResource(
                         level, pos, container.devices().remove(slot));
+        }
         super.onRemove(state, level, pos, next, moving);
     }
 

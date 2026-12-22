@@ -149,19 +149,19 @@ public final class KynNetwork {
                 StreamCodec.composite(ByteBufCodecs.COMPOUND_TAG, MessengerReply::data, MessengerReply::new),
                 (reply, context) -> receiveMessage(context.connection(), reply.data()));
         registry.playToServer(Request.TYPE, StreamCodec.composite(ByteBufCodecs.stringUtf8(220), Request::message, Request::new),
-                (request, context) -> {
+                (request, context) -> context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player) {
                         var response = KynServer.request(player, request.message());
                         if (response != null) context.reply(new Snapshot(response));
                     }
-                });
+                }));
         registry.playToServer(PostRequest.TYPE,
                 StreamCodec.composite(ByteBufCodecs.stringUtf8(240), PostRequest::message, PostRequest::new),
-                (request, context) -> {
+                (request, context) -> context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player && !request.message().isEmpty()) {
                         context.reply(new Snapshot(KynServer.request(player, request.message(), true)));
                     }
-                });
+                }));
         registry.playToClient(Snapshot.TYPE, StreamCodec.composite(ByteBufCodecs.COMPOUND_TAG, Snapshot::data, Snapshot::new),
                 (snapshot, context) -> receive(context.connection(), snapshot.data()));
     }

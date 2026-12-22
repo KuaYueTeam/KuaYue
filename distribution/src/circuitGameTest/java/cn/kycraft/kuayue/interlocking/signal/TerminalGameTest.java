@@ -260,7 +260,8 @@ public final class TerminalGameTest {
                     s.require(
                             s.point("middle") != null && !db.connected(a, db.row(y)),
                             "cannot skip newly built station");
-                    s.level.removeBlock(ca, false);
+                    s.home.checkTerminalRemovalRescansOffline(
+                            test, () -> s.level.removeBlock(ca, false));
                     s.require(
                             db.row(x) == null
                                     && db.peer(db.row(y)) == null

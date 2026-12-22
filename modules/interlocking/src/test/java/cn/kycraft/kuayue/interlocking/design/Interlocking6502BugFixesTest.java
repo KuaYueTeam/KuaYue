@@ -1151,7 +1151,7 @@ class Interlocking6502BugFixesTest {
             var built = Station6502.generate(roundTripped, standard).project();
             var plan = RelayPlanCodec.decode(RelayPlanCodec.encode(new RelayPlan(built)));
             assertEquals(8, plan.externalWrites.size(), "scope size=" + papers.size());
-            assertEquals(32, plan.externalReads.size(), "scope size=" + papers.size());
+            assertEquals(36, plan.externalReads.size(), "scope size=" + papers.size());
             long dirReads =
                     plan.externalReads.values().stream()
                             .filter(
@@ -1171,7 +1171,7 @@ class Interlocking6502BugFixesTest {
                                                     && r.requireLinked())
                             .count();
             assertEquals(4, dirReads, "expected 4 DIR RX reads with requireLinked=false");
-            assertEquals(28, aspReads, "expected 28 ASP_* RX reads with requireLinked=true");
+            assertEquals(32, aspReads, "expected 32 ASP_* RX reads with requireLinked=true");
             if (baseline == null) {
                 baseline = plan;
             } else {
@@ -1283,5 +1283,18 @@ class Interlocking6502BugFixesTest {
         assertEquals(ON, plantB.sim.inputs.get(new Page(lxzXb, "#arrived")), "independent B must receive LQ1=ON");
         assertEquals("L", plantJoint.sim.codes.get(abDown).get("下行"), "co-managed [A, AB] must emit 下行=L from live B DIR+ASP_L");
         assertEquals("无码", plantJoint.sim.codes.get(abDown).get("上行"));
+
+        // Switch XB to calling-on aspect H+B (显示 HB) -> ASP_HB crosses the station boundary to emit HB code.
+        stB.schema(xb).signalFeedback(List.of("H", "B"))
+                .forEach((port, v) -> plantB.sim.input(xb, port, Value.of(v)));
+        for (int t = 4; t < 8; t++) {
+            RelayExchange.transfer(List.of(plantJoint, plantB));
+            plantJoint.sim.tick(t);
+            plantB.sim.tick(t);
+        }
+        assertEquals(
+                "HB",
+                plantJoint.sim.codes.get(abDown).get("下行"),
+                "calling-on aspect H+B on B entry must cross boundary via ASP_HB and emit 下行=HB");
     }
 }

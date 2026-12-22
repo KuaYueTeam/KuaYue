@@ -1057,16 +1057,22 @@ final class PlanForm {
         p.translate(left, p.oy);
     }
 
-    private void commit() {
-        var calls = path.stops();
-        int t = times.get("开车").seconds();
-        var dates = calendar.dates();
+    record NormalizedDeparture(int seconds, List<Integer> dates) {}
+
+    static NormalizedDeparture normalizeDeparture(int t, List<Integer> dates) {
         if (t >= DAY) {
-            if (dates.size() > 1 || (dates.getFirst() != 0 && dates.getFirst() != t / DAY))
+            if (dates.size() > 1 || dates.getFirst() != 0)
                 throw new IllegalArgumentException("已指定日期，开车请填 00:00 至 23:59:59");
             dates = List.of(t / DAY);
         }
-        t = dates.getFirst() * DAY + t % DAY;
+        return new NormalizedDeparture(dates.getFirst() * DAY + t % DAY, dates);
+    }
+
+    private void commit() {
+        var calls = path.stops();
+        var departure = normalizeDeparture(times.get("开车").seconds(), calendar.dates());
+        int t = departure.seconds();
+        var dates = departure.dates();
         var v = readStock();
         var train =
                 new Request(

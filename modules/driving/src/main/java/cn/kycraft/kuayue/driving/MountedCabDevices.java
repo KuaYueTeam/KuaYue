@@ -52,6 +52,10 @@ public final class MountedCabDevices implements CarriageDeviceSystem {
         }
 
         public void save(CompoundTag value) {
+            if (state == null || level == null) {
+                writer.accept(value.copy());
+                return;
+            }
             var root = reader.get().copy();
             var layout = (DeviceContainer) state.getBlock();
             var inventory = layout.inventory();
@@ -215,8 +219,10 @@ public final class MountedCabDevices implements CarriageDeviceSystem {
                         }
                     });
         } else {
+            // External carriers hold real world blocks whose chunks may unload independently.
+            // Keep observed=false so reconcile never wipes devices from an unloaded chunk;
+            // explicit removal is handled by EquipmentMenu and block onRemove/onSneakWrenched.
             var carrier = physical.get();
-            observed[0] = true;
             for (var be : carrier.blockEntities()) {
                 if (!(be instanceof DeviceContainer.Host container)
                         || !(be.getBlockState().getBlock() instanceof DeviceContainer layout))

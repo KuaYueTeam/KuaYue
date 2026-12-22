@@ -248,4 +248,33 @@ class EndPortTest {
         // Clean single port is a no-op.
         assertFalse(FittingEntity.cleanOrphan(a, null, () -> refunds[0]++));
     }
+
+    @Test
+    void reversePreservesBothSlotsOfNativeDualPortFitting() {
+        var mounts = new CarriagePorts();
+        var pos = new BlockPos(3, 1, 2);
+        var primary = new EndPort(TrainLine.BRAKE);
+        var secondary = new EndPort(TrainLine.BRAKE);
+        var peer = new EndPort(TrainLine.BRAKE);
+        primary.toggle(peer);
+        secondary.toggleValve();
+
+        mounts.installNativeSlot(pos, "", true, primary);
+        mounts.installNativeSlot(pos, "other", false, secondary);
+        assertEquals(2, mounts.all().size());
+
+        mounts.reverse(p -> p.offset(-6, 0, -4));
+        var movedPos = new BlockPos(-3, 1, -2);
+        assertEquals(2, mounts.all().size(), "both dual-port slots must survive reverse()");
+        var revMain = mounts.at(movedPos, "");
+        var revOther = mounts.at(movedPos, "other");
+        assertNotNull(revMain);
+        assertNotNull(revOther);
+        assertFalse(revMain.leading());
+        assertTrue(revOther.leading());
+        assertEquals(primary.id(), revMain.port().id());
+        assertEquals(secondary.id(), revOther.port().id());
+        assertTrue(revMain.port().coupled(peer), "primary port mate must survive reverse()");
+        assertFalse(revOther.port().open(), "secondary port valve state must survive reverse()");
+    }
 }

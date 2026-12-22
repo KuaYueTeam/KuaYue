@@ -354,7 +354,7 @@ public final class UpdateManager {
      *                     with the newly reloaded definitions.
      */
     public int bindLoadedBogeyDataToTrains(Map<UUID, Train> trains, boolean forceRefresh) {
-        if (bogeyReloadListener.isEmpty()) {
+        if (!forceRefresh && bogeyReloadListener.isEmpty()) {
             return 0;
         }
         int migratedTrains = 0;
@@ -375,7 +375,7 @@ public final class UpdateManager {
      * into its 2.0 TDS {@link BogeyWeightDeviceSystem}.
      */
     public boolean bindLoadedBogeyDataToTrain(Train train, boolean forceRefresh) {
-        if (train == null || bogeyReloadListener.isEmpty()) {
+        if (train == null || (!forceRefresh && bogeyReloadListener.isEmpty())) {
             return false;
         }
         BogeyWeightDeviceSystem device = BogeyWeightDeviceSystem.getOrCreate(train);
@@ -406,7 +406,7 @@ public final class UpdateManager {
             BogeyWeightDeviceSystem target,
             boolean forceRefresh
     ) {
-        if (bogeyReloadListener.isEmpty() || (!forceRefresh && !target.getEntries().isEmpty())) {
+        if ((!forceRefresh && bogeyReloadListener.isEmpty()) || (!forceRefresh && !target.getEntries().isEmpty())) {
             return false;
         }
         List<LegacyBogeyAdditionalData> matched = bogeyKeys.stream()
@@ -414,6 +414,7 @@ public final class UpdateManager {
                 .filter(java.util.Objects::nonNull)
                 .toList();
         if (matched.isEmpty()) {
+            if (forceRefresh) target.replaceEntries(java.util.List.of());
             return false;
         }
         bogeyUpgrader.applyToSystem(matched, target);

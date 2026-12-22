@@ -987,12 +987,33 @@ final class KuaYueOsSession {
         return true;
     }
 
-    void logOff() {
-        if (!saveEditors()) return;
-        if (!user.isEmpty()) KuaYueOsSound.LOGOUT.play();
+    private boolean destroyWindows(boolean force) {
+        if (!force) {
+            if (!saveEditors()) return false;
+            for (var entry : List.copyOf(windows.entrySet())) {
+                if (entry.getValue() instanceof TicketOfficeScreen ticket && !ticket.canCloseForSession()) {
+                    focusWindow(entry.getKey());
+                    return false;
+                }
+            }
+        }
+        var closing = List.copyOf(windows.values());
         windows.clear();
         minimized.clear();
         hiddenByShowDesktop.clear();
+        for (var screen : closing) {
+            try {
+                screen.removed();
+            } catch (RuntimeException ignored) {
+                // Keep shutdown/recovery resilient if an individual window fails teardown.
+            }
+        }
+        return true;
+    }
+
+    void logOff() {
+        if (!destroyWindows(false)) return;
+        if (!user.isEmpty()) KuaYueOsSound.LOGOUT.play();
         user = "";
         files = null;
         updateDesktopFiles();
@@ -1000,20 +1021,14 @@ final class KuaYueOsSession {
     }
 
     void shutDown() {
-        if (!saveEditors()) return;
-        windows.clear();
-        minimized.clear();
-        hiddenByShowDesktop.clear();
+        if (!destroyWindows(false)) return;
         booted = false;
         user = "";
         showScreen(outside);
     }
 
     void restart() {
-        if (!saveEditors()) return;
-        windows.clear();
-        minimized.clear();
-        hiddenByShowDesktop.clear();
+        if (!destroyWindows(false)) return;
         booted = false;
         user = "";
         open(null);
@@ -1035,9 +1050,7 @@ final class KuaYueOsSession {
     }
 
     private void resetAfterStop() {
-        windows.clear();
-        minimized.clear();
-        hiddenByShowDesktop.clear();
+        destroyWindows(true);
         booted = false;
         user = "";
         files = null;

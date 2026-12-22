@@ -134,6 +134,9 @@ public final class RelayEquipment {
                 });
         NeoForge.EVENT_BUS.addListener(
                 (SignalConfigurationChangedEvent ev) -> RelayWorld.markRescan(ev.level));
+        NeoForge.EVENT_BUS.addListener(
+                (cn.kycraft.kuayue.interlocking.signal.line.TerminalLinesChangedEvent ev) ->
+                        RelayWorld.markRescan(ev.level));
     }
 
     static boolean isFieldRelevant(BlockState state) {
@@ -143,7 +146,8 @@ public final class RelayEquipment {
                 || block instanceof ConfiguredSignalBlock<?>
                 || block instanceof LogicalTurnoutBlock
                 || block instanceof TrackInsulatorBlock
-                || block instanceof AxleCounterBlock;
+                || block instanceof AxleCounterBlock
+                || block instanceof cn.kycraft.kuayue.interlocking.signal.line.TerminalBox;
     }
 
     static UUID read(ItemStack stack, String key) {

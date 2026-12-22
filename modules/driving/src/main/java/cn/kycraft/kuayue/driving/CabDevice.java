@@ -27,6 +27,13 @@ public final class CabDevice implements CarriageDeviceSystem {
         return Set.copyOf(connections.keySet());
     }
 
+    public void removeCab(UUID id) {
+        states.remove(id);
+        mounted.remove(id);
+        var connection = connections.remove(id);
+        if (connection != null) connection.close();
+    }
+
     public boolean control(UUID id, int handle, int value) {
         var state = states.get(id);
         var connection = connections.get(id);

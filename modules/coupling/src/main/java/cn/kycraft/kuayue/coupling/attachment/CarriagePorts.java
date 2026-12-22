@@ -116,6 +116,12 @@ public final class CarriagePorts implements CarriageDeviceSystem {
      */
     private final Set<Key> nativeKeys = new HashSet<>();
 
+    void installNativeSlot(BlockPos pos, String slot, boolean leading, EndPort port) {
+        var key = new Key(pos.immutable(), slot);
+        nativeKeys.add(key);
+        ports.put(key, new Mount(key.pos, leading, port));
+    }
+
     public void nativeFittings(
             Collection<FittingEntity> fittings, BlockPos origin, Optional<Vec3> forward) {
         nativeKeys.forEach(ports::remove);
@@ -126,7 +132,6 @@ public final class CarriagePorts implements CarriageDeviceSystem {
             for (var out : List.of(facing, facing.getOpposite())) {
                 var port = fitting.port(out);
                 if (port == null) continue;
-                var key = new Key(pos, out == facing ? "" : "other");
                 // On a non-rail body without an axle the local negative axis is the reference end.
                 double sign =
                         forward.map(v -> v.dot(Vec3.atLowerCornerOf(out.getNormal()))).orElse(0d);
@@ -134,17 +139,24 @@ public final class CarriagePorts implements CarriageDeviceSystem {
                         Math.abs(sign) < 1e-6
                                 ? out.getAxisDirection() == Direction.AxisDirection.NEGATIVE
                                 : sign > 0;
-                nativeKeys.add(key);
-                ports.put(key, new Mount(pos, leading, port));
+                installNativeSlot(pos, out == facing ? "" : "other", leading, port);
             }
         }
     }
 
     public void reverse(UnaryOperator<BlockPos> transform) {
-        var old = List.copyOf(ports.values());
+        var oldEntries = List.copyOf(ports.entrySet());
+        var oldNative = Set.copyOf(nativeKeys);
         ports.clear();
-        for (var unit : old)
-            install(transform.apply(unit.pos), !unit.leading, unit.port, unit.socket);
+        nativeKeys.clear();
+        for (var entry : oldEntries) {
+            var oldKey = entry.getKey();
+            var unit = entry.getValue();
+            var nextPos = transform.apply(unit.pos).immutable();
+            var nextKey = new Key(nextPos, oldKey.slot());
+            ports.put(nextKey, new Mount(nextPos, !unit.leading, unit.port, unit.socket));
+            if (oldNative.contains(oldKey)) nativeKeys.add(nextKey);
+        }
     }
 
     public void disconnect(boolean leading) {

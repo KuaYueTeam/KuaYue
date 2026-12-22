@@ -16,16 +16,22 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.*;
 
 /** Per-level physical cabinet inventory. The two socket indexes are rebuilt on load. */
 public final class TerminalLines extends SavedData {
+    private ServerLevel level;
+
     public static TerminalLines get(ServerLevel level) {
-        return level.getDataStorage()
-                .computeIfAbsent(
-                        new Factory<>(TerminalLines::new, TerminalLines::load),
-                        "kuayue_outside_lines");
+        var data =
+                level.getDataStorage()
+                        .computeIfAbsent(
+                                new Factory<>(TerminalLines::new, TerminalLines::load),
+                                "kuayue_outside_lines");
+        data.level = level;
+        return data;
     }
 
     public record Card(UUID pair, boolean b, String label) {
@@ -380,6 +386,7 @@ public final class TerminalLines extends SavedData {
         row.terminal = p.wiring = snapshot;
         Create.RAILWAYS.markTracksDirty();
         changed(row);
+        NeoForge.EVENT_BUS.post(new TerminalLinesChangedEvent(level));
         return row;
     }
 
@@ -402,6 +409,7 @@ public final class TerminalLines extends SavedData {
             if (graph.getPoint(type, r.id()) != null) graph.removePoint(type, r.id());
         Create.RAILWAYS.markTracksDirty();
         changed(r);
+        if (level != null) NeoForge.EVENT_BUS.post(new TerminalLinesChangedEvent(level));
     }
 
     private List<Long> clearCounts(Row r) {

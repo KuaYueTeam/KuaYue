@@ -91,6 +91,24 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
         manager.store().remove("Device/" + id);
     }
 
+    /**
+     * Flushes any live runtime state back to its container item and detaches the device from this
+     * carriage. Used when a real world container block on an external carrier is broken or
+     * wrenched; safe if the device was never scanned on this tick.
+     */
+    public void detachDevice(TrainDeviceLocation location, UUID id) {
+        manager.check(location);
+        var entry = mounted.get(id);
+        if (entry != null) {
+            if (!entry.carriageId().equals(location.carriageId()))
+                throw new IllegalArgumentException("设备不属于本车厢");
+            flush(id);
+            release(id);
+            mounted.remove(id);
+        }
+        manager.store().remove("Device/" + id);
+    }
+
     private void release(UUID id) {
         var binding = bindings.remove(id);
         var instance = devices.remove(id);
@@ -104,8 +122,7 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
     public void flush(UUID id) {
         var runtime = device(id);
         var entry = mounted.get(id);
-        if (runtime != null && entry != null && bindings.containsKey(id))
-            entry.save(runtime.save());
+        if (runtime != null && entry != null) entry.save(runtime.save());
     }
 
     public void insulatedPassage(AxleReference reference, UUID insulator) {
@@ -180,7 +197,9 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
             var location = entry.location();
             var old = bindings.get(entry.id());
             var mount = new TrainDeviceReg.Mount(entry.id(), manager.trainManager(), location);
-            if (old == null || !old.location().sameRouting(location)) {
+            if (old == null
+                    || !old.location().carriageId().equals(location.carriageId())
+                    || !old.location().position().equals(location.position())) {
                 if (old != null) old.close();
                 bindings.put(
                         entry.id(),
@@ -188,6 +207,10 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
                                 location,
                                 runtime.mount(mount),
                                 manager.information().attach(location, entry.id(), entry.title())));
+            } else if (!old.location().sameRouting(location)) {
+                old.info().relocate(location);
+                bindings.put(entry.id(), new Binding(location, old.connection(), old.info()));
+                runtime.refresh(mount);
             } else {
                 // A sibling host may have come online or an existing bus port may have expired.
                 runtime.refresh(mount);
@@ -218,6 +241,22 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
             }
         }
         manager.security().dispatch(manager.location(BlockPos.ZERO), level.getGameTime());
+    }
+
+    @Override
+    public void rerouted() {
+        for (var id : List.copyOf(bindings.keySet())) {
+            var old = bindings.get(id);
+            if (old == null) continue;
+            var nextLocation = manager.location(old.location().position());
+            old.info().relocate(nextLocation);
+            bindings.put(id, new Binding(nextLocation, old.connection(), old.info()));
+            var runtime = devices.get(id);
+            if (runtime != null) {
+                runtime.refresh(
+                        new TrainDeviceReg.Mount(id, manager.trainManager(), nextLocation));
+            }
+        }
     }
 
     @Override

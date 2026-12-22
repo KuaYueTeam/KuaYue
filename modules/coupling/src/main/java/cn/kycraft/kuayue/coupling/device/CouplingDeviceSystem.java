@@ -10,6 +10,7 @@ import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.GlobalRailwayManager;
 import com.simibubi.create.content.trains.entity.Train;
+import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblies;
 import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblyChanged;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceRegistry;
@@ -43,6 +44,7 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
 
     private final List<CarriageAdditionalData> carriages = new ArrayList<>();
     private final Map<ConductorLocation, Conductable> conductorMap = new HashMap<>();
+    private List<java.util.UUID> indexedCarriageIds = List.of();
 
     public CouplingDeviceSystem(@Nullable TrainDeviceManager manager) {
         super(manager);
@@ -94,6 +96,10 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
             }
         }
         rebuildConductorMap();
+        indexedCarriageIds =
+                manager != null && manager.getTrain() != null
+                        ? List.copyOf(TrainAssemblies.carriageIds(manager.getTrain()))
+                        : List.of();
         markSyncDirty();
     }
 
@@ -176,10 +182,15 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
     }
 
     public boolean isIndexedFor(Train train) {
-        return train != null
-                && carriages.size() == train.carriages.size()
-                && carriages.stream().allMatch(c -> c.extremitiesInitialized)
-                && (conductorMap.isEmpty() || conductorMap.values().stream().allMatch(Conductable::isLocalPosInitialized));
+        if (train == null
+                || carriages.size() != train.carriages.size()
+                || !carriages.stream().allMatch(c -> c.extremitiesInitialized)
+                || (!conductorMap.isEmpty()
+                        && !conductorMap.values().stream().allMatch(Conductable::isLocalPosInitialized))) {
+            return false;
+        }
+        return indexedCarriageIds.isEmpty()
+                || indexedCarriageIds.equals(TrainAssemblies.carriageIds(train));
     }
 
     @Override
@@ -229,8 +240,47 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
     @Override
     public void onConsistObserved(boolean identitiesReliable, @Nullable TrainAssemblyChanged mapping) {
         super.onConsistObserved(identitiesReliable, mapping);
+        if (!identitiesReliable) {
+            indexedCarriageIds = List.of();
+            return;
+        }
         if (mapping != null) {
+            applyConsistMapping(mapping);
             markSyncDirty();
+        }
+    }
+
+    private void applyConsistMapping(TrainAssemblyChanged mapping) {
+        int[] newToOld = mapping.newToOldIndex();
+        if (mapping.before().size() == carriages.size() && mapping.movedIn().isEmpty()) {
+            List<CarriageAdditionalData> reordered = new ArrayList<>(newToOld.length);
+            for (int newIdx = 0; newIdx < newToOld.length; newIdx++) {
+                int oldIdx = newToOld[newIdx];
+                if (oldIdx < 0 || oldIdx >= carriages.size()) {
+                    indexedCarriageIds = List.of();
+                    return;
+                }
+                CarriageAdditionalData data = carriages.get(oldIdx);
+                if (data.hasFirstConductor()) {
+                    data.getFirstConductor().setTrain(mapping.trainId());
+                    data.getFirstConductor().setCarriage(newIdx);
+                }
+                if (data.hasSecondConductor()) {
+                    data.getSecondConductor().setTrain(mapping.trainId());
+                    data.getSecondConductor().setCarriage(newIdx);
+                }
+                reordered.add(data);
+            }
+            carriages.clear();
+            carriages.addAll(reordered);
+            attachPorts(false);
+            rebuildConductorMap();
+            indexedCarriageIds = List.copyOf(mapping.after());
+        } else {
+            indexedCarriageIds = List.of();
+            for (CarriageAdditionalData data : carriages) {
+                data.extremitiesInitialized = false;
+            }
         }
     }
 

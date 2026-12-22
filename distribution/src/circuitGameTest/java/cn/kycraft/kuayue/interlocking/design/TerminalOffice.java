@@ -169,4 +169,29 @@ public final class TerminalOffice {
                 Arrays.equals(before, RelayPlanCodec.encode(plant.plan).getByteArray("Definition")),
                 "no rewiring of first station");
     }
+
+    public void checkTerminalRemovalRescansOffline(GameTestHelper test, Runnable removeBox) {
+        var level = test.getLevel();
+        var world = RelayWorld.get(level);
+        world.plants.put(plant.id, plant);
+        try {
+            plant.field.rescan = false;
+            test.assertTrue(plant.wired(socket.toString()), "terminal initially bound before removal");
+            removeBox.run();
+            test.assertTrue(
+                    plant.field.rescan,
+                    "removing terminal box must trigger RelayWorld.markRescan immediately");
+            plant.field.rebind(new RelayField.Index(plant.dimension));
+            new OutsideLines().transfer(level, List.of(plant), level.getGameTime() + 1);
+            test.assertTrue(
+                    !plant.wired(socket.toString()),
+                    "terminal must go offline after box removal on next rescan");
+            test.assertTrue(
+                    plant.sim.inputs.get(cabinet.healthyPage()) != ON
+                            && plant.sim.inputs.get(cabinet.clearPage()) != ON,
+                    "line-side inputs must go offline after terminal box removal");
+        } finally {
+            world.plants.remove(plant.id);
+        }
+    }
 }

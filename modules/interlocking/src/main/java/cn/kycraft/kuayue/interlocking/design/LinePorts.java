@@ -16,6 +16,7 @@ final class LinePorts {
     static final List<AspPort> ASP_PORTS =
             List.of(
                     new AspPort("显示 H", ChannelKey.Port.ASP_H),
+                    new AspPort("显示 HB", ChannelKey.Port.ASP_HB),
                     new AspPort("显示 U", ChannelKey.Port.ASP_U),
                     new AspPort("显示 UU", ChannelKey.Port.ASP_UU),
                     new AspPort("显示 UUS", ChannelKey.Port.ASP_UUS),
@@ -30,7 +31,7 @@ final class LinePorts {
             List.of(ChannelKey.Port.LQ1, ChannelKey.Port.LQ2, ChannelKey.Port.LQ3);
 
     static final Set<String> ASP_FEEDBACK =
-            Set.of("显示 H", "显示 U", "显示 UU", "显示 UUS", "显示 LU", "显示 L", "开放");
+            Set.of("显示 H", "显示 HB", "显示 U", "显示 UU", "显示 UUS", "显示 LU", "显示 L", "开放");
 
     static final String DIR_FEEDBACK = "接收方向";
 
