@@ -13,9 +13,11 @@ import java.util.*;
 final class ExitLamps6502 {
     static CombinationTemplate adapt(CombinationTemplate base, List<String> lamps, int aspects) {
         String green = base.id.equals("DUAL_LIGHT") || !lamps.contains("L") ? "L1" : "L";
-        if (aspects == 4 && lamps.containsAll(base.samples.get(base.master))) return base;
+        boolean hasYellow = lamps.stream().anyMatch(l -> l.startsWith("U"));
+        int effective = hasYellow ? aspects : 2;
+        if (effective == 4 && lamps.containsAll(base.samples.get(base.master))) return base;
         var t = base.copy();
-        t.uuid = InterlockingPlan.key(t.uuid + "/" + lamps + "/" + aspects);
+        t.uuid = InterlockingPlan.key(t.uuid + "/" + lamps + "/" + effective);
         t.samples.put(t.master, List.copyOf(lamps));
         for (var g : t.graphs.values()) {
             var out = g.output();
@@ -23,16 +25,16 @@ final class ExitLamps6502 {
                 for (int i = out.rows.size() - 1; i >= 0; i--) {
                     var row = out.rows.get(i);
                     var code = row.code();
-                    if (aspects < 4 && code.contains("+U")
+                    if (effective < 4 && code.contains("+U")
                             || code.equals("B") && !lamps.contains("B")
-                            || aspects == 2
+                            || effective == 2
                                     && (code.contains("+U")
                                             || code.startsWith("L") && !code.contains("+"))) {
                         out.removeInput(i);
                         continue;
                     }
                     // A two-aspect head uses the main clear condition directly.
-                    if (code.equals("U") && aspects == 2) code = green;
+                    if (code.equals("U") && effective == 2) code = green;
                     if (code.equals("L") || code.equals("L+U")) code = green + code.substring(1);
                     out.rows.set(i, new LogicGraph.Rule(row.key(), row.band(), code));
                 }

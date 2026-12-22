@@ -47,10 +47,16 @@ public final class Station6502 {
         for (var e : p.station.ends.values()) {
             if (!p.station.manages(e.area())
                     || p.plan.areaKinds.get(e.area()) != AreaKind.STATION) continue;
-            if (e.layout() == StationDesign.LineLayout.SINGLE
-                    && (e.receivingBand().isEmpty() || e.departingBand().isEmpty())
-                    && !e.issue().isEmpty())
-                issues.add(problem(p, e.gate(), e.issue()));
+            if (!e.directionIssue().isEmpty()) {
+                issues.add(problem(p, e.gate(), e.directionIssue()));
+            } else if ((e.receivingBand().isEmpty() || e.departingBand().isEmpty())
+                    && !e.missingIssue().isEmpty()) {
+                issues.add(problem(p, e.gate(), e.missingIssue()));
+            } else {
+                String layoutConflict = p.station.layoutConflict(e);
+                if (!layoutConflict.isEmpty())
+                    issues.add(problem(p, e.gate(), layoutConflict));
+            }
         }
         for (var w : p.plan.ways.values()) {
             if (!w.block() || !p.station.manages(w.area()) || !p.station.blockBand(w).isEmpty())
@@ -108,7 +114,6 @@ public final class Station6502 {
     private final List<SurveyDocument> managedDocs;
     private final List<SurveyDocument> stationDocs;
     private final InterlockingProject.Edits edits;
-    private final Map<String, List<String>> approachTracks = new LinkedHashMap<>();
     private Td5Layout panel;
     private String currentArea = "";
     private String currentBus = "";
@@ -160,16 +165,6 @@ public final class Station6502 {
         edits = DesignFiles.decodeEdits(DesignFiles.edits(src.edits));
         p = new InterlockingProject(managedDocs, edits);
         plan = p.plan;
-        for (var e : src.station.ends.values()) {
-            if (!p.station.manages(e.area())) continue;
-            var site = src.plan.sites.get(e.gate());
-            if (site != null) {
-                var tracks = new LinkedHashSet<String>();
-                for (var leg : src.bus.topology.approaches(site))
-                    tracks.add(src.plan.spans.get(leg.span()).track());
-                if (!tracks.isEmpty()) approachTracks.put(e.gate(), List.copyOf(tracks));
-            }
-        }
         stationDocs =
                 managedDocs.stream()
                         .filter(d -> plan.areaKinds.get(d.id().toString()) == AreaKind.STATION)
@@ -1185,8 +1180,7 @@ public final class Station6502 {
                     indications,
                     insideShunts,
                     shuntLights,
-                    blockUnits,
-                    approachTracks);
+                    blockUnits);
         }
         if (!stationDocs.isEmpty()) p.rebuild();
     }

@@ -644,8 +644,11 @@ final class Td5Elements {
                         new XY(cx - 1.4, y),
                         kind.send() ? GREEN : YELLOW,
                         5.8);
+                labels.add(new Label(kind.send() ? "预告" : "复原", new XY(cx - 1.4, y - .72), 6));
                 lamp(source, "OPEN", gateName + " 开通", new XY(cx, y), GREEN, 4.2);
+                labels.add(new Label(kind.send() ? "开通" : "空闲", new XY(cx, y - .72), 6));
                 lamp(source, "LOCKED", gateName + " 占用", new XY(cx + 1.4, y), RED, 4.2);
+                labels.add(new Label("占用", new XY(cx + 1.4, y - .72), 6));
             }
             if (kind.axle()) {
                 double base = y;

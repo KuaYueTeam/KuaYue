@@ -34,24 +34,29 @@ final class TerminalPorts {
 
     static void validate(InterlockingProject p, boolean compiled) {
         var remaining = new HashMap<UUID, List<Pin>>();
+        var profiles = new HashMap<UUID, Profile>();
         var dimensions = new HashMap<UUID, String>();
         var heads = new HashSet<UUID>();
         for (var end : p.station.ends.values()) {
             var profile = p.station.profile(end.gate());
+            var t = p.station.terminal(end.gate());
+            if (profile.equipment() != BlockEquipment.UNKNOWN && t != null) {
+                if (profiles.putIfAbsent(t.id(), profile) != null)
+                    throw new IllegalArgumentException("重复端子或计轴头");
+                for (var sheet : p.sheets)
+                    if (sheet.id().toString().equals(end.area()))
+                        dimensions.put(
+                                t.id(),
+                                sheet.dimension().isBlank()
+                                        ? "minecraft:overworld"
+                                        : sheet.dimension());
+            }
             if (!profile.outside()) continue;
             String issue = p.station.problem(end.gate());
             if (!issue.isEmpty()) throw new IllegalArgumentException(issue);
-            var t = p.station.terminal(end.gate());
             if (remaining.putIfAbsent(t.id(), expected(profile)) != null
                     || profile.axle() && !heads.add(t.head().id()))
                 throw new IllegalArgumentException("重复端子或计轴头");
-            for (var sheet : p.sheets)
-                if (sheet.id().toString().equals(end.area()))
-                    dimensions.put(
-                            t.id(),
-                            sheet.dimension().isBlank()
-                                    ? "minecraft:overworld"
-                                    : sheet.dimension());
         }
         var owners = new HashMap<String, UUID>();
         for (var entry : p.edits.externalBindings.entrySet()) {
@@ -61,13 +66,23 @@ final class TerminalPorts {
             var page = Page.parse(entry.getKey());
             String code = p.combinations.templateCode(page.owner());
             if (local == null) {
-                if ((code.startsWith("64D_") || code.startsWith("64F_") || code.equals("JZ"))
-                        && !(page.member().equals("#approach")
-                                && binding.subscribe()
-                                && !binding.publish()
-                                && binding.requireLinked()
-                                && "field:接近占用".equals(ch.slot())))
+                if (code.startsWith("64D_") || code.startsWith("64F_") || code.equals("JZ"))
                     throw new IllegalArgumentException("闭塞端子不能改接公共输入");
+                continue;
+            }
+            if (local.port().isLineSide()) {
+                UUID id = local.terminalId();
+                var profile = profiles.get(id);
+                if (profile == null
+                        || !ch.dimension().equals(dimensions.get(id))
+                        || !p.combinations.inputs.containsKey(entry.getKey())
+                        || !binding.subscribe()
+                        || binding.publish()
+                        || !binding.requireLinked()
+                        || local.direction() != Direction.RX
+                        || !validLineSideRx(profile, code, page.member(), local.port()))
+                    throw new IllegalArgumentException(
+                            "站口端子与组合接线不符 " + p.name(page.owner()) + " " + page.member());
                 continue;
             }
             boolean driven =
@@ -95,16 +110,31 @@ final class TerminalPorts {
             throw new IllegalArgumentException("缺少闭塞外线或计轴接点");
     }
 
+    private static boolean validLineSideRx(
+            Profile profile, String code, String member, Port port) {
+        if ("YX".equals(code) && "#approach".equals(member) && port == Port.JG1) return true;
+        if ("LXZ".equals(code) && "#arrived".equals(member) && port == Port.LQ1) return true;
+        if ("YX".equals(code)
+                && "#depart".equals(member)
+                && port == Port.LQ1
+                && profile.equipment().automatic()) return true;
+        return profile.outside()
+                && (code.equals("64D_B1") || code.equals("64F_FB") || code.equals("64F_JB"))
+                && "#approach".equals(member)
+                && port == Port.JG1;
+    }
+
     static void validate(RelayPlan.Definition d) {
         var ports = new HashSet<LocalPort>();
         var axles = new HashSet<UUID>();
         for (var read : d.externalReads().values()) {
             var port = read.channel().local();
-            if (port != null && !ports.add(port)) throw new IllegalArgumentException("端子重复订阅");
+            if (port != null && !port.port().isLineSide() && !ports.add(port))
+                throw new IllegalArgumentException("端子重复订阅");
         }
         for (var write : d.externalWrites()) {
             var port = write.channel().local();
-            if (port != null) ports.add(port);
+            if (port != null && !port.port().isLineSide()) ports.add(port);
         }
         for (var axle : d.axleBindings()) {
             var port = axle.channel().local();

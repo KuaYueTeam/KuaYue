@@ -227,7 +227,8 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         else if (result.command().brake() > 0) status = "制动作用";
         else if (result.tractionBlocked() || circuit.tractionResetRequired()) status = "牵引封锁";
         else status = master ? "本端主控" : "本端非主控";
-        var host = signalHost(manager);
+        var selection = signalHostSelection(manager);
+        var host = selection.host();
         return new CircuitPanelState(
                 true,
                 circuit.tractionMode(address) == TrainCircuitSystem.TractionMode.LATTICE,
@@ -235,23 +236,61 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 result.emergency(),
                 host != null,
                 host != null && host.signalBand() == LkjData.LineDirection.UP,
+                selection.label(),
                 status,
                 devices);
     }
 
-    private LkjMonitorHost signalHost(CarriageDeviceManager manager) {
-        var system = manager.getSystem(MonitorModule.DEVICE);
-        if (system == null) return null;
-        UUID carriageId = location(manager).carriageId();
+    record SignalHostSelection(LkjMonitorHost host, String label) {}
+
+    static SignalHostSelection selectSignalHost(
+            List<LkjMonitorHost> hosts, List<UUID> boundHostIds) {
+        boolean hasExplicitBinding = false;
+        for (var boundId : boundHostIds) {
+            if (boundId == null) continue;
+            hasExplicitBinding = true;
+            for (var host : hosts) {
+                if (host.id().equals(boundId)) {
+                    return new SignalHostSelection(host, shortHostId(host.id()));
+                }
+            }
+        }
+        if (hosts.isEmpty()) return new SignalHostSelection(null, "");
+        if (hasExplicitBinding) return new SignalHostSelection(null, "绑定主机缺失");
+        if (hosts.size() == 1) {
+            var host = hosts.getFirst();
+            return new SignalHostSelection(host, shortHostId(host.id()));
+        }
+        return new SignalHostSelection(null, "未绑定主机");
+    }
+
+    static LkjMonitorHost resolveSignalHost(List<LkjMonitorHost> hosts, List<UUID> boundHostIds) {
+        return selectSignalHost(hosts, boundHostIds).host();
+    }
+
+    private static String shortHostId(UUID id) {
+        return id.toString().substring(0, 8);
+    }
+
+    private List<UUID> boundHostIds() {
+        var ids = new ArrayList<UUID>();
         for (var item : installed()) {
             if (instrument(item) instanceof LkjInstrument lkj
                     && lkj.state().displayHostId != null) {
-                var bound = system.host(carriageId, lkj.state().displayHostId);
-                if (bound != null) return bound;
+                ids.add(lkj.state().displayHostId);
             }
         }
-        var hosts = system.hosts(carriageId);
-        return hosts.isEmpty() ? null : hosts.getFirst();
+        return ids;
+    }
+
+    private SignalHostSelection signalHostSelection(CarriageDeviceManager manager) {
+        var system = manager.getSystem(MonitorModule.DEVICE);
+        if (system == null) return new SignalHostSelection(null, "");
+        return selectSignalHost(system.hosts(location(manager).carriageId()), boundHostIds());
+    }
+
+    private LkjMonitorHost signalHost(CarriageDeviceManager manager) {
+        return signalHostSelection(manager).host();
     }
 
     private void circuitAction(String action, int value) {

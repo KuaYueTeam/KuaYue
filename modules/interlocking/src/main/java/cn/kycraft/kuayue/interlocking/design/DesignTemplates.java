@@ -391,11 +391,15 @@ public final class DesignTemplates {
                     .filter(w -> !Collections.disjoint(w.tracks(), tracks)).toList();
             boolean measured = !blocks.isEmpty()
                     && blocks.stream().noneMatch(w -> project.station.blockBand(w).isEmpty());
-            // A single measured direction still uses the editable per-code attributes.
-            // Only separate the opposing block requests where they share the same track.
+            // A single measured carrier and running direction still uses the editable per-code attributes.
+            // Separate opposing block requests whenever they share the same track or carrier band.
+            boolean sameRunDir = blocks.size() == 1
+                    || (blocks.stream().map(project.station::blockDirection).distinct().count() == 1
+                            && !project.station.blockDirection(blocks.getFirst()).isEmpty());
             boolean oneBand = measured && areas.size() == 1
                     && blocks.stream().allMatch(w -> w.area().equals(areas.getFirst()))
-                    && blocks.stream().map(project.station::blockBand).distinct().count() == 1;
+                    && blocks.stream().map(project.station::blockBand).distinct().count() == 1
+                    && sameRunDir;
             for (String direction : List.of("下行", "上行")) {
                 for (String code : CODES) {
                     var requests = new ArrayList<Node>();
@@ -409,6 +413,30 @@ public final class DesignTemplates {
                             if (oneBand) {
                                 requests.add(read(id, port));
                                 break;
+                            }
+                            String runDir = project.station.blockDirection(block);
+                            boolean sharedBand = blocks.stream().anyMatch(other ->
+                                    other != block
+                                            && project.station.blockBand(other).equals(direction)
+                                            && (runDir.isEmpty()
+                                                    || !project.station
+                                                            .blockDirection(other)
+                                                            .equals(runDir)));
+                            if (sharedBand) {
+                                String areaDirKey = block.area() + "/" + runDir;
+                                if (override && !seenAreas.add(areaDirKey)) continue;
+                                if (runDir.isEmpty()) {
+                                    requests.add(add(Op.FALSE, "", ""));
+                                    continue;
+                                }
+                                String oppRunDir = runDir.equals("下行") ? "上行" : "下行";
+                                var activeDir = all(
+                                        read(block.area(), runDir),
+                                        not(read(block.area(), oppRunDir)));
+                                requests.add(all(
+                                        override ? read(id, port) : codeRequest(block, code, id),
+                                        activeDir));
+                                continue;
                             }
                             if (override) {
                                 if (seenAreas.add(block.area()))

@@ -13,7 +13,41 @@ public record ChannelKey(String dimension, String boundary, String slot, LocalPo
         READY,
         AXLE,
         BUSY,
-        RETURN
+        RETURN,
+        JG1,
+        JG2,
+        JG3,
+        LQ1,
+        LQ2,
+        LQ3,
+        ASP_H,
+        ASP_U,
+        ASP_UU,
+        ASP_UUS,
+        ASP_LU,
+        ASP_L,
+        ASP_OPEN,
+        DIR;
+
+        public boolean isLineSide() {
+            return switch (this) {
+                case JG1,
+                        JG2,
+                        JG3,
+                        LQ1,
+                        LQ2,
+                        LQ3,
+                        ASP_H,
+                        ASP_U,
+                        ASP_UU,
+                        ASP_UUS,
+                        ASP_LU,
+                        ASP_L,
+                        ASP_OPEN,
+                        DIR -> true;
+                default -> false;
+            };
+        }
     }
 
     public enum Direction {
@@ -49,12 +83,6 @@ public record ChannelKey(String dimension, String boundary, String slot, LocalPo
     public static ChannelKey device(String dimension, String address, String port) {
         if (port == null || port.isBlank()) throw new IllegalArgumentException("缺少接点");
         return new ChannelKey(dimension, address, "field:" + port);
-    }
-
-    public static ChannelKey approach(String dimension, String boundary) {
-        if (boundary == null || boundary.isBlank()) throw new IllegalArgumentException("接近区段缺少分界");
-        var id = UUID.nameUUIDFromBytes(boundary.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        return device(dimension, id.toString(), "接近占用");
     }
 
     public static ChannelKey terminal(String dim, UUID id, Port port, Direction direction) {

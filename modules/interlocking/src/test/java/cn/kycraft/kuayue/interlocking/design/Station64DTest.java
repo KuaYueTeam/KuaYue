@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.*;
 
-class Station64DTest {
+public class Station64DTest {
     private static List<CombinationTemplate.Pack> standard;
 
     private static List<CombinationTemplate.Pack> standard() {
@@ -126,9 +126,11 @@ class Station64DTest {
             raw.station.configure(
                     e.gate(),
                     new StationDesign.Profile(
-                            b == StationDesign.BlockEquipment.D64
-                                    ? StationDesign.LineLayout.SINGLE
-                                    : StationDesign.LineLayout.DOUBLE,
+                            e.layout() == StationDesign.LineLayout.UNKNOWN
+                                    ? (b == StationDesign.BlockEquipment.D64
+                                            ? StationDesign.LineLayout.SINGLE
+                                            : StationDesign.LineLayout.DOUBLE)
+                                    : e.layout(),
                             f ? use : StationDesign.Use.BOTH,
                             b,
                             b.automatic()
@@ -145,15 +147,60 @@ class Station64DTest {
         return raw;
     }
 
+    static List<SurveyDocument> doubleTrackCorridorSheets(boolean withAxles, int extraAxlesOnA) {
+        var sheets = corridorSheets(withAxles, extraAxlesOnA);
+        cn.kycraft.kuayue.interlocking.survey.AuditCarrierConflictTest.convertToDoubleDown(sheets);
+        return sheets;
+    }
+
+    public static int printSheetCount(InterlockingProject p) {
+        var job = RelayEquipment.planPrint(p);
+        RelayPlanCodec.decode(RelayPlanCodec.encode(job.plan()));
+        return job.sheetCount();
+    }
+
+    public static final class CompiledRuntime {
+        private final RelayRuntime sim;
+
+        public CompiledRuntime(InterlockingProject p) {
+            var plan =
+                    RelayPlanCodec.decode(
+                            RelayPlanCodec.encode(RelayEquipment.planPrint(p).plan()));
+            sim = new RelayRuntime(plan);
+            Arrays.fill(sim.islands, 0);
+            sim.installed.set(0, plan.list.size());
+            for (var id : plan.terminals) {
+                sim.endpoints.put(id, 0);
+                p.schema(id)
+                        .initialFeedback()
+                        .forEach((port, on) -> sim.input(id, port, Value.of(on)));
+            }
+            for (var id : p.panelElements.keySet()) {
+                sim.endpoints.put(id, 0);
+                sim.input(id, "按下", Value.OFF);
+            }
+        }
+
+        public void input(String id, String port, Value value) {
+            sim.input(id, port, value);
+        }
+
+        public Map<String, String> stepCodes(String track, int baseTick) {
+            for (int i = 0; i < 5; i++) sim.tick(baseTick + i);
+            var got = sim.codes.get(track);
+            return got == null ? Map.of() : got;
+        }
+    }
+
     static PairRig buildPair(
             StationDesign.BlockEquipment mode,
             boolean withAxles,
             StationDesign.BlockMode handling) {
-        var sheets = corridorSheets(withAxles, 0);
+        boolean f = mode == StationDesign.BlockEquipment.F64;
+        var sheets = f ? doubleTrackCorridorSheets(withAxles, 0) : corridorSheets(withAxles, 0);
         var docA = sheets.get(0);
         var docB = sheets.get(1);
         var docI = sheets.get(2);
-        boolean f = mode == StationDesign.BlockEquipment.F64;
         var rawA = station(docA, "SFA", StationDesign.Use.OUT, mode, withAxles, handling);
         var rawB = station(docB, "XB", StationDesign.Use.IN, mode, withAxles, handling);
         var projA = Station6502.generate(rawA, standard()).project();
@@ -248,7 +295,10 @@ class Station64DTest {
                 .values()
                 .forEach(
                         binding -> {
-                            if ("field:接近占用".equals(binding.channel().slot()))
+                            var local = binding.channel().local();
+                            if (local != null
+                                    && (local.port() == ChannelKey.Port.JG1
+                                            || local.port() == ChannelKey.Port.LQ1))
                                 t.mockExternal(binding.channel(), v);
                         });
     }
@@ -296,12 +346,24 @@ class Station64DTest {
         for (var read : planA.externalReads.values()) {
             assertTrue(read.channel().local() != null || !read.channel().slot().isEmpty());
         }
-        for (var write : planA.externalWrites) {
-            assertEquals(ChannelKey.Direction.TX, write.channel().local().direction());
-            assertEquals(
-                    rig.a().station.terminal(rig.gateA()).id(),
-                    write.channel().local().terminalId());
+        var entryTermIds = new HashSet<UUID>();
+        for (var e : rig.a().station.ends.values()) {
+            var t = rig.a().station.terminal(e.gate());
+            if (t != null) entryTermIds.add(t.id());
         }
+        int peerWrites = 0;
+        for (var write : planA.externalWrites) {
+            var local = write.channel().local();
+            assertEquals(ChannelKey.Direction.TX, local.direction());
+            if (local.port().isLineSide()) {
+                assertTrue(entryTermIds.contains(local.terminalId()));
+            } else {
+                peerWrites++;
+                assertEquals(
+                        rig.a().station.terminal(rig.gateA()).id(), local.terminalId());
+            }
+        }
+        assertTrue(peerWrites > 0, "64D peer TX writes must compile");
     }
 
     @Test

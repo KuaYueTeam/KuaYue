@@ -59,6 +59,35 @@ class Station64FTest {
     }
 
     @Test
+    void rejects64FDoubleProfileOnSingleTrackBothSurvey() {
+        var sheets = corridorSheets(false, 0);
+        var docA = sheets.getFirst();
+        var rawA = new InterlockingProject(List.of(docA), new InterlockingProject.Edits());
+        String sfa = signalByNumber(rawA, "SFA");
+        assertEquals(LineLayout.SINGLE, rawA.station.ends.get(sfa).layout());
+        assertEquals(Use.BOTH, rawA.station.ends.get(sfa).use());
+        rawA.station.configure(
+                sfa,
+                new Profile(
+                        LineLayout.DOUBLE,
+                        Use.OUT,
+                        BlockEquipment.F64,
+                        Detection.NONE,
+                        BlockMode.SEMI_AUTOMATIC,
+                        false,
+                        false));
+        assertTrue(rawA.station.problem(sfa).contains("设计线数（复线）与测绘正线（单线）不一致"));
+        assertFalse(Station6502.signalProblems(rawA).isEmpty());
+        assertThrows(
+                Station6502.Problem.class,
+                () ->
+                        Station6502.generate(
+                                rawA,
+                                cn.kycraft.kuayue.interlocking.survey.Station6502Test
+                                        .standardPacks()));
+    }
+
+    @Test
     void manualCycleWithoutAxles() {
         manualCycle(false);
     }

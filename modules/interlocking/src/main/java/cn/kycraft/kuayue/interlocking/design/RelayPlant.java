@@ -342,8 +342,11 @@ final class RelayPlant implements RelayExchange.Endpoint {
         var slot = plan.externalReads.get(page);
         if (!active()) value = Value.UNKNOWN;
         if (slot != null && slot.channel().local() != null) {
-            var id = slot.channel().local().terminalId().toString();
-            if (!wired(id) || sim.island(id) != sim.island(page.owner())) value = Value.UNKNOWN;
+            var local = slot.channel().local();
+            var id = local.terminalId().toString();
+            if (!local.port().isLineSide() || plan.terminals.contains(id)) {
+                if (!wired(id) || sim.island(id) != sim.island(page.owner())) value = Value.UNKNOWN;
+            }
         }
         sim.input(page.owner(), page.member(), value);
     }

@@ -31,12 +31,14 @@ final class OutsideLines {
             for (var read : plant.plan.externalReads.values()) {
                 var port = read.channel().local();
                 if (port != null
+                        && !port.port().isLineSide()
                         && port.terminalId().equals(id())
                         && plant.sim.island(read.page().owner()) != island) return false;
             }
             for (var w : plant.plan.externalWrites) {
                 var port = w.channel().local();
                 if (port != null
+                        && !port.port().isLineSide()
                         && port.terminalId().equals(id())
                         && plant.sim.writeIsland(w) != island) return false;
             }
@@ -78,6 +80,7 @@ final class OutsideLines {
         for (var write : e.plant.plan.externalWrites) {
             var port = write.channel().local();
             if (port != null
+                    && !port.port().isLineSide()
                     && port.terminalId().equals(e.id())
                     && e.plant.sim.evaluateExternal(write) != LogicGraph.Value.OFF) return false;
         }

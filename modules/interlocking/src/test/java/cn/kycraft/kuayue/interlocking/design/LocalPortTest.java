@@ -25,11 +25,21 @@ class LocalPortTest {
         var print = RelayEquipment.planPrint(p);
         assertEquals(1, print.sheetCount());
         var plan = RelayPlanCodec.decode(RelayPlanCodec.encode(print.plan()));
-        assertEquals(2, plan.externalWrites.size());
+        assertEquals(4, plan.externalWrites.size());
         for (var out : plan.externalWrites) {
-            assertEquals("field:接近占用", out.channel().slot());
+            var local = out.channel().local();
+            assertNotNull(local);
+            assertTrue(local.port() == ChannelKey.Port.JG1 || local.port() == ChannelKey.Port.LQ1);
+            assertEquals(ChannelKey.Direction.TX, local.direction());
             assertTrue(plan.terminals.contains(out.terminalDevice()));
             assertEquals(new Page(out.terminalDevice(), "占用"), out.expr().ref());
+        }
+        assertFalse(plan.externalReads.isEmpty());
+        for (var read : plan.externalReads.values()) {
+            var local = read.channel().local();
+            assertNotNull(local);
+            assertTrue(local.port().isLineSide());
+            assertEquals(ChannelKey.Direction.RX, local.direction());
         }
         for (var gate : section.map().gates)
             assertFalse(p.plan.signals.values().stream().anyMatch(g -> g.id().equals(gate.id())));
@@ -59,11 +69,34 @@ class LocalPortTest {
             var approach = approachTrackForEntry(built, gate);
             assertNotEquals(firstTrackForEntry(built, gate), approach);
             var b1 = instanceByName(built, "64D B1 SFA");
-            assertFalse(built.edits.externalBindings.containsKey(new Page(b1, "#approach").id()));
+            var b1Approach = built.edits.externalBindings.get(new Page(b1, "#approach").id());
+            assertNotNull(b1Approach);
+            assertEquals(ChannelKey.Port.JG1, b1Approach.channel().local().port());
+            assertEquals(
+                    built.station.terminal(gate).id(),
+                    b1Approach.channel().local().terminalId());
             var encoded = RelayPlanCodec.encode(RelayEquipment.planPrint(built).plan());
             var plan = RelayPlanCodec.decode(encoded);
-            assertTrue(plan.externalWrites.stream().anyMatch(w -> w.terminalDevice().equals(approach)
-                    && new Page(approach, "占用").equals(w.expr().ref())));
+            assertTrue(
+                    plan.externalWrites.stream()
+                            .anyMatch(
+                                    w ->
+                                            w.terminalDevice().equals(approach)
+                                                    && w.channel().local() != null
+                                                    && w.channel().local().port()
+                                                            == ChannelKey.Port.JG1
+                                                    && new Page(approach, "占用")
+                                                            .equals(w.expr().ref())));
+            assertTrue(
+                    plan.externalWrites.stream()
+                            .anyMatch(
+                                    w ->
+                                            w.terminalDevice().equals(approach)
+                                                    && w.channel().local() != null
+                                                    && w.channel().local().port()
+                                                            == ChannelKey.Port.LQ1
+                                                    && new Page(approach, "占用")
+                                                            .equals(w.expr().ref())));
             assertEquals(1, plan.axleBindings.size());
             assertEquals(raw.station.terminal(gate).head().id(), plan.axleBindings.getFirst().headId());
             assertFalse(plan.sites.values().stream()
@@ -163,7 +196,10 @@ class LocalPortTest {
         assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(bad));
         var entry =
                 source.edits.externalBindings.entrySet().stream()
-                        .filter(v -> v.getValue().channel().local() != null)
+                        .filter(
+                                v ->
+                                        v.getValue().channel().local() != null
+                                                && !v.getValue().channel().local().port().isLineSide())
                         .findFirst()
                         .orElseThrow();
         var typed = entry.getValue();

@@ -17,6 +17,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     private final Map<String, Value> externalInputs = new HashMap<>();
     private final Map<ChannelKey, RelayExchange.AxleReading> localAxleReadings = new HashMap<>();
     private boolean jointMode;
+    private boolean inJointStep;
     private final Map<ChannelKey, TrialCounters> mockCounters = new HashMap<>();
 
     private RelayExchange virtual = new RelayExchange();
@@ -81,6 +82,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     private void sampleTrial(InterlockingProject p) {
+        if (!inJointStep) loopbackLinePorts(p);
         lineEvents.clear();
         if (virtual.paired()) {
             var before = virtual.snapshot().values();
@@ -309,9 +311,31 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         }
     }
 
+    private void loopbackLinePorts(InterlockingProject p) {
+        var writes = new LinkedHashMap<ChannelKey, List<Value>>();
+        var owned = LinePorts.ownedTerminals(p);
+        var lineWrites = LinePorts.writes(p, owned);
+        if (lineWrites.isEmpty()) return;
+        var frame = new Frame(p);
+        for (var lw : lineWrites) {
+            var ch = lw.channel();
+            if (ch.local() == null || !ch.local().port().isLineSide()) continue;
+            var incoming = ch.opposite(ch.local().terminalId());
+            var val = frame.lookup(lw.page().owner(), lw.page().owner(), lw.page().member());
+            writes.computeIfAbsent(incoming, k -> new ArrayList<>()).add(val);
+        }
+        if (writes.isEmpty()) return;
+        for (var r : externalReads()) {
+            var vals = writes.get(r.channel());
+            if (vals == null || vals.isEmpty()) continue;
+            Value merged = RelayExchange.aggregate(vals, r.all(), r.initial(), r.requireLinked());
+            deliverExternal(r.id(), merged);
+        }
+    }
+
     @Override
     public List<RelayExchange.ReadSlot> externalReads() {
-        if (station == null || station.edits.externalBindings.isEmpty()) return List.of();
+        if (station == null) return List.of();
         var list = new ArrayList<RelayExchange.ReadSlot>();
         for (var entry : station.edits.externalBindings.entrySet()) {
             var binding = entry.getValue();
@@ -326,12 +350,18 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                             pin.initial(),
                             binding.requireLinked()));
         }
+        for (var entry :
+                LinePorts.repeaterReads(station, LinePorts.ownedTerminals(station)).entrySet()) {
+            list.add(
+                    new RelayExchange.ReadSlot(
+                            entry.getKey().id(), entry.getValue(), false, false, true));
+        }
         return list;
     }
 
     @Override
     public List<RelayExchange.WriteContribution> collectExternalWrites() {
-        if (station == null || station.edits.externalBindings.isEmpty()) return List.of();
+        if (station == null) return List.of();
         var frame = new Frame(station);
         var list = new ArrayList<RelayExchange.WriteContribution>();
         for (var entry : station.edits.externalBindings.entrySet()) {
@@ -351,6 +381,10 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 list.add(new RelayExchange.WriteContribution(binding.channel(), val));
             }
         }
+        for (var lw : LinePorts.writes(station, LinePorts.ownedTerminals(station))) {
+            var val = frame.lookup(lw.page().owner(), lw.page().owner(), lw.page().member());
+            list.add(new RelayExchange.WriteContribution(lw.channel(), val));
+        }
         return list;
     }
 
@@ -361,7 +395,13 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     void stepJoint() {
-        if (station != null) advance(station, "", null);
+        if (station == null) return;
+        inJointStep = true;
+        try {
+            advance(station, "", null);
+        } finally {
+            inJointStep = false;
+        }
     }
 
     public void reset() {
@@ -803,18 +843,20 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
             }
             if (pin != null && ext != null && ext.subscribe()) {
-                if (("field:接近占用".equals(ext.channel().slot())
-                                || virtual.paired()
-                                        && ext.channel().local() != null
-                                        && virtual.peer(ext.channel().local().terminalId()) == null)
-                        && externalMocks.containsKey(ext.channel())
+                var ch = ext.channel();
+                boolean lineOrUnpaired =
+                        (ch.local() != null && ch.local().port().isLineSide())
+                                || (virtual.paired()
+                                        && ch.local() != null
+                                        && virtual.peer(ch.local().terminalId()) == null);
+                if (lineOrUnpaired
+                        && externalMocks.containsKey(ch)
                         && externalInputs.getOrDefault(k.id(), Value.UNKNOWN) == Value.UNKNOWN)
-                    return externalMocks.get(ext.channel());
+                    return externalMocks.get(ch);
                 if (jointMode && externalInputs.containsKey(k.id()))
                     return externalInputs.getOrDefault(
                             k.id(), ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial()));
-                if (externalMocks.containsKey(ext.channel()))
-                    return externalMocks.get(ext.channel());
+                if (externalMocks.containsKey(ch)) return externalMocks.get(ch);
                 return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
             }
             if (pin != null) {
@@ -856,6 +898,15 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                     case "空闲", "有效", "接收有效", "解锁" -> and(values);
                     default -> or(values);
                 };
+            }
+            if (m == null
+                    && project.plan.external.contains(target)
+                    && LinePorts.ASP_FEEDBACK.contains(port)) {
+                var live = externalInputs.getOrDefault(k.id(), Value.UNKNOWN);
+                if (live != Value.UNKNOWN) return live;
+                var ch = LinePorts.repeaterChannel(project, k);
+                if (ch != null && externalMocks.containsKey(ch)) return externalMocks.get(ch);
+                if (jointMode) return Value.UNKNOWN;
             }
             if (m == null || project.combinations.placeholder(k)) return get(target, port);
             if (m.state()) return state(k);

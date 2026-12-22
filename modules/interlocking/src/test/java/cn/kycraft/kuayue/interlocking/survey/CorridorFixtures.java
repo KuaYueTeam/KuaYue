@@ -283,9 +283,41 @@ public final class CorridorFixtures {
                 be.point(30),
                 10_230_000,
                 10_340_000);
+        wire(docA, "XA", null);
         wire(docA, "SFA", axlesA.isEmpty() ? null : axlesA.getFirst());
         wire(docB, "XB", docB.map.axleCounters.isEmpty() ? null : docB.map.axleCounters.getFirst());
+        wire(docB, "SFB", null);
+        syncIntervalBoundary(docI, docA, "SFA");
+        syncIntervalBoundary(docI, docB, "XB");
         return List.of(docA, docB, docI);
+    }
+
+    public static void syncIntervalBoundary(
+            SurveyDocument interval, SurveyDocument station, String number) {
+        var source =
+                station.map.gates.stream()
+                        .filter(g -> number.equals(g.number()))
+                        .findFirst()
+                        .orElseThrow();
+        var m = interval.map;
+        var gates =
+                m.gates.stream()
+                        .map(
+                                g ->
+                                        !number.equals(g.number())
+                                                ? g
+                                                : new Gate(
+                                                        g.point(),
+                                                        g.forward(),
+                                                        g.kind(),
+                                                        source.id(),
+                                                        g.number(),
+                                                        g.configuration(),
+                                                        source.terminal()))
+                        .toList();
+        interval.map =
+                new SurveyRails(
+                        m.rails, gates, m.insulators, m.turns, m.forks, m.divisions, m.axleCounters);
     }
 
     public static void wire(SurveyDocument doc, String number, AxlePoint head) {

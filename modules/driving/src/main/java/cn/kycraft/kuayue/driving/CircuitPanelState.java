@@ -13,6 +13,7 @@ public record CircuitPanelState(
         boolean emergency,
         boolean hasSignalBand,
         boolean signalBandUp,
+        String signalBandHost,
         String status,
         List<Device> devices) {
     public record Device(
@@ -39,7 +40,7 @@ public record CircuitPanelState(
     }
 
     public static CircuitPanelState disconnected() {
-        return new CircuitPanelState(false, true, false, false, false, false, "未装车", List.of());
+        return new CircuitPanelState(false, true, false, false, false, false, "", "未装车", List.of());
     }
 
     public void write(RegistryFriendlyByteBuf buffer) {
@@ -49,6 +50,7 @@ public record CircuitPanelState(
         buffer.writeBoolean(emergency);
         buffer.writeBoolean(hasSignalBand);
         buffer.writeBoolean(signalBandUp);
+        buffer.writeUtf(signalBandHost, 64);
         buffer.writeUtf(status, 256);
         buffer.writeVarInt(devices.size());
         for (var device : devices) {
@@ -66,6 +68,7 @@ public record CircuitPanelState(
         boolean connected = buffer.readBoolean(), lattice = buffer.readBoolean();
         boolean master = buffer.readBoolean(), emergency = buffer.readBoolean();
         boolean hasSignalBand = buffer.readBoolean(), signalBandUp = buffer.readBoolean();
+        String signalBandHost = buffer.readUtf(64);
         String status = buffer.readUtf(256);
         int size = buffer.readVarInt();
         if (size < 0 || size > 1024) throw new IllegalArgumentException("device count");
@@ -81,6 +84,14 @@ public record CircuitPanelState(
                             buffer.readBoolean(),
                             buffer.readBoolean()));
         return new CircuitPanelState(
-                connected, lattice, master, emergency, hasSignalBand, signalBandUp, status, devices);
+                connected,
+                lattice,
+                master,
+                emergency,
+                hasSignalBand,
+                signalBandUp,
+                signalBandHost,
+                status,
+                devices);
     }
 }

@@ -20,9 +20,13 @@ class RelayPlantTest {
         var p =
                 cn.kycraft.kuayue.interlocking.design.HistoricalDesignFixture.read(
                         NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
+        var sheet = p.sheets.getFirst();
+        for (var g : sheet.map().gates)
+            if (g.entry() && g.terminal() == null)
+                CorridorFixtures.wire(sheet, g.number(), null);
         var panel =
                 Td5Layout.generate(
-                        p.sheets.getFirst(), p.plan, p.edits.names, p.edits.paired, null, Map.of());
+                        sheet, p.plan, p.edits.names, p.edits.paired, null, Map.of());
         p.edits.panels.put(panel.area(), panel);
         return new InterlockingProject(p.sheets, p.edits);
     }

@@ -87,6 +87,7 @@ public final class RelayExchange {
 
     private static ChannelKey incoming(ChannelKey key, Map<UUID, UUID> links) {
         if (key.local() == null) return key;
+        if (key.local().port().isLineSide()) return key.opposite(key.local().terminalId());
         var peer = links.get(key.local().terminalId());
         return peer == null ? null : key.opposite(peer);
     }

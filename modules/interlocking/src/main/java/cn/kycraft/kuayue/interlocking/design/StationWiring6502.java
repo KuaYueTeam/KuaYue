@@ -87,7 +87,6 @@ public final class StationWiring6502 {
     private final Map<String, Boolean> stockLeftByF;
     private final Map<String, String> stockByExit;
     private final Map<String, String> shuntLights;
-    private final Map<String, List<String>> approachTracks;
 
     private StationWiring6502(
             InterlockingProject project,
@@ -95,15 +94,13 @@ public final class StationWiring6502 {
             Map<String, SwitchZone> zoneByF,
             Map<String, Boolean> stockLeftByF,
             Map<String, String> stockByExit,
-            Map<String, String> shuntLights,
-            Map<String, List<String>> approachTracks) {
+            Map<String, String> shuntLights) {
         this.p = project;
         this.board = board;
         this.zoneByF = zoneByF;
         this.stockLeftByF = stockLeftByF;
         this.stockByExit = stockByExit;
         this.shuntLights = shuntLights;
-        this.approachTracks = approachTracks;
     }
 
     public record Indication(
@@ -122,39 +119,9 @@ public final class StationWiring6502 {
             Set<String> insideShunts,
             Map<String, String> shuntLights,
             Map<String, BlockUnit> blockUnits) {
-        connect(
-                project,
-                board,
-                zoneByF,
-                stockLeftByF,
-                stockByExit,
-                indications,
-                insideShunts,
-                shuntLights,
-                blockUnits,
-                Map.of());
-    }
-
-    public static void connect(
-            InterlockingProject project,
-            Td5Layout board,
-            Map<String, SwitchZone> zoneByF,
-            Map<String, Boolean> stockLeftByF,
-            Map<String, String> stockByExit,
-            List<Indication> indications,
-            Set<String> insideShunts,
-            Map<String, String> shuntLights,
-            Map<String, BlockUnit> blockUnits,
-            Map<String, List<String>> approachTracks) {
         var installer =
                 new StationWiring6502(
-                        project,
-                        board,
-                        zoneByF,
-                        stockLeftByF,
-                        stockByExit,
-                        shuntLights,
-                        approachTracks);
+                        project, board, zoneByF, stockLeftByF, stockByExit, shuntLights);
         installer.index();
         for (var indication : indications) installer.direction(indication);
         installer.install(insideShunts, blockUnits);
@@ -949,12 +916,10 @@ public final class StationWiring6502 {
             } else if (gate.kind() == SignalKind.ENTRY) {
                 var aux = auxiliary.get(signal);
                 if (aux != null) {
-                    var approachIds =
-                            new LinkedHashSet<>(approachTracks.getOrDefault(signal, List.of()));
-                    for (String track : approachIds) {
-                        bind(aux, "#approach", read(track, "占用"));
-                        bind(aux, "#depart", read(track, "占用"));
-                    }
+                    line(aux, "#approach", signal, ChannelKey.Port.JG1, false);
+                    line(head, "#arrived", signal, ChannelKey.Port.LQ1, false);
+                    if (p.station.profile(signal).equipment().automatic())
+                        line(aux, "#depart", signal, ChannelKey.Port.LQ1, false);
                     var signalZone = zoneByF.get(child(head, "F"));
                     var entryWays =
                             p.plan.ways.values().stream()
@@ -1093,17 +1058,6 @@ public final class StationWiring6502 {
                         terminal.id().toString()));
     }
 
-    private void approach(String unit, String gate, List<Object> tracks) {
-        if (!tracks.isEmpty()) bind(unit, "#approach", any(tracks.toArray()));
-        else {
-            var signal = p.plan.signals.get(gate);
-            var field = ChannelKey.approach(gateDimension(board.area()), signal.point().key());
-            p.edits.externalBindings.put(
-                    new Page(unit, "#approach").id(),
-                    new ExternalBinding(field, false, true, true));
-        }
-    }
-
     private Object anyLocked(Way w) {
         var sj = new ArrayList<Object>();
         for (var track : w.tracks()) {
@@ -1116,7 +1070,6 @@ public final class StationWiring6502 {
     private void wireBlocks(Map<String, String> auxiliary, Map<String, BlockUnit> blockUnits) {
         if (blockUnits == null || blockUnits.isEmpty()) return;
         String area = board.area();
-        String dim = gateDimension(area);
 
         for (var entry : blockUnits.entrySet()) {
             String gateId = entry.getKey();
@@ -1125,12 +1078,8 @@ public final class StationWiring6502 {
             if (end == null) continue;
             String source = "block/" + gateId;
 
-            // Gather approach tracks outside this entry signal and first inward track section.
-            var approachIds =
-                    new LinkedHashSet<>(approachTracks.getOrDefault(gateId, List.of()));
+            // Gather first inward track section.
             var site = p.plan.sites.get(gateId);
-            var approaches = new ArrayList<Object>();
-            for (String track : approachIds) approaches.add(read(track, "占用"));
             var entryWays =
                     p.plan.ways.values().stream()
                             .filter(
@@ -1176,7 +1125,7 @@ public final class StationWiring6502 {
                     entryAux == null
                             ? read(entryHead, "@LXJ")
                             : any(read(entryHead, "@LXJ"), read(entryAux, "@YXJ"));
-            approach(a, gateId, approaches);
+            line(a, "#approach", gateId, ChannelKey.Port.JG1, false);
             for (var track : firstTracks) {
                 bind(a, "#gd", read(track, "空闲"));
                 bind(a, "#firstOcc", read(track, "占用"));

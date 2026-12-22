@@ -185,11 +185,12 @@ final class RelayPlanCodec {
                             require(key.equals(read.page()), "external read identity");
                             channel(read.channel());
                             if (read.channel().local() != null) {
-                                terminal(d, read.channel());
+                                var local = read.channel().local();
+                                if (local.port().isLineSide()) lineTerminal(d, read.channel());
+                                else terminal(d, read.channel());
                                 require(
                                         read.requireLinked()
-                                                && read.channel().local().direction()
-                                                        == ChannelKey.Direction.RX,
+                                                && local.direction() == ChannelKey.Direction.RX,
                                         "terminal RX");
                             }
                         });
@@ -197,15 +198,32 @@ final class RelayPlanCodec {
             Objects.requireNonNull(write, "external write");
             channel(write.channel());
             if (write.channel().local() != null) {
-                terminal(d, write.channel());
-                require(
-                        write.channel().local().direction() == ChannelKey.Direction.TX
-                                && write.channel()
-                                        .local()
-                                        .terminalId()
-                                        .toString()
-                                        .equals(write.terminalDevice()),
-                        "terminal TX");
+                var local = write.channel().local();
+                if (local.port().isLineSide()) {
+                    lineTerminal(d, write.channel());
+                    var dev = write.terminalDevice();
+                    String tid = local.terminalId().toString();
+                    boolean okDevice =
+                            d.terminals().contains(tid)
+                                    ? tid.equals(dev)
+                                            || (d.sites().containsKey(dev)
+                                                    && d.sites().get(dev).device().kind()
+                                                            == cn.kycraft.kuayue.interlocking.plan
+                                                                    .InterlockingPlan.Kind.TRACK)
+                                    : d.sites().containsKey(dev)
+                                            && d.sites().get(dev).device().kind()
+                                                    == cn.kycraft.kuayue.interlocking.plan
+                                                            .InterlockingPlan.Kind.TRACK;
+                    require(
+                            local.direction() == ChannelKey.Direction.TX && okDevice,
+                            "line-side terminal TX");
+                } else {
+                    terminal(d, write.channel());
+                    require(
+                            local.direction() == ChannelKey.Direction.TX
+                                    && local.terminalId().toString().equals(write.terminalDevice()),
+                            "terminal TX");
+                }
             }
             require(
                     write.sourceOwner() != null && d.sites().containsKey(write.sourceOwner()),
@@ -351,6 +369,19 @@ final class RelayPlanCodec {
             require(
                     sheet.id() != null && sheet.name() != null && sheetIds.add(sheet.id()),
                     "sheet identity");
+    }
+
+    static RelayPlan.Site lineTerminal(RelayPlan.Definition d, ChannelKey channel) {
+        var id = channel.local().terminalId();
+        return d.sites().values().stream()
+                .filter(
+                        s ->
+                                s.gate() != null
+                                        && s.gate().entry()
+                                        && s.gate().terminal() != null
+                                        && s.gate().terminal().id().equals(id))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Invalid compiled line-side terminal"));
     }
 
     static RelayPlan.Site terminal(RelayPlan.Definition d, ChannelKey channel) {

@@ -103,8 +103,12 @@ public final class Departure6502 {
                             + indicate.size()
                             + " 方向 "
                             + names(indicate));
+        boolean hasYellow = lamps.stream().anyMatch(l -> l.startsWith("U"));
         return new Display(
-                four || exits.isEmpty() ? 4 : auto ? 3 : 2, alternate, reverse, indicate);
+                four || (exits.isEmpty() && hasYellow) ? 4 : auto ? 3 : 2,
+                alternate,
+                reverse,
+                indicate);
     }
 
     private String names(Collection<String> ids) {

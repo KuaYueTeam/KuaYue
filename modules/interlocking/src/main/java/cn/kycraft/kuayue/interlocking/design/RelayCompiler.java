@@ -84,7 +84,7 @@ final class RelayCompiler {
                             supply.put(s, build(s.owner(), g, s.node(), true, new HashMap<>()));
                         });
         compileExternalBindings();
-        publishApproaches();
+        publishLinePorts();
         compileAxleBindings();
         while (!deferred.isEmpty()) {
             var k = deferred.iterator().next();
@@ -112,32 +112,23 @@ final class RelayCompiler {
         reads.clear();
     }
 
-    /** The office owning the approach track publishes its measured occupancy at the cut. */
-    private void publishApproaches() {
-        var p = project;
-        var dimensions = new HashMap<String, String>();
-        for (var sheet : p.sheets) dimensions.put(sheet.id().toString(), sheet.dimension());
-        var published = new HashSet<ChannelKey>();
-        for (var entry : p.plan.signals.entrySet()) {
-            if (!entry.getValue().entry()) continue;
-            var site = p.plan.sites.get(entry.getKey());
-            if (site == null) continue;
-            for (var leg : p.bus.topology.approaches(site)) {
-                var span = p.plan.spans.get(leg.span());
-                if (p.plan.areaKinds.get(span.area()) != AreaKind.INTERVAL
-                        || !terminals.contains(span.track())) continue;
-                var dim = dimensions.get(span.area());
-                var channel =
-                        ChannelKey.approach(
-                                dim == null || dim.isBlank() ? "minecraft:overworld" : dim,
-                                entry.getValue().point().key());
-                if (!published.add(channel)) continue;
-                var page = new Page(span.track(), "占用");
-                reads.merge(page, 1, Integer::sum);
-                pendingWrites.add(
-                        new PendingWrite(
-                                page, channel, span.track(), span.track(), Expr.read(page)));
-            }
+    /** Publish interval occupancy and station entry repeater ports on entry terminal anchors. */
+    private void publishLinePorts() {
+        var owned = new LinkedHashSet<>(terminals);
+        for (var lw : LinePorts.writes(project, owned)) {
+            reads.merge(lw.page(), 1, Integer::sum);
+            pendingWrites.add(
+                    new PendingWrite(
+                            lw.page(),
+                            lw.channel(),
+                            lw.sourceOwner(),
+                            lw.terminalDevice(),
+                            Expr.read(lw.page())));
+        }
+        for (var entry : LinePorts.repeaterReads(project, owned).entrySet()) {
+            var page = entry.getKey();
+            externalReads.putIfAbsent(
+                    page, new ExternalRead(page, entry.getValue(), false, false, true));
         }
     }
 

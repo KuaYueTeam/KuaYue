@@ -96,7 +96,7 @@ class SurveyDocumentCodecTest {
     void completeDocumentAndDraftSurviveStorageRoundTrip() {
         var original = complete();
         var encoded = SurveyDocumentCodec.encode(original);
-        assertEquals(4, encoded.getInt("Version"));
+        assertEquals(SurveyDocumentCodec.VERSION, encoded.getInt("Version"));
         var restored = SurveyDocumentCodec.decode(encoded);
         assertEquals(original, restored);
         assertEquals(original.map.axleCounters, restored.map.axleCounters);

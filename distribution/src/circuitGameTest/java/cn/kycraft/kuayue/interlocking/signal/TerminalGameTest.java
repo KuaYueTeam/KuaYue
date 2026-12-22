@@ -88,17 +88,20 @@ public final class TerminalGameTest {
                         player.setItemInHand(
                                 InteractionHand.MAIN_HAND, new ItemStack(TERMINAL_BOX.getEntry()));
                         select(gate);
-                        select(head);
+                        if (head != null) select(head);
                         level.setBlockAndUpdate(box, TERMINAL_BOX.getEntry().defaultBlockState());
-                        sites.put("case", box);
-                        select("case");
+                        String key = head != null ? "case" : "case_" + gate;
+                        sites.put(key, box);
+                        select(key);
                         var loc = target(gate).determineGraphLocation();
                         var edge = loc.graph.getConnection(loc.edge.map(loc.graph::locateNode));
                         var t = InterstationTerminal.measured(edge, (StationEntry) point(gate));
                         require(
                                 t != null
-                                        && t.head() != null
-                                        && t.head().id().equals(point(head).id),
+                                        && (head == null
+                                                ? t.head() == null
+                                                : t.head() != null
+                                                        && t.head().id().equals(point(head).id)),
                                 "surveyed local terminal");
                         return t.id();
                     }
@@ -132,8 +135,10 @@ public final class TerminalGameTest {
                 155,
                 () -> {
                     var ca = s.rail(15, 0).above(2).north(4);
+                    var caOuter = s.rail(-45, 0).above(2).north(4);
                     var db = TerminalLines.get(s.level);
                     var x = s.install("X", "A", ca);
+                    s.install("outer-17", null, caOuter);
                     var a = db.row(x);
                     s.require(
                             a != null && db.head(a) != null && s.point("joint") != null,
@@ -176,11 +181,13 @@ public final class TerminalGameTest {
                 () -> {
                     var ca = s.rail(15, 0).above(2).north(4);
                     var cb = s.rail(85, 0).above(2).north(4);
+                    var cbOuter = s.rail(145, 0).above(2).north(4);
                     var x = s.firstId;
                     var second = s.otherHalf;
                     var db = TerminalLines.get(s.level);
                     var a = db.row(x);
                     var y = s.install("S", "B", cb);
+                    s.install("outer117", null, cbOuter);
                     s.require(db.rename(db.row(y), "随便填"), "independent far-end label");
                     var far =
                             new TerminalOffice(
@@ -254,6 +261,8 @@ public final class TerminalGameTest {
                             "same position cannot adopt the old plan");
                     s.level.removeBlock(ca, false);
                     s.level.removeBlock(cb, false);
+                    s.level.removeBlock(s.rail(-45, 0).above(2).north(4), false);
+                    s.level.removeBlock(s.rail(145, 0).above(2).north(4), false);
                     for (var chunk : s.forced) s.level.setChunkForced(chunk.x, chunk.z, false);
                     test.succeed();
                 });

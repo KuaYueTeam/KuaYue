@@ -107,7 +107,16 @@ public final class CircuitSwitchPanel extends UIElement {
         button(g, v.master() ? "本端：主控" : "本端：非主控", 10, 77, 146, v.master(), v.connected());
         button(g, "紧急复位", 164, 77, 70, v.emergency(), v.connected());
         fill(g, 10, 105, WIDTH - 20, 1, 0xff53606b);
-        text(g, "机车信号载频", 10, 113, 0xffc4d2df);
+        String bandLabel =
+                v.signalBandHost().isEmpty() ? "机车信号载频" : "机车信号载频 · " + v.signalBandHost();
+        text(
+                g,
+                Minecraft.getInstance().font.plainSubstrByWidth(bandLabel, WIDTH - 20),
+                10,
+                113,
+                v.connected() && !v.hasSignalBand() && !v.signalBandHost().isEmpty()
+                        ? 0xfff1bd66
+                        : 0xffc4d2df);
         boolean bandEnabled = v.connected() && v.hasSignalBand();
         button(g, "下行", 10, 127, 108, !v.signalBandUp(), bandEnabled);
         button(g, "上行", 126, 127, 108, v.signalBandUp(), bandEnabled);

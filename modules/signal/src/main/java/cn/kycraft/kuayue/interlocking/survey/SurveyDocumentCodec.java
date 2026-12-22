@@ -18,6 +18,8 @@ import java.util.function.Function;
 
 /** The sole NBT schema for drawings, geometry, field context and stock previews. */
 public final class SurveyDocumentCodec {
+    public static final int VERSION = 5;
+
     private SurveyDocumentCodec() {}
 
     static byte[] encodeScan(List<SurveyDocument> sheets, SurveyDocument atlas) throws IOException {
@@ -456,7 +458,7 @@ public final class SurveyDocumentCodec {
 
     public static CompoundTag encode(SurveyDocument d) {
         var t = new CompoundTag();
-        t.putInt("Version", 4);
+        t.putInt("Version", VERSION);
         uuid(t, "SheetId", d.id);
         uuid(t, "StationId", d.station);
         if (!d.name.isEmpty()) t.putString("Name", d.name);
@@ -495,9 +497,10 @@ public final class SurveyDocumentCodec {
     }
 
     public static SurveyDocument decode(CompoundTag t) {
-        if (t.getInt("Version") != 4)
+        int version = t.getInt("Version");
+        if (version != VERSION)
             throw new IllegalArgumentException(
-                    "Unsupported survey document version " + t.getInt("Version"));
+                    "Unsupported survey document version " + version);
         var d = new SurveyDocument();
         d.id = uuid(t, "SheetId");
         d.station = uuid(t, "StationId");

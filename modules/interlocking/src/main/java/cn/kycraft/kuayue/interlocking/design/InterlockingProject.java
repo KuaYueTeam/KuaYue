@@ -198,7 +198,10 @@ public final class InterlockingProject {
         available = SurveyDocument.localDrawings(papers);
         var managed =
                 edits.draft == null ? resolveManaged(available, edits.station) : Set.<UUID>of();
-        this.sheets = edits.draft == null ? selected(managed) : available;
+        this.sheets =
+                edits.draft == null
+                        ? SurveyDocument.localDrawings(rawSelected(papers, managed))
+                        : available;
         this.edits = edits;
         edits.graphs.values().forEach(LogicGraph::checkNodeTypes);
         plan =
@@ -253,9 +256,14 @@ public final class InterlockingProject {
     }
 
     private List<SurveyDocument> selected(Set<UUID> managed) {
+        return rawSelected(available, managed);
+    }
+
+    private static List<SurveyDocument> rawSelected(
+            List<SurveyDocument> source, Set<UUID> managed) {
         var result = new ArrayList<SurveyDocument>();
         for (var id : managed)
-            for (var s : available)
+            for (var s : source)
                 if (Objects.equals(id, s.id())) {
                     result.add(s);
                     break;

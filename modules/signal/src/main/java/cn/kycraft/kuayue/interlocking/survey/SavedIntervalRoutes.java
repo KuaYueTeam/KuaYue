@@ -16,8 +16,47 @@ public final class SavedIntervalRoutes {
     }
     private record Port(Point point, boolean positive) {}
     private record Section(SurveyDocument document, List<Leg> path, Route manual) {}
+    private record Rejected(
+            UUID documentId,
+            UUID lineId,
+            RouteService.Direction direction,
+            int pass,
+            Point start,
+            Point end,
+            List<Leg> path,
+            List<Point> marks,
+            boolean conflict) {
+        boolean matchesService(RouteService service) {
+            return lineId.equals(service.line())
+                    && (direction == RouteService.Direction.BOTH
+                            || direction == service.direction());
+        }
+
+        boolean blocksStart(Point portStart, RouteService service) {
+            if (!matchesService(service)) return false;
+            if (pass != service.pass() && !conflict) return false;
+            if (path.isEmpty() && start == null && end == null) return marks.isEmpty();
+            if (pass != service.pass()) return false;
+            if (start != null && PaperNetwork.matches(start, portStart)) return true;
+            return direction == RouteService.Direction.BOTH
+                    && end != null
+                    && PaperNetwork.matches(end, portStart);
+        }
+
+        boolean blocksPath(List<Leg> candidate, RouteService service) {
+            if (!matchesService(service)) return false;
+            if (pass != service.pass() && !conflict) return false;
+            if (!path.isEmpty()) return overlaps(path, candidate);
+            if (!marks.isEmpty())
+                return marks.stream().anyMatch(p -> !offsets(candidate, p).isEmpty());
+            return start == null && end == null;
+        }
+    }
+
     private final List<SurveyDocument> documents;
     private final List<Part> stations;
+    private final Map<UUID, List<Rejected>> rejectedByDoc = new HashMap<>();
+    private final Set<UUID> conflictingRouteIds = new HashSet<>();
     private final Map<String, Part> resolved = new LinkedHashMap<>();
     private final Map<UUID, Set<UUID>> successors = new HashMap<>();
     private int alternatives;
@@ -28,10 +67,54 @@ public final class SavedIntervalRoutes {
         var filtered = source.stream().filter(d -> d.map() != null)
                 .sorted(Comparator.comparing(SurveyDocument::id)).toList();
         var oriented = RouteMileage.orientAll(filtered);
+        for (var doc : oriented.documents()) {
+            var rejected = new ArrayList<Rejected>();
+            for (var route : doc.routes) {
+                var res = oriented.result(doc, route);
+                boolean conflict = res.conflict();
+                if (conflict) conflictingRouteIds.add(route.id);
+                boolean omittedManualBoth =
+                        route.service.direction() == RouteService.Direction.BOTH
+                                && route.adopted != null
+                                && (!res.oriented() || res.path().isEmpty());
+                if (!conflict && !omittedManualBoth) continue;
+                Point start =
+                        route.startPoint() != null
+                                ? route.startPoint()
+                                : (route.section != null && !route.section.pending()
+                                        ? route.section.start()
+                                        : null);
+                Point end =
+                        route.endPoint() != null
+                                ? route.endPoint()
+                                : (route.section != null && !route.section.pending()
+                                        ? route.section.end()
+                                        : null);
+                var path = res.path().isEmpty() ? route.path() : res.path();
+                var marks =
+                        route.mileage.stream()
+                                .filter(m -> !m.pending && m.point != null)
+                                .map(MileageMark::point)
+                                .toList();
+                rejected.add(
+                        new Rejected(
+                                doc.id,
+                                route.service.line(),
+                                route.service.direction(),
+                                route.service.pass(),
+                                start,
+                                end,
+                                List.copyOf(path),
+                                marks,
+                                conflict));
+            }
+            if (!rejected.isEmpty()) rejectedByDoc.put(doc.id, List.copyOf(rejected));
+        }
         documents = oriented.documents().stream()
                 .map(d -> RouteMileage.projectDirected(d, oriented)).toList();
         stations = documents.stream().filter(d -> d.stationId() != null).flatMap(d -> d.routes().stream()
-                .filter(r -> !r.path().isEmpty() && r.startPoint() != null && r.endPoint() != null)
+                .filter(r -> !conflictingRouteIds.contains(r.id())
+                        && !r.path().isEmpty() && r.startPoint() != null && r.endPoint() != null)
                 .map(r -> new Part(d,r))).toList();
     }
     public static List<Part> parts(List<SurveyDocument> documents) {
@@ -79,7 +162,10 @@ public final class SavedIntervalRoutes {
                 var start=map.boundaries().stream()
                         .filter(p -> PaperNetwork.matches(p,from.point())).findFirst().orElse(null);
                 if (start==null) continue;
-                var manual=document.routes().stream().filter(r -> r.service().equals(origin.source().service())
+                var rejected=rejectedByDoc.getOrDefault(document.id,List.of());
+                if (rejected.stream().anyMatch(r -> r.blocksStart(start,origin.source().service()))) continue;
+                var manual=document.routes().stream().filter(r -> !conflictingRouteIds.contains(r.id())
+                        && r.service().equals(origin.source().service())
                         && r.adopted!=null && PaperNetwork.matches(r.startPoint(),start)).toList();
                 for (var end:map.boundaries().stream()
                         .filter(p -> !PaperNetwork.matches(p,start)).distinct().toList()) {
@@ -88,6 +174,7 @@ public final class SavedIntervalRoutes {
                             : manual.stream().filter(r -> PaperNetwork.matches(r.endPoint(),end) && !r.path().isEmpty()
                                     && (r.path().getFirst().to()>r.path().getFirst().from())==from.positive()).map(Route::path).toList();
                     for (var path:paths) {
+                        if (rejected.stream().anyMatch(r -> r.blocksPath(path,origin.source().service()))) continue;
                         double length=StationSheet.length(path);
                         if (map.boundaries().stream().flatMap(p -> offsets(path,p).stream())
                                 .anyMatch(at -> at>EPS && at<length-EPS)) continue;
@@ -100,6 +187,17 @@ public final class SavedIntervalRoutes {
                 }
             }
         } finally { visited.remove(portKey); }
+    }
+
+    private static boolean overlaps(List<Leg> a, List<Leg> b) {
+        for (var la : a)
+            for (var lb : b) {
+                if (!la.edge().equals(lb.edge())) continue;
+                double lo = Math.max(Math.min(la.from(), la.to()), Math.min(lb.from(), lb.to()));
+                double hi = Math.min(Math.max(la.from(), la.to()), Math.max(lb.from(), lb.to()));
+                if (hi - lo > EPS) return true;
+            }
+        return false;
     }
 
     private static boolean compatible(Part origin, Part destination) {

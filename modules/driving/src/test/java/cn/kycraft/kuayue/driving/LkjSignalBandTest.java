@@ -182,6 +182,7 @@ class LkjSignalBandTest {
 
     @Test
     void circuitPanelStateRoundTripsSignalBandFields() {
+        var hostId = UUID.randomUUID();
         var state =
                 new CircuitPanelState(
                         true,
@@ -190,10 +191,11 @@ class LkjSignalBandTest {
                         false,
                         true,
                         true,
+                        hostId.toString().substring(0, 8),
                         "正常",
                         List.of(
                                 new CircuitPanelState.Device(
-                                        UUID.randomUUID(), "LKJ", false, false, false, true, true)));
+                                        hostId, "LKJ", false, false, false, true, true)));
         var buf = LkjCurveIntegrationTest.buffer();
         try {
             state.write(buf);
@@ -203,5 +205,60 @@ class LkjSignalBandTest {
         } finally {
             buf.release();
         }
+        assertEquals("", CircuitPanelState.disconnected().signalBandHost());
+        assertFalse(CircuitPanelState.disconnected().hasSignalBand());
+    }
+
+    @Test
+    void singleHostWithoutExplicitBindingSelectsThatHost() {
+        var host = new LkjMonitorHost(UUID.fromString("1a2b3c4d-0000-0000-0000-000000000001"));
+        var selection = CabMenu.selectSignalHost(List.of(host), List.of());
+        assertSame(host, selection.host());
+        assertEquals("1a2b3c4d", selection.label());
+        assertSame(host, CabMenu.resolveSignalHost(List.of(host), List.of()));
+    }
+
+    @Test
+    void multipleHostsWithoutExplicitBindingReturnsNull() {
+        var first = new LkjMonitorHost(UUID.fromString("11111111-0000-0000-0000-000000000001"));
+        var second = new LkjMonitorHost(UUID.fromString("22222222-0000-0000-0000-000000000002"));
+        var selection = CabMenu.selectSignalHost(List.of(first, second), List.of());
+        assertNull(selection.host());
+        assertEquals("未绑定主机", selection.label());
+        assertNull(CabMenu.resolveSignalHost(List.of(first, second), List.of()));
+        assertEquals(LkjData.LineDirection.DOWN, first.signalBand());
+        assertEquals(LkjData.LineDirection.DOWN, second.signalBand());
+    }
+
+    @Test
+    void multipleHostsWithExplicitBindingSelectsAndSwitchesOnlyBoundHost() {
+        var first = new LkjMonitorHost(UUID.fromString("11111111-0000-0000-0000-000000000001"));
+        var second = new LkjMonitorHost(UUID.fromString("22222222-0000-0000-0000-000000000002"));
+        var selection = CabMenu.selectSignalHost(List.of(first, second), List.of(second.id()));
+        assertSame(second, selection.host());
+        assertEquals("22222222", selection.label());
+
+        selection.host().signalBand(LkjData.LineDirection.UP);
+        assertEquals(LkjData.LineDirection.DOWN, first.signalBand());
+        assertEquals(LkjData.LineDirection.UP, second.signalBand());
+    }
+
+    @Test
+    void removedBoundHostDoesNotFallBackToRemainingHost() {
+        var removedId = UUID.fromString("11111111-0000-0000-0000-000000000001");
+        var remaining = new LkjMonitorHost(UUID.fromString("22222222-0000-0000-0000-000000000002"));
+        var other = new LkjMonitorHost(UUID.fromString("33333333-0000-0000-0000-000000000003"));
+
+        var singleRemaining = CabMenu.selectSignalHost(List.of(remaining), List.of(removedId));
+        assertNull(singleRemaining.host());
+        assertEquals("绑定主机缺失", singleRemaining.label());
+
+        var multiRemaining = CabMenu.selectSignalHost(List.of(remaining, other), List.of(removedId));
+        assertNull(multiRemaining.host());
+        assertEquals("绑定主机缺失", multiRemaining.label());
+
+        var noHosts = CabMenu.selectSignalHost(List.of(), List.of(removedId));
+        assertNull(noHosts.host());
+        assertEquals("", noHosts.label());
     }
 }

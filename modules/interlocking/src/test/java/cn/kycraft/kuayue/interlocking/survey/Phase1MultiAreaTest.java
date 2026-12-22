@@ -100,6 +100,8 @@ public class Phase1MultiAreaTest {
                                         f.normal(),
                                         f.fitted())));
         doc.map = new SurveyRails(rails, gates, insulators, turns, forks);
+        for (var g : doc.map.gates)
+            if (g.entry() && g.terminal() == null) CorridorFixtures.wire(doc, g.number(), null);
         for (var s : src.stocks()) {
             var copy = s.copy();
             copy.id = UUID.randomUUID();
@@ -138,7 +140,9 @@ public class Phase1MultiAreaTest {
             p.station.configure(
                     e.gate(),
                     new StationDesign.Profile(
-                            StationDesign.LineLayout.DOUBLE,
+                            e.layout() == StationDesign.LineLayout.UNKNOWN
+                                    ? StationDesign.LineLayout.DOUBLE
+                                    : e.layout(),
                             StationDesign.Use.BOTH,
                             StationDesign.BlockEquipment.AUTO_FOUR,
                             StationDesign.Detection.TRACK_CIRCUIT,
@@ -512,6 +516,8 @@ public class Phase1MultiAreaTest {
                                 "S2",
                                 SignalConfiguration.Preset.EXIT.configuration()));
         doc.map = new SurveyRails(List.of(w, b1, b2), gates, ins, turns);
+        for (var g : doc.map.gates)
+            if (g.entry() && g.terminal() == null) CorridorFixtures.wire(doc, g.number(), null);
         for (int i = 0; i < 2; i++) {
             var b = i == 0 ? b1 : b2;
             var stk = new SurveyDocument.Stock();
@@ -573,6 +579,8 @@ public class Phase1MultiAreaTest {
                 doc.lines,
                 doc.routes);
         doc.map = new SurveyRails(rails, gates, ins, turns, forks);
+        for (var g : doc.map.gates)
+            if (g.entry() && g.terminal() == null) CorridorFixtures.wire(doc, g.number(), null);
         doc.stocks.addAll(stocks);
 
         var p = configured(List.of(doc), List.of(doc.id));
@@ -622,6 +630,8 @@ public class Phase1MultiAreaTest {
                 extraLines,
                 extraRoutes);
         doc.map = new SurveyRails(rails, gates, ins, turns, forks);
+        for (var g : doc.map.gates)
+            if (g.entry() && g.terminal() == null) CorridorFixtures.wire(doc, g.number(), null);
         doc.stocks.clear();
         doc.stocks.addAll(stocks);
 

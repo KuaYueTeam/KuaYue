@@ -723,9 +723,19 @@ public final class InterlockingPlan {
                 var localPoints = byArea.get(s.p.area).pointIds;
                 if (prev != null && localPoints.containsKey(prev.end())) {
                     var point = localPoints.get(prev.end());
+                    var uniquePieces = new LinkedHashMap<String, String>();
+                    for (var st : byArea.get(s.p.area).arcs.getOrDefault(prev.end(), List.of()))
+                        uniquePieces.putIfAbsent(st.p.id, st.p.rail.edge());
+                    boolean sharedRail =
+                            new HashSet<>(uniquePieces.values()).size() < uniquePieces.size();
                     String arm =
                             key(
-                                    new TreeSet<>(List.of(prev.p.rail.edge(), s.p.rail.edge()))
+                                    new TreeSet<>(
+                                                    sharedRail
+                                                            ? List.of(prev.p.id, s.p.id)
+                                                            : List.of(
+                                                                    prev.p.rail.edge(),
+                                                                    s.p.rail.edge()))
                                             .toString());
                     geometry.put(point, arm);
                     var fork = measured.get(prev.end());

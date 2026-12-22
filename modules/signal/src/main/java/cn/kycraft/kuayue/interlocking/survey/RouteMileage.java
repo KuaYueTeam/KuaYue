@@ -453,21 +453,28 @@ public final class RouteMileage {
 
     /**
      * Expand oriented BOTH routes into deterministic DOWN (canonical, +1) and UP (reversed, -1)
-     * routes. Unoriented or conflicting BOTH routes are omitted so downstream never guesses.
+     * routes. Unoriented or conflicting BOTH routes are omitted so downstream never guesses, while
+     * non-conflicting unsectioned interval mileage annotations are retained for attachment once the
+     * interval's physical path and direction are resolved from oriented stations. All output routes
+     * have references targeting projected BOTH routes rewritten to the matching derived ID.
      */
     public static SurveyDocument projectDirected(SurveyDocument source, Oriented oriented) {
         var out = source.copy();
-        var bothIds = new HashSet<UUID>();
-        for (var r : source.routes)
-            if (r.service.direction() == RouteService.Direction.BOTH) bothIds.add(r.id);
+        var projectedBothIds = new HashSet<UUID>();
+        for (var r : source.routes) {
+            if (r.service.direction() != RouteService.Direction.BOTH) continue;
+            if (canProjectBoth(source, r, oriented.result(source, r))) projectedBothIds.add(r.id);
+        }
         out.routes.clear();
         for (var route : source.routes) {
             if (route.service.direction() != RouteService.Direction.BOTH) {
-                out.routes.add(route.copy());
+                var copy = route.copy();
+                remapReferences(copy, projectedBothIds, copy.service.direction());
+                out.routes.add(copy);
                 continue;
             }
             var res = oriented.result(source, route);
-            if (!res.oriented() || res.path().isEmpty()) continue;
+            if (!projectedBothIds.contains(route.id)) continue;
 
             var down = route.copy();
             down.id = derivedId(route.id, RouteService.Direction.DOWN);
@@ -476,7 +483,7 @@ public final class RouteMileage {
                             route.service.line(), RouteService.Direction.DOWN, route.service.pass());
             if (down.adopted != null && res.orientation() == Orientation.DECREASING)
                 reverseInPlace(down);
-            remapReferences(down, bothIds, RouteService.Direction.DOWN);
+            remapReferences(down, projectedBothIds, RouteService.Direction.DOWN);
             out.routes.add(down);
 
             var up = route.copy();
@@ -489,10 +496,21 @@ public final class RouteMileage {
             else if (up.adopted == null && up.section != null && !up.section.pending()
                     && res.orientation() == Orientation.INCREASING)
                 up.section = new RouteSection(up.section.end(), up.section.start(), false);
-            remapReferences(up, bothIds, RouteService.Direction.UP);
+            remapReferences(up, projectedBothIds, RouteService.Direction.UP);
             out.routes.add(up);
         }
         return out;
+    }
+
+    private static boolean canProjectBoth(SurveyDocument source, Route route, Result res) {
+        if (res.conflict()) return false;
+        if (res.oriented() && !res.path().isEmpty()) return true;
+        return source.stationId() == null
+                && route.adopted == null
+                && route.section == null
+                && !route.editing()
+                && !route.pending()
+                && route.mileage.stream().anyMatch(m -> !m.pending && m.point != null);
     }
 
     private static void remapReferences(
