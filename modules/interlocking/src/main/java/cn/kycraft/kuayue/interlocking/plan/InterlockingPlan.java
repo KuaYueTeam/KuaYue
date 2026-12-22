@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.interlocking.plan;
 
-import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
@@ -28,6 +27,7 @@ public final class InterlockingPlan {
         POINTS("道岔"),
         JOINT("绝缘节"),
         AXLE_COUNTER("计轴点"),
+        TERMINAL("站间端子"),
         ROUTE("进路"),
         BLOCK("闭塞分区"),
         STOCK("股道"),
@@ -387,6 +387,7 @@ public final class InterlockingPlan {
                 sites.put(id, v);
                 var previous = signals.putIfAbsent(id, gate);
                 if (previous != null
+                        && !gate.entry()
                         && (!Objects.equals(gate.configuration(), previous.configuration())
                                 || !previous.number().equals(gate.number())))
                     warnings.add("相邻图幅设备资料不同 " + previous.number() + " / " + gate.number());
@@ -404,6 +405,18 @@ public final class InterlockingPlan {
                 }
                 if (controls || previous == null) {
                     signals.put(id, gate);
+                    if (controls && gate.terminal() != null) {
+                        var terminalId = gate.terminal().id().toString();
+                        var terminal =
+                                new Device(
+                                        terminalId,
+                                        Kind.TERMINAL,
+                                        area,
+                                        "端子 " + gate.number(),
+                                        gate.point().xyz());
+                        if (devices.putIfAbsent(terminalId, terminal) != null)
+                            throw new IllegalArgumentException("重复端子");
+                    }
                     Vec3 tangent =
                             map.rail(gate.point()) == null
                                     ? new Vec3(1, 0, 0)
@@ -620,6 +633,14 @@ public final class InterlockingPlan {
                     }
                 }
                 if (stop) continue;
+                // A registered stub ends at the buffer stop. Use its single throat
+                // button as the destination and keep the entire stock in the route.
+                if (kind == AreaKind.STATION
+                        && signals.get(from).entry()
+                        && current.arcs.getOrDefault(s.end(), List.of()).size() == 1) {
+                    String exit = receivingButton("", path);
+                    if (!exit.isEmpty()) addWay(from, exit, path);
+                }
                 for (var next : current.arcs.getOrDefault(s.end(), List.of()))
                     if (!visited.contains(next.end()) && current.doc.map().continues(s.leg(), next.leg()))
                         pending.push(new Branch(next, path.size()));

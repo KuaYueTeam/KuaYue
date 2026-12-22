@@ -10,7 +10,7 @@ import java.util.*;
 
 /** Versioned compiler-product format, separate from editable project and live state. */
 final class RelayPlanCodec {
-    static final int VERSION = 3;
+    static final int VERSION = 4;
     private static final Gson JSON =
             new GsonBuilder()
                     .enableComplexMapKeySerialization()
@@ -24,7 +24,8 @@ final class RelayPlanCodec {
         root.putInt("Version", VERSION);
         root.putByteArray(
                 "Definition", JSON.toJson(plan.definition()).getBytes(StandardCharsets.UTF_8));
-        root.put("Source", plan.source());
+        var source = plan.source();
+        if (!source.isEmpty()) root.put("Source", source);
         return root;
     }
 
@@ -44,6 +45,39 @@ final class RelayPlanCodec {
                                             StandardCharsets.UTF_8),
                                     RelayPlan.Definition.class));
             validate(definition);
+            TerminalPorts.validate(definition);
+            if (root.contains("Source")) {
+                var project = DesignFiles.decode(root.getCompound("Source"));
+                require(
+                        project.sheets.stream()
+                                .map(s -> s.id())
+                                .toList()
+                                .equals(
+                                        definition.sheets().stream()
+                                                .map(RelayPlan.Sheet::id)
+                                                .toList()),
+                        "managed source");
+                if (!definition.sites().keySet().equals(project.objects.keySet()))
+                    throw new IllegalArgumentException("现场对象与设计源不符");
+                for (var entry : project.station.ends.entrySet()) {
+                    var gate = entry.getKey();
+                    var site = definition.sites().get(gate);
+                    require(
+                            project.plan.signals.get(gate).equals(site.gate())
+                                    && project.station.profile(gate).equals(site.profile()),
+                            "station wiring");
+                }
+                if (!project.edits.externalBindings.isEmpty()
+                        || !definition.externalReads().isEmpty()
+                        || !definition.externalWrites().isEmpty()) {
+                    var check = new RelayCompiler(project);
+                    require(
+                            check.externalReads.equals(definition.externalReads())
+                                    && check.externalWrites.equals(definition.externalWrites())
+                                    && check.axleBindings.equals(definition.axleBindings()),
+                            "source ports");
+                }
+            }
             return new RelayPlan(definition, root.getCompound("Source"));
         } catch (RuntimeException invalid) {
             throw new IllegalArgumentException("Invalid compiled relay definition", invalid);
@@ -150,10 +184,29 @@ final class RelayPlanCodec {
                             page(d, key);
                             require(key.equals(read.page()), "external read identity");
                             channel(read.channel());
+                            if (read.channel().local() != null) {
+                                terminal(d, read.channel());
+                                require(
+                                        read.requireLinked()
+                                                && read.channel().local().direction()
+                                                        == ChannelKey.Direction.RX,
+                                        "terminal RX");
+                            }
                         });
         for (var write : d.externalWrites()) {
             Objects.requireNonNull(write, "external write");
             channel(write.channel());
+            if (write.channel().local() != null) {
+                terminal(d, write.channel());
+                require(
+                        write.channel().local().direction() == ChannelKey.Direction.TX
+                                && write.channel()
+                                        .local()
+                                        .terminalId()
+                                        .toString()
+                                        .equals(write.terminalDevice()),
+                        "terminal TX");
+            }
             require(
                     write.sourceOwner() != null && d.sites().containsKey(write.sourceOwner()),
                     "external write source");
@@ -172,6 +225,33 @@ final class RelayPlanCodec {
                     "axle device");
             page(d, axle.healthyPage());
             page(d, axle.clearPage());
+            page(d, axle.occupiedPage());
+            var port = axle.channel().local();
+            require(
+                    port != null
+                            && port.port() == ChannelKey.Port.AXLE
+                            && port.terminalId().toString().equals(axle.deviceId())
+                            && d.sites().get(axle.deviceId()).device().kind()
+                                    == cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind
+                                            .TERMINAL,
+                    "axle terminal");
+            var local = terminal(d, axle.channel());
+            var wiring = local.gate().terminal();
+            require(
+                    local.profile().axle()
+                            && wiring.head() != null
+                            && wiring.head().id().equals(axle.headId())
+                            && wiring.intoPositive() == axle.intoIntervalPositive(),
+                    "axle head");
+            require(
+                    axle.healthyPage().member().equals("#axleHealthy")
+                            && axle.clearPage().member().equals("#axleClear")
+                            && axle.occupiedPage().member().equals("#axleOccupied")
+                            && axle.resetCmdPage().member().equals("@RST_CMD")
+                            && List.of(axle.clearPage(), axle.occupiedPage(), axle.resetCmdPage())
+                                    .stream()
+                                    .allMatch(x -> x.owner().equals(axle.healthyPage().owner())),
+                    "axle inputs");
             page(d, axle.resetCmdPage());
         }
         d.coils().forEach((key, winding) -> winding(d, key, winding, true));
@@ -273,7 +353,28 @@ final class RelayPlanCodec {
                     "sheet identity");
     }
 
+    static RelayPlan.Site terminal(RelayPlan.Definition d, ChannelKey channel) {
+        var id = channel.local().terminalId();
+        var site =
+                d.sites().values().stream()
+                        .filter(
+                                s ->
+                                        s.gate() != null
+                                                && s.gate().terminal() != null
+                                                && s.gate().terminal().id().equals(id))
+                        .findFirst()
+                        .orElseThrow();
+        require(
+                site.profile() != null
+                        && site.profile().problem().isEmpty()
+                        && site.profile().outside()
+                        && d.terminals().contains(id.toString()),
+                "terminal profile");
+        return site;
+    }
+
     private static void channel(ChannelKey channel) {
+        if (channel != null && channel.local() != null) return;
         require(
                 channel != null
                         && channel.dimension() != null

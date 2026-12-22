@@ -185,7 +185,8 @@ public final class RelayPlan {
             List<InterlockingPlan.JointEnd> ends,
             SurveyRails.Point joint,
             int machineSlot,
-            boolean inverted) {
+            boolean inverted,
+            StationDesign.Profile profile) {
         Site {
             ends = List.copyOf(ends);
         }
@@ -211,6 +212,8 @@ public final class RelayPlan {
             boolean intoIntervalPositive,
             Page healthyPage,
             Page clearPage,
+            Page occupiedPage,
+            UUID headId,
             Page resetCmdPage) {}
 
     record Definition(
@@ -258,6 +261,7 @@ public final class RelayPlan {
     final int racks;
     final CircuitNetwork network;
     final Map<String, Site> sites;
+    final List<Site> outsidePorts;
     final Map<String, ObjectSchema> schemas;
     final Map<String, List<String>> recipients;
     final Map<String, Td5Layout.Element> panelElements;
@@ -292,7 +296,8 @@ public final class RelayPlan {
                                     p.plan.jointEnds(id),
                                     p.plan.jointLocations.get(id),
                                     p.plan.machineSlots.getOrDefault(id, 0),
-                                    p.inverted(id)));
+                                    p.inverted(id),
+                                    p.station.ends.containsKey(id) ? p.station.profile(id) : null));
                     schemas.put(id, p.schema(id));
                     recipients.put(id, List.copyOf(p.codeRecipients(id)));
                     names.put(id, p.name(id));
@@ -354,6 +359,10 @@ public final class RelayPlan {
         racks = d.racks;
         network = CircuitNetwork.frozen(d.network);
         sites = ordered(d.sites);
+        outsidePorts =
+                sites.values().stream()
+                        .filter(site -> site.profile() != null && site.profile().outside())
+                        .toList();
         schemas = ordered(d.schemas);
         recipients = lists(d.recipients);
         panelElements = ordered(d.panelElements);

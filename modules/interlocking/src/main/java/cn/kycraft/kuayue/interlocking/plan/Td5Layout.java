@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.interlocking.plan;
 
-import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key;
@@ -120,7 +119,24 @@ public record Td5Layout(
 
     public enum BlockKind {
         SEMI,
-        STATION
+        D64_AUX,
+        STATION,
+        FB,
+        JB,
+        FB_MONITOR,
+        JB_MONITOR;
+
+        public boolean d64() {
+            return this == SEMI || this == D64_AUX || this == STATION;
+        }
+
+        public boolean send() {
+            return this == FB || this == FB_MONITOR;
+        }
+
+        public boolean axle() {
+            return this != SEMI && this != FB && this != JB;
+        }
     }
 
     public static class Limit extends IllegalArgumentException {

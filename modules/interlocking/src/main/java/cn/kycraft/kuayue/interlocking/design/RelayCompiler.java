@@ -56,12 +56,13 @@ final class RelayCompiler {
 
     RelayCompiler(InterlockingProject p) {
         project = p;
+        TerminalPorts.validate(p, true);
         panels = List.copyOf(p.edits.panels.values());
         for (var d : p.plan.devices.values())
             if ((d.kind() == Kind.TRACK
                             || d.kind() == Kind.POINTS
                             || d.kind() == Kind.SIGNAL
-                            || d.kind() == Kind.AXLE_COUNTER)
+                            || d.kind() == Kind.TERMINAL)
                     && !p.plan.external.contains(d.id())) terminals.add(d.id());
         for (var k : p.pages()) {
             var m = p.definition(k);
@@ -83,6 +84,7 @@ final class RelayCompiler {
                             supply.put(s, build(s.owner(), g, s.node(), true, new HashMap<>()));
                         });
         compileExternalBindings();
+        publishApproaches();
         compileAxleBindings();
         while (!deferred.isEmpty()) {
             var k = deferred.iterator().next();
@@ -108,6 +110,35 @@ final class RelayCompiler {
         arrange();
         expressions.clear();
         reads.clear();
+    }
+
+    /** The office owning the approach track publishes its measured occupancy at the cut. */
+    private void publishApproaches() {
+        var p = project;
+        var dimensions = new HashMap<String, String>();
+        for (var sheet : p.sheets) dimensions.put(sheet.id().toString(), sheet.dimension());
+        var published = new HashSet<ChannelKey>();
+        for (var entry : p.plan.signals.entrySet()) {
+            if (!entry.getValue().entry()) continue;
+            var site = p.plan.sites.get(entry.getKey());
+            if (site == null) continue;
+            for (var leg : p.bus.topology.legs(site).values()) {
+                var span = p.plan.spans.get(leg.span());
+                if (p.plan.areaKinds.get(span.area()) != AreaKind.INTERVAL
+                        || !terminals.contains(span.track())) continue;
+                var dim = dimensions.get(span.area());
+                var channel =
+                        ChannelKey.approach(
+                                dim == null || dim.isBlank() ? "minecraft:overworld" : dim,
+                                entry.getValue().point().key());
+                if (!published.add(channel)) continue;
+                var page = new Page(span.track(), "占用");
+                reads.merge(page, 1, Integer::sum);
+                pendingWrites.add(
+                        new PendingWrite(
+                                page, channel, span.track(), span.track(), Expr.read(page)));
+            }
+        }
     }
 
     private void compileExternalBindings() {
@@ -157,33 +188,31 @@ final class RelayCompiler {
     private void compileAxleBindings() {
         var p = project;
         for (var e : p.station.ends.values()) {
-            if (!p.station.manages(e.area())
-                    || p.station.profile(e.gate()).block() != StationDesign.Block.STATION) continue;
-            String axleId = p.station.axleCounter(e.gate());
-            if (axleId.isEmpty() || !p.objects.containsKey(axleId)) continue;
+            if (!p.station.manages(e.area()) || !p.station.profile(e.gate()).axle()) continue;
+            var terminal = p.station.terminal(e.gate());
+            if (terminal == null || terminal.head() == null)
+                throw new IllegalArgumentException("缺本站计轴接线");
+            int before = axleBindings.size();
             for (var entry : p.edits.externalBindings.entrySet()) {
-                var binding = entry.getValue();
-                if (binding.subscribe()
-                        || binding.publish()
-                        || !axleId.equals(binding.terminalDevice())) continue;
+                var channel = entry.getValue().channel();
+                if (channel.local() == null
+                        || channel.local().port() != ChannelKey.Port.AXLE
+                        || !channel.local().terminalId().equals(terminal.id())) continue;
                 var page = Page.parse(entry.getKey());
                 if (!page.member().equals("#axleHealthy")) continue;
-                var inst = p.edits.instances.get(page.owner());
-                if (inst == null) continue;
-                var tpl = p.edits.templates.get(inst.template());
-                if (tpl == null || !tpl.id.equals("AZB")) continue;
-                var clearPage = new Page(page.owner(), "#axleClear");
-                var resetCmdPage = new Page(page.owner(), "@RST_CMD");
+                var owner = page.owner();
                 axleBindings.add(
                         new AxleBinding(
-                                binding.channel(),
-                                axleId,
-                                p.station.axleIntoIntervalPositive(e.gate(), axleId),
+                                channel,
+                                terminal.id().toString(),
+                                terminal.intoPositive(),
                                 page,
-                                clearPage,
-                                resetCmdPage));
-                break;
+                                new Page(owner, "#axleClear"),
+                                new Page(owner, "#axleOccupied"),
+                                terminal.head().id(),
+                                new Page(owner, "@RST_CMD")));
             }
+            if (axleBindings.size() != before + 1) throw new IllegalArgumentException("计轴柜缺失或重复");
         }
     }
 
@@ -311,6 +340,10 @@ final class RelayCompiler {
         reads.merge(k, 1, Integer::sum);
         var pin = p.combinations.inputs.get(k.id());
         var ext = p.edits.externalBindings.get(k.id());
+        if (pin != null
+                && ext != null
+                && ext.channel().local() != null
+                && ext.channel().local().port() == ChannelKey.Port.AXLE) return Expr.read(k);
         if (pin != null && ext != null && ext.subscribe()) {
             externalReads.putIfAbsent(
                     k,
@@ -499,7 +532,16 @@ final class RelayCompiler {
         order.sort(
                 Comparator.<String, ZoneSlot>comparing(s -> zones.getOrDefault(s, fallback))
                         .thenComparingInt(
-                                s -> code(s).equals("F") ? 0 : code(s).equals("DY") ? 1 : 2)
+                                s -> {
+                                    var name = project.combinations.templateCode(s);
+                                    if (name.equals("F")) return 0;
+                                    if (name.equals("DY")) return 1;
+                                    return name.startsWith("64D_")
+                                                    || name.startsWith("64F_")
+                                                    || name.equals("JZ")
+                                            ? 2
+                                            : 3;
+                                })
                         .thenComparing(project::name)
                         .thenComparing(s -> s));
         var space = new ArrayList<Integer>();

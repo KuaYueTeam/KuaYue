@@ -178,12 +178,6 @@ final class Td5View extends UIElement {
                         return;
                     }
                     if (previous.station.areas.containsKey(k)) {
-                        ui.edit(() -> {
-                            var list = ui.project.station.data.managedAreas;
-                            var id = UUID.fromString(k);
-                            list.remove(id);
-                            list.addFirst(id);
-                        });
                         ui.desk.reset();
                         ui.select(k);
                         ui.canvas.reset();

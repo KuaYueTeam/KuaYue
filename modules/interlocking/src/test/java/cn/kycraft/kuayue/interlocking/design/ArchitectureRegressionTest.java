@@ -89,7 +89,7 @@ class ArchitectureRegressionTest {
         }
         var corruptSource = encoded.copy();
         corruptSource.putString("Source", "not an authoring document");
-        assertEquals(plan.coils, RelayPlanCodec.decode(corruptSource).coils);
+        assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(corruptSource));
         encoded.remove("Source");
         var restored = RelayPlanCodec.decode(encoded);
         assertEquals(plan.list, restored.list);

@@ -20,6 +20,10 @@ public class StationEntryBlockEntity extends SmartBlockEntity {
         super(SignalModule.STATION_ENTRY.getBlockEntity().getEntry(), blockPos, state);
     }
 
+    public StationEntry signal() {
+        return edgePoint.getEdgePoint();
+    }
+
     @Override
     public void addBehaviours(List<BlockEntityBehaviour> list) {
         list.add(

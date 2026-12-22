@@ -235,7 +235,9 @@ public final class QingheTurnoutGameTest {
                         source.sheets.getFirst(),
                         source.plan,
                         source.edits.names,
-                        source.edits.paired);
+                        source.edits.paired,
+                        null,
+                        java.util.Map.of());
         source.edits.panels.put(board.area(), board);
         var wired = new InterlockingProject(source.sheets, source.edits);
         Td5Wiring.connect(wired, board);

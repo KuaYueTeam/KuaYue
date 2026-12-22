@@ -148,8 +148,26 @@ public final class SurveyDocumentCodec {
                 t.contains("Source") ? reference(t.getCompound("Source")) : null);
     }
 
+    public static CompoundTag terminal(Terminal x) {
+        var t = new CompoundTag();
+        t.putUUID("Id", x.id());
+        t.putUUID("Gate", x.gate());
+        if (x.head() != null) t.put("Head", axleCounter(x.head()));
+        t.putBoolean("IntoPositive", x.intoPositive());
+        return t;
+    }
+
+    public static Terminal terminal(CompoundTag t) {
+        return new Terminal(
+                t.getUUID("Id"),
+                t.getUUID("Gate"),
+                t.contains("Head") ? axleCounter(t.getCompound("Head")) : null,
+                t.getBoolean("IntoPositive"));
+    }
+
     static CompoundTag gate(Gate g) {
         var t = point(g.point());
+        if (g.terminal() != null) t.put("Terminal", terminal(g.terminal()));
         t.putString("Kind", g.kind().name());
         t.putBoolean("Forward", g.forward());
         t.putUUID("Id", g.id());
@@ -171,7 +189,8 @@ public final class SurveyDocumentCodec {
                 t.getString("Number"),
                 t.contains("Installation")
                         ? SignalConfigurationCodec.read(t.getCompound("Installation"))
-                        : null);
+                        : null,
+                t.contains("Terminal") ? terminal(t.getCompound("Terminal")) : null);
     }
 
     public static CompoundTag rails(SurveyRails map) {
@@ -435,7 +454,7 @@ public final class SurveyDocumentCodec {
 
     public static CompoundTag encode(SurveyDocument d) {
         var t = new CompoundTag();
-        t.putInt("Version", 3);
+        t.putInt("Version", 4);
         uuid(t, "SheetId", d.id);
         uuid(t, "StationId", d.station);
         if (!d.name.isEmpty()) t.putString("Name", d.name);
@@ -473,7 +492,7 @@ public final class SurveyDocumentCodec {
     }
 
     public static SurveyDocument decode(CompoundTag t) {
-        if (t.getInt("Version") != 3)
+        if (t.getInt("Version") != 4)
             throw new IllegalArgumentException(
                     "Unsupported survey document version " + t.getInt("Version"));
         var d = new SurveyDocument();

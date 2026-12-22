@@ -164,6 +164,7 @@ final class DesignModes {
     }
 
     private void mode(Mode next) {
+        if (active == Mode.TEST && next != Mode.TEST) ui.trial.leaveTrial();
         if (next == Mode.TEST) previous = active;
         active = next;
         ui.testing = next == Mode.TEST;

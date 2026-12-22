@@ -9,26 +9,25 @@ import java.util.*;
 
 /** Authoring records live in Edits. The survey remains usable even without a neighbouring sheet. */
 public final class StationDesign {
-    public enum Block {
-        UNKNOWN("未指定闭塞制式"),
-        SEMI("半自动闭塞"),
-        STATION("自动站间闭塞"),
-        THREE("三显示自动闭塞"),
-        FOUR("四显示自动闭塞");
+    public enum BlockEquipment {
+        UNKNOWN("未指定制式"),
+        D64("64D"),
+        F64("64F"),
+        AUTO_THREE("三显示自动闭塞"),
+        AUTO_FOUR("四显示自动闭塞");
         public final String title;
 
-        Block(String title) {
+        BlockEquipment(String title) {
             this.title = title;
         }
 
         public boolean automatic() {
-            return this == THREE || this == FOUR;
+            return this == AUTO_THREE || this == AUTO_FOUR;
         }
     }
-
     public enum Use {
         UNKNOWN("未定行别"),
-        BOTH("单线双向"),
+        BOTH("双向"),
         IN("正向接车"),
         OUT("正向发车");
         public final String title;
@@ -38,8 +37,111 @@ public final class StationDesign {
         }
     }
 
-    public record Profile(Block block, boolean reverse, boolean minor) {
-        public static final Profile EMPTY = new Profile(Block.UNKNOWN, false, false);
+    public enum LineLayout {
+        UNKNOWN("未选线数"),
+        SINGLE("单线"),
+        DOUBLE("复线");
+        public final String title;
+
+        LineLayout(String title) {
+            this.title = title;
+        }
+    }
+
+    public enum Detection {
+        NONE("无独立检查"),
+        AXLE_COUNTER("计轴"),
+        TRACK_CIRCUIT("轨道电路");
+        public final String title;
+
+        Detection(String title) {
+            this.title = title;
+        }
+    }
+
+    public enum BlockMode {
+        SEMI_AUTOMATIC("半自动"),
+        SEMI_AUTO_RELEASE("人工办理、自动到达复原"),
+        AUTO_INTERSTATION("自动站间闭塞"),
+        AUTOMATIC("自动闭塞");
+        public final String title;
+
+        BlockMode(String title) {
+            this.title = title;
+        }
+    }
+
+    public record Profile(
+            LineLayout layout,
+            Use use,
+            BlockEquipment equipment,
+            Detection detection,
+            BlockMode mode,
+            boolean reverse,
+            boolean minor) {
+        public Profile {
+            Objects.requireNonNull(layout);
+            Objects.requireNonNull(use);
+            Objects.requireNonNull(equipment);
+            Objects.requireNonNull(detection);
+            Objects.requireNonNull(mode);
+        }
+
+        public static final Profile EMPTY =
+                new Profile(
+                        LineLayout.UNKNOWN,
+                        Use.UNKNOWN,
+                        BlockEquipment.UNKNOWN,
+                        Detection.NONE,
+                        BlockMode.SEMI_AUTOMATIC,
+                        false,
+                        false);
+
+        public boolean axle() {
+            return detection == Detection.AXLE_COUNTER;
+        }
+
+        public boolean outside() {
+            return equipment == BlockEquipment.D64 || equipment == BlockEquipment.F64;
+        }
+
+        public boolean automaticRequest() {
+            return mode == BlockMode.AUTO_INTERSTATION;
+        }
+
+        public Profile withUse(Use v) {
+            return new Profile(layout, v, equipment, detection, mode, reverse, minor);
+        }
+
+        public String problem() {
+            if (equipment == BlockEquipment.UNKNOWN) return "请选择闭塞制式";
+            if (layout == LineLayout.UNKNOWN) return "请选择单线或复线";
+            if (use == Use.UNKNOWN) return "请指定本站接发方向";
+            if (equipment.automatic())
+                return detection == Detection.TRACK_CIRCUIT && mode == BlockMode.AUTOMATIC
+                        ? ""
+                        : "自动闭塞需轨道电路和自动闭塞办理";
+            if (detection == Detection.TRACK_CIRCUIT) return "64 系列请选无独立检查或计轴";
+            if (equipment == BlockEquipment.F64) {
+                if (layout != LineLayout.DOUBLE || use == Use.BOTH || reverse)
+                    return "64F 仅支持复线正向分工";
+                return mode == BlockMode.SEMI_AUTOMATIC ? "" : "64F 只支持人工办理，计轴仅监测";
+            }
+            if (layout == LineLayout.SINGLE && use != Use.BOTH) return "单线 64D 须按双向组织";
+            if (!axle()) return mode == BlockMode.SEMI_AUTOMATIC ? "" : "自动复原须选计轴";
+            return mode == BlockMode.SEMI_AUTO_RELEASE || automaticRequest()
+                    ? ""
+                    : "64D 计轴须选自动复原或自动站间";
+        }
+
+        public String components() {
+            if (!problem().isEmpty()) return problem();
+            return switch (equipment) {
+                case D64 -> "B1、B2" + (axle() ? "、计轴柜与结合" : "") + (automaticRequest() ? "、B3" : "");
+                case F64 -> (use == Use.OUT ? "FB 发车" : "JB 接车") + (axle() ? "、计轴仅监测" : "");
+                default -> equipment.title + " · 轨道电路";
+            };
+        }
     }
 
     public record End(
@@ -53,13 +155,12 @@ public final class StationDesign {
             String departingBand,
             Use use,
             String interval,
-            String neighbor,
-            String neighborGate,
+            UUID terminalId,
             String issue) {}
 
     public record DirectionGroup(UUID key, String name, List<End> ends) {}
 
-    private record RemoteEnd(String station, String gate) {}
+
 
     public record Route(Map<String, Boolean> guards, Map<String, Boolean> followers) {
         public Route() {
@@ -75,10 +176,9 @@ public final class StationDesign {
         public final List<UUID> managedAreas = new ArrayList<>();
         public Map<String, Route> routes;
         public final Map<String, Profile> profiles = new LinkedHashMap<>();
-        public final Map<String, Use> uses = new LinkedHashMap<>();
+
         public final Map<String, String> lines = new LinkedHashMap<>(),
-                names = new LinkedHashMap<>(),
-                axleCounters = new LinkedHashMap<>();
+                names = new LinkedHashMap<>();
         public final Set<String> singles = new LinkedHashSet<>(),
                 safetyTracks = new LinkedHashSet<>();
         public final Map<String, StationDiff.Fact> baseline = new LinkedHashMap<>();
@@ -91,10 +191,10 @@ public final class StationDesign {
                 routes.forEach((k, v) -> d.routes.put(k, v.copy()));
             }
             d.profiles.putAll(profiles);
-            d.uses.putAll(uses);
+
             d.lines.putAll(lines);
             d.names.putAll(names);
-            d.axleCounters.putAll(axleCounters);
+
             d.singles.addAll(singles);
             d.safetyTracks.addAll(safetyTracks);
             d.baseline.putAll(baseline);
@@ -326,33 +426,17 @@ public final class StationDesign {
                             .toList();
             String departingBand = outgoingBands.size() == 1 ? outgoingBands.getFirst() : "";
             var intervals = intervals(id);
-            var neighbors = new LinkedHashSet<RemoteEnd>();
-            for (var interval : intervals) {
-                var entryPoint = p.plan.boundaryPoint(id, interval);
-                var exitDir = p.plan.directions.get(id).scale(-1);
-                boolean positive =
-                        outgoingPositive(
-                                sheets.get(interval).map(),
-                                entryPoint,
-                                p.plan.signals.get(id).point().edge(),
-                                !p.plan.signals.get(id).forward(),
-                                exitDir);
-                follow(interval, id, positive, area, neighbors, new HashSet<>());
-            }
-            String problem =
-                    intervals.size() > 1 || neighbors.size() > 1
-                            ? "区间衔接不唯一"
-                            : lines.size() > 1 ? "多条正线共用站口" : "";
+            String problem = intervals.size() > 1 ? "区间衔接不唯一" : lines.size() > 1 ? "多条正线共用站口" : "";
             if (intervals.size() == 1 && !lineId.isEmpty()) {
                 var interval = sheets.get(intervals.getFirst());
                 if (!interval.lines().isEmpty()
                         && interval.lines().stream()
                                 .noneMatch(l -> l.id().toString().equals(lineId))) {
                     problem = "区间线路与本站不一致 · " + interval.name();
-                    neighbors.clear();
+
                 }
             }
-            var remote = neighbors.size() == 1 ? neighbors.iterator().next() : null;
+            var terminal = p.plan.signals.get(id).terminal();
             ends.put(
                     id,
                     new End(
@@ -366,8 +450,7 @@ public final class StationDesign {
                             departingBand,
                             use,
                             intervals.size() == 1 ? intervals.getFirst() : "",
-                            remote == null ? "" : remote.station(),
-                            remote == null ? "" : remote.gate(),
+                            terminal == null ? null : terminal.id(),
                             problem));
         }
     }
@@ -375,125 +458,14 @@ public final class StationDesign {
     private List<String> intervals(String gate) {
         return p.plan.boundaries.getOrDefault(gate, List.of()).stream()
                 .distinct()
-                .filter(a -> p.plan.areaKinds.get(a) == InterlockingPlan.AreaKind.INTERVAL)
+                .filter(
+                        a ->
+                                manages(a)
+                                        && p.plan.areaKinds.get(a)
+                                                == InterlockingPlan.AreaKind.INTERVAL)
                 .toList();
     }
 
-    private static net.minecraft.world.phys.Vec3 railDirection(
-            SurveyRails.Rail rail, double at, boolean positive) {
-        double other =
-                positive ? Math.min(rail.hi(), at + 0.1) : Math.max(rail.lo(), at - 0.1);
-        var delta = rail.xyz(other).subtract(rail.xyz(at));
-        return delta.lengthSqr() > SurveyRails.EPS ? delta.normalize() : delta;
-    }
-
-    private static boolean outgoingPositive(
-            SurveyRails map,
-            SurveyRails.Point point,
-            String fromEdge,
-            boolean sameEdgePositive,
-            net.minecraft.world.phys.Vec3 heading) {
-        if (point == null || point.edge().equals(fromEdge)) return sameEdgePositive;
-        Boolean match = findOutgoingPositive(map, point, fromEdge, sameEdgePositive, heading);
-        return match != null ? match : sameEdgePositive;
-    }
-
-    private static Boolean findOutgoingPositive(
-            SurveyRails map,
-            SurveyRails.Point point,
-            String fromEdge,
-            boolean sameEdgePositive,
-            net.minecraft.world.phys.Vec3 heading) {
-        if (point == null) return null;
-        if (point.edge().equals(fromEdge)) {
-            boolean matches =
-                    map.rails.stream()
-                            .anyMatch(
-                                    rail ->
-                                            rail.edge().equals(point.edge())
-                                                    && Math.abs(
-                                                                    (sameEdgePositive
-                                                                                    ? rail.lo()
-                                                                                    : rail.hi())
-                                                                            - point.at())
-                                                            < SurveyRails.EPS);
-            return matches ? sameEdgePositive : null;
-        }
-        if (heading.lengthSqr() <= SurveyRails.EPS) return null;
-        Boolean best = null;
-        double bestDot = 0;
-        for (var rail : map.rails) {
-            if (!rail.edge().equals(point.edge())) continue;
-            for (boolean positive : List.of(true, false)) {
-                double end = positive ? rail.lo() : rail.hi();
-                if (Math.abs(end - point.at()) >= SurveyRails.EPS) continue;
-                double dot = heading.dot(railDirection(rail, point.at(), positive));
-                if (dot > bestDot) {
-                    bestDot = dot;
-                    best = positive;
-                }
-            }
-        }
-        return best;
-    }
-
-    private static net.minecraft.world.phys.Vec3 legDirection(
-            SurveyRails map, SurveyRails.Leg leg) {
-        double lo = Math.min(leg.from(), leg.to()), hi = Math.max(leg.from(), leg.to());
-        for (var rail : map.rails) {
-            if (!rail.edge().equals(leg.edge())
-                    || lo < rail.lo() - SurveyRails.EPS
-                    || hi > rail.hi() + SurveyRails.EPS) continue;
-            boolean positive = leg.to() > leg.from();
-            double prev =
-                    positive
-                            ? Math.max(lo, leg.to() - 0.1)
-                            : Math.min(hi, leg.to() + 0.1);
-            var delta = rail.xyz(leg.to()).subtract(rail.xyz(prev));
-            return delta.lengthSqr() > SurveyRails.EPS ? delta.normalize() : delta;
-        }
-        return net.minecraft.world.phys.Vec3.ZERO;
-    }
-
-    private void follow(
-            String interval,
-            String incoming,
-            boolean positive,
-            String home,
-            Set<RemoteEnd> neighbors,
-            Set<String> seen) {
-        if (!seen.add(interval + "/" + incoming + "/" + positive)) return;
-        for (var e : p.plan.boundaries.entrySet()) {
-            if (!e.getValue().contains(interval) || e.getKey().equals(incoming)) continue;
-            // An interval sheet may contain parallel but disconnected lines.
-            var a = p.plan.boundaryPoint(incoming, interval);
-            var b = p.plan.boundaryPoint(e.getKey(), interval);
-            var map = sheets.get(interval).map();
-            var path = map.betweenBoundaries(a, b, positive);
-            if (path.isEmpty()) continue;
-            var last = path.getLast();
-            boolean lastPositive = last.to() > last.from();
-            var heading = legDirection(map, last);
-            for (String next : e.getValue()) {
-                if (next.equals(home) || next.equals(interval)) continue;
-                var sheet = sheets.get(next);
-                var point = p.plan.boundaryPoint(e.getKey(), next);
-                Boolean nextPositive =
-                        findOutgoingPositive(
-                                sheet.map(), point, last.edge(), lastPositive, heading);
-                if (nextPositive == null) continue;
-                var gate = p.plan.signals.get(e.getKey());
-                if (p.plan.areaKinds.get(next) == InterlockingPlan.AreaKind.STATION) {
-                    if (gate != null && gate.entry())
-                        neighbors.add(new RemoteEnd(next, e.getKey()));
-                } else if (gate == null || gate.division()) {
-                    follow(next, e.getKey(), nextPositive, home, neighbors, seen);
-                }
-            }
-        }
-    }
-
-    /** Bind by surveyed section boundaries, including stocks split by an internal joint. */
     public List<String> stockSignals(String stock) {
         var tracks = p.plan.members.getOrDefault(stock, List.of());
         return p.plan.of(Kind.SIGNAL).stream()
@@ -545,11 +517,13 @@ public final class StationDesign {
     }
 
     public Use use(String id) {
-        return data.uses.getOrDefault(id, ends.get(id).use);
+        return profile(id).use();
     }
 
     public Profile profile(String gate) {
-        return data.profiles.getOrDefault(gate, Profile.EMPTY);
+        return data.profiles.getOrDefault(
+                gate,
+                Profile.EMPTY.withUse(ends.containsKey(gate) ? ends.get(gate).use : Use.UNKNOWN));
     }
 
     public void configure(String id, Profile profile) {
@@ -560,161 +534,43 @@ public final class StationDesign {
         for (var e : group.ends()) data.profiles.put(e.gate(), profile);
     }
 
-    public List<String> axleCandidates(String gate) {
-        var e = ends.get(gate);
+    public SurveyRails.Terminal terminal(String gate) {
         var signal = p.plan.signals.get(gate);
-        if (e == null || signal == null) return List.of();
-        var allowedAreas = new LinkedHashSet<String>();
-        if (manages(e.area())) allowedAreas.add(e.area());
-        if (!e.interval().isBlank() && manages(e.interval())) allowedAreas.add(e.interval());
-        var walkedRails = new LinkedHashSet<SurveyRails.Rail>();
-        var dir = p.plan.directions.get(gate);
-        var outward = dir == null ? null : dir.scale(-1);
-        for (var doc : p.sheets) {
-            var map = doc.map();
-            if (!allowedAreas.contains(doc.id().toString()) || map == null) continue;
-            var start = map.rail(signal.point());
-            if (start == null) continue;
-            // Collect rails outward from the entry signal without crossing turnouts or other signals.
-            var visited = new HashSet<String>();
-            var queue = new ArrayDeque<SurveyRails.Rail>();
-            var startVertex = start.vertex(signal.point().at());
-            for (var r : map.rails) {
-                boolean touches = r.a().equals(startVertex) || r.b().equals(startVertex)
-                        || (r.edge().equals(signal.point().edge())
-                                && signal.point().at() >= r.lo() - SurveyRails.EPS
-                                && signal.point().at() <= r.hi() + SurveyRails.EPS);
-                if (!touches) continue;
-                var dVec = r.xyz(r.hi()).subtract(r.xyz(r.lo()));
-                if (outward != null
-                        && r.edge().equals(signal.point().edge())
-                        && dVec.lengthSqr() > 1e-9) {
-                    boolean incOutward = dVec.dot(outward) > 0;
-                    if (incOutward && signal.point().at() >= r.hi() - SurveyRails.EPS) continue;
-                    if (!incOutward && signal.point().at() <= r.lo() + SurveyRails.EPS) continue;
-                }
-                if (visited.add(r.edge() + "/" + r.lo() + "/" + r.hi())) {
-                    walkedRails.add(r);
-                    queue.add(r);
-                }
-            }
-            while (!queue.isEmpty()) {
-                var r = queue.removeFirst();
-                for (var vertex : List.of(r.a(), r.b())) {
-                    long deg =
-                            map.rails.stream()
-                                    .filter(x -> x.a().equals(vertex) || x.b().equals(vertex))
-                                    .count();
-                    if (deg != 2) continue;
-                    boolean blockedBySignal =
-                            map.gates.stream()
-                                    .anyMatch(
-                                            g ->
-                                                    (g.entry() || g.exit())
-                                                            && !g.point().key().equals(signal.point().key())
-                                                            && (g.point().edge().equals(r.edge())
-                                                                    && vertex.equals(
-                                                                            r.vertex(
-                                                                                    g.point()
-                                                                                            .at()))));
-                    if (blockedBySignal) continue;
-                    for (var next : map.rails) {
-                        if (next == r || !(next.a().equals(vertex) || next.b().equals(vertex)))
-                            continue;
-                        if (next.edge().equals(signal.point().edge())
-                                && signal.point().at() >= next.lo() - SurveyRails.EPS
-                                && signal.point().at() <= next.hi() + SurveyRails.EPS) continue;
-                        if (outward != null) {
-                            var mid = next.xyz((next.lo() + next.hi()) * 0.5);
-                            if (mid.subtract(signal.point().xyz()).dot(outward) < -0.5) continue;
-                        }
-                        if (visited.add(next.edge() + "/" + next.lo() + "/" + next.hi())) {
-                            walkedRails.add(next);
-                            queue.add(next);
-                        }
-                    }
-                }
-            }
-        }
-        var candidates = new ArrayList<String>();
-        for (var entry : p.plan.axlePoints.entrySet()) {
-            String id = entry.getKey();
-            var dev = p.plan.devices.get(id);
-            if (dev == null || !allowedAreas.contains(dev.area())) continue;
-            var pt = entry.getValue().point();
-            boolean near = pt.xyz().distanceToSqr(signal.point().xyz()) <= 2.25;
-            boolean onApproach =
-                    walkedRails.stream()
-                            .anyMatch(
-                                    r -> {
-                                        if (!r.edge().equals(pt.edge())
-                                                || pt.at() < r.lo() - SurveyRails.EPS
-                                                || pt.at() > r.hi() + SurveyRails.EPS)
-                                            return false;
-                                        if (outward != null && r.edge().equals(signal.point().edge()))
-                                            return pt.xyz()
-                                                            .subtract(signal.point().xyz())
-                                                            .dot(outward)
-                                                    >= -1.5;
-                                        return true;
-                                    });
-            if (near || onApproach) candidates.add(id);
-        }
-        candidates.sort(
-                Comparator.comparingDouble(
-                                (String id) ->
-                                        p.plan.devices
-                                                .get(id)
-                                                .point()
-                                                .distanceToSqr(signal.point().xyz()))
-                        .thenComparing(Comparator.naturalOrder()));
-        return List.copyOf(candidates);
+        return signal == null ? null : signal.terminal();
     }
-
-    public String axleCounter(String gate) {
-        var candidates = axleCandidates(gate);
-        if (candidates.size() == 1) return candidates.getFirst();
-        String chosen = data.axleCounters.getOrDefault(gate, "");
-        return candidates.contains(chosen) ? chosen : "";
-    }
-
-    public boolean axleIntoIntervalPositive(String gate, String axleDeviceId) {
-        var ap = p.plan.axlePoints.get(axleDeviceId);
-        var tangent = p.plan.axleTangents.get(axleDeviceId);
-        var dir = p.plan.directions.get(gate);
-        if (ap == null || tangent == null || dir == null) return true;
-        boolean increasingIsOutward = tangent.dot(dir.scale(-1)) > 0;
-        return ap.forward() == increasingIsOutward;
-    }
-
     public String axleProblem(String gate) {
-        if (profile(gate).block() != Block.STATION) return "";
-        var candidates = axleCandidates(gate);
-        if (candidates.isEmpty()) return p.name(gate) + " 未检测到计轴器，请在现场安装后重新测绘";
-        if (candidates.size() > 1 && axleCounter(gate).isEmpty())
-            return p.name(gate) + " 存在多台计轴器，请在站场设计中选择";
+        var a = profile(gate);
+        if (!a.outside()) return "";
+        var t = terminal(gate);
+        if (t == null) return p.name(gate) + " 缺站间外线端子，请在进站机安装后复测";
+        if (a.axle() && t.head() == null) return p.name(gate) + " 端子排未接计轴头，请接线后复测";
+        for (var end : ends.values()) {
+            if (end.gate.equals(gate) || !manages(end.area)) continue;
+            var v = terminal(end.gate);
+            if (v == null) continue;
+            if (v.id().equals(t.id())
+                    || a.axle() && v.head() != null && v.head().id().equals(t.head().id()))
+                return "站口端子或计轴点重复占用";
+        }
         return "";
     }
-
     public String problem(String id) {
         var e = ends.get(id);
+        if (e == null) return "站口不存在";
         if (!e.issue.isEmpty() && (!data.lines.containsKey(id) || e.issue.startsWith("区间")))
             return e.issue;
-        if (profile(id).block == Block.UNKNOWN) return "请选择闭塞制式";
-        if (use(id) == Use.UNKNOWN) return "请指定本站接发方向";
-        var axle = axleProblem(id);
-        if (!axle.isEmpty()) return axle;
-        return "";
+        var why = profile(id).problem();
+        return why.isEmpty() ? axleProblem(id) : why;
     }
 
     String blockedEnd(Way way) {
         if (way.block()) return "";
         if (ends.containsKey(way.from())
-                && profile(way.from()).block != Block.UNKNOWN
+                && profile(way.from()).equipment != BlockEquipment.UNKNOWN
                 && use(way.from()) == Use.OUT
                 && !profile(way.from()).reverse) return way.from();
         if (ends.containsKey(way.to())
-                && profile(way.to()).block != Block.UNKNOWN
+                && profile(way.to()).equipment != BlockEquipment.UNKNOWN
                 && use(way.to()) == Use.IN
                 && !profile(way.to()).reverse) return way.to();
         return "";

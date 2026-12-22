@@ -31,8 +31,6 @@ final class RelayField {
     private final Map<String, LampFeed> feeds = new HashMap<>();
     final Map<String, Object> bound = new HashMap<>();
     private final Map<String, Map<String, Integer>> brightness = new HashMap<>();
-    final Map<String, Integer> axleResetGens = new HashMap<>();
-    private final Map<String, Boolean> prevResetCmd = new HashMap<>();
     boolean rescan = true, lightChanged;
     final Set<String> missing = new HashSet<>();
 
@@ -72,7 +70,7 @@ final class RelayField {
                                 SHUNT_SIGNAL.getEdgePoint().getEntry(),
                                 PASSING_SIGNAL.getEdgePoint().getEntry(),
                                 INSULATOR.getEdgePoint().getEntry(),
-                                AXLE_COUNTER.getEdgePoint().getEntry(),
+                                TERMINAL.getEntry(),
                                 LOGICAL_TURNOUT.getEdgePoint().getEntry())) {
                     for (var point : graph.getPoints(type)) {
                         if (point instanceof LogicalTurnout t && !t.linked(graph)) continue;
@@ -160,6 +158,12 @@ final class RelayField {
                 if (found != null) return null;
                 found = drive;
                 continue;
+            } else if (d.kind() == InterlockingPlan.Kind.TERMINAL) {
+                if (!exact
+                        || !(tep
+                                instanceof
+                                cn.kycraft.kuayue.interlocking.signal.line.InterstationTerminal)
+                        || !tep.id.toString().equals(key)) continue;
             } else if (d.kind() == InterlockingPlan.Kind.AXLE_COUNTER) {
                 if (!(tep instanceof AxleCounter) || !exact) continue;
                 var mark = siteDefinition.joint();
@@ -416,17 +420,6 @@ final class RelayField {
                         (pin, state) -> sim.input(key, flip ? swap(pin) : pin, Value.of(state)));
             }
         }
-        for (var ab : p.axleBindings) {
-            if (!sim.endpoints.containsKey(ab.deviceId())
-                    || missing.contains(ab.deviceId())
-                    || !(bound.get(ab.deviceId()) instanceof AxleCounter)) {
-                sim.input(ab.healthyPage().owner(), ab.healthyPage().member(), Value.OFF);
-                sim.input(ab.clearPage().owner(), ab.clearPage().member(), Value.OFF);
-                sim.input(ab.deviceId(), "计轴正常", Value.OFF);
-                sim.input(ab.deviceId(), "计轴空闲", Value.OFF);
-                sim.input(ab.deviceId(), "计轴占用", Value.ON);
-            }
-        }
         if (mismatchedSignals != null) {
             for (String key : mismatchedSignals) {
                 reset(key);
@@ -473,51 +466,6 @@ final class RelayField {
                                         : 0);
                     }
                 });
-        for (var ab : p.axleBindings) {
-            boolean cmd = sim.memory.get(ab.resetCmdPage().id()) == Value.ON;
-            boolean prev = prevResetCmd.getOrDefault(ab.resetCmdPage().id(), false);
-            prevResetCmd.put(ab.resetCmdPage().id(), cmd);
-            if (cmd && !prev) {
-                axleResetGens.merge(ab.deviceId(), 1, Integer::sum);
-                if (bound.get(ab.deviceId()) instanceof AxleCounter ac) ac.reset();
-                lightChanged = true;
-            }
-        }
-    }
-
-    List<ChannelKey> axleChannels() {
-        if (p.axleBindings.isEmpty()) return List.of();
-        var list = new ArrayList<ChannelKey>(p.axleBindings.size());
-        for (var ab : p.axleBindings) list.add(ab.channel());
-        return list;
-    }
-
-    List<RelayExchange.AxleReading> axleReadings() {
-        if (p.axleBindings.isEmpty()) return List.of();
-        var out = new ArrayList<RelayExchange.AxleReading>(p.axleBindings.size());
-        for (var ab : p.axleBindings) {
-            if (!sim.endpoints.containsKey(ab.deviceId())
-                    || missing.contains(ab.deviceId())
-                    || !(bound.get(ab.deviceId()) instanceof AxleCounter ac)) continue;
-            long inAxles = ab.intoIntervalPositive() ? ac.forward() : ac.reverse();
-            long outAxles = ab.intoIntervalPositive() ? ac.reverse() : ac.forward();
-            int gen = axleResetGens.getOrDefault(ab.deviceId(), 0);
-            out.add(new RelayExchange.AxleReading(ab.channel(), inAxles, outAxles, gen, true));
-        }
-        return out;
-    }
-
-    void deliverAxle(ChannelKey channel, RelayExchange.AxleState state) {
-        for (var ab : p.axleBindings) {
-            if (!ab.channel().equals(channel)) continue;
-            sim.input(ab.healthyPage().owner(), ab.healthyPage().member(), Value.of(state.healthy()));
-            sim.input(ab.clearPage().owner(), ab.clearPage().member(), Value.of(state.clear()));
-            if (sim.endpoints.containsKey(ab.deviceId())) {
-                sim.input(ab.deviceId(), "计轴正常", Value.of(state.healthy()));
-                sim.input(ab.deviceId(), "计轴空闲", Value.of(state.clear()));
-                sim.input(ab.deviceId(), "计轴占用", Value.of(!state.clear()));
-            }
-        }
     }
 
     CompoundTag save() {

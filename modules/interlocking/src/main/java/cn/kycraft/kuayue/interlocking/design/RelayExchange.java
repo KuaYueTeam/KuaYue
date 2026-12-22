@@ -62,6 +62,35 @@ public final class RelayExchange {
             Map<ChannelKey, Value> values,
             List<String> log) {}
 
+    // Valid only for this trial session or this physical transfer. Never encoded.
+    private final Map<UUID, UUID> links = new HashMap<>();
+
+    public void pair(UUID a, UUID b) {
+        if (a == null || b == null || a.equals(b) || links.containsKey(a) || links.containsKey(b))
+            throw new IllegalArgumentException("站间端子必须一一对应");
+        links.put(a, b);
+        links.put(b, a);
+    }
+
+    UUID peer(UUID id) {
+        return links.get(id);
+    }
+
+    void unpair(UUID id) {
+        var other = links.remove(id);
+        if (other != null) links.remove(other);
+    }
+
+    boolean paired() {
+        return !links.isEmpty();
+    }
+
+    private static ChannelKey incoming(ChannelKey key, Map<UUID, UUID> links) {
+        if (key.local() == null) return key;
+        var peer = links.get(key.local().terminalId());
+        return peer == null ? null : key.opposite(peer);
+    }
+
     private final LinkedHashSet<Endpoint> endpoints = new LinkedHashSet<>();
     private Map<ChannelKey, List<Value>> lastContributions = Map.of();
     private Map<ChannelKey, Value> lastValues = Map.of();
@@ -86,13 +115,13 @@ public final class RelayExchange {
 
     /** Executes Phase 1 (Collect) and Phase 2 (Aggregate & Publish) over registered endpoints. */
     public Snapshot transfer() {
-        return transfer(endpoints, true);
+        return transfer(endpoints, true, links);
     }
 
     /** Stateless two-phase transfer for callers managing their own active endpoint list. */
     public static Snapshot transfer(Collection<? extends Endpoint> active) {
         var exchange = new RelayExchange();
-        return exchange.transfer(active, false);
+        return exchange.transfer(active, false, Map.of());
     }
 
     /**
@@ -100,19 +129,35 @@ public final class RelayExchange {
      * aggregated channel inputs, then steps every trial with the same pre-step snapshot.
      */
     public Snapshot stepTrials(List<DesignTrial> trials) {
-        var active = trials.stream().filter(DesignTrial::hasProject).toList();
-        var snap = transfer(active, true);
+        var active = trials.stream().filter(DesignTrial::hasProject).distinct().toList();
+        var snap = transferTrials(active);
         for (var trial : active) trial.stepJoint();
         return snap;
     }
 
-    private Snapshot transfer(Collection<? extends Endpoint> active, boolean trackState) {
+    Snapshot transferTrials(List<DesignTrial> active) {
+        var ports = new HashMap<UUID, StationDesign.Profile>();
+        for (var trial : active) trial.collectPorts(ports);
+        var verified = new HashMap<UUID, UUID>();
+        links.forEach(
+                (id, other) -> {
+                    var a = ports.get(id);
+                    var b = ports.get(other);
+                    if (a != null && b != null && OutsideLines.compatible(a, b))
+                        verified.put(id, other);
+                });
+        return transfer(active, true, verified);
+    }
+
+    private Snapshot transfer(
+            Collection<? extends Endpoint> active, boolean trackState, Map<UUID, UUID> links) {
         // Phase 1: Collect contributions from all active writers before mutating any reader.
         var writes = new LinkedHashMap<ChannelKey, List<Value>>();
         var axles = new LinkedHashMap<ChannelKey, List<AxleReading>>();
         for (var ep : active) {
             for (var w : ep.collectExternalWrites()) {
-                writes.computeIfAbsent(w.channel(), k -> new ArrayList<>()).add(w.value());
+                var key = incoming(w.channel(), links);
+                if (key != null) writes.computeIfAbsent(key, k -> new ArrayList<>()).add(w.value());
             }
             for (var reading : ep.axleReadings()) {
                 axles.computeIfAbsent(reading.channel(), k -> new ArrayList<>()).add(reading);
@@ -137,7 +182,20 @@ public final class RelayExchange {
                 }
             }
             for (var ch : ep.axleChannels()) {
-                ep.deliverAxle(ch, aggregateAxles(axles.getOrDefault(ch, List.of())));
+                var sample = new ArrayList<>(axles.getOrDefault(ch, List.of()));
+                if (ch.local() != null) {
+                    var peer = links.get(ch.local().terminalId());
+                    if (peer != null)
+                        sample.addAll(
+                                axles.getOrDefault(
+                                        ChannelKey.terminal(
+                                                ch.dimension(),
+                                                peer,
+                                                ChannelKey.Port.AXLE,
+                                                ChannelKey.Direction.RX),
+                                        List.of()));
+                }
+                ep.deliverAxle(ch, aggregateAxles(sample));
             }
             epIndex++;
         }
@@ -168,16 +226,6 @@ public final class RelayExchange {
      * forces {@code healthy=false, clear=false} ({@code QZJ↓}).
      */
     public static AxleState aggregateAxles(List<AxleReading> readings) {
-        if (readings.size() < 2) return new AxleState(0, 0, false, false);
-        long net = 0;
-        int gen = readings.getFirst().resetGen();
-        boolean healthy = true;
-        for (var r : readings) {
-            if (!r.healthy() || r.resetGen() != gen) healthy = false;
-            net += r.inAxles() - r.outAxles();
-            gen = Math.max(gen, r.resetGen());
-        }
-        if (!healthy || net < 0) return new AxleState(net, gen, false, false);
-        return new AxleState(net, gen, net == 0, true);
+        return AxleEvaluator.evaluate(readings);
     }
 }

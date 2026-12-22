@@ -31,12 +31,7 @@ public final class Station6502 {
         var job = new Station6502(source, standard);
         try {
             job.build();
-            // Local assembly scopes the track graph, but edits can refer to another sheet.
-            // Resolve those references against the whole book before validating the drawing.
             var drawing = job.p;
-            if (source.sheets.size() > job.managedDocs.size()) {
-                drawing = new InterlockingProject(source.sheets, job.p.edits);
-            }
             var issues = drawing.check();
             require(issues.isEmpty(), String.join("\n", issues.stream().limit(10).toList()));
             return new Drawing(drawing, job.firstBus);
@@ -89,7 +84,6 @@ public final class Station6502 {
     private final List<SurveyDocument> managedDocs;
     private final List<SurveyDocument> stationDocs;
     private final InterlockingProject.Edits edits;
-    private final Map<String, String> neighborChannelKeys = new LinkedHashMap<>();
     private final Map<String, List<String>> approachTracks = new LinkedHashMap<>();
     private Td5Layout panel;
     private String currentArea = "";
@@ -144,12 +138,6 @@ public final class Station6502 {
         plan = p.plan;
         for (var e : src.station.ends.values()) {
             if (!p.station.manages(e.area())) continue;
-            if (!e.neighborGate().isBlank()) {
-                var neighbor = src.plan.signals.get(e.neighborGate());
-                if (neighbor != null)
-                    neighborChannelKeys.put(
-                            e.gate(), neighbor.point().key() + (neighbor.forward() ? "+" : "-"));
-            }
             var site = src.plan.sites.get(e.gate());
             if (site != null) {
                 var tracks = new LinkedHashSet<String>();
@@ -477,6 +465,31 @@ public final class Station6502 {
         return t;
     }
 
+    // A buffer stop has no opposing buttons, route or through exit. Terminate
+    // their contacts at rest without inventing a second signal or a second F.
+    private CombinationTemplate stub(String code, String name) {
+        var t = library.get(code).copy();
+        t.uuid = key(t.uuid + "/stub");
+        String ref = slot(t, name);
+        t.searches.remove(ref);
+        t.opposite.remove(ref);
+        t.roles.remove(ref);
+        t.interfaces.remove(ref);
+        for (var graph : t.graphs.values())
+            graph.nodes.replaceAll(
+                    n -> {
+                        if (n.op != LogicGraph.Op.READ || !ref.equals(n.target)) return n;
+                        return new LogicGraph.Node(
+                                n.id,
+                                "@ZCJ".equals(n.port) ? LogicGraph.Op.TRUE : LogicGraph.Op.FALSE,
+                                "",
+                                "",
+                                n.x,
+                                n.y);
+                    });
+        return t;
+    }
+
     private String box(String code, String name, String... links) {
         return box(library.get(code), code, name, links);
     }
@@ -606,12 +619,24 @@ public final class Station6502 {
             stockTracks.add(track);
             var exit = p.station.stockSignals(id);
             require(
-                    exit.size() == 2
-                            && !plan.sites.get(exit.getFirst()).equals(plan.sites.get(exit.getLast()))
-                            && plan.directions
+                    exit.size() == 1
+                                    && plan.ways.values().stream()
+                                            .anyMatch(
+                                                    w ->
+                                                            plan.signals.get(w.from()).entry()
+                                                                    && w.to().equals(
+                                                                                    exit.getFirst())
+                                                                    && w.tracks()
+                                                                            .getLast()
+                                                                            .equals(track))
+                            || exit.size() == 2
+                                    && !plan.sites
                                             .get(exit.getFirst())
-                                            .dot(plan.directions.get(exit.getLast()))
-                                    < 0,
+                                            .equals(plan.sites.get(exit.getLast()))
+                                    && plan.directions
+                                                    .get(exit.getFirst())
+                                                    .dot(plan.directions.get(exit.getLast()))
+                                            < 0,
                     "股道两端");
             byStock.put(track, exit);
             for (var x : exit) require(stockByExit.put(x, track) == null, "多股共用出站");
@@ -945,18 +970,30 @@ public final class Station6502 {
         for (var s : through.keySet()) {
             current = s;
             var fId = f.get(zoneOf(s).id());
-            var y =
-                    box(
-                            "YX",
-                            "YX " + gate(s),
-                            "host",
-                            s,
-                            "main",
-                            head.get(s),
-                            "F",
-                            fId,
-                            "through",
-                            head.get(through.get(s)));
+            boolean deadEnd = byStock.get(stockByExit.get(through.get(s))).size() == 1;
+            String y =
+                    deadEnd
+                            ? box(
+                                    stub("YX", "through"),
+                                    "YX",
+                                    "YX " + gate(s),
+                                    "host",
+                                    s,
+                                    "main",
+                                    head.get(s),
+                                    "F",
+                                    fId)
+                            : box(
+                                    "YX",
+                                    "YX " + gate(s),
+                                    "host",
+                                    s,
+                                    "main",
+                                    head.get(s),
+                                    "F",
+                                    fId,
+                                    "through",
+                                    head.get(through.get(s)));
             mount(y, s, "", "");
             var light =
                     box("ENTRY_LIGHT", "进站点灯 " + gate(s), "signal", s, "LXZ", head.get(s), "YX", y);
@@ -969,6 +1006,7 @@ public final class Station6502 {
             var code = dual.contains(s) ? "2LXF" : "1LXF";
             var id =
                     box(
+                            byStock.get(z).size() == 1 ? stub(code, "opposite") : library.get(code),
                             code,
                             code + " " + gate(s),
                             "host",
@@ -998,18 +1036,32 @@ public final class Station6502 {
             else box("EXIT_LIGHT", "出站点灯 " + gate(s), "signal", s, "LXZ", head.get(s), "L", l);
         }
         for (var halves : byStock.values())
-            for (int j = 0; j < 2; j++)
-                pair(aux.get(halves.get(j)), "opposite", aux.get(halves.get(1 - j)));
+            if (halves.size() == 2)
+                for (int j = 0; j < 2; j++)
+                    pair(aux.get(halves.get(j)), "opposite", aux.get(halves.get(1 - j)));
     }
 
     static Map<String, Td5Layout.BlockKind> blockModes(InterlockingProject p, String area) {
         var modes = new LinkedHashMap<String, Td5Layout.BlockKind>();
         for (var e : p.station.ends.values()) {
             if (!area.equals(e.area()) || !p.station.manages(area)) continue;
-            var b = p.station.profile(e.gate()).block();
-            if (b == StationDesign.Block.SEMI) modes.put(e.gate(), Td5Layout.BlockKind.SEMI);
-            else if (b == StationDesign.Block.STATION)
-                modes.put(e.gate(), Td5Layout.BlockKind.STATION);
+            var a = p.station.profile(e.gate());
+            if (!a.outside()) continue;
+            var kind =
+                    a.equipment() == StationDesign.BlockEquipment.D64
+                            ? a.automaticRequest()
+                                    ? Td5Layout.BlockKind.STATION
+                                    : a.axle()
+                                            ? Td5Layout.BlockKind.D64_AUX
+                                            : Td5Layout.BlockKind.SEMI
+                            : a.use() == StationDesign.Use.OUT
+                                    ? a.axle()
+                                            ? Td5Layout.BlockKind.FB_MONITOR
+                                            : Td5Layout.BlockKind.FB
+                                    : a.axle()
+                                            ? Td5Layout.BlockKind.JB_MONITOR
+                                            : Td5Layout.BlockKind.JB;
+            modes.put(e.gate(), kind);
         }
         return modes;
     }
@@ -1083,21 +1135,22 @@ public final class Station6502 {
             var blockUnits = new LinkedHashMap<String, StationWiring6502.BlockUnit>();
             for (var entry : modes.entrySet()) {
                 String g = entry.getKey();
-                if (entry.getValue() == Td5Layout.BlockKind.SEMI) {
-                    require(
-                            library.containsKey("64D_B1") && library.containsKey("64D_B2"),
-                            "尚未载入内置 64D 半自动闭塞组合");
-                    var b1 = box("64D_B1", "64D B1 " + gate(g));
-                    var b2 = box("64D_B2", "64D B2 " + gate(g));
-                    pair(b1, "B2", b2);
-                    pair(b2, "B1", b1);
-                    blockUnits.put(g, new StationWiring6502.BlockUnit(Td5Layout.BlockKind.SEMI, b1, b2));
+                var kind = entry.getValue();
+                String primary, secondary = "", b3 = "", axle = "";
+                if (kind.d64()) {
+                    primary = box("64D_B1", "64D B1 " + gate(g));
+                    secondary = box("64D_B2", "64D B2 " + gate(g));
+                    pair(primary, "B2", secondary);
+                    pair(secondary, "B1", primary);
+                    if (kind == Td5Layout.BlockKind.STATION)
+                        b3 = box("64D_B3", "64D B3 " + gate(g));
                 } else {
-                    require(library.containsKey("AZB"), "尚未载入内置 AZB 计轴自动站间闭塞组合");
-                    var azb = box("AZB", "AZB " + gate(g));
-                    blockUnits.put(
-                            g, new StationWiring6502.BlockUnit(Td5Layout.BlockKind.STATION, azb, ""));
+                    String part = kind.send() ? "FB" : "JB";
+                    primary = box("64F_" + part, "64F " + part + " " + gate(g));
                 }
+                if (kind.axle()) axle = box("JZ", "计轴柜 " + gate(g));
+                blockUnits.put(
+                        g, new StationWiring6502.BlockUnit(kind, primary, secondary, b3, axle));
             }
             p.rebuild();
             current = "";
@@ -1112,7 +1165,6 @@ public final class Station6502 {
                     insideShunts,
                     shuntLights,
                     blockUnits,
-                    neighborChannelKeys,
                     approachTracks);
         }
         if (!stationDocs.isEmpty()) p.rebuild();

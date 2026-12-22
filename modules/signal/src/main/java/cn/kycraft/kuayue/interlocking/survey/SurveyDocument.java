@@ -50,6 +50,101 @@ public final class SurveyDocument {
         return stocks.stream().map(Stock::copy).toList();
     }
 
+    /**
+     * Detach atlas routing decisions before any interlocking edits, history or print data are
+     * created.
+     */
+    public static List<SurveyDocument> localDrawings(List<SurveyDocument> papers) {
+        var local = papers.stream().map(SurveyDocument::copy).toList();
+        if (local.stream().allMatch(x -> x.id != null && x.map != null)) {
+            var byId = new HashMap<UUID, SurveyDocument>();
+            local.forEach(x -> byId.put(x.id, x));
+            for (var part : SavedIntervalRoutes.parts(papers)) {
+                var sheet = byId.get(part.sheetId());
+                if (sheet != null
+                        && sheet.station == null
+                        && sheet.routes.stream().noneMatch(r -> r.id().equals(part.source().id())))
+                    sheet.routes.add(part.source().copy());
+            }
+        }
+        for (var x : local) {
+            x.routes.forEach(r -> r.declarations.clear());
+            x.selection = new Selection();
+            var map = x.map;
+            if (map == null) continue;
+            // The reverse face of an entry on an interval drawing is a cut, not
+            // equipment of this office. Keep geometry but no station identity.
+            var gates =
+                    map.gates.stream()
+                            .map(
+                                    g -> {
+                                        if (!g.entry()
+                                                || map.rails.stream()
+                                                        .anyMatch(
+                                                                r ->
+                                                                        r.edge()
+                                                                                        .equals(
+                                                                                                g.point()
+                                                                                                        .edge())
+                                                                                && g.point().at()
+                                                                                        >= r.lo()
+                                                                                                - SurveyRails
+                                                                                                        .EPS
+                                                                                && g.point().at()
+                                                                                        <= r.hi()
+                                                                                                + SurveyRails
+                                                                                                        .EPS
+                                                                                && (g.forward()
+                                                                                        ? g.point()
+                                                                                                        .at()
+                                                                                                < r
+                                                                                                                .hi()
+                                                                                                        - SurveyRails
+                                                                                                                .EPS
+                                                                                        : g.point()
+                                                                                                        .at()
+                                                                                                > r
+                                                                                                                .lo()
+                                                                                                        + SurveyRails
+                                                                                                                .EPS)))
+                                            return g;
+                                        var id =
+                                                UUID.nameUUIDFromBytes(
+                                                        (x.dimension
+                                                                        + "/cut/"
+                                                                        + g.point().key()
+                                                                        + "/"
+                                                                        + g.forward())
+                                                                .getBytes(
+                                                                        java.nio.charset
+                                                                                .StandardCharsets
+                                                                                .UTF_8));
+                                        return new SurveyRails.Gate(
+                                                g.point(),
+                                                g.forward(),
+                                                g.kind(),
+                                                id,
+                                                "界" + id.toString().substring(0, 6));
+                                    })
+                            .toList();
+            if (!gates.equals(map.gates))
+                x.map =
+                        new SurveyRails(
+                                map.rails,
+                                gates,
+                                map.insulators,
+                                map.turns,
+                                map.forks,
+                                map.divisions,
+                                map.axleCounters);
+        }
+        return local;
+    }
+
+    public boolean hasDeclarations() {
+        return routes.stream().anyMatch(r -> !r.declarations.isEmpty());
+    }
+
     public SurveyDocument copy() {
         var d = new SurveyDocument();
         d.id = id;

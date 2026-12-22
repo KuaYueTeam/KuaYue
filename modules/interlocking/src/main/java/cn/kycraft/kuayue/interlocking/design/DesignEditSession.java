@@ -41,7 +41,7 @@ public final class DesignEditSession {
     }
 
     private Snapshot snapshot() {
-        return new Snapshot(project.sheets, project.edits.copy());
+        return new Snapshot(project.available, project.edits.copy());
     }
 
     private void restore(Snapshot snapshot) {

@@ -1,0 +1,137 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import static cn.kycraft.kuayue.interlocking.design.ChannelKey.*;
+import static cn.kycraft.kuayue.interlocking.design.StationDesign.*;
+
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
+
+import java.util.*;
+
+/** Fixed pin assignments prevent an ordinary field contact from impersonating an outside line. */
+final class TerminalPorts {
+    private record Pin(String template, String member, Port port, Direction direction) {}
+
+    private static List<Pin> expected(Profile profile) {
+        var pins = new ArrayList<Pin>();
+        if (profile.equipment() == BlockEquipment.D64) {
+            for (boolean pos : List.of(true, false)) {
+                var port = pos ? Port.POS : Port.NEG;
+                var name = pos ? "#linePos" : "#lineNeg";
+                pins.add(new Pin("64D_B1", name + "Out", port, Direction.TX));
+                pins.add(new Pin("64D_B2", name + "In", port, Direction.RX));
+            }
+        } else {
+            boolean send = profile.use() == Use.OUT;
+            String type = send ? "64F_FB" : "64F_JB";
+            pins.add(new Pin(type, "#lineOut", send ? Port.DEPART : Port.RESTORE, Direction.TX));
+            pins.add(new Pin(type, "#lineIn", send ? Port.RESTORE : Port.DEPART, Direction.RX));
+        }
+        if (profile.axle())
+            for (String s : List.of("#axleHealthy", "#axleClear", "#axleOccupied"))
+                pins.add(new Pin("JZ", s, Port.AXLE, Direction.RX));
+        return pins;
+    }
+
+    static void validate(InterlockingProject p, boolean compiled) {
+        var remaining = new HashMap<UUID, List<Pin>>();
+        var dimensions = new HashMap<UUID, String>();
+        var heads = new HashSet<UUID>();
+        for (var end : p.station.ends.values()) {
+            var profile = p.station.profile(end.gate());
+            if (!profile.outside()) continue;
+            String issue = p.station.problem(end.gate());
+            if (!issue.isEmpty()) throw new IllegalArgumentException(issue);
+            var t = p.station.terminal(end.gate());
+            if (remaining.putIfAbsent(t.id(), expected(profile)) != null
+                    || profile.axle() && !heads.add(t.head().id()))
+                throw new IllegalArgumentException("重复端子或计轴头");
+            for (var sheet : p.sheets)
+                if (sheet.id().toString().equals(end.area()))
+                    dimensions.put(
+                            t.id(),
+                            sheet.dimension().isBlank()
+                                    ? "minecraft:overworld"
+                                    : sheet.dimension());
+        }
+        var owners = new HashMap<String, UUID>();
+        for (var entry : p.edits.externalBindings.entrySet()) {
+            var binding = entry.getValue();
+            var ch = binding.channel();
+            var local = ch.local();
+            var page = Page.parse(entry.getKey());
+            String code = p.combinations.templateCode(page.owner());
+            if (local == null) {
+                if ((code.startsWith("64D_") || code.startsWith("64F_") || code.equals("JZ"))
+                        && !(page.member().equals("#approach")
+                                && binding.subscribe()
+                                && !binding.publish()
+                                && binding.requireLinked()
+                                && "field:接近占用".equals(ch.slot())))
+                    throw new IllegalArgumentException("闭塞端子不能改接公共输入");
+                continue;
+            }
+            boolean driven =
+                    p.combinations.drivers.getOrDefault(page, List.of()).stream()
+                            .anyMatch(
+                                    driver -> {
+                                        var output = p.graph(driver).output();
+                                        int slot = output.bindings.indexOf(page.member());
+                                        return slot >= 0 && output.sources.get(slot) != 0;
+                                    });
+            UUID id = local.terminalId();
+            var pins = remaining.get(id);
+            var assigned = owners.putIfAbsent(page.owner(), id);
+            if (pins == null
+                    || assigned != null && !assigned.equals(id)
+                    || !ch.dimension().equals(dimensions.get(id))
+                    || !p.combinations.inputs.containsKey(entry.getKey())
+                    || !pins.remove(new Pin(code, page.member(), local.port(), local.direction()))
+                    || binding.publish() != driven)
+                throw new IllegalArgumentException(
+                        "端子与本站组合接线不符 " + p.name(page.owner()) + " " + page.member());
+        }
+        if ((compiled || !owners.isEmpty())
+                && remaining.values().stream().anyMatch(pins -> !pins.isEmpty()))
+            throw new IllegalArgumentException("缺少闭塞外线或计轴接点");
+    }
+
+    static void validate(RelayPlan.Definition d) {
+        var ports = new HashSet<LocalPort>();
+        var axles = new HashSet<UUID>();
+        for (var read : d.externalReads().values()) {
+            var port = read.channel().local();
+            if (port != null && !ports.add(port)) throw new IllegalArgumentException("端子重复订阅");
+        }
+        for (var write : d.externalWrites()) {
+            var port = write.channel().local();
+            if (port != null) ports.add(port);
+        }
+        for (var axle : d.axleBindings()) {
+            var port = axle.channel().local();
+            if (port.direction() != Direction.RX
+                    || !ports.add(port)
+                    || !axles.add(axle.headId())
+                    || !d.coils().containsKey(axle.resetCmdPage()))
+                throw new IllegalArgumentException("计轴端子错误");
+            for (var page : List.of(axle.healthyPage(), axle.clearPage(), axle.occupiedPage()))
+                if (d.externalReads().containsKey(page)
+                        || d.coils().containsKey(page)
+                        || d.logic().containsKey(page)
+                        || d.outputs().containsKey(page))
+                    throw new IllegalArgumentException("计轴输入来源冲突");
+        }
+        var allowed = new HashSet<LocalPort>();
+        for (var site : d.sites().values()) {
+            if (site.profile() == null || !site.profile().outside()) continue;
+            var gate = site.gate();
+            if (gate == null
+                    || !gate.entry()
+                    || gate.terminal() == null
+                    || !site.profile().problem().isEmpty())
+                throw new IllegalArgumentException("站口配置无效");
+            for (var pin : expected(site.profile()))
+                allowed.add(new LocalPort(gate.terminal().id(), pin.port(), pin.direction()));
+        }
+        if (!ports.equals(allowed)) throw new IllegalArgumentException("编译外线端子与制式不符");
+    }
+}

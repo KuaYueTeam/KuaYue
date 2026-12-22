@@ -167,7 +167,9 @@ public final class ExtremePaperAcceptance extends PaperAcceptance {
 
     public void afterDemolition() {
         var before = StationSheet.of(yard).document.map;
-        edit(yard).action(player, "adopt", "");
+        var drawing = StationSheet.of(yard);
+        drawing.adopt();
+        drawing.save(yard);
         var route = StationSheet.of(yard).visit(false);
         check(
                 !(route.draft != null && !route.draft.preview.isEmpty())

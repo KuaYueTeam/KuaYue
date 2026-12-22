@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.interlocking.plan;
 
-import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key;
@@ -616,12 +615,16 @@ final class Td5Elements {
             double cx = (idx + 0.5) * slotWidth;
             labels.add(
                     new Label(
-                            gateName + (kind == BlockKind.SEMI ? " 64D闭塞" : " 计轴闭塞"),
+                            gateName
+                                    + (kind.d64() ? " 64D闭塞" : kind.send() ? " 64F 发车" : " 64F 接车")
+                                    + (kind.axle() && !kind.d64() ? " 仅监测，须人工复原" : ""),
                             new XY(cx, y - 1.35),
                             7));
-            if (kind == BlockKind.SEMI) {
-                button(source, "BSA", gateName + " 闭塞", new XY(cx - 2.4, y), GREEN, 5.8);
-                labels.add(new Label("闭塞", new XY(cx - 2.4, y - .72), 6));
+            if (kind.d64()) {
+                if (kind != BlockKind.STATION) {
+                    button(source, "BSA", gateName + " 闭塞", new XY(cx - 2.4, y), GREEN, 5.8);
+                    labels.add(new Label("闭塞", new XY(cx - 2.4, y - .72), 6));
+                }
                 button(source, "FUA", gateName + " 复原", new XY(cx - 1.2, y), YELLOW, 5.8);
                 labels.add(new Label("复原", new XY(cx - 1.2, y - .72), 6));
                 button(source, "SGA", gateName + " 事故(铅封)", new XY(cx, y), RED, 5.8);
@@ -634,13 +637,29 @@ final class Td5Elements {
                 lamp(source, "FBD_R", gateName + " 发车红", new XY(cx + 2.2, y + .4), RED, 3.6);
                 lamp(source, "JGD", gateName + " 接近/电铃", new XY(cx + 3.0, y), RED, 4.0);
             } else {
+                button(
+                        source,
+                        kind.send() ? "YGA" : "FUA",
+                        gateName + (kind.send() ? " 发车预告" : " 人工到达复原"),
+                        new XY(cx - 1.4, y),
+                        kind.send() ? GREEN : YELLOW,
+                        5.8);
+                lamp(source, "OPEN", gateName + " 开通", new XY(cx, y), GREEN, 4.2);
+                lamp(source, "LOCKED", gateName + " 占用", new XY(cx + 1.4, y), RED, 4.2);
+            }
+            if (kind.axle()) {
+                double base = y;
+                y -= 2.4;
                 lamp(source, "BAND_R", gateName + " 计轴红", new XY(cx - 2.3, y), RED, 4.2);
                 lamp(source, "BAND_W", gateName + " 计轴白", new XY(cx - 1.4, y), WHITE, 4.2);
-                lamp(source, "FQD", gateName + " 发车方向", new XY(cx - 0.5, y), GREEN, 4.2);
-                lamp(source, "JQD", gateName + " 接车方向", new XY(cx + 0.4, y), YELLOW, 4.2);
+                if (kind == BlockKind.STATION)
+                    lamp(source, "FQD", gateName + " 发车方向", new XY(cx - 0.5, y), GREEN, 4.2);
+                if (kind == BlockKind.STATION)
+                    lamp(source, "JQD", gateName + " 接车方向", new XY(cx + 0.4, y), YELLOW, 4.2);
                 lamp(source, "GZD", gateName + " 故障告警", new XY(cx + 1.3, y), RED, 4.2);
                 button(source, "FLA", gateName + " 复零", new XY(cx + 2.4, y), YELLOW, 5.8);
                 labels.add(new Label("复零", new XY(cx + 2.4, y - .72), 6));
+                y = base;
             }
             idx++;
         }

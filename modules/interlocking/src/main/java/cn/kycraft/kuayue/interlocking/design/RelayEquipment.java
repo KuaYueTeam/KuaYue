@@ -154,7 +154,9 @@ public final class RelayEquipment {
     static String print(ServerPlayer player, String name, InterlockingProject project,
                         cn.kycraft.kuayue.storage.Workstation computer) {
         var result = new StringBuilder();
-        computer.printSheets(() -> preparePrint(player, name, project, result));
+        var job = planPrint(project);
+        computer.printSheets(
+                job.sheetCount(), () -> preparePrint(player, name, project, result, job));
         return result.toString();
     }
 
@@ -165,6 +167,11 @@ public final class RelayEquipment {
         for (var area : stationAreas)
             if (!p.edits.panels.containsKey(area))
                 throw new IllegalArgumentException("请先为所有受管站场编制控制盘");
+        for (var end : p.station.ends.values()) {
+            String reason = p.station.problem(end.gate());
+            if (!reason.isEmpty())
+                throw new IllegalArgumentException(p.name(end.gate()) + " · " + reason);
+        }
         var errors = p.check();
         if (!errors.isEmpty()) throw new IllegalArgumentException(errors.getFirst());
         var plan = new RelayPlan(p);
@@ -172,8 +179,12 @@ public final class RelayEquipment {
         return new PrintJob(plan, includesDesk ? 2 : 1, includesDesk);
     }
 
-    private static List<ItemStack> preparePrint(ServerPlayer player, String name, InterlockingProject p, StringBuilder result) {
-        var job = planPrint(p);
+    private static List<ItemStack> preparePrint(
+            ServerPlayer player,
+            String name,
+            InterlockingProject p,
+            StringBuilder result,
+            PrintJob job) {
         var plan = job.plan();
         String dimension = player.level().dimension().location().toString();
         String stationName = name.isBlank() ? p.sheets.getFirst().name() : name;
@@ -185,9 +196,6 @@ public final class RelayEquipment {
             station = existing;
         } else {
             station = new RelayPlant(UUID.randomUUID(), stationName, dimension, plan, hash);
-            world.plants.put(station.id, station);
-            world.archiveUnplaced();
-            world.setDirty();
         }
         var items = job.includesDesk() ? List.of(indoor, desk) : List.of(indoor);
         var outputs = new ArrayList<ItemStack>();
@@ -201,6 +209,11 @@ public final class RelayEquipment {
                         t.putString("Name", station.name);
                     });
             outputs.add(stack);
+        }
+        if (existing == null) {
+            world.plants.put(station.id, station);
+            world.archiveUnplaced();
+            world.setDirty();
         }
         result.append(
                 (existing != null

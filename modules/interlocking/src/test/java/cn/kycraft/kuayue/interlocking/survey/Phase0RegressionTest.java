@@ -235,16 +235,11 @@ class Phase0RegressionTest {
                         .findFirst()
                         .orElseThrow()
                         .getKey();
-        String gateB =
-                project.plan.signals.entrySet().stream()
-                        .filter(e -> "XB".equals(e.getValue().number()))
-                        .findFirst()
-                        .orElseThrow()
-                        .getKey();
         var endA = project.station.ends.get(gateA);
         assertNotNull(endA);
-        assertEquals(stB.id().toString(), endA.neighbor());
-        assertEquals(gateB, endA.neighborGate());
+        assertEquals(1, project.sheets.size());
+        assertTrue(endA.interval().isBlank());
+        assertNull(endA.terminalId());
 
         // Also cover InterlockingPlan.continuesAcrossCut directly when two different edges meet
         // at a shared division cut with opposite node polarity (e1 forward=true -> e2 forward=false).

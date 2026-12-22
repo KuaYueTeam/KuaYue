@@ -130,37 +130,58 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
 
         var files = volume().excludingRoots("系统", "测绘图纸");
         return new Workstation() {
-            public boolean connected() { return pc.connected() && installed.contains(app); }
-            public boolean valid(ServerPlayer player) { return pc.nearby(player) && installed.contains(app); }
-            public WorkVolume volume() { return files; }
+            public boolean connected() {
+                return pc.connected() && installed.contains(app);
+            }
+
+            public boolean valid(ServerPlayer player) {
+                return pc.nearby(player) && installed.contains(app);
+            }
+
+            public WorkVolume volume() {
+                return files;
+            }
+
             private String source = selected;
-            public byte[] scan() throws IOException { return scanBytes(source); }
+
+            public byte[] scan() throws IOException {
+                return scanBytes(source);
+            }
+
             public List<String> scans() throws IOException {
                 return pc.volume().paths().stream()
                         .filter(p -> p.startsWith(SCANS) && p.endsWith(".nbt"))
-                        .sorted().toList();
+                        .sorted()
+                        .toList();
             }
-            public String selectedScan() { return source; }
+
+            public String selectedScan() {
+                return source;
+            }
+
             public void selectScan(String path) throws IOException {
                 pc.select(path);
                 source = path;
             }
-            public Reader reader() { return peripheral(true); }
 
-            public void printSheets(Supplier<List<ItemStack>> job) {
+            public Reader reader() {
+                return peripheral(true);
+            }
+
+            public void printSheets(int count, Supplier<List<ItemStack>> job) {
                 var tray = printer().slots;
                 if (!tray.getItem(1).is(Items.PAPER) || tray.getItem(1).isEmpty())
                     throw new IllegalArgumentException("请在打印机内放入白纸");
-                if (!tray.getItem(2).isEmpty() || !tray.getItem(3).isEmpty())
+                if (count < 1 || count > 2 || tray.getItem(1).getCount() < count)
+                    throw new IllegalArgumentException("请在打印机内放入至少 " + count + " 张纸");
+                if (!tray.getItem(2).isEmpty() || count == 2 && !tray.getItem(3).isEmpty())
                     throw new IllegalArgumentException("请先取走成品图纸");
                 var outputs = job.get();
-                if (outputs.isEmpty() || outputs.stream().anyMatch(ItemStack::isEmpty))
+                if (outputs.size() != count || outputs.stream().anyMatch(ItemStack::isEmpty))
                     throw new IllegalStateException("图纸不完整");
-                if (outputs.size() > 2)
-                    throw new IllegalStateException("单次最多输出两张图纸");
+                if (outputs.size() > 2) throw new IllegalStateException("单次最多输出两张图纸");
                 if (tray.getItem(1).getCount() < outputs.size())
-                    throw new IllegalArgumentException(
-                            "请在打印机内放入至少 " + outputs.size() + " 张纸");
+                    throw new IllegalArgumentException("请在打印机内放入至少 " + outputs.size() + " 张纸");
                 tray.removeItem(1, outputs.size());
                 tray.setItem(2, outputs.getFirst());
                 if (outputs.size() > 1) tray.setItem(3, outputs.get(1));

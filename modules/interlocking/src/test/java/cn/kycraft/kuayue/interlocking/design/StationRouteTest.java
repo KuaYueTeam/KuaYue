@@ -27,9 +27,17 @@ class StationRouteTest {
                 new InterlockingProject(
                         RelayPlantTest.station("清河列车进路").sheets, new InterlockingProject.Edits());
         for (var g : src.station.ends.keySet()) {
-            src.station.data.uses.put(g, StationDesign.Use.BOTH);
+
             src.station.configure(
-                    g, new StationDesign.Profile(StationDesign.Block.FOUR, false, false));
+                    g,
+                    new StationDesign.Profile(
+                            StationDesign.LineLayout.DOUBLE,
+                            StationDesign.Use.BOTH,
+                            StationDesign.BlockEquipment.AUTO_FOUR,
+                            StationDesign.Detection.TRACK_CIRCUIT,
+                            StationDesign.BlockMode.AUTOMATIC,
+                            false,
+                            false));
         }
         new StationDiff(src).apply();
         var path =
@@ -149,7 +157,16 @@ class StationRouteTest {
         Station6502Test.registerMainLines(doc);
         var source = new InterlockingProject(List.of(doc), new InterlockingProject.Edits());
         for (var gate : source.station.ends.keySet())
-            source.station.configure(gate, new StationDesign.Profile(StationDesign.Block.FOUR, true, false));
+            source.station.configure(
+                    gate,
+                    new StationDesign.Profile(
+                            StationDesign.LineLayout.DOUBLE,
+                            StationDesign.Use.BOTH,
+                            StationDesign.BlockEquipment.AUTO_FOUR,
+                            StationDesign.Detection.TRACK_CIRCUIT,
+                            StationDesign.BlockMode.AUTOMATIC,
+                            true,
+                            false));
         p = DesignFiles.decode(DesignFiles.encode(
                 Station6502.generate(source, Station6502Test.standardPacks()).project()));
         var arrival = p.plan.ways.values().stream()
@@ -192,10 +209,16 @@ class StationRouteTest {
         assertEquals(StationDesign.Use.BOTH, source.station.ends.get(x).use());
         assertEquals("下行", source.station.ends.get(x).receivingBand());
         for (var gate : source.station.ends.keySet()) {
-            if (!gate.equals(x) && source.station.use(gate) == StationDesign.Use.UNKNOWN)
-                source.station.data.uses.put(gate, StationDesign.Use.BOTH);
             source.station.configure(
-                    gate, new StationDesign.Profile(StationDesign.Block.FOUR, true, false));
+                    gate,
+                    new StationDesign.Profile(
+                            StationDesign.LineLayout.DOUBLE,
+                            StationDesign.Use.BOTH,
+                            StationDesign.BlockEquipment.AUTO_FOUR,
+                            StationDesign.Detection.TRACK_CIRCUIT,
+                            StationDesign.BlockMode.AUTOMATIC,
+                            true,
+                            false));
         }
         guard =
                 source.plan.of(InterlockingPlan.Kind.POINTS).stream()

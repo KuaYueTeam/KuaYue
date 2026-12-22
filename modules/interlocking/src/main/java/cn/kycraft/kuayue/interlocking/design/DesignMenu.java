@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation;
 import cn.kycraft.kuayue.interlocking.design.DesignApplication.Snapshot;
-import cn.kycraft.kuayue.interlocking.signal.SignalModule;
 import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.storage.Workstation;
 
@@ -19,7 +18,6 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -171,11 +169,23 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
                                     return TemplateLibrary.builtin(p.server.getResourceManager());
                                 }
 
+                                public String terminalStatus(UUID id) {
+                                    var lines =
+                                            cn.kycraft.kuayue.interlocking.signal.line.TerminalLines
+                                                    .get(p.serverLevel());
+                                    var row = lines.row(id);
+                                    return row == null
+                                            ? "端子已失效，请复测"
+                                            : row.title() + " · " + lines.diagnose(row);
+                                }
+
+                                @Override
                                 public String print(String name, InterlockingProject project) {
                                     long now = p.level().getGameTime();
                                     if (lastPrintTick != Long.MIN_VALUE && now - lastPrintTick < 40)
                                         throw new IllegalArgumentException("出图过于频繁，请稍后再试");
-                                    String result = RelayEquipment.print(p, name, project, computer);
+                                    String result =
+                                            RelayEquipment.print(p, name, project, computer);
                                     lastPrintTick = now;
                                     return result;
                                 }

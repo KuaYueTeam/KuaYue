@@ -12,7 +12,7 @@ import java.util.function.Function;
 final class AuthoringCodec {
     private static final Gson JSON = new Gson();
     private static final int VERSION = 1;
-    private static final int EDITS_VERSION = 4;
+    private static final int EDITS_VERSION = 5;
 
     record BuiltinTemplate(String format, int version, TemplateData data) {}
 
@@ -254,10 +254,8 @@ final class AuthoringCodec {
             List<UUID> managedAreas,
             Map<String, StationDesign.Route> routes,
             Map<String, StationDesign.Profile> profiles,
-            Map<String, StationDesign.Use> uses,
             Map<String, String> lines,
             Map<String, String> names,
-            Map<String, String> axleCounters,
             Set<String> singles,
             Set<String> safetyTracks,
             Map<String, StationDiff.Fact> baseline) {
@@ -266,10 +264,8 @@ final class AuthoringCodec {
                     List.copyOf(g.managedAreas),
                     g.routes,
                     g.profiles,
-                    g.uses,
                     g.lines,
                     g.names,
-                    g.axleCounters,
                     g.singles,
                     g.safetyTracks,
                     g.baseline);
@@ -280,10 +276,8 @@ final class AuthoringCodec {
             g.managedAreas.addAll(managedAreas);
             g.routes = routes == null ? null : new LinkedHashMap<>(routes);
             g.profiles.putAll(profiles);
-            g.uses.putAll(uses);
             g.lines.putAll(lines);
             g.names.putAll(names);
-            g.axleCounters.putAll(axleCounters);
             g.singles.addAll(singles);
             g.safetyTracks.addAll(safetyTracks);
             g.baseline.putAll(baseline);
@@ -426,10 +420,7 @@ final class AuthoringCodec {
                         g.externalBindings.put(
                                 k,
                                 new InterlockingProject.ExternalBinding(
-                                        new ChannelKey(
-                                                v.channel().dimension(),
-                                                v.channel().boundary(),
-                                                v.channel().slot()),
+                                        v.channel(),
                                         v.publish(),
                                         v.subscribe(),
                                         v.requireLinked(),
@@ -466,10 +457,8 @@ final class AuthoringCodec {
         target.managedAreas.addAll(source.managedAreas);
         target.routes = source.routes;
         target.profiles.putAll(source.profiles);
-        target.uses.putAll(source.uses);
         target.lines.putAll(source.lines);
         target.names.putAll(source.names);
-        target.axleCounters.putAll(source.axleCounters);
         target.singles.addAll(source.singles);
         target.safetyTracks.addAll(source.safetyTracks);
         target.baseline.putAll(source.baseline);

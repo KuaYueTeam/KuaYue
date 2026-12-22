@@ -157,7 +157,7 @@ class RelayExchangeTest {
                 terminal);
     }
 
-    private static RelayPlant installedPlant(String name, RelayPlan plan, String terminal) {
+    static RelayPlant installedPlant(String name, RelayPlan plan, String terminal) {
         var plant = new RelayPlant(UUID.randomUUID(), name, DIM, plan);
         for (int r = 0; r < plan.racks; r++) {
             var unit =
@@ -197,30 +197,13 @@ class RelayExchangeTest {
     }
 
     @Test
-    void channelKeyRulesRejectSelfLoopsAndNormalizeSharedChannels() {
-        var ab = ChannelKey.directed(DIM, "edgeA@1", "edgeB@2", "64d_pos");
-        var ba = ChannelKey.directed(DIM, "edgeB@2", "edgeA@1", "64d_pos");
-        assertNotEquals(ab, ba);
-        assertEquals("edgeA@1->edgeB@2", ab.boundary());
-        assertFalse(ab.pending());
-
-        var pending = ChannelKey.pendingDirected(DIM, "edgeA@1", "64d_pos");
-        assertTrue(pending.pending());
-        assertEquals("edgeA@1->?", pending.boundary());
-
-        assertEquals(
-                ChannelKey.shared(DIM, "edgeB@2", "edgeA@1", "axle_clear"),
-                ChannelKey.shared(DIM, "edgeA@1", "edgeB@2", "axle_clear"));
-        assertEquals(
-                "edgeA@1<->edgeB@2",
-                ChannelKey.shared(DIM, "edgeB@2", "edgeA@1", "axle_clear").boundary());
-
-        var dev = ChannelKey.device(DIM, "edgeA@1", "occupied");
-        assertEquals("field:occupied", dev.slot());
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> ChannelKey.directed(DIM, "edgeA@1", "edgeA@1", "64d_pos"));
+    void terminalPairsAreTypedAndCannotBeEncodedAsAddresses() {
+        var id = java.util.UUID.randomUUID();
+        var tx = ChannelKey.terminal(DIM, id, ChannelKey.Port.POS, ChannelKey.Direction.TX);
+        assertNotEquals(tx, tx.opposite(id));
+        assertNull(tx.boundary());
+        assertThrows(IllegalArgumentException.class, () -> new RelayExchange().pair(id, id));
+        assertThrows(IllegalArgumentException.class, () -> new ChannelKey(DIM, "a->b", "pos"));
         assertThrows(IllegalArgumentException.class, () -> new ChannelKey("", "a->b", "s"));
         assertThrows(IllegalArgumentException.class, () -> new ChannelKey(DIM, " ", "s"));
         assertThrows(IllegalArgumentException.class, () -> new ChannelKey(DIM, "a->b", null));
@@ -228,7 +211,7 @@ class RelayExchangeTest {
 
     @Test
     void exchangeAggregatesThreeValuedOrAndWithMultiReaderFanOutAndDisconnectFallback() {
-        var ch = ChannelKey.shared(DIM, "p1", "p2", "block");
+        var ch = ChannelKey.device(DIM, "p1", "block");
         var w1 = new StubEndpoint();
         var w2 = new StubEndpoint();
         var rOrLinked = new StubEndpoint();
@@ -308,7 +291,7 @@ class RelayExchangeTest {
         }
 
         // Consume 3 more contacts inside externalWrites (total = 17 > 16 -> requires repeater).
-        var ch = ChannelKey.directed(DIM, "a", "b", "pulse");
+        var ch = ChannelKey.device(DIM, "a", "pulse");
         var bindPage = bindChildPin(p, owner, "FanoutHost");
         var bindGraph = new LogicGraph();
         var bindOut = bindGraph.add(Op.BIND, bindPage.owner(), bindPage.member(), 160, 0);
@@ -345,16 +328,16 @@ class RelayExchangeTest {
 
     @Test
     void relayPlanCodecAndAuthoringCodecRoundTripAndRejectInvalidExternalDefinitions() {
-        var ab = ChannelKey.directed(DIM, "x@1", "y@2", "64d_pos");
-        var ba = ChannelKey.directed(DIM, "y@2", "x@1", "64d_pos");
+        var ab = ChannelKey.device(DIM, "x@1", "64d_pos");
+        var ba = ChannelKey.device(DIM, "y@2", "64d_pos");
         var rig = stationRig(ab, ba, false, false, true, true);
 
-        // AuthoringCodec v4 round-trip.
+        // AuthoringCodec v5 round-trip.
         var editsBytes = AuthoringCodec.edits(rig.project().edits);
         var decodedEdits = AuthoringCodec.edits(editsBytes);
         assertEquals(rig.project().edits.externalBindings, decodedEdits.externalBindings);
 
-        // Reject old AuthoringCodec v3 and missing externalBindings in v4.
+        // Reject old AuthoringCodec v3 and missing externalBindings in v5.
         var editsJson =
                 JsonParser.parseString(new String(editsBytes, StandardCharsets.UTF_8))
                         .getAsJsonObject();
@@ -362,16 +345,16 @@ class RelayExchangeTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> AuthoringCodec.edits(editsJson.toString().getBytes(StandardCharsets.UTF_8)));
-        editsJson.addProperty("version", 4);
+        editsJson.addProperty("version", 5);
         editsJson.getAsJsonObject("data").remove("externalBindings");
         assertThrows(
                 NullPointerException.class,
                 () -> AuthoringCodec.edits(editsJson.toString().getBytes(StandardCharsets.UTF_8)));
 
-        // RelayPlanCodec v3 round-trip.
+        // RelayPlanCodec v4 round-trip.
         var plan = new RelayPlan(rig.project());
         var tag = RelayPlanCodec.encode(plan);
-        assertEquals(3, tag.getInt("Version"));
+        assertEquals(4, tag.getInt("Version"));
         var restored = RelayPlanCodec.decode(tag);
         assertEquals(plan.externalReads, restored.externalReads);
         assertEquals(plan.externalWrites, restored.externalWrites);
@@ -432,8 +415,8 @@ class RelayExchangeTest {
 
     @Test
     void twoStationPlantsExchangeSymmetricallyWithoutSelfLoopAndFailSafeOnBreakOrUnbind() {
-        var ab = ChannelKey.directed(DIM, "A@1", "B@1", "64d_pos");
-        var ba = ChannelKey.directed(DIM, "B@1", "A@1", "64d_pos");
+        var ab = ChannelKey.device(DIM, "A@1", "64d_pos");
+        var ba = ChannelKey.device(DIM, "B@1", "64d_pos");
         var rigA = stationRig(ab, ba, false, false, true, true);
         var rigB = stationRig(ba, ab, false, false, true, true);
 
@@ -482,8 +465,8 @@ class RelayExchangeTest {
 
     @Test
     void symmetricSameTickExchangeMatchesRegardlessOfOrder() {
-        var ab = ChannelKey.directed(DIM, "A@1", "B@1", "64d_pos");
-        var ba = ChannelKey.directed(DIM, "B@1", "A@1", "64d_pos");
+        var ab = ChannelKey.device(DIM, "A@1", "64d_pos");
+        var ba = ChannelKey.device(DIM, "B@1", "64d_pos");
         var rigA = stationRig(ab, ba, false, false, true, false);
         var rigB = stationRig(ba, ab, false, false, true, false);
 
@@ -509,8 +492,8 @@ class RelayExchangeTest {
 
     @Test
     void designTrialSupportsSingleStationMockAndMatchesJointRelayPlant() {
-        var ab = ChannelKey.directed(DIM, "A@1", "B@1", "64d_pos");
-        var ba = ChannelKey.directed(DIM, "B@1", "A@1", "64d_pos");
+        var ab = ChannelKey.device(DIM, "A@1", "64d_pos");
+        var ba = ChannelKey.device(DIM, "B@1", "64d_pos");
         var rigA = stationRig(ab, ba, false, false, true, false);
         var rigB = stationRig(ba, ab, false, false, true, false);
 
@@ -556,7 +539,7 @@ class RelayExchangeTest {
 
     @Test
     void sharedBidirectionalBusCombinesBothStations() {
-        var bus = ChannelKey.shared(DIM, "A@1", "B@1", "block_lock");
+        var bus = ChannelKey.device(DIM, "A@1", "block_lock");
         var rigA = stationRig(bus, bus, false, false, true, false);
         var rigB = stationRig(bus, bus, false, false, true, false);
         // Flip txPin on both stations into publish+subscribe on the shared channel.

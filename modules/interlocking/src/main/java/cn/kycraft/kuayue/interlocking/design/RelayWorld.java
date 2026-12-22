@@ -25,8 +25,11 @@ final class RelayWorld extends SavedData {
     private final Map<UUID, CompoundTag> archived = new LinkedHashMap<>();
     private final List<CompoundTag> rejected = new ArrayList<>();
 
+    private final OutsideLines outsideLines = new OutsideLines();
+
     static void markRescan(ServerLevel level) {
         if (level == null) return;
+        cn.kycraft.kuayue.interlocking.signal.line.TerminalLines.get(level).invalidatePaths();
         for (var plant : get(level).plants.values()) plant.field.rescan = true;
     }
 
@@ -120,7 +123,7 @@ final class RelayWorld extends SavedData {
                 active.add(p);
             }
             // Phase 1 & 2: collect all online writes and publish aggregated values before stepping.
-            RelayExchange.transfer(active);
+            world.outsideLines.transfer(level, active, now);
             // Phase 3: step every active plant against the same cross-project snapshot.
             for (var p : active) {
                 if (p.finishTick(now)) {
@@ -271,7 +274,9 @@ final class RelayWorld extends SavedData {
                     + " 个空孔";
         }
         if (unit.kind() == Kind.DESK)
-            return stack.isEmpty() ? p.press(unit, hit, level.getGameTime()) : "";
+            return stack.isEmpty()
+                    ? p.press(unit, hit, level.getGameTime(), sp.isShiftKeyDown())
+                    : "";
         RelayMenu.open(sp, p.id, "frame", unit.id());
         return p.field.missing.isEmpty() ? "" : RelayField.LOST;
     }

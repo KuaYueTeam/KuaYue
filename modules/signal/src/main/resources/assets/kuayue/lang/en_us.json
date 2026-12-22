@@ -1,4 +1,6 @@
 {
+  "block.kuayue.terminal_box": "Interstation Terminal Box",
+  "item.kuayue.line_module": "Line Module",
   "block.kuayue.signal_boundary_sign": "Signal territory marker",
   "block.kuayue.station_entry": "Station Entry Signal",
   "block.kuayue.station_exit": "Station Exit Signal",

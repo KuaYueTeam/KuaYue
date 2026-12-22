@@ -83,6 +83,7 @@ public class RailGameTests {
         event.register(cn.kycraft.kuayue.interlocking.survey.MaintainerGameRegression.class);
         event.register(LineApprovalGameTest.class);
         event.register(StationPlanGameTest.class);
+        event.register(TerminalGameTest.class);
         event.register(SignalInsulatorCoexistenceGameTest.class);
         event.register(PassingSignalSurveyGameTest.class);
         event.register(cn.kycraft.kuayue.interlocking.survey.AtlasPagesGameTest.class);

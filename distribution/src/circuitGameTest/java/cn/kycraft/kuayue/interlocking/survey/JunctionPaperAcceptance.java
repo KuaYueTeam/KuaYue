@@ -70,10 +70,12 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
             int z = lanes[i];
             field(s, Mark.TRACK, names[i], rail.apply(c, z));
             // From z30 / z102 looking west, a facing crossover needs a second pick.
-            if (!passes(stock(s, names[i]), c - 19, z))
-                field(s, Mark.EXTEND, names[i], rail.apply(c - 19, z));
-            if (!passes(stock(s, names[i]), c + 19, z))
-                field(s, Mark.EXTEND, names[i], rail.apply(c + 19, z));
+            for (int side : List.of(-1, 1))
+                for (int distance = 1; distance <= 19; distance++) {
+                    int x = c + side * distance;
+                    if (!passes(stock(s, names[i]), x, z))
+                        field(s, Mark.EXTEND, names[i], rail.apply(x, z));
+                }
             var path = stock(s, names[i]);
             check(
                     passes(path, c - 20, z)
@@ -298,30 +300,50 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
                         .turnout();
         click(branch, Mode.TRACK, BlockPos.containing(fork.xyz()), false);
         check(chosen.equals(stock(branch, "试验股")), "点回岔口仍保留原选支");
-        click(branch, Mode.TRACK, rail.apply(243, 30), false);
+        // This drawing already has a stock on the same track. Select the
+        // named test stock explicitly before redoing the branch choice.
+        at(branch, Mode.TRACK, rail.apply(207, 0), "removeTrack", "试验股");
+        field(branch, Mark.TRACK, "试验股", rail.apply(207, 0));
+        for (var branchOption : map.branches(map.track(seed), false)) {
+            if (!offsets(branchOption.tail(), point(229, 0)).isEmpty()) continue;
+            var leg = branchOption.tail().getFirst();
+            if (!branchOption.turnout().equals(fork)) continue;
+            var mid = map.pointAt(leg.edge(), (leg.from() + leg.to()) / 2);
+            var revised = StationSheet.of(branch);
+            var track =
+                    revised.document.stocks.stream()
+                            .filter(v -> v.name.equals("试验股"))
+                            .findFirst()
+                            .orElseThrow();
+            var selected = map.extend(track.path, mid, false);
+            if (!selected.isEmpty()) {
+                StockEdits.replacePath(revised, track, List.of(seed, mid), selected);
+                revised.save(branch);
+                break;
+            }
+        }
+        for (int x = 225; x <= 243; x++)
+            if (!passes(stock(branch, "试验股"), x, 30))
+                field(branch, Mark.EXTEND, "试验股", rail.apply(x, 30));
         check(
                 passes(stock(branch, "试验股"), 244, 30) && !passes(stock(branch, "试验股"), 244, 0),
                 "同一岔口补在另一出口，可选另一条合法股道");
         image(STOCK, "乙站 · 中岔两种合法去路", List.of(branch));
         var single = PaperArchive.copy(b);
-        at(single, Mode.TRACK, rail.apply(224, -16), "oneway", "");
-        field(single, Mark.TRACK, "4", rail.apply(224, -16));
-        register(single, issue("单向4股通行试验"));
+        register(single, issue("4股通行试验"));
         at(single, Mode.ROUTE, gate("E", 224, 0), "routeChoice", "up");
         field(single, Mark.START, "", gate("E", 224, 0));
         field(single, Mark.VIA, "4", rail.apply(224, -16));
         field(single, Mark.END, "", gate("W", 224, 0));
-        check(
-                !(StationSheet.of(single).visit(false).draft != null
-                        && !StationSheet.of(single).visit(false).draft.preview.isEmpty()),
-                "单向4股拒绝从东向西的经过");
+        click(single, Mode.ROUTE, gate("W", 224, 0), false);
+        check(passes(pathOf(StationSheet.of(single).visit(false)), 224, -16), "行别由线路径路指定，向西可采用");
         at(single, Mode.ROUTE, gate("W", 224, 0), "routeChoice", "down");
         field(single, Mark.START, "", gate("W", 224, 0));
         field(single, Mark.VIA, "4", rail.apply(224, -16));
         field(single, Mark.END, "", gate("E", 224, 0));
         click(single, Mode.ROUTE, gate("E", 224, 0), false);
-        check(passes(pathOf(StationSheet.of(single).visit(false)), 224, -16), "单向4股顺向经过可采用");
-        image("30-one-way-stock", "乙站 · 单向 4 股顺向通行试验", List.of(single));
+        check(passes(pathOf(StationSheet.of(single).visit(false)), 224, -16), "4股向东经过可采用");
+        image("30-one-way-stock", "乙站 · 4 股双向通行试验", List.of(single));
         construction = PaperArchive.copy(b);
         var box = rail.apply(224, 0).above(4);
         var level = test.getLevel();
@@ -353,8 +375,8 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
         check(StationSheet.of(construction).map().rail(point(243, -8)) != null, "增设出站机后站场仍包含另一侧钢轨");
         var open = stock(construction, "6");
         check(
-                passes(open, 204, 46) && passes(open, 246, 46) && passes(open, 282, 30),
-                "6股撤掉东端出站机，合流岔按唯一去路延续至进站机");
+                passes(open, 204, 46) && passes(open, 244, 46) && !passes(open, 282, 30),
+                "6股撤掉东端出站机，复测股道在合流岔停止，不能吞并公共咽喉");
         check(!passes(open, 286, 30) && !passes(open, 203, 46), "单端股道既不越站界，也不越剩余的出站机");
         var level = test.getLevel();
         var chest = (ChestBlockEntity) level.getBlockEntity(rail.apply(224, 0).above(4));

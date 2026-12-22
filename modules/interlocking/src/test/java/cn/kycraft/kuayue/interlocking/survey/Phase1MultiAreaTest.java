@@ -135,10 +135,16 @@ public class Phase1MultiAreaTest {
         edits.station.managedAreas.addAll(managedAreas);
         var p = new InterlockingProject(docs, edits);
         for (var e : p.station.ends.values()) {
-            if (e.use() == StationDesign.Use.UNKNOWN)
-                p.station.data.uses.put(e.gate(), StationDesign.Use.BOTH);
             p.station.configure(
-                    e.gate(), new StationDesign.Profile(StationDesign.Block.FOUR, true, false));
+                    e.gate(),
+                    new StationDesign.Profile(
+                            StationDesign.LineLayout.DOUBLE,
+                            StationDesign.Use.BOTH,
+                            StationDesign.BlockEquipment.AUTO_FOUR,
+                            StationDesign.Detection.TRACK_CIRCUIT,
+                            StationDesign.BlockMode.AUTOMATIC,
+                            true,
+                            false));
         }
         p.rebuild();
         return p;
@@ -389,14 +395,33 @@ public class Phase1MultiAreaTest {
 
         String x = signalId(p, "X");
         String xf = signalId(p, "XF");
-        p.station.configure(x, new StationDesign.Profile(StationDesign.Block.SEMI, false, false));
-        assertEquals(StationDesign.Block.SEMI, p.station.profile(x).block());
-        assertEquals(StationDesign.Block.UNKNOWN, p.station.profile(xf).block());
+        p.station.configure(
+                x,
+                new StationDesign.Profile(
+                        StationDesign.LineLayout.SINGLE,
+                        StationDesign.Use.BOTH,
+                        StationDesign.BlockEquipment.D64,
+                        StationDesign.Detection.NONE,
+                        StationDesign.BlockMode.SEMI_AUTOMATIC,
+                        false,
+                        false));
+        assertEquals(StationDesign.BlockEquipment.D64, p.station.profile(x).equipment());
+        assertEquals(StationDesign.BlockEquipment.UNKNOWN, p.station.profile(xf).equipment());
 
         p.station.configureGroup(
-                group, new StationDesign.Profile(StationDesign.Block.FOUR, true, false));
+                group,
+                new StationDesign.Profile(
+                        StationDesign.LineLayout.DOUBLE,
+                        StationDesign.Use.BOTH,
+                        StationDesign.BlockEquipment.AUTO_FOUR,
+                        StationDesign.Detection.TRACK_CIRCUIT,
+                        StationDesign.BlockMode.AUTOMATIC,
+                        true,
+                        false));
         for (var end : group.ends()) {
-            assertEquals(StationDesign.Block.FOUR, p.station.profile(end.gate()).block());
+            assertEquals(
+                    StationDesign.BlockEquipment.AUTO_FOUR,
+                    p.station.profile(end.gate()).equipment());
             assertTrue(p.station.profile(end.gate()).reverse());
         }
 
@@ -504,6 +529,14 @@ public class Phase1MultiAreaTest {
                         .filter(e -> e.name().contains("DSA"))
                         .count();
         assertEquals(1, dsaCount);
+        var built = Station6502.generate(p, standard).project();
+        assertEquals(List.of(), built.check());
+        for (String code : List.of("F", "DY"))
+            assertEquals(
+                    1,
+                    built.edits.instances.values().stream()
+                            .filter(i -> built.edits.templates.get(i.template()).id.equals(code))
+                            .count());
     }
 
     @Test

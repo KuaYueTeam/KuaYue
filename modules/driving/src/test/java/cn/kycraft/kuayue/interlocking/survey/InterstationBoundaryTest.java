@@ -15,7 +15,7 @@ import java.util.*;
 
 class InterstationBoundaryTest {
     @Test
-    void disconnectedYardsOnOneStationDrawingFindDifferentRemoteStationGates() {
+    void disconnectedYardsOnOneStationDrawingKeepTheirLocalGates() {
         var docs = papers(false);
         var a = docs.getFirst();
         var b = docs.get(1);
@@ -50,22 +50,12 @@ class InterstationBoundaryTest {
                         .map;
         docs.add(c);
         var full = new InterlockingProject(docs, new InterlockingProject.Edits());
-        var ports =
-                full.station.ends.values().stream()
-                        .filter(e -> e.area().equals(a.id.toString()) && !e.neighbor().isEmpty())
-                        .toList();
-        assertEquals(2, ports.size());
+        assertEquals(List.of(a.id), full.sheets.stream().map(SurveyDocument::id).toList());
         assertEquals(
-                Set.of(b.id.toString(), c.id.toString()),
-                Set.of(ports.getFirst().neighbor(), ports.getLast().neighbor()));
-        for (var port : ports) {
-            var remote = full.station.ends.get(port.neighborGate());
-            assertEquals(port.neighbor(), remote.area());
-            assertEquals(port.gate(), remote.neighborGate());
-            assertEquals(
-                    full.plan.signals.get(port.gate()).point().edge(),
-                    full.plan.signals.get(remote.gate()).point().edge());
-        }
+                a.map.gates.stream().filter(Gate::entry).count(),
+                full.station.ends.values().stream()
+                        .filter(e -> e.area().equals(a.id.toString()))
+                        .count());
     }
 
     @Test
@@ -140,18 +130,20 @@ class InterstationBoundaryTest {
                 new SurveyRails(List.of(center), List.of(), List.of(), Set.of(), Map.of(), cuts);
         assertTrue(LkjSurveyImport.options(docs).isEmpty());
         var partial = new InterlockingProject(docs, new InterlockingProject.Edits());
-        assertTrue(partial.station.ends.values().stream().allMatch(e -> e.neighbor().isEmpty()));
+        assertTrue(partial.station.ends.values().stream().allMatch(e -> e.interval().isEmpty()));
         assertTrue(partial.plan.ways.values().stream().noneMatch(w -> w.block()));
         docs.add(inner);
         for (var order : List.of(docs, docs.reversed())) {
-            var full = new InterlockingProject(order, new InterlockingProject.Edits());
+            var scope = new InterlockingProject.Edits();
+            order.forEach(sheet -> scope.station.managedAreas.add(sheet.id()));
+            var full = new InterlockingProject(order, scope);
             var options = LkjSurveyImport.options(order);
             assertEquals(2, options.size());
             assertTrue(options.stream().allMatch(o -> o.length() == 300));
             assertEquals(
                     2,
                     full.station.ends.values().stream()
-                            .filter(e -> !e.neighbor().isEmpty())
+                            .filter(e -> !e.interval().isEmpty())
                             .count());
             var blocks = full.plan.ways.values().stream().filter(w -> w.block()).toList();
             assertEquals(2, blocks.size());

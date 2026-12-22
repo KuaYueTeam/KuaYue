@@ -241,7 +241,7 @@ final class DesignLayout {
                     root.modes.go(DesignModes.Mode.STATION);
                     update =
                             new InterlockingProject(
-                                    snapshot.project().sheets,
+                                    snapshot.project().available,
                                     DesignFiles.decodeEdits(DesignFiles.edits(project.edits)));
                     report = project.diff(update);
                     desk.open(new StationDiff(update));
@@ -336,6 +336,10 @@ final class DesignLayout {
 
     void cancelSurvey() {
         ask(CANCEL, "");
+    }
+
+    void diagnose(java.util.UUID id) {
+        attempt(() -> ask(DesignApplication.Operation.DIAGNOSE, id.toString()));
     }
 
     private void ask(DesignApplication.Operation op, String name) {

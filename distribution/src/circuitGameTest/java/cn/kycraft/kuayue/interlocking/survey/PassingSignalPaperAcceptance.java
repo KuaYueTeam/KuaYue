@@ -87,7 +87,7 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         var saved = StationSheet.of(first).snapshot();
         check(saved.map.divisions.size() == 1 && saved.map.gates.size() == 1, "普通管界点不生成信号机");
         check(saved.map.path(saved.map.boundaries()).isEmpty(), "不连通的两股没有虚构路径");
-        check(saved.additionalSeeds.size() == 1, "追加选点随图纸保存");
+        check(saved.map.rails.size() > original.map.rails.size(), "追加钢轨随图纸保存");
         player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
                 com.simibubi.create.AllItems.WRENCH.asStack());
         player.setPos(site.getCenter().add(0, 1, 0));
@@ -115,7 +115,7 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         sheet = survey("通过信号验收站", "PS", 20, 0);
         // Exercise the current visual tool flow: stock -> name -> mainline context -> ends ->
         // Finish.
-        click(sheet, StationSheet.Mode.TRACK, rail.apply(50, 0), false);
+        toolClick(sheet, StationSheet.Mode.TRACK, rail.apply(50, 0), false);
         var tools = StockSurvey.get(player);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         tools.answer(player, "answer", "Ⅰ股", tools.dialogToken());
@@ -126,9 +126,9 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
                 "answer",
                 StationSheet.of(sheet).document.selection.line + "/down",
                 tools.dialogToken());
-        click(sheet, StationSheet.Mode.ROUTE, rail.apply(50, 0), false);
-        click(sheet, StationSheet.Mode.ROUTE, rail.apply(10, 0), false);
-        click(sheet, StationSheet.Mode.ROUTE, rail.apply(90, 0), false);
+        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(50, 0), false);
+        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(10, 0), false);
+        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(90, 0), false);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         check(!StationSheet.pathOf(StationSheet.of(sheet).visit(false)).isEmpty(), "当前工具保存完整正线");
         var saved = PaperArchive.read(test.getLevel(), PaperArchive.id(sheet)).orElseThrow();

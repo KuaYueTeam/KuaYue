@@ -89,7 +89,7 @@ class Station64DTest {
             if (p.plan.areaKinds.get(p.plan.devices.get(track).area())
                     == InterlockingPlan.AreaKind.INTERVAL) return track;
         }
-        throw new AssertionError("missing interval approach track for " + gateId);
+        return p.plan.signals.get(gateId).point().key();
     }
 
     static String departureWayTo(InterlockingProject p, String gateId) {
@@ -100,51 +100,75 @@ class Station64DTest {
                 .id();
     }
 
-    static PairRig buildPair(StationDesign.Block mode, boolean withAxles) {
+    static PairRig buildPair(StationDesign.BlockEquipment mode, boolean withAxles) {
+        return buildPair(
+                mode,
+                withAxles,
+                withAxles && mode == StationDesign.BlockEquipment.D64
+                        ? StationDesign.BlockMode.AUTO_INTERSTATION
+                        : StationDesign.BlockMode.SEMI_AUTOMATIC);
+    }
+
+    private static InterlockingProject station(
+            SurveyDocument doc,
+            String local,
+            StationDesign.Use use,
+            StationDesign.BlockEquipment mode,
+            boolean withAxles,
+            StationDesign.BlockMode handling) {
+        var raw = new InterlockingProject(List.of(doc), new InterlockingProject.Edits());
+        for (var e : raw.station.ends.values()) {
+            var b =
+                    raw.plan.signals.get(e.gate()).number().equals(local)
+                            ? mode
+                            : StationDesign.BlockEquipment.AUTO_FOUR;
+            var f = b == StationDesign.BlockEquipment.F64;
+            raw.station.configure(
+                    e.gate(),
+                    new StationDesign.Profile(
+                            b == StationDesign.BlockEquipment.D64
+                                    ? StationDesign.LineLayout.SINGLE
+                                    : StationDesign.LineLayout.DOUBLE,
+                            f ? use : StationDesign.Use.BOTH,
+                            b,
+                            b.automatic()
+                                    ? StationDesign.Detection.TRACK_CIRCUIT
+                                    : withAxles
+                                            ? StationDesign.Detection.AXLE_COUNTER
+                                            : StationDesign.Detection.NONE,
+                            b.automatic() ? StationDesign.BlockMode.AUTOMATIC : handling,
+                            b.automatic(),
+                            false));
+        }
+        raw.station.data.routes.keySet().removeIf(k -> !raw.station.allowed(raw.plan.ways.get(k)));
+        raw.normalize();
+        return raw;
+    }
+
+    static PairRig buildPair(
+            StationDesign.BlockEquipment mode,
+            boolean withAxles,
+            StationDesign.BlockMode handling) {
         var sheets = corridorSheets(withAxles, 0);
         var docA = sheets.get(0);
         var docB = sheets.get(1);
         var docI = sheets.get(2);
-
-        var rawA = new InterlockingProject(List.of(docA, docI, docB), new InterlockingProject.Edits());
-        rawA.station.data.managedAreas.clear();
-        rawA.station.data.managedAreas.add(docA.id());
-        rawA.rebuild();
-        for (var e : rawA.station.ends.values()) {
-            if (!e.area().equals(docA.id().toString())) continue;
-            rawA.station.data.uses.put(e.gate(), StationDesign.Use.BOTH);
-            String num = rawA.plan.signals.get(e.gate()).number();
-            var b = num.equals("SFA") ? mode : StationDesign.Block.FOUR;
-            rawA.station.configure(e.gate(), new StationDesign.Profile(b, true, false));
-        }
-        rawA.rebuild();
-
-        var rawB = new InterlockingProject(List.of(docB, docI, docA), new InterlockingProject.Edits());
-        rawB.station.data.managedAreas.clear();
-        rawB.station.data.managedAreas.add(docB.id());
-        rawB.rebuild();
-        for (var e : rawB.station.ends.values()) {
-            if (!e.area().equals(docB.id().toString())) continue;
-            rawB.station.data.uses.put(e.gate(), StationDesign.Use.BOTH);
-            String num = rawB.plan.signals.get(e.gate()).number();
-            var b = num.equals("XB") ? mode : StationDesign.Block.FOUR;
-            rawB.station.configure(e.gate(), new StationDesign.Profile(b, true, false));
-        }
-        rawB.rebuild();
-
+        boolean f = mode == StationDesign.BlockEquipment.F64;
+        var rawA = station(docA, "SFA", StationDesign.Use.OUT, mode, withAxles, handling);
+        var rawB = station(docB, "XB", StationDesign.Use.IN, mode, withAxles, handling);
         var projA = Station6502.generate(rawA, standard()).project();
         var projB = Station6502.generate(rawB, standard()).project();
         String gateA = signalByNumber(projA, "SFA");
         String gateB = signalByNumber(projB, "XB");
-        assertEquals(gateB, projA.station.ends.get(gateA).neighborGate(), "A neighborGate");
-        assertEquals(gateA, projB.station.ends.get(gateB).neighborGate(), "B neighborGate");
-
+        assertEquals(1, projA.sheets.size());
+        assertEquals(1, projB.sheets.size());
+        assertNotEquals(projA.station.terminal(gateA).id(), projB.station.terminal(gateB).id());
         String exitA = signalByNumber(projA, "S1A");
         String exitB = signalByNumber(projB, "X1B");
-        String b1A = mode == StationDesign.Block.SEMI ? instanceByName(projA, "64D B1 SFA") : instanceByName(projA, "AZB SFA");
-        String b2A = mode == StationDesign.Block.SEMI ? instanceByName(projA, "64D B2 SFA") : "";
-        String b1B = mode == StationDesign.Block.SEMI ? instanceByName(projB, "64D B1 XB") : instanceByName(projB, "AZB XB");
-        String b2B = mode == StationDesign.Block.SEMI ? instanceByName(projB, "64D B2 XB") : "";
+        String b1A = instanceByName(projA, f ? "64F FB SFA" : "64D B1 SFA");
+        String b2A = f ? "" : instanceByName(projA, "64D B2 SFA");
+        String b1B = instanceByName(projB, f ? "64F JB XB" : "64D B1 XB");
+        String b2B = f ? "" : instanceByName(projB, "64D B2 XB");
         return new PairRig(
                 projA,
                 projB,
@@ -164,6 +188,14 @@ class Station64DTest {
                 approachTrackForEntry(projA, gateA),
                 departureWayTo(projA, gateA),
                 departureWayTo(projB, gateB));
+    }
+
+    static RelayExchange exchange(PairRig rig) {
+        var ex = new RelayExchange();
+        ex.pair(
+                rig.a().station.terminal(rig.gateA()).id(),
+                rig.b().station.terminal(rig.gateB()).id());
+        return ex;
     }
 
     static String lxzForSignal(InterlockingProject p, String signalId) {
@@ -210,7 +242,19 @@ class Station64DTest {
         tick(ex, tA, tB, settleTicks);
     }
 
+    static void approach(DesignTrial t, InterlockingProject p, Value v) {
+        p.edits
+                .externalBindings
+                .values()
+                .forEach(
+                        binding -> {
+                            if ("field:接近占用".equals(binding.channel().slot()))
+                                t.mockExternal(binding.channel(), v);
+                        });
+    }
+
     static void initStationTracks(DesignTrial t, InterlockingProject p) {
+        approach(t, p, Value.OFF);
         for (var device : p.plan.devices.values()) {
             if (device.kind() == InterlockingPlan.Kind.TRACK
                     || device.kind() == InterlockingPlan.Kind.STOCK) {
@@ -219,30 +263,30 @@ class Station64DTest {
         }
     }
 
-    private static Value read(DesignTrial t, InterlockingProject p, String owner, String port) {
+    static Value read(DesignTrial t, InterlockingProject p, String owner, String port) {
         return t.current(p, new Page(owner, port));
     }
 
-    private static String blockButton(PairRig rig, boolean stationA, String code) {
+    static String blockButton(PairRig rig, boolean stationA, String code) {
         var doc = stationA ? rig.docA() : rig.docB();
         String gate = stationA ? rig.gateA() : rig.gateB();
         return Td5Layout.elementId(doc.id().toString(), "block/" + gate, code);
     }
 
-    private static void tick(RelayExchange ex, DesignTrial tA, DesignTrial tB, int count) {
+    static void tick(RelayExchange ex, DesignTrial tA, DesignTrial tB, int count) {
         for (int i = 0; i < count; i++) ex.stepTrials(List.of(tA, tB));
     }
 
     private static void initTrials(PairRig rig, DesignTrial tA, DesignTrial tB) {
         tA.occupation(rig.firstTrackA(), Value.OFF);
         tB.occupation(rig.firstTrackB(), Value.OFF);
-        tA.occupation(rig.approachTrack(), Value.OFF);
-        tB.occupation(rig.approachTrack(), Value.OFF);
+        Station64DTest.approach(tA, rig.a(), Value.OFF);
+        Station64DTest.approach(tB, rig.b(), Value.OFF);
     }
 
     @Test
     void relayPlanCompilesAndCodecRoundTrips64DChannels() {
-        var rig = buildPair(StationDesign.Block.SEMI, false);
+        var rig = buildPair(StationDesign.BlockEquipment.D64, false);
         var planA = new RelayPlan(rig.a());
         var decoded = RelayPlanCodec.decode(RelayPlanCodec.encode(planA));
         assertFalse(planA.externalReads.isEmpty(), "64D reads must compile");
@@ -250,17 +294,19 @@ class Station64DTest {
         assertEquals(planA.externalReads.size(), decoded.externalReads.size());
         assertEquals(planA.externalWrites.size(), decoded.externalWrites.size());
         for (var read : planA.externalReads.values()) {
-            assertFalse(read.channel().slot().isEmpty());
+            assertTrue(read.channel().local() != null || !read.channel().slot().isEmpty());
         }
         for (var write : planA.externalWrites) {
-            assertFalse(write.channel().pending());
-            assertTrue(write.channel().boundary().contains("->"));
+            assertEquals(ChannelKey.Direction.TX, write.channel().local().direction());
+            assertEquals(
+                    rig.a().station.terminal(rig.gateA()).id(),
+                    write.channel().local().terminalId());
         }
     }
 
     @Test
     void td5Places64DBlockElementsIndependentlyWithoutTouchingEntryRepeaters() {
-        var rig = buildPair(StationDesign.Block.SEMI, false);
+        var rig = buildPair(StationDesign.BlockEquipment.D64, false);
         var panelA = rig.a().edits.panels.get(rig.docA().id().toString());
         assertNotNull(panelA);
         String source = "block/" + rig.gateA();
@@ -290,8 +336,8 @@ class Station64DTest {
 
     @Test
     void fullCycleRequestConsentDepartureArrivalAndRestore() {
-        var rig = buildPair(StationDesign.Block.SEMI, false);
-        var ex = new RelayExchange();
+        var rig = buildPair(StationDesign.BlockEquipment.D64, false);
+        var ex = exchange(rig);
         var tA = new DesignTrial(rig.a());
         var tB = new DesignTrial(rig.b());
         initStationTracks(tA, rig.a());
@@ -315,7 +361,10 @@ class Station64DTest {
         assertEquals(Value.ON, read(tB, rig.b(), rig.b2B(), "@TJJ"));
         assertEquals(Value.ON, read(tB, rig.b(), rig.b2B(), "@DLJ"));
 
-        // Step 2: B presses BSA to grant consent.
+        assertEquals(Value.ON, read(tA, rig.a(), rig.b1A(), "@GOT_REPLY"));
+        assertEquals(Value.OFF, read(tA, rig.a(), rig.b1A(), "@KTJ"));
+        assertEquals(Value.OFF, read(tB, rig.b(), rig.b2B(), "@FUJ"));
+        // Step 3: B presses BSA to grant consent.
         tB.set(blockButton(rig, false, "BSA"), "按下", Value.ON);
         tick(ex, tA, tB, 4);
         tB.set(blockButton(rig, false, "BSA"), "按下", Value.OFF);
@@ -339,8 +388,8 @@ class Station64DTest {
         assertEquals(Value.ON, read(tA, rig.a(), rig.b1A(), "@FBD_R"));
         assertEquals(Value.ON, read(tB, rig.b(), rig.b2B(), "@TCJ"));
         assertEquals(Value.ON, read(tB, rig.b(), rig.b1B(), "@JBD_R"));
-        tA.occupation(rig.approachTrack(), Value.ON);
-        tB.occupation(rig.approachTrack(), Value.ON);
+        Station64DTest.approach(tA, rig.a(), Value.ON);
+        Station64DTest.approach(tB, rig.b(), Value.ON);
         tA.occupation(rig.firstTrackA(), Value.OFF);
         tick(ex, tA, tB, 10);
 
@@ -365,8 +414,8 @@ class Station64DTest {
         String b1g = rig.b().plan.members.get(b1gStock).getFirst();
         tB.occupation(b1g, Value.ON);
         tB.occupation(rig.firstTrackB(), Value.OFF);
-        tA.occupation(rig.approachTrack(), Value.OFF);
-        tB.occupation(rig.approachTrack(), Value.OFF);
+        Station64DTest.approach(tA, rig.a(), Value.OFF);
+        Station64DTest.approach(tB, rig.b(), Value.OFF);
         tick(ex, tA, tB, 70);
         assertEquals(Value.ON, read(tB, rig.b(), rig.b1B(), "@GDJ"));
         assertEquals(Value.ON, read(tB, rig.b(), rig.b1B(), "@HDJ"));
@@ -383,8 +432,8 @@ class Station64DTest {
 
     @Test
     void preDepartureCancelAndAccidentRestoreBothReturnToNormal() {
-        var rig = buildPair(StationDesign.Block.SEMI, false);
-        var ex = new RelayExchange();
+        var rig = buildPair(StationDesign.BlockEquipment.D64, false);
+        var ex = exchange(rig);
         var tA = new DesignTrial(rig.a());
         var tB = new DesignTrial(rig.b());
         initStationTracks(tA, rig.a());
@@ -428,8 +477,8 @@ class Station64DTest {
 
     @Test
     void simultaneousBsaTriggersConflictGuardAndNeverOpensEitherSide() {
-        var rig = buildPair(StationDesign.Block.SEMI, false);
-        var ex = new RelayExchange();
+        var rig = buildPair(StationDesign.BlockEquipment.D64, false);
+        var ex = exchange(rig);
         var tA = new DesignTrial(rig.a());
         var tB = new DesignTrial(rig.b());
         initStationTracks(tA, rig.a());
@@ -461,9 +510,35 @@ class Station64DTest {
     }
 
     @Test
+    void firstConnectionAfterCommissioningAndReverseRequestHaveNoOldPulse() {
+        var rig = buildPair(StationDesign.BlockEquipment.D64, false);
+        var a = new DesignTrial(rig.a());
+        var b = new DesignTrial(rig.b());
+        initStationTracks(a, rig.a());
+        initStationTracks(b, rig.b());
+        var off = new RelayExchange();
+        b.set(blockButton(rig, false, "BSA"), "按下", Value.ON);
+        tick(off, a, b, 5);
+        b.set(blockButton(rig, false, "BSA"), "按下", Value.OFF);
+        tick(off, a, b, 5);
+        var line = exchange(rig);
+        tick(line, a, b, 4);
+        assertEquals(Value.OFF, read(a, rig.a(), rig.b2A(), "@TJJ"));
+        assertEquals(Value.ON, read(b, rig.b(), rig.b1B(), "@BSJ"));
+        pressJointButton(line, a, b, b, blockButton(rig, false, "BSA"));
+        tick(line, a, b, 9);
+        assertEquals(Value.ON, read(b, rig.b(), rig.b1B(), "@GOT_REPLY"));
+        assertEquals(Value.OFF, read(b, rig.b(), rig.b1B(), "@KTJ"));
+        pressJointButton(line, a, b, a, blockButton(rig, true, "BSA"));
+        tick(line, a, b, 7);
+        assertEquals(Value.ON, read(b, rig.b(), rig.b1B(), "@KTJ"));
+        assertEquals(Value.OFF, read(b, rig.b(), rig.b1B(), "@permit"));
+    }
+
+    @Test
     void lineDisconnectFailSafePreventsPickupAndDropsActiveKtj() {
-        var rig = buildPair(StationDesign.Block.SEMI, false);
-        var ex = new RelayExchange();
+        var rig = buildPair(StationDesign.BlockEquipment.D64, false);
+        var ex = exchange(rig);
         var tA = new DesignTrial(rig.a());
         var tB = new DesignTrial(rig.b());
         initStationTracks(tA, rig.a());

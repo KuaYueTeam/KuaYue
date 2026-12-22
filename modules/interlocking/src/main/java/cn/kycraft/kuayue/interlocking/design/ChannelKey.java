@@ -1,60 +1,71 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-/**
- * Structured cross-project channel address. Never embeds UUID ordering or magic prefixes.
- *
- * <p>{@code boundary} uses physical survey keys: {@code local->remote} for directed channels,
- * {@code local->?} for single-ended trials awaiting a peer sheet, {@code min<->max} for undirected
- * shared channels, or a single physical point key for device-level field feedback.
- */
-public record ChannelKey(String dimension, String boundary, String slot) {
-    public ChannelKey {
-        if (dimension == null
-                || dimension.isBlank()
-                || boundary == null
-                || boundary.isBlank()
-                || slot == null
-                || slot.isBlank()) {
-            throw new IllegalArgumentException("ChannelKey fields must be non-blank");
+import java.util.Objects;
+import java.util.UUID;
+
+/** Disjoint local station ports and ordinary shared field contacts. */
+public record ChannelKey(String dimension, String boundary, String slot, LocalPort local) {
+    public enum Port {
+        POS,
+        NEG,
+        DEPART,
+        RESTORE,
+        READY,
+        AXLE,
+        BUSY,
+        RETURN
+    }
+
+    public enum Direction {
+        TX,
+        RX
+    }
+
+    public record LocalPort(UUID terminalId, Port port, Direction direction) {
+        public LocalPort {
+            Objects.requireNonNull(terminalId);
+            Objects.requireNonNull(port);
+            Objects.requireNonNull(direction);
         }
     }
 
-    /** Directed station-to-station channel ({@code localKey -> remoteKey}). Rejects self-loops. */
-    public static ChannelKey directed(
-            String dimension, String localKey, String remoteKey, String slot) {
-        if (localKey == null || localKey.isBlank())
-            throw new IllegalArgumentException("localKey must be non-blank");
-        if (remoteKey == null || remoteKey.isBlank())
-            throw new IllegalArgumentException("remoteKey must be non-blank");
-        if (localKey.equals(remoteKey))
-            throw new IllegalArgumentException(
-                    "Directed channel cannot form a self-loop: " + localKey);
-        return new ChannelKey(dimension, localKey + "->" + remoteKey, slot);
+    public ChannelKey {
+        if (dimension == null || dimension.isBlank()) throw new IllegalArgumentException("缺少维度");
+        if (local == null) {
+            if (boundary == null
+                    || boundary.isBlank()
+                    || slot == null
+                    || slot.isBlank()
+                    || boundary.contains("->")
+                    || boundary.contains(":unlinked"))
+                throw new IllegalArgumentException("现场接点地址无效");
+        } else if (boundary != null || slot != null) throw new IllegalArgumentException("端子地址重复");
     }
 
-    /** Single-ended trial channel when the remote boundary has not yet been surveyed. */
-    public static ChannelKey pendingDirected(String dimension, String localKey, String slot) {
-        if (localKey == null || localKey.isBlank())
-            throw new IllegalArgumentException("localKey must be non-blank");
-        return new ChannelKey(dimension, localKey + "->?", slot);
+    public ChannelKey(String dimension, String boundary, String slot) {
+        this(dimension, boundary, slot, null);
     }
 
-    /** Undirected shared-bus channel normalized by physical boundary keys. */
-    public static ChannelKey shared(String dimension, String a, String b, String slot) {
-        if (a == null || a.isBlank() || b == null || b.isBlank())
-            throw new IllegalArgumentException("Shared channel boundary keys must be non-blank");
-        String boundary = a.compareTo(b) <= 0 ? a + "<->" + b : b + "<->" + a;
-        return new ChannelKey(dimension, boundary, slot);
+    public static ChannelKey device(String dimension, String address, String port) {
+        if (port == null || port.isBlank()) throw new IllegalArgumentException("缺少接点");
+        return new ChannelKey(dimension, address, "field:" + port);
     }
 
-    /** Device-scoped channel carrying a single physical equipment port. */
-    public static ChannelKey device(String dimension, String pointKey, String port) {
-        if (pointKey == null || pointKey.isBlank() || port == null || port.isBlank())
-            throw new IllegalArgumentException("Device channel fields must be non-blank");
-        return new ChannelKey(dimension, pointKey, "field:" + port);
+    public static ChannelKey approach(String dimension, String boundary) {
+        if (boundary == null || boundary.isBlank()) throw new IllegalArgumentException("接近区段缺少分界");
+        var id = UUID.nameUUIDFromBytes(boundary.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return device(dimension, id.toString(), "接近占用");
     }
 
-    public boolean pending() {
-        return boundary.endsWith("->?");
+    public static ChannelKey terminal(String dim, UUID id, Port port, Direction direction) {
+        return new ChannelKey(dim, null, null, new LocalPort(id, port, direction));
+    }
+
+    public ChannelKey opposite(UUID target) {
+        return terminal(
+                dimension,
+                target,
+                local.port,
+                local.direction == Direction.TX ? Direction.RX : Direction.TX);
     }
 }

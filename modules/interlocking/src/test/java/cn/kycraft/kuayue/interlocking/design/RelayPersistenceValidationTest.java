@@ -42,6 +42,17 @@ class RelayPersistenceValidationTest {
     }
 
     @Test
+    void foreignWiringAndNonCoilStateCannotBeImported() {
+        var plant = new RelayPlant(UUID.randomUUID(), "local", "minecraft:overworld", plan());
+        var wire = plant.save();
+        wire.getCompound("Ports").putUUID("foreign", UUID.randomUUID());
+        assertThrows(IllegalArgumentException.class, () -> RelayPlant.load(wire));
+        var relay = plant.save();
+        relay.getCompound("Values").putBoolean("foreign/@permit", true);
+        assertThrows(IllegalArgumentException.class, () -> RelayPlant.load(relay));
+    }
+
+    @Test
     void badPlantIsInactiveAndItsOriginalDataSurvivesRepeatedSaves() {
         var good = new RelayPlant(UUID.randomUUID(), "Good", "minecraft:overworld", plan()).save();
         var bad = good.copy();

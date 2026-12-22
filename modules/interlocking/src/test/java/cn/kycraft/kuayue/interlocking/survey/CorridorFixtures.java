@@ -289,7 +289,42 @@ public final class CorridorFixtures {
                 List.of(new Leg("be", 30, 0), new Leg("b1g", 60, 0), new Leg("main", 160, 140)),
                 be.point(30),
                 bm.point(140));
+        wire(docA, "SFA", axlesA.isEmpty() ? null : axlesA.getFirst());
+        wire(docB, "XB", docB.map.axleCounters.isEmpty() ? null : docB.map.axleCounters.getFirst());
         return List.of(docA, docB, docI);
+    }
+
+    public static void wire(SurveyDocument doc, String number, AxlePoint head) {
+        var m = doc.map;
+        doc.map =
+                new SurveyRails(
+                        m.rails,
+                        m.gates.stream()
+                                .map(
+                                        g ->
+                                                !g.number().equals(number)
+                                                        ? g
+                                                        : new Gate(
+                                                                g.point(),
+                                                                g.forward(),
+                                                                g.kind(),
+                                                                g.id(),
+                                                                g.number(),
+                                                                g.configuration(),
+                                                                new Terminal(
+                                                                        UUID.randomUUID(),
+                                                                        g.id(),
+                                                                        head,
+                                                                        head != null
+                                                                                && head.forward()
+                                                                                        != g
+                                                                                                .forward())))
+                                .toList(),
+                        m.insulators,
+                        m.turns,
+                        m.forks,
+                        m.divisions,
+                        m.axleCounters);
     }
 
     public static int mergedAxleCount(SurveyDocument a, SurveyDocument b) {

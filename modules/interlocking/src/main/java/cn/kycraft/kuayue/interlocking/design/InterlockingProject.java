@@ -85,6 +85,13 @@ public final class InterlockingProject {
         public ExternalBinding {
             Objects.requireNonNull(channel, "channel");
             terminalDevice = terminalDevice == null ? "" : terminalDevice;
+            var local = channel.local();
+            if (local != null
+                    && (!local.terminalId().toString().equals(terminalDevice)
+                            || !requireLinked
+                            || publish != (local.direction() == ChannelKey.Direction.TX)
+                            || subscribe != (!publish && local.port() != ChannelKey.Port.AXLE)))
+                throw new IllegalArgumentException("本端端子方向或接线不符");
         }
 
         public ExternalBinding(
@@ -159,10 +166,8 @@ public final class InterlockingProject {
             e.station.managedAreas.addAll(copiedStation.managedAreas);
             e.station.routes = copiedStation.routes;
             e.station.profiles.putAll(copiedStation.profiles);
-            e.station.uses.putAll(copiedStation.uses);
             e.station.lines.putAll(copiedStation.lines);
             e.station.names.putAll(copiedStation.names);
-            e.station.axleCounters.putAll(copiedStation.axleCounters);
             e.station.singles.addAll(copiedStation.singles);
             e.station.safetyTracks.addAll(copiedStation.safetyTracks);
             e.station.baseline.putAll(copiedStation.baseline);
@@ -177,8 +182,9 @@ public final class InterlockingProject {
     public final BusModel bus;
     public StationDesign station;
     public final Set<String> enabledRoutes = new LinkedHashSet<>();
-    public final List<SurveyDocument> sheets;
-    public final InterlockingPlan plan;
+    public List<SurveyDocument> sheets;
+    final List<SurveyDocument> available;
+    public InterlockingPlan plan;
     public final Edits edits;
     public final Map<String, String> sectionOf = new LinkedHashMap<>();
     private final Map<String, Group> automatic = new LinkedHashMap<>();
@@ -189,13 +195,18 @@ public final class InterlockingProject {
     public final Map<String, Device> objects = new LinkedHashMap<>();
 
     public InterlockingProject(List<SurveyDocument> papers, Edits edits) {
-        this.sheets = papers.stream().map(SurveyDocument::copy).toList();
+        available = SurveyDocument.localDrawings(papers);
+        var managed =
+                edits.draft == null ? resolveManaged(available, edits.station) : Set.<UUID>of();
+        this.sheets = edits.draft == null ? selected(managed) : available;
         this.edits = edits;
         edits.graphs.values().forEach(LogicGraph::checkNodeTypes);
         plan =
                 edits.draft == null
-                        ? InterlockingPlan.build(sheets, resolveManaged(sheets, edits.station))
+                        ? InterlockingPlan.build(sheets, managed)
                         : new InterlockingPlan();
+        if (available.size() > sheets.size())
+            edits.normal.keySet().removeIf(k -> !plan.arms.containsKey(k));
         combinations = new CombinationModel(this);
         bus = new BusModel(this);
         normalize();
@@ -239,6 +250,46 @@ public final class InterlockingProject {
                         .toList())
             edits.basic.putIfAbsent(endpoints(route), route);
         rebuild();
+    }
+
+    private List<SurveyDocument> selected(Set<UUID> managed) {
+        var result = new ArrayList<SurveyDocument>();
+        for (var id : managed)
+            for (var s : available)
+                if (Objects.equals(id, s.id())) {
+                    result.add(s);
+                    break;
+                }
+        return List.copyOf(result);
+    }
+
+    private void updateScope() {
+        if (edits.draft != null || edits.station.managedAreas.isEmpty()) return;
+        var ids = new LinkedHashSet<>(edits.station.managedAreas);
+        if (ids.size() != edits.station.managedAreas.size())
+            throw new IllegalArgumentException("重复管辖图幅");
+        var next = selected(ids);
+        if (next.size() != ids.size()) throw new IllegalArgumentException("管辖图幅未导入");
+        if (next.equals(sheets)) return;
+        var old = plan;
+        plan = InterlockingPlan.build(next, ids);
+        sheets = next;
+        var data = edits.station;
+        if (data.routes == null) return;
+        data.routes.keySet().removeIf(k -> old.ways.containsKey(k) && !plan.ways.containsKey(k));
+        edits.normal.keySet().removeIf(k -> old.arms.containsKey(k) && !plan.arms.containsKey(k));
+        data.profiles.keySet().removeIf(k -> !plan.signals.containsKey(k));
+        data.lines.keySet().removeIf(k -> !plan.signals.containsKey(k));
+        edits.panels.keySet().removeIf(k -> !plan.managedAreas.contains(k));
+        edits.basic.values().removeIf(k -> old.ways.containsKey(k) && !plan.ways.containsKey(k));
+        edits.names
+                .keySet()
+                .removeIf(k -> old.devices.containsKey(k) && !plan.devices.containsKey(k));
+        var expanded = new StationDesign(this, true);
+        for (var w : plan.ways.values())
+            if (!w.block() && !old.managedAreas.contains(w.area()) && expanded.allowed(w))
+                data.routes.putIfAbsent(w.id(), expanded.flanks.suggest(w));
+        data.baseline.entrySet().removeIf(en -> !plan.devices.containsKey(en.getKey()));
     }
 
     private static Set<UUID> resolveManaged(
@@ -311,6 +362,7 @@ public final class InterlockingProject {
     }
 
     private void rebuild(boolean initialize) {
+        updateScope();
         schemas.clear();
         departures.clear();
         objects.clear();
@@ -930,7 +982,7 @@ public final class InterlockingProject {
                                             "接续侧向均≥18号");
                             case BUTTON -> List.of("按下", "按下已知");
                             case AXLE_COUNTER -> List.of("计轴正常", "计轴空闲", "计轴占用");
-                            case BUS, COMBINATION, INDICATOR -> List.<String>of();
+                            case TERMINAL, BUS, COMBINATION, INDICATOR -> List.<String>of();
                         });
         if (partWays.containsKey(id)) list.addAll(List.of("持有", "已交还"));
         else if (objects.get(id).kind() == Kind.TRACK) list.add("占用已知");
@@ -1070,6 +1122,11 @@ public final class InterlockingProject {
         var errors = new ArrayList<>(plan.warnings);
         errors.addAll(combinations.missing);
         errors.addAll(bus.issues);
+        try {
+            TerminalPorts.validate(this, false);
+        } catch (IllegalArgumentException invalid) {
+            errors.add(invalid.getMessage());
+        }
         for (var g : edits.groups.entrySet())
             if (g.getValue().kind == Kind.ROUTES
                     || g.getValue().kind == Kind.TRACKS

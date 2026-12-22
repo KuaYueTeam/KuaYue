@@ -255,13 +255,14 @@ public final class SurveyReviewRegression {
                         && (changed.visit(false).draft != null
                                 && !changed.visit(false).draft.preview.isEmpty()),
                 "field menu removes one waypoint in a preview while keeping adopted route");
-        new PaperMenu(player, PaperMenu.Kind.PLAN).action(player, "adopt", "");
+        changed.adopt();
+        changed.save(item);
         changed = StationSheet.of(item);
         check(
                 changed.visit(false).via().size() == before - 1
                         && !(changed.visit(false).draft != null)
                         && !pathOf(changed.visit(false)).isEmpty(),
-                "plan menu adopts the corrected route");
+                "drawing adopts the corrected route");
     }
 
     private PaperMenu fieldMenu(

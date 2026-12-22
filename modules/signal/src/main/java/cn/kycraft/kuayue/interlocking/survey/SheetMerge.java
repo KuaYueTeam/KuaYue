@@ -275,7 +275,8 @@ final class SheetMerge {
                                 gate.kind(),
                                 gate.id(),
                                 gate.number(),
-                                gate.configuration()));
+                                gate.configuration(),
+                                gate.terminal()));
         }
         var joints = new LinkedHashMap<UUID, SurveyRails.Insulator>();
         var occupiedJoints = new HashSet<String>();

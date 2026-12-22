@@ -149,9 +149,7 @@ public final class SwitchZones {
                 points.addAll(pointsByVertex.getOrDefault(v, List.of()));
                 signals.addAll(signalsByVertex.getOrDefault(v, List.of()));
             }
-            if (points.isEmpty()
-                    && spans.isEmpty()
-                    && signals.stream().noneMatch(sig -> plan.signals.get(sig).entry())) continue;
+            if (points.isEmpty() && signals.isEmpty()) continue;
 
             var tracks = new LinkedHashSet<String>();
             for (var s : spans) tracks.add(plan.spans.get(s).track());

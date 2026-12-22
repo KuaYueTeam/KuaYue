@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.interlocking.signal.line.InterstationTerminal;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
 import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignal;
@@ -274,7 +275,10 @@ public final class CreateSurveyRails {
                             signal.number(),
                             signal instanceof PassingSignal passing
                                     ? signal.configuration().withDivision(passing.managed())
-                                    : signal.configuration()));
+                                    : signal.configuration(),
+                            signal instanceof StationEntry entry
+                                    ? InterstationTerminal.measured(e, entry)
+                                    : null));
         }
     }
 }

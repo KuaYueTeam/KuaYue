@@ -78,7 +78,23 @@ public final class SurveyRails {
             SignalKind kind,
             java.util.UUID id,
             String number,
-            SignalConfiguration configuration) {
+            SignalConfiguration configuration,
+            Terminal terminal) {
+        public Gate {
+            if (terminal != null && (kind != SignalKind.ENTRY || !terminal.gate().equals(id)))
+                throw new IllegalArgumentException("端子不属于本站进站口");
+        }
+
+        public Gate(
+                Point point,
+                boolean forward,
+                SignalKind kind,
+                UUID id,
+                String number,
+                SignalConfiguration cfg) {
+            this(point, forward, kind, id, number, cfg, null);
+        }
+
         public Gate(Point point, boolean forward, SignalKind kind, UUID id, String number) {
             this(point, forward, kind, id, number, null);
         }
@@ -128,6 +144,18 @@ public final class SurveyRails {
 
     /** A surveyed axle counter point, independent of survey cuts and track circuit joints. */
     public record AxlePoint(Point point, boolean forward, UUID id) {}
+
+    /** Measured local attachment. Never includes the installed card, peer or live readings. */
+    public record Terminal(UUID id, UUID gate, AxlePoint head, boolean intoPositive) {
+        public Terminal {
+            Objects.requireNonNull(id);
+            Objects.requireNonNull(gate);
+            if (head == null && intoPositive
+                    || id.equals(gate)
+                    || head != null && (head.id().equals(id) || head.id().equals(gate)))
+                throw new IllegalArgumentException("端子接线无效");
+        }
+    }
 
     /** One site per physical junction. An empty fitted mask is a surveyed, bare fork. */
     public record MeasuredFork(String vertex, List<String> exits, int normal, int fitted) {

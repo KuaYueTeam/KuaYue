@@ -1,0 +1,215 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value.*;
+import static cn.kycraft.kuayue.interlocking.design.Station64DTest.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
+import cn.kycraft.kuayue.interlocking.survey.*;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.*;
+
+class LocalPortTest {
+    @Test
+    void intervalPublishesOnlyActualTracks() throws Exception {
+        var docs = corridorSheets(true, 0);
+        var section = docs.getLast();
+        var edits = new Edits();
+        edits.station.managedAreas.add(section.id());
+        var raw = new InterlockingProject(docs, edits);
+        assertEquals(1, raw.sheets.size());
+        var p = Station6502.generate(raw, Station6502Test.standardPacks()).project();
+        var print = RelayEquipment.planPrint(p);
+        assertEquals(1, print.sheetCount());
+        var plan = RelayPlanCodec.decode(RelayPlanCodec.encode(print.plan()));
+        assertEquals(2, plan.externalWrites.size());
+        for (var out : plan.externalWrites) {
+            assertEquals("field:接近占用", out.channel().slot());
+            assertTrue(plan.terminals.contains(out.terminalDevice()));
+            assertEquals(new Page(out.terminalDevice(), "占用"), out.expr().ref());
+        }
+        for (var gate : section.map().gates)
+            assertFalse(p.plan.signals.values().stream().anyMatch(g -> g.id().equals(gate.id())));
+    }
+
+    @Test
+    void scopeUndoAndLocalOnlyPrinting() throws Exception {
+        var rig =
+                buildPair(
+                        StationDesign.BlockEquipment.D64,
+                        true,
+                        StationDesign.BlockMode.SEMI_AUTO_RELEASE);
+        var project = rig.a();
+        var print = RelayEquipment.planPrint(project);
+        assertEquals(2, print.sheetCount());
+        var encoded = RelayPlanCodec.encode(print.plan());
+        var source = DesignFiles.decode(encoded.getCompound("Source"));
+        assertEquals(
+                List.of(rig.docA().id()), source.sheets.stream().map(SurveyDocument::id).toList());
+        assertFalse(source.sheets.getFirst().hasDeclarations());
+        var definition =
+                new String(
+                        encoded.getByteArray("Definition"),
+                        java.nio.charset.StandardCharsets.UTF_8);
+        var edits =
+                new String(
+                        DesignFiles.edits(source.edits), java.nio.charset.StandardCharsets.UTF_8);
+        var remote = rig.b().station.terminal(rig.gateB());
+        for (var id :
+                List.of(
+                        remote.id(),
+                        remote.gate(),
+                        remote.head().id(),
+                        rig.docB().id(),
+                        rig.docB().stationId())) {
+            assertFalse(definition.contains(id.toString()));
+            assertFalse(edits.contains(id.toString()));
+        }
+        var reopened = new RelayPlan(source);
+        assertEquals(print.plan().externalWrites, reopened.externalWrites);
+        assertEquals(print.plan().externalReads, reopened.externalReads);
+        var bad = encoded.copy();
+        bad.put("Source", DesignFiles.encode(rig.b()));
+        assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(bad));
+        var entry =
+                source.edits.externalBindings.entrySet().stream()
+                        .filter(v -> v.getValue().channel().local() != null)
+                        .findFirst()
+                        .orElseThrow();
+        var typed = entry.getValue();
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new ExternalBinding(
+                                typed.channel(), true, true, false, typed.terminalDevice()));
+        source.edits.externalBindings.remove(entry.getKey());
+        assertThrows(IllegalArgumentException.class, () -> new RelayPlan(source));
+
+        var raw =
+                Phase1MultiAreaTest.configured(
+                        List.of(rig.docA(), rig.docB()), List.of(rig.docA().id()));
+        var session = new DesignEditSession();
+        session.open(raw, false);
+        session.edit(p -> p.station.data.managedAreas.add(rig.docB().id()));
+        assertTrue(
+                session.project().enabledRoutes.stream()
+                        .anyMatch(
+                                k ->
+                                        session.project()
+                                                .plan
+                                                .ways
+                                                .get(k)
+                                                .area()
+                                                .equals(rig.docB().id().toString())));
+        session.undo();
+        assertEquals(1, session.project().sheets.size());
+        assertEquals(2, session.project().available.size());
+        session.redo();
+        assertEquals(2, session.project().sheets.size());
+    }
+
+    @Test
+    void sharedRoomTrialHasOnlyTemporaryLinesAndOnePairOfRawCounters() throws Exception {
+        var sheets = corridorSheets(true, 0);
+        var raw =
+                Phase1MultiAreaTest.configured(
+                        sheets, List.of(sheets.get(0).id(), sheets.get(1).id()));
+        var profile =
+                new StationDesign.Profile(
+                        StationDesign.LineLayout.SINGLE,
+                        StationDesign.Use.BOTH,
+                        StationDesign.BlockEquipment.D64,
+                        StationDesign.Detection.AXLE_COUNTER,
+                        StationDesign.BlockMode.SEMI_AUTO_RELEASE,
+                        false,
+                        false);
+        String ga = signalByNumber(raw, "SFA"), gb = signalByNumber(raw, "XB");
+        raw.station.configure(ga, profile);
+        raw.station.configure(gb, profile);
+        raw.normalize();
+        var p = Station6502.generate(raw, Station6502Test.standardPacks()).project();
+        var a = p.station.terminal(ga).id();
+        var b = p.station.terminal(gb).id();
+        var trial = new DesignTrial(p);
+        initStationTracks(trial, p);
+        var input = new Page(instanceByName(p, "64D B2 SFA"), "#linePosIn");
+        var before = DesignFiles.edits(p.edits);
+        assertEquals(UNKNOWN, trial.current(p, input));
+        trial.connectTrial(a, b);
+        trial.advance(p, "", null);
+        assertFalse(trial.lineEvents().isEmpty());
+        assertEquals(OFF, trial.current(p, input));
+        var heads = trial.axleChannels();
+        assertEquals(2, heads.size());
+        var pair = trial.counters(heads.getFirst());
+        assertSame(pair, trial.counters(heads.getLast()));
+        assertNotEquals(pair.end(heads.getFirst()), pair.end(heads.getLast()));
+        pair.pass(0, 120);
+        pair.confirm(trial.step());
+        var fla =
+                cn.kycraft.kuayue.interlocking.plan.Td5Layout.elementId(
+                        sheets.getFirst().id().toString(), "block/" + ga, "FLA");
+        trial.button(fla, true);
+        trial.button(fla, false);
+        for (int n = 0; n < 6; n++) trial.advance(p, "", null);
+        assertTrue(pair.evaluate().clear());
+        for (String name : List.of("计轴柜 SFA", "计轴柜 XB"))
+            assertEquals(ON, trial.current(p, new Page(instanceByName(p, name), "@QZJ")));
+        trial.connectTrial(b, null);
+        assertEquals(UNKNOWN, trial.current(p, input));
+        trial.connectTrial(a, b);
+        trial.leaveTrial();
+        assertNull(trial.virtualPeer(a));
+        assertArrayEquals(before, DesignFiles.edits(p.edits));
+    }
+
+    private static RelayPlant restore(InterlockingProject p, String gate) {
+        String local = p.station.terminal(gate).id().toString();
+        var original = RelayExchangeTest.installedPlant("unit", new RelayPlan(p), local);
+        var plant = RelayPlant.load(original.save());
+        plant.field.bound.put(local, new Object());
+        plant.field.missing.clear();
+        for (var k : plant.plan.terminals) {
+            plant.sim.endpoints.put(k, 0);
+            p.schema(k)
+                    .initialFeedback()
+                    .forEach((port, v) -> plant.sim.input(k, port, LogicGraph.Value.of(v)));
+        }
+        for (var key : p.panelElements.keySet()) {
+            plant.sim.endpoints.put(key, 0);
+            plant.sim.input(key, "按下", OFF);
+        }
+        return plant;
+    }
+
+    @Test
+    void installedPairExchangesPulsesAndLosesPermissionOnDisconnect() {
+        var r = buildPair(StationDesign.BlockEquipment.D64, false);
+        var a = restore(r.a(), r.gateA());
+        var b = restore(r.b(), r.gateB());
+        var exchange = exchange(r);
+        exchange.register(b);
+        exchange.register(a);
+        for (int i = 0; i < 32; i++) {
+            a.sim.input(blockButton(r, true, "BSA"), "按下", i >= 3 && i < 7 ? ON : OFF);
+            b.sim.input(blockButton(r, false, "BSA"), "按下", i >= 16 && i < 20 ? ON : OFF);
+            exchange.transfer();
+            a.sim.tick(i);
+            b.sim.tick(i);
+            assertEquals("", a.sim.fault);
+            assertEquals("", b.sim.fault);
+            if (i == 14) {
+                assertEquals(ON, a.sim.memory.get(new Page(r.b1A(), "@GOT_REPLY").id()));
+                assertEquals(OFF, a.sim.memory.getOrDefault(new Page(r.b1A(), "@KTJ").id(), OFF));
+            }
+        }
+        assertEquals(ON, a.sim.memory.get(new Page(r.b1A(), "@KTJ").id()));
+        b.unbind(r.b().station.terminal(r.gateB()).id().toString());
+        exchange.transfer();
+        a.sim.tick(33);
+        assertEquals(OFF, a.sim.memory.get(new Page(r.b1A(), "@KTJ").id()));
+    }
+}

@@ -261,10 +261,19 @@ final class RelayPlant implements RelayExchange.Endpoint {
     }
 
     String press(Unit u, Vec3 hit, long now) {
+        return press(u, hit, now, false);
+    }
+
+    String press(Unit u, Vec3 hit, long now, boolean confirmed) {
         var board = plan.panels.get(u.number);
         var button = PanelSurface.of(u, board).button(board, u.x(hit), u.y(hit));
         if (button == null) return "";
         String key = button.element();
+        var source = board.elements().get(key).source();
+        if (!confirmed
+                && source.startsWith("block/")
+                && key.equals(Td5Layout.elementId(board.area(), source, "SGA")))
+            return "事故复原须核实区间状态，潜行按下确认破封";
         actuate(key, board.elements().get(key), now);
         return board.elements().get(key).name();
     }
@@ -295,7 +304,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
 
     @Override
     public List<RelayExchange.ReadSlot> externalReads() {
-        if (!active() || plan.externalReads.isEmpty()) return List.of();
+        if (plan.externalReads.isEmpty()) return List.of();
         var list = new ArrayList<RelayExchange.ReadSlot>(plan.externalReads.size());
         for (var r : plan.externalReads.values())
             list.add(
@@ -321,28 +330,45 @@ final class RelayPlant implements RelayExchange.Endpoint {
                     || field.missing.contains(w.terminalDevice())
                     || !sim.endpoints.containsKey(w.terminalDevice())) return false;
         }
+        if (w.channel().local() != null
+                && (!wired(w.terminalDevice())
+                        || sim.writeIsland(w) != sim.island(w.terminalDevice()))) return false;
         return sim.writeIsland(w) >= 0;
     }
 
     @Override
     public void deliverExternal(String readId, Value value) {
         var page = InterlockingProject.Page.parse(readId);
+        var slot = plan.externalReads.get(page);
+        if (!active()) value = Value.UNKNOWN;
+        if (slot != null && slot.channel().local() != null) {
+            var id = slot.channel().local().terminalId().toString();
+            if (!wired(id) || sim.island(id) != sim.island(page.owner())) value = Value.UNKNOWN;
+        }
         sim.input(page.owner(), page.member(), value);
     }
 
-    @Override
-    public List<ChannelKey> axleChannels() {
-        return active() ? field.axleChannels() : List.of();
+    boolean wired(String id) {
+        return active()
+                && bindings.containsKey(id)
+                && sim.island(id) >= 0
+                && !field.missing.contains(id)
+                && field.bound.containsKey(id);
     }
 
-    @Override
-    public List<RelayExchange.AxleReading> axleReadings() {
-        return active() ? field.axleReadings() : List.of();
-    }
-
-    @Override
-    public void deliverAxle(ChannelKey channel, RelayExchange.AxleState state) {
-        field.deliverAxle(channel, state);
+    void measured(RelayPlan.AxleBinding a, RelayExchange.AxleState state) {
+        sim.input(
+                a.healthyPage().owner(),
+                a.healthyPage().member(),
+                state == null ? Value.UNKNOWN : Value.of(state.healthy()));
+        sim.input(
+                a.clearPage().owner(),
+                a.clearPage().member(),
+                state == null ? Value.UNKNOWN : Value.of(state.clear()));
+        sim.input(
+                a.occupiedPage().owner(),
+                a.occupiedPage().member(),
+                state == null ? Value.UNKNOWN : Value.of(state.healthy() && state.netAxles() > 0));
     }
 
     void prepare(long now) {
@@ -464,11 +490,6 @@ final class RelayPlant implements RelayExchange.Endpoint {
                     if (until == Long.MAX_VALUE) retained.putBoolean(key, true);
                 });
         tag.put("Retained", retained);
-        if (!field.axleResetGens.isEmpty()) {
-            var resets = new CompoundTag();
-            field.axleResetGens.forEach(resets::putInt);
-            tag.put("AxleResets", resets);
-        }
         tag.put("Light", field.save());
         return tag;
     }
@@ -499,15 +520,32 @@ final class RelayPlant implements RelayExchange.Endpoint {
                 .forEach(
                         v -> {
                             var t = (CompoundTag) v;
-                            plant.links.add(Link.of(t.getUUID("A"), t.getUUID("B")));
+                            var a = plant.units.get(t.getUUID("A"));
+                            var b = plant.units.get(t.getUUID("B"));
+                            if (a == null
+                                    || b == null
+                                    || a == b
+                                    || a.kind() != Kind.RACK && b.kind() != Kind.RACK)
+                                throw new IllegalArgumentException("机架线束无效");
+                            plant.links.add(Link.of(a.id(), b.id()));
                         });
         var ports = tag.getCompound("Ports");
-        for (String k : ports.getAllKeys()) plant.bindings.put(k, ports.getUUID(k));
+        for (String k : ports.getAllKeys()) {
+            var frame = plant.units.get(ports.getUUID(k));
+            if (frame == null || frame.kind() != Kind.FRAME || !plant.plan.terminals.contains(k))
+                throw new IllegalArgumentException("分线盘接线不在本机图纸内");
+            plant.bindings.put(k, frame.id());
+        }
         var slots = tag.getCompound("Slots");
         for (var s : plant.plan.list)
             if (slots.getBoolean(s.page().id() + ":" + s.copy())) plant.sim.insert(s, true);
         var values = tag.getCompound("Values");
-        for (var k : values.getAllKeys()) plant.sim.memory.put(k, Value.of(values.getBoolean(k)));
+        for (var k : values.getAllKeys()) {
+            if (!plant.plan.coils.containsKey(InterlockingProject.Page.parse(k))
+                    || !values.contains(k, Tag.TAG_BYTE))
+                throw new IllegalArgumentException("继电器状态不在本机图纸内");
+            plant.sim.memory.put(k, Value.of(values.getBoolean(k)));
+        }
         var delay = tag.getCompound("Delays");
         for (var k : delay.getAllKeys()) {
             long due = delay.getLong(k);
@@ -526,8 +564,6 @@ final class RelayPlant implements RelayExchange.Endpoint {
             var button = plant.plan.panelElements.get(key);
             if (button != null && button.maintained()) plant.pressed.put(key, Long.MAX_VALUE);
         }
-        var resets = tag.getCompound("AxleResets");
-        for (String k : resets.getAllKeys()) plant.field.axleResetGens.put(k, resets.getInt(k));
         plant.field.load(tag.getCompound("Light"));
         plant.rebuild();
         plant.reloading = true;
