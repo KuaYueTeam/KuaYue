@@ -453,6 +453,13 @@ public final class SignalConfigurationLayout {
     }
 
     private void at(UIElement element, int x, int y, int w, int h) {
+        if (element instanceof Selector<?> selector) {
+            selector.dialog.addEventListener(
+                    UIEvents.LAYOUT_CHANGED,
+                    e -> {
+                        if (e.target == selector.dialog) alignPopup(selector);
+                    });
+        }
         controls.addChild(
                 element.layout(
                         l ->
@@ -461,5 +468,18 @@ public final class SignalConfigurationLayout {
                                         .top(y)
                                         .width(w)
                                         .height(h)));
+    }
+
+    // LDLib attaches popups to the unscaled screen. Correct only the remaining offset
+    // because newer versions already convert the anchor to screen coordinates.
+    private static void alignPopup(Selector<?> selector) {
+        var ui = selector.getModularUI();
+        if (ui == null || !selector.isOpen()) return;
+        var popup = selector.dialog;
+        var anchor = selector.getWorldMouse(
+                selector.getPositionX(), selector.getPositionY() + selector.getSizeHeight());
+        float x = Math.max(0, Math.min(anchor.x, ui.getScreenWidth() - popup.getSizeWidth()));
+        float y = Math.max(0, Math.min(anchor.y, ui.getScreenHeight() - popup.getSizeHeight()));
+        popup.transform(t -> t.translate(x - popup.getPositionX(), y - popup.getPositionY()));
     }
 }
