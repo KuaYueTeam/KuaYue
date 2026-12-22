@@ -54,9 +54,25 @@ public final class DFH2RoofRadiatorLouverProxy {
             TrainPanelProxyBlockEntity element,
             BooleanProperty openProperty
     ) {
+        return create(element, openProperty, FAN_CLIP, LOUVER_CLIP, "kuayue:dfh2_louver");
+    }
+
+    public static ProxyComposition<TrainPanelProxyBlockEntity, ProxyModelInput, Void, Void, Void> create(
+            TrainPanelProxyBlockEntity element,
+            BooleanProperty openProperty,
+            String fanClip,
+            String louverClip,
+            String idPrefix
+    ) {
+        String fanOff = idPrefix + "_fan_off";
+        String fanLoop = idPrefix + "_fan_loop";
+        String louverOff = idPrefix + "_blades_off";
+        String louverLoop = idPrefix + "_blades_loop";
+
         ProxyModelProxy.CompositionBuilder builder = ProxyModelProxy.builder(element);
         Supplier<@Nullable ModelInstance> model = builder.modelInstance();
-        DualLoopController controller = new DualLoopController(model, openProperty);
+        DualLoopController controller = new DualLoopController(
+                model, openProperty, fanClip, louverClip, fanOff, fanLoop, louverOff, louverLoop);
 
         ProxyControllerPort<ProxyModelInput, Void> port = new ProxyControllerPort<>() {
             @Override
@@ -76,22 +92,23 @@ public final class DFH2RoofRadiatorLouverProxy {
         };
 
         var applierFactory = ScopedPlaybackCommandApplier.factory(definitionId -> {
-            if (FAN_OFF.equals(definitionId)) {
-                return holdZeroBinding(clipDuration(model, FAN_CLIP));
+            if (fanOff.equals(definitionId)) {
+                return holdZeroBinding(clipDuration(model, fanClip));
             }
-            if (FAN_LOOP.equals(definitionId)) {
-                return repeatBinding(clipDuration(model, FAN_CLIP));
+            if (fanLoop.equals(definitionId)) {
+                return repeatBinding(clipDuration(model, fanClip));
             }
-            if (LOUVER_OFF.equals(definitionId)) {
-                return holdZeroBinding(clipDuration(model, LOUVER_CLIP));
+            if (louverOff.equals(definitionId)) {
+                return holdZeroBinding(clipDuration(model, louverClip));
             }
-            if (LOUVER_LOOP.equals(definitionId)) {
-                return repeatBinding(clipDuration(model, LOUVER_CLIP));
+            if (louverLoop.equals(definitionId)) {
+                return repeatBinding(clipDuration(model, louverClip));
             }
             return null;
         });
 
-        TargetOutputEvaluator<PoseOutput> poseEvaluator = context -> evaluateDualPose(context, model);
+        TargetOutputEvaluator<PoseOutput> poseEvaluator = context ->
+                evaluateDualPose(context, model, fanClip, louverClip, fanOff, fanLoop, louverOff, louverLoop);
 
         return builder
                 .controller(port)
@@ -125,15 +142,21 @@ public final class DFH2RoofRadiatorLouverProxy {
 
     private static @Nullable PoseOutput evaluateDualPose(
             TargetEvaluationContext context,
-            Supplier<@Nullable ModelInstance> model
+            Supplier<@Nullable ModelInstance> model,
+            String fanClip,
+            String louverClip,
+            String fanOff,
+            String fanLoop,
+            String louverOff,
+            String louverLoop
     ) {
         PlaybackTimeResolution fanTime = null;
         PlaybackTimeResolution louverTime = null;
         for (PlaybackTimeResolution time : context.playbackTimes()) {
             String defId = time.definitionId();
-            if (FAN_OFF.equals(defId) || FAN_LOOP.equals(defId)) {
+            if (fanOff.equals(defId) || fanLoop.equals(defId)) {
                 fanTime = time;
-            } else if (LOUVER_OFF.equals(defId) || LOUVER_LOOP.equals(defId)) {
+            } else if (louverOff.equals(defId) || louverLoop.equals(defId)) {
                 louverTime = time;
             }
         }
@@ -146,10 +169,10 @@ public final class DFH2RoofRadiatorLouverProxy {
         }
         Map<String, Pose.Bone> mergedBones = new LinkedHashMap<>();
         if (fanTime != null) {
-            sampleInto(instance, FAN_CLIP, fanTime, mergedBones);
+            sampleInto(instance, fanClip, fanTime, mergedBones);
         }
         if (louverTime != null) {
-            sampleInto(instance, LOUVER_CLIP, louverTime, mergedBones);
+            sampleInto(instance, louverClip, louverTime, mergedBones);
         }
         if (mergedBones.isEmpty()) {
             return null;
@@ -177,6 +200,12 @@ public final class DFH2RoofRadiatorLouverProxy {
     private static final class DualLoopController implements RuntimeController<Void> {
         private final Supplier<@Nullable ModelInstance> model;
         private final BooleanProperty property;
+        private final String fanClip;
+        private final String louverClip;
+        private final String fanOff;
+        private final String fanLoop;
+        private final String louverOff;
+        private final String louverLoop;
         private boolean requestedOn;
         @Nullable
         private Boolean issuedState;
@@ -185,9 +214,24 @@ public final class DFH2RoofRadiatorLouverProxy {
         @Nullable
         private PlaybackInstanceId louverPlayback;
 
-        private DualLoopController(Supplier<@Nullable ModelInstance> model, BooleanProperty property) {
+        private DualLoopController(
+                Supplier<@Nullable ModelInstance> model,
+                BooleanProperty property,
+                String fanClip,
+                String louverClip,
+                String fanOff,
+                String fanLoop,
+                String louverOff,
+                String louverLoop
+        ) {
             this.model = model;
             this.property = property;
+            this.fanClip = fanClip;
+            this.louverClip = louverClip;
+            this.fanOff = fanOff;
+            this.fanLoop = fanLoop;
+            this.louverOff = louverOff;
+            this.louverLoop = louverLoop;
         }
 
         private void prepare(ProxyModelInput input) {
@@ -217,15 +261,15 @@ public final class DFH2RoofRadiatorLouverProxy {
         public ControlFrame<Void> evaluate(ControlEvaluationRequest<Void> request) {
             for (PlaybackView view : request.activePlaybacks()) {
                 String defId = view.definitionId();
-                if (FAN_OFF.equals(defId) || FAN_LOOP.equals(defId)) {
+                if (fanOff.equals(defId) || fanLoop.equals(defId)) {
                     fanPlayback = view.id();
-                } else if (LOUVER_OFF.equals(defId) || LOUVER_LOOP.equals(defId)) {
+                } else if (louverOff.equals(defId) || louverLoop.equals(defId)) {
                     louverPlayback = view.id();
                 }
             }
 
-            float fanDur = clipDuration(model, FAN_CLIP);
-            float louverDur = clipDuration(model, LOUVER_CLIP);
+            float fanDur = clipDuration(model, fanClip);
+            float louverDur = clipDuration(model, louverClip);
             if (!Float.isFinite(fanDur) || fanDur <= 0f || !Float.isFinite(louverDur) || louverDur <= 0f) {
                 return new ControlFrame<>(null, List.of(), List.of());
             }
@@ -244,11 +288,11 @@ public final class DFH2RoofRadiatorLouverProxy {
 
             double now = request.timeStep().currentTime();
             if (requestedOn) {
-                commands.add(new PlaybackCommand.Play(FAN_LOOP, Optional.empty(), Optional.of(now), 1.0));
-                commands.add(new PlaybackCommand.Play(LOUVER_LOOP, Optional.empty(), Optional.of(now), 1.0));
+                commands.add(new PlaybackCommand.Play(fanLoop, Optional.empty(), Optional.of(now), 1.0));
+                commands.add(new PlaybackCommand.Play(louverLoop, Optional.empty(), Optional.of(now), 1.0));
             } else {
-                commands.add(new PlaybackCommand.Play(FAN_OFF, Optional.empty(), Optional.empty(), 0.0));
-                commands.add(new PlaybackCommand.Play(LOUVER_OFF, Optional.empty(), Optional.empty(), 0.0));
+                commands.add(new PlaybackCommand.Play(fanOff, Optional.empty(), Optional.empty(), 0.0));
+                commands.add(new PlaybackCommand.Play(louverOff, Optional.empty(), Optional.empty(), 0.0));
             }
 
             issuedState = requestedOn;

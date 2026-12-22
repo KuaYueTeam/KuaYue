@@ -1,0 +1,68 @@
+{
+  "variants": {
+    "facing=north,open=false,right_open=false": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 0
+    },
+    "facing=north,open=false,right_open=true": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 0
+    },
+    "facing=north,open=true,right_open=false": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 0
+    },
+    "facing=north,open=true,right_open=true": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 0
+    },
+    "facing=east,open=false,right_open=false": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 90
+    },
+    "facing=east,open=false,right_open=true": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 90
+    },
+    "facing=east,open=true,right_open=false": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 90
+    },
+    "facing=east,open=true,right_open=true": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 90
+    },
+    "facing=south,open=false,right_open=false": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 180
+    },
+    "facing=south,open=false,right_open=true": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 180
+    },
+    "facing=south,open=true,right_open=false": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 180
+    },
+    "facing=south,open=true,right_open=true": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 180
+    },
+    "facing=west,open=false,right_open=false": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 270
+    },
+    "facing=west,open=false,right_open=true": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 270
+    },
+    "facing=west,open=true,right_open=false": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 270
+    },
+    "facing=west,open=true,right_open=true": {
+      "model": "kuayue:block/dfh3/dfh3_cab_rear_wall",
+      "y": 270
+    }
+  }
+}

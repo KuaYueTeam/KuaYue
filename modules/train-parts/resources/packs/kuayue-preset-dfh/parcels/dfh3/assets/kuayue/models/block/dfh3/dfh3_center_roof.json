@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "kuayue:block/dfh3/dfh3_center_roof"
+  },
+  "elements": []
+}
