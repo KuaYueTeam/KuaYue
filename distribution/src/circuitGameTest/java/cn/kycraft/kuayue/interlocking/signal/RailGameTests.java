@@ -32,6 +32,7 @@ public class RailGameTests {
         }
         if ("1".equals(System.getenv("KUAYUE_SIGNAL_INSTALLATION_TESTS"))) {
             event.register(SignalInsulatorCoexistenceGameTest.class);
+            event.register(TrackCircuitTeardownCleanupGameTest.class);
             event.register(PassingSignalSurveyGameTest.class);
             return;
         }
@@ -85,6 +86,7 @@ public class RailGameTests {
         event.register(StationPlanGameTest.class);
         event.register(TerminalGameTest.class);
         event.register(SignalInsulatorCoexistenceGameTest.class);
+        event.register(TrackCircuitTeardownCleanupGameTest.class);
         event.register(PassingSignalSurveyGameTest.class);
         event.register(cn.kycraft.kuayue.interlocking.survey.AtlasPagesGameTest.class);
         if (mods.isLoaded("loconautics")) {

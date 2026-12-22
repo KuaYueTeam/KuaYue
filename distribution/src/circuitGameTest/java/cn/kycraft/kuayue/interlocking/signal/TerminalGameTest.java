@@ -228,8 +228,20 @@ public final class TerminalGameTest {
                                     && loaded.row(y).terminal().directionName().equals("随便填"),
                             "reload physical index");
                     var rows = saved.getList("Rows", net.minecraft.nbt.Tag.TAG_COMPOUND);
-                    rows.getCompound(1)
-                            .put("Working", rows.getCompound(0).getCompound("Working").copy());
+                    CompoundTag xRow = null;
+                    CompoundTag yRow = null;
+                    for (int i = 0; i < rows.size(); i++) {
+                        var tag = rows.getCompound(i);
+                        if (tag.hasUUID("Id")) {
+                            var rowId = tag.getUUID("Id");
+                            if (x.equals(rowId)) xRow = tag;
+                            else if (y.equals(rowId)) yRow = tag;
+                        }
+                    }
+                    s.require(
+                            xRow != null && yRow != null && xRow.contains("Working"),
+                            "paired terminal rows present in saved archive");
+                    yRow.put("Working", xRow.getCompound("Working").copy());
                     var duplicate = TerminalLines.load(saved, s.level.registryAccess());
                     s.require(
                             duplicate.peer(duplicate.row(x)) == null,

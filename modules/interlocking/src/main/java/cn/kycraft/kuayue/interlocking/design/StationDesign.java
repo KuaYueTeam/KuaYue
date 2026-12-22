@@ -247,6 +247,23 @@ public final class StationDesign {
         return blockIssues.getOrDefault(way.id(), "");
     }
 
+    public List<String> routeMileageConflicts() {
+        var issues = new ArrayList<String>();
+        for (var sheet : p.sheets) {
+            String area = sheet.id().toString();
+            if (!manages(area)) continue;
+            for (var route : sheet.routes()) {
+                if (route.pending() || route.editing()) continue;
+                var res = oriented.result(sheet, route);
+                if (res.conflict() && !res.problem().isEmpty()) {
+                    String title = sheet.name() + " · " + route.service().direction().title;
+                    issues.add(title + " · " + res.problem());
+                }
+            }
+        }
+        return issues;
+    }
+
     private void ensureBlockBands() {
         if (blockBands != null) return;
         blockBands = new HashMap<>();

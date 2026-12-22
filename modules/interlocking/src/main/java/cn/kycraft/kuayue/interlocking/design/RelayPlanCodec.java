@@ -188,8 +188,9 @@ final class RelayPlanCodec {
                                 var local = read.channel().local();
                                 if (local.port().isLineSide()) lineTerminal(d, read.channel());
                                 else terminal(d, read.channel());
+                                boolean expectedLinked = local.port() != ChannelKey.Port.DIR;
                                 require(
-                                        read.requireLinked()
+                                        read.requireLinked() == expectedLinked
                                                 && local.direction() == ChannelKey.Direction.RX,
                                         "terminal RX");
                             }

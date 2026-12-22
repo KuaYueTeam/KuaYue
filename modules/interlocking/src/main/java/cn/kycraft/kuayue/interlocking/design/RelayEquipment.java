@@ -168,10 +168,14 @@ public final class RelayEquipment {
             if (!p.edits.panels.containsKey(area))
                 throw new IllegalArgumentException("请先为所有受管站场编制控制盘");
         for (var end : p.station.ends.values()) {
+            if (!p.station.manages(end.area())) continue;
             String reason = p.station.problem(end.gate());
             if (!reason.isEmpty())
                 throw new IllegalArgumentException(p.name(end.gate()) + " · " + reason);
         }
+        var blockIssues = Station6502.blockProblems(p);
+        if (!blockIssues.isEmpty())
+            throw new IllegalArgumentException(blockIssues.getFirst().getMessage());
         var errors = p.check();
         if (!errors.isEmpty()) throw new IllegalArgumentException(errors.getFirst());
         var plan = new RelayPlan(p);

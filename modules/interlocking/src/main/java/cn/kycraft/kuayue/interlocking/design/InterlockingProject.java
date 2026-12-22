@@ -505,7 +505,12 @@ public final class InterlockingProject {
                     builtin(d, "全站封锁", Op.STATE);
                     builtin(d, "允许办理", Op.RESULT);
                 }
-                case SIGNAL -> builtin(d, "output", Op.LAMP);
+                case SIGNAL -> {
+                    builtin(d, "output", Op.LAMP);
+                    var gate = plan.signals.get(d.id());
+                    if (gate != null && gate.entry() && gate.terminal() != null)
+                        builtin(d, LinePorts.DIR_FEEDBACK, Op.RESULT);
+                }
                 case POINTS -> {
                     builtin(d, "output", Op.POINTS);
                     builtin(d, "定位表示及锁闭", Op.RESULT);
@@ -996,6 +1001,9 @@ public final class InterlockingProject {
         else if (objects.get(id).kind() == Kind.TRACK) list.add("占用已知");
         if (objects.get(id).kind() == Kind.SIGNAL) {
             list.addAll(ObjectSchema.ASPECTS);
+            var gate = plan.signals.get(id);
+            if (plan.external.contains(id) && gate != null && gate.entry() && gate.terminal() != null)
+                list.add(LinePorts.DIR_FEEDBACK);
             list.addAll(lamps(id));
             int fitted = RouteIndicator.mounted(departure(id).directions());
             for (int i = 0; i < RouteIndicator.LENSES; i++)
@@ -1152,6 +1160,7 @@ public final class InterlockingProject {
             var axleIssue = station.axleProblem(e.gate());
             if (!axleIssue.isEmpty()) errors.add(axleIssue);
         }
+        for (var issue : Station6502.blockProblems(this)) errors.add(issue.getMessage());
         for (String id : enabledRoutes) {
             var w = plan.ways.get(id);
             var route = station.data.routes.get(id);

@@ -56,26 +56,16 @@ public final class SurveyDocument {
      */
     public static List<SurveyDocument> localDrawings(List<SurveyDocument> papers) {
         var local = papers.stream().map(SurveyDocument::copy).toList();
-        boolean hasStation = false;
-        var managedStationGates = new HashSet<UUID>();
-        for (var doc : local) {
-            if (doc.map == null) continue;
-            for (var gate : doc.map.gates) {
-                if (gate.entry() && inward(doc.map, gate)) {
-                    hasStation = true;
-                    managedStationGates.add(gate.id());
-                }
-            }
-        }
         for (var x : local) {
             x.routes.forEach(r -> r.declarations.clear());
             x.selection = new Selection();
             var map = x.map;
             if (map == null) continue;
             // The reverse face of an entry on an interval drawing is a cut, not
-            // equipment of this office. Preserve only a stripped terminal anchor
-            // for pure interval offices or cuts facing a managed station; drop
-            // remote stations' terminals completely so peer identities never leak.
+            // equipment of this office. Always preserve only a stripped anonymous
+            // cut anchor (no head, no direction name, no remote signal identity)
+            // so boundary exchange stays intact regardless of which other sheets
+            // are in the atlas and repeated calls are idempotent.
             var gates = new ArrayList<Gate>();
             var heads = new LinkedHashSet<AxlePoint>();
             for (var gate : map.gates) {
@@ -86,8 +76,6 @@ public final class SurveyDocument {
                     var terminal = gate.terminal();
                     var anchor =
                             terminal != null
-                                            && (!hasStation
-                                                    || managedStationGates.contains(gate.id()))
                                     ? new Terminal(terminal.id(), id, null, false, "")
                                     : null;
                     gates.add(new Gate(gate.point(), gate.forward(), gate.kind(), id,

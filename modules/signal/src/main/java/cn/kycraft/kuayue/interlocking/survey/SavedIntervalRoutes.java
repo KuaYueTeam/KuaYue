@@ -18,6 +18,7 @@ public final class SavedIntervalRoutes {
     private record Section(SurveyDocument document, List<Leg> path, Route manual) {}
     private record Rejected(
             UUID documentId,
+            SurveyRails map,
             UUID lineId,
             RouteService.Direction direction,
             int pass,
@@ -26,6 +27,10 @@ public final class SavedIntervalRoutes {
             List<Leg> path,
             List<Point> marks,
             boolean conflict) {
+        boolean appliesTo(UUID candidateDocId) {
+            return conflict || documentId.equals(candidateDocId);
+        }
+
         boolean matchesService(RouteService service) {
             return lineId.equals(service.line())
                     && (direction == RouteService.Direction.BOTH
@@ -43,19 +48,31 @@ public final class SavedIntervalRoutes {
                     && PaperNetwork.matches(end, portStart);
         }
 
-        boolean blocksPath(List<Leg> candidate, RouteService service) {
+        boolean blocksPath(SurveyRails candidateMap, List<Leg> candidate, RouteService service) {
             if (!matchesService(service)) return false;
             if (pass != service.pass() && !conflict) return false;
-            if (!path.isEmpty()) return overlaps(path, candidate);
+            if (!path.isEmpty()
+                    && (overlaps(path, candidate)
+                            || samePhysicalPath(map, path, candidateMap, candidate, direction)))
+                return true;
+            if (path.isEmpty() && start != null && end != null && !candidate.isEmpty()) {
+                var candStart = pointAt(candidateMap, candidate, true);
+                var candEnd = pointAt(candidateMap, candidate, false);
+                if (matchesEndpoints(start, end, candStart, candEnd, direction)) return true;
+            }
             if (!marks.isEmpty())
-                return marks.stream().anyMatch(p -> !offsets(candidate, p).isEmpty());
-            return start == null && end == null;
+                return marks.stream()
+                        .anyMatch(
+                                p ->
+                                        !offsets(candidate, p).isEmpty()
+                                                || markOnPath(candidateMap, candidate, p));
+            return path.isEmpty() && start == null && end == null;
         }
     }
 
     private final List<SurveyDocument> documents;
     private final List<Part> stations;
-    private final Map<UUID, List<Rejected>> rejectedByDoc = new HashMap<>();
+    private final Map<String, List<Rejected>> rejectedByDimension = new HashMap<>();
     private final Set<UUID> conflictingRouteIds = new HashSet<>();
     private final Map<String, Part> resolved = new LinkedHashMap<>();
     private final Map<UUID, Set<UUID>> successors = new HashMap<>();
@@ -68,7 +85,6 @@ public final class SavedIntervalRoutes {
                 .sorted(Comparator.comparing(SurveyDocument::id)).toList();
         var oriented = RouteMileage.orientAll(filtered);
         for (var doc : oriented.documents()) {
-            var rejected = new ArrayList<Rejected>();
             for (var route : doc.routes) {
                 var res = oriented.result(doc, route);
                 boolean conflict = res.conflict();
@@ -96,20 +112,23 @@ public final class SavedIntervalRoutes {
                                 .filter(m -> !m.pending && m.point != null)
                                 .map(MileageMark::point)
                                 .toList();
-                rejected.add(
-                        new Rejected(
-                                doc.id,
-                                route.service.line(),
-                                route.service.direction(),
-                                route.service.pass(),
-                                start,
-                                end,
-                                List.copyOf(path),
-                                marks,
-                                conflict));
+                rejectedByDimension
+                        .computeIfAbsent(doc.dimension, k -> new ArrayList<>())
+                        .add(
+                                new Rejected(
+                                        doc.id,
+                                        doc.map,
+                                        route.service.line(),
+                                        route.service.direction(),
+                                        route.service.pass(),
+                                        start,
+                                        end,
+                                        List.copyOf(path),
+                                        marks,
+                                        conflict));
             }
-            if (!rejected.isEmpty()) rejectedByDoc.put(doc.id, List.copyOf(rejected));
         }
+        rejectedByDimension.replaceAll((dim, list) -> List.copyOf(list));
         documents = oriented.documents().stream()
                 .map(d -> RouteMileage.projectDirected(d, oriented)).toList();
         stations = documents.stream().filter(d -> d.stationId() != null).flatMap(d -> d.routes().stream()
@@ -162,8 +181,16 @@ public final class SavedIntervalRoutes {
                 var start=map.boundaries().stream()
                         .filter(p -> PaperNetwork.matches(p,from.point())).findFirst().orElse(null);
                 if (start==null) continue;
-                var rejected=rejectedByDoc.getOrDefault(document.id,List.of());
-                if (rejected.stream().anyMatch(r -> r.blocksStart(start,origin.source().service()))) continue;
+                var rejected =
+                        rejectedByDimension.getOrDefault(
+                                origin.document().dimension(), List.of());
+                if (rejected.stream()
+                        .anyMatch(
+                                r ->
+                                        r.documentId().equals(document.id)
+                                                && r.blocksStart(
+                                                        start, origin.source().service())))
+                    continue;
                 var manual=document.routes().stream().filter(r -> !conflictingRouteIds.contains(r.id())
                         && r.service().equals(origin.source().service())
                         && r.adopted!=null && PaperNetwork.matches(r.startPoint(),start)).toList();
@@ -174,7 +201,15 @@ public final class SavedIntervalRoutes {
                             : manual.stream().filter(r -> PaperNetwork.matches(r.endPoint(),end) && !r.path().isEmpty()
                                     && (r.path().getFirst().to()>r.path().getFirst().from())==from.positive()).map(Route::path).toList();
                     for (var path:paths) {
-                        if (rejected.stream().anyMatch(r -> r.blocksPath(path,origin.source().service()))) continue;
+                        if (rejected.stream()
+                                .anyMatch(
+                                        r ->
+                                                r.appliesTo(document.id)
+                                                        && r.blocksPath(
+                                                                map,
+                                                                path,
+                                                                origin.source().service())))
+                            continue;
                         double length=StationSheet.length(path);
                         if (map.boundaries().stream().flatMap(p -> offsets(path,p).stream())
                                 .anyMatch(at -> at>EPS && at<length-EPS)) continue;
@@ -197,6 +232,81 @@ public final class SavedIntervalRoutes {
                 double hi = Math.min(Math.max(la.from(), la.to()), Math.max(lb.from(), lb.to()));
                 if (hi - lo > EPS) return true;
             }
+        return false;
+    }
+
+    private static boolean samePhysicalPath(
+            SurveyRails a,
+            List<Leg> left,
+            SurveyRails b,
+            List<Leg> right,
+            RouteService.Direction direction) {
+        if (a == null || b == null) return false;
+        return SurveyRails.samePath(a, left, b, right)
+                || direction == RouteService.Direction.BOTH
+                        && SurveyRails.samePath(a, SurveyRails.reverse(left), b, right);
+    }
+
+    private static Point pointAt(SurveyRails map, List<Leg> path, boolean start) {
+        if (map == null || path.isEmpty()) return null;
+        var leg = start ? path.getFirst() : path.getLast();
+        return map.pointAt(leg.edge(), start ? leg.from() : leg.to());
+    }
+
+    private static boolean matchesEndpoints(
+            Point start,
+            Point end,
+            Point candStart,
+            Point candEnd,
+            RouteService.Direction direction) {
+        if (PaperNetwork.matches(start, candStart) && PaperNetwork.matches(end, candEnd))
+            return true;
+        return direction == RouteService.Direction.BOTH
+                && PaperNetwork.matches(start, candEnd)
+                && PaperNetwork.matches(end, candStart);
+    }
+
+    private static boolean markOnPath(SurveyRails map, List<Leg> path, Point mark) {
+        if (mark == null || mark.address().isEmpty() || map == null) return false;
+        for (var leg : path) {
+            double lo = Math.min(leg.from(), leg.to());
+            double hi = Math.max(leg.from(), leg.to());
+            for (var rail : map.rails) {
+                if (!rail.edge().equals(leg.edge()) || rail.source() == null) continue;
+                double rLo = Math.max(lo, rail.lo());
+                double rHi = Math.min(hi, rail.hi());
+                if (rHi - rLo < -EPS) continue;
+                double at = Double.NaN;
+                if (rail.source().straight()) {
+                    var a = rail.xyz(rLo);
+                    var delta = rail.xyz(rHi).subtract(a);
+                    double lenSqr = delta.lengthSqr();
+                    if (lenSqr > EPS) {
+                        double f = Math.clamp(mark.xyz().subtract(a).dot(delta) / lenSqr, 0, 1);
+                        at = rLo + (rHi - rLo) * f;
+                    } else if (rHi - rLo <= EPS) {
+                        at = rLo;
+                    }
+                } else {
+                    String sample = rail.point(rLo).key();
+                    int slash = sample.lastIndexOf('/');
+                    int markSlash = mark.address().lastIndexOf('/');
+                    if (slash > 0
+                            && markSlash == slash
+                            && sample.regionMatches(0, mark.address(), 0, slash + 1)) {
+                        try {
+                            at = Long.parseLong(mark.address().substring(markSlash + 1)) / 1_000_000d;
+                        } catch (NumberFormatException ignored) {
+                            continue;
+                        }
+                    }
+                }
+                if (!Double.isNaN(at)
+                        && at >= rLo - EPS
+                        && at <= rHi + EPS
+                        && rail.point(at).key().equals(mark.key())) return true;
+            }
+        }
         return false;
     }
 

@@ -14,6 +14,10 @@ public class RelayEquipmentPrintTest {
         return plan.panels.size();
     }
 
+    public static RelayPlan compileForPrint(InterlockingProject project) {
+        return RelayEquipment.planPrint(project).plan();
+    }
+
     @Test
     void pureIntervalPrintsOneSheetStationMissingPanelErrorsAndMultiStationPrintsTwo()
             throws Exception {

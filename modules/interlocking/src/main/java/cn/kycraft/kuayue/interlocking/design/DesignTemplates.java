@@ -321,6 +321,19 @@ public final class DesignTemplates {
             result("邻端表示", read(id, "开放"));
             return;
         }
+        if (type == Op.RESULT && member.equals(LinePorts.DIR_FEEDBACK)) {
+            var profile = project.station.profile(id);
+            Node expr;
+            if (profile.use() == StationDesign.Use.IN) expr = add(Op.TRUE, "", "");
+            else if (profile.use() == StationDesign.Use.OUT && !profile.reverse())
+                expr = add(Op.FALSE, "", "");
+            else if (profile.use() == StationDesign.Use.OUT
+                    || profile.use() == StationDesign.Use.BOTH)
+                expr = read(id, "开放");
+            else expr = add(Op.FALSE, "", "");
+            result(LinePorts.DIR_FEEDBACK, expr);
+            return;
+        }
         var lamps = project.lamps(id);
         var red = lamps.stream().filter(s -> s.startsWith("H")).findFirst().orElse("灭");
         var yellow = lamps.stream().filter(s -> s.startsWith("U")).toList();
@@ -381,6 +394,26 @@ public final class DesignTemplates {
         return w.block() ? lamp : all(read(key("part/" + w.id() + "/" + track), "持有"), lamp);
     }
 
+    private String chainBoundaryGate(
+            Way start,
+            boolean forward,
+            Map<String, List<Way>> arriving,
+            Map<String, List<Way>> leaving) {
+        var cur = start;
+        var visited = new HashSet<String>();
+        while (visited.add(cur.id())) {
+            String sigId = forward ? cur.to() : cur.from();
+            var sig = plan.signals.get(sigId);
+            if (sig == null) return null;
+            if (sig.entry()) return sig.terminal() != null ? sigId : null;
+            var in = arriving.getOrDefault(sigId, List.of());
+            var out = leaving.getOrDefault(sigId, List.of());
+            if (in.size() != 1 || out.size() != 1) return null;
+            cur = forward ? out.getFirst() : in.getFirst();
+        }
+        return null;
+    }
+
     private void codes() {
         boolean section = project.objects.get(id).kind() == Kind.SIGNAL_SECTION;
         var tracks = section ? project.codeRecipients(id) : List.of(id);
@@ -389,6 +422,13 @@ public final class DesignTemplates {
             var inputs = new ArrayList<Node>();
             var blocks = plan.ways.values().stream().filter(Way::block)
                     .filter(w -> !Collections.disjoint(w.tracks(), tracks)).toList();
+            var arriving = new HashMap<String, List<Way>>();
+            var leaving = new HashMap<String, List<Way>>();
+            for (var w : plan.ways.values()) {
+                if (!w.block()) continue;
+                arriving.computeIfAbsent(w.to(), k -> new ArrayList<>()).add(w);
+                leaving.computeIfAbsent(w.from(), k -> new ArrayList<>()).add(w);
+            }
             boolean measured = !blocks.isEmpty()
                     && blocks.stream().noneMatch(w -> project.station.blockBand(w).isEmpty());
             // A single measured carrier and running direction still uses the editable per-code attributes.
@@ -423,16 +463,38 @@ public final class DesignTemplates {
                                                             .blockDirection(other)
                                                             .equals(runDir)));
                             if (sharedBand) {
-                                String areaDirKey = block.area() + "/" + runDir;
+                                String destGate = chainBoundaryGate(block, true, arriving, leaving);
+                                String originGate =
+                                        chainBoundaryGate(block, false, arriving, leaving);
+                                String areaDirKey =
+                                        block.area() + "/" + runDir + "/" + originGate + "/" + destGate;
                                 if (override && !seenAreas.add(areaDirKey)) continue;
                                 if (runDir.isEmpty()) {
                                     requests.add(add(Op.FALSE, "", ""));
                                     continue;
                                 }
                                 String oppRunDir = runDir.equals("下行") ? "上行" : "下行";
-                                var activeDir = all(
+                                var areaActive = all(
                                         read(block.area(), runDir),
                                         not(read(block.area(), oppRunDir)));
+                                Node activeDir = areaActive;
+                                if (destGate != null || originGate != null) {
+                                    var d =
+                                            destGate != null
+                                                    ? read(destGate, LinePorts.DIR_FEEDBACK)
+                                                    : add(Op.FALSE, "", "");
+                                    var o =
+                                            originGate != null
+                                                    ? read(originGate, LinePorts.DIR_FEEDBACK)
+                                                    : add(Op.FALSE, "", "");
+                                    activeDir =
+                                            add(
+                                                    Op.OR,
+                                                    "",
+                                                    "",
+                                                    all(d, not(o)),
+                                                    all(not(d), not(o), areaActive));
+                                }
                                 requests.add(all(
                                         override ? read(id, port) : codeRequest(block, code, id),
                                         activeDir));

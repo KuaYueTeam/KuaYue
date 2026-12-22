@@ -319,10 +319,85 @@ public final class RouteMileage {
             else if (entry.route.service.direction() == RouteService.Direction.BOTH
                     && !res.oriented()
                     && !entry.route.editing()
-                    && !entry.route.pending())
+                    && !entry.route.pending()
+                    && !(isAutoIntervalAnnotation(entry.doc, entry.route, res)
+                            && connectedToOrientedBoth(
+                                    docs, results, entry.doc, entry.route)))
                 problems.put(entry.route.id, MISSING_BOTH_MARKS);
         }
         return new Oriented(List.copyOf(docs), Map.copyOf(results), Map.copyOf(problems));
+    }
+
+    private static boolean connectedToOrientedBoth(
+            List<SurveyDocument> docs,
+            Map<RouteKey, Result> results,
+            SurveyDocument targetDoc,
+            Route targetRoute) {
+        if (targetDoc.map == null || targetDoc.map.boundaries().isEmpty()) return false;
+        var line = targetRoute.service.line();
+        var orientedEndpoints = new HashSet<String>();
+        for (var doc : docs) {
+            if (!doc.dimension.equals(targetDoc.dimension) || doc.map == null) continue;
+            for (var route : doc.routes) {
+                if (route.service.direction() != RouteService.Direction.BOTH
+                        || !route.service.line().equals(line)) continue;
+                var res = results.get(new RouteKey(doc.id, route.id));
+                if (res == null || !res.oriented() || res.path().isEmpty()) continue;
+                var start = pointOf(doc.map, res.path(), true);
+                var end = pointOf(doc.map, res.path(), false);
+                if (start != null) orientedEndpoints.add(start.key());
+                if (end != null) orientedEndpoints.add(end.key());
+            }
+        }
+        if (orientedEndpoints.isEmpty()) return false;
+
+        var targetComponents = targetDoc.map.components();
+        var markComponents = new HashSet<Integer>();
+        for (var mark : targetRoute.mileage) {
+            if (mark.pending || mark.point == null) continue;
+            var rail = targetDoc.map.rail(mark.point);
+            if (rail != null) {
+                var comp = targetComponents.get(rail.a());
+                if (comp != null) markComponents.add(comp);
+            }
+        }
+        if (markComponents.isEmpty()) return false;
+
+        var queue = new ArrayDeque<Point>();
+        var visited = new HashSet<String>();
+        for (var boundary : targetDoc.map.boundaries()) {
+            var rail = targetDoc.map.rail(boundary);
+            if (rail == null || !markComponents.contains(targetComponents.get(rail.a()))) continue;
+            if (visited.add(boundary.key())) queue.add(boundary);
+        }
+        while (!queue.isEmpty()) {
+            var current = queue.removeFirst();
+            if (orientedEndpoints.contains(current.key())) return true;
+            for (var doc : docs) {
+                if (doc == targetDoc
+                        || doc.stationId() != null
+                        || doc.map == null
+                        || !doc.dimension.equals(targetDoc.dimension)) continue;
+                var start =
+                        doc.map.boundaries().stream()
+                                .filter(p -> PaperNetwork.matches(p, current))
+                                .findFirst()
+                                .orElse(null);
+                if (start == null) continue;
+                var startRail = doc.map.rail(start);
+                if (startRail == null) continue;
+                var components = doc.map.components();
+                var startComp = components.get(startRail.a());
+                if (startComp == null) continue;
+                for (var end : doc.map.boundaries()) {
+                    if (PaperNetwork.matches(end, start)) continue;
+                    var endRail = doc.map.rail(end);
+                    if (endRail == null || !startComp.equals(components.get(endRail.a()))) continue;
+                    if (visited.add(end.key())) queue.add(end);
+                }
+            }
+        }
+        return false;
     }
 
     private static <E> void propagateThroughIntervals(
@@ -505,11 +580,16 @@ public final class RouteMileage {
     private static boolean canProjectBoth(SurveyDocument source, Route route, Result res) {
         if (res.conflict()) return false;
         if (res.oriented() && !res.path().isEmpty()) return true;
+        return isAutoIntervalAnnotation(source, route, res);
+    }
+
+    private static boolean isAutoIntervalAnnotation(SurveyDocument source, Route route, Result res) {
         return source.stationId() == null
                 && route.adopted == null
                 && route.section == null
                 && !route.editing()
                 && !route.pending()
+                && !res.conflict()
                 && route.mileage.stream().anyMatch(m -> !m.pending && m.point != null);
     }
 

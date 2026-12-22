@@ -5,8 +5,11 @@ import static cn.kycraft.kuayue.interlocking.survey.SurveyDocument.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.simibubi.create.content.trains.graph.TrackNodeLocation;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import org.junit.jupiter.api.Test;
@@ -420,5 +423,284 @@ class AuditSurveyFixesTest {
                         IllegalArgumentException.class,
                         () -> SurveyDocumentCodec.decode(legacyV4));
         assertEquals("Unsupported survey document version 4", ex.getMessage());
+    }
+
+    @Test
+    void localDrawingsIsIdempotentAndIndependentOfOtherSheetsInAtlas() {
+        UUID line = UUID.randomUUID();
+        UUID gateAId = UUID.randomUUID(), termAId = UUID.randomUUID(), headAId = UUID.randomUUID();
+        UUID gateBId = UUID.randomUUID(), termBId = UUID.randomUUID(), headBId = UUID.randomUUID();
+
+        var ra = rail("main", "a0", "a1", 0, 50);
+        var ri = rail("main", "a1", "b0", 50, 250);
+        var rb = rail("main", "b0", "b1", 250, 300);
+
+        var headA = new AxlePoint(ra.point(50), false, headAId);
+        var headB = new AxlePoint(rb.point(250), true, headBId);
+        var termA = new Terminal(termAId, gateAId, headA, true, "下行");
+        var termB = new Terminal(termBId, gateBId, headB, true, "上行");
+        var gateA = new Gate(ra.point(50), false, SignalKind.ENTRY, gateAId, "XF", null, termA);
+        var gateB = new Gate(rb.point(250), true, SignalKind.ENTRY, gateBId, "Y", null, termB);
+
+        var docA = SurveyFixtures.document(line);
+        docA.station = UUID.randomUUID();
+        docA.name = "甲";
+        docA.dimension = "minecraft:overworld";
+        docA.map =
+                new SurveyRails(
+                        List.of(ra), List.of(gateA), List.of(), Set.of(), Map.of(), List.of(),
+                        List.of(headA));
+
+        var docAB = SurveyFixtures.document(line);
+        docAB.name = "甲乙区间";
+        docAB.dimension = "minecraft:overworld";
+        docAB.map =
+                new SurveyRails(
+                        List.of(ri),
+                        List.of(
+                                new Gate(ri.point(50), false, SignalKind.ENTRY, gateAId, "XF", null, termA),
+                                new Gate(ri.point(250), true, SignalKind.ENTRY, gateBId, "Y", null, termB)),
+                        List.of(),
+                        Set.of(),
+                        Map.of(),
+                        List.of(),
+                        List.of(headA, headB));
+
+        var docB = SurveyFixtures.document(line);
+        docB.station = UUID.randomUUID();
+        docB.name = "乙";
+        docB.dimension = "minecraft:overworld";
+        docB.map =
+                new SurveyRails(
+                        List.of(rb), List.of(gateB), List.of(), Set.of(), Map.of(), List.of(),
+                        List.of(headB));
+
+        var abOnly = SurveyDocument.localDrawings(List.of(docAB));
+        var withA = SurveyDocument.localDrawings(List.of(docA, docAB));
+        var withAB = SurveyDocument.localDrawings(List.of(docA, docAB, docB));
+
+        var localAB = abOnly.getFirst();
+        assertEquals(localAB, withA.get(1), "presence of Station A must not alter Interval AB");
+        assertEquals(localAB, withAB.get(1), "presence of Station A & B must not alter Interval AB");
+
+        assertEquals(abOnly, SurveyDocument.localDrawings(abOnly), "idempotent on [AB]");
+        assertEquals(withA, SurveyDocument.localDrawings(withA), "idempotent on [A, AB]");
+        assertEquals(withAB, SurveyDocument.localDrawings(withAB), "idempotent on [A, AB, B]");
+
+        assertTrue(localAB.map().axleCounters.isEmpty(), "remote axle heads must be stripped");
+        assertEquals(2, localAB.map().gates.size());
+        var expectedTermIds = Map.of(ri.point(50).key(), termAId, ri.point(250).key(), termBId);
+        for (var gate : localAB.map().gates) {
+            assertNotEquals(gateAId, gate.id());
+            assertNotEquals(gateBId, gate.id());
+            assertTrue(gate.number().startsWith("界"));
+            assertNull(gate.configuration());
+            assertNotNull(gate.terminal(), "stripped anonymous boundary cut anchor must be kept");
+            assertEquals(expectedTermIds.get(gate.point().key()), gate.terminal().id());
+            assertEquals(gate.id(), gate.terminal().gate());
+            assertNull(gate.terminal().head());
+            assertFalse(gate.terminal().intoPositive());
+            assertEquals("", gate.terminal().directionName());
+        }
+
+        // Inward station equipment remains intact.
+        var localA = withAB.get(0);
+        assertEquals(List.of(headA), localA.map().axleCounters);
+        assertEquals(gateA, localA.map().gates.getFirst());
+        var localB = withAB.get(2);
+        assertEquals(List.of(headB), localB.map().axleCounters);
+        assertEquals(gateB, localB.map().gates.getFirst());
+    }
+
+    @Test
+    void duplicateUnannotatedIntervalCannotBypassMileageConflict() {
+        // Case 1: duplicate unannotated copy with same edge names; unrelated line still resolves.
+        UUID badLine = UUID.randomUUID();
+        var docs = new ArrayList<>(singleTrackCorridor(badLine, true, false));
+        var badSheet = docs.get(1);
+        var ri = badSheet.map.rails.getFirst();
+        var sheet = new StationSheet(badSheet);
+        sheet.restoreChoice(docs.getFirst().routes.getFirst().service);
+        sheet.selectVisitAt(ri.point(150));
+        var badAnn = sheet.visit(true);
+        badAnn.mileage.addAll(
+                List.of(
+                        SurveyFixtures.mark(ri.point(60), 10_110_000),
+                        SurveyFixtures.mark(ri.point(120), 10_999_000),
+                        SurveyFixtures.mark(ri.point(180), 10_230_000)));
+        badSheet.routes.add(badAnn);
+        assertTrue(RouteMileage.orientAll(docs).result(badSheet.id, badAnn.id).conflict());
+
+        var duplicateSheet = SurveyFixtures.document(badLine);
+        duplicateSheet.name = "甲乙区间(重复空图)";
+        duplicateSheet.map = badSheet.map;
+        docs.add(duplicateSheet);
+
+        UUID goodLine = UUID.randomUUID();
+        var normal = parallelNormalCorridor(goodLine, 20);
+        duplicateSheet.lines.addAll(normal.getFirst().lines);
+        var combinedRails = new ArrayList<>(duplicateSheet.map.rails);
+        combinedRails.addAll(normal.get(1).map.rails);
+        var combinedGates = new ArrayList<>(duplicateSheet.map.gates);
+        combinedGates.addAll(normal.get(1).map.gates);
+        duplicateSheet.map = new SurveyRails(combinedRails, combinedGates, Set.of());
+        docs.add(normal.get(0));
+        docs.add(normal.get(2));
+
+        var parts = SavedIntervalRoutes.parts(docs);
+        assertTrue(
+                parts.stream()
+                        .noneMatch(
+                                p ->
+                                        p.document().stationId() == null
+                                                && p.source().service().line().equals(badLine)),
+                "duplicate unannotated interval sheet must not bypass mileage conflict");
+        assertTrue(
+                parts.stream()
+                        .anyMatch(
+                                p ->
+                                        p.document().stationId() == null
+                                                && p.source().service().line().equals(goodLine)),
+                "unrelated line on the duplicate sheet must still resolve cleanly");
+
+        // Case 2: independent duplicate survey with different synthetic edge names sharing RailRef.
+        UUID refLine = UUID.randomUUID();
+        var nodeA = new TrackNodeLocation(50, 0, 0).in(Level.OVERWORLD);
+        var nodeB = new TrackNodeLocation(250, 0, 0).in(Level.OVERWORLD);
+        var refA = new RailRef(nodeA, nodeB, 0, true);
+        var refStA = new Rail("st_a", "a0", "a1", 0, 50,
+                List.of(new Vec3(0, 0, 0), new Vec3(50, 0, 0)),
+                new RailRef(new TrackNodeLocation(0, 0, 0).in(Level.OVERWORLD), nodeB, 0, true));
+        var refIv1 = new Rail("iv_edge_1", "a1", "b0", 0, 200,
+                List.of(new Vec3(50, 0, 0), new Vec3(250, 0, 0)), refA);
+        var refIv2 = new Rail("iv_edge_2", "x1", "x0", 0, 200,
+                List.of(new Vec3(50, 0, 0), new Vec3(250, 0, 0)), refA);
+        var refStB = new Rail("st_b", "b0", "b1", 0, 50,
+                List.of(new Vec3(250, 0, 0), new Vec3(300, 0, 0)),
+                new RailRef(nodeB, new TrackNodeLocation(300, 0, 0).in(Level.OVERWORLD), 0, true));
+
+        var stA = SurveyFixtures.document(refLine);
+        stA.station = UUID.randomUUID();
+        stA.name = "戊";
+        stA.map = new SurveyRails(List.of(refStA), List.of(
+                new Gate(refStA.point(0), true, SignalKind.ENTRY, UUID.randomUUID(), "X"),
+                new Gate(refStA.point(50), false, SignalKind.ENTRY, UUID.randomUUID(), "XF")), Set.of());
+        var rA = new Route(new RouteService(refLine, BOTH, 0));
+        rA.adopted = new RoutePlan();
+        rA.adopted.start = new Waypoint(refStA.point(0));
+        rA.adopted.end = new Waypoint(refStA.point(50));
+        rA.adopted.path = List.of(new Leg("st_a", 0, 50));
+        rA.mileage.add(SurveyFixtures.mark(refStA.point(0), 20_000_000));
+        rA.mileage.add(SurveyFixtures.mark(refStA.point(50), 20_050_000));
+        stA.routes.add(rA);
+
+        var ivConflict = SurveyFixtures.document(refLine);
+        ivConflict.name = "戊己区间1";
+        ivConflict.map = new SurveyRails(List.of(refIv1), List.of(
+                new Gate(refIv1.point(0), false, SignalKind.ENTRY, UUID.randomUUID(), "XF"),
+                new Gate(refIv1.point(200), true, SignalKind.ENTRY, UUID.randomUUID(), "Y")), Set.of());
+        var ann = new Route(new RouteService(refLine, BOTH, 0));
+        ann.mileage.addAll(List.of(
+                SurveyFixtures.mark(refIv1.point(20), 20_070_000),
+                SurveyFixtures.mark(refIv1.point(80), 20_999_000),
+                SurveyFixtures.mark(refIv1.point(140), 20_190_000)));
+        ivConflict.routes.add(ann);
+
+        var ivCleanDup = SurveyFixtures.document(refLine);
+        ivCleanDup.name = "戊己区间2";
+        ivCleanDup.map = new SurveyRails(List.of(refIv2), List.of(
+                new Gate(refIv2.point(0), false, SignalKind.ENTRY, UUID.randomUUID(), "XF2"),
+                new Gate(refIv2.point(200), true, SignalKind.ENTRY, UUID.randomUUID(), "Y2")), Set.of());
+
+        var stB = SurveyFixtures.document(refLine);
+        stB.station = UUID.randomUUID();
+        stB.name = "己";
+        stB.map = new SurveyRails(List.of(refStB), List.of(
+                new Gate(refStB.point(0), true, SignalKind.ENTRY, UUID.randomUUID(), "Y"),
+                new Gate(refStB.point(50), false, SignalKind.ENTRY, UUID.randomUUID(), "YF")), Set.of());
+        var rB = new Route(new RouteService(refLine, BOTH, 0));
+        rB.adopted = new RoutePlan();
+        rB.adopted.start = new Waypoint(refStB.point(0));
+        rB.adopted.end = new Waypoint(refStB.point(50));
+        rB.adopted.path = List.of(new Leg("st_b", 0, 50));
+        stB.routes.add(rB);
+
+        var refDocs = List.of(stA, ivConflict, ivCleanDup, stB);
+        assertTrue(RouteMileage.orientAll(refDocs).result(ivConflict.id, ann.id).conflict());
+        assertTrue(
+                SavedIntervalRoutes.parts(refDocs).stream()
+                        .noneMatch(p -> p.document().stationId() == null),
+                "duplicate survey with different edge names sharing RailRef must not bypass conflict");
+    }
+
+    @Test
+    void singleMarkAutoIntervalSuppressesMissingBothMarksOnlyWhenConnectedToOrientedBoth() {
+        // Directly connected to oriented BOTH Station A.
+        UUID line = UUID.randomUUID();
+        var connected = singleTrackCorridor(line, true, false);
+        var iv = connected.get(1);
+        var ri = iv.map.rails.getFirst();
+        var sheet = new StationSheet(iv);
+        sheet.restoreChoice(connected.getFirst().routes.getFirst().service);
+        sheet.selectVisitAt(ri.point(150));
+        var markRoute = sheet.visit(true);
+        markRoute.mileage.add(SurveyFixtures.mark(ri.point(150), 10_170_000));
+        iv.routes.add(markRoute);
+        assertTrue(
+                RouteMileage.orientAll(connected).routeProblems().isEmpty(),
+                "valid single-mark auto interval connected to oriented BOTH station must have no problem");
+
+        // Transitively connected through another unannotated interval sheet (A -> iv1 -> iv2 -> B).
+        UUID chainLine = UUID.randomUUID();
+        var chain = new ArrayList<>(singleTrackCorridor(chainLine, true, false));
+        var r1 = rail("main", "a1", "m0", 50, 150);
+        var r2 = rail("main", "m0", "b0", 150, 250);
+        var iv1 = SurveyFixtures.document(chainLine);
+        iv1.name = "甲中区间";
+        iv1.map = new SurveyRails(List.of(r1), List.of(
+                new Gate(r1.point(50), false, SignalKind.ENTRY, UUID.randomUUID(), "XF")), List.of(),
+                Set.of(), Map.of(), List.of(r1.point(150)));
+        var iv2 = SurveyFixtures.document(chainLine);
+        iv2.name = "中乙区间";
+        iv2.map = new SurveyRails(List.of(r2), List.of(
+                new Gate(r2.point(250), true, SignalKind.ENTRY, UUID.randomUUID(), "Y")), List.of(),
+                Set.of(), Map.of(), List.of(r2.point(150)));
+        var chainMark = new Route(new RouteService(chainLine, BOTH, 0));
+        chainMark.mileage.add(SurveyFixtures.mark(r2.point(200), 10_200_000));
+        iv2.routes.add(chainMark);
+        chain.set(1, iv1);
+        chain.add(2, iv2);
+        assertTrue(
+                RouteMileage.orientAll(chain).routeProblems().isEmpty(),
+                "valid single-mark auto interval transitively connected to oriented BOTH station must have no problem");
+
+        // Isolated fragment on the same sheet as a connected fragment must still report MISSING_BOTH_MARKS.
+        var extraRail = new Rail("iso", "i0", "i1", 0, 100,
+                List.of(new Vec3(0, 0, 50), new Vec3(100, 0, 50)));
+        var mixedDocs = new ArrayList<>(connected);
+        var mixedIv = mixedDocs.get(1);
+        var rails = new ArrayList<>(mixedIv.map.rails);
+        rails.add(extraRail);
+        var gates = new ArrayList<>(mixedIv.map.gates);
+        gates.add(new Gate(extraRail.point(0), false, SignalKind.ENTRY, UUID.randomUUID(), "I0"));
+        gates.add(new Gate(extraRail.point(100), true, SignalKind.ENTRY, UUID.randomUUID(), "I1"));
+        mixedIv.map = new SurveyRails(rails, gates, Set.of());
+        var isoRoute = new Route(new RouteService(line, BOTH, 0));
+        isoRoute.mileage.add(SurveyFixtures.mark(extraRail.point(50), 99_000_000));
+        mixedIv.routes.add(isoRoute);
+        var mixedProblems = RouteMileage.orientAll(mixedDocs).routeProblems();
+        assertNull(mixedProblems.get(markRoute.id));
+        assertEquals(RouteMileage.MISSING_BOTH_MARKS, mixedProblems.get(isoRoute.id));
+
+        // Standalone isolated single-mark interval with no oriented station keeps MISSING_BOTH_MARKS.
+        UUID soloLine = UUID.randomUUID();
+        var solo = singleTrackCorridor(soloLine, false, false);
+        var soloIv = solo.get(1);
+        var soloRoute = new Route(new RouteService(soloLine, BOTH, 0));
+        soloRoute.mileage.add(SurveyFixtures.mark(soloIv.map.rails.getFirst().point(150), 10_170_000));
+        soloIv.routes.add(soloRoute);
+        assertEquals(
+                RouteMileage.MISSING_BOTH_MARKS,
+                RouteMileage.orientAll(solo).routeProblems().get(soloRoute.id));
     }
 }

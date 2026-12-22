@@ -42,7 +42,7 @@ public final class Station6502 {
         }
     }
 
-    private static List<Problem> blockProblems(InterlockingProject p) {
+    static List<Problem> blockProblems(InterlockingProject p) {
         var issues = new ArrayList<Problem>();
         for (var e : p.station.ends.values()) {
             if (!p.station.manages(e.area())
@@ -67,6 +67,10 @@ public final class Station6502 {
                             p,
                             w.id(),
                             why.isEmpty() ? "无法唯一确定发码行别，请在测绘图上核对正线起终点和上行、下行" : why));
+        }
+        if (issues.isEmpty()) {
+            for (var conflict : p.station.routeMileageConflicts())
+                issues.add(new Problem("", conflict));
         }
         return issues;
     }

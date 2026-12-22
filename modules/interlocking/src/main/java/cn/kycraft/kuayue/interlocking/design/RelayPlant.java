@@ -348,7 +348,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
                 if (!wired(id) || sim.island(id) != sim.island(page.owner())) value = Value.UNKNOWN;
             }
         }
-        sim.input(page.owner(), page.member(), value);
+        sim.deliverExternal(page, value);
     }
 
     boolean wired(String id) {

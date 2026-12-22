@@ -14,6 +14,7 @@ final class RelayRuntime {
     final int[] islands;
     final Map<String, Integer> endpoints = new HashMap<>();
     final Map<Page, Value> inputs = new HashMap<>();
+    private final Set<Page> explicitUnknown = new HashSet<>();
     final Map<String, Value> memory = new HashMap<>();
 
     final Map<String, LogicExecution.Pending> pending = new HashMap<>();
@@ -38,6 +39,14 @@ final class RelayRuntime {
 
     void input(String owner, String port, Value value) {
         var key = new Page(owner, port);
+        explicitUnknown.remove(key);
+        Value old = value == UNKNOWN ? inputs.remove(key) : inputs.put(key, value);
+        if ((old == null ? UNKNOWN : old) != value) wake();
+    }
+
+    void deliverExternal(Page key, Value value) {
+        if (value == UNKNOWN) explicitUnknown.add(key);
+        else explicitUnknown.remove(key);
         Value old = value == UNKNOWN ? inputs.remove(key) : inputs.put(key, value);
         if ((old == null ? UNKNOWN : old) != value) wake();
     }
@@ -45,6 +54,7 @@ final class RelayRuntime {
     void disconnect(String owner) {
         endpoints.remove(owner);
         inputs.keySet().removeIf(k -> k.owner().equals(owner));
+        explicitUnknown.removeIf(k -> k.owner().equals(owner));
         wake();
     }
 
@@ -182,10 +192,15 @@ final class RelayRuntime {
                 }
             } else {
                 String observed = InterlockingProject.observedPort(k.member());
-                value =
-                        observed == null
-                                ? inputs.getOrDefault(k, UNKNOWN)
-                                : Value.of(inputs.containsKey(new Page(k.owner(), observed)));
+                if (observed != null) {
+                    value = Value.of(inputs.containsKey(new Page(k.owner(), observed)));
+                } else {
+                    value = inputs.getOrDefault(k, UNKNOWN);
+                    if (value == UNKNOWN && !explicitUnknown.contains(k)) {
+                        var ext = plan.externalReads.get(k);
+                        if (ext != null && !ext.requireLinked()) value = Value.of(ext.initial());
+                    }
+                }
             }
             busy.remove(k);
             if (activeDrives.isEmpty() && !sawCycle) cache.put(k, value);

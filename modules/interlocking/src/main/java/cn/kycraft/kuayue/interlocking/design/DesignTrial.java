@@ -352,9 +352,10 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         }
         for (var entry :
                 LinePorts.repeaterReads(station, LinePorts.ownedTerminals(station)).entrySet()) {
+            var ch = entry.getValue();
             list.add(
                     new RelayExchange.ReadSlot(
-                            entry.getKey().id(), entry.getValue(), false, false, true));
+                            entry.getKey().id(), ch, false, false, LinePorts.requireLinked(ch)));
         }
         return list;
     }
@@ -898,6 +899,14 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                     case "空闲", "有效", "接收有效", "解锁" -> and(values);
                     default -> or(values);
                 };
+            }
+            if (m == null
+                    && project.plan.external.contains(target)
+                    && LinePorts.DIR_FEEDBACK.equals(port)) {
+                if (externalInputs.containsKey(k.id())) return externalInputs.get(k.id());
+                var ch = LinePorts.repeaterChannel(project, k);
+                if (ch != null && externalMocks.containsKey(ch)) return externalMocks.get(ch);
+                return inputs.getOrDefault(k.id(), Value.OFF);
             }
             if (m == null
                     && project.plan.external.contains(target)

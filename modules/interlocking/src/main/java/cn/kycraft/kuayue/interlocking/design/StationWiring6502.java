@@ -981,6 +981,7 @@ public final class StationWiring6502 {
         routeConditions(auxiliary);
         receivingCodes();
         wireBlocks(auxiliary, blockUnits);
+        wireDirectionPorts(auxiliary, blockUnits);
         for (var unit : extras.keySet()) keys.computeIfAbsent(unit, k -> new LinkedHashMap<>());
         var bindings = bindingPages(p, "TD5", "控制盘按钮与进路条件", keys.keySet());
         keys.forEach(
@@ -1065,6 +1066,49 @@ public final class StationWiring6502 {
             if (q != null) sj.add(read(q, "@SJ"));
         }
         return sj.isEmpty() ? true : not(all(sj.toArray()));
+    }
+
+    private void wireDirectionPorts(
+            Map<String, String> auxiliary, Map<String, BlockUnit> blockUnits) {
+        String area = board.area();
+        for (var entry : p.plan.signals.entrySet()) {
+            String gateId = entry.getKey();
+            var gate = entry.getValue();
+            if (!gate.entry() || gate.terminal() == null) continue;
+            var dev = p.plan.devices.get(gateId);
+            if (dev == null || !area.equals(dev.area()) || p.plan.external.contains(gateId))
+                continue;
+            var profile = p.station.profile(gateId);
+            var use = profile.use();
+            var unit = blockUnits == null ? null : blockUnits.get(gateId);
+            var entryHead = main.get(gateId);
+            var entryAux = auxiliary.get(gateId);
+            Object entryOpen =
+                    entryHead == null
+                            ? Boolean.FALSE
+                            : entryAux == null
+                                    ? read(entryHead, "@LXJ")
+                                    : any(read(entryHead, "@LXJ"), read(entryAux, "@YXJ"));
+            Object expr;
+            if (!profile.reverse() && use == StationDesign.Use.IN) {
+                expr = Boolean.TRUE;
+            } else if (!profile.reverse() && use == StationDesign.Use.OUT) {
+                expr = Boolean.FALSE;
+            } else if (unit != null && unit.kind().d64()) {
+                String b2 = unit.secondary();
+                expr =
+                        use == StationDesign.Use.IN
+                                ? not(read(b2, "@ZKJ"))
+                                : any(read(b2, "@TJJ"), read(b2, "@TCJ"), entryOpen);
+            } else if (use == StationDesign.Use.IN) {
+                expr = Boolean.TRUE;
+            } else if (use == StationDesign.Use.OUT || use == StationDesign.Use.BOTH) {
+                expr = entryOpen;
+            } else {
+                expr = Boolean.FALSE;
+            }
+            wire(gateId, LinePorts.DIR_FEEDBACK, expr);
+        }
     }
 
     private void wireBlocks(Map<String, String> auxiliary, Map<String, BlockUnit> blockUnits) {

@@ -32,6 +32,12 @@ final class LinePorts {
     static final Set<String> ASP_FEEDBACK =
             Set.of("显示 H", "显示 U", "显示 UU", "显示 UUS", "显示 LU", "显示 L", "开放");
 
+    static final String DIR_FEEDBACK = "接收方向";
+
+    static boolean requireLinked(ChannelKey channel) {
+        return channel.local() == null || channel.local().port() != ChannelKey.Port.DIR;
+    }
+
     private LinePorts() {}
 
     static String dimension(InterlockingProject p, String area) {
@@ -162,6 +168,13 @@ final class LinePorts {
                                     gateId,
                                     terminalDevice));
                 }
+                result.add(
+                        new LineWrite(
+                                new Page(gateId, DIR_FEEDBACK),
+                                ChannelKey.terminal(
+                                        dim, tid, ChannelKey.Port.DIR, ChannelKey.Direction.TX),
+                                gateId,
+                                terminalDevice));
             }
         }
         return result;
@@ -183,18 +196,24 @@ final class LinePorts {
                         new Page(gateId, asp.feedback()),
                         ChannelKey.terminal(dim, tid, asp.port(), ChannelKey.Direction.RX));
             }
+            result.put(
+                    new Page(gateId, DIR_FEEDBACK),
+                    ChannelKey.terminal(dim, tid, ChannelKey.Port.DIR, ChannelKey.Direction.RX));
         }
         return result;
     }
 
     static ChannelKey repeaterChannel(InterlockingProject p, Page page) {
-        if (!ASP_FEEDBACK.contains(page.member())) return null;
+        if (!ASP_FEEDBACK.contains(page.member()) && !DIR_FEEDBACK.equals(page.member()))
+            return null;
         var gate = p.plan.signals.get(page.owner());
         var dev = p.plan.devices.get(page.owner());
         if (gate == null || !gate.entry() || gate.terminal() == null || dev == null) return null;
         if (!p.plan.external.contains(page.owner())) return null;
         String dim = dimension(p, dev.area());
         UUID tid = gate.terminal().id();
+        if (DIR_FEEDBACK.equals(page.member()))
+            return ChannelKey.terminal(dim, tid, ChannelKey.Port.DIR, ChannelKey.Direction.RX);
         for (var asp : ASP_PORTS) {
             if (asp.feedback().equals(page.member()))
                 return ChannelKey.terminal(dim, tid, asp.port(), ChannelKey.Direction.RX);

@@ -116,6 +116,7 @@ final class RelayCompiler {
     private void publishLinePorts() {
         var owned = new LinkedHashSet<>(terminals);
         for (var lw : LinePorts.writes(project, owned)) {
+            if (project.definition(lw.page()) != null) compile(lw.page());
             reads.merge(lw.page(), 1, Integer::sum);
             pendingWrites.add(
                     new PendingWrite(
@@ -127,8 +128,9 @@ final class RelayCompiler {
         }
         for (var entry : LinePorts.repeaterReads(project, owned).entrySet()) {
             var page = entry.getKey();
+            var ch = entry.getValue();
             externalReads.putIfAbsent(
-                    page, new ExternalRead(page, entry.getValue(), false, false, true));
+                    page, new ExternalRead(page, ch, false, false, LinePorts.requireLinked(ch)));
         }
     }
 

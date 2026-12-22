@@ -498,4 +498,76 @@ public class AuditCarrierConflictTest {
         assertTrue(pDouble.station.problem(sfaDouble).contains("设计行别（正向接车）与测绘正线（正向发车）不一致"));
         assertThrows(Station6502.Problem.class, () -> Station6502.generate(pDouble, standard));
     }
+
+    @Test
+    void manualCompileAndPrintRejectsMileageConflictEvenWhenAutoGenerateIsDismissed()
+            throws Exception {
+        // 1. Pure interval with non-monotonic mileage: dismissing auto-gen popup and clicking
+        // "文件 → 编译并出图" (RelayEquipment.planPrint) or "文件 → 检查工程" (check) must fail.
+        var docs = CorridorFixtures.corridorSheets(true, 0);
+        var a = docs.get(0);
+        var b = docs.get(1);
+        var iv = docs.get(2);
+        iv.routes.getFirst().mileage.add(
+                SurveyFixtures.mark(iv.map.rails.getFirst().point(60), 10_999_000));
+
+        var pureIv = Phase1MultiAreaTest.configured(docs, List.of(iv.id()));
+        assertThrows(Station6502.Problem.class, () -> Station6502.generate(pureIv, standard));
+        assertTrue(
+                pureIv.check().stream().anyMatch(m -> m.contains(RouteMileage.CONFLICT_NON_MONOTONIC)),
+                () -> pureIv.check().toString());
+        var purePrintEx =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> cn.kycraft.kuayue.interlocking.design.RelayEquipmentPrintTest.compileForPrint(pureIv));
+        assertTrue(
+                purePrintEx.getMessage().contains(RouteMileage.CONFLICT_NON_MONOTONIC),
+                purePrintEx.getMessage());
+
+        // 2. Co-managed station + conflicting interval where station already has a generated panel:
+        // manual print must STILL reject the conflicting interval.
+        var validARaw = Phase1MultiAreaTest.configured(List.of(a), List.of(a.id()));
+        for (var e : validARaw.station.ends.values()) {
+            validARaw.station.configure(
+                    e.gate(),
+                    validARaw.station.profile(e.gate()).withLayout(StationDesign.LineLayout.SINGLE));
+        }
+        var validBuilt = Station6502.generate(validARaw, standard).project();
+        var coEdits = validBuilt.edits;
+        coEdits.station.managedAreas.clear();
+        coEdits.station.managedAreas.addAll(List.of(a.id(), iv.id()));
+        var coProject =
+                new InterlockingProject(List.of(a, iv, b), coEdits);
+        for (var e : coProject.station.ends.values()) {
+            if (coProject.station.manages(e.area())) {
+                coProject.station.configure(
+                        e.gate(),
+                        coProject.station.profile(e.gate()).withLayout(StationDesign.LineLayout.SINGLE));
+            }
+        }
+        assertTrue(coProject.edits.panels.containsKey(a.id().toString()));
+        assertTrue(
+                coProject.check().stream().anyMatch(m -> m.contains(RouteMileage.CONFLICT_NON_MONOTONIC)),
+                () -> coProject.check().toString());
+        var coPrintEx =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> cn.kycraft.kuayue.interlocking.design.RelayEquipmentPrintTest.compileForPrint(coProject));
+        assertTrue(
+                coPrintEx.getMessage().contains(RouteMileage.CONFLICT_NON_MONOTONIC),
+                coPrintEx.getMessage());
+
+        // 3. Single-line pure interval with missing mileage marks: manual print must also reject.
+        var noMarks = CorridorFixtures.corridorSheets(false, 0);
+        var noMarksIv = noMarks.get(2);
+        noMarksIv.routes.getFirst().mileage.clear();
+        var noMarksProject =
+                new InterlockingProject(List.of(noMarksIv), new InterlockingProject.Edits());
+        assertThrows(
+                Station6502.Problem.class, () -> Station6502.generate(noMarksProject, standard));
+        assertFalse(noMarksProject.check().isEmpty());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> cn.kycraft.kuayue.interlocking.design.RelayEquipmentPrintTest.compileForPrint(noMarksProject));
+    }
 }
