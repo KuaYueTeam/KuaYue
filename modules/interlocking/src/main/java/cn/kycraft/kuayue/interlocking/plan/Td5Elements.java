@@ -615,7 +615,7 @@ final class Td5Elements {
             double cx = (idx + 0.5) * slotWidth;
             labels.add(
                     new Label(
-                            gateName
+                            p.plan.signals.get(gateId).withDirection(gateName)
                                     + (kind.d64() ? " 64D闭塞" : kind.send() ? " 64F 发车" : " 64F 接车")
                                     + (kind.axle() && !kind.d64() ? " 仅监测，须人工复原" : ""),
                             new XY(cx, y - 1.35),

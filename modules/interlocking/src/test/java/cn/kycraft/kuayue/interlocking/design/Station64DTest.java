@@ -84,7 +84,7 @@ class Station64DTest {
 
     static String approachTrackForEntry(InterlockingProject p, String gateId) {
         var site = p.plan.sites.get(gateId);
-        for (var leg : p.bus.topology.legs(site).values()) {
+        for (var leg : p.bus.topology.approaches(site)) {
             String track = p.plan.spans.get(leg.span()).track();
             if (p.plan.areaKinds.get(p.plan.devices.get(track).area())
                     == InterlockingPlan.AreaKind.INTERVAL) return track;

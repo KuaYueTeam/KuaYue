@@ -42,9 +42,33 @@ public final class Station6502 {
         }
     }
 
+    private static List<Problem> blockProblems(InterlockingProject p) {
+        var issues = new ArrayList<Problem>();
+        for (var e : p.station.ends.values()) {
+            if (!p.station.manages(e.area())
+                    || p.plan.areaKinds.get(e.area()) != AreaKind.STATION) continue;
+            if (e.layout() == StationDesign.LineLayout.SINGLE
+                    && (e.receivingBand().isEmpty() || e.departingBand().isEmpty())
+                    && !e.issue().isEmpty())
+                issues.add(problem(p, e.gate(), e.issue()));
+        }
+        for (var w : p.plan.ways.values()) {
+            if (!w.block() || !p.station.manages(w.area()) || !p.station.blockBand(w).isEmpty())
+                continue;
+            var why = p.station.blockIssue(w);
+            issues.add(
+                    problem(
+                            p,
+                            w.id(),
+                            why.isEmpty() ? "无法唯一确定发码行别，请在测绘图上核对正线起终点和上行、下行" : why));
+        }
+        return issues;
+    }
+
     // Preflight a newly imported drawing without creating a panel, a bus or any combinations.
     public static List<String> signalProblems(InterlockingProject p) {
         var problems = new ArrayList<String>();
+        for (var issue : blockProblems(p)) problems.add(issue.getMessage());
         for (var sheet : p.sheets) {
             String area = sheet.id().toString();
             if (!p.station.manages(area) || p.plan.areaKinds.get(area) != AreaKind.STATION)
@@ -141,14 +165,8 @@ public final class Station6502 {
             var site = src.plan.sites.get(e.gate());
             if (site != null) {
                 var tracks = new LinkedHashSet<String>();
-                for (var leg : src.bus.topology.legs(site).values()) {
-                    String track = src.plan.spans.get(leg.span()).track();
-                    var dev = src.plan.devices.get(track);
-                    if (dev != null
-                            && !e.area().equals(dev.area())
-                            && src.plan.areaKinds.get(dev.area()) == AreaKind.INTERVAL)
-                        tracks.add(track);
-                }
+                for (var leg : src.bus.topology.approaches(site))
+                    tracks.add(src.plan.spans.get(leg.span()).track());
                 if (!tracks.isEmpty()) approachTracks.put(e.gate(), List.copyOf(tracks));
             }
         }
@@ -172,6 +190,8 @@ public final class Station6502 {
         }
         require(stationDocs.isEmpty() || library.containsKey("Q"), "尚未载入内置 6502 组合");
         pairs = edits.paired;
+        var blockIssues = blockProblems(p);
+        if (!blockIssues.isEmpty()) throw blockIssues.getFirst();
         for (String id : plan.incompleteWays) throw problem(id, "经由的转辙机未装齐");
         for (String id : plan.external) {
             var dev = plan.devices.get(id);
@@ -1136,19 +1156,20 @@ public final class Station6502 {
             for (var entry : modes.entrySet()) {
                 String g = entry.getKey();
                 var kind = entry.getValue();
+                String label = plan.signals.get(g).withDirection(gate(g));
                 String primary, secondary = "", b3 = "", axle = "";
                 if (kind.d64()) {
-                    primary = box("64D_B1", "64D B1 " + gate(g));
-                    secondary = box("64D_B2", "64D B2 " + gate(g));
+                    primary = box("64D_B1", "64D B1 " + label);
+                    secondary = box("64D_B2", "64D B2 " + label);
                     pair(primary, "B2", secondary);
                     pair(secondary, "B1", primary);
                     if (kind == Td5Layout.BlockKind.STATION)
-                        b3 = box("64D_B3", "64D B3 " + gate(g));
+                        b3 = box("64D_B3", "64D B3 " + label);
                 } else {
                     String part = kind.send() ? "FB" : "JB";
-                    primary = box("64F_" + part, "64F " + part + " " + gate(g));
+                    primary = box("64F_" + part, "64F " + part + " " + label);
                 }
-                if (kind.axle()) axle = box("JZ", "计轴柜 " + gate(g));
+                if (kind.axle()) axle = box("JZ", "计轴柜 " + label);
                 blockUnits.put(
                         g, new StationWiring6502.BlockUnit(kind, primary, secondary, b3, axle));
             }

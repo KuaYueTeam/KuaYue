@@ -164,7 +164,12 @@ public class Phase1MultiAreaTest {
                         .findFirst()
                         .orElseThrow()
                         .point();
-        var r = new SurveyDocument.Route(new RouteService(line, up, 0));
+        var r =
+                new SurveyDocument.Route(
+                        new RouteService(
+                                line,
+                                up ? RouteService.Direction.UP : RouteService.Direction.DOWN,
+                                0));
         r.adopted = new SurveyDocument.RoutePlan();
         r.adopted.start = new SurveyDocument.Waypoint(a);
         r.adopted.end = new SurveyDocument.Waypoint(b);
@@ -239,7 +244,7 @@ public class Phase1MultiAreaTest {
                         new Insulator(r2.point(50), UUID.randomUUID()),
                         new Insulator(r3.point(50), UUID.randomUUID()));
         doc.map = new SurveyRails(List.of(r1, r2, r3), gates, insulators, turns);
-        var route = new SurveyDocument.Route(new RouteService(line, false, 0));
+        var route = new SurveyDocument.Route(new RouteService(line, RouteService.Direction.DOWN, 0));
         route.adopted = new SurveyDocument.RoutePlan();
         route.adopted.start = new SurveyDocument.Waypoint(r1.point(0));
         route.adopted.end = new SurveyDocument.Waypoint(r3.point(100));
@@ -336,7 +341,7 @@ public class Phase1MultiAreaTest {
             UUID lineB = UUID.randomUUID();
             lines.add(new SurveyDocument.Line(lineA, "甲线", approvalA, "甲方向"));
             lines.add(new SurveyDocument.Line(lineB, "乙线", approvalB, "乙方向"));
-            var rA = new SurveyDocument.Route(new RouteService(lineA, false, 0));
+            var rA = new SurveyDocument.Route(new RouteService(lineA, RouteService.Direction.DOWN, 0));
             rA.adopted = new SurveyDocument.RoutePlan();
             rA.adopted.start = new SurveyDocument.Waypoint(gX1.point());
             rA.adopted.end = new SurveyDocument.Waypoint(stock.point(stock.hi() - 10));
@@ -346,7 +351,7 @@ public class Phase1MultiAreaTest {
                             new Leg(w1.edge(), 0, w1.hi()),
                             new Leg(mainW.edge(), 0, mainW.hi()),
                             new Leg(stock.edge(), 0, stock.hi() - 10));
-            var rB = new SurveyDocument.Route(new RouteService(lineB, false, 0));
+            var rB = new SurveyDocument.Route(new RouteService(lineB, RouteService.Direction.DOWN, 0));
             rB.adopted = new SurveyDocument.RoutePlan();
             rB.adopted.start = new SurveyDocument.Waypoint(gX2.point());
             rB.adopted.end = new SurveyDocument.Waypoint(stock.point(stock.hi() - 10));
@@ -751,7 +756,7 @@ public class Phase1MultiAreaTest {
                         SignalConfiguration.Preset.EXIT.configuration());
         doc.map = new SurveyRails(List.of(w, a1, b1, b2, e), List.of(x, s), turns);
 
-        var rMain = new SurveyDocument.Route(new RouteService(line, false, 0));
+        var rMain = new SurveyDocument.Route(new RouteService(line, RouteService.Direction.DOWN, 0));
         rMain.adopted = new SurveyDocument.RoutePlan();
         rMain.adopted.start = new SurveyDocument.Waypoint(x.point());
         rMain.adopted.end = new SurveyDocument.Waypoint(s.point());

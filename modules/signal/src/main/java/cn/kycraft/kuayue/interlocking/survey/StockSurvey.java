@@ -80,7 +80,7 @@ final class StockSurvey {
         if (!dialog.isEmpty()) return;
         tool = Tool.MAINLINE;
         var sheet = StationSheet.of(player.getMainHandItem()); PaperMenu.resume(player, sheet);
-        show("context", sheet.document.selection.line == null ? "" : sheet.document.selection.line + "/" + (sheet.document.selection.up ? "up" : "down"));
+        show("context", sheet.document.selection.line == null ? "" : sheet.document.selection.line + "/" + sheet.document.selection.direction.token);
     }
 
     void selectTool(int index) {
@@ -179,10 +179,12 @@ final class StockSurvey {
                 case "context" -> {
                     if (draft != null) return;
                     var parts = text.split("/", -1);
-                    if (parts.length != 2 || !Set.of("up", "down").contains(parts[1])) return;
+                    if (parts.length != 2) return;
+                    var dir = RouteService.Direction.parse(parts[1]);
+                    if (dir == null) return;
                     var id = UUID.fromString(parts[0]);
                     if (sheet.document.lines.stream().noneMatch(l -> l.id().equals(id))) return;
-                    sheet.activate(id); sheet.direction(parts[1].equals("up")); PaperMenu.remember(player, sheet); sheet.save(item);
+                    sheet.activate(id); sheet.direction(dir); PaperMenu.remember(player, sheet); sheet.save(item);
                     message = "已固定线路和行别，请点已登记股道";
                 }
                 case "signal" -> {
@@ -222,7 +224,7 @@ final class StockSurvey {
         if (s.tool == Tool.MAINLINE) {
             var selection = s.draft == null ? geometry.selection : s.draft.original.selection;
             title += " · " + doc.lines.stream().filter(l -> l.id().equals(selection.line)).map(SurveyDocument.Line::name).findFirst().orElse("未选线路")
-                    + " · " + (selection.line == null || PlayerRoutePreferences.read(player, selection.line) == null ? "未选行别" : selection.up ? "上行" : "下行");
+                    + " · " + (selection.line == null || PlayerRoutePreferences.read(player, selection.line) == null ? "未选行别" : selection.direction.title);
         } else if (s.draft != null) title += " · " + (s.draft.name().isBlank() ? "未命名股道" : s.draft.name());
         new SurveyToolState(s.document, s.tool, s.action, s.editing(), title, s.message, s.dialogId, s.dialog, s.value, List.copyOf(doc.lines)).send(player);
         visible.put(player, s.document); s.sent = archive.revision; s.sentVersion = s.version;

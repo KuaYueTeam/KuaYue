@@ -16,10 +16,11 @@ public final class SurveyFixtures {
             d.map=new SurveyRails(List.of(rail),List.of(gate(rail,lo,true,SignalKind.ENTRY),gate(rail,hi,false,SignalKind.ENTRY),
                     gate(rail,lo+10,false,SignalKind.EXIT),gate(rail,hi-10,true,SignalKind.EXIT)),Set.of());
             for(boolean up:List.of(false,true)) {
-                var r=new Route(new RouteService(line,up,0));r.adopted=new RoutePlan();
+                var dir=up?RouteService.Direction.UP:RouteService.Direction.DOWN;
+                var r=new Route(new RouteService(line,dir,0));r.adopted=new RoutePlan();
                 r.adopted.path=List.of(new Leg("main",up?hi:lo,up?lo:hi));
                 r.adopted.start=new Waypoint(rail.point(up?hi:lo));r.adopted.end=new Waypoint(rail.point(up?lo:hi));
-                r.centres.add(new Located(rail.point((lo+hi)/2)));r.decreasing=up;
+                r.centres.add(new Located(rail.point((lo+hi)/2)));
                 if(n==(up?1:0))r.mileage.add(mark(r.startPoint(),up?20_000_000:10_000_000));
                 d.routes.add(r);
             }
@@ -35,7 +36,8 @@ public final class SurveyFixtures {
         }
         d.map=new SurveyRails(rails,gates,turns);
         for(boolean up:List.of(false,true)) {
-            var annotation=new Route(new RouteService(line,up,0));annotation.decreasing=up;
+            var dir=up?RouteService.Direction.UP:RouteService.Direction.DOWN;
+            var annotation=new Route(new RouteService(line,dir,0));
             annotation.mileage.add(mark(b.point(100),up?19_600_000:10_100_000));
             annotation.mileage.add(mark(b.point(200),up?19_900_000:10_500_000));
             d.routes.add(annotation);

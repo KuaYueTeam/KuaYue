@@ -11,6 +11,8 @@ public record CircuitPanelState(
         boolean latticeTraction,
         boolean master,
         boolean emergency,
+        boolean hasSignalBand,
+        boolean signalBandUp,
         String status,
         List<Device> devices) {
     public record Device(
@@ -37,7 +39,7 @@ public record CircuitPanelState(
     }
 
     public static CircuitPanelState disconnected() {
-        return new CircuitPanelState(false, true, false, false, "未装车", List.of());
+        return new CircuitPanelState(false, true, false, false, false, false, "未装车", List.of());
     }
 
     public void write(RegistryFriendlyByteBuf buffer) {
@@ -45,6 +47,8 @@ public record CircuitPanelState(
         buffer.writeBoolean(latticeTraction);
         buffer.writeBoolean(master);
         buffer.writeBoolean(emergency);
+        buffer.writeBoolean(hasSignalBand);
+        buffer.writeBoolean(signalBandUp);
         buffer.writeUtf(status, 256);
         buffer.writeVarInt(devices.size());
         for (var device : devices) {
@@ -61,6 +65,7 @@ public record CircuitPanelState(
     public static CircuitPanelState read(RegistryFriendlyByteBuf buffer) {
         boolean connected = buffer.readBoolean(), lattice = buffer.readBoolean();
         boolean master = buffer.readBoolean(), emergency = buffer.readBoolean();
+        boolean hasSignalBand = buffer.readBoolean(), signalBandUp = buffer.readBoolean();
         String status = buffer.readUtf(256);
         int size = buffer.readVarInt();
         if (size < 0 || size > 1024) throw new IllegalArgumentException("device count");
@@ -75,6 +80,7 @@ public record CircuitPanelState(
                             buffer.readBoolean(),
                             buffer.readBoolean(),
                             buffer.readBoolean()));
-        return new CircuitPanelState(connected, lattice, master, emergency, status, devices);
+        return new CircuitPanelState(
+                connected, lattice, master, emergency, hasSignalBand, signalBandUp, status, devices);
     }
 }

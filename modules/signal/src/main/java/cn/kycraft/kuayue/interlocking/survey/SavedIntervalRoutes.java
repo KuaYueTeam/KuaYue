@@ -25,8 +25,11 @@ public final class SavedIntervalRoutes {
     record Resolution(List<Part> parts, Map<UUID, Set<UUID>> successors) {}
 
     private SavedIntervalRoutes(List<SurveyDocument> source) {
-        documents = source.stream().filter(d -> d.map() != null).map(SurveyDocument::copy)
+        var filtered = source.stream().filter(d -> d.map() != null)
                 .sorted(Comparator.comparing(SurveyDocument::id)).toList();
+        var oriented = RouteMileage.orientAll(filtered);
+        documents = oriented.documents().stream()
+                .map(d -> RouteMileage.projectDirected(d, oriented)).toList();
         stations = documents.stream().filter(d -> d.stationId() != null).flatMap(d -> d.routes().stream()
                 .filter(r -> !r.path().isEmpty() && r.startPoint() != null && r.endPoint() != null)
                 .map(r -> new Part(d,r))).toList();
@@ -105,7 +108,7 @@ public final class SavedIntervalRoutes {
         for (var declaration:origin.source().declarations)
             if (declaration.station.equals(destination.document().stationId())
                     && PaperNetwork.matches(declaration.local,origin.source().end())) pass=declaration.remotePass;
-        return a.line().equals(b.line()) && a.up()==b.up() && b.pass()==pass;
+        return a.line().equals(b.line()) && a.direction()==b.direction() && b.pass()==pass;
     }
     private UUID materialise(Part origin, Section section) {
         var map=section.document().map();var path=section.path();
@@ -122,7 +125,6 @@ public final class SavedIntervalRoutes {
             var annotations=copy.routes().stream().filter(r -> r.adopted==null && r.service().equals(origin.source().service()))
                     .map(r -> new PaperNetwork.Visit(sheet,r)).toList();
             route=RouteAnnotations.forSection(annotations,origin.source().service(),new RouteSection(start,end),path);
-            if (route.decreasing==null) route.decreasing=origin.source().decreasing;
             route.id=UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
             route.adopted=new RoutePlan();route.adopted.start=new Waypoint(start);route.adopted.end=new Waypoint(end);route.adopted.path=path;
         }
@@ -135,7 +137,7 @@ public final class SavedIntervalRoutes {
             var sheet=new StationSheet(copy);
             var merged=RouteAnnotations.forSection(List.of(new PaperNetwork.Visit(sheet,kept),new PaperNetwork.Visit(sheet,route)),
                     route.service(),new RouteSection(start,end),path);
-            merged.id=kept.id();merged.adopted=kept.adopted.copy();merged.decreasing=kept.decreasing;
+            merged.id=kept.id();merged.adopted=kept.adopted.copy();
             route=merged;
         }
         UUID id=route.id();

@@ -123,20 +123,14 @@ public final class CorridorFixtures {
                 a2g.point(37.5),
                 List.of(a2g.point(28), a2g.point(47)),
                 List.of(new Leg("a2g", 28, 47)));
-        addRoute(
+        addBothRoute(
                 docA,
                 line,
-                false,
                 List.of(new Leg("aw", 0, 30), new Leg("a1g", 0, 60), new Leg("main", 0, 20)),
                 aw.point(0),
-                am.point(20));
-        addRoute(
-                docA,
-                line,
-                true,
-                List.of(new Leg("main", 20, 0), new Leg("a1g", 60, 0), new Leg("aw", 30, 0)),
                 am.point(20),
-                aw.point(0));
+                10_000_000,
+                10_110_000);
 
         var docI = SurveyFixtures.document(line);
         docI.name = "甲乙区间";
@@ -167,8 +161,14 @@ public final class CorridorFixtures {
                         Map.of(),
                         List.of(),
                         List.of());
-        addRoute(docI, line, false, List.of(new Leg("main", 20, 140)), ab.point(20), ab.point(140));
-        addRoute(docI, line, true, List.of(new Leg("main", 140, 20)), ab.point(140), ab.point(20));
+        addBothRoute(
+                docI,
+                line,
+                List.of(new Leg("main", 20, 140)),
+                ab.point(20),
+                ab.point(140),
+                10_110_000,
+                10_230_000);
 
         var docB = SurveyFixtures.document(line);
         docB.station = UUID.randomUUID();
@@ -275,20 +275,14 @@ public final class CorridorFixtures {
                 b2g.point(37.5),
                 List.of(b2g.point(28), b2g.point(47)),
                 List.of(new Leg("b2g", 28, 47)));
-        addRoute(
+        addBothRoute(
                 docB,
                 line,
-                false,
                 List.of(new Leg("main", 140, 160), new Leg("b1g", 0, 60), new Leg("be", 0, 30)),
                 bm.point(140),
-                be.point(30));
-        addRoute(
-                docB,
-                line,
-                true,
-                List.of(new Leg("be", 30, 0), new Leg("b1g", 60, 0), new Leg("main", 160, 140)),
                 be.point(30),
-                bm.point(140));
+                10_230_000,
+                10_340_000);
         wire(docA, "SFA", axlesA.isEmpty() ? null : axlesA.getFirst());
         wire(docB, "XB", docB.map.axleCounters.isEmpty() ? null : docB.map.axleCounters.getFirst());
         return List.of(docA, docB, docI);
@@ -327,6 +321,24 @@ public final class CorridorFixtures {
                         m.axleCounters);
     }
 
+    public static void nameTerminal(SurveyDocument doc, String number, String name) {
+        var m = doc.map;
+        var gates = m.gates.stream().map(g -> !number.equals(g.number()) ? g :
+                new Gate(g.point(), g.forward(), g.kind(), g.id(), g.number(), g.configuration(),
+                        g.terminal().named(name))).toList();
+        doc.map = new SurveyRails(m.rails, gates, m.insulators, m.turns, m.forks, m.divisions, m.axleCounters);
+    }
+
+    /** A head in the interval is surveyed both as a point and on B's own inbound terminal. */
+    public static AxlePoint outsideHeadOnB(List<SurveyDocument> sheets) {
+        var interval = sheets.getLast();
+        var m = interval.map;
+        var head = new AxlePoint(m.rails.getFirst().point(135), false, UUID.randomUUID());
+        wire(sheets.get(1), "XB", head);
+        interval.map = new SurveyRails(m.rails, m.gates, m.insulators, m.turns, m.forks, m.divisions, List.of(head));
+        return head;
+    }
+
     public static int mergedAxleCount(SurveyDocument a, SurveyDocument b) {
         return SheetMerge.merge(new StationSheet(a), new StationSheet(b), true)
                 .map()
@@ -345,19 +357,21 @@ public final class CorridorFixtures {
         doc.stocks.add(s);
     }
 
-    private static void addRoute(
+    private static void addBothRoute(
             SurveyDocument doc,
             UUID line,
-            boolean up,
             List<Leg> path,
             Point start,
-            Point end) {
-        var r = new Route(new RouteService(line, up, 0));
+            Point end,
+            long startMm,
+            long endMm) {
+        var r = new Route(new RouteService(line, RouteService.Direction.BOTH, 0));
         r.adopted = new RoutePlan();
         r.adopted.path = path;
         r.adopted.start = new Waypoint(start);
         r.adopted.end = new Waypoint(end);
-        r.decreasing = up;
+        r.mileage.add(SurveyFixtures.mark(start, startMm));
+        r.mileage.add(SurveyFixtures.mark(end, endMm));
         doc.routes.add(r);
     }
 }

@@ -110,6 +110,10 @@ public final class TerminalLines extends SavedData {
         }
 
         public String title() {
+            return location() + (terminal.directionName().isEmpty() ? "" : " · " + terminal.directionName());
+        }
+
+        String location() {
             var site = find(terminal.gate());
             var label = site == null ? "进站机失效" : site.gate.number();
             return label + " " + box.toShortString() + " · " + id().toString().substring(0, 8);
@@ -171,7 +175,7 @@ public final class TerminalLines extends SavedData {
         if (r.card == null) return "未插模块";
         var other = peer(r);
         if (other == null) return slots(r.card).size() > 1 ? "模块冲突" : "等待互补模块";
-        return other.title() + " · " + (connected(r, other) ? r.state : "线路或端子核对失败");
+        return connected(r, other) ? r.state : "线路或端子核对失败";
     }
 
     record Site(TrackGraph graph, TrackEdge edge, StationEntry gate) {
@@ -204,7 +208,7 @@ public final class TerminalLines extends SavedData {
             return false;
         var point = s.graph.getPoint(TERMINAL.getEntry(), r.id());
         return point != null
-                && r.terminal.equals(point.wiring)
+                && r.terminal.sameWiring(point.wiring)
                 && point.edgeLocation.equals(s.gate.edgeLocation)
                 && Math.abs(point.position - s.gate.position) < SurveyRails.EPS;
     }
@@ -334,11 +338,13 @@ public final class TerminalLines extends SavedData {
         if (site == null || site.edge.node1.getLocation().dimension != level.dimension())
             throw new IllegalArgumentException("请选定本站已安装的进站信号机");
         UUID id = UUID.randomUUID();
+        String directionName = "";
         for (var r : rows.values()) {
             if (r.terminal.gate().equals(gate)) {
                 if (!valid(site, r)) throw new IllegalArgumentException("端子已失效，请先移除旧排");
                 if (!r.box.equals(box)) throw new IllegalArgumentException("进站机已有端子");
                 id = r.id();
+                directionName = r.terminal.directionName();
             } else if (head != null
                     && r.terminal.head() != null
                     && r.terminal.head().id().equals(head))
@@ -348,7 +354,7 @@ public final class TerminalLines extends SavedData {
         var into = head == null ? Boolean.FALSE : trace(site, head, true);
         if (head != null && (point == null || into == null))
             throw new IllegalArgumentException("计轴头须在同股外方且轨向唯一");
-        return new Terminal(id, gate, point, into);
+        return new Terminal(id, gate, point, into, directionName);
     }
 
     Row install(ServerLevel level, BlockPos box, UUID gate, UUID head) {
@@ -370,11 +376,23 @@ public final class TerminalLines extends SavedData {
             p.wiring = snapshot;
             site.graph.addPoint(type, p);
         }
-        if (!snapshot.equals(row.terminal)) row.counter = new CompoundTag();
+        if (!snapshot.sameWiring(row.terminal)) row.counter = new CompoundTag();
         row.terminal = p.wiring = snapshot;
         Create.RAILWAYS.markTracksDirty();
         changed(row);
         return row;
+    }
+
+    /** Update just the local row and its survey point. No line or axle reset. */
+    public boolean rename(Row row, String name) {
+        if (row == null || rows.get(row.id()) != row) return false;
+        var site = find(row.terminal.gate());
+        if (!valid(site, row)) return false;
+        var point = site.graph.getPoint(TERMINAL.getEntry(), row.id());
+        row.terminal = point.wiring = row.terminal.named(name);
+        Create.RAILWAYS.markTracksDirty();
+        setDirty();
+        return true;
     }
 
     void remove(Row r) {

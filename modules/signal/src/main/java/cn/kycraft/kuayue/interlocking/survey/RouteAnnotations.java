@@ -29,8 +29,6 @@ final class RouteAnnotations {
         var result = bound.size() == 1 ? bound.getFirst().state().copy() : new Route(service);
         if (bound.size() != 1)
             result.id = null; // The inferred section receives a deterministic identity.
-        if (bound.size() != 1 && matching.size() == 1)
-            result.decreasing = matching.getFirst().state().decreasing;
         result.mileage.clear();
         result.centres.clear();
         result.references.clear();

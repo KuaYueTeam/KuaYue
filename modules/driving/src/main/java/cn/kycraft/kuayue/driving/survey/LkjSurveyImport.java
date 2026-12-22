@@ -53,7 +53,7 @@ public final class LkjSurveyImport {
                             .collect(java.util.stream.Collectors.joining()))
                     .collect(java.util.stream.Collectors.joining(" → "));
             result.add(new Candidate(new ImportOption(stable(identity), lineId, line,
-                    first.source().service().up() ? LineDirection.UP : LineDirection.DOWN,
+                    first.source().service().direction() == cn.kycraft.kuayue.interlocking.survey.RouteService.Direction.UP ? LineDirection.UP : LineDirection.DOWN,
                     first.document().stationId(), stations.getFirst(), last.document().stationId(),
                     stations.getLast(), via + intervalDescription(chain), chain.stream().mapToDouble(p -> StationSheet.length(p.source().path())).sum()),
                     List.copyOf(chain)));
@@ -323,7 +323,7 @@ public final class LkjSurveyImport {
                                 routes.size() + 1,
                                 line
                                         + " · "
-                                        + (source.service().up() ? "上行" : "下行")
+                                        + source.service().direction().title
                                         + " #"
                                         + (source.service().pass() + 1),
                                 length,
@@ -430,12 +430,15 @@ public final class LkjSurveyImport {
         var curves = new ArrayList<Curve>();
         var facilities = new ArrayList<Facility>();
         var corrections = new ArrayList<Correction>();
+        record Span(double start, double end, int sign) {}
+        var spans = new ArrayList<Span>();
         double length = 0;
         Double boundaryCalibration = null;
         for (var route : chosen) {
             final double offset = length;
             var source = documents.stream().flatMap(d -> d.routes().stream())
                     .filter(r -> r.id().equals(route.id())).findFirst().orElseThrow();
+            spans.add(new Span(offset, offset + route.length(), source.service().direction().sign));
             mileageBreaks(source).forEach(at -> explicitMileageBreaks.add(offset + at));
             double firstMapped = route.mileage().isEmpty() ? route.length() : route.mileage().getFirst().from();
             if (firstMapped > 0 && (boundaryCalibration != null || !mileage.isEmpty())) {
@@ -443,7 +446,7 @@ public final class LkjSurveyImport {
                 if (boundaryCalibration != null || Math.abs(prior.to() - offset) < 1e-6) {
                     double kilometre = boundaryCalibration != null ? boundaryCalibration
                             : prior.kilometreAtFrom() + (prior.to() - prior.from()) * prior.sign() / 1000;
-                    mileage.add(new Mileage(offset, offset + firstMapped, kilometre, source.decreasing() ? -1 : 1));
+                    mileage.add(new Mileage(offset, offset + firstMapped, kilometre, source.service().direction().sign));
                 }
             }
             route.mileage()
@@ -560,6 +563,22 @@ public final class LkjSurveyImport {
                 if (reading != null) boundaryCalibration = reading / 1_000_000d;
             }
             length += route.length();
+        }
+        if (!mileage.isEmpty() && mileage.getFirst().from() > 1e-6) {
+            double cursor = mileage.getFirst().from();
+            double km = mileage.getFirst().kilometreAtFrom();
+            var prefix = new ArrayList<Mileage>();
+            for (int i = spans.size() - 1; i >= 0 && cursor > 1e-6; i--) {
+                var span = spans.get(i);
+                if (span.start() >= cursor - 1e-6) continue;
+                double hi = Math.min(cursor, span.end());
+                double lo = span.start();
+                km -= (hi - lo) * span.sign() / 1000d;
+                prefix.add(new Mileage(lo, hi, km, span.sign()));
+                cursor = lo;
+            }
+            Collections.reverse(prefix);
+            mileage.addAll(0, prefix);
         }
         var routes = new ArrayList<>(project.routes());
         routes.add(

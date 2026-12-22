@@ -47,7 +47,6 @@ public record RailwaySnapshot(List<Area> areas) {
             List<Leg> path,
             List<Location> waypoints,
             List<Location> centres,
-            boolean decreasing,
             Set<Double> mileageBreaks,
             PaperMileage mileage,
             List<Mark> marks,

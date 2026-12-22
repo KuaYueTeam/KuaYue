@@ -12,7 +12,7 @@ import java.util.UUID;
 /** Read-only toolbar and naming examples. Never replace the player's hand, session or screen. */
 public final class SurveyLessonView {
     private SurveyDialog stock, direction;
-    private boolean directionUp;
+    private RouteService.Direction directionValue;
     private int directionWidth, directionHeight;
 
     public static void mainline(GuiGraphics g, boolean finish) {
@@ -20,11 +20,16 @@ public final class SurveyLessonView {
     }
 
     public void direction(GuiGraphics g, boolean up, boolean save, float partial) {
+        direction(g, up ? RouteService.Direction.UP : RouteService.Direction.DOWN, save, partial);
+    }
+
+    public void direction(
+            GuiGraphics g, RouteService.Direction value, boolean save, float partial) {
         if (direction == null
-                || up != directionUp
+                || value != directionValue
                 || directionWidth != g.guiWidth()
                 || directionHeight != g.guiHeight()) {
-            directionUp = up;
+            directionValue = value;
             directionWidth = g.guiWidth();
             directionHeight = g.guiHeight();
             var state =
@@ -37,7 +42,7 @@ public final class SurveyLessonView {
                             "",
                             0,
                             "context",
-                            new UUID(0, 1) + (up ? "/up" : "/down"),
+                            new UUID(0, 1) + "/" + value.token,
                             List.of(new SurveyDocument.Line(new UUID(0, 1), "清河线")));
             direction = new SurveyDialog(state);
             direction.init(Minecraft.getInstance(), directionWidth, directionHeight);

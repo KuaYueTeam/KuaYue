@@ -35,6 +35,93 @@ class LocalPortTest {
             assertFalse(p.plan.signals.values().stream().anyMatch(g -> g.id().equals(gate.id())));
     }
 
+    private static void enableAxles(InterlockingProject p, String gate) {
+        p.station.configure(gate, new StationDesign.Profile(
+                StationDesign.LineLayout.SINGLE, StationDesign.Use.BOTH,
+                StationDesign.BlockEquipment.D64, StationDesign.Detection.AXLE_COUNTER,
+                StationDesign.BlockMode.SEMI_AUTO_RELEASE, false, false));
+        p.normalize();
+    }
+
+    @Test
+    void sharedEntryUsesOneBusLegAndAnIndependentMeasuredApproach() throws Exception {
+        var docs = corridorSheets(true, 1);
+        var farHead = CorridorFixtures.outsideHeadOnB(docs);
+        var packs = Station6502Test.standardPacks();
+        for (var order : List.of(docs, docs.reversed())) {
+            var raw = Phase1MultiAreaTest.configured(order, List.of(docs.getFirst().id(), docs.getLast().id()));
+            var gate = signalByNumber(raw, "SFA");
+            enableAxles(raw, gate);
+            var built = Station6502.generate(raw, packs).project();
+            var site = built.plan.sites.get(gate);
+            assertEquals(1, built.bus.topology.legs(site).size());
+            assertEquals(1, built.bus.topology.approaches(site).size());
+            var approach = approachTrackForEntry(built, gate);
+            assertNotEquals(firstTrackForEntry(built, gate), approach);
+            var b1 = instanceByName(built, "64D B1 SFA");
+            assertFalse(built.edits.externalBindings.containsKey(new Page(b1, "#approach").id()));
+            var encoded = RelayPlanCodec.encode(RelayEquipment.planPrint(built).plan());
+            var plan = RelayPlanCodec.decode(encoded);
+            assertTrue(plan.externalWrites.stream().anyMatch(w -> w.terminalDevice().equals(approach)
+                    && new Page(approach, "占用").equals(w.expr().ref())));
+            assertEquals(1, plan.axleBindings.size());
+            assertEquals(raw.station.terminal(gate).head().id(), plan.axleBindings.getFirst().headId());
+            assertFalse(plan.sites.values().stream()
+                    .anyMatch(v -> farHead.point().xyz().equals(v.device().point())));
+            assertFalse(new String(encoded.getByteArray("Definition"), java.nio.charset.StandardCharsets.UTF_8)
+                    .contains(farHead.id().toString()));
+            var source = DesignFiles.decode(encoded.getCompound("Source"));
+            assertEquals(List.of(raw.station.terminal(gate).head()),
+                    source.sheets.stream().flatMap(x -> x.map().axleCounters.stream()).toList());
+        }
+        assertEquals(2, docs.getFirst().map().axleCounters.size());
+        assertEquals(List.of(farHead), docs.getLast().map().axleCounters);
+        var both = Phase1MultiAreaTest.configured(docs, docs.stream().map(SurveyDocument::id).toList());
+        enableAxles(both, signalByNumber(both, "SFA"));
+        enableAxles(both, signalByNumber(both, "XB"));
+        var shared = Station6502.generate(both, packs).project();
+        var plan = RelayPlanCodec.decode(RelayPlanCodec.encode(RelayEquipment.planPrint(shared).plan()));
+        assertEquals(2, plan.axleBindings.size());
+        assertTrue(plan.axleBindings.stream().anyMatch(binding -> binding.headId().equals(farHead.id())));
+    }
+
+    @Test
+    void localRowNamesAreIndependentOfLineGroupsAndPhysicalIdentity() throws Exception {
+        var docs = corridorSheets(true, 0);
+        var a = docs.getFirst();
+        CorridorFixtures.wire(a, "XA", null);
+        var initial = Phase1MultiAreaTest.configured(docs, List.of(a.id()));
+        var gate = signalByNumber(initial, "SFA");
+        enableAxles(initial, gate);
+        initial.station.data.baseline.clear();
+        initial.station.data.baseline.putAll(StationDiff.facts(initial, initial.station));
+        var old = initial.station.terminal(gate);
+        var oldTag = SurveyDocumentCodec.terminal(old);
+        assertFalse(oldTag.contains("DirectionName"));
+        assertEquals("", SurveyDocumentCodec.terminal(oldTag).directionName());
+        var before = initial.station.directionGroups();
+        for (var number : List.of("SFA", "XA")) CorridorFixtures.nameTerminal(a, number, "地狱站");
+        var paper = SurveyDocumentCodec.decode(SurveyDocumentCodec.encode(a));
+        var p = new InterlockingProject(List.of(paper), initial.edits.copy());
+        assertEquals(before, p.station.directionGroups());
+        assertEquals("地狱站", p.station.title(gate));
+        assertEquals("地狱站", p.station.title(signalByNumber(p, "XA")));
+        assertTrue(old.sameWiring(p.station.terminal(gate)));
+        assertEquals(old, p.station.terminal(gate).named(""));
+        assertFalse(old.sameWiring(p.station.terminal(signalByNumber(p, "XA"))));
+        assertEquals(initial.enabledRoutes, p.enabledRoutes);
+        assertEquals(List.of("端子方向名称", "端子方向名称"),
+                new StationDiff(p).changes.stream().map(c -> c.subject().field()).toList());
+        var built = Station6502.generate(p, Station6502Test.standardPacks()).project();
+        var stored = RelayPlanCodec.encode(RelayEquipment.planPrint(built).plan());
+        var plan = RelayPlanCodec.decode(stored);
+        assertEquals("地狱站", plan.sites.get(gate).gate().directionName());
+        assertEquals("SFA", plan.sites.get(gate).gate().number());
+        assertTrue(plan.panels.getFirst().labels().stream().anyMatch(label -> label.text().contains("地狱站")));
+        assertEquals("地狱站", DesignFiles.decode(stored.getCompound("Source")).station.title(gate));
+        assertEquals(old.id().toString(), plan.axleBindings.getFirst().deviceId());
+    }
+
     @Test
     void scopeUndoAndLocalOnlyPrinting() throws Exception {
         var rig =

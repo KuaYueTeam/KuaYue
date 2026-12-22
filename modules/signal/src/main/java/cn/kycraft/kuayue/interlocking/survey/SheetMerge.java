@@ -142,6 +142,7 @@ final class SheetMerge {
         if (result.document.lines.size() == 1 && result.document.selection.line == null)
             result.activate(result.document.lines.getFirst().id());
         result.revalidate(result.map());
+        for (var r : result.document.routes) RouteMileage.orient(r, result.map());
         return result;
     }
 

@@ -16,7 +16,7 @@ import java.util.function.Supplier;
 
 /** LDLib switch panel. All switch positions come back from the server. */
 public final class CircuitSwitchPanel extends UIElement {
-    public static final int WIDTH = 244, HEIGHT = 230, ROWS = 5;
+    public static final int WIDTH = 244, HEIGHT = 286, ROWS = 5;
     private final Supplier<CircuitPanelState> state;
     private final BiConsumer<String, Integer> send;
     private boolean expanded;
@@ -106,13 +106,19 @@ public final class CircuitSwitchPanel extends UIElement {
         fill(g, 10, 68, WIDTH - 20, 1, 0xff53606b);
         button(g, v.master() ? "本端：主控" : "本端：非主控", 10, 77, 146, v.master(), v.connected());
         button(g, "紧急复位", 164, 77, 70, v.emergency(), v.connected());
-        text(g, "车载设备", 10, 107, 0xffc4d2df);
+        fill(g, 10, 105, WIDTH - 20, 1, 0xff53606b);
+        text(g, "机车信号载频", 10, 113, 0xffc4d2df);
+        boolean bandEnabled = v.connected() && v.hasSignalBand();
+        button(g, "下行", 10, 127, 108, !v.signalBandUp(), bandEnabled);
+        button(g, "上行", 126, 127, 108, v.signalBandUp(), bandEnabled);
+        fill(g, 10, 155, WIDTH - 20, 1, 0xff53606b);
+        text(g, "车载设备", 10, 162, 0xffc4d2df);
         int pages = Math.max(1, (v.devices().size() + ROWS - 1) / ROWS);
         page = Math.min(page, pages - 1);
-        text(g, "<  " + (page + 1) + "/" + pages + "  >", 170, 107, 0xffc4d2df);
+        text(g, "<  " + (page + 1) + "/" + pages + "  >", 170, 162, 0xffc4d2df);
         for (int row = 0; row < ROWS && page * ROWS + row < v.devices().size(); row++) {
             var device = v.devices().get(page * ROWS + row);
-            int top = 122 + row * 17;
+            int top = 177 + row * 17;
             String name =
                     device.label()
                             + (device.master() ? " [主控]" : "")
@@ -137,12 +143,12 @@ public final class CircuitSwitchPanel extends UIElement {
                     v.connected(),
                     15);
         }
-        if (v.devices().isEmpty()) text(g, "暂无已装车设备", 10, 130, 0xffaab4bd);
+        if (v.devices().isEmpty()) text(g, "暂无已装车设备", 10, 185, 0xffaab4bd);
         text(
                 g,
                 Minecraft.getInstance().font.plainSubstrByWidth(v.status(), WIDTH - 20),
                 10,
-                216,
+                271,
                 v.emergency() ? 0xffff8d85 : 0xffaab4bd);
     }
 
@@ -155,11 +161,15 @@ public final class CircuitSwitchPanel extends UIElement {
         } else if (y >= 77 && y < 99) {
             if (x >= 10 && x < 156) send.accept("tcs_master", v.master() ? 0 : 1);
             if (x >= 164 && x < 234) send.accept("tcs_reset", 0);
-        } else if (y >= 104 && y < 119) {
+        } else if (y >= 127 && y < 149) {
+            if (!v.hasSignalBand()) return;
+            if (x >= 10 && x < 118) send.accept("tcs_signal_band", 0);
+            if (x >= 126 && x < 234) send.accept("tcs_signal_band", 1);
+        } else if (y >= 159 && y < 174) {
             if (x >= 165 && x < 190) page = Math.max(0, page - 1);
             if (x >= 210 && x < 234 && (page + 1) * ROWS < v.devices().size()) page++;
-        } else if (x >= 10 && x < 234 && y >= 122 && y < 122 + ROWS * 17) {
-            int index = page * ROWS + (int) (y - 122) / 17;
+        } else if (x >= 10 && x < 234 && y >= 177 && y < 177 + ROWS * 17) {
+            int index = page * ROWS + (int) (y - 177) / 17;
             if (index < v.devices().size()) {
                 var device = v.devices().get(index);
                 if (device.host()) send.accept("lkj_bind:" + device.id(), 1);

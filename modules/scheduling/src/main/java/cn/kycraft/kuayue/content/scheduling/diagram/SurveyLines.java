@@ -16,7 +16,7 @@ public final class SurveyLines {
 
     private record Path(List<Part> stations, List<Double> sections) {
         boolean up() {
-            return stations.getFirst().source().service().up();
+            return stations.getFirst().source().service().direction() == RouteService.Direction.UP;
         }
 
         UUID line() {

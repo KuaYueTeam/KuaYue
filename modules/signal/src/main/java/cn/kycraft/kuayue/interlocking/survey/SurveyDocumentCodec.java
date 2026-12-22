@@ -154,6 +154,7 @@ public final class SurveyDocumentCodec {
         t.putUUID("Gate", x.gate());
         if (x.head() != null) t.put("Head", axleCounter(x.head()));
         t.putBoolean("IntoPositive", x.intoPositive());
+        if (!x.directionName().isEmpty()) t.putString("DirectionName", x.directionName());
         return t;
     }
 
@@ -162,7 +163,7 @@ public final class SurveyDocumentCodec {
                 t.getUUID("Id"),
                 t.getUUID("Gate"),
                 t.contains("Head") ? axleCounter(t.getCompound("Head")) : null,
-                t.getBoolean("IntoPositive"));
+                t.getBoolean("IntoPositive"), t.getString("DirectionName"));
     }
 
     static CompoundTag gate(Gate g) {
@@ -408,9 +409,8 @@ public final class SurveyDocumentCodec {
         var t = new CompoundTag();
         uuid(t, "Id", r.id);
         uuid(t, "Line", r.service.line());
-        t.putBoolean("Up", r.service.up());
+        t.putString("Direction", r.service.direction().name());
         t.putInt("Pass", r.service.pass());
-        if (r.decreasing != null) t.putBoolean("Decreasing", r.decreasing);
         if (r.adopted != null) {
             t.merge(choices(r.adopted));
             t.put("Path", list(r.adopted.path, SurveyDocumentCodec::leg));
@@ -432,9 +432,11 @@ public final class SurveyDocumentCodec {
     static Route route(CompoundTag t) {
         var r =
                 new Route(
-                        new RouteService(t.getUUID("Line"), t.getBoolean("Up"), t.getInt("Pass")));
+                        new RouteService(
+                                t.getUUID("Line"),
+                                RouteService.Direction.valueOf(t.getString("Direction")),
+                                t.getInt("Pass")));
         r.id = t.getUUID("Id");
-        if (t.contains("Decreasing")) r.decreasing = t.getBoolean("Decreasing");
         if (t.contains("Path")) {
             r.adopted = choices(t, new RoutePlan());
             r.adopted.path = list(t, "Path", SurveyDocumentCodec::leg);
@@ -467,7 +469,8 @@ public final class SurveyDocumentCodec {
         uuid(t, "ActiveVisit", s.route);
         uuid(t, "Filter", s.filter);
         if (s.mode != StationSheet.Mode.SURVEY) t.putString("Mode", s.mode.name());
-        if (s.up) t.putBoolean("Up", true);
+        if (s.direction != RouteService.Direction.DOWN)
+            t.putString("Direction", s.direction.name());
         if (s.pass != 0) t.putInt("Pass", s.pass);
         if (s.page != 0) t.putInt("Page", s.page);
         if (s.pageCount != 0) t.putInt("PageCount", s.pageCount);
@@ -511,7 +514,10 @@ public final class SurveyDocumentCodec {
                 t.contains("Mode")
                         ? StationSheet.Mode.valueOf(t.getString("Mode"))
                         : StationSheet.Mode.SURVEY;
-        s.up = t.getBoolean("Up");
+        s.direction =
+                t.contains("Direction")
+                        ? RouteService.Direction.valueOf(t.getString("Direction"))
+                        : RouteService.Direction.DOWN;
         s.pass = t.getInt("Pass");
         s.page = t.getInt("Page");
         s.pageCount = t.getInt("PageCount");

@@ -87,6 +87,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     private double signedSpeed = Double.NaN;
     private TrainInputEvents.Speed motion;
     private CarriageEventBus.Message<TrainInputEvents.TrackCodes> carriers;
+    private LkjData.LineDirection signalBand = LkjData.LineDirection.DOWN;
     private LkjCabSignal cabSignal = LkjCabSignal.NONE;
 
     private void receiveCode() {
@@ -95,8 +96,20 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                 || carriers.occurredTick() != lastTick || !carriers.payload().frame().equals(motion.frame())) return;
         var ref = memory.runtime != null && memory.runtime.positioned() ? memory.reference : motion.cab();
         var codes = carriers.payload().at(ref, location.carriageId());
-        String band = state.settings.direction() == LkjData.LineDirection.UP ? "上行" : "下行";
+        String band = signalBand == LkjData.LineDirection.UP ? "上行" : "下行";
         cabSignal = LkjCabSignal.decode(codes.get(band));
+    }
+
+    public LkjData.LineDirection signalBand() {
+        return signalBand;
+    }
+
+    public void signalBand(LkjData.LineDirection band) {
+        Objects.requireNonNull(band);
+        if (signalBand == band) return;
+        signalBand = band;
+        memory.persistenceDirty = true;
+        receiveCode();
     }
 
     private String inputError = "";
@@ -124,6 +137,17 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     public LkjMonitorHost(UUID id, CompoundTag tag) {
         this(id, readMemory(tag));
         dutyPosition = parseDutyPosition(tag);
+        signalBand = parseSignalBand(tag, state.settings.direction());
+    }
+
+    static LkjData.LineDirection parseSignalBand(CompoundTag tag, LkjData.LineDirection fallback) {
+        if (tag == null || !tag.contains("SignalBand", Tag.TAG_STRING))
+            return fallback == null ? LkjData.LineDirection.DOWN : fallback;
+        try {
+            return LkjData.LineDirection.valueOf(tag.getString("SignalBand"));
+        } catch (IllegalArgumentException ignored) {
+            return fallback == null ? LkjData.LineDirection.DOWN : fallback;
+        }
     }
 
     static DutyPosition parseDutyPosition(CompoundTag tag) {
@@ -421,7 +445,12 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                         ? LkjSettings.Confirmation.NONE
                         : settings.compareWith(state.settings, memory.runtime.departureStationName());
         if (routeOrStationChanged) memory.signalControl.reset();
+        boolean syncBand =
+                direction != state.settings.direction()
+                        || !memory.everArmed
+                        || !memory.runtime.positioned();
         state.settings = new LkjSettings(settings);
+        if (syncBand) signalBand = direction;
         if (duty != null && !duty.id().equals(memory.notices.view().issue())) {
             memory.notices = new LkjNotices(duty);
             unlockedUntil = 0;
@@ -930,6 +959,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putString("DutySwitch", dutyPosition.name());
+        tag.putString("SignalBand", signalBand.name());
         tag.put("Settings", state.save());
         if (memory.notices.card() != null) {
             tag.put("Duty", memory.notices.card().save());

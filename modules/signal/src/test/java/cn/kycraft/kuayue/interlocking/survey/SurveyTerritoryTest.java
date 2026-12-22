@@ -82,7 +82,7 @@ class SurveyTerritoryTest {
         var dest = docs.get(1);
         var second = dest.routes.getFirst().copy();
         second.id = UUID.randomUUID();
-        second.service = new RouteService(second.service.line(), false, 1);
+        second.service = new RouteService(second.service.line(), RouteService.Direction.DOWN, 1);
         dest.routes.add(second);
         assertEquals(0, arrivalPass(docs));
         var d = new SurveyDocument.Declaration();
@@ -98,7 +98,7 @@ class SurveyTerritoryTest {
         var parts = SurveySnapshots.resolved(docs);
         var section =
                 parts.stream()
-                        .filter(p -> p.document().stationId() == null && !p.source().service().up())
+                        .filter(p -> p.document().stationId() == null && p.source().service().direction() == RouteService.Direction.DOWN)
                         .findFirst()
                         .orElseThrow();
         var next = parts.stream().filter(p -> SurveySnapshots.connects(section, p)).toList();

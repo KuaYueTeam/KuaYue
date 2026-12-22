@@ -258,7 +258,7 @@ final class IntervalInference {
                 network.addConflict(
                         network.lines.get(origin.state().service.line())
                                 + " "
-                                + (origin.state().service.up() ? "上行" : "下行")
+                                + (origin.state().service.direction().title)
                                 + " · "
                                 + origin.source().name()
                                 + " → "
@@ -294,7 +294,6 @@ final class IntervalInference {
                             || RouteSection.of(candidate.state())
                                     .map(section::matches)
                                     .orElse(false)) consumedAnnotations.add(candidate);
-                if (r.decreasing == null) r.decreasing = origin.state().decreasing;
                 r.adopted = new RoutePlan();
                 r.adopted.start = new Waypoint(pin(part.from, maps.get(part.sheet)));
                 r.adopted.end = new Waypoint(pin(part.to, maps.get(part.sheet)));
@@ -304,7 +303,7 @@ final class IntervalInference {
                                 + "/"
                                 + r.service.line()
                                 + "/"
-                                + r.service.up()
+                                + r.service.direction().name()
                                 + "/"
                                 + r.service.pass()
                                 + "/"

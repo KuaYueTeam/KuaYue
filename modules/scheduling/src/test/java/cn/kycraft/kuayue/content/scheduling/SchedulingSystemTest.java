@@ -11,7 +11,7 @@ import java.util.*;
 
 class SchedulingSystemTest {
     private static Station station(String name, String drawing, Status status, int lit) {
-        var exit = new Outlet("entry", "X", 2);
+        var exit = new Outlet("entry", "X", 2, "地狱站");
         var s =
                 new Signal(
                         "exit",
@@ -32,7 +32,8 @@ class SchedulingSystemTest {
         var station = station("清河 站", "清河", Status.PENDING, 0);
         var row = DispatchReadout.describe(List.of(station), "清河 站 S3").getFirst();
         assertTrue(row.contains("等待表示"));
-        assertTrue(row.contains("→ X"));
+        assertTrue(row.contains("→ X · 地狱站"));
+        assertEquals("X", station.signals().getFirst().selected().orElseThrow().number());
         assertTrue(row.contains("进路表示 灭"));
         assertFalse(row.contains("中白"));
         var live = station("清河", "清河", Status.OPEN, 2);

@@ -43,13 +43,14 @@ class LkjStockImportTest {
                 turns.add(stockRail.edge()+"->"+approach.edge()+"-");
             }
             d.map = new SurveyRails(List.of(approach, main, side, tail), gates, turns);
-            for (boolean up : List.of(false, true)) {
-                var r = new Route(new RouteService(line, up, 0)); r.adopted = new RoutePlan();
+            for (var dir : List.of(RouteService.Direction.DOWN, RouteService.Direction.UP)) {
+                boolean up = dir == RouteService.Direction.UP;
+                var r = new Route(new RouteService(line, dir, 0)); r.adopted = new RoutePlan();
                 r.adopted.path = up ? List.of(new Leg(tail.edge(),20,0),new Leg(main.edge(),100,0),new Leg(approach.edge(),40,20))
                         : List.of(new Leg(approach.edge(),20,40),new Leg(main.edge(),0,100),new Leg(tail.edge(),0,20));
                 r.adopted.start = new Waypoint(up ? tail.point(20) : approach.point(20));
                 r.adopted.end = new Waypoint(up ? approach.point(20) : tail.point(20));
-                r.centres.add(new Located(main.point(50))); r.decreasing = up;
+                r.centres.add(new Located(main.point(50)));
                 var mark = new MileageMark(); mark.point = r.startPoint(); mark.millimetres = up ? 20_000_000 : 10_000_000; r.mileage.add(mark);
                 d.routes.add(r);
             }

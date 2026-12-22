@@ -632,7 +632,7 @@ public class PaperAcceptance {
         check(!new PaperNetwork(List.of(a, PaperArchive.copy(a))).conflicts.isEmpty(), "同图两版入册标红");
         var v =
                 net.visits.stream()
-                        .filter(i -> i.sheet().name().equals("东河") && !i.route().service.up())
+                        .filter(i -> i.sheet().name().equals("东河") && i.route().service.direction() == RouteService.Direction.DOWN)
                         .findFirst()
                         .orElseThrow();
         check(

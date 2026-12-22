@@ -138,11 +138,16 @@ public final class TerminalGameTest {
                     s.require(
                             a != null && db.head(a) != null && s.point("joint") != null,
                             "insulator and terminal coexist");
+                    s.require(db.rename(a, "地狱站"), "local label before the peer exists");
+                    var paper = PaperAcceptance.terminalStation(test, s::rail, -17, "AA");
+                    s.require(paper.map().gates.stream().anyMatch(g -> g.terminal() != null
+                            && x.equals(g.terminal().id()) && g.directionName().equals("地狱站")),
+                            "the local TEP supplies the surveyed label");
                     s.home =
                             new TerminalOffice(
                                     test,
                                     s.player,
-                                    PaperAcceptance.terminalStation(test, s::rail, -17, "AA"),
+                                    paper,
                                     ca.above(3),
                                     x);
                     var player = s.player;
@@ -176,6 +181,7 @@ public final class TerminalGameTest {
                     var db = TerminalLines.get(s.level);
                     var a = db.row(x);
                     var y = s.install("S", "B", cb);
+                    s.require(db.rename(db.row(y), "随便填"), "independent far-end label");
                     var far =
                             new TerminalOffice(
                                     test,
@@ -206,10 +212,13 @@ public final class TerminalGameTest {
                                                 s.hit(ca));
                                 s.player.setShiftKeyDown(false);
                             });
+                    s.require(!db.diagnose(a).contains("随便填"), "no peer name in diagnostics");
                     var saved = db.save(new CompoundTag(), s.level.registryAccess());
                     var loaded = TerminalLines.load(saved, s.level.registryAccess());
                     s.require(
-                            loaded.connected(loaded.row(x), loaded.row(y)),
+                            loaded.connected(loaded.row(x), loaded.row(y))
+                                    && loaded.row(x).terminal().directionName().equals("临时方向")
+                                    && loaded.row(y).terminal().directionName().equals("随便填"),
                             "reload physical index");
                     var rows = saved.getList("Rows", net.minecraft.nbt.Tag.TAG_COMPOUND);
                     rows.getCompound(1)

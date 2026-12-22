@@ -951,16 +951,6 @@ public final class StationWiring6502 {
                 if (aux != null) {
                     var approachIds =
                             new LinkedHashSet<>(approachTracks.getOrDefault(signal, List.of()));
-                    var site = p.plan.sites.get(signal);
-                    if (site != null) {
-                        for (var leg : p.bus.topology.legs(site).values()) {
-                            String track = p.plan.spans.get(leg.span()).track();
-                            if (!qByTrack.containsKey(track)
-                                    && !ends.containsKey(track)
-                                    && p.plan.devices.containsKey(track))
-                                approachIds.add(track);
-                        }
-                    }
                     for (String track : approachIds) {
                         bind(aux, "#approach", read(track, "占用"));
                         bind(aux, "#depart", read(track, "占用"));
@@ -1139,15 +1129,6 @@ public final class StationWiring6502 {
             var approachIds =
                     new LinkedHashSet<>(approachTracks.getOrDefault(gateId, List.of()));
             var site = p.plan.sites.get(gateId);
-            if (site != null) {
-                for (var leg : p.bus.topology.legs(site).values()) {
-                    String track = p.plan.spans.get(leg.span()).track();
-                    if (p.plan.devices.containsKey(track)
-                            && p.plan.areaKinds.get(p.plan.devices.get(track).area())
-                                    == cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.AreaKind
-                                            .INTERVAL) approachIds.add(track);
-                }
-            }
             var approaches = new ArrayList<Object>();
             for (String track : approachIds) approaches.add(read(track, "占用"));
             var entryWays =

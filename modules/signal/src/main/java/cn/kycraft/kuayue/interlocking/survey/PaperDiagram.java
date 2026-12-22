@@ -101,7 +101,7 @@ public final class PaperDiagram {
                         .distinct()
                         .toList();
         var lines = d.lines.stream().map(SurveyDocument.Line::name).distinct().toList();
-        var dirs = d.routes.stream().map(r -> r.service.up() ? "上行" : "下行").distinct().toList();
+        var dirs = d.routes.stream().map(r -> r.service.direction().title).distinct().toList();
         return (d.name.isBlank() ? "区间" : d.name)
                 + " "
                 + String.join("/", lines)
@@ -142,8 +142,8 @@ public final class PaperDiagram {
             for (var v : routes)
                 for (var l : pathOf(v))
                     if (l.contains(g.point()) && ((l.to() > l.from()) == g.forward()))
-                        dirs.add(v.service.up() ? "上行" : "下行");
-            String label = SurveySignalNumbers.label(g) + (g.division() ? "〔分管〕" : "");
+                        dirs.add(v.service.direction().title);
+            String label = g.withDirection(SurveySignalNumbers.label(g)) + (g.division() ? "〔分管〕" : "");
             if (!dirs.isEmpty()) label += " " + String.join("/", dirs);
             markers.putIfAbsent(
                     "signal/" + g.id() + "/" + g.forward(),
@@ -190,7 +190,7 @@ public final class PaperDiagram {
                             .findFirst()
                             .orElse("");
             if (network != null) line = network.lines.getOrDefault(r.service.line(), line);
-            String name = line + " " + (r.service.up() ? "上行" : "下行");
+            String name = line + " " + r.service.direction().title;
             double next = 0;
             for (var leg : path) {
                 var rail = part(snap, leg);

@@ -438,6 +438,7 @@ final class StationDesk {
         var t = s.terminal(id);
         ui.label("本端端子 · " + (t == null ? "未安装" : t.id().toString().substring(0, 8)));
         if (t != null) {
+            ui.label("本排方向名称 · " + (t.directionName().isBlank() ? "未填" : t.directionName()));
             ui.button("查询端子现场状态", () -> ui.diagnose(t.id()));
             for (var binding : p().edits.externalBindings.entrySet()) {
                 var local = binding.getValue().channel().local();
@@ -464,7 +465,7 @@ final class StationDesk {
         if (!s.problem(id).isBlank()) ui.label(s.problem(id));
         var lines = new LinkedHashMap<String, String>();
         for (var k : s.ends.values())
-            if (k.area().equals(e.area())) lines.put(s.line(k.gate()), s.title(k.gate()));
+            if (k.area().equals(e.area())) lines.put(s.line(k.gate()), s.lineTitle(k.gate()));
         for (var paper : p().sheets)
             if (paper.id().toString().equals(e.area()))
                 for (var l : paper.lines()) lines.put(l.id().toString(), l.name());

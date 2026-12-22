@@ -74,7 +74,11 @@ final class DispatchReadout {
                 };
         String text = signal.number() + "  " + status;
         if (!signal.main().isEmpty()) text += "  " + String.join("+", signal.main());
-        if (signal.selected().isPresent()) text += "  → " + signal.selected().get().number();
+        if (signal.selected().isPresent()) {
+            var outlet = signal.selected().get();
+            text += "  → " + outlet.number();
+            if (!outlet.directionName().isEmpty()) text += " · " + outlet.directionName();
+        }
         if (signal.mounted() != 0) {
             var lamps = new StringJoiner("+");
             for (int i = 0; i < RouteIndicator.LENSES; i++)

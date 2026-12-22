@@ -56,17 +56,6 @@ public final class SurveyDocument {
      */
     public static List<SurveyDocument> localDrawings(List<SurveyDocument> papers) {
         var local = papers.stream().map(SurveyDocument::copy).toList();
-        if (local.stream().allMatch(x -> x.id != null && x.map != null)) {
-            var byId = new HashMap<UUID, SurveyDocument>();
-            local.forEach(x -> byId.put(x.id, x));
-            for (var part : SavedIntervalRoutes.parts(papers)) {
-                var sheet = byId.get(part.sheetId());
-                if (sheet != null
-                        && sheet.station == null
-                        && sheet.routes.stream().noneMatch(r -> r.id().equals(part.source().id())))
-                    sheet.routes.add(part.source().copy());
-            }
-        }
         for (var x : local) {
             x.routes.forEach(r -> r.declarations.clear());
             x.selection = new Selection();
@@ -74,71 +63,37 @@ public final class SurveyDocument {
             if (map == null) continue;
             // The reverse face of an entry on an interval drawing is a cut, not
             // equipment of this office. Keep geometry but no station identity.
-            var gates =
-                    map.gates.stream()
-                            .map(
-                                    g -> {
-                                        if (!g.entry()
-                                                || map.rails.stream()
-                                                        .anyMatch(
-                                                                r ->
-                                                                        r.edge()
-                                                                                        .equals(
-                                                                                                g.point()
-                                                                                                        .edge())
-                                                                                && g.point().at()
-                                                                                        >= r.lo()
-                                                                                                - SurveyRails
-                                                                                                        .EPS
-                                                                                && g.point().at()
-                                                                                        <= r.hi()
-                                                                                                + SurveyRails
-                                                                                                        .EPS
-                                                                                && (g.forward()
-                                                                                        ? g.point()
-                                                                                                        .at()
-                                                                                                < r
-                                                                                                                .hi()
-                                                                                                        - SurveyRails
-                                                                                                                .EPS
-                                                                                        : g.point()
-                                                                                                        .at()
-                                                                                                > r
-                                                                                                                .lo()
-                                                                                                        + SurveyRails
-                                                                                                                .EPS)))
-                                            return g;
-                                        var id =
-                                                UUID.nameUUIDFromBytes(
-                                                        (x.dimension
-                                                                        + "/cut/"
-                                                                        + g.point().key()
-                                                                        + "/"
-                                                                        + g.forward())
-                                                                .getBytes(
-                                                                        java.nio.charset
-                                                                                .StandardCharsets
-                                                                                .UTF_8));
-                                        return new SurveyRails.Gate(
-                                                g.point(),
-                                                g.forward(),
-                                                g.kind(),
-                                                id,
-                                                "界" + id.toString().substring(0, 6));
-                                    })
-                            .toList();
-            if (!gates.equals(map.gates))
-                x.map =
-                        new SurveyRails(
-                                map.rails,
-                                gates,
-                                map.insulators,
-                                map.turns,
-                                map.forks,
-                                map.divisions,
-                                map.axleCounters);
+            var gates = new ArrayList<Gate>();
+            var heads = new LinkedHashSet<AxlePoint>();
+            for (var gate : map.gates) {
+                if (gate.entry() && !inward(map, gate)) {
+                    var id = UUID.nameUUIDFromBytes(
+                            (x.dimension + "/cut/" + gate.point().key() + "/" + gate.forward())
+                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    gates.add(new Gate(gate.point(), gate.forward(), gate.kind(), id,
+                            "界" + id.toString().substring(0, 6)));
+                } else {
+                    gates.add(gate);
+                    var terminal = gate.terminal();
+                    if (terminal != null && terminal.head() != null) heads.add(terminal.head());
+                }
+            }
+            // A raw map may include other cabinets' heads on the same piece of rail.
+            // Keep only heads attached to inward entries on this sheet. Heads beyond
+            // its perimeter travel on the terminal snapshot, never as extra sites.
+            var axles = map.axleCounters.stream().filter(heads::contains).distinct().toList();
+            if (!gates.equals(map.gates) || !axles.equals(map.axleCounters))
+                x.map = new SurveyRails(map.rails, gates, map.insulators, map.turns, map.forks,
+                        map.divisions, axles);
         }
         return local;
+    }
+
+    private static boolean inward(SurveyRails map, Gate gate) {
+        double at = gate.point().at();
+        return map.rails.stream().anyMatch(r -> r.edge().equals(gate.point().edge())
+                && at >= r.lo() - EPS && at <= r.hi() + EPS
+                && (gate.forward() ? at < r.hi() - EPS : at > r.lo() + EPS));
     }
 
     public boolean hasDeclarations() {
@@ -221,7 +176,7 @@ public final class SurveyDocument {
 
     static final class Selection {
         UUID line, route, filter;
-        boolean up;
+        RouteService.Direction direction = RouteService.Direction.DOWN;
         int pass, page, pageCount;
         StationSheet.Mode mode = StationSheet.Mode.SURVEY;
 
@@ -230,7 +185,7 @@ public final class SurveyDocument {
             s.line = line;
             s.route = route;
             s.filter = filter;
-            s.up = up;
+            s.direction = direction;
             s.pass = pass;
             s.page = page;
             s.pageCount = pageCount;
@@ -244,7 +199,7 @@ public final class SurveyDocument {
                     && Objects.equals(line, s.line)
                     && Objects.equals(route, s.route)
                     && Objects.equals(filter, s.filter)
-                    && up == s.up
+                    && direction == s.direction
                     && pass == s.pass
                     && page == s.page
                     && pageCount == s.pageCount
@@ -253,7 +208,7 @@ public final class SurveyDocument {
 
         @Override
         public int hashCode() {
-            return Objects.hash(line, route, filter, up, pass, page, pageCount, mode);
+            return Objects.hash(line, route, filter, direction, pass, page, pageCount, mode);
         }
     }
 
@@ -605,7 +560,6 @@ public final class SurveyDocument {
         RoutePlan adopted;
         RouteDraft draft;
         RouteSection section;
-        Boolean decreasing;
         final List<MileageMark> mileage = new ArrayList<>();
         final List<Located> centres = new ArrayList<>();
         final List<MileageReference> references = new ArrayList<>();
@@ -613,10 +567,6 @@ public final class SurveyDocument {
 
         Route(RouteService service) {
             this.service = Objects.requireNonNull(service);
-        }
-
-        public boolean decreasing() {
-            return Boolean.TRUE.equals(decreasing);
         }
 
         public boolean pending() {
@@ -654,7 +604,6 @@ public final class SurveyDocument {
             r.adopted = adopted == null ? null : adopted.copy();
             r.draft = draft == null ? null : draft.copy();
             r.section = section;
-            r.decreasing = decreasing;
             mileage.forEach(p -> r.mileage.add(p.copy()));
             centres.forEach(p -> r.centres.add(p.copy()));
             references.forEach(p -> r.references.add(p.copy()));
@@ -670,7 +619,6 @@ public final class SurveyDocument {
                     && Objects.equals(adopted, r.adopted)
                     && Objects.equals(draft, r.draft)
                     && Objects.equals(section, r.section)
-                    && Objects.equals(decreasing, r.decreasing)
                     && mileage.equals(r.mileage)
                     && centres.equals(r.centres)
                     && references.equals(r.references)
@@ -685,7 +633,6 @@ public final class SurveyDocument {
                     adopted,
                     draft,
                     section,
-                    decreasing,
                     mileage,
                     centres,
                     references,

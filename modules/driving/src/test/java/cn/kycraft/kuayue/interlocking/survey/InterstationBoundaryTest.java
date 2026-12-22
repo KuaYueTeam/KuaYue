@@ -111,6 +111,28 @@ class InterstationBoundaryTest {
     @Test
     void reenterAnIntervalThroughAnotherCutWithoutSkippingMissingMiddle() {
         var docs = papers(false);
+        var stationA = docs.get(0);
+        var stationB = docs.get(1);
+        UUID line = stationA.lines.getFirst().id();
+        for (int i = 0; i < 2; i++) {
+            var station = i == 0 ? stationA : stationB;
+            double lo = i == 0 ? 0 : 250, hi = lo + 50;
+            var rail = station.map.rails.getFirst();
+            station.routes.clear();
+            var both =
+                    new SurveyDocument.Route(
+                            new RouteService(line, RouteService.Direction.BOTH, 0));
+            both.adopted = new SurveyDocument.RoutePlan();
+            both.adopted.path = List.of(new Leg("main", lo, hi));
+            both.adopted.start = new SurveyDocument.Waypoint(rail.point(lo));
+            both.adopted.end = new SurveyDocument.Waypoint(rail.point(hi));
+            both.centres.add(new SurveyDocument.Located(rail.point((lo + hi) / 2)));
+            if (i == 0) {
+                both.mileage.add(mark(rail.point(lo), 10_000_000));
+                both.mileage.add(mark(rail.point(hi), 10_050_000));
+            }
+            station.routes.add(both);
+        }
         var outer = docs.getLast();
         var inner = outer.copy();
         inner.id = UUID.randomUUID();

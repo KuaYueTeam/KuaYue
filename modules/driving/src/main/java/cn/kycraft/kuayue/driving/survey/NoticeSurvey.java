@@ -85,7 +85,7 @@ public final class NoticeSurvey {
                             id,
                             service.line(),
                             line,
-                            service.up() ? LkjData.LineDirection.UP : LkjData.LineDirection.DOWN,
+                            service.direction() == RouteService.Direction.UP ? LkjData.LineDirection.UP : LkjData.LineDirection.DOWN,
                             first.document().stationId(),
                             first.document().name(),
                             p.document().stationId(),

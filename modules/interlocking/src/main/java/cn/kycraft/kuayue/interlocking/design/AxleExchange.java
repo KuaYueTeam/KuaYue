@@ -16,7 +16,7 @@ final class AxleExchange {
     private record Sample(End end, long in, long out, boolean reset) {
         static Sample read(TerminalLines lines, End e) {
             var ab = e.axle();
-            if (!readable(e) || !e.wiring().equals(e.row().terminal())) return null;
+            if (!readable(e) || !e.wiring().sameWiring(e.row().terminal())) return null;
             var h = lines.head(e.row());
             if (h == null || !h.id.equals(ab.headId()) || h.forward() < 0 || h.reverse() < 0)
                 return null;

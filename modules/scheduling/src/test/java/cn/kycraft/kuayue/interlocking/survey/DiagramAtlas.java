@@ -68,7 +68,7 @@ public class DiagramAtlas {
                                         new Vec3(hi, 0, otherRail ? 10 : 0)));
                 if (!second || otherRail) rails.add(rail);
                 var line = second && layout == Layout.TWO_CARDS ? freight : id;
-                var r = new Route(new RouteService(line, up, 0));
+                var r = new Route(new RouteService(line, up ? RouteService.Direction.UP : RouteService.Direction.DOWN, 0));
                 double from = up ? hi : lo,
                         to = up ? lo : hi,
                         mid = (marks[i] + marks[i + 1]) * k / 2;
@@ -77,7 +77,6 @@ public class DiagramAtlas {
                 r.adopted.start = new Waypoint(rail.point(from));
                 r.adopted.end = new Waypoint(rail.point(to));
                 r.centres.add(new Located(rail.point(mid)));
-                r.decreasing = up;
                 var stock = second && !otherRail ? d.stocks.getFirst() : new Stock();
                 stock.name = otherRail ? "Ⅱ" : "Ⅰ";
                 stock.path = List.of(new Leg(edge, mid - 200, mid + 200));

@@ -61,7 +61,8 @@ public final class RelayDispatch {
                             target,
                             number(p, target),
                             RouteIndicator.lit(
-                                    display.directions(), display.selection(e.getKey()))));
+                                    display.directions(), display.selection(e.getKey())),
+                            p.sites.get(target).gate().directionName()));
         }
         Status loss = null;
         if (!plant.bindings.containsKey(id)) loss = Status.UNBOUND;

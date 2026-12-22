@@ -59,7 +59,7 @@ record StockPreview(String dimension, SurveyRails map, List<Leg> path, boolean o
                     editing ? draftPath : stock == null ? List.of() : stock.path));
         }
         for (var route : document.routes) {
-            if (activeLine != null && (!route.service.line().equals(activeLine) || route.service.up() != document.selection.up)) continue;
+            if (activeLine != null && (!route.service.line().equals(activeLine) || route.service.direction() != document.selection.direction)) continue;
             String line = document.lines.stream().filter(value -> value.id().equals(route.service.line()))
                     .map(SurveyDocument.Line::name).findFirst().orElse("正线");
             var legs = editing && activeTrack == null && route.id.equals(document.selection.route)

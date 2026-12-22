@@ -34,7 +34,11 @@ public final class InterlockingDispatch {
         OPEN
     }
 
-    public record Outlet(String id, String number, int whiteMask) {}
+    public record Outlet(String id, String number, int whiteMask, String directionName) {
+        public Outlet(String id, String number, int whiteMask) {
+            this(id, number, whiteMask, "");
+        }
+    }
 
     /**
      * Bits are in RouteIndicator.lens order. An outlet with mask zero is a proved unlit direction.

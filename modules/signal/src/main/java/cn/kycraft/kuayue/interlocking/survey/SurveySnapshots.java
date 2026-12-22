@@ -13,7 +13,11 @@ public final class SurveySnapshots {
     }
 
     public static RailwaySnapshot.Area area(SurveyDocument source) {
-        var doc = source.copy();
+        var doc =
+                source.routes().stream()
+                                .anyMatch(r -> r.service().direction() == RouteService.Direction.BOTH)
+                        ? RouteMileage.orientAndProject(source)
+                        : source.copy();
         return new RailwaySnapshot.Area(
                 doc.id(),
                 doc.stationId(),
@@ -56,7 +60,6 @@ public final class SurveySnapshots {
                 route.path(),
                 route.waypoints().stream().map(SurveySnapshots::location).toList(),
                 route.centres().stream().map(SurveySnapshots::location).toList(),
-                route.decreasing(),
                 SurveyRoutes.mileageBreaks(route),
                 SurveyRoutes.mileage(doc, route),
                 route.mileage.stream()
@@ -103,7 +106,6 @@ public final class SurveySnapshots {
         for (var source : area.routes()) {
             var route = new SurveyDocument.Route(source.service());
             route.id = source.id();
-            route.decreasing = source.decreasing();
             route.adopted = new SurveyDocument.RoutePlan();
             route.adopted.start = new SurveyDocument.Waypoint(source.startPoint());
             route.adopted.end = new SurveyDocument.Waypoint(source.endPoint());
@@ -176,7 +178,7 @@ public final class SurveySnapshots {
     public static boolean connects(RailwaySnapshot.Part last, RailwaySnapshot.Part next) {
         var a = last.source();
         var b = next.source();
-        if (!a.service().line().equals(b.service().line()) || a.service().up() != b.service().up()
+        if (!a.service().line().equals(b.service().line()) || a.service().direction() != b.service().direction()
                 || !last.document().dimension().equals(next.document().dimension())
                 || !PaperNetwork.matches(a.endPoint(), b.startPoint())) return false;
         if (last.successors().isPresent() && next.successors().isPresent()) {

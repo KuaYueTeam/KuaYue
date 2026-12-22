@@ -128,6 +128,7 @@ public class SignalModule {
         cn.kycraft.kuayue.storage.Workstation.Programs.drawings(new cn.kycraft.kuayue.interlocking.survey.SurveyScan());
         eventBus.addListener(RegisterPayloadHandlersEvent.class, SurveyInput::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, BoundaryEditor::register);
+        eventBus.addListener(RegisterPayloadHandlersEvent.class, TerminalLabels::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, PaperPacket::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, TurnoutItem::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, SignalConfigurationPackets::register);

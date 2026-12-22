@@ -110,6 +110,14 @@ public final class SurveyRails {
                     "");
         }
 
+        public String directionName() {
+            return terminal == null ? "" : terminal.directionName();
+        }
+
+        public String withDirection(String label) {
+            return directionName().isEmpty() ? label : label + " · " + directionName();
+        }
+
         public boolean entry() {
             return kind == SignalKind.ENTRY;
         }
@@ -146,8 +154,27 @@ public final class SurveyRails {
     public record AxlePoint(Point point, boolean forward, UUID id) {}
 
     /** Measured local attachment. Never includes the installed card, peer or live readings. */
-    public record Terminal(UUID id, UUID gate, AxlePoint head, boolean intoPositive) {
+    public record Terminal(UUID id, UUID gate, AxlePoint head, boolean intoPositive, String directionName) {
+        public static final int NAME_LIMIT = 60;
+
+        public Terminal(UUID id, UUID gate, AxlePoint head, boolean intoPositive) {
+            this(id, gate, head, intoPositive, "");
+        }
+
+        public Terminal named(String name) {
+            return new Terminal(id, gate, head, intoPositive, name);
+        }
+
+        /** A change to the painted legend does not change any electrical connection. */
+        public boolean sameWiring(Terminal other) {
+            return other != null && id.equals(other.id) && gate.equals(other.gate)
+                    && Objects.equals(head, other.head) && intoPositive == other.intoPositive;
+        }
+
         public Terminal {
+            directionName = Objects.requireNonNullElse(directionName, "").strip();
+            if (directionName.length() > NAME_LIMIT || directionName.chars().anyMatch(Character::isISOControl))
+                throw new IllegalArgumentException("端子方向名称无效");
             Objects.requireNonNull(id);
             Objects.requireNonNull(gate);
             if (head == null && intoPositive
@@ -637,7 +664,7 @@ public final class SurveyRails {
         return a.edge.equals(b.edge) && (a.to > a.from) == (b.to > b.from);
     }
 
-    static List<Leg> reverse(List<Leg> path) {
+    public static List<Leg> reverse(List<Leg> path) {
         return path.reversed().stream().map(l -> new Leg(l.edge, l.to, l.from)).toList();
     }
 

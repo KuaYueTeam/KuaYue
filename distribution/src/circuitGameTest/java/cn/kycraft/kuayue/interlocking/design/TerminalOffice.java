@@ -144,6 +144,13 @@ public final class TerminalOffice {
                         && far.plant.sim.inputs.get(far.cabinet.clearPage()) == ON,
                 "joint origin with historic totals " + left.status());
         plant.sim.memory.put(cabinet.resetCmdPage().id(), OFF);
+        var baseline = left.counter();
+        var revision = left.change();
+        test.assertTrue(lines.rename(left, "临时方向") && left.change() == revision
+                && !baseline.isEmpty() && left.counter().equals(baseline), "rename preserves axle references");
+        transfer.transfer(level, plants, ++now);
+        test.assertTrue(plant.sim.inputs.get(cabinet.clearPage()) == ON && left.status().contains("净轴 0"),
+                "printed wiring stays valid across a local rename");
         for (int i = 0; i < 8; i++) a.onAxlePassage(null, cabinet.intoIntervalPositive());
         transfer.transfer(level, plants, ++now);
         test.assertTrue(

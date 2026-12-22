@@ -212,7 +212,7 @@ class StationRouteTest {
             source.station.configure(
                     gate,
                     new StationDesign.Profile(
-                            StationDesign.LineLayout.DOUBLE,
+                            StationDesign.LineLayout.SINGLE,
                             StationDesign.Use.BOTH,
                             StationDesign.BlockEquipment.AUTO_FOUR,
                             StationDesign.Detection.TRACK_CIRCUIT,

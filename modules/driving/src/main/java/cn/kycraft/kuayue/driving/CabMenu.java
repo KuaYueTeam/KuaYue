@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.driving.data.LkjData;
 import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
 import cn.kycraft.lattice.create.content.train.device.CarriageDeviceManager;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceLocation;
@@ -226,18 +227,44 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         else if (result.command().brake() > 0) status = "制动作用";
         else if (result.tractionBlocked() || circuit.tractionResetRequired()) status = "牵引封锁";
         else status = master ? "本端主控" : "本端非主控";
+        var host = signalHost(manager);
         return new CircuitPanelState(
                 true,
                 circuit.tractionMode(address) == TrainCircuitSystem.TractionMode.LATTICE,
                 master,
                 result.emergency(),
+                host != null,
+                host != null && host.signalBand() == LkjData.LineDirection.UP,
                 status,
                 devices);
+    }
+
+    private LkjMonitorHost signalHost(CarriageDeviceManager manager) {
+        var system = manager.getSystem(MonitorModule.DEVICE);
+        if (system == null) return null;
+        UUID carriageId = location(manager).carriageId();
+        for (var item : installed()) {
+            if (instrument(item) instanceof LkjInstrument lkj
+                    && lkj.state().displayHostId != null) {
+                var bound = system.host(carriageId, lkj.state().displayHostId);
+                if (bound != null) return bound;
+            }
+        }
+        var hosts = system.hosts(carriageId);
+        return hosts.isEmpty() ? null : hosts.getFirst();
     }
 
     private void circuitAction(String action, int value) {
         var manager = manager();
         if (manager == null) return;
+        if (action.equals("tcs_signal_band")) {
+            if (value != 0 && value != 1) return;
+            var host = signalHost(manager);
+            if (host == null) return;
+            host.signalBand(value == 1 ? LkjData.LineDirection.UP : LkjData.LineDirection.DOWN);
+            manager.getSystem(MonitorModule.DEVICE).flush(host.id());
+            return;
+        }
         CircuitPanelActions.apply(
                 manager.circuit(),
                 manager.security(),

@@ -35,7 +35,7 @@ public final class TerminalBox extends Block {
                 || !(event.getLevel().getBlockState(event.getPos()).getBlock()
                         instanceof TerminalBox)) return;
         var s = event.getItemStack();
-        if (s.getItem() instanceof Module
+        if (s.isEmpty() || s.getItem() instanceof Module
                 || s.is(Items.REDSTONE_TORCH)
                 || com.simibubi.create.AllItems.WRENCH.isIn(s))
             event.setUseBlock(net.neoforged.neoforge.common.util.TriState.TRUE);
@@ -127,7 +127,8 @@ public final class TerminalBox extends Block {
         public void appendHoverText(
                 ItemStack stack, TooltipContext ctx, List<Component> lines, TooltipFlag flag) {
             lines.add(Component.literal("选进站机 → 可选计轴头 → 放置或点已有箱"));
-            lines.add(Component.literal("空手查看切排，持模块插入，潜行使用备用槽。扳手拆排，红石火把确认区间无车。"));
+            lines.add(Component.literal("空手右击查看切排，潜行空手右击填写本排方向名称。"));
+            lines.add(Component.literal("持模块插入，潜行使用备用槽。扳手拆排，红石火把确认区间无车。"));
         }
 
         @Override
@@ -229,7 +230,12 @@ public final class TerminalBox extends Block {
         boolean spare = p.isShiftKeyDown();
         var current = spare ? r.spare : r.card;
         if (!p.mayBuild() || !server.mayInteract(p, pos)) return;
-        if (stack.isEmpty() && !spare) {
+        if (stack.isEmpty() && spare) {
+            selected.put(p, r.id());
+            if (p instanceof net.minecraft.server.level.ServerPlayer player) TerminalLabels.open(player, r);
+            return;
+        }
+        if (stack.isEmpty()) {
             if (selected.get(p) != null && selected.get(p).equals(r.id()))
                 r = rows.get((rows.indexOf(r) + 1) % rows.size());
         } else if (stack.is(Items.REDSTONE_TORCH)) {

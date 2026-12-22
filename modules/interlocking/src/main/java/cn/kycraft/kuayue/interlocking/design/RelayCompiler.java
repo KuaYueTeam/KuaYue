@@ -122,7 +122,7 @@ final class RelayCompiler {
             if (!entry.getValue().entry()) continue;
             var site = p.plan.sites.get(entry.getKey());
             if (site == null) continue;
-            for (var leg : p.bus.topology.legs(site).values()) {
+            for (var leg : p.bus.topology.approaches(site)) {
                 var span = p.plan.spans.get(leg.span());
                 if (p.plan.areaKinds.get(span.area()) != AreaKind.INTERVAL
                         || !terminals.contains(span.track())) continue;

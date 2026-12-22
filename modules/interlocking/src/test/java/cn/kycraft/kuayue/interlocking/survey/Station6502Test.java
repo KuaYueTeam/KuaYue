@@ -133,8 +133,29 @@ public class Station6502Test {
     public static void registerSingleTrack(SurveyDocument doc) {
         var line = UUID.randomUUID();
         doc.lines.add(new SurveyDocument.Line(line, "单线"));
-        route(doc, line, false, "X", "SF");
-        route(doc, line, true, "S3", "X");
+        var a =
+                doc.map.gates.stream()
+                        .filter(g -> "X".equals(g.number()))
+                        .findFirst()
+                        .orElseThrow()
+                        .point();
+        var b =
+                doc.map.gates.stream()
+                        .filter(g -> "SF".equals(g.number()))
+                        .findFirst()
+                        .orElseThrow()
+                        .point();
+        var r = new SurveyDocument.Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        r.adopted = new SurveyDocument.RoutePlan();
+        r.adopted.start = new SurveyDocument.Waypoint(a);
+        r.adopted.end = new SurveyDocument.Waypoint(b);
+        r.adopted.path = doc.map.path(List.of(a, b));
+        assertFalse(r.path().isEmpty());
+        r.mileage.add(SurveyFixtures.mark(a, 10_000_000));
+        r.mileage.add(
+                SurveyFixtures.mark(
+                        b, 10_000_000 + Math.round(SurveyRails.length(r.adopted.path) * 1000)));
+        doc.routes.add(r);
     }
 
     private static void route(SurveyDocument doc, UUID line, boolean up, String from, String to) {
@@ -150,7 +171,7 @@ public class Station6502Test {
                         .findFirst()
                         .orElseThrow()
                         .point();
-        var r = new SurveyDocument.Route(new RouteService(line, up, 0));
+        var r = new SurveyDocument.Route(new RouteService(line, up ? RouteService.Direction.UP : RouteService.Direction.DOWN, 0));
         r.adopted = new SurveyDocument.RoutePlan();
         r.adopted.start = new SurveyDocument.Waypoint(a);
         r.adopted.end = new SurveyDocument.Waypoint(b);
@@ -162,9 +183,33 @@ public class Station6502Test {
     @Test
     void twoMeasuredBlocksPreannounceFlashingTurnoutOnTheRightCarrier() {
         var papers = SurveyFixtures.papers(false);
+        var line = papers.getFirst().lines.getFirst().id();
+        for (int i = 0; i < 2; i++) {
+            var station = papers.get(i);
+            double lo = i == 0 ? 0 : 250, hi = lo + 50;
+            var rail = station.map.rails.getFirst();
+            station.routes.clear();
+            var both =
+                    new SurveyDocument.Route(
+                            new RouteService(line, RouteService.Direction.BOTH, 0));
+            both.adopted = new SurveyDocument.RoutePlan();
+            both.adopted.path = List.of(new SurveyRails.Leg("main", lo, hi));
+            both.adopted.start = new SurveyDocument.Waypoint(rail.point(lo));
+            both.adopted.end = new SurveyDocument.Waypoint(rail.point(hi));
+            both.centres.add(new SurveyDocument.Located(rail.point((lo + hi) / 2)));
+            both.mileage.add(SurveyFixtures.mark(rail.point(lo), 10_000_000 + Math.round(lo * 1000)));
+            both.mileage.add(SurveyFixtures.mark(rail.point(hi), 10_000_000 + Math.round(hi * 1000)));
+            station.routes.add(both);
+        }
         var doc = papers.getLast();
         var map = doc.map;
         var r = map.rails.get(1);
+        doc.routes.clear();
+        var annotation =
+                new SurveyDocument.Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        annotation.mileage.add(SurveyFixtures.mark(r.point(100), 10_100_000));
+        annotation.mileage.add(SurveyFixtures.mark(r.point(200), 10_200_000));
+        doc.routes.add(annotation);
         var gates = new ArrayList<>(map.gates);
         gates.replaceAll(g -> g.kind() != SignalKind.ENTRY ? g
                 : new Gate(g.point(),g.forward(),g.kind(),g.id(),g.number(),

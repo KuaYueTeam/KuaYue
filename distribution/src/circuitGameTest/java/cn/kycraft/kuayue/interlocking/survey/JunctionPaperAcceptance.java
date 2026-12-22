@@ -128,7 +128,7 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
         var id = LineApproval.data(line).id();
         return pathOf(
                 StationSheet.of(s).document.routes.stream()
-                        .filter(v -> id.equals(v.service.line()) && v.service.up() == up)
+                        .filter(v -> id.equals(v.service.line()) && v.service.direction() == (up ? RouteService.Direction.UP : RouteService.Direction.DOWN))
                         .findFirst()
                         .orElseThrow());
     }

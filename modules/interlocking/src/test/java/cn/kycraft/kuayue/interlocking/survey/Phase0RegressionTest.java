@@ -19,7 +19,12 @@ import java.util.*;
 class Phase0RegressionTest {
     private static SurveyDocument.Route adoptedRoute(
             UUID line, boolean up, Point start, Point end, List<Leg> path) {
-        var r = new SurveyDocument.Route(new RouteService(line, up, 0));
+        var r =
+                new SurveyDocument.Route(
+                        new RouteService(
+                                line,
+                                up ? RouteService.Direction.UP : RouteService.Direction.DOWN,
+                                0));
         r.adopted = new SurveyDocument.RoutePlan();
         r.adopted.start = new SurveyDocument.Waypoint(start);
         r.adopted.end = new SurveyDocument.Waypoint(end);

@@ -410,8 +410,9 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
         if (sheet.mode() == Mode.ROUTE) {
             if (sheet.document.selection.line == null) return "请先在平面图中放入正式线路卡";
             if (op.equals("routeChoice")) {
-                if (!arg.equals("up") && !arg.equals("down")) return "";
-                sheet.direction(arg.equals("up"));
+                var dir = RouteService.Direction.parse(arg);
+                if (dir == null) return "";
+                sheet.direction(dir);
                 remember(player, sheet);
                 return "已选线路径路";
             }
@@ -423,7 +424,6 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
             if (op.equals("automatic")) return sheet.restoreAutomatic();
             if (op.equals("cancel")) return sheet.cancelPreview();
             if (op.equals("removeVia")) return sheet.removeVia(point);
-            if (op.equals("increasing")) return sheet.toggleMileageDirection();
         }
         if (sheet.mode() == Mode.TRACK && op.equals("oneway")) {
             return "股道保存已测路径，方向由信号及所选径路解释";

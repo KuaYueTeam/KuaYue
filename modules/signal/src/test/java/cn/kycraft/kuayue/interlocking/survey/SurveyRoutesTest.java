@@ -50,7 +50,7 @@ class SurveyRoutesTest {
     @Test
     void automaticRoutesCannotBeReplacedThroughTheReadOnlyAdapter() {
         var document = SurveyFixtures.document(UUID.randomUUID());
-        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
+        var route = new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0));
         assertThrows(IllegalArgumentException.class, () -> SurveyRoutes.withAlternative(
                 document, route, UUID.randomUUID(), List.of()));
     }

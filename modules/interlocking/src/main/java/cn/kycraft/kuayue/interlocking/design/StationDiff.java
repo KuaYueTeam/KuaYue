@@ -150,6 +150,9 @@ public final class StationDiff {
         for (var e : s.ends.values()) {
             String id = e.gate();
             var a = s.profile(id);
+            var terminal = s.terminal(id);
+            if (terminal != null && !terminal.directionName().isEmpty())
+                put(map, id, name(p, id), "端子方向名称", terminal.directionName(), terminal.directionName());
             String detail =
                     s.title(id)
                             + " "
@@ -190,7 +193,7 @@ public final class StationDiff {
                             + "/"
                             + e.terminalId()
                             + "/"
-                            + (a.axle() ? s.terminal(id) : "")
+                            + (a.axle() && terminal != null ? terminal.named("") : "")
                             + "/"
                             + e.issue(),
                     e.issue().isEmpty() ? a.components() : e.issue());

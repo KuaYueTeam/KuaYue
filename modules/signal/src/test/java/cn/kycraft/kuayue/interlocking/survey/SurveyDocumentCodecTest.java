@@ -43,9 +43,8 @@ class SurveyDocumentCodecTest {
         stock.path = List.of(new Leg("edge", 20, 70));
         stock.alongTangent = true;
         d.stocks.add(stock);
-        var route = new Route(new RouteService(line, true, 2));
+        var route = new Route(new RouteService(line, RouteService.Direction.UP, 2));
         d.routes.add(route);
-        route.decreasing = false;
         route.adopted = new RoutePlan();
         route.adopted.start = new Waypoint(rail.point(0));
         route.adopted.end = new Waypoint(rail.point(100));
@@ -85,7 +84,7 @@ class SurveyDocumentCodecTest {
         d.selection.line = line;
         d.selection.route = route.id;
         d.selection.filter = line;
-        d.selection.up = true;
+        d.selection.direction = RouteService.Direction.UP;
         d.selection.pass = 2;
         d.selection.page = 7;
         d.selection.pageCount = 9;

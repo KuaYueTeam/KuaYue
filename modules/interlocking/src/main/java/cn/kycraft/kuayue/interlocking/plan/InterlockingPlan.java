@@ -412,7 +412,7 @@ public final class InterlockingPlan {
                                         terminalId,
                                         Kind.TERMINAL,
                                         area,
-                                        "端子 " + gate.number(),
+                                        gate.withDirection("端子 " + gate.number()),
                                         gate.point().xyz());
                         if (devices.putIfAbsent(terminalId, terminal) != null)
                             throw new IllegalArgumentException("重复端子");
