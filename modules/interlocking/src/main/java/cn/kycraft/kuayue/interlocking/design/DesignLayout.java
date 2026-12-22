@@ -73,15 +73,23 @@ final class DesignLayout {
         monitor.style(
                 s ->
                         s.backgroundTexture(
-                                (g, mx, my, x, y, w, h, tick) ->
-                                        new ComputerSkin.Monitor(
-                                                        Math.round(x) + rim,
-                                                        Math.round(y) + rim,
-                                                        Math.round(w) - 2 * rim,
-                                                        Math.round(h) - 2 * rim - rim / 2,
-                                                        1,
-                                                        rim)
-                                                .draw(g)));
+                                (g, mx, my, x, y, w, h, tick) -> {
+                                    int rw = Math.round(w), rh = Math.round(h);
+                                    int drawRim =
+                                            Math.max(
+                                                    0,
+                                                    Math.min(
+                                                            rim,
+                                                            Math.min((rw - 1) / 2, (rh - 1) / 3)));
+                                    new ComputerSkin.Monitor(
+                                                    Math.round(x) + drawRim,
+                                                    Math.round(y) + drawRim,
+                                                    Math.max(1, rw - 2 * drawRim),
+                                                    Math.max(1, rh - 2 * drawRim - drawRim / 2),
+                                                    1,
+                                                    drawRim)
+                                            .draw(g);
+                                }));
         monitor.addChild(window);
         root.modes.shortcuts(window);
         library.install();

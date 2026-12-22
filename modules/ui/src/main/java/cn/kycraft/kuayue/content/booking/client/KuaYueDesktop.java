@@ -143,8 +143,8 @@ final class KuaYueDesktop {
     }
 
     static ComputerSkin.Monitor monitor(int width, int height) {
-        if (width == WIDTH && height == HEIGHT && TicketOfficeComputerPanel.hasPhysicalFrame())
-            return new ComputerSkin.Monitor(0, 0, WIDTH, HEIGHT, 1, 0);
+        if (TicketOfficeComputerPanel.renderingPhysicalFrame())
+            return new ComputerSkin.Monitor(0, 0, width, height, 1, 0);
         return ComputerSkin.Monitor.fit(width, height, WIDTH, HEIGHT, true);
     }
 

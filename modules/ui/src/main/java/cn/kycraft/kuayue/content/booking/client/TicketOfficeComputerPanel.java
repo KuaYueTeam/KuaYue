@@ -201,8 +201,10 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
 
     @Override public boolean isPauseScreen() { return false; }
 
-    static boolean hasPhysicalFrame() {
-        return focused != null && focused.world && !focused.inApp;
+    private static int physicalFrameDepth;
+
+    static boolean renderingPhysicalFrame() {
+        return physicalFrameDepth > 0;
     }
 
     static TicketOfficeComputerView activeView() {
@@ -317,8 +319,18 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         if (current == next) return;
         if (current != null) current.removed();
         current = next;
-        if (next != null) next.init(minecraft, world ? WIDTH : width, world ? HEIGHT : height);
-        else detach();
+        if (next != null) {
+            if (world) {
+                physicalFrameDepth++;
+                try {
+                    next.init(minecraft, WIDTH, HEIGHT);
+                } finally {
+                    physicalFrameDepth--;
+                }
+            } else {
+                next.init(minecraft, width, height);
+            }
+        } else detach();
     }
 
     private ScenePose placement() {
@@ -349,11 +361,14 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     private boolean dispatch(String phase, java.util.function.Predicate<Screen> action) {
         Screen screen = current;
         if (screen == null) return false;
+        if (world) physicalFrameDepth++;
         try {
             return action.test(screen);
         } catch (RuntimeException error) {
             if (!KuaYueOsRecovery.handleFailure(session, screen, phase, error)) throw error;
             return true;
+        } finally {
+            if (world) physicalFrameDepth--;
         }
     }
 
