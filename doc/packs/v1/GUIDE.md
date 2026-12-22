@@ -104,10 +104,10 @@ ZIP 的 `pack.json` 必须直接位于压缩包根，不能多套一层 `<name>/
   "dependencies": {
     "mods": {
       "minecraft": ">=1.21.1",
-      "neoforge": ">=21.1.203",
+      "neoforge": ">=21.1.219",
       "kuayue": ">=2.0.0",
       "lattice": ">=1.0.0",
-      "create": ">=6.0.6"
+      "create": ">=6.0.10"
     },
     "packs": {}
   },

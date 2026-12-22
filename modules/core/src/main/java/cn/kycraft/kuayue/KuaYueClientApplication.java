@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue;
 
+import cn.kycraft.kuayue.client.notice.NightlyNoticeClientEvents;
 import cn.kycraft.kuayue.client.settings.SettingsClientEntrypoints;
 
 import io.micronaut.context.annotation.Context;
@@ -20,5 +21,6 @@ public class KuaYueClientApplication {
     public void init() {
 
         SettingsClientEntrypoints.install(modContainer);
+        NightlyNoticeClientEvents.install();
     }
 }
