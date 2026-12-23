@@ -13,6 +13,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
@@ -36,10 +37,28 @@ final class TrainDoorContraptionState {
             return false;
         }
         var door = (OpenableTrainDoor) info.state().getBlock();
-        if (!info.state().hasProperty(door.doorOpenProperty())) {
+        return setOpen(entity, pos, door.doorOpenProperty(), open, player);
+    }
+
+    static boolean setOpen(
+            AbstractContraptionEntity entity,
+            BlockPos pos,
+            BooleanProperty property,
+            boolean open,
+            @Nullable Player player
+    ) {
+        Contraption contraption = entity.getContraption();
+        if (entity.level().isClientSide() || contraption == null) {
             return false;
         }
-        BlockState updated = info.state().setValue(door.doorOpenProperty(), open);
+        var info = contraption.getBlocks().get(pos);
+        if (info == null || !OpenableTrainDoor.isDoor(info.state().getBlock())) {
+            return false;
+        }
+        if (!info.state().hasProperty(property)) {
+            return false;
+        }
+        BlockState updated = info.state().setValue(property, open);
         boolean changed = updated != info.state();
         if (changed) {
             entity.setBlock(pos, new StructureBlockInfo(info.pos(), updated, info.nbt()));

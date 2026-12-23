@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.coupling.network;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.coupling.attachment.SocketHit;
 import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
@@ -27,7 +28,7 @@ import java.util.UUID;
 
 public final class TrainCouplingPayloads {
 
-    public static final String PROTOCOL_VERSION = "2";
+    public static final String PROTOCOL_VERSION = "3";
 
     private TrainCouplingPayloads() {}
 
@@ -130,9 +131,30 @@ public final class TrainCouplingPayloads {
         }
     }
 
+    public record SocketRequest(UUID id) implements CustomPacketPayload {
+        public static final Type<SocketRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "use_end_socket"));
+        @Override public Type<SocketRequest> type() { return TYPE; }
+    }
+
+    /** A visual cue only. The definitive connection is part of the regular CDS snapshot. */
+    public record LinkMotion(int owner, int vehicle, net.minecraft.core.BlockPos pos, UUID port, byte action)
+            implements CustomPacketPayload {
+        public static final byte SELECT = 0, CANCEL = 1, JOIN = 2, OPEN = 3, CLOSE = 4;
+        public static final Type<LinkMotion> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "link_motion"));
+        @Override public Type<LinkMotion> type() { return TYPE; }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(KuaYue.MODID + "_coupling").versioned(PROTOCOL_VERSION);
 
+        registrar.playToClient(LinkMotion.TYPE,
+                StreamCodec.composite(ByteBufCodecs.VAR_INT, LinkMotion::owner, ByteBufCodecs.VAR_INT, LinkMotion::vehicle,
+                        net.minecraft.core.BlockPos.STREAM_CODEC, LinkMotion::pos, UUIDUtil.STREAM_CODEC, LinkMotion::port,
+                        ByteBufCodecs.BYTE, LinkMotion::action, LinkMotion::new),
+                (motion, ctx) -> ctx.enqueueWork(() -> cn.kycraft.kuayue.coupling.client.LinkPreview.receive(motion)));
+        registrar.playToServer(SocketRequest.TYPE,
+                UUIDUtil.STREAM_CODEC.map(SocketRequest::new, SocketRequest::id),
+                (request, ctx) -> ctx.enqueueWork(() -> SocketHit.use(ctx.player(), request.id())));
         registrar.playToClient(
                 TrainMergePayload.TYPE,
                 TrainMergePayload.STREAM_CODEC,

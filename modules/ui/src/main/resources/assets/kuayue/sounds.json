@@ -1,0 +1,42 @@
+{
+  "os.startup": {
+    "sounds": [
+      "kuayue:os/startup"
+    ]
+  },
+  "os.logout": {
+    "sounds": [
+      "kuayue:os/logout"
+    ]
+  },
+  "os.chord": {
+    "sounds": [
+      "kuayue:os/chord"
+    ]
+  },
+  "os.ding": {
+    "sounds": [
+      "kuayue:os/ding"
+    ]
+  },
+  "os.recycle": {
+    "sounds": [
+      "kuayue:os/recycle"
+    ]
+  },
+  "os.chimes": {
+    "sounds": [
+      "kuayue:os/chimes"
+    ]
+  },
+  "os.notify": {
+    "sounds": [
+      "kuayue:os/notify"
+    ]
+  },
+  "os.start": {
+    "sounds": [
+      "kuayue:os/start"
+    ]
+  }
+}

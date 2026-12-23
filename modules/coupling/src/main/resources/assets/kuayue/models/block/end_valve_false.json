@@ -1,0 +1,17 @@
+{
+  "loader": "neoforge:obj",
+  "model": "kuayue:models/block/fittings/angle_cock.obj",
+  "flip_v": true,
+  "automatic_culling": false,
+  "visibility": {
+    "body": false,
+    "open": false,
+    "free": false,
+    "bridge": false,
+    "knuckle": false
+  },
+  "textures": {
+    "band": "minecraft:block/red_concrete",
+    "particle": "minecraft:block/polished_deepslate"
+  }
+}

@@ -36,6 +36,8 @@ public class CouplingApplication {
     @PostConstruct
     public void init() {
         AllConductorTypes.init();
+        cn.kycraft.kuayue.coupling.attachment.EndFittings.register(modEventBus);
+        cn.kycraft.kuayue.coupling.diagnostics.VehicleMonitor.register(modEventBus);
         CouplingDeviceSystem.register();
         CouplingSounds.register(modEventBus);
         DefaultConductorProvider.registerBuiltinTags();

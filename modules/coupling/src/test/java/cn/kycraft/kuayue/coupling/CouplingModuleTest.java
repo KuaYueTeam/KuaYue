@@ -8,6 +8,7 @@ import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.event.CouplingServerEvents;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
+import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblyChanged;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import io.netty.buffer.Unpooled;
 import net.createmod.catnip.data.Couple;
@@ -273,6 +274,34 @@ class CouplingModuleTest {
                 new Vec3(0, 0, 0), new Vec3(0, 0, 1),
                 new Vec3(1.5, 0, 0.1), new Vec3(0, 0, -1)
         ));
+    }
+
+    @Test
+    void consistReorderReordersCarriagesAndUpdatesConductorIndices() {
+        UUID trainId = UUID.randomUUID();
+        UUID carA = UUID.randomUUID();
+        UUID carB = UUID.randomUUID();
+
+        Conductable aLead = makeConductor(trainId, 0, true);
+        Conductable bLead = makeConductor(trainId, 1, true);
+        CarriageAdditionalData dataA = new CarriageAdditionalData(10, 1, BlockPos.ZERO, Pair.of(aLead, null));
+        CarriageAdditionalData dataB = new CarriageAdditionalData(20, 2, BlockPos.ZERO, Pair.of(bLead, null));
+        dataA.extremitiesInitialized = true;
+        dataB.extremitiesInitialized = true;
+
+        CouplingDeviceSystem system = new CouplingDeviceSystem(null);
+        system.replaceCarriages(List.of(dataA, dataB));
+
+        TrainAssemblyChanged reorder = TrainAssemblyChanged.of(trainId, List.of(carA, carB), List.of(carB, carA));
+        system.onConsistObserved(true, reorder);
+
+        assertEquals(2, system.getCarriages().size());
+        assertSame(dataB, system.getCarriages().get(0));
+        assertSame(dataA, system.getCarriages().get(1));
+        assertEquals(0, bLead.carriage());
+        assertEquals(1, aLead.carriage());
+        assertSame(bLead, system.getConductorAt(new ConductorLocation(trainId, 0, true)));
+        assertSame(aLead, system.getConductorAt(new ConductorLocation(trainId, 1, true)));
     }
 
     private static Conductable makeConductor(UUID trainId, int carriageIndex, boolean leading) {

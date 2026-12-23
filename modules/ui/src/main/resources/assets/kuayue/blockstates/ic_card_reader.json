@@ -1,0 +1,36 @@
+{
+  "variants": {
+    "facing=north,inserted=false": {
+      "model": "kuayue:block/ic_card_reader",
+      "y": 0
+    },
+    "facing=north,inserted=true": {
+      "model": "kuayue:block/ic_card_reader_loaded",
+      "y": 0
+    },
+    "facing=east,inserted=false": {
+      "model": "kuayue:block/ic_card_reader",
+      "y": 90
+    },
+    "facing=east,inserted=true": {
+      "model": "kuayue:block/ic_card_reader_loaded",
+      "y": 90
+    },
+    "facing=south,inserted=false": {
+      "model": "kuayue:block/ic_card_reader",
+      "y": 180
+    },
+    "facing=south,inserted=true": {
+      "model": "kuayue:block/ic_card_reader_loaded",
+      "y": 180
+    },
+    "facing=west,inserted=false": {
+      "model": "kuayue:block/ic_card_reader",
+      "y": 270
+    },
+    "facing=west,inserted=true": {
+      "model": "kuayue:block/ic_card_reader_loaded",
+      "y": 270
+    }
+  }
+}

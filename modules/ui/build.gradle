@@ -1,63 +1,14 @@
 plugins {
     id 'java-library'
-    id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.107'
-    id 'idea'
+    id 'net.neoforged.moddev'
     id 'builder.lattice.generator'
-    id 'builder.lattice.monorepo'
 }
-
-version = mod_version
-group = mod_group_id
-
+apply from: rootProject.file('gradle/feature-module.gradle')
 useGenerator(project)
-useModProject(project(":modules:core"))
-
-
-repositories {
-    maven { url = "https://maven.createmod.net" }
-    maven { url = "https://maven.ithundxr.dev/snapshots" }
-    maven { url = "https://maven.firstdark.dev/snapshots" }
-}
-
-base {
-    archivesName = mod_id
-}
-
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-
-neoForge {
-    version = project.neo_version
-
-    parchment {
-        mappingsVersion = project.parchment_mappings_version
-        minecraftVersion = project.parchment_minecraft_version
+sourceSets {
+    main.resources.srcDir 'src/compiled/resources'
+    contentTesting {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
-
-    mods {
-        "${mod_id}" {
-            sourceSet(sourceSets.main)
-        }
-    }
-}
-
-dependencies {
-    implementation(project(":modules:core"))
-
-    implementation(latticeLibraryDependency) {
-        useBundle(delegate)
-        exclude group: 'com.simibubi.create', module: "create-${minecraft_version}"
-        exclude group: 'net.createmod.ponder', module: 'ponder-neoforge'
-        exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-api-${minecraft_version}"
-        exclude group: 'dev.engine-room.flywheel', module: "flywheel-neoforge-${minecraft_version}"
-        exclude group: 'com.tterrag.registrate', module: 'Registrate'
-        transitive = false
-    }
-    implementation("cn.kycraft.lattice:inject:${latticeVersion}") {
-        transitive = false
-    }
-}
-
-tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
 }

@@ -8,7 +8,6 @@
         "BucketItemMixin",
         "ConfigurationInitializationMixin",
         "ServerUseItemOnReachMixin",
-        "SignalBoundaryMixin",
         "CarriageBogeyAccessor",
         "CarriageContraptionAccessor",
         "ContraptionAccessor",

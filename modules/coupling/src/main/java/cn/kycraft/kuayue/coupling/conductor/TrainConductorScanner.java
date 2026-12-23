@@ -1,9 +1,11 @@
 package cn.kycraft.kuayue.coupling.conductor;
 
 import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
+import cn.kycraft.kuayue.coupling.attachment.*;
 import cn.kycraft.kuayue.coupling.CouplingSounds;
 import cn.kycraft.kuayue.coupling.TrainExtensionSystem;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
@@ -39,6 +41,36 @@ public final class TrainConductorScanner {
 
     private TrainConductorScanner() {}
 
+    /** Resolve one mechanical mounting point per end. A real fitting wins over a model
+     * socket, which wins over the generic end-panel tag, regardless of block iteration order. */
+    private record Candidate(BlockPos pos, int distance, ConductorProvider provider,
+                             EndLayout layout, EndPort separate) {
+        private int priority() { return layout != null ? 1 : 0; }
+
+        Candidate prefer(Candidate old) {
+            if (old == null) return this;
+            if (priority() != old.priority()) return priority() > old.priority() ? this : old;
+            if (distance != old.distance) return distance > old.distance ? this : old;
+            return pos.compareTo(old.pos) < 0 ? this : old;
+        }
+
+        Conductable mount(Train train, Carriage carriage, boolean leading,
+                          CarriagePorts ports, CarriagePorts previous) {
+            if (separate != null) {
+                ports.install(pos, leading, separate);
+            } else if (layout != null) {
+                ports.installSockets(pos, leading, layout, previous, true);
+            } else if (provider.getType().equals(AllConductorTypes.JAN)) {
+                var prior = previous == null ? null : previous.at(pos);
+                ports.install(pos, leading, prior != null && prior.port().line().mechanical()
+                        ? prior.port() : new EndPort(TrainLine.COUPLER));
+            }
+            var hook = provider.modifyConductor(provider.getType().build(train, carriage, leading));
+            hook.setLocalPos(pos);
+            return hook;
+        }
+    }
+
     /**
      * Ensures the train's {@link CouplingDeviceSystem} (TDS) has scanned and indexed conductor blocks.
      */
@@ -55,66 +87,37 @@ public final class TrainConductorScanner {
         }
 
         List<CarriageAdditionalData> carriageDataList = new ArrayList<>(train.carriages.size());
-        for (Carriage carriage : train.carriages) {
+        var cars = TrainDeviceManager.getManager(train).carriages();
+        if (cars.size() != train.carriages.size()) return device;
+        for (var car : cars) {
+            var carriage = car.carriage();
             CarriageContraptionEntity entity = carriage.anyAvailableEntity();
-            if (entity == null || !(entity.getContraption() instanceof CarriageContraption cc)) {
-                return device;
-            }
-            Map<BlockPos, StructureTemplate.StructureBlockInfo> blocks = cc.getBlocks();
-            Direction assemblyDir = cc.getAssemblyDirection();
-            int axisStep = assemblyDir.getAxisDirection().getStep();
-
-            Conductable bestLeading = null;
-            int bestLeadingCoord = Integer.MAX_VALUE;
-            Conductable bestTrailing = null;
-            int bestTrailingCoord = Integer.MIN_VALUE;
-
-            BlockPos leadExtPos = BlockPos.ZERO;
-            int leadExtCoord = Integer.MAX_VALUE;
-            BlockPos trailExtPos = BlockPos.ZERO;
-            int trailExtCoord = Integer.MIN_VALUE;
-
-            for (Map.Entry<BlockPos, StructureTemplate.StructureBlockInfo> entry : blocks.entrySet()) {
-                BlockPos pos = entry.getKey();
-                int signedCoord = (assemblyDir.getAxis() == Direction.Axis.X ? pos.getX() : pos.getZ()) * axisStep;
-                if (signedCoord < leadExtCoord) {
-                    leadExtCoord = signedCoord;
-                    leadExtPos = pos;
-                }
-                if (signedCoord > trailExtCoord) {
-                    trailExtCoord = signedCoord;
-                    trailExtPos = pos;
-                }
-
-                ConductorProvider provider = ConductorCandidateRegistry.getProvider(entry.getValue().state());
-                if (provider == null) {
-                    continue;
-                }
-                if (signedCoord <= 0 && signedCoord < bestLeadingCoord) {
-                    bestLeadingCoord = signedCoord;
-                    bestLeading = provider.modifyConductor(provider.getType().build(train, carriage, true));
-                    bestLeading.setLocalPos(pos);
-                }
-                if (signedCoord >= 0 && signedCoord > bestTrailingCoord) {
-                    bestTrailingCoord = signedCoord;
-                    bestTrailing = provider.modifyConductor(provider.getType().build(train, carriage, false));
-                    bestTrailing.setLocalPos(pos);
-                }
-            }
-
-            int bogeyCount = carriage.isOnTwoBogeys() ? 2 : 1;
-            CarriageAdditionalData carriageData = new CarriageAdditionalData(
-                    blocks.size(),
-                    bogeyCount,
-                    BlockPos.ZERO,
-                    Pair.of(bestLeading, bestTrailing)
-            );
-            carriageData.leadingExtremityPos = leadExtPos;
-            carriageData.trailingExtremityPos = trailExtPos;
-            carriageData.extremitiesInitialized = true;
-            carriageDataList.add(carriageData);
+            if (entity == null || !(entity.getContraption() instanceof CarriageContraption cc)) return device;
+            carriageDataList.add(scan(train, carriage, cc.getBlocks(), cc.getAssemblyDirection(),
+                    car.getSystem(CarriagePorts.TYPE)));
         }
 
+        // Never infer a hose connection from train membership. A captured half whose mate
+        // stayed on the ground is detached, even if the cars later meet again.
+        for (int i = 0; i < carriageDataList.size(); i++) {
+            for (var fitting : carriageDataList.get(i).ports.all()) {
+                int next = i + (fitting.leading() ? -1 : 1);
+                if (next < 0 || next >= carriageDataList.size()
+                        || carriageDataList.get(next).ports.all().stream().noneMatch(
+                                peer -> peer.leading() != fitting.leading() && fitting.port().coupled(peer.port())))
+                    fitting.port().detach();
+            }
+        }
+        for (int i = 1; i < carriageDataList.size(); i++) {
+            var left = carriageDataList.get(i - 1);
+            var right = carriageDataList.get(i);
+            left.ports.joinMechanical(right.ports);
+            if (left.ports.passesTo(right.ports, TrainLine.COUPLER)
+                    && left.hasSecondConductor() && right.hasFirstConductor()) {
+                left.getSecondConductor().setConnected(right.getFirstConductor());
+                right.getFirstConductor().setConnected(left.getSecondConductor());
+            }
+        }
         device.replaceCarriages(carriageDataList);
         Pair<Conductable, Conductable> ends = device.getSidedConductors();
         LOGGER.info(
@@ -129,6 +132,66 @@ public final class TrainConductorScanner {
         return device;
     }
 
+    public static CarriageAdditionalData scan(Train train, Carriage carriage,
+            Map<BlockPos, StructureTemplate.StructureBlockInfo> blocks, Direction assembly,
+            @Nullable CarriagePorts previous) {
+        Candidate head = null, tail = null;
+        Candidate separateHead = null, separateTail = null;
+        int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
+        var ports = new CarriagePorts();
+        var data = new CarriageAdditionalData(blocks.size(), carriage.isOnTwoBogeys() ? 2 : 1, BlockPos.ZERO);
+        for (var entry : blocks.entrySet()) {
+            var pos = entry.getKey();
+            int coord = assembly.getAxis().choose(pos.getX(), pos.getY(), pos.getZ())
+                    * assembly.getAxisDirection().getStep();
+            var info = entry.getValue();
+            var state = info.state();
+            var layout = EndLayout.of(state);
+            Direction out = null;
+            EndPort separate = null;
+            if (state.getBlock() instanceof EndFittingBlock fitting) {
+                out = state.getValue(EndFittingBlock.FACING);
+                if (out.getAxis() != assembly.getAxis() || info.nbt() == null) continue;
+                separate = EndPort.read(info.nbt().getCompound("Port"));
+                if (separate == null || !separate.line().equals(fitting.line)) continue;
+                if (!fitting.line.mechanical()) {
+                    ports.install(pos, out != assembly, separate);
+                    continue; // Hoses cannot change the collision envelope.
+                }
+            } else if (layout != null) {
+                out = layout.outward(state);
+            }
+            if (coord < min) { min = coord; data.leadingExtremityPos = pos; }
+            if (coord > max) { max = coord; data.trailingExtremityPos = pos; }
+            var provider = separate != null || layout != null ? DefaultConductorProvider.JAN
+                    : ConductorCandidateRegistry.getProvider(state);
+            if (provider == null) continue;
+            var candidate = new Candidate(pos, Math.abs(coord), provider, layout, separate);
+            if (out != null && out.getAxis() != assembly.getAxis()) continue;
+            boolean leading = out != null ? out == assembly.getOpposite() : coord <= 0;
+            if (separate != null) {
+                if (leading) separateHead = candidate.prefer(separateHead);
+                else separateTail = candidate.prefer(separateTail);
+            } else if (leading) head = candidate.prefer(head);
+            else tail = candidate.prefer(tail);
+        }
+        // An additional coupler replaces the hook, never the host's non-mechanical sockets.
+        if (separateHead != null) {
+            if (head != null && head.layout != null) ports.installSockets(head.pos, true, head.layout, previous, false);
+            head = separateHead;
+        }
+        if (separateTail != null) {
+            if (tail != null && tail.layout != null) ports.installSockets(tail.pos, false, tail.layout, previous, false);
+            tail = separateTail;
+        }
+        data.ports = ports;
+        data.conductors = Pair.of(
+                head == null ? null : head.mount(train, carriage, true, ports, previous),
+                tail == null ? null : tail.mount(train, carriage, false, ports, previous));
+        data.extremitiesInitialized = true;
+        return data;
+    }
+
     public static @Nullable Vec3 getConductorWorldPos(Train train, Conductable conductor) {
         if (train == null || conductor == null) {
             return null;
@@ -141,6 +204,13 @@ public final class TrainConductorScanner {
         CarriageContraptionEntity entity = carriage.anyAvailableEntity();
         if (entity == null) {
             return null;
+        }
+        var system = CouplingDeviceSystem.get(train);
+        if (system != null && idx < system.getCarriages().size()
+                && entity.getContraption() instanceof CarriageContraption cc) {
+            var mount = system.getCarriages().get(idx).ports.mechanical(conductor.isLeading());
+            if (mount != null && mount.pos().equals(conductor.getLocalPos()))
+                return entity.toGlobalVector(mount.outlet(cc.getAssemblyDirection()), 1.0f);
         }
         return entity.toGlobalVector(Vec3.atCenterOf(conductor.getLocalPos()), 1.0f);
     }
@@ -242,13 +312,39 @@ public final class TrainConductorScanner {
                     continue;
                 }
                 double distSqr = posA.distanceToSqr(posB);
-                if (distSqr <= maxDistSqr && TrainCollisionPhysics.areCouplersAligned(posA, dirA, posB, dirB)) {
-                    float spacing = computeBogeySpacing(trainA, flagsA[i] > 0, trainB, flagsB[j] > 0, ca, cb);
-                    return new ConductorHelper.CollidedConnectors(flagsA[i], ca, flagsB[j], cb, spacing);
+                if (distSqr > maxDistSqr) continue;
+                double reachA = hookReach(trainA, dataA, ca);
+                double reachB = hookReach(trainB, dataB, cb);
+                float spacing;
+                if (Double.isFinite(reachA + reachB)) {
+                    if (!TrainCollisionPhysics.knucklesMeet(posA, dirA, posB, dirB)) continue;
+                    // Use the two fixed overhangs. Approach speed and tick phase cannot add
+                    // another block to the integer carriage spacing used by Create.
+                    spacing = (float) Math.max(1, reachA + reachB);
+                } else {
+                    if (!TrainCollisionPhysics.areCouplersAligned(posA, dirA, posB, dirB)) continue;
+                    spacing = computeBogeySpacing(trainA, flagsA[i] > 0, trainB, flagsB[j] > 0, ca, cb);
                 }
+                return new ConductorHelper.CollidedConnectors(flagsA[i], ca, flagsB[j], cb, spacing);
             }
         }
         return ConductorHelper.CollidedConnectors.invalid();
+    }
+
+    /** Distance along the car from the outer bogey pivot to a measured coupling face.
+     * A generic legacy tag supplies no model geometry. */
+    static double hookReach(Train train, CouplingDeviceSystem data, Conductable hook) {
+        if (hook == null || hook.carriage() < 0 || hook.carriage() >= data.getCarriages().size()
+                || hook.carriage() >= train.carriages.size()) return Double.NaN;
+        var mount = data.getCarriages().get(hook.carriage()).ports.mechanical(hook.isLeading());
+        if (mount == null || !mount.pos().equals(hook.getLocalPos())) return Double.NaN;
+        var carriage = train.carriages.get(hook.carriage());
+        var entity = carriage.anyAvailableEntity();
+        if (entity == null || !(entity.getContraption() instanceof CarriageContraption cc)) return Double.NaN;
+        var info = cc.getBlocks().get(mount.pos());
+        if (mount.socket() == null && (info == null || !(info.state().getBlock() instanceof EndFittingBlock)))
+            return Double.NaN;
+        return mount.overhang(cc.getAssemblyDirection(), carriage.bogeySpacing);
     }
 
     private static float computeBogeySpacing(

@@ -24,8 +24,8 @@ import cn.kycraft.kuayue.update.tds.TrainAdditionalDataToTdsUpgrader;
 import cn.kycraft.kuayue.update.techtree.TechTreePlayerDataUpgrader;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
-import com.simibubi.create.content.trains.entity.Carriage;
-import com.simibubi.create.content.trains.entity.CarriageBogey;
+import cn.kycraft.kuayue.update.tds.CarriageBogeyWeights;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import com.simibubi.create.content.trains.entity.Train;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.nbt.CompoundTag;
@@ -354,7 +354,7 @@ public final class UpdateManager {
      *                     with the newly reloaded definitions.
      */
     public int bindLoadedBogeyDataToTrains(Map<UUID, Train> trains, boolean forceRefresh) {
-        if (bogeyReloadListener.isEmpty()) {
+        if (!forceRefresh && bogeyReloadListener.isEmpty()) {
             return 0;
         }
         int migratedTrains = 0;
@@ -375,7 +375,7 @@ public final class UpdateManager {
      * into its 2.0 TDS {@link BogeyWeightDeviceSystem}.
      */
     public boolean bindLoadedBogeyDataToTrain(Train train, boolean forceRefresh) {
-        if (train == null || bogeyReloadListener.isEmpty()) {
+        if (train == null || (!forceRefresh && bogeyReloadListener.isEmpty())) {
             return false;
         }
         BogeyWeightDeviceSystem device = BogeyWeightDeviceSystem.getOrCreate(train);
@@ -383,20 +383,14 @@ public final class UpdateManager {
             return false;
         }
         Map<BogeyWeightDeviceSystem.BogeyKey, LegacyBogeyAdditionalData> matched = new LinkedHashMap<>();
-        for (Carriage carriage : train.carriages) {
-            for (CarriageBogey bogey : carriage.bogeys) {
-                if (bogey == null || bogey.getStyle() == null || bogey.getSize() == null) {
-                    continue;
-                }
-                ResourceLocation styleId = bogey.getStyle().id;
-                ResourceLocation sizeId = bogey.getSize().id();
-                LegacyBogeyAdditionalData legacy = bogeyReloadListener.get(styleId, sizeId);
-                if (legacy != null) {
-                    matched.put(new BogeyWeightDeviceSystem.BogeyKey(styleId, sizeId), legacy);
-                }
+        for (var car : TrainDeviceManager.getManager(train).carriages()) {
+            for (var key : CarriageBogeyWeights.TYPE.get(car).keys()) {
+                var legacy = bogeyReloadListener.get(key.styleId(), key.sizeId());
+                if (legacy != null) matched.put(key, legacy);
             }
         }
         if (matched.isEmpty()) {
+            if (forceRefresh) device.replaceEntries(java.util.List.of());
             return false;
         }
         bogeyUpgrader.applyToSystem(matched.values(), device);
@@ -412,7 +406,7 @@ public final class UpdateManager {
             BogeyWeightDeviceSystem target,
             boolean forceRefresh
     ) {
-        if (bogeyReloadListener.isEmpty() || (!forceRefresh && !target.getEntries().isEmpty())) {
+        if ((!forceRefresh && bogeyReloadListener.isEmpty()) || (!forceRefresh && !target.getEntries().isEmpty())) {
             return false;
         }
         List<LegacyBogeyAdditionalData> matched = bogeyKeys.stream()
@@ -420,6 +414,7 @@ public final class UpdateManager {
                 .filter(java.util.Objects::nonNull)
                 .toList();
         if (matched.isEmpty()) {
+            if (forceRefresh) target.replaceEntries(java.util.List.of());
             return false;
         }
         bogeyUpgrader.applyToSystem(matched, target);

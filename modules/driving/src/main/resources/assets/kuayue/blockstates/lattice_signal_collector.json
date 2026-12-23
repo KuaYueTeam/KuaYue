@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuayue:block/lattice_signal_collector",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "kuayue:block/lattice_signal_collector",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/lattice_signal_collector",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/lattice_signal_collector",
+      "y": 270
+    }
+  }
+}

@@ -1,0 +1,206 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import java.util.*;
+
+/** Domain editing rules shared by graphical and headless callers. */
+public final class DesignOperations {
+    private DesignOperations() {}
+
+    public static void rename(InterlockingProject project, String id, String name) {
+        requireObject(project, id);
+        name = name.strip();
+        if (name.isEmpty() || name.length() > 48)
+            throw new IllegalArgumentException("请填写 1–48 字的名称");
+        project.edits.names.put(id, name);
+    }
+
+    public static void removeGroup(InterlockingProject p, String id) {
+        requireObject(p, id);
+        if (!p.edits.groups.containsKey(id) && !p.edits.instances.containsKey(id))
+            throw new IllegalArgumentException("只能删除自建分组或组合");
+        if (p.edits.instances.values().stream()
+                .anyMatch(
+                        i ->
+                                i.children().values().stream()
+                                        .anyMatch(c -> c.target().equals(id) && !c.search())))
+            throw new IllegalArgumentException("请先更换组合中的引用");
+        if (p.references(id, null).stream().anyMatch(ref -> !ref.page().owner().equals(id)))
+            throw new IllegalArgumentException("请先移除逻辑或接线中的引用");
+        p.edits.instances.remove(id);
+        p.edits.boards.remove(id);
+        p.edits.detachedOutputs.remove(id);
+        p.edits.buses.values().forEach(b -> b.children.remove(id));
+        p.edits.inputs.keySet().removeIf(k -> k.startsWith(id + "/"));
+        p.edits.externalBindings.keySet().removeIf(k -> k.startsWith(id + "/"));
+        p.edits.groups.remove(id);
+        p.edits.names.remove(id);
+        p.edits.outputs.remove(id);
+        p.edits.paired.entrySet().removeIf(e -> e.getKey().equals(id) || e.getValue().equals(id));
+        p.edits.normal.remove(id);
+        p.edits.frog.remove(id);
+        p.edits.removed.remove(id);
+        p.edits.enemies.removeIf(pair -> pair.startsWith(id + "/") || pair.endsWith("/" + id));
+        p.edits.definitions.keySet().removeIf(k -> k.startsWith(id + "/"));
+        p.edits.graphs.keySet().removeIf(k -> k.startsWith(id + "/"));
+        p.edits.placement.remove(id);
+        p.edits.ids.remove(id);
+        p.edits.directionOutlets.keySet().removeIf(k -> k.startsWith(id + "/"));
+        p.edits.departureOutlets.keySet().removeIf(k -> k.startsWith(id + "/"));
+        p.edits.groups.values().forEach(group -> group.members().remove(id));
+    }
+
+    public static void connect(
+            InterlockingProject project,
+            InterlockingProject.Page page,
+            int nodeId,
+            int input,
+            int source) {
+        requireEditablePage(project, page);
+        var graph = project.graph(page);
+        var node = graph.get(nodeId);
+        if (node == null || input < 0 || input >= node.sources.size())
+            throw new IllegalArgumentException("无此输入端口");
+        if (source != 0 && graph.nodes.stream().noneMatch(n -> n.owns(source) && !n.op.sink()))
+            throw new IllegalArgumentException("无此输出端口");
+        graph.wire(source, node, input);
+        project.edits.graphs.put(page.id(), graph);
+        project.refreshSchema(page.owner());
+    }
+
+    /** Replace a view's complete wiring through the same port and cycle checks as single edits. */
+    public static void rewire(
+            InterlockingProject project,
+            InterlockingProject.Page page,
+            Map<Integer, List<Integer>> sources) {
+        requireEditablePage(project, page);
+        var graph = project.graph(page);
+        if (sources.size() != graph.nodes.size()
+                || graph.nodes.stream()
+                        .anyMatch(
+                                n ->
+                                        !sources.containsKey(n.id)
+                                                || sources.get(n.id).size() != n.sources.size()))
+            throw new IllegalArgumentException("节点或输入端口已变化");
+        var previous = new LinkedHashMap<LogicGraph.Node, List<Integer>>();
+        graph.nodes.forEach(
+                n -> {
+                    previous.put(n, List.copyOf(n.sources));
+                    Collections.fill(n.sources, 0);
+                });
+        try {
+            for (var node : graph.nodes)
+                for (int input = 0; input < node.sources.size(); input++)
+                    graph.wire(sources.get(node.id).get(input), node, input);
+        } catch (RuntimeException failure) {
+            previous.forEach(
+                    (node, values) -> {
+                        node.sources.clear();
+                        node.sources.addAll(values);
+                    });
+            throw failure;
+        }
+        project.edits.graphs.put(page.id(), graph);
+        project.refreshSchema(page.owner());
+    }
+
+    public static void removeTemplate(InterlockingProject p, String root) {
+        if (!p.edits.templates.containsKey(root)) throw new IllegalArgumentException("模板已移除");
+        if (p.edits.instances.values().stream().anyMatch(i -> i.template().equals(root))
+                || p.edits.templates.values().stream()
+                        .flatMap(t -> t.roles.values().stream())
+                        .anyMatch(r -> r.template().equals(root)))
+            throw new IllegalArgumentException("模板仍被引用");
+        p.edits.templates.remove(root);
+    }
+
+    public static void refreshTemplateChild(InterlockingProject p, CombinationTemplate.Pack pack) {
+        var draft = Objects.requireNonNull(p.edits.draft, "请先打开模板");
+        var next = new LinkedHashMap<>(p.edits.templates);
+        pack.checked()
+                .templates()
+                .forEach(
+                        (id, template) -> {
+                            if (id.equals(pack.root()) || !next.containsKey(id))
+                                next.put(id, template.copy());
+                        });
+        next.put(draft.uuid, draft);
+        var checked = CombinationTemplate.collect(draft.uuid, next);
+        p.edits.templates.clear();
+        checked.templates()
+                .forEach(
+                        (id, template) -> {
+                            if (!id.equals(checked.root())) p.edits.templates.put(id, template);
+                        });
+    }
+
+    public static void removeTemplateRole(InterlockingProject p, String role) {
+        var draft = Objects.requireNonNull(p.edits.draft, "请先打开模板");
+        if (!draft.roles.containsKey(role)) throw new IllegalArgumentException("角色已移除");
+        draft.roles.remove(role);
+        draft.samples.remove(role);
+        if (draft.master.equals(role)) draft.master = "";
+        draft.searches.remove(role);
+        draft.opposite.remove(role);
+        draft.interfaces.remove(role);
+        if (draft.parentRole.equals(role)) draft.parentRole = "";
+        p.edits
+                .graphs
+                .keySet()
+                .removeIf(
+                        path ->
+                                path.startsWith(role + "/")
+                                        || path.equals(
+                                                CombinationTemplate.SELF
+                                                        + "/"
+                                                        + CombinationTemplate.binding(role)));
+        p.edits.inputs.keySet().removeIf(path -> path.startsWith(role + "/"));
+        p.edits.externalBindings.keySet().removeIf(path -> path.startsWith(role + "/"));
+        p.edits.definitions.keySet().removeIf(path -> path.startsWith(role + "/"));
+    }
+
+    public enum RoutePoints {
+        GUARDS,
+        FOLLOWERS
+    }
+
+    public static void addRoute(InterlockingProject p, String route) {
+        p.station.add(route);
+    }
+
+    public static void removeRoute(InterlockingProject p, String route) {
+        if (!p.station.data.routes.containsKey(route)) throw new IllegalArgumentException("进路已移除");
+        p.station.delete(route);
+    }
+
+    public static void routePoints(
+            InterlockingProject p, String route, String points, RoutePoints role, Boolean reverse) {
+        var way = p.plan.ways.get(route);
+        var data = p.station.data.routes.get(route);
+        if (way == null || data == null) throw new IllegalArgumentException("进路已移除");
+        if (!p.plan.arms.containsKey(points) || way.points().containsKey(points))
+            throw new IllegalArgumentException("请选择进路外道岔");
+        data.guards().remove(points);
+        data.followers().remove(points);
+        if (reverse != null)
+            (role == RoutePoints.GUARDS ? data.guards() : data.followers()).put(points, reverse);
+    }
+
+    public static void setNormal(InterlockingProject p, String points, String arm) {
+        requireObject(p, points);
+        var options = p.plan.arms.getOrDefault(points, List.of());
+        if (!options.contains(arm)) throw new IllegalArgumentException("请选择有效的道岔方向");
+        p.edits.normal.put(points, arm);
+    }
+
+    private static void requireEditablePage(
+            InterlockingProject project, InterlockingProject.Page page) {
+        requireObject(project, page.owner());
+        if (project.definition(page) == null) throw new IllegalArgumentException("成员已失效");
+        if (!project.combinations.canEdit(page) || project.plan.external.contains(page.owner()))
+            throw new IllegalArgumentException("逻辑图只读");
+    }
+
+    private static void requireObject(InterlockingProject p, String id) {
+        if (!p.objects.containsKey(id)) throw new IllegalArgumentException("对象已失效");
+    }
+}

@@ -18,7 +18,8 @@ enum LatticeDependencyMode {
 }
 
 def mode = LatticeDependencyMode.parse(providers.gradleProperty('latticeDependencyMode').getOrElse('auto'))
-def localDirectory = new File(settings.settingsDir.parentFile, 'KasugaLibNext')
+def candidates = ['Lattice', 'KasugaLibNext'].collect { new File(settings.settingsDir.parentFile, it) }
+def localDirectory = candidates.find { new File(it, 'settings.gradle').isFile() } ?: candidates.first()
 def localAvailable = ['settings.gradle', 'modules/library/build.gradle', 'modules/gradle-plugin/settings.gradle'].every {
     new File(localDirectory, it).isFile()
 }
@@ -34,7 +35,7 @@ def pluginVersion = providers.gradleProperty('latticeGradlePluginVersion').getOr
 
 if (!useLocal && !useMavenLocal) {
     if (!mavenUrl) {
-        throw new GradleException('Remote Lattice mode requires latticeMavenUrl; for example -PlatticeMavenUrl=https://maven.kycraft.cn/release/. No local-source fallback will be used.')
+        throw new GradleException('Remote Lattice mode requires latticeMavenUrl; for example -PlatticeMavenUrl=https://maven.kycraft.cn/maven/releases/. No local-source fallback will be used.')
     }
     def uri
     try {

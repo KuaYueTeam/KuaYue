@@ -4,7 +4,6 @@ import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageBogey;
-import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.resources.ResourceKey;
@@ -138,6 +137,16 @@ public final class TrainCollisionPhysics {
         return true;
     }
 
+    /** The supplied positions are knuckle tips, not centres of the hosting blocks.
+     * Keep enough longitudinal tolerance for a low-speed approach between ticks. */
+    public static boolean knucklesMeet(Vec3 a, Vec3 facingA, Vec3 b, Vec3 facingB) {
+        if (facingA.dot(facingB) > MAX_OPPOSING_DOT) return false;
+        var axis = facingA.subtract(facingB).normalize();
+        var delta = b.subtract(a);
+        double gap = delta.dot(axis);
+        return Math.abs(gap) <= .25 && delta.subtract(axis.scale(gap)).lengthSqr() <= .25 * .25;
+    }
+
     /**
      * Checks whether the outermost leading/trailing blocks of two trains are colliding within {@code maxDistance}.
      *
@@ -150,50 +159,43 @@ public final class TrainCollisionPhysics {
                 || dataA.getCarriages().isEmpty() || dataB.getCarriages().isEmpty()) {
             return null;
         }
-        List<Pair<Vec3, ResourceKey<Level>>> endsA = getTrainExtremityWorldPositions(trainA, dataA);
-        List<Pair<Vec3, ResourceKey<Level>>> endsB = getTrainExtremityWorldPositions(trainB, dataB);
-        double maxDistSqr = (double) maxDistance * maxDistance;
-
-        for (Pair<Vec3, ResourceKey<Level>> ea : endsA) {
-            for (Pair<Vec3, ResourceKey<Level>> eb : endsB) {
-                if (!ea.getSecond().equals(eb.getSecond())) {
-                    continue;
+        var endsA = getTrainExtremityWorldPositions(trainA, dataA);
+        var endsB = getTrainExtremityWorldPositions(trainB, dataB);
+        for (var a : endsA) {
+            for (var b : endsB) {
+                if (!a.dimension.equals(b.dimension)) continue;
+                if (a.center.distanceToSqr(b.center) > maxDistance * maxDistance) continue;
+                // A recessed pair (e.g. DF5) may be within the generic block test while
+                // its two knuckles are still apart. Do not bounce it away before contact.
+                if (Double.isFinite(TrainConductorScanner.hookReach(trainA, dataA, a.hook))
+                        && Double.isFinite(TrainConductorScanner.hookReach(trainB, dataB, b.hook))) {
+                    var tipA = TrainConductorScanner.getConductorWorldPos(trainA, a.hook);
+                    var tipB = TrainConductorScanner.getConductorWorldPos(trainB, b.hook);
+                    if (tipA != null && tipB != null && tipA.distanceToSqr(tipB) > .25 * .25
+                            && areCouplersAligned(tipA, TrainConductorScanner.getConductorOutwardDir(trainA, a.hook),
+                                    tipB, TrainConductorScanner.getConductorOutwardDir(trainB, b.hook))) continue;
                 }
-                if (ea.getFirst().distanceToSqr(eb.getFirst()) <= maxDistSqr) {
-                    return ea.getFirst().add(eb.getFirst()).scale(0.5);
-                }
+                return a.center.lerp(b.center, .5);
             }
         }
         return null;
     }
 
-    private static List<Pair<Vec3, ResourceKey<Level>>> getTrainExtremityWorldPositions(
-            Train train,
-            CouplingDeviceSystem data
-    ) {
-        List<Pair<Vec3, ResourceKey<Level>>> result = new ArrayList<>(2);
-        if (!train.carriages.isEmpty() && !data.getCarriages().isEmpty()) {
-            Carriage firstCarriage = train.carriages.get(0);
-            CarriageContraptionEntity firstEntity = firstCarriage.anyAvailableEntity();
-            if (firstEntity != null) {
-                result.add(Pair.of(
-                        firstEntity.toGlobalVector(
-                                Vec3.atCenterOf(data.getCarriages().get(0).leadingExtremityPos), 1.0f
-                        ),
-                        firstEntity.level().dimension()
-                ));
-            }
-            int lastIdx = Math.min(train.carriages.size(), data.getCarriages().size()) - 1;
-            Carriage lastCarriage = train.carriages.get(lastIdx);
-            CarriageContraptionEntity lastEntity = lastCarriage.anyAvailableEntity();
-            if (lastEntity != null) {
-                result.add(Pair.of(
-                        lastEntity.toGlobalVector(
-                                Vec3.atCenterOf(data.getCarriages().get(lastIdx).trailingExtremityPos), 1.0f
-                        ),
-                        lastEntity.level().dimension()
-                ));
-            }
+    private record Extremity(Vec3 center, ResourceKey<Level> dimension, @Nullable Conductable hook) {}
+
+    private static List<Extremity> getTrainExtremityWorldPositions(Train train, CouplingDeviceSystem data) {
+        List<Extremity> result = new ArrayList<>(2);
+        int last = Math.min(train.carriages.size(), data.getCarriages().size()) - 1;
+        if (last < 0) return result;
+        for (boolean leading : new boolean[]{true, false}) {
+            int index = leading ? 0 : last;
+            var entity = train.carriages.get(index).anyAvailableEntity();
+            if (entity == null) continue;
+            var car = data.getCarriages().get(index);
+            var center = leading ? car.leadingExtremityPos : car.trailingExtremityPos;
+            var hook = leading ? car.getFirstConductor() : car.getSecondConductor();
+            result.add(new Extremity(entity.toGlobalVector(Vec3.atCenterOf(center), 1),
+                    entity.level().dimension(), hook));
         }
         return result;
     }

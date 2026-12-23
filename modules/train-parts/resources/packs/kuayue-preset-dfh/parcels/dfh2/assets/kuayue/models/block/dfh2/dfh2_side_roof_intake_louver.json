@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "kuayue:block/dfh2/dfh2_side_roof_intake_louver"
+  },
+  "elements": []
+}

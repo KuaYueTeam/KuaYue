@@ -1,0 +1,14 @@
+newmtl cast
+map_Kd minecraft:block/polished_deepslate
+
+newmtl iron
+map_Kd minecraft:block/gray_concrete
+
+newmtl steel
+map_Kd minecraft:block/light_gray_concrete
+
+newmtl paint
+map_Kd #band
+
+newmtl rubber
+map_Kd minecraft:block/black_concrete

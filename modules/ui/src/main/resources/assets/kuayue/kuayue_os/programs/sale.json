@@ -1,0 +1,7 @@
+{
+  "entry": "kuayue:sale",
+  "title": "售票窗口",
+  "icon": "kuayue:ticket_sale",
+  "order": 10,
+  "folder": "TRS5.0"
+}

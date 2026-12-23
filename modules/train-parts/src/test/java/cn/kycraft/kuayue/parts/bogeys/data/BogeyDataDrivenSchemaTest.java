@@ -50,23 +50,23 @@ class BogeyDataDrivenSchemaTest {
         )));
 
         BogeyPackTestData data = BogeyPackTestData.load();
-        assertEquals(57, data.sizes.size());
-        assertEquals(57, data.blocks.size());
-        assertEquals(57, data.models.size());
+        assertEquals(59, data.sizes.size());
+        assertEquals(59, data.blocks.size());
+        assertEquals(59, data.models.size());
         assertEquals(7, data.styles.size());
         assertFalse(data.styleVariants.isEmpty());
 
         List<BogeyStyleDefinition.Variant> variants = data.allVariants();
-        assertEquals(57, variants.size());
-        assertEquals(57, variants.stream()
+        assertEquals(59, variants.size());
+        assertEquals(59, variants.stream()
                 .map(BogeyStyleDefinition.Variant::size)
                 .collect(Collectors.toSet())
                 .size());
-        assertEquals(57, variants.stream()
+        assertEquals(59, variants.stream()
                 .map(BogeyStyleDefinition.Variant::block)
                 .collect(Collectors.toSet())
                 .size());
-        assertEquals(57, variants.stream()
+        assertEquals(59, variants.stream()
                 .map(BogeyStyleDefinition.Variant::model)
                 .collect(Collectors.toSet())
                 .size());
@@ -82,7 +82,7 @@ class BogeyDataDrivenSchemaTest {
                 "kuayue:carriage", 8L,
                 "kuayue:meter_carriage", 5L,
                 "kuayue:andesite_carriage", 8L,
-                "kuayue:loco", 17L,
+                "kuayue:loco", 19L,
                 "kuayue:asymmetry_loco", 1L,
                 "kuayue:meter_loco", 6L,
                 "kuayue:andesite_loco", 12L
@@ -130,26 +130,28 @@ class BogeyDataDrivenSchemaTest {
         assertEquals(21, data.blocks.stream()
                 .filter(block -> block.registryGroup().equals("kuayue:carriage_bogeys"))
                 .count());
-        assertEquals(36, data.blocks.stream()
+        assertEquals(38, data.blocks.stream()
                 .filter(block -> block.registryGroup().equals("kuayue:loco_bogeys"))
                 .count());
 
         for (BogeyBlockDefinition block : data.blocks) {
             BogeyBlockDefinition.Physics physics = block.physics();
-            boolean dfh2 = block.id().equals("kuayue:dfh2_i_bogey") || block.id().equals("kuayue:dfh2_ii_bogey");
-            assertEquals(dfh2 ? 0.55625f : 0.4575f, sizes.get(block.size()).wheelRadius());
+            boolean isDfh2 = block.id().startsWith("kuayue:dfh2_");
+            assertEquals(isDfh2 ? 0.55625f : 0.4575f, sizes.get(block.size()).wheelRadius());
             assertEquals("standard", physics.primaryTrackType());
             assertEquals(List.of("standard"), physics.validTrackTypes());
             assertEquals(List.of(0.0, 0.21875, 1.0), physics.connectorAnchorOffset());
 
             boolean carriage = block.registryGroup().equals("kuayue:carriage_bogeys");
             assertEquals(carriage, physics.allowSingleBogeyCarriage(), block.id());
-            double expectedSpacing = carriage
+            double expectedSpacing = isDfh2
+                    ? 2.4
+                    : carriage
                     && (block.id().equals("kuayue:cw2_bogey")
                     || block.id().equals("kuayue:cw2_bogey_a"))
                     ? 2.0
                     : carriage ? 2.5 : 2.0;
-            assertEquals(dfh2 ? 2.4 : expectedSpacing, physics.wheelPointSpacing(), block.id());
+            assertEquals(expectedSpacing, physics.wheelPointSpacing(), block.id());
         }
     }
 

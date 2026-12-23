@@ -1,0 +1,8 @@
+{
+  "block.kuayue.terminal_box": "站间外线端子箱",
+  "item.kuayue.line_module": "站间通信模块",
+  "block.kuayue.signal_boundary_sign": "信号管界标",
+  "block.kuayue.station_entry": "进站信号机",
+  "block.kuayue.station_exit": "出站信号机",
+  "kuayue.axle_counter.reset": "计轴器已复零"
+}

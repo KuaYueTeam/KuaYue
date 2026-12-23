@@ -1,0 +1,159 @@
+def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
+    def releaseModuleNames = [
+        'core', 'signal', 'interlocking', 'driving', 'train-parts',
+        'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions', 'overhead_line'
+    ]
+    def rules = [
+        core: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking', 'cn.kycraft.kuayue.signal'],
+        signal: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking.design', 'cn.kycraft.kuayue.interlocking.plan'],
+        interlocking: ['cn.kycraft.kuayue.driving'],
+        driving: ['cn.kycraft.kuayue.interlocking.design'],
+        scheduling: ['cn.kycraft.kuayue.interlocking.design'],
+        ui: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking', 'cn.kycraft.kuayue.signal'],
+        provisions: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking', 'cn.kycraft.kuayue.signal']
+    ]
+    releaseModuleNames.each { dependsOn(":modules:$it:classes") }
+    def classTrees = releaseModuleNames.collectEntries { module ->
+        [(module): project(":modules:$module").sourceSets.main.output.classesDirs.asFileTree.matching { include '**/*.class' }]
+    }
+    def classRoots = releaseModuleNames.collectEntries { module ->
+        [(module): project(":modules:$module").sourceSets.main.output.classesDirs.files]
+    }
+    inputs.files(classTrees.values()).withPropertyName('featureClasses')
+    doLast {
+        def readUtf8Constants = { File file ->
+            def strings = [] as List<String>
+            def input = new DataInputStream(new ByteArrayInputStream(file.bytes))
+            try {
+                if (input.readInt() != (int) 0xCAFEBABE) throw new GradleException("Invalid class $file")
+                input.readUnsignedShort(); input.readUnsignedShort()
+                int count = input.readUnsignedShort()
+                for (int i = 1; i < count; i++) {
+                    int tag = input.readUnsignedByte()
+                    switch (tag) {
+                        case 1:
+                            strings.add(input.readUTF())
+                            break
+                        case 3: case 4: input.skipNBytes(4); break
+                        case 5: case 6: input.skipNBytes(8); i++; break
+                        case 7: case 8: case 16: case 19: case 20: input.skipNBytes(2); break
+                        case 9: case 10: case 11: case 12: case 17: case 18: input.skipNBytes(4); break
+                        case 15: input.skipNBytes(3); break
+                        default: throw new GradleException("Invalid constant pool tag $tag in $file")
+                    }
+                }
+            } finally { input.close() }
+            return strings
+        }
+
+        def violations = []
+        def clientReferencingInternalNames = new HashSet<String>()
+        def moduleClassStrings = [:].withDefault { [:] }
+        def packageOwners = [:].withDefault { new LinkedHashSet<String>() }
+
+        releaseModuleNames.each { module ->
+            def roots = classRoots[module]
+            classTrees[module].each { file ->
+                def base = roots.find { file.toPath().startsWith(it.toPath()) }
+                def rel = base.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+                def internalName = rel.substring(0, rel.length() - 6)
+                def slash = internalName.lastIndexOf('/')
+                if (slash > 0) {
+                    def pkg = internalName.substring(0, slash).replace('/', '.')
+                    packageOwners[pkg].add(module)
+                }
+                def constants = readUtf8Constants(file)
+                moduleClassStrings[module][internalName] = constants
+                if (constants.any { it.contains('net/minecraft/client/') }) {
+                    clientReferencingInternalNames.add(internalName)
+                }
+                def forbidden = rules[module] ?: []
+                constants.each { value ->
+                    forbidden.each { namespace ->
+                        if (value.contains(namespace.replace('.', '/') + '/'))
+                            violations.add("$module references $namespace in ${file.name}")
+                    }
+                }
+            }
+        }
+
+        // Guard against accidental split packages in signal/interlocking/mixins.
+        ['cn.kycraft.kuayue.interlocking.survey', 'cn.kycraft.kuayue.mixins'].each { pkg ->
+            if (packageOwners[pkg].size() > 1) {
+                violations.add("Split package $pkg across modules ${packageOwners[pkg]}")
+            }
+        }
+
+        def isExplicitClientOrDistAnnotatedClass = { String internalName ->
+            if (internalName.contains('/client/') || internalName.contains('/mixins/client/')) return true
+            if (internalName.startsWith('cn/kycraft/kuayue/driving/card/IckglLayout')
+                    || internalName.startsWith('cn/kycraft/kuayue/driving/card/IckglPaint')
+                    || internalName.startsWith('cn/kycraft/kuayue/driving/card/NoticeGrid')
+                    || internalName.startsWith('cn/kycraft/kuayue/driving/editor/Compiler')
+                    || internalName.startsWith('cn/kycraft/kuayue/content/tech_tree/screen/')
+                    || internalName.startsWith('cn/kycraft/kuayue/content/tech_tree/board/')
+                    || internalName.startsWith('cn/kycraft/kuayue/content/tech_tree/preview/')) return true
+            def simple = internalName.substring(internalName.lastIndexOf('/') + 1)
+            def outer = simple.contains('$') ? simple.substring(0, simple.indexOf('$')) : simple
+            return outer.endsWith('Layout') || outer.endsWith('Screen') || outer.endsWith('Renderer')
+                    || outer.endsWith('Model') || outer.endsWith('Preview') || outer.endsWith('View')
+                    || outer.endsWith('Drawing') || outer.endsWith('Canvas') || outer.endsWith('Surface')
+                    || outer.endsWith('Client') || outer.endsWith('Dialog') || outer.endsWith('Button')
+                    || outer.endsWith('Board') || outer.endsWith('Outline') || outer.endsWith('Rails')
+                    || outer.endsWith('Movement') || outer.endsWith('MovementBehaviour')
+                    || outer.endsWith('KeyMappings') || outer.endsWith('Textures')
+                    || outer.endsWith('ClientEvents')
+                    || outer in ['StationMap', 'ObjectTree', 'DesignModes', 'TreeIcons', 'TrialPanel',
+                                 'SurveyLessonView', 'SurveyPreviewText', 'SlabBlockItem',
+                                 'CustomRenderedRegistry', 'TrainPanelSignageRegistries',
+                                 'BlueprintTableBlockEntity', 'SignageRegistries', 'CarModelUi', 'OverheadLineFactoies']
+        }
+
+        def strictDistModules = ['core', 'signal', 'interlocking', 'driving', 'scheduling'] as Set
+        def isCommonEntryPoint = { String internalName ->
+            def simple = internalName.substring(internalName.lastIndexOf('/') + 1)
+            def outer = simple.contains('$') ? simple.substring(0, simple.indexOf('$')) : simple
+            return outer.endsWith('Menu') || outer.endsWith('Packets') || outer.endsWith('Module')
+                    || outer in ['RelayEquipment', 'SurveyPaper', 'LineApproval', 'TurnoutItem']
+        }
+        def isDistOnlyHook = { String internalName ->
+            def simple = internalName.substring(internalName.lastIndexOf('/') + 1)
+            def outer = simple.contains('$') ? simple.substring(0, simple.indexOf('$')) : simple
+            return outer.endsWith('Movement') || outer.endsWith('MovementBehaviour')
+        }
+
+        moduleClassStrings.each { module, classes ->
+            classes.each { internalName, constants ->
+                if (clientReferencingInternalNames.contains(internalName) && !isExplicitClientOrDistAnnotatedClass(internalName)) {
+                    violations.add("Non-client class $internalName ($module) references net/minecraft/client/")
+                }
+                if (strictDistModules.contains(module) && isCommonEntryPoint(internalName)) {
+                    constants.each { value ->
+                        String ref = value.startsWith('L') && value.endsWith(';') ? value.substring(1, value.length() - 1) : value
+                        if (clientReferencingInternalNames.contains(ref) && !isDistOnlyHook(ref)) {
+                            violations.add("Common entry point $internalName ($module) references client class $value")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!violations.isEmpty()) throw new GradleException(violations.unique().join('\n'))
+    }
+}
+tasks.named('check') { dependsOn(checkFeatureBoundaries) }
+
+gradle.projectsEvaluated {
+    // FML-backed library tests load the same mod composition as the published distribution.
+    ['train-parts', 'signage', 'overhead_line'].each { name ->
+        def module = project(":modules:$name")
+        module.neoForge.mods.named(module.mod_id) {
+            def distribution = project(':distribution')
+            def existingModules = [name]
+            distribution.releaseModules.findAll { !existingModules.contains(it.name) }.each {
+                sourceSet(it.sourceSets.main)
+            }
+            sourceSet(distribution.sourceSets.main)
+        }
+    }
+}

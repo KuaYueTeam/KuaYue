@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.coupling.client;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.coupling.attachment.SocketHit;
+import cn.kycraft.kuayue.coupling.attachment.PortInteraction;
+import cn.kycraft.kuayue.coupling.attachment.EndFittingBlock;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
 import cn.kycraft.kuayue.coupling.network.CouplingInteractionValidator;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -66,6 +69,7 @@ public final class CouplerOverlayHandler {
             return null;
         }
 
+        if (SocketHit.pick(player, partialTick) != null) return null;
         double reach = player.blockInteractionRange() + 1.0;
         Vec3 origin = player.getEyePosition(partialTick);
         Vec3 target = origin.add(player.getViewVector(partialTick).scale(reach));
@@ -111,6 +115,12 @@ public final class CouplerOverlayHandler {
         if (!(bestEntity.getContraption() instanceof CarriageContraption cc)) {
             return null;
         }
+        // A moving rack, valve or cab must get the click before a train-wide split shortcut.
+        if (cc.getInteractors().containsKey(bestPos)) return null;
+        var targeted = cc.getBlocks().get(bestPos);
+        if (targeted != null && targeted.state().getBlock() instanceof
+                EndFittingBlock fitting && !fitting.line.mechanical())
+            return null;
         Train train = CreateClient.RAILWAYS.trains.get(bestEntity.trainId);
         if (train == null) {
             return null;
@@ -131,6 +141,15 @@ public final class CouplerOverlayHandler {
             return;
         }
         float partialTicks = deltaTracker.getGameTimeDeltaPartialTick(true);
+        if (PortInteraction.accepts(mc.player.getMainHandItem())) {
+            var socket = LinkPreview.aim(mc, partialTicks);
+            if (socket != null) {
+                graphics.drawCenteredString(mc.font, LinkPreview.label(socket),
+                        graphics.guiWidth()/2, graphics.guiHeight()/2 + 14, 0xffffff);
+            }
+            hoverTicks = 0;
+            return;
+        }
         AimedCouplerTarget aimed = findAimedTarget(mc, partialTicks);
         if (aimed == null || aimed.train().derailed) {
             hoverTicks = 0;

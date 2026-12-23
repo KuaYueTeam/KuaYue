@@ -1,4 +1,7 @@
 import java.net.URI
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.authentication.http.BasicAuthentication
@@ -38,7 +41,29 @@ if (sourceSha && !(sourceSha ==~ /[0-9a-fA-F]{40}/)) {
     throw new GradleException('kuayueSourceSha must be a full 40-character Git commit SHA.')
 }
 sourceSha = sourceSha.toLowerCase(Locale.ROOT)
+def latticeSourceSha = propertyValue('kuayueLatticeSourceSha', '')
+if (latticeSourceSha && !(latticeSourceSha ==~ /[0-9a-fA-F]{40}/)) {
+    throw new GradleException('kuayueLatticeSourceSha must be a full 40-character Git commit SHA.')
+}
+latticeSourceSha = latticeSourceSha.toLowerCase(Locale.ROOT)
+def latticeVersionValue = propertyValue('kuayueLatticeVersion', '')
+if (latticeVersionValue && !(latticeVersionValue ==~ /[A-Za-z0-9][A-Za-z0-9._+-]*/)) {
+    throw new GradleException('kuayueLatticeVersion must be a valid Maven version token.')
+}
 def artifactRevision = sourceSha ? sourceSha.substring(0, 12) : buildId
+def nightlyDate = propertyValue('kuayueNightlyDate', '')
+if (nightlyDate) {
+    if (!(nightlyDate ==~ /[0-9]{8}/)) {
+        throw new GradleException('kuayueNightlyDate must be an 8-digit UTC date in YYYYMMDD format.')
+    }
+    try {
+        LocalDate.parse(nightlyDate, DateTimeFormatter.BASIC_ISO_DATE)
+    } catch (java.time.format.DateTimeParseException ignored) {
+        throw new GradleException('kuayueNightlyDate must be a valid calendar date in YYYYMMDD format.')
+    }
+} else {
+    nightlyDate = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.BASIC_ISO_DATE)
+}
 
 def publicationVersion
 switch (channel) {
@@ -47,7 +72,7 @@ switch (channel) {
         if (!(buildId ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/)) {
             throw new GradleException('Nightly/internal kuayueBuildId must contain only letters, digits, dots, underscores or hyphens.')
         }
-        publicationVersion = "${baseVersion}-${channelName}-${artifactRevision}"
+        publicationVersion = "${baseVersion}-${channelName}-${nightlyDate}-${artifactRevision}"
         break
     case KuaYuePublicationChannel.ALPHA:
     case KuaYuePublicationChannel.BETA:
@@ -63,15 +88,23 @@ switch (channel) {
 }
 publicationVersion = publicationVersion.toString()
 
+// Keep the four repository groups; the server uses these exact slugs.
 def repositoryChannels = [
         nightly : 'nightly',
-        alpha   : 'snapshot',
-        beta    : 'snapshot',
-        rc      : 'snapshot',
+        alpha   : 'snapshots',
+        beta    : 'snapshots',
+        rc      : 'snapshots',
         internal: 'internal',
-        release : 'release'
+        release : 'releases'
 ]
 def repositoryType = repositoryChannels[channelName]
+// Do not silently ignore an old override and publish to the wrong repository.
+[kuayueMavenSnapshotUrl: 'kuayueMavenSnapshotsUrl',
+ kuayueMavenReleaseUrl : 'kuayueMavenReleasesUrl'].each { oldName, newName ->
+    if (propertyValue(oldName)) {
+        throw new GradleException("Use ${newName} instead of ${oldName} for the current repository names.")
+    }
+}
 def repositoryUrls = repositoryChannels.values().toSet().collectEntries { name ->
     [(name): propertyValue("kuayueMaven${name.capitalize()}Url")]
 }
@@ -106,6 +139,9 @@ if (repositoryUri && (repositoryUri.userInfo || repositoryUri.query || repositor
 if (repositoryUri?.scheme in ['https', 'http'] && !repositoryUri.host) {
     throw new GradleException('HTTP(S) channel repository URLs must have a host.')
 }
+if (repositoryUri?.scheme == 'file' && (!repositoryUri.path?.startsWith('/') || repositoryUri.opaque)) {
+    throw new GradleException('File channel repository URLs must be absolute file paths.')
+}
 def allowInsecure = propertyValue('kuayueMavenAllowInsecureProtocol', 'false').toBoolean()
 if (repositoryUri?.scheme == 'http' && !allowInsecure) {
     throw new GradleException('HTTP publishing requires explicit kuayueMavenAllowInsecureProtocol=true.')
@@ -122,8 +158,13 @@ ext.kuayuePublicationChannel = channelName
 ext.kuayuePublicationBaseVersion = baseVersion
 ext.kuayuePublicationVersion = publicationVersion
 ext.kuayuePublicationSerial = serial
+ext.kuayuePublicationNightlyDate = nightlyDate
 ext.kuayuePublicationBuildId = buildId
 ext.kuayuePublicationSourceSha = sourceSha
+ext.kuayuePublicationLatticeSourceSha = latticeSourceSha
+ext.kuayuePublicationLatticeVersion = latticeVersionValue
+ext.kuayuePublicationGroupId = propertyValue('mod_group_id', '')
+ext.kuayuePublicationArtifactId = propertyValue('mod_id', '')
 ext.kuayuePublicationRepository = repositoryType
 ext.kuayuePublicationRepositoryName = repositoryName
 ext.kuayuePublicationRepositoryUrl = repositoryUrl
@@ -134,6 +175,8 @@ ext.mod_version = publicationVersion
 
 tasks.withType(Jar).configureEach {
     archiveVersion.set(publicationVersion)
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
     manifest.attributes(
             'KuaYue-Channel': channelName,
             'KuaYue-Publication-Version': publicationVersion
@@ -153,6 +196,12 @@ pluginManager.withPlugin('maven-publish') {
             }
             if (sourceSha) {
                 pom.properties.put('kuayue.sourceSha', sourceSha)
+            }
+            if (latticeSourceSha) {
+                pom.properties.put('kuayue.lattice.sourceSha', latticeSourceSha)
+            }
+            if (latticeVersionValue) {
+                pom.properties.put('kuayue.lattice.version', latticeVersionValue)
             }
             if (channel in [KuaYuePublicationChannel.ALPHA, KuaYuePublicationChannel.BETA, KuaYuePublicationChannel.RC]) {
                 pom.properties.put('kuayue.serial', serial)

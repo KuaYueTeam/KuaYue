@@ -1,0 +1,126 @@
+package cn.kycraft.kuayue.driving;
+
+import cn.kycraft.kuayue.driving.data.*;
+import cn.kycraft.kuayue.driving.survey.LkjSurveyImport.ImportOption;
+import cn.kycraft.kuayue.driving.workspace.*;
+
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
+import com.lowdragmc.lowdraglib2.gui.sync.SyncValue;
+import com.lowdragmc.lowdraglib2.gui.ui.*;
+import com.mojang.authlib.GameProfile;
+
+import io.netty.buffer.Unpooled;
+
+import net.minecraft.gametest.framework.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.*;
+import net.minecraft.network.chat.*;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.*;
+import net.minecraft.server.level.*;
+import net.minecraft.server.network.*;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import java.util.*;
+
+public final class WorkspaceMenuGameTest {
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void ldlibSynchronizesWorkspaceAndPreservesLocalizedMessages(
+            GameTestHelper helper) {
+        var original =
+                new LkjWorkspace.Snapshot(
+                        7,
+                        12,
+                        false,
+                        LkjWorkspace.Operation.IMPORT_OPTIONS,
+                        false,
+                        LkjData.Project.empty("Example"),
+                        "lkj/example/project.nbt",
+                        "lkj/example/output",
+                        List.of(new LkjWorkspace.FileInfo("2KDATA.DAT", 12, 100)),
+                        List.of(),
+                        Component.translatable("workspace.kuayue.progress", "2KDATA.DAT", 1, 3),
+                        1,
+                        3,
+                        "2KDATA.DAT",
+                        true,
+                        42,
+                        List.of(
+                                new ImportOption(
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        "Line",
+                                        LkjData.LineDirection.UP,
+                                        UUID.randomUUID(),
+                                        "Origin",
+                                        UUID.randomUUID(),
+                                        "Destination",
+                                        "Route",
+                                        1234)));
+        var decoded = LkjWorkspaceCodec.readSnapshot(LkjWorkspaceCodec.writeSnapshot(original));
+        helper.assertTrue(original.equals(decoded), "Workspace snapshot survives NBT encoding");
+        var text = (TranslatableContents) decoded.status().getContents();
+        helper.assertTrue(
+                text.getKey().equals("workspace.kuayue.progress"),
+                "Translation key reaches the client unchanged");
+        helper.assertTrue(
+                Arrays.equals(text.getArgs(), new Object[] {"2KDATA.DAT", 1, 3}),
+                "Translation arguments survive encoding");
+
+        var level = helper.getLevel();
+        var player =
+                new ServerPlayer(
+                        level.getServer(),
+                        level,
+                        new GameProfile(UUID.randomUUID(), "WorkspaceTest"),
+                        ClientInformation.createDefault());
+        player.connection =
+                new ServerGamePacketListenerImpl(
+                        level.getServer(),
+                        new Connection(PacketFlow.SERVERBOUND),
+                        player,
+                        CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
+                    @Override
+                    public void send(Packet<?> packet) {}
+
+                    @Override
+                    public void send(Packet<?> packet, PacketSendListener listener) {}
+                };
+        var pos = helper.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
+        player.setPos(net.minecraft.world.phys.Vec3.atCenterOf(pos.above()));
+        level.setBlockAndUpdate(pos,
+                cn.kycraft.kuayue.content.booking.TicketOfficeComputer.BLOCK.get().defaultBlockState());
+        var computer = Objects.requireNonNull(level.getBlockEntity(pos));
+        var disk = computer.saveWithoutMetadata(level.registryAccess());
+        disk.putBoolean(cn.kycraft.kuayue.storage.Workstation.Software.DMKF.key(), true);
+        computer.loadWithComponents(disk, level.registryAccess());
+        LkjWorkspaceMenu.open(player, false);
+        helper.assertTrue(
+                player.containerMenu instanceof ModularUIContainerMenu,
+                "Editor opens through LDLib's existing container menu");
+        var menu = (ModularUIContainerMenu) player.containerMenu;
+        helper.assertTrue(
+                menu.uiHolder instanceof LkjWorkspaceMenu, "Menu owns its workspace holder");
+        var mirror = ModularUI.of(UI.empty(), player);
+        var value = new SyncValue<>("workspace", CompoundTag.class, new CompoundTag());
+        value.setToSync(false);
+        mirror.syncManager.registerSyncValue(value);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+        try {
+            menu.modularUI.syncManager.writeInitialData(buffer);
+            mirror.syncManager.readInitialData(buffer);
+            var initial = LkjWorkspaceCodec.readSnapshot(value.getValue());
+            helper.assertTrue(
+                    initial.sequence() == 0,
+                    "LDLib initial synchronization supplies the editor state");
+            helper.assertTrue(
+                    initial.project().name().isEmpty(),
+                    "Each opening starts an independent editor session");
+        } finally {
+            buffer.release();
+            player.closeContainer();
+        }
+        helper.succeed();
+    }
+}

@@ -1,0 +1,607 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import static cn.kycraft.kuayue.interlocking.plan.Td5Layout.*;
+
+import cn.kycraft.kuayue.interlocking.plan.*;
+import cn.kycraft.kuayue.interlocking.survey.*;
+
+import com.lowdragmc.lowdraglib2.editor.ui.View;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.*;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
+import com.lowdragmc.lowdraglib2.gui.ui.event.*;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+
+import dev.vfyjxf.taffy.style.FlexDirection;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.util.*;
+
+/** Client editor only. The saved drawing and its objects live in the project. */
+final class Td5View extends UIElement {
+    private final DesignLayout ui;
+    private final Selector<String> sheets = new Selector<>();
+    private final Map<String, String> areas = new LinkedHashMap<>();
+    private final Map<String, Integer> lamps = new HashMap<>();
+    private final Label info = new Label();
+    private final Td5Renderer paint = new Td5Renderer();
+    private String area = "", pressed = "", drawing = "";
+    private DesignTrial pressedTrial;
+    private XY anchor;
+    private float zoom = 1, dx, dy, lastX, lastY, width, height, scale = 1;
+    private boolean dragging, grid, flipped, slant, testingLights;
+    private InterlockingProject previous;
+    private Td5Layout layout;
+    private Map<String, Integer> levels = Map.of();
+
+    Td5View(DesignLayout ui) {
+        this.ui = ui;
+        setId("td5_canvas");
+        layout(l -> l.flex(1).widthPercent(100));
+        style(
+                s ->
+                        s.backgroundTexture(
+                                (g, mx, my, x, y, w, h, t) -> {
+                                    width = w;
+                                    height = h;
+                                    g.fill(
+                                            (int) x,
+                                            (int) y,
+                                            (int) (x + w),
+                                            (int) (y + h),
+                                            0xff171b21);
+                                    if (layout == null) {
+                                        String hint =
+                                                ui.project == null ? "从工程菜单导入铁路路网图" : "尚未绘制盘面";
+                                        g.drawCenteredString(
+                                                Minecraft.getInstance().font,
+                                                hint,
+                                                (int) (x + w / 2),
+                                                (int) (y + h / 2),
+                                                0xffbdcbd5);
+                                        return;
+                                    }
+                                    scale =
+                                            Math.min(
+                                                            w / (layout.columns() * WIDTH + 44),
+                                                            h
+                                                                    / (layout.rows()
+                                                                                    * HEIGHT
+                                                                                    * tilt()
+                                                                            + 44))
+                                                    * zoom;
+                                    if (scale <= 0) return;
+                                    g.pose().pushPose();
+                                    try {
+                                        g.pose().translate(x + w / 2 + dx, y + h / 2 + dy, 0);
+                                        g.pose().scale(scale, scale * tilt(), 1);
+                                        if (flipped) g.pose().scale(-1, -1, 1);
+                                        g.pose()
+                                                .translate(
+                                                        -layout.columns() * WIDTH * .5f,
+                                                        -layout.rows() * HEIGHT * .5f,
+                                                        0);
+                                        paint.render(
+                                                g,
+                                                layout,
+                                                scale,
+                                                grid,
+                                                slant,
+                                                flipped,
+                                                ui.selected,
+                                                pressed,
+                                                ui.testing && !testingLights ? ui.trial : null,
+                                                testingLights ? lamps : levels,
+                                                anchor);
+                                        if (ui.testing && !testingLights)
+                                            paint.proofs(g, layout, ui.project, ui.trial);
+                                    } finally {
+                                        g.pose().popPose();
+                                    }
+                                }));
+        addEventListener(UIEvents.MOUSE_DOWN, this::down);
+        addEventListener(UIEvents.MOUSE_MOVE, this::move);
+        addEventListener(UIEvents.MOUSE_UP, e -> release());
+        addEventListener(
+                UIEvents.MOUSE_LEAVE,
+                e -> {
+                    release();
+                    ui.hovered = "";
+                });
+        addEventListener(
+                UIEvents.MOUSE_WHEEL,
+                e -> {
+                    float next = Math.clamp(zoom * (float) Math.exp(e.deltaY * .2), 1, 12);
+                    var q = local(e);
+                    dx = (float) (q.x() - (q.x() - dx) * next / zoom);
+                    dy = (float) (q.y() - (q.y() - dy) * next / zoom);
+                    zoom = next;
+                    e.stopPropagation();
+                });
+        addEventListener(
+                UIEvents.TICK,
+                e -> {
+                    if (!ui.root.panelSelected() || ui.project == null) {
+                        release();
+                        return;
+                    }
+                    if (previous != ui.project || layout != ui.project.edits.panels.get(area))
+                        refresh(false);
+                    if (layout != null && !testingLights)
+                        levels = ui.trial.lights(ui.project, layout);
+                });
+    }
+
+    @Override
+    public void drawBackgroundTexture(GUIContext ctx) {
+        ctx.graphics.flush();
+        ctx.enableScissor(getPositionX(), getPositionY(), getSizeWidth(), getSizeHeight());
+        try {
+            super.drawBackgroundTexture(ctx);
+            ctx.graphics.flush();
+        } finally {
+            ctx.disableScissor();
+        }
+    }
+
+    private Button tool(String name, Runnable action) {
+        var b = new Button().setText(name, false).setOnClick(e -> ui.attempt(action));
+        b.layout(
+                l ->
+                        l.height(16)
+                                .width(Minecraft.getInstance().font.width(name) + 12)
+                                .paddingAll(1)
+                                .flexShrink(0));
+        return b;
+    }
+
+    void install(View view) {
+        var bar =
+                new UIElement()
+                        .layout(
+                                l ->
+                                        l.height(20)
+                                                .widthPercent(100)
+                                                .flexDirection(FlexDirection.ROW)
+                                                .gapAll(2)
+                                                .paddingAll(2));
+        sheets.layout(l -> l.width(82).height(16));
+        sheets.setOnValueChanged(
+                v -> {
+                    String k = areas.get(v);
+                    if (k == null || k.equals(area) || previous == null) return;
+                    if (ui.busy() || ui.desk.preview() || ui.testing) {
+                        refresh(false);
+                        return;
+                    }
+                    if (previous.station.areas.containsKey(k)) {
+                        ui.desk.reset();
+                        ui.select(k);
+                        ui.canvas.reset();
+                    }
+                    area = k;
+                    showSheet();
+                });
+        bar.addChildren(
+                sheets,
+                tool("自动绘制", this::generate),
+                tool("生成组合图", this::assemble),
+                tool("居中", this::fit),
+                tool("格线", () -> grid = !grid),
+                tool(
+                        "对侧",
+                        () -> {
+                            flipped = !flipped;
+                            fit();
+                        }),
+                tool(
+                        "斜视",
+                        () -> {
+                            slant = !slant;
+                            fit();
+                        }),
+                tool(
+                        "试灯",
+                        () -> {
+                            testingLights = !testingLights;
+                            stopPen();
+                            lamps.clear();
+                            caption();
+                        }),
+                tool("画光带", this::pen));
+        info.layout(l -> l.widthPercent(100).height(14).paddingLeft(4));
+        view.addChildren(bar, this, info);
+    }
+
+    private static UIElement dialogLine(String text) {
+        return new Label()
+                .setText(Component.literal(text))
+                .layout(l -> l.widthPercent(100).height(14));
+    }
+
+    boolean checkSurvey(InterlockingProject drawing) {
+        var issues = Station6502.signalProblems(drawing);
+        if (issues.isEmpty()) return true;
+        error("导入测绘图 · 6502 无法自动编制", String.join("\n", issues));
+        return false;
+    }
+
+    void ask() {
+        if (!checkSurvey(ui.project)) return;
+        var s = ui.project.station;
+        for (var e : s.ends.values())
+            if (s.manages(e.area()) && !s.problem(e.gate()).isEmpty()) {
+                ui.select(e.gate());
+                ui.status(s.problem(e.gate()));
+                return;
+            }
+    }
+
+    void error(String title, String message) {
+        var d = new Dialog().setTitle(title);
+        d.overlay.layout(l -> l.width(268));
+        var list = new ScrollerView();
+        int count = 0;
+        for (String line : message.split("\\R")) {
+            while (!line.isEmpty()) {
+                String part = Minecraft.getInstance().font.plainSubstrByWidth(line, 220);
+                if (part.isEmpty()) break;
+                ui.row(list, new Label().setText(Component.literal(part)), 13);
+                line = line.substring(part.length());
+                count++;
+            }
+        }
+        int height = Math.clamp(13 * count + 10, 44, 130);
+        d.addContent(list.layout(l -> l.widthPercent(100).height(height)));
+        d.addButton(new Button().setText("确定", false).setOnClick(e -> d.close()));
+        d.show(ui.root);
+    }
+
+    void assemble() {
+        if (ui.project == null || ui.root.current != ui.root.home || ui.busy() || ui.desk.preview())
+            return;
+        try {
+            var result = Station6502.generate(ui.project, ui.library.builtins());
+            ui.replace(result.project());
+            ui.trial.reset(ui.project);
+            refresh(false);
+            ui.root.modes.go(DesignModes.Mode.DESIGN);
+            ui.root.drawing(result.bus(), "");
+            ui.status("已生成 " + ui.project.edits.instances.size() + " 个组合");
+        } catch (Station6502.Problem e) {
+            if (ui.project.objects.containsKey(e.device)) {
+                ui.root.modes.go(DesignModes.Mode.STATION);
+                ui.select(e.device);
+            }
+            error("6502 组合图生成失败", e.getMessage());
+        } catch (IllegalArgumentException e) {
+            error("6502 组合图生成失败", e.getMessage());
+        } catch (RuntimeException e) {
+            com.mojang.logging.LogUtils.getLogger().error("Cannot assemble 6502", e);
+            error("6502 组合图生成失败", "组合接点异常，请查看日志");
+        }
+    }
+
+    void onSurveyUpdated() {
+        refresh(true);
+    }
+
+    void generate() {
+        if (ui.project == null || ui.root.current != ui.root.home || ui.busy() || ui.desk.preview())
+            return;
+        var project = ui.project;
+        var panels = new LinkedHashMap<String, Td5Layout>();
+        var errors = new ArrayList<String>();
+        var seen = new HashSet<String>();
+        for (var doc : project.sheets) {
+            String id = doc.id().toString();
+            if (!project.station.managedStationAreas().contains(id)) continue;
+            if (!seen.add(id)) continue;
+            try {
+                var next =
+                        Td5Layout.generate(
+                                doc,
+                                project.plan,
+                                project.edits.names,
+                                project.edits.paired,
+                                project.edits.panels.get(id),
+                                Station6502.blockModes(project, id));
+                panels.put(id, next);
+            } catch (IllegalArgumentException ex) {
+                errors.add(project.name(id) + " · " + ex.getMessage());
+            } catch (RuntimeException ex) {
+                com.mojang.logging.LogUtils.getLogger()
+                        .error("Failed to lay out TD5 sheet {}", id, ex);
+                errors.add(
+                        project.name(id) + " · 排盘失败，" + ex.getClass().getSimpleName() + "，详情请查看日志");
+            }
+        }
+        if (!panels.isEmpty()) {
+            try {
+                ui.edit(() -> project.edits.panels.putAll(panels));
+                ui.trial.retain(project);
+                if (!project.objects.containsKey(ui.selected)) ui.select(ui.primary());
+                if (!panels.containsKey(area))
+                    area = panels.keySet().stream().findFirst().orElse("");
+                refresh(false);
+                fit();
+                ui.root.modes.go(DesignModes.Mode.PANEL);
+                ui.root.openPanel();
+                ui.status("已绘制 " + panels.size() + " 幅控制台");
+            } catch (IllegalArgumentException ex) {
+                errors.add(ex.getMessage());
+            }
+        }
+        if (!errors.isEmpty()) error("6502 自动绘制失败", String.join("\n", errors));
+    }
+
+    void refresh(boolean reset) {
+        release();
+        stopPen();
+        areas.clear();
+        if (reset) {
+            area = "";
+            grid = flipped = slant = testingLights = false;
+            lamps.clear();
+            fit();
+        }
+        previous = ui.project;
+        if (previous != null) {
+            var managed = previous.station.managedStationAreas();
+            for (var id : managed) {
+                if (area.isEmpty()) area = id;
+                String title = previous.name(id);
+                if (areas.containsKey(title)) title += " · " + id.substring(0, 6);
+                areas.put(title, id);
+            }
+        }
+        if (!areas.containsValue(area)) area = areas.values().stream().findFirst().orElse("");
+        sheets.setCandidates(List.copyOf(areas.keySet()));
+        areas.forEach(
+                (title, id) -> {
+                    if (id.equals(area)) sheets.setSelected(title, false);
+                });
+        showSheet();
+    }
+
+    private void showSheet() {
+        release();
+        layout = previous == null ? null : previous.edits.panels.get(area);
+        levels = Map.of();
+        fit();
+        stopPen();
+        caption();
+    }
+
+    private void caption() {
+        if (previous != null && previous.station.managedStationAreas().isEmpty()) {
+            info.setText(Component.literal("当前工程为纯区间管辖，无需控制盘"));
+            return;
+        }
+        String t = layout == null ? "" : layout.columns() + " × " + layout.rows() + "   ";
+        info.setText(
+                Component.literal(
+                        t
+                                + (!drawing.isEmpty()
+                                        ? "逐点绘制 · 右键收笔 · Shift 自由落点"
+                                        : testingLights ? "试灯 · 点击切换亮灭和闪光" : "滚轮缩放 · 拖动平移")));
+    }
+
+    void fit() {
+        zoom = 1;
+        dx = dy = 0;
+    }
+
+    private float tilt() {
+        return slant ? .9f : 1;
+    }
+
+    private XY local(UIEvent e) {
+        var m = getLocalMouse(e.x, e.y);
+        return new XY(m.x - getPositionX() - width / 2, m.y - getPositionY() - height / 2);
+    }
+
+    private XY point(UIEvent e) {
+        var m = local(e);
+        double z = scale * (flipped ? -1 : 1);
+        return new XY(
+                (m.x() - dx) / z / WIDTH + layout.columns() * .5,
+                (m.y() - dy) / z / tilt() / HEIGHT + layout.rows() * .5);
+    }
+
+    private String hit(XY pt) {
+        for (var f : layout.fixtures().reversed())
+            if (dist(pt, f.pos()) < f.radius() + 2) return f.element();
+        for (var j : layout.junctions()) if (dist(pt, j.pos()) < 6) return j.device();
+        for (var s : layout.strips().reversed()) {
+            var path = s.path();
+            for (int i = 1; i < path.size(); i++) {
+                var a = path.get(i - 1);
+                var b = path.get(i);
+                double x = b.x() - a.x(), y = b.y() - a.y(), len = x * x + y * y;
+                if (len == 0) continue;
+                double t = Math.clamp(((pt.x() - a.x()) * x + (pt.y() - a.y()) * y) / len, 0, 1);
+                if (dist(pt, new XY(a.x() + x * t, a.y() + y * t)) < 4.3) return s.element();
+            }
+        }
+        return "";
+    }
+
+    private static double dist(XY a, XY b) {
+        return Math.hypot((a.x() - b.x()) * WIDTH, (a.y() - b.y()) * HEIGHT);
+    }
+
+    private void move(UIEvent e) {
+        if (layout == null) return;
+        var q = local(e);
+        if (dragging) {
+            dx += q.x() - lastX;
+            dy += q.y() - lastY;
+        } else if (drawing.isEmpty()) {
+            var id = hit(point(e));
+            ui.hovered = id;
+            if (id.isEmpty()) caption();
+            else {
+                String name = ui.project.name(id);
+                for (var strip : layout.strips())
+                    if (strip.element().equals(id) && !strip.track().isEmpty()) {
+                        name += "  /  绝缘区段 " + ui.project.name(strip.track());
+                        break;
+                    }
+                info.setText(Component.literal(name));
+            }
+        }
+        lastX = (float) q.x();
+        lastY = (float) q.y();
+    }
+
+    private void down(UIEvent e) {
+        if (layout == null || ui.busy()) return;
+        var q = point(e);
+        if (!drawing.isEmpty()) {
+            draw(q, e.button);
+            return;
+        }
+        var id = hit(q);
+        if (id.isEmpty()) {
+            var m = local(e);
+            lastX = (float) m.x();
+            lastY = (float) m.y();
+            dragging = true;
+            return;
+        }
+        var element = layout.elements().get(id);
+        if (element == null) {
+            ui.select(id);
+            for (var j : layout.junctions())
+                if (j.device().equals(id)) {
+                    var dialog = new Dialog().setTitle(j.name() + " 号岔 · 允许走向");
+                    var site = ui.project.plan.sites.get(id);
+                    var fork = ui.project.plan.measured.get(site);
+                    if (fork != null && !fork.exits().isEmpty()) {
+                        if (ui.testing) {
+                            int exit =
+                                    ui.project.provedExit(
+                                            site,
+                                            (drive, pin) ->
+                                                    ui.trial.get(drive, pin)
+                                                            == LogicGraph.Value.ON);
+                            dialog.addContent(
+                                    dialogLine(exit < 0 ? "无完整表示" : "开通 " + fork.outlet(exit)));
+                        }
+                        for (int slot = 0; slot + 1 < fork.exits().size(); slot++) {
+                            String d =
+                                    InterlockingPlan.driveId(
+                                            InterlockingPlan.key("points/" + site), slot);
+                            var name = fork.installed(slot) ? ui.project.name(d) : "未装机";
+                            dialog.addContent(
+                                    dialogLine(
+                                            name
+                                                    + "  ·  "
+                                                    + fork.outlet(slot)
+                                                    + " / "
+                                                    + fork.outlet(slot + 1)));
+                        }
+                    }
+                    if (j.directions().isEmpty()) dialog.addContent(dialogLine("没有允许走向"));
+                    for (String dir : j.directions()) {
+                        if (flipped)
+                            dir =
+                                    dir.replace("上", "~")
+                                            .replace("下", "上")
+                                            .replace("~", "下")
+                                            .replace("左", "~")
+                                            .replace("右", "左")
+                                            .replace("~", "右");
+                        dialog.addContent(dialogLine(dir));
+                    }
+                    dialog.addButton(tool("关闭", dialog::close));
+                    dialog.show(ui.root);
+                }
+            return;
+        }
+        if (testingLights)
+            lamps.compute(
+                    id,
+                    (k, v) -> ((v == null ? 0 : v) + 1) % (element.role() == Role.BAND ? 5 : 3));
+        else ui.select(id);
+        if (element.role() == Role.BUTTON) {
+            if (element.maintained() && ui.testing && !testingLights) {
+                ui.trial.set(
+                        id,
+                        "按下",
+                        LogicGraph.Value.of(ui.trial.get(id, "按下") != LogicGraph.Value.ON));
+                return;
+            }
+            pressed = id;
+            if (ui.testing && !testingLights) {
+                pressedTrial = ui.trial;
+                pressedTrial.button(id, true);
+                ui.dirtyInspector = true;
+            }
+        }
+    }
+
+    private void release() {
+        if (pressedTrial != null) {
+            pressedTrial.button(pressed, false);
+            pressedTrial = null;
+            ui.dirtyInspector = true;
+        }
+        pressed = "";
+        dragging = false;
+    }
+
+    private void stopPen() {
+        drawing = "";
+        anchor = null;
+    }
+
+    private void pen() {
+        if (layout == null || ui.testing) return;
+        if (!drawing.isEmpty()) {
+            stopPen();
+            caption();
+            return;
+        }
+        testingLights = false;
+        var el = layout.elements().get(ui.selected);
+        if (el != null && el.role() == Role.BAND) {
+            drawing = ui.selected;
+            caption();
+            return;
+        }
+        ui.prompt(
+                "新建光带",
+                "光带",
+                name -> {
+                    String id = layout.bandId(UUID.randomUUID().toString());
+                    ui.edit(
+                            () ->
+                                    layout.elements()
+                                            .put(id, new Element(name, Role.BAND, "manual")));
+                    drawing = id;
+                    ui.select(id);
+                    caption();
+                });
+    }
+
+    private void draw(XY q, int button) {
+        if (button != 0) {
+            stopPen();
+            caption();
+            return;
+        }
+        if (!Screen.hasShiftDown())
+            q = new XY(Math.round(q.x() * 4) / 4d, Math.round(q.y() * 4) / 4d);
+        if (q.x() < 0 || q.y() < 0 || q.x() > layout.columns() || q.y() > layout.rows()) return;
+        if (anchor != null && !q.equals(anchor)) {
+            var strip = new Strip(drawing, "", List.of(anchor, q));
+            ui.attempt(() -> ui.edit(() -> layout.strips().add(strip)));
+        }
+        anchor = q;
+    }
+}

@@ -1,0 +1,5 @@
+{"parent":"minecraft:block/block","textures":{"particle":"#case","case":"minecraft:block/polished_andesite","top":"minecraft:block/iron_block","strip":"minecraft:block/deepslate_tiles","red":"minecraft:block/red_concrete","label":"minecraft:block/yellow_concrete"},
+  "elements":[
+    {"from":[2,1,7],"to":[4,9,9],"faces":{"up":{"texture":"#strip"},"down":{"texture":"#strip"},"east":{"texture":"#strip"},"west":{"texture":"#strip"},"north":{"texture":"#strip"},"south":{"texture":"#strip"}}},
+    {"from":[2,8,7],"to":[14,10,9],"faces":{"up":{"texture":"#top"},"down":{"texture":"#top"},"east":{"texture":"#top"},"west":{"texture":"#top"},"north":{"texture":"#top"},"south":{"texture":"#top"}}},
+    {"from":[12,10,7],"to":[14,16,9],"faces":{"up":{"texture":"#red"},"down":{"texture":"#red"},"east":{"texture":"#red"},"west":{"texture":"#red"},"north":{"texture":"#red"},"south":{"texture":"#red"}}}]}

@@ -1,0 +1,16 @@
+{
+  "loader": "neoforge:obj",
+  "model": "kuayue:models/block/fittings/multiple_unit_control.obj",
+  "flip_v": true,
+  "automatic_culling": false,
+  "visibility": {
+    "mount": false,
+    "covered": false,
+    "raised": false,
+    "lead": false
+  },
+  "textures": {
+    "band": "minecraft:block/light_blue_concrete",
+    "particle": "minecraft:block/polished_deepslate"
+  }
+}

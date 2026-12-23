@@ -1,0 +1,85 @@
+package cn.kycraft.kuayue.interlocking.survey;
+
+import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
+
+import java.util.*;
+
+/**
+ * Captured railway facts. Drawing pages, selection, route drafts and panel objects are excluded.
+ */
+public record RailwaySnapshot(List<Area> areas) {
+    public RailwaySnapshot {
+        areas = List.copyOf(areas);
+    }
+
+    public record Line(UUID id, String name, UUID approvalId, String approvalName) {
+        public Line {
+            name = name == null ? "" : name;
+            approvalName = approvalName == null ? "" : approvalName;
+        }
+
+        public UUID directionKey() {
+            return approvalId != null ? approvalId : id;
+        }
+
+        public String directionName() {
+            return approvalName.isBlank() ? name : approvalName;
+        }
+    }
+
+    public record Location(UUID id, String name, Point point, boolean pending, UUID stockId) {}
+
+    public record Stock(UUID id, String name, Point point, boolean pending, List<Leg> path) {
+        public Stock {
+            path = List.copyOf(path);
+        }
+    }
+
+    public record Mark(Location location, long millimetres) {}
+
+    public record Reference(Location location, UUID sourceRoute, Location source) {}
+
+    public record Route(
+            UUID id,
+            RouteService service,
+            Point startPoint,
+            Point endPoint,
+            List<Leg> path,
+            List<Location> waypoints,
+            List<Location> centres,
+            Set<Double> mileageBreaks,
+            PaperMileage mileage,
+            List<Mark> marks,
+            List<Reference> references) {
+        public Route {
+            path = List.copyOf(path);
+            waypoints = List.copyOf(waypoints);
+            centres = List.copyOf(centres);
+            mileageBreaks = Set.copyOf(mileageBreaks);
+            marks = List.copyOf(marks);
+            references = List.copyOf(references);
+        }
+    }
+
+    public record Area(
+            UUID id,
+            UUID stationId,
+            String name,
+            String dimension,
+            SurveyRails map,
+            List<Line> lines,
+            List<Stock> stocks,
+            List<Route> routes) {
+        public Area {
+            lines = List.copyOf(lines);
+            stocks = List.copyOf(stocks);
+            routes = List.copyOf(routes);
+        }
+    }
+
+    /** Resolved routes retain verified successors, including explicit changes of passage number. */
+    public record Part(Area document, Route source, Optional<Set<UUID>> successors) {
+        public Part(Area document, Route source) { this(document, source, Optional.empty()); }
+        public Part { successors = successors.map(Set::copyOf); }
+    }
+}

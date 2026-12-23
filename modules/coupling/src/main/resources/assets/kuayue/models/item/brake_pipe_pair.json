@@ -1,0 +1,129 @@
+{
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "minecraft:block/polished_deepslate"
+  },
+  "children": {
+    "a": {
+      "loader": "neoforge:obj",
+      "model": "kuayue:models/block/fittings/angle_cock.obj",
+      "flip_v": true,
+      "automatic_culling": false,
+      "visibility": {
+        "closed": false,
+        "free": false,
+        "bridge": false,
+        "knuckle": false
+      },
+      "textures": {
+        "band": "minecraft:block/red_concrete",
+        "particle": "minecraft:block/polished_deepslate"
+      }
+    },
+    "b": {
+      "loader": "neoforge:obj",
+      "model": "kuayue:models/block/fittings/angle_cock.obj",
+      "flip_v": true,
+      "automatic_culling": false,
+      "visibility": {
+        "closed": false,
+        "free": false,
+        "bridge": false,
+        "knuckle": false
+      },
+      "textures": {
+        "band": "minecraft:block/red_concrete",
+        "particle": "minecraft:block/polished_deepslate"
+      },
+      "transform": {
+        "rotation": {
+          "y": 180
+        },
+        "origin": "corner"
+      }
+    },
+    "connection": {
+      "loader": "neoforge:obj",
+      "model": "kuayue:models/block/fittings/angle_cock.obj",
+      "flip_v": true,
+      "automatic_culling": false,
+      "visibility": {
+        "body": false,
+        "open": false,
+        "closed": false,
+        "free": false
+      },
+      "textures": {
+        "band": "minecraft:block/red_concrete",
+        "particle": "minecraft:block/polished_deepslate"
+      }
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        25,
+        116,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.93,
+        0.93,
+        0.93
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        3,
+        -1
+      ],
+      "scale": [
+        0.82,
+        0.82,
+        0.82
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        90,
+        0
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        40,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        80,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.65,
+        0.65,
+        0.65
+      ]
+    }
+  }
+}

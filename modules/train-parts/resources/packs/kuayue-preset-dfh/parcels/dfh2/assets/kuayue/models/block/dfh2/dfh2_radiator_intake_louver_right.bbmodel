@@ -1,0 +1,680 @@
+{
+	"meta": {
+		"format_version": "5.0",
+		"model_format": "java_block",
+		"box_uv": false
+	},
+	"name": "dfh2_radiator_intake_louver_right",
+	"parent": "",
+	"java_block_version": "1.9.0",
+	"ambientocclusion": true,
+	"front_gui_light": false,
+	"visible_box": [
+		1,
+		1,
+		0
+	],
+	"variable_placeholders": "",
+	"multi_file_ruleset": "",
+	"variable_placeholder_buttons": [],
+	"unhandled_root_fields": {},
+	"resolution": {
+		"width": 128,
+		"height": 128
+	},
+	"elements": [
+		{
+			"name": "cube",
+			"box_uv": false,
+			"render_order": "default",
+			"rescale": false,
+			"locked": false,
+			"shade": true,
+			"light_emission": 0,
+			"export": true,
+			"scope": 0,
+			"allow_mirror_modeling": true,
+			"from": [
+				-24.0,
+				0.0,
+				1.0
+			],
+			"to": [
+				15.0,
+				20.0,
+				8.0
+			],
+			"autouv": 0,
+			"color": 0,
+			"origin": [
+				-0.45,
+				0.0,
+				2.0
+			],
+			"faces": {
+				"north": {
+					"uv": [
+						39,
+						20,
+						0,
+						40
+					],
+					"texture": 0
+				},
+				"east": {
+					"uv": [
+						14,
+						40,
+						7,
+						60
+					],
+					"texture": 0
+				},
+				"south": {
+					"uv": [
+						39,
+						0,
+						0,
+						20
+					],
+					"texture": 0
+				},
+				"west": {
+					"uv": [
+						7,
+						40,
+						0,
+						60
+					],
+					"texture": 0
+				},
+				"up": {
+					"uv": [
+						46,
+						0,
+						39,
+						39
+					],
+					"texture": 0,
+					"rotation": 270
+				},
+				"down": {
+					"uv": [
+						46,
+						39,
+						39,
+						78
+					],
+					"texture": 0,
+					"rotation": 90
+				}
+			},
+			"type": "cube",
+			"uuid": "d6a7c832-2927-a2e9-9120-53dab825d51b"
+		},
+		{
+			"name": "cube",
+			"box_uv": false,
+			"render_order": "default",
+			"rescale": false,
+			"locked": false,
+			"shade": true,
+			"light_emission": 0,
+			"export": true,
+			"scope": 0,
+			"allow_mirror_modeling": true,
+			"from": [
+				-21.45,
+				2.0,
+				0.0
+			],
+			"to": [
+				-20.45,
+				19.0,
+				1.0
+			],
+			"autouv": 0,
+			"color": 3,
+			"origin": [
+				-0.45,
+				0.0,
+				2.0
+			],
+			"faces": {
+				"north": {
+					"uv": [
+						22,
+						40,
+						21,
+						57
+					],
+					"texture": 0
+				},
+				"east": {
+					"uv": [
+						21,
+						40,
+						20,
+						57
+					],
+					"texture": 0
+				},
+				"south": {
+					"uv": [
+						20,
+						40,
+						19,
+						57
+					],
+					"texture": 0
+				},
+				"west": {
+					"uv": [
+						19,
+						40,
+						18,
+						57
+					],
+					"texture": 0
+				},
+				"up": {
+					"uv": [
+						31,
+						40,
+						30,
+						41
+					],
+					"texture": 0,
+					"rotation": 270
+				},
+				"down": {
+					"uv": [
+						32,
+						40,
+						31,
+						41
+					],
+					"texture": 0,
+					"rotation": 90
+				}
+			},
+			"type": "cube",
+			"uuid": "6860fd27-d56d-e177-26e5-061051f44290"
+		},
+		{
+			"name": "cube",
+			"box_uv": false,
+			"render_order": "default",
+			"rescale": false,
+			"locked": false,
+			"shade": true,
+			"light_emission": 0,
+			"export": true,
+			"scope": 0,
+			"allow_mirror_modeling": true,
+			"from": [
+				-21.45,
+				19.0,
+				0.0
+			],
+			"to": [
+				13.55,
+				20.0,
+				1.0
+			],
+			"autouv": 0,
+			"color": 1,
+			"origin": [
+				-0.45,
+				0.0,
+				2.0
+			],
+			"faces": {
+				"north": {
+					"uv": [
+						81,
+						1,
+						46,
+						2
+					],
+					"texture": 0
+				},
+				"east": {
+					"uv": [
+						34,
+						40,
+						33,
+						41
+					],
+					"texture": 0
+				},
+				"south": {
+					"uv": [
+						81,
+						0,
+						46,
+						1
+					],
+					"texture": 0
+				},
+				"west": {
+					"uv": [
+						33,
+						40,
+						32,
+						41
+					],
+					"texture": 0
+				},
+				"up": {
+					"uv": [
+						15,
+						40,
+						14,
+						75
+					],
+					"texture": 0,
+					"rotation": 270
+				},
+				"down": {
+					"uv": [
+						16,
+						40,
+						15,
+						75
+					],
+					"texture": 0,
+					"rotation": 90
+				}
+			},
+			"type": "cube",
+			"uuid": "99a7fb32-3cab-78c3-573d-ac34e5cb9593"
+		},
+		{
+			"name": "cube",
+			"box_uv": false,
+			"render_order": "default",
+			"rescale": false,
+			"locked": false,
+			"shade": true,
+			"light_emission": 0,
+			"export": true,
+			"scope": 0,
+			"allow_mirror_modeling": true,
+			"from": [
+				-4.95,
+				2.0,
+				0.5
+			],
+			"to": [
+				-3.95,
+				19.0,
+				1.5
+			],
+			"autouv": 0,
+			"color": 3,
+			"origin": [
+				-0.95,
+				0.0,
+				2.0
+			],
+			"faces": {
+				"north": {
+					"uv": [
+						26,
+						40,
+						25,
+						57
+					],
+					"texture": 0
+				},
+				"east": {
+					"uv": [
+						25,
+						40,
+						24,
+						57
+					],
+					"texture": 0
+				},
+				"south": {
+					"uv": [
+						24,
+						40,
+						23,
+						57
+					],
+					"texture": 0
+				},
+				"west": {
+					"uv": [
+						23,
+						40,
+						22,
+						57
+					],
+					"texture": 0
+				},
+				"up": {
+					"uv": [
+						35,
+						40,
+						34,
+						41
+					],
+					"texture": 0,
+					"rotation": 270
+				},
+				"down": {
+					"uv": [
+						36,
+						40,
+						35,
+						41
+					],
+					"texture": 0,
+					"rotation": 90
+				}
+			},
+			"type": "cube",
+			"uuid": "bd5b8ad1-deee-d123-258b-cb2d0cf6b874"
+		},
+		{
+			"name": "cube",
+			"box_uv": false,
+			"render_order": "default",
+			"rescale": false,
+			"locked": false,
+			"shade": true,
+			"light_emission": 0,
+			"export": true,
+			"scope": 0,
+			"allow_mirror_modeling": true,
+			"from": [
+				12.55,
+				2.0,
+				0.0
+			],
+			"to": [
+				13.55,
+				19.0,
+				1.0
+			],
+			"autouv": 0,
+			"color": 3,
+			"origin": [
+				-0.45,
+				0.0,
+				2.0
+			],
+			"faces": {
+				"north": {
+					"uv": [
+						30,
+						40,
+						29,
+						57
+					],
+					"texture": 0
+				},
+				"east": {
+					"uv": [
+						29,
+						40,
+						28,
+						57
+					],
+					"texture": 0
+				},
+				"south": {
+					"uv": [
+						28,
+						40,
+						27,
+						57
+					],
+					"texture": 0
+				},
+				"west": {
+					"uv": [
+						27,
+						40,
+						26,
+						57
+					],
+					"texture": 0
+				},
+				"up": {
+					"uv": [
+						37,
+						40,
+						36,
+						41
+					],
+					"texture": 0,
+					"rotation": 270
+				},
+				"down": {
+					"uv": [
+						38,
+						40,
+						37,
+						41
+					],
+					"texture": 0,
+					"rotation": 90
+				}
+			},
+			"type": "cube",
+			"uuid": "9a112a95-daa2-8465-92d7-f600c99e665f"
+		},
+		{
+			"name": "cube",
+			"box_uv": false,
+			"render_order": "default",
+			"rescale": false,
+			"locked": false,
+			"shade": true,
+			"light_emission": 0,
+			"export": true,
+			"scope": 0,
+			"allow_mirror_modeling": true,
+			"from": [
+				-21.45,
+				1.0,
+				0.0
+			],
+			"to": [
+				13.55,
+				2.0,
+				1.0
+			],
+			"autouv": 0,
+			"color": 1,
+			"origin": [
+				-0.45,
+				0.0,
+				2.0
+			],
+			"faces": {
+				"north": {
+					"uv": [
+						81,
+						3,
+						46,
+						4
+					],
+					"texture": 0
+				},
+				"east": {
+					"uv": [
+						31,
+						41,
+						30,
+						42
+					],
+					"texture": 0
+				},
+				"south": {
+					"uv": [
+						81,
+						2,
+						46,
+						3
+					],
+					"texture": 0
+				},
+				"west": {
+					"uv": [
+						39,
+						40,
+						38,
+						41
+					],
+					"texture": 0
+				},
+				"up": {
+					"uv": [
+						17,
+						40,
+						16,
+						75
+					],
+					"texture": 0,
+					"rotation": 270
+				},
+				"down": {
+					"uv": [
+						18,
+						40,
+						17,
+						75
+					],
+					"texture": 0,
+					"rotation": 90
+				}
+			},
+			"type": "cube",
+			"uuid": "430b3c33-d88d-8fd5-d57c-9b18c4a8f09f"
+		}
+	],
+	"groups": [
+		{
+			"name": "散热器进风百叶",
+			"uuid": "011030c6-3e2e-5c15-22af-7d8734b64eff",
+			"export": true,
+			"locked": false,
+			"scope": 0,
+			"selected": false,
+			"visibility": true,
+			"_static": {
+				"properties": {},
+				"temp_data": {}
+			},
+			"origin": [
+				0.0,
+				18.0,
+				-3.0
+			],
+			"rotation": [
+				0,
+				0,
+				0
+			],
+			"color": 0,
+			"children": [],
+			"reset": false,
+			"shade": true,
+			"mirror_uv": false,
+			"autouv": 0,
+			"isOpen": true,
+			"primary_selected": false
+		},
+		{
+			"name": "百叶框架",
+			"uuid": "1f3476b5-0292-bb72-de37-4452b2368dbb",
+			"export": true,
+			"locked": false,
+			"scope": 0,
+			"selected": false,
+			"visibility": true,
+			"_static": {
+				"properties": {},
+				"temp_data": {}
+			},
+			"origin": [
+				1.95,
+				18.25,
+				-3.0
+			],
+			"rotation": [
+				0,
+				0,
+				0
+			],
+			"color": 0,
+			"children": [],
+			"reset": false,
+			"shade": true,
+			"mirror_uv": false,
+			"autouv": 0,
+			"isOpen": true,
+			"primary_selected": false
+		}
+	],
+	"outliner": [
+		{
+			"uuid": "011030c6-3e2e-5c15-22af-7d8734b64eff",
+			"isOpen": true,
+			"children": [
+				"d6a7c832-2927-a2e9-9120-53dab825d51b",
+				{
+					"uuid": "1f3476b5-0292-bb72-de37-4452b2368dbb",
+					"isOpen": true,
+					"children": [
+						"6860fd27-d56d-e177-26e5-061051f44290",
+						"99a7fb32-3cab-78c3-573d-ac34e5cb9593",
+						"bd5b8ad1-deee-d123-258b-cb2d0cf6b874",
+						"9a112a95-daa2-8465-92d7-f600c99e665f",
+						"430b3c33-d88d-8fd5-d57c-9b18c4a8f09f"
+					]
+				}
+			]
+		}
+	],
+	"textures": [
+		{
+			"name": "机械间散热器进风百叶纹理",
+			"path": "",
+			"folder": "block",
+			"namespace": "",
+			"id": "17",
+			"group": "",
+			"scope": 0,
+			"width": 128,
+			"height": 128,
+			"uv_width": 128,
+			"uv_height": 128,
+			"particle": true,
+			"use_as_default": false,
+			"layers_enabled": false,
+			"sync_to_project": "",
+			"file_format": "png",
+			"render_mode": "default",
+			"render_sides": "auto",
+			"wrap_mode": "limited",
+			"pbr_channel": "color",
+			"fps": 7,
+			"force_translucent": false,
+			"frame_time": 1,
+			"frame_order_type": "loop",
+			"frame_order": "",
+			"frame_interpolate": false,
+			"visible": true,
+			"internal": true,
+			"saved": false,
+			"uuid": "a465bcaf-227e-634e-7601-5693da397640",
+			"source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAFSUlEQVR4AeycPWhUQRSFZ1clVoogNlZp0yqKhYitgoWisRCFIAERW63URizEwkaEtKJgERt/UBBFYuFvo2AKkaASwXQRiwRjYu6EG9ZZH7vz3vzc+96RzN59b2funDnnYwnkYXv/4ZNLUsf20X1LRWPPlYNLUoZR/K9N2oe27TDSBunCiO+ABYC2+fjutZmemjISKunBSOPAKgBptgu3y/jIESNlGMX/1AKwefPRlpShOH+jFgDNpkvSDgAkpZFBCwDIYLqELVkDAGAnGloBQEOD52MDAHaioRUANDR4PjYAYCcaWgFAQ4PnYwMAdqKhFQA0LHj3uADAdaRh1wCgYYG7x10FgB4I2To4aB8MyV1dkbiO54AFgB4CkTbiHRmdOx1o/9j03Uz/mjRUpQzW0ykU7+M4YL8BuPXCt1n7tkydn52za6mWWU+LeR29x0jjwD8A0JZrN6yhYnzrwMb1dh1X3/U83zbBSzIHugCgnefbK7d9K62l4buO59NajDgOFHVdSbroU9yvvQN9AzCwZV0QM0L1CSIGTYofCi0Kyr3vXrOn7n33umge30dN40DPb4B+g+Nf4riy/H7X83zUtA50AVAUWGxZufaNfS7p/bsAkC4Y+sI6AADC+qmuWxcA8zO/sxwi175ZDptw015bdQHgLigKxr2/8POPXcrVXiy/uPOWb9mfovv2Q7wkc6AQgKKA3PvuNSt377vXRfP4PmoaBwoBcLcvCtCd1+s6VJ9e++Dz/hzoG4D+2mGWNgf+C8DA4qI9h2+1i5ZffNfx/OWl+EnsQBcA/Eucb6XnAEg7V9/1PJ96YKRzoP3o8nFz+8IBQ/XJzTOl67Pro3Yt1Sp9SAfrSWdDc3da/QaY+fTFSBnNjSPcyfvt1N57eswMX3vsPc5/fW8OXbpvx5vPc2Zk/IU5NfHKXlPla640t/M+vadBn9Og952DYOz3EJhX3oHVb4DyLcqtvLF7p3l+9m7r5dV7dtD7zjG061yrXGes8nEgGwAI2CemeHOzARDvSOjs4wAA8HGrhnMBQA1D9TkSAPBxq4ZzAUDNQvU9DgDwdaxm8wFAzQL1PQ4A8HWsZvMBQM0C9T0OAPB1rGbzAUDNAvU9DgDwdaxm8wFATQItewwAUNa5mqwLBgD9XZ/+nj/5YKJFla+5uvdr4p/6YwQDQL0TDT0AAGho8Hzs9oc7T1tlBjdA1e0AvgF051dZPQCobKHuBgBAd36mqnwAUNVB5esBgPIAq8oHAFUdVL4eACgPsKp8AFDVQeXrAYDyAKvKBwBVHVS+HgAoDTCUbAAQykmlfQCA0uBCyQYAoZxU2qc0AOPDt1r0lA+NE8cu4n/zaBoASs8L2Y4Dpb8BnD64VOqAaADejj1sFQ2lfouTLRoAcW4JEBRaAgAI7aiyfgBAWWCh5QKA0I4q6wcAlAUWWi4ACO2osn4AQFlgoeUCgNCOKusHAJQEFksmAIjlrJK+AEBJULFkAoBYzirpCwCUBBVLJgCI5aySvgBASVCxZAKAWM4q6QsAhAcVWx4AiO2w8P4AQHhAseUBgNgOC+8PAIQHFFseAIjtsPD+AEB4QLHlAYDYDgvvDwCEBpRKFgBI5bTQfQCA0GBSyQIAqZwWug8AEBpMKlkAIJXTQvcBAEKDSSULAKRyWug+AEBYMKnlAIDUjgvbDwAICyS1HACQ2nFh+wEAYYGklgMAUjsubD8AICyQ1HIAQGrHhe0HAIQEkksGAMjlvJB9AYCQIHLJAAC5nBeyLwAQEkQuGQAgl/NC9gUAQoLIJQMA5HJeyL4AIHMQubf/CwAA//85A2xtAAAABklEQVQDABnSCz2u4gf/AAAAAElFTkSuQmCC"
+		}
+	]
+}

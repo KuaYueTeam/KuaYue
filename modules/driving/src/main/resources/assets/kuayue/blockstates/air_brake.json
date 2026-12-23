@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuayue:block/air_brake",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "kuayue:block/air_brake",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/air_brake",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/air_brake",
+      "y": 270
+    }
+  }
+}

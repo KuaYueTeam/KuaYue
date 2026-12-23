@@ -1,0 +1,15 @@
+{
+  "loader": "neoforge:obj",
+  "model": "kuayue:models/block/fittings/train_power.obj",
+  "flip_v": true,
+  "automatic_culling": false,
+  "visibility": {
+    "raised": false,
+    "plugged": false,
+    "lead": false
+  },
+  "textures": {
+    "band": "minecraft:block/orange_concrete",
+    "particle": "minecraft:block/polished_deepslate"
+  }
+}
