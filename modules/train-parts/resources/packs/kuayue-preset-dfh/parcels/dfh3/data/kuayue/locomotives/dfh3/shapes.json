@@ -92,7 +92,7 @@
       "id": "kuayue:dfh3/shapes/roof_radiator_louver_north",
       "nodes": {
         "roof_base": [0.0,7.875,0.0,16.0,13.875,16.0],
-        "louver_housing": [-11.5,13.875,-16.0,27.5,18.0,17.0],
+        "louver_housing": [-2.0,13.875,-9.0,18.0,17.8,14.0],
         "roof_radiator_louver": {
           "op": "union",
           "args": [
