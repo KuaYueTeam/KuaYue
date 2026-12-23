@@ -36,6 +36,7 @@ public final class StationFlanks {
             var site = plan.sites.get(id);
             var all = List.copyOf(p.bus.topology.legs(site).values());
             if (all.size() != 3 || plan.arms.get(id).size() != 2) continue;
+            boolean sharedRail = all.stream().map(Leg::rail).distinct().count() < all.size();
             var measured = plan.measured.get(site);
             var toes =
                     all.stream()
@@ -52,7 +53,8 @@ public final class StationFlanks {
                                                                                     .contains(
                                                                                             arm(
                                                                                                     a,
-                                                                                                    l))))
+                                                                                                    l,
+                                                                                                    sharedRail))))
                             .toList();
             if (toes.size() != 1) continue;
             var toe = toes.getFirst();
@@ -69,13 +71,13 @@ public final class StationFlanks {
                                                                         .subtract(l.at())
                                                                         .normalize())))
                                 .orElseThrow();
-                p.edits.normal.put(id, arm(toe, straight));
+                p.edits.normal.put(id, arm(toe, straight, sharedRail));
             }
             var a = exits.getFirst();
             var b = exits.getLast();
             boolean n =
                     measured == null
-                            ? p.normal(id).equals(arm(a, toe))
+                            ? p.normal(id).equals(arm(a, toe, sharedRail))
                             : measured.reverse(0, toe.rail(), a.rail()) == p.inverted(id);
             forks.put(id, new Fork(toe, n ? a : b, n ? b : a));
             bySite.put(site, id);
@@ -95,8 +97,13 @@ public final class StationFlanks {
         }
     }
 
-    private static String arm(Leg a, Leg b) {
-        return InterlockingPlan.key(new TreeSet<>(List.of(a.rail(), b.rail())).toString());
+    private static String arm(Leg a, Leg b, boolean sharedRail) {
+        return InterlockingPlan.key(
+                new TreeSet<>(
+                                sharedRail
+                                        ? List.of(a.span(), b.span())
+                                        : List.of(a.rail(), b.rail()))
+                        .toString());
     }
 
     private record End(String point, String reached, List<String> spans) {}

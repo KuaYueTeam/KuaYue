@@ -90,7 +90,7 @@ class MeasuredForkTest {
                                     };
                                 }));
             }
-            var panel = Td5Layout.generate(d, p.plan, Map.of(), Map.of());
+            var panel = Td5Layout.generate(d, p.plan, Map.of(), Map.of(), null, Map.of());
             var junction = panel.junctions().getFirst();
             assertEquals(n, new HashSet<>(junction.exitTips().values()).size());
             assertEquals(2 * n, new HashSet<>(junction.directions()).size());
@@ -122,7 +122,7 @@ class MeasuredForkTest {
             if (exit >= 0) valid++;
         }
         assertEquals(5, valid);
-        var panel = Td5Layout.generate(d, p.plan, Map.of(), Map.of());
+        var panel = Td5Layout.generate(d, p.plan, Map.of(), Map.of(), null, Map.of());
         assertEquals(1, panel.junctions().size());
         assertEquals(5, new HashSet<>(panel.junctions().getFirst().exitTips().values()).size());
         assertEquals(10, new HashSet<>(panel.junctions().getFirst().directions()).size());
@@ -130,12 +130,12 @@ class MeasuredForkTest {
 
     @Test
     void resurveyDoesNotChangeRouteOrMachineKeys() {
-        var bare = InterlockingPlan.build(List.of(draw(0)));
-        var partial = InterlockingPlan.build(List.of(draw(6)));
+        var bare = InterlockingPlan.build(List.of(draw(0)), null);
+        var partial = InterlockingPlan.build(List.of(draw(6)), null);
         var sheet = draw(15);
         sheet.map = SurveyDocumentCodec.rails(SurveyDocumentCodec.rails(sheet.map));
         assertEquals(draw(15).map.forks, sheet.map.forks);
-        var full = InterlockingPlan.build(List.of(sheet));
+        var full = InterlockingPlan.build(List.of(sheet), null);
         assertEquals(0, bare.of(POINTS).size());
         assertEquals(2, partial.of(POINTS).size());
         assertEquals(4, full.of(POINTS).size());

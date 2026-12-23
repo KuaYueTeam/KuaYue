@@ -38,9 +38,24 @@ public final class LkjStatusIndicators {
     private LkjStatusIndicators() {}
 
     public static List<Cell> cells(LkjRouteView route, LkjSettings settings) {
+        return cells(route, settings, false);
+    }
+
+    public static List<Cell> cells(LkjRouteView route, LkjSettings settings, boolean card) {
+        return cells(route, settings, card, false);
+    }
+
+    public static List<Cell> cells(
+            LkjRouteView route, LkjSettings settings, boolean card, boolean unlocked) {
+        return cells(route, settings, card, unlocked, false);
+    }
+
+    public static List<Cell> cells(
+            LkjRouteView route, LkjSettings settings, boolean card, boolean unlocked,
+            boolean departureReady) {
         var operating = route.operatingState();
         boolean bound = route.bound();
-        boolean braking = bound && route.status().equals(LkjMonitorHost.Status.BRAKING.name());
+        var brakes = bound ? route.brakes() : LkjBrakeLights.OFF;
         boolean authorized = operating == LkjRouteView.OperatingState.AUTHORIZED;
         boolean configured = bound && settings.invalidField().isEmpty();
         String category =
@@ -49,18 +64,18 @@ public final class LkjStatusIndicators {
         return List.of(
                 cell("故障", bound && route.status().equals(LkjMonitorHost.Status.FAULT.name()), Palette.RED_YELLOW),
                 cell("降级", operating == LkjRouteView.OperatingState.DEGRADED, Palette.YELLOW_BLUE),
-                dark("紧急"), // No exact host emergency-output field in this display snapshot.
-                cell("常用", braking, Palette.RED_YELLOW),
-                cell("卸载", braking, Palette.YELLOW_BLUE),
-                dark("解锁"), // LKJ unlock control is not implemented.
-                dark("开车"), // Position validity does not establish this cell's lit appearance.
+                cell("紧急", brakes.emergency(), Palette.RED_YELLOW),
+                cell("常用", brakes.service(), Palette.RED_YELLOW),
+                cell("卸载", brakes.unload(), Palette.YELLOW_BLUE),
+                cell("解锁", unlocked, Palette.GREEN_BLUE),
+                cell("开车", bound && departureReady, Palette.GREEN_BLUE),
                 cell("调车", operating == LkjRouteView.OperatingState.SHUNTING, Palette.GREEN_BLUE),
                 cell(
                         authorized ? "有权" : "无权",
                         bound,
                         authorized ? Palette.GREEN_BLUE : Palette.RED_YELLOW),
                 cell(configured ? category : "货本", configured, Palette.GREEN_BLUE),
-                dark("IC卡"),
+                cell("IC卡", card, Palette.GREEN_BLUE),
                 dark("A机"), // No redundant A/B-host switching; independent hosts are not A/B.
                 // Manufacturer TYX-II V1.2 figures 2-7/2-9/2-11: input permission lights
                 // the red/yellow cell; its retained effective number is a separate value.

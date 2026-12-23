@@ -28,13 +28,28 @@ public final class LkjPanels {
         MAINTENANCE,
         CLOCK,
         ROUTE,
-        FILTER,
         MESSAGE
     }
 
-    public record View(Page page, int focus, List<String> values, String message, int flags) {
+    public record View(
+            Page page,
+            int focus,
+            List<String> values,
+            String message,
+            int flags,
+            LkjNoticePanel.Screen notices,
+            LkjSettings.Confirmation confirmation) {
+        public View(Page page, int focus, List<String> values, String message, int flags) {
+            this(page, focus, values, message, flags, LkjNoticePanel.Screen.EMPTY,
+                    LkjSettings.Confirmation.NONE);
+        }
+
         public View {
             values = List.copyOf(values);
+        }
+
+        public boolean showsEquipment() {
+            return confirmation.visible() && equipmentVisibleOn(page);
         }
 
         public static View empty() {
@@ -90,8 +105,31 @@ public final class LkjPanels {
     private List<String> maintenance = Collections.nCopies(12, "");
     private List<String> clock = List.of("", "", "", "", "", "");
 
+    final LkjNoticePanel notices = new LkjNoticePanel(this);
+    LkjSettings.Confirmation confirmation = LkjSettings.Confirmation.NONE;
+
+    Page page() {
+        return page;
+    }
+
+    int focus() {
+        return focus;
+    }
+
+    boolean messageVisible() {
+        return !message.isEmpty();
+    }
+
+    private static boolean equipmentVisibleOn(Page page) {
+        return page == Page.NONE || page == Page.CONDITIONS;
+    }
+
     public View view() {
-        return new View(page, focus, values, message, flags);
+        // Only the three equipment fields on the parameter window are visible on the main page.
+        var fields = equipmentVisibleOn(page) && confirmation.visible()
+                ? List.of(maintenance.get(1), maintenance.get(2), maintenance.get(4))
+                : values;
+        return new View(page, focus, fields, message, flags, notices.screen(), confirmation);
     }
 
     public boolean active() {
@@ -101,6 +139,7 @@ public final class LkjPanels {
     public void open(Page next) {
         startupFileError = false;
         routeContext.clear();
+        notices.reset();
         page = next;
         focus = 0;
         flags = 0;
@@ -183,7 +222,6 @@ public final class LkjPanels {
                     case KEYBOARD, NEEDLE, MILEAGE -> Page.TESTS;
                     case CARD_FILES -> Page.FILES;
                     case SYSTEM_FILES -> Page.SYSTEM_PASSWORD;
-                    case FILTER -> Page.NOTICES;
                     default -> Page.NONE;
                 };
         open(parent);
@@ -195,6 +233,10 @@ public final class LkjPanels {
                 if (page == Page.MESSAGE) open(Page.NONE);
                 else message = "";
             }
+            return;
+        }
+        if (page == Page.NOTICES || page == Page.CURRENT_NOTICE) {
+            notices.key(key, 0, speed != 0, release -> notice("未连接主机"));
             return;
         }
         if (page == Page.KEYBOARD) {
@@ -290,12 +332,6 @@ public final class LkjPanels {
         if (page == Page.SYSTEM_FILES) {
             if (key.equals("1") || key.equals("2")) flags = key.equals("1") ? 0 : 1;
             else if (key.equals("6") || key.equals("7")) notice("未选择文件，未执行文件操作");
-            return;
-        }
-        if (page == Page.NOTICES || page == Page.CURRENT_NOTICE) {
-            if (key.equals("4")) open(Page.FILTER);
-            else if (key.equals("3")) notice("没有可解除的运行揭示");
-            else if (key.equals("2")) flags = 1 - flags;
             return;
         }
         if (page == Page.STATUS && key.matches("[123]")) notice("当前没有可查询的设备数据");

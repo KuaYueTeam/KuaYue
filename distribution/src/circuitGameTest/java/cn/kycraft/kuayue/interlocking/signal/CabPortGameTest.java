@@ -91,7 +91,7 @@ public class CabPortGameTest {
                             train[0] = station[0].getStation().getPresentTrain();
                             helper.assertTrue(train[0] != null, "train assembly");
                             var manager = TrainDeviceManager.getManager(train[0]);
-                            cab[0] = manager.getOrCreateSystem(CabModule.DEVICE);
+                            cab[0] = manager.carriages().getFirst().getOrCreateSystem(CabModule.DEVICE);
                             helper.assertTrue(
                                     !cab[0].cabs().isEmpty(),
                                     "mounted cab discovered without opening UI");
@@ -127,14 +127,12 @@ public class CabPortGameTest {
                                                     .circuit()
                                                     .resolution()
                                                     .controlled()
-                                            && cab[0].beforeSpeed().isEmpty(),
+                                            && TrainDeviceManager.getManager(train[0]).beforeSpeed().isEmpty(),
                                     "TCS owns execution; cab cannot return a speed");
-                            var tag = new CompoundTag();
-                            cab[0].write(tag);
-                            var restored =
-                                    CabModule.DEVICE.create(
-                                            TrainDeviceManager.getManager(train[0]));
-                            restored.read(tag);
+                            var owner = TrainDeviceManager.getManager(train[0]).carriages().getFirst();
+                            var tag = owner.store().write().getCompound(CabModule.DEVICE.id().toString());
+                            var restored = new CabDevice(owner);
+                            restored.loadCarriage(tag);
                             helper.assertTrue(
                                     restored.state(cabId[0]).power == 8
                                             && restored.state(cabId[0]).brakeI == 0

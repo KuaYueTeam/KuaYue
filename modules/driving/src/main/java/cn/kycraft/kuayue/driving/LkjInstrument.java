@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.driving;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.ItemStack;
+import cn.kycraft.kuayue.storage.Workstation;
+import cn.kycraft.kuayue.driving.card.LkjCardItem;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.*;
@@ -11,11 +14,53 @@ public final class LkjInstrument implements InstrumentRuntime {
     private final LkjDisplayState state = new LkjDisplayState();
     private final LkjSession session = state.session;
     private Context context;
+    private final DisplayReader reader = new DisplayReader();
+
+    /** Keep the entire card stack, including custom names, in this removable display. */
+    private static final class DisplayReader implements Workstation.Reader {
+        CompoundTag saved;
+        ItemStack stack = ItemStack.EMPTY;
+        long revision;
+        public long revision() { return revision; }
+        public boolean connected() { return true; }
+        public ItemStack card() { return stack; }
+
+        void load(ServerPlayer player) {
+            if (saved != null && stack.isEmpty())
+                stack = ItemStack.parseOptional(player.registryAccess(), saved);
+        }
+    }
+
+    public boolean cardInserted() { return reader.saved != null; }
+
+    private void exchangeCard(ServerPlayer player) {
+        var menu = player.containerMenu;
+        var carried = menu.getCarried();
+        reader.load(player);
+        if (cardInserted()) {
+            if (!carried.isEmpty() || reader.stack.isEmpty()) return;
+            menu.setCarried(reader.stack);
+            reader.saved = null;
+            reader.stack = ItemStack.EMPTY;
+        } else {
+            if (!(carried.getItem() instanceof LkjCardItem) || carried.getCount() != 1) return;
+            LkjCardItem.identity(carried, true);
+            reader.saved = (CompoundTag) carried.save(player.registryAccess());
+            reader.stack = carried;
+            menu.setCarried(ItemStack.EMPTY);
+        }
+        if (!cardInserted()) session.cardRemoved();
+        reader.revision++;
+        session.epoch++;
+        session.maintenance.changedCard(player, reader);
+        menu.broadcastChanges();
+    }
 
     private static final class Observer {
         final LkjCurveSync.Sender sender = new LkjCurveSync.Sender();
         LkjDisplayData.View view;
         CompoundTag payload;
+        boolean historySent;
         long epoch = -1;
         List<UUID> hosts = List.of();
     }
@@ -24,6 +69,7 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public LkjInstrument(UUID id, CompoundTag data) {
         this.id = id;
+        if (data.contains("Card", net.minecraft.nbt.Tag.TAG_COMPOUND)) reader.saved = data.getCompound("Card").copy();
         if (data.hasUUID("Host")) state.displayHostId = data.getUUID("Host");
     }
 
@@ -35,7 +81,7 @@ public final class LkjInstrument implements InstrumentRuntime {
         return id;
     }
 
-    private cn.kycraft.lattice.create.content.train.device.TrainDeviceManager manager() {
+    private cn.kycraft.lattice.create.content.train.device.CarriageDeviceManager manager() {
         return context == null ? null : context.manager();
     }
 
@@ -100,6 +146,10 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public void action(ServerPlayer player, String action, int value) {
         now = player.level().getGameTime();
+        if ("lkj_card_slot".equals(action)) {
+            exchangeCard(player);
+            return;
+        }
         var before = interactionContext();
         apply(player, action, value);
         if (!before.equals(interactionContext()) || action.equals("confirm")) session.epoch++;
@@ -117,8 +167,8 @@ public final class LkjInstrument implements InstrumentRuntime {
                 var manager = manager();
                 if (manager == null) return;
                 var system = manager.getSystem(MonitorModule.DEVICE);
-                if (system != null && system.host(location().carriageId(), id) != null) {
-                    var target = system.host(location().carriageId(), id);
+                var target = system == null ? null : system.host(location().carriageId(), id);
+                if (target != null) {
                     if (!target.deviceError(deviceId()).isEmpty()) {
                         session.panels.notice(target.deviceError(deviceId()));
                         return;
@@ -155,20 +205,68 @@ public final class LkjInstrument implements InstrumentRuntime {
                     () -> request(LkjHostEvents.Action.RESTART, 0, List.of()));
             return;
         }
-        if (action.equals("store")) {
+        state.display.syncNotices(now);
+        if (!session.panels.messageVisible()
+                && (session.page == LkjSession.Page.MAIN || session.pendingCount >= 0)
+                && session.panels.notices.key(
+                        action,
+                        value,
+                        host != null && !host.stoppedForMaintenance(),
+                        change -> state.display.releaseNotice(change, now))) return;
+        if (action.equals("resetBreak") && session.page == LkjSession.Page.MAIN
+                && !session.panels.active()) {
+            request(LkjHostEvents.Action.RELEASE_BRAKE, 0, List.of());
+            return;
+        }
+        if (action.equals("settings")
+                && !session.panels.active()
+                && session.page == LkjSession.Page.MAIN
+                && cardInserted()) {
+            try {
+                reader.load(player);
+                var card =
+                        cn.kycraft.kuayue.driving.card.LkjCardService.readDuty(
+                                player.server,
+                                cn.kycraft.kuayue.driving.card.BoundItemSlot.bind(reader));
+                if (card != null) {
+                    String error =
+                            host != null && !host.stoppedForMaintenance()
+                                    ? "停车后方可读卡"
+                                    : maintenanceError(host);
+                    if (!error.isEmpty()) throw new IllegalArgumentException(error);
+                    session.key(action, monitoringState());
+                    session.duty = card;
+                    session.draft = card.duty().settings();
+                    session.focus(LkjSettings.Field.SPEED_CLASS.ordinal());
+                    return;
+                }
+            } catch (Exception e) {
+                session.panels.open(LkjPanels.Page.MESSAGE);
+                session.panels.notice(
+                        e instanceof IllegalArgumentException
+                                        && e.getMessage() != null
+                                        && e.getMessage().length() < 64
+                                ? e.getMessage()
+                                : "出勤卡读取失败");
+                return;
+            }
+        }
+        if (action.equals("store")
+                && !session.panels.active()
+                && session.page == LkjSession.Page.MAIN) {
             openMaintenance(player);
             return;
         }
         if (action.equals("activate")) {
             session.focus(value);
             apply(player, "confirm", 0);
-        } else if (action.equals("confirm")
+        } else if (!session.panels.active()
                 && session.page == LkjSession.Page.SETTINGS
-                && session.focus == 24) {
+                && (action.equals("settings") || action.equals("confirm") && session.focus == 24)) {
             var invalid = session.draft.invalidField();
             session.invalid = invalid.isPresent();
             if (invalid.isPresent()) session.focus = invalid.get().ordinal();
-            else request(LkjHostEvents.Action.SETTINGS, 0, session.draft.values());
+            else state.display.submit(session, now);
         } else if (session.panels.view().page() == LkjPanels.Page.ROUTE
                 && action.equals("confirm")) {
             try {
@@ -215,9 +313,10 @@ public final class LkjInstrument implements InstrumentRuntime {
                 }
             }
         } else if (action.equals("choice")) {
-            if (session.selecting && session.focus < LkjSettings.Field.values().length) {
+            if (session.selecting && LkjSession.fieldIndex(session.focus) >= 0) {
                 session.draft.set(
-                        LkjSettings.Field.values()[session.focus], Integer.toString(value));
+                        LkjSettings.Field.values()[LkjSession.fieldIndex(session.focus)],
+                        Integer.toString(value));
                 session.selecting = false;
             }
         } else if (action.equals("panel_focus")) session.panels.focus(value);
@@ -225,6 +324,7 @@ public final class LkjInstrument implements InstrumentRuntime {
         else {
             session.speed = observedSpeed();
             session.key(action, monitoringState());
+            if (session.page != LkjSession.Page.SETTINGS) session.duty = null;
             if (session.panels.view().page() == LkjPanels.Page.SYSTEM_FILES)
                 openMaintenance(player);
         }
@@ -247,7 +347,8 @@ public final class LkjInstrument implements InstrumentRuntime {
             session.panels.notice(error);
             return;
         }
-        session.maintenance.open(player, host.fileArea());
+        reader.load(player);
+        session.maintenance.open(player, host.fileArea(), reader);
         session.maintenance.operationError(() -> maintenanceError(host));
         session.maintenance.target(
                 () ->
@@ -259,14 +360,17 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public CompoundTag snapshot(ServerPlayer player) {
         now = player.level().getGameTime();
+        state.display.syncNotices(now);
         var view =
                 LkjDisplayData.View.of(
                         monitoringState(), session, context != null, observedSpeed());
         view =
-                new LkjDisplayData.View(view.dashboard(), state.display.curve())
-                        .withDisplay(
-                                state.display.route().withCorrection(state.display.correction(now)),
-                                session.maintenance.view());
+                new LkjDisplayData.View(
+                        view.dashboard(),
+                        state.display.curve(),
+                        state.display.route().withCorrection(state.display.correction(now)),
+                        session.maintenance.view(),
+                        state.display.history());
         var observer = observers.computeIfAbsent(player.getUUID(), key -> new Observer());
         var hosts =
                 context == null
@@ -275,18 +379,23 @@ public final class LkjInstrument implements InstrumentRuntime {
                                 .stream()
                                 .map(LkjMonitorHost::id)
                                 .toList();
-        if (view.equals(observer.view) && epoch() == observer.epoch && hosts.equals(observer.hosts))
+        // A cached instrument can be re-sent when only another cab control changes. Replace
+        // the initial history window with a cursor-only packet before caching at rest.
+        if (!observer.historySent && view.equals(observer.view)
+                && epoch() == observer.epoch && hosts.equals(observer.hosts))
             return observer.payload.copy();
         var buffer =
                 new net.minecraft.network.RegistryFriendlyByteBuf(
                         io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
         try {
-            LkjDisplayData.write(
-                    buffer, new LkjDisplayData.Snapshot(0, view, observer.sender, epoch()));
+            var snapshot = new LkjDisplayData.Snapshot(0, view, observer.sender, epoch());
+            LkjDisplayData.write(buffer, snapshot);
+            observer.historySent = !snapshot.history().additions().isEmpty();
             var bytes = new byte[buffer.readableBytes()];
             buffer.readBytes(bytes);
             var tag = new CompoundTag();
             tag.putByteArray("View", bytes);
+            tag.putBoolean("Card", cardInserted());
             var rows = new net.minecraft.nbt.ListTag();
             for (var host : hosts) {
                 var row = new CompoundTag();
@@ -306,6 +415,7 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public CompoundTag save() {
         var data = new CompoundTag();
+        if (cardInserted()) data.put("Card", reader.saved.copy());
         if (state.displayHostId != null) data.putUUID("Host", state.displayHostId);
         return data;
     }
@@ -342,4 +452,6 @@ public final class LkjInstrument implements InstrumentRuntime {
                 ? Status.offline()
                 : new Status(Lamp.READY, host.displayStatus(), Long.MIN_VALUE);
     }
+    @Override public void refresh(Context context) { connect(context); }
+
 }

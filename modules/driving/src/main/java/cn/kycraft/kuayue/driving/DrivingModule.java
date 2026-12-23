@@ -26,7 +26,8 @@ public final class DrivingModule {
     }
 
     private void insulatedPassage(InsulatorPassageEvent event) {
-        var monitor = event.train().getSystem(MonitorModule.DEVICE);
+        var car = event.train().findCarriage(event.axle().carriageId());
+        var monitor = car == null ? null : car.getSystem(MonitorModule.DEVICE);
         if (monitor != null) monitor.insulatedPassage(event.axle(), event.joint());
     }
 }

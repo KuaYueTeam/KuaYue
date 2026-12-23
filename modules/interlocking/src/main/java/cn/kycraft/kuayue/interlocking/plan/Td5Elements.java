@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.interlocking.plan;
 
-import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key;
@@ -25,7 +24,9 @@ final class Td5Elements {
     private final List<Rack> racks = new ArrayList<>();
 
     private record Rack(
-            boolean right,
+            SwitchZones.SwitchZone zone,
+            int slot,
+            int count,
             List<List<Fork>> groups,
             boolean la,
             boolean da,
@@ -64,27 +65,18 @@ final class Td5Elements {
             groups.add(order.compare(f, g) <= 0 ? List.of(f, g) : List.of(g, f));
         }
         groups.sort(Comparator.comparing(g -> g.getFirst(), order));
+        var zones = SwitchZones.decompose(p.plan, p.area, "", p::u);
         int max = 0;
-        for (boolean right : new boolean[] {false, true}) {
+        var active = new ArrayList<Rack>();
+        for (var zone : zones) {
             var here =
                     groups.stream()
                             .filter(
                                     gs ->
-                                            (gs.stream()
-                                                                    .mapToDouble(
-                                                                            g ->
-                                                                                    p.u(
-                                                                                            p
-                                                                                                    .vertices
-                                                                                                    .get(
-                                                                                                            g
-                                                                                                                    .node())))
-                                                                    .average()
-                                                                    .orElseThrow()
-                                                            > p.center)
-                                                    == right)
+                                            gs.stream()
+                                                    .anyMatch(g -> zone.points().contains(g.id())))
                             .toList();
-            var sig = p.signals.stream().filter(g -> (g.u() > p.center) == right).toList();
+            var sig = p.signals.stream().filter(g -> zone.signals().contains(g.id())).toList();
             if (here.isEmpty() && sig.isEmpty()) continue;
             boolean la = sig.stream().anyMatch(Head::la),
                     da = sig.stream().anyMatch(Head::da),
@@ -105,14 +97,30 @@ final class Td5Elements {
             int bottom =
                     (la || da ? 5 : 0) + 3 + (here.isEmpty() ? 0 : 1) + (entry ? 1 + guides.size() : 0);
             max = Math.max(max, Math.max(top, bottom));
-            racks.add(new Rack(right, here, la, da, entry, guides, top, bottom));
+            active.add(new Rack(zone, 0, 0, here, la, da, entry, guides, top, bottom));
         }
-        return 2 * (max + 2);
+        int count = active.size();
+        for (int i = 0; i < count; i++) {
+            var r = active.get(i);
+            racks.add(
+                    new Rack(
+                            r.zone,
+                            i,
+                            count,
+                            r.groups,
+                            r.la,
+                            r.da,
+                            r.entry,
+                            r.guides,
+                            r.top,
+                            r.bottom));
+        }
+        return count == 0 ? 0 : count * (max + 2);
     }
 
     private boolean controlsEntry(Head g) {
         var device = p.plan.devices.get(g.id());
-        return p.doc.stationId() != null
+        return p.plan.areaKinds.get(p.area) == InterlockingPlan.AreaKind.STATION
                 && device != null
                 && p.area.equals(device.area())
                 && !p.plan.external.contains(g.id());
@@ -133,17 +141,25 @@ final class Td5Elements {
     }
 
     private double x(Rack r, int i, int n) {
-        double col = (p.width / 2 - n) / 2 + i + .5;
-        return r.right ? p.width - col : col;
+        if (r.count <= 1) return (p.width - n) / 2.0 + i + .5;
+        if (r.count == 2) {
+            double col = (p.width / 2.0 - n) / 2.0 + i + .5;
+            return r.slot == 1 ? p.width - col : col;
+        }
+        double slotWidth = (double) p.width / r.count;
+        return r.slot * slotWidth + (slotWidth - n) / 2.0 + i + .5;
     }
 
     private void aux(Rack r, int i, boolean top, String code, String label, Hue hue) {
-        var q = new XY(x(r, i, top ? r.top : r.bottom), top ? 2.5 : p.height - 1.5);
+        var q =
+                new XY(
+                        x(r, i, top ? r.top : r.bottom),
+                        top ? 2.5 : p.height - p.blockRows - 1.5);
         labels.add(new Label(label, q.shift(0, -.78), 7));
-        String title = (r.right ? "东" : "西") + "咽喉 " + code;
-        if (code.equals("YZSA") || code.equals("TCA"))
-            maintained(title, title + " " + label, q, hue, 6.1);
-        else button(p.area, title, title + " " + label, q, hue, 6.1);
+        String key = r.zone.id() + " " + code;
+        String title = r.zone.name() + " " + code + " " + label;
+        if (code.equals("YZSA") || code.equals("TCA")) maintained(key, title, q, hue, 6.1);
+        else button(p.area, key, title, q, hue, 6.1);
     }
 
     private void maintained(String code, String title, XY q, Hue hue, double radius) {
@@ -158,10 +174,14 @@ final class Td5Elements {
     }
 
     private void auxLamp(Rack r, int i, boolean top, String code, String label, Hue hue) {
-        var q = new XY(x(r, i, top ? r.top : r.bottom), top ? 2.5 : p.height - 1.5);
+        var q =
+                new XY(
+                        x(r, i, top ? r.top : r.bottom),
+                        top ? 2.5 : p.height - p.blockRows - 1.5);
         labels.add(new Label(label, q.shift(0, -.78), 7));
-        String title = (r.right ? "东" : "西") + "咽喉 " + code;
-        lamp(p.area, title, title + " " + label, q, hue, 3);
+        String key = r.zone.id() + " " + code;
+        String title = r.zone.name() + " " + code + " " + label;
+        lamp(p.area, key, title, q, hue, 3);
     }
 
     private void instruments(Rack r) {
@@ -193,25 +213,36 @@ final class Td5Elements {
             button(id, "CA", label + " CA", new XY(x, 2.5), WHITE, 6.15);
             maintained(id, "lock", label + " 单锁", new XY(x, 3.5), RED, 6.15);
         }
+        String zPrefix = r.zone.id() + " ";
+        String zTitle = r.zone.name() + " ";
         if (!r.groups.isEmpty()) {
             aux(r, i + 1, true, "ZFA", "总反位", YELLOW);
             aux(r, i + 2, true, "ZDA", "总定位", GREEN);
             double jx = x(r, i + 3, r.top);
-            var side = (r.right ? "东" : "西") + "咽喉 ";
             labels.add(new Label("挤岔", new XY(jx, 1.26), 7));
-            lamp(p.area, side + "JCJ", side + "JCJ 挤岔报警", new XY(jx, 1.7), RED, 2.8);
-            button(p.area, side + "JCA", side + "JCA 挤岔切铃", new XY(jx, 2.5), WHITE, 6.1);
+            lamp(p.area, zPrefix + "JCJ", zTitle + "JCJ 挤岔报警", new XY(jx, 1.7), RED, 2.8);
+            button(p.area, zPrefix + "JCA", zTitle + "JCA 挤岔切铃", new XY(jx, 2.5), WHITE, 6.1);
         }
         if (r.la || r.da) {
             labels.add(new Label("进路排列", new XY(x(r, r.top - 2, r.top), 2.5), 7));
-            var title = (r.right ? "东" : "西") + "咽喉 进路排列";
-            lamp(p.area, title, title, new XY(x(r, r.top - 1, r.top), 2.5), RED, 3);
-            var side = (r.right ? "东" : "西") + "咽喉 ";
+            lamp(p.area, zPrefix + "进路排列", zTitle + "进路排列", new XY(x(r, r.top - 1, r.top), 2.5), RED, 3);
             labels.add(new Label("主灯丝断丝", new XY(x(r, r.top - 2, r.top), 3.5), 7));
             var centre = new XY(x(r, r.top - 1, r.top), 3.5);
-            double offset = r.right ? -.22 : .22;
-            lamp(p.area, side + "DSD", side + "DSD 主灯丝断丝", centre.shift(-offset, 0), RED, 3);
-            maintained(side + "DSA", side + "DSA 切断断丝报警", centre.shift(offset, 0), RED, 5.6);
+            boolean mirrorRight = r.count > 1 && r.slot == r.count - 1;
+            double offset = mirrorRight ? -.22 : .22;
+            lamp(
+                    p.area,
+                    zPrefix + "DSD",
+                    zTitle + "DSD 主灯丝断丝",
+                    centre.shift(-offset, 0),
+                    RED,
+                    3);
+            maintained(
+                    zPrefix + "DSA",
+                    zTitle + "DSA 切断断丝报警",
+                    centre.shift(offset, 0),
+                    RED,
+                    5.6);
         }
         i = 0;
         if (r.la || r.da) {
@@ -229,7 +260,7 @@ final class Td5Elements {
         aux(r, i++, false, "ZFDA", "电源切换", WHITE);
         if (r.entry) {
             for (var g : r.guides) {
-                var q = new XY(x(r, i++, r.bottom), p.height - 1.5);
+                var q = new XY(x(r, i++, r.bottom), p.height - p.blockRows - 1.5);
                 labels.add(new Label(g.label() + "引导", q.shift(0, -.78), 7));
                 button(g.id(), "YA", g.label() + " YA 引导按钮", q, WHITE, 6.1);
             }
@@ -570,12 +601,80 @@ final class Td5Elements {
                     "绝缘区段 " + p.plan.devices.get(dark.iterator().next()).title() + " 没有可见光窗");
     }
 
+    private void blocks() {
+        if (p.blockModes.isEmpty()) return;
+        int n = p.blockModes.size();
+        double slotWidth = (double) p.width / n;
+        double y = p.height - 1.8;
+        int idx = 0;
+        for (var entry : p.blockModes.entrySet()) {
+            String gateId = entry.getKey();
+            var kind = entry.getValue();
+            String source = "block/" + gateId;
+            String gateName = p.names.getOrDefault(gateId, p.plan.devices.get(gateId).title());
+            double cx = (idx + 0.5) * slotWidth;
+            labels.add(
+                    new Label(
+                            p.plan.signals.get(gateId).withDirection(gateName)
+                                    + (kind.d64() ? " 64D闭塞" : kind.send() ? " 64F 发车" : " 64F 接车")
+                                    + (kind.axle() && !kind.d64() ? " 仅监测，须人工复原" : ""),
+                            new XY(cx, y - 1.35),
+                            7));
+            if (kind.d64()) {
+                if (kind != BlockKind.STATION) {
+                    button(source, "BSA", gateName + " 闭塞", new XY(cx - 2.4, y), GREEN, 5.8);
+                    labels.add(new Label("闭塞", new XY(cx - 2.4, y - .72), 6));
+                }
+                button(source, "FUA", gateName + " 复原", new XY(cx - 1.2, y), YELLOW, 5.8);
+                labels.add(new Label("复原", new XY(cx - 1.2, y - .72), 6));
+                button(source, "SGA", gateName + " 事故(铅封)", new XY(cx, y), RED, 5.8);
+                labels.add(new Label("事故·铅封", new XY(cx, y - .72), 6));
+                lamp(source, "JBD_Y", gateName + " 接车黄", new XY(cx + 1.0, y - .4), YELLOW, 3.6);
+                lamp(source, "JBD_G", gateName + " 接车绿", new XY(cx + 1.6, y - .4), GREEN, 3.6);
+                lamp(source, "JBD_R", gateName + " 接车红", new XY(cx + 2.2, y - .4), RED, 3.6);
+                lamp(source, "FBD_Y", gateName + " 发车黄", new XY(cx + 1.0, y + .4), YELLOW, 3.6);
+                lamp(source, "FBD_G", gateName + " 发车绿", new XY(cx + 1.6, y + .4), GREEN, 3.6);
+                lamp(source, "FBD_R", gateName + " 发车红", new XY(cx + 2.2, y + .4), RED, 3.6);
+                lamp(source, "JGD", gateName + " 接近/电铃", new XY(cx + 3.0, y), RED, 4.0);
+            } else {
+                button(
+                        source,
+                        kind.send() ? "YGA" : "FUA",
+                        gateName + (kind.send() ? " 发车预告" : " 人工到达复原"),
+                        new XY(cx - 1.4, y),
+                        kind.send() ? GREEN : YELLOW,
+                        5.8);
+                labels.add(new Label(kind.send() ? "预告" : "复原", new XY(cx - 1.4, y - .72), 6));
+                lamp(source, "OPEN", gateName + " 开通", new XY(cx, y), GREEN, 4.2);
+                labels.add(new Label(kind.send() ? "开通" : "空闲", new XY(cx, y - .72), 6));
+                lamp(source, "LOCKED", gateName + " 占用", new XY(cx + 1.4, y), RED, 4.2);
+                labels.add(new Label("占用", new XY(cx + 1.4, y - .72), 6));
+            }
+            if (kind.axle()) {
+                double base = y;
+                y -= 2.4;
+                lamp(source, "BAND_R", gateName + " 计轴红", new XY(cx - 2.3, y), RED, 4.2);
+                lamp(source, "BAND_W", gateName + " 计轴白", new XY(cx - 1.4, y), WHITE, 4.2);
+                if (kind == BlockKind.STATION)
+                    lamp(source, "FQD", gateName + " 发车方向", new XY(cx - 0.5, y), GREEN, 4.2);
+                if (kind == BlockKind.STATION)
+                    lamp(source, "JQD", gateName + " 接车方向", new XY(cx + 0.4, y), YELLOW, 4.2);
+                lamp(source, "GZD", gateName + " 故障告警", new XY(cx + 1.3, y), RED, 4.2);
+                button(source, "FLA", gateName + " 复零", new XY(cx + 2.4, y), YELLOW, 5.8);
+                labels.add(new Label("复零", new XY(cx + 2.4, y - .72), 6));
+                y = base;
+            }
+            idx++;
+        }
+    }
+
     Td5Layout finish() {
         for (var f : p.forks) junction(f);
         signals();
         for (var r : racks) instruments(r);
         stocks();
         strips();
+        blocks();
         return new Td5Layout(
                 p.area, p.width, p.height, elements, strips, fixtures, labels, junctions, cuts);
     }

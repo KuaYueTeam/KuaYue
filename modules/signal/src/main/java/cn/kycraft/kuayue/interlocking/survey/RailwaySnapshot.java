@@ -12,7 +12,20 @@ public record RailwaySnapshot(List<Area> areas) {
         areas = List.copyOf(areas);
     }
 
-    public record Line(UUID id, String name) {}
+    public record Line(UUID id, String name, UUID approvalId, String approvalName) {
+        public Line {
+            name = name == null ? "" : name;
+            approvalName = approvalName == null ? "" : approvalName;
+        }
+
+        public UUID directionKey() {
+            return approvalId != null ? approvalId : id;
+        }
+
+        public String directionName() {
+            return approvalName.isBlank() ? name : approvalName;
+        }
+    }
 
     public record Location(UUID id, String name, Point point, boolean pending, UUID stockId) {}
 
@@ -34,7 +47,6 @@ public record RailwaySnapshot(List<Area> areas) {
             List<Leg> path,
             List<Location> waypoints,
             List<Location> centres,
-            boolean decreasing,
             Set<Double> mileageBreaks,
             PaperMileage mileage,
             List<Mark> marks,
@@ -65,5 +77,9 @@ public record RailwaySnapshot(List<Area> areas) {
         }
     }
 
-    public record Part(Area document, Route source) {}
+    /** Resolved routes retain verified successors, including explicit changes of passage number. */
+    public record Part(Area document, Route source, Optional<Set<UUID>> successors) {
+        public Part(Area document, Route source) { this(document, source, Optional.empty()); }
+        public Part { successors = successors.map(Set::copyOf); }
+    }
 }

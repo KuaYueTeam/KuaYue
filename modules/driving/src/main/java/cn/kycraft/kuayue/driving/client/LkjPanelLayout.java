@@ -14,7 +14,8 @@ final class LkjPanelLayout {
 
     static void drawNative(GuiGraphics g, LkjDisplayData.View cab) {
         var v = cab.panels();
-        if (v.page() == LkjPanels.Page.NONE) return;
+        if (v.page() == LkjPanels.Page.NONE && v.notices().mode() == LkjNoticePanel.Mode.NONE)
+            return;
         g.pose().pushPose();
         g.pose().translate(0, 0, 10);
         switch (v.page()) {
@@ -25,11 +26,6 @@ final class LkjPanelLayout {
             case SETTINGS_QUERY -> {} // Original parameter form is reused by CabLayout.
             case TESTS, NEEDLE, MILEAGE -> {
                 conditions(g);
-                fill(g, 192, 87, 320, 100, BLUE);
-                border(g, 192, 87, 320, 100, WHITE);
-                text(g, "司机号:--   车 次:--", 200, 99, 20, WHITE);
-                text(g, "区段号:--   车站号:--", 200, 129, 20, WHITE);
-                text(g, "总重:-- 辆数:-- 计长:--", 200, 159, 20, WHITE);
                 window(g, "库内测试", 187, 188, 350, 240);
                 text(g, "请选择试验项目：", 203, 218, 20, BLUE);
                 for (int i = 0; i < 10; i++)
@@ -67,14 +63,10 @@ final class LkjPanelLayout {
             case SYSTEM_PASSWORD, MAINTENANCE_PASSWORD -> password(g, v);
             case CLOCK -> clock(g, v);
             case ROUTE -> route(g, v);
-            case FILTER -> {
-                window(g, "揭示筛选", 200, 180, 400, 230);
-                text(g, "当前没有可筛选的运行揭示", 225, 250, 20, BLACK);
-                button(g, "0 返回", 320, 350, 150, 32, true);
-            }
             case MESSAGE -> {}
             default -> {}
         }
+        LkjNoticeLayout.dialog(g, cab);
         if (!v.message().isEmpty()) message(g, v.message(), 800, 600);
         g.pose().popPose();
     }
@@ -83,19 +75,29 @@ final class LkjPanelLayout {
         window(g, v.page() == LkjPanels.Page.NOTICES ? "全部揭示查询" : "当前揭示查询", 0, 0, 800, 600);
         text(g, "共有揭示[", 376, 4, 22, WHITE);
         fill(g, 469, 3, 69, 23, 0xff00a800);
-        text(g, "0", 484, 4, 22, WHITE);
+        text(g, "" + v.notices().count(), 484, 4, 22, WHITE);
         text(g, "]条", 539, 4, 22, WHITE);
         String[] labels = {"序号", "工务线路名", "行别", "位置", "起止日期", "起止时间", "客限", "货限"};
-        int[] xs = {0, 49, 175, 221, 456, 571, 687, 739, 792};
+        int[] xs = {4, 51, 176, 225, 458, 574, 688, 741, 795};
         fill(g, 2, 59, 790, 440, WHITE);
         for (int i = 0; i < 8; i++) {
             bevel(g, xs[i], 31, xs[i + 1] - xs[i], 27, false);
             centered(g, labels[i], xs[i] + 3, 34, xs[i + 1] - xs[i] - 6, 20, BLACK);
         }
         for (int y = 59; y <= 499; y += 22) fill(g, 2, y, 790, 1, SHADOW);
+        LkjNoticeLayout.rows(g, v.notices(), xs);
         scroll(g, 2, 512, 790);
-        String[] actions = {"6 下页", "5 上页", "4 筛选", "3 解除", "2 切换", "1 选择", "0 返回"};
-        for (int i = 0; i < 7; i++) button(g, actions[i], 105 + i * 92, 538, 86, 29, i == 6);
+        String[] actions = {"6 下页", "5 上页", "4 筛选", "3 解锁", "2 切换", "1 选择", "0 返回"};
+        for (int i = 0; i < 7; i++)
+            button(
+                    g,
+                    actions[i],
+                    105 + i * 92,
+                    538,
+                    86,
+                    29,
+                    v.notices().mode() == LkjNoticePanel.Mode.NONE
+                            && i == 6 - v.notices().button());
         fill(g, 50, 574, 110, 21, WHITE);
         text(g, "正常揭示", 57, 575, 20, BLACK);
         fill(g, 162, 574, 110, 21, SELECT);
@@ -117,7 +119,7 @@ final class LkjPanelLayout {
     }
 
     private static void conditions(GuiGraphics g) {
-        int x = 560, y = 80;
+        int x = 560, y = 81;
         fill(g, x, y, 188, 200, BLUE);
         border(g, x, y, 188, 200, WHITE);
         String[] names = {"柴油机转速", "列车管压力", "制动缸压力", "均衡风缸1", "均衡风缸2"};
@@ -135,7 +137,8 @@ final class LkjPanelLayout {
         border(g, x + 91, y + 149, 45, 24, WHITE);
         border(g, x + 136, y + 149, 46, 24, WHITE);
         text(g, "通道速度", x + 3, y + 176, 20, WHITE);
-        text(g, "-- -- --", x + 96, y + 176, 18, WHITE);
+        for (int i = 0; i < 3; i++)
+            centered(g, "--", x + 93 + i * 30, y + 176, 29, 17, WHITE);
     }
 
     private static void maintenance(GuiGraphics g, LkjPanels.View v) {
@@ -395,6 +398,7 @@ final class LkjPanelLayout {
             send.accept("confirm", 0);
             return;
         }
+        if (LkjNoticeLayout.click(x, y, v.notices(), send)) return;
         switch (v.page()) {
             case MAINTENANCE, MAINTENANCE_QUERY -> {
                 for (int i = 0; i < 12; i++)
@@ -442,6 +446,7 @@ final class LkjPanelLayout {
                 if (inside(x, y, 394, 322, 49, 32)) send.accept("confirm", 0);
             }
             case CURRENT_NOTICE, NOTICES -> {
+                if (inside(x, y, 2, 59, 790, 440)) send.accept("panel_focus", (int) (y - 59) / 22);
                 for (int i = 0; i < 7; i++)
                     if (inside(x, y, 105 + i * 92, 538, 86, 29)) send.accept("" + (6 - i), 0);
             }

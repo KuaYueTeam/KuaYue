@@ -1,6 +1,11 @@
 package cn.kycraft.kuayue.driving.card;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import static cn.kycraft.kuayue.driving.card.IckglPaint.*;
+
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
+import cn.kycraft.kuayue.driving.client.OfficeIcon;
 
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
@@ -22,11 +27,16 @@ import java.util.function.Consumer;
 
 /** S70 main/screen-card windows and S71 notice editor. No cross-depot software is mixed in. */
 final class IckglLayout {
+    private static final net.minecraft.resources.ResourceLocation BACKDROP =
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
+                    "kuayue", "textures/gui/office/railway.png");
+
     enum Page {
         MAIN,
         SCREEN_CARD,
         NOTICES,
-        CARD_INFO
+        CARD_INFO,
+        DUTY
     }
 
     final IckglSession session;
@@ -34,13 +44,15 @@ final class IckglLayout {
     final int width, height;
     final float fontSize;
     final UIElement root = new UIElement(),
-            desktop = new cn.kycraft.kuayue.driving.client.render.SupersampledPanel("card"),
+            desktop = new cn.kycraft.kuayue.client.ui.SupersampledPanel("card"),
             content = new UIElement();
     private final UIElement modal = new UIElement();
     private boolean modalVisible;
     private NoticeGrid grid;
     private List<IckglNotice> inspectedNotices = List.of();
     private boolean inspected;
+    private DutyForm form;
+    private int seen = -1;
     private int selectedDisk, selectedCard;
     private float scale = 1, offsetX, offsetY;
 
@@ -67,7 +79,7 @@ final class IckglLayout {
         switch (page) {
             case MAIN -> main();
             case SCREEN_CARD -> screenCard();
-            case NOTICES, CARD_INFO -> notices();
+            case NOTICES, CARD_INFO, DUTY -> notices();
         }
         at(desktop, modal, 0, 0, width, height);
         modal.style(s -> s.zIndex(100));
@@ -84,9 +96,11 @@ final class IckglLayout {
                 root,
                 List.of(),
                 size -> {
-                    scale = Math.min(size.width / (float) width, size.height / (float) height);
-                    offsetX = (size.width - width * scale) / 2;
-                    offsetY = (size.height - height * scale) / 2;
+                    var screen = ComputerSkin.Monitor.fit(size.width, size.height, width, height, false);
+                    scale = screen.scale();
+                    offsetX = screen.x();
+                    offsetY = screen.y();
+                    paint(root, p -> screen.draw(p.g));
                     desktop.layout(l -> l.left(offsetX).top(offsetY));
                     desktop.transform(t -> t.pivot(0, 0).scale(scale));
                     return size;
@@ -99,12 +113,22 @@ final class IckglLayout {
                 p -> {
                     p.title(
                             I18n.get(
-                                    "screen.kuayue.card.ic_card_management_and_transfer_henan_thinker"), width, height, 24);
-                    p.fill(3, 88, 646, 383, TEAL);
-                    IckglGlyphs.LOGO.draw(p, 24, 133);
+                                    "screen.kuayue.card.ic_card_management_and_transfer_henan_thinker"),
+                            width,
+                            height,
+                            24);
+                    p.g.blit(BACKDROP, 3, 88, 646, 383, 0, 0, 323, 192, 323, 192);
                     p.bevel(3, 471, 646, 16, true);
                     p.fit(I18n.get("screen.kuayue.card.version_4_1_0_0"), 5, 474, 190, BLACK);
-                    p.fit("2015-07-02   13:05:13", 201, 474, 246, BLACK);
+                    p.fit(
+                            RailwayClock.now()
+                                    .format(
+                                            java.time.format.DateTimeFormatter.ofPattern(
+                                                    "yyyy-MM-dd   HH:mm:ss")),
+                            201,
+                            474,
+                            246,
+                            BLACK);
                     p.fill(198, 473, 1, 12, SHADOW);
                     p.fill(447, 473, 1, 12, SHADOW);
                 });
@@ -120,6 +144,7 @@ final class IckglLayout {
         int[] mx = {7, 55, 123, 171, 219, 268};
         for (int i = 0; i < menu.length; i++) {
             String label = menu[i];
+            boolean settings = i == 1 && session.remote();
             button(
                     content,
                     "menu_" + i,
@@ -129,7 +154,7 @@ final class IckglLayout {
                     i == 1 ? 68 : 48,
                     15,
                     false,
-                    () -> unavailable(label));
+                    settings ? this::settings : () -> unavailable(label));
         }
         String[] names = {
             I18n.get("screen.kuayue.card.notice_editor"),
@@ -143,16 +168,15 @@ final class IckglLayout {
         };
         int[] xs = {4, 74, 157, 226, 295, 365, 434, 513};
         int[] widths = {69, 82, 68, 68, 69, 69, 69, 72};
-        int[] glyphXs = {30, 104, 182, 251, 320, 390, 459, 539};
-        IckglGlyphs.Glyph[] glyphs = {
-            IckglGlyphs.NOTICE,
-            IckglGlyphs.TRANSFER_READER,
-            IckglGlyphs.TRANSFER_CARD,
-            IckglGlyphs.RETURN,
-            IckglGlyphs.CARD_CHECK,
-            IckglGlyphs.DUTY,
-            IckglGlyphs.SCREEN_WRITE,
-            IckglGlyphs.EXIT
+        OfficeIcon[] glyphs = {
+            OfficeIcon.NOTICE,
+            OfficeIcon.TRANSFER_READER,
+            OfficeIcon.TRANSFER_CARD,
+            OfficeIcon.RETURN,
+            OfficeIcon.CARD_CHECK,
+            OfficeIcon.DUTY,
+            OfficeIcon.SCREEN_WRITE,
+            OfficeIcon.EXIT
         };
         for (int i = 0; i < names.length; i++) {
             int at = i;
@@ -170,6 +194,7 @@ final class IckglLayout {
                                 switch (at) {
                                     case 0 -> navigate(Page.NOTICES);
                                     case 4 -> navigate(Page.CARD_INFO);
+                                    case 5 -> navigate(Page.DUTY);
                                     case 2, 6 -> navigate(Page.SCREEN_CARD);
                                     case 7 -> close();
                                     default -> unavailable(names[at]);
@@ -180,7 +205,7 @@ final class IckglLayout {
                             s.overlayTexture(
                                     texture(
                                             p -> {
-                                                glyphs[at].draw(p, glyphXs[at] - xs[at], 6);
+                                                glyphs[at].draw(p.g, (widths[at] - 16) / 2, 7);
                                                 p.center(names[at], 0, 26, widths[at], TEAL);
                                             })));
         }
@@ -209,8 +234,15 @@ final class IckglLayout {
                         float progress = session.progress();
                         int bars = row == 0 ? (int) (progress * 20) : 0;
                         if (row == 1) p.fit(session.currentFile(), 410, 361, 200, BLACK);
-                        if (row == 2) p.fit(session.remote() ? I18n.get("screen.kuayue.card.no_capacity_limit")
-                                            : "", 410, 382, 200, BLACK);
+                        if (row == 2)
+                            p.fit(
+                                    session.remote()
+                                            ? I18n.get("screen.kuayue.card.no_capacity_limit")
+                                            : "",
+                                    410,
+                                    382,
+                                    200,
+                                    BLACK);
                         for (int n = 0; n < bars; n++)
                             p.fill(410 + n * 10, 340 + row * 21, 8, 15, SELECT);
                     }
@@ -238,23 +270,25 @@ final class IckglLayout {
                         else unavailable(menus[index]);
                     });
         }
-        IckglGlyphs.Glyph[] glyphs = {
-            IckglGlyphs.OPEN,
-            IckglGlyphs.WRITE,
-            IckglGlyphs.CHECK,
-            IckglGlyphs.SAVE_CARD,
-            IckglGlyphs.ERASE,
-            IckglGlyphs.LEAVE,
-            IckglGlyphs.HELP
+        OfficeIcon[] glyphs = {
+            OfficeIcon.OPEN,
+            OfficeIcon.WRITE,
+            OfficeIcon.CARD_CHECK,
+            OfficeIcon.SAVE_CARD,
+            OfficeIcon.ERASE,
+            OfficeIcon.EXIT,
+            OfficeIcon.HELP
         };
         int[] positions = {14, 43, 104, 136, 163, 223, 251};
         Runnable[] actions = {
             this::filePicker,
             () -> run(session::beginFileWrite),
-            () -> message(
+            () ->
+                    message(
                             I18n.get("screen.kuayue.card.check_ic_card"),
                             I18n.get("screen.kuayue.card.card_contains")
-                                    + session.cardFiles().size() + I18n.get("screen.kuayue.card.files")),
+                                    + session.cardFiles().size()
+                                    + I18n.get("screen.kuayue.card.files")),
             () -> run(session::copyCardFilesToDisk),
             this::eraseCard,
             () -> navigate(Page.MAIN),
@@ -264,8 +298,16 @@ final class IckglLayout {
             glyphButton("screen_tool_" + i, glyphs[i], positions[i], 61, 27, 25, actions[i]);
         rowHit(false);
         rowHit(true);
-        button(content, "select_all_card",
-                I18n.get("screen.kuayue.card.select_all"), 330, 313, 70, 24, true, session::selectAllCard);
+        button(
+                content,
+                "select_all_card",
+                I18n.get("screen.kuayue.card.select_all"),
+                330,
+                313,
+                70,
+                24,
+                true,
+                session::selectAllCard);
         button(
                 content,
                 "clear_card_selection",
@@ -342,12 +384,14 @@ final class IckglLayout {
         p.fill(x + 1, 118, w - 2, 21, FACE);
         int[] cols = card ? new int[] {104, 168, 202, 285} : new int[] {104, 173, 285};
         String[] headings =
-                card ? new String[] {
+                card
+                        ? new String[] {
                             I18n.get("screen.kuayue.card.file_name"),
                             I18n.get("screen.kuayue.card.length"),
                             I18n.get("screen.kuayue.card.type"),
                             I18n.get("screen.kuayue.card.time")
-                        } : new String[] {
+                        }
+                        : new String[] {
                             I18n.get("screen.kuayue.card.file_name"),
                             I18n.get("screen.kuayue.card.length"),
                             I18n.get("screen.kuayue.card.time")
@@ -367,7 +411,7 @@ final class IckglLayout {
                                         Math.max(0, files.size() - 1)),
                 w - 2,
                 20,
-                card ? 0xff004fe0 : SELECT);
+                SELECT);
         for (int i = 0; i < files.size() && i < 7; i++) {
             var file = files.get(i);
             int color = i == (card ? selectedCard : selectedDisk) ? (card ? BLACK : WHITE) : BLACK;
@@ -378,8 +422,13 @@ final class IckglLayout {
                     cols[0] - 2,
                     color);
             p.fit("" + file.size(), x + cols[0] + 2, 141 + 20 * i, cols[1] - cols[0] - 2, color);
-            if (card) p.fit(
-                        I18n.get("screen.kuayue.card.file"), x + cols[1] + 1, 141 + 20 * i, 33, color);
+            if (card)
+                p.fit(
+                        I18n.get("screen.kuayue.card.file"),
+                        x + cols[1] + 1,
+                        141 + 20 * i,
+                        33,
+                        color);
             p.fit(
                     file.date(),
                     x + cols[card ? 2 : 1] + 2,
@@ -389,9 +438,16 @@ final class IckglLayout {
         }
         p.field(x, 288, w, 23);
         int bytes = files.stream().mapToInt(IckglSession.ScreenFile::size).sum();
-        String summary = card
-                ? I18n.get("screen.kuayue.card.file_summary", files.size(), bytes, session.containerBytes())
-                : files.isEmpty() ? "" : I18n.get("screen.kuayue.card.disk_summary", files.size(), bytes);
+        String summary =
+                card
+                        ? I18n.get(
+                                "screen.kuayue.card.file_summary",
+                                files.size(),
+                                bytes,
+                                session.containerBytes())
+                        : files.isEmpty()
+                                ? ""
+                                : I18n.get("screen.kuayue.card.disk_summary", files.size(), bytes);
         p.fit(summary, x + 1, 292, w - 2, BLACK);
     }
 
@@ -424,22 +480,7 @@ final class IckglLayout {
     }
 
     private void chromeButtons() {
-        IckglGlyphs.Glyph[] glyphs =
-                page == Page.MAIN
-                        ? new IckglGlyphs.Glyph[] {
-                            IckglGlyphs.MINIMIZE, IckglGlyphs.MAXIMIZE, IckglGlyphs.CLOSE
-                        }
-                        : page == Page.SCREEN_CARD
-                                ? new IckglGlyphs.Glyph[] {
-                                    IckglGlyphs.SCREEN_MIN,
-                                    IckglGlyphs.SCREEN_MAX,
-                                    IckglGlyphs.SCREEN_CLOSE
-                                }
-                                : new IckglGlyphs.Glyph[] {
-                                    IckglGlyphs.NOTICE_MIN,
-                                    IckglGlyphs.NOTICE_MAX,
-                                    IckglGlyphs.NOTICE_CLOSE
-                                };
+        OfficeIcon[] glyphs = {OfficeIcon.MINIMIZE, OfficeIcon.MAXIMIZE, OfficeIcon.CLOSE};
         int start = width - (page == Page.MAIN ? 59 : page == Page.SCREEN_CARD ? 88 : 72);
         int gap = page == Page.MAIN ? 19 : page == Page.SCREEN_CARD ? 29 : 23;
         int size = page == Page.MAIN ? 17 : page == Page.SCREEN_CARD ? 24 : 21;
@@ -449,21 +490,26 @@ final class IckglLayout {
                     "window_" + i,
                     glyphs[i],
                     start + i * gap + (page == Page.SCREEN_CARD && i == 2 ? 1 : 0),
-                    page == Page.MAIN ? 5 : page == Page.SCREEN_CARD ? 3 : 6,
+                    page == Page.MAIN ? 5 : page == Page.SCREEN_CARD ? 4 : 6,
                     size,
                     size,
                     () -> {
                         if (index == 2) back();
-                        else unavailable(index == 0 ? I18n.get("screen.kuayue.card.minimize")
+                        else
+                            unavailable(
+                                    index == 0
+                                            ? I18n.get("screen.kuayue.card.minimize")
                                             : I18n.get("screen.kuayue.card.maximize"));
                     });
         }
     }
 
-    void glyphButton(
-            String id, IckglGlyphs.Glyph glyph, int x, int y, int w, int h, Runnable action) {
-        button(content, id, "", x, y, w, h, false, action)
-                .style(s -> s.overlayTexture(texture(p -> glyph.draw(p, 0, 0))));
+    void glyphButton(String id, OfficeIcon glyph, int x, int y, int w, int h, Runnable action) {
+        button(content, id, "", x, y, w, h, id.startsWith("window_"), action)
+                .style(
+                        s ->
+                                s.overlayTexture(
+                                        texture(p -> glyph.draw(p.g, (w - 16) / 2, (h - 16) / 2))));
     }
 
     UIElement button(
@@ -480,12 +526,12 @@ final class IckglLayout {
         control.setId(id);
         at(parent, control, x, y, w, h);
         control.setFocusable(true);
-        boolean[] pressed = {false}, hover = {false};
+        boolean[] pressed = {false};
         paint(
                 control,
                 p -> {
                     if (border) {
-                        p.fill(0, 0, w, h, hover[0] ? 0xfff4f2e8 : BUTTON);
+                        p.fill(0, 0, w, h, BUTTON);
                         p.bevel(0, 0, w, h, pressed[0]);
                     }
                     p.center(
@@ -495,12 +541,10 @@ final class IckglLayout {
                             w,
                             BLACK);
                 });
-        control.addEventListener(UIEvents.MOUSE_ENTER, e -> hover[0] = true);
         control.addEventListener(
                 UIEvents.MOUSE_LEAVE,
                 e -> {
                     pressed[0] = false;
-                    hover[0] = false;
                 });
         control.addEventListener(
                 UIEvents.MOUSE_DOWN,
@@ -543,7 +587,8 @@ final class IckglLayout {
         field.layout(l -> l.paddingHorizontal(3).paddingVertical(2));
         field.textFieldStyle(
                 s ->
-                        s.fontSize(fontSize)
+                        s.placeholder(net.minecraft.network.chat.Component.empty())
+                                .fontSize(fontSize)
                                 .textColor(BLACK)
                                 .textShadow(false)
                                 .cursorColor(BLACK)
@@ -591,7 +636,7 @@ final class IckglLayout {
         }
     }
 
-    private UIElement startModal(int w, int h) {
+    UIElement startModal(int w, int h) {
         desktop.getModularUI().clearFocus();
         modal.clearAllChildren();
         modalVisible = true;
@@ -604,6 +649,7 @@ final class IckglLayout {
     }
 
     void dismissModal() {
+        awaitingChart = false;
         modalVisible = false;
         modal.setDisplay(false);
         content.setActive(true);
@@ -618,8 +664,16 @@ final class IckglLayout {
                     p.title(title, 380, 146);
                     p.fit(text, 18, 55, 344, BLACK);
                 });
-        button(panel, "message_ok",
-                I18n.get("screen.kuayue.card.ok"), 144, 100, 92, 28, true, this::dismissModal);
+        button(
+                panel,
+                "message_ok",
+                I18n.get("screen.kuayue.card.ok"),
+                144,
+                100,
+                92,
+                28,
+                true,
+                this::dismissModal);
     }
 
     private void eraseCard() {
@@ -629,10 +683,22 @@ final class IckglLayout {
                 p -> {
                     p.title(I18n.get("screen.kuayue.card.erase_ic_card"), 380, 170);
                     p.text(
-                            I18n.get("screen.kuayue.card.delete_every_file_on_the_card"), 25, 55, BLACK);
+                            I18n.get("screen.kuayue.card.delete_every_file_on_the_card"),
+                            25,
+                            55,
+                            BLACK);
                 });
-        button(panel, "erase_cancel",
-                        I18n.get("screen.kuayue.card.cancel"), 140, 115, 100, 28, true, this::dismissModal).focus();
+        button(
+                        panel,
+                        "erase_cancel",
+                        I18n.get("screen.kuayue.card.cancel"),
+                        140,
+                        115,
+                        100,
+                        28,
+                        true,
+                        this::dismissModal)
+                .focus();
         button(
                 panel,
                 "erase_confirm",
@@ -649,7 +715,8 @@ final class IckglLayout {
     }
 
     void unavailable(String title) {
-        message(title,
+        message(
+                title,
                 I18n.get(
                         "screen.kuayue.card.the_original_interface_for_this_window_is_unavailable"));
     }
@@ -665,8 +732,74 @@ final class IckglLayout {
     }
 
     void tick() {
-        if (session.remote() && session.takeResult()) message(I18n.get("screen.kuayue.card.file_transfer_result"), session.result());
-        if (session.tickWrite()) message(page == Page.SCREEN_CARD ? I18n.get("screen.kuayue.card.save_to_ic_card")
+        if (session.sheetsResult != null) {
+            var result = session.sheetsResult;
+            session.sheetsResult = null;
+            String selected = result.getFirst();
+            var sheets = result.subList(1, result.size());
+            if (sheets.isEmpty()) message("测绘图", "请先用扫描与打印将测绘图存入电脑。");
+            else if (pickingRange && sheets.contains(selected)) session.listPaths("");
+            else
+                choose(
+                        "选择测绘图",
+                        sheets.stream()
+                                .map(
+                                        f ->
+                                                (f.equals(selected) ? "●  " : "    ")
+                                                        + f.substring(f.lastIndexOf('/') + 1))
+                                .toList(),
+                        i -> session.listPaths(sheets.get(i)),
+                        0);
+        }
+        if (session.pathResult != null) {
+            var options = session.pathResult;
+            session.pathResult = null;
+            if (pickingRange && page == Page.NOTICES) {
+                if (options.size() == 1) loadPath(options.getFirst());
+                else
+                    choose(
+                            "测绘图 — 选择走向",
+                            options.stream().map(IckglSession.RouteOption::label).toList(),
+                            i -> loadPath(options.get(i)),
+                            0);
+            }
+        }
+        if (session.folderResult != null) {
+            var folders = session.folderResult;
+            session.folderResult = null;
+            if (folders.isEmpty()) message("系统设置", "本机没有完整的 2KDATA，请先用 DMKF2000 编译。");
+            else
+                choose(
+                        "系统设置 — 选择 2KDATA 编译输出目录",
+                        folders.stream()
+                                .map(s -> (s.equals(session.directory()) ? "●  " : "    ") + s)
+                                .toList(),
+                        i -> session.selectDirectory(folders.get(i)),
+                        0);
+        }
+        if (session.chartResult != null) {
+            var chart = session.chartResult;
+            session.chartResult = null;
+            if (page == Page.NOTICES && awaitingChart && modalVisible) {
+                awaitingChart = false;
+                new NoticeChart(this, chart, rangeRow).open();
+            }
+        }
+        if (session.remote() && seen != session.change) {
+            seen = session.change;
+            inspected = session.checked != null;
+            inspectedNotices = session.cardNotices();
+            if (grid != null) {
+                grid.cancelEdit();
+                grid.move(-100000);
+            }
+        }
+        if (session.remote() && session.takeResult())
+            message(I18n.get("screen.kuayue.card.file_transfer_result"), session.result());
+        if (session.tickWrite())
+            message(
+                    page == Page.SCREEN_CARD
+                            ? I18n.get("screen.kuayue.card.save_to_ic_card")
                             : I18n.get("screen.kuayue.card.write_card"),
                     I18n.get("screen.kuayue.card.card_written_successfully"));
     }
@@ -684,6 +817,10 @@ final class IckglLayout {
             return;
         }
         if (grid != null && !grid.commit()) return;
+        if (form != null) form.remember();
+        if (target == Page.NOTICES) session.listNoticeFiles();
+        if (target == Page.DUTY && session.stops.isEmpty() && session.hasCompiledFiles())
+            session.catalog(session.directory());
         Minecraft.getInstance().tell(() -> navigation.accept(target));
     }
 
@@ -720,6 +857,14 @@ final class IckglLayout {
         return offsetY + scale * y;
     }
 
+    void afterInput(Runnable task) {
+        Minecraft.getInstance().tell(task);
+    }
+
+    boolean shiftDown() {
+        return net.minecraft.client.gui.screens.Screen.hasShiftDown();
+    }
+
     boolean modalVisible() {
         return modalVisible;
     }
@@ -729,27 +874,40 @@ final class IckglLayout {
     }
 
     private void buildNotices() {
-        boolean card = page == Page.CARD_INFO;
+        boolean card = page == Page.CARD_INFO || page == Page.DUTY;
         paint(
                 content,
                 p -> {
                     p.title(
-                            I18n.get(
-                                    "screen.kuayue.card.operating_safety_notice_input_mileage_chain_speed_restriction_te"), width, height, 30);
+                            session.remote()
+                                    ? (page == Page.DUTY ? "出勤信息" : "行车安全揭示输入")
+                                            + "－－"
+                                            + session.noticeFile
+                                    : I18n.get(
+                                            "screen.kuayue.card.operating_safety_notice_input_mileage_chain_speed_restriction_te"),
+                            width,
+                            height,
+                            30);
                     p.bevel(3, 697, width - 6, 26, true);
                     p.fit(
                             I18n.get(
-                                    "screen.kuayue.card.direction_1_down_2_up_3_both_train_type_0_passenger_freight_1_pa"), 9, 705, 837, BLACK);
+                                    "screen.kuayue.card.direction_1_down_2_up_3_both_train_type_0_passenger_freight_1_pa"),
+                            9,
+                            705,
+                            837,
+                            BLACK);
                     p.fill(854, 699, 1, 22, SHADOW);
                     p.fit(
-                            card
+                            page == Page.CARD_INFO
                                     ? inspected
                                             ? I18n.get("screen.kuayue.card.card_contains_64")
-                                                    + inspectedNotices.size() + I18n.get("screen.kuayue.card.notices")
+                                                    + inspectedNotices.size()
+                                                    + I18n.get("screen.kuayue.card.notices")
                                             : I18n.get(
                                                     "screen.kuayue.card.read_the_card_to_inspect_it")
                                     : I18n.get("screen.kuayue.card.total")
-                                            + session.notices().size() + I18n.get("screen.kuayue.card.notices"),
+                                            + session.notices().size()
+                                            + I18n.get("screen.kuayue.card.notices"),
                             861,
                             705,
                             260,
@@ -773,20 +931,27 @@ final class IckglLayout {
         int[] tw = {100, 87, 86, 103, 103, 60};
         for (int i = 0; i < tabs.length; i++) {
             int index = i;
+            boolean selected =
+                    page == Page.CARD_INFO && index == 4
+                            || page == Page.NOTICES && index == session.kind.ordinal();
             button(
                     content,
                     "notice_tab_" + i,
                     tabs[i],
                     tx[i],
-                    74,
+                    selected ? 71 : 74,
                     tw[i],
-                    22,
+                    selected ? 25 : 22,
                     true,
                     () -> {
-                        if (index == 0) {
-                            if (card) navigate(Page.NOTICES);
+                        if (index <= 2) {
+                            if (!grid.commit()) return;
+                            session.kind = IckglNotice.Kind.values()[index];
+                            navigate(Page.NOTICES);
                         } else if (index == 4) {
-                            if (!card) navigate(Page.CARD_INFO);
+                            if (page != Page.CARD_INFO) navigate(Page.CARD_INFO);
+                        } else if (index == 5 && session.remote()) {
+                            if (grid.commit()) queryNotices();
                         } else unavailable(tabs[index]);
                     });
         }
@@ -798,19 +963,58 @@ final class IckglLayout {
                         card ? 1052 : 1117,
                         card ? 277 : 596,
                         card,
-                        () -> card ? inspectedNotices : session.notices());
+                        () ->
+                                page == Page.CARD_INFO
+                                        ? inspectedNotices
+                                        : page == Page.DUTY
+                                                ? session.notices()
+                                                : session.editorRows());
+        if (card) cardInformation();
         grid.build();
         navigationButtons(card);
-        if (card) cardInformation();
+        if (!card && session.remote()) {
+            button(content, "notice_chart", "", 876, 72, 122, 24, true, this::pickRange)
+                    .style(
+                            s ->
+                                    s.overlayTexture(
+                                            texture(
+                                                    p -> {
+                                                        OfficeIcon.PROFILE.draw(p.g, 6, 4);
+                                                        p.center("图上选点…", 25, 5, 91, BLACK);
+                                                    })));
+            button(
+                    content,
+                    "notice_survey",
+                    "选择测绘图…",
+                    1004,
+                    72,
+                    114,
+                    24,
+                    true,
+                    () -> {
+                        if (grid.commit()) selectSurvey();
+                    });
+            if (session.kind != IckglNotice.Kind.LIMIT)
+                button(
+                        content,
+                        "notice_text",
+                        "揭示内容…",
+                        764,
+                        74,
+                        94,
+                        22,
+                        true,
+                        () -> {
+                            if (grid.commit() && !session.editorRows().isEmpty())
+                                noticeText(session.sourceRow(grid.selected()));
+                        });
+        }
     }
 
     private void navigationButtons(boolean card) {
         int[] navX = card ? new int[] {44, 134, 224, 314} : new int[] {21, 57, 93, 129};
-        IckglGlyphs.Glyph[] navigation = {
-            IckglGlyphs.NAV_FIRST,
-            IckglGlyphs.NAV_PREVIOUS,
-            IckglGlyphs.NAV_NEXT,
-            IckglGlyphs.NAV_LAST
+        OfficeIcon[] navigation = {
+            OfficeIcon.NAV_FIRST, OfficeIcon.NAV_PREVIOUS, OfficeIcon.NAV_NEXT, OfficeIcon.NAV_LAST
         };
         for (int i = 0; i < 4; i++) {
             int direction = i;
@@ -830,7 +1034,7 @@ final class IckglLayout {
         if (!card) {
             glyphButton(
                     "notice_add",
-                    IckglGlyphs.NAV_ADD,
+                    OfficeIcon.NAV_ADD,
                     165,
                     39,
                     25,
@@ -845,25 +1049,25 @@ final class IckglLayout {
                     });
             glyphButton(
                     "notice_delete",
-                    IckglGlyphs.NAV_DELETE,
+                    OfficeIcon.NAV_DELETE,
                     201,
                     39,
                     25,
                     24,
                     () -> {
-                        if (grid.commit() && !session.notices().isEmpty())
+                        if (grid.commit() && !session.editorRows().isEmpty())
                             run(
                                     () -> {
-                                        session.deleteNotice(grid.selected());
+                                        session.deleteNotice(session.sourceRow(grid.selected()));
                                         grid.move(0);
                                     });
                     });
-            glyphButton("notice_edit", IckglGlyphs.NAV_EDIT, 237, 39, 25, 24, grid::editSelected);
-            glyphButton("notice_commit", IckglGlyphs.NAV_COMMIT, 273, 39, 25, 24, grid::commit);
-            glyphButton("notice_cancel", IckglGlyphs.NAV_CANCEL, 309, 39, 25, 24, grid::cancelEdit);
+            glyphButton("notice_edit", OfficeIcon.NAV_EDIT, 237, 39, 25, 24, grid::editSelected);
+            glyphButton("notice_commit", OfficeIcon.NAV_COMMIT, 273, 39, 25, 24, grid::commit);
+            glyphButton("notice_cancel", OfficeIcon.NAV_CANCEL, 309, 39, 25, 24, grid::cancelEdit);
             glyphButton(
                     "notice_refresh",
-                    IckglGlyphs.NAV_REFRESH,
+                    OfficeIcon.NAV_REFRESH,
                     345,
                     39,
                     25,
@@ -877,17 +1081,20 @@ final class IckglLayout {
                                     });
                     });
         }
-        IckglGlyphs.Glyph[] glyphs = {
-            IckglGlyphs.READ_NOTICE,
-            IckglGlyphs.SAVE_NOTICE,
-            IckglGlyphs.WRITE_NOTICE,
-            IckglGlyphs.PRINT,
-            IckglGlyphs.LEAVE_NOTICE
+        OfficeIcon[] glyphs = {
+            OfficeIcon.READ_NOTICE,
+            OfficeIcon.SAVE_NOTICE,
+            OfficeIcon.WRITE_NOTICE,
+            OfficeIcon.PRINT,
+            OfficeIcon.EXIT
         };
         String[] names = {
             I18n.get("screen.kuayue.card.read_file"),
             I18n.get("screen.kuayue.card.write_file"),
-            I18n.get("screen.kuayue.card.write_card"), "", ""};
+            I18n.get("screen.kuayue.card.write_card"),
+            "",
+            ""
+        };
         int[] xs = {400, 478, 574, 651, 709};
         int[] widths = {76, 84, 72, 42, 42};
         for (int i = 0; i < xs.length; i++) {
@@ -907,8 +1114,24 @@ final class IckglLayout {
                                     navigate(Page.MAIN);
                                     return;
                                 }
+                                if (page == Page.DUTY && index == 2) {
+                                    form.write();
+                                    return;
+                                }
+                                if (page == Page.DUTY && index == 0) {
+                                    noticeFile(false, false);
+                                    return;
+                                }
                                 if (card && index < 3) return;
                                 if (!grid.commit()) return;
+                                if (session.remote() && index < 2) {
+                                    noticeFile(index == 1, false);
+                                    return;
+                                }
+                                if (session.remote() && index == 2) {
+                                    navigate(Page.DUTY);
+                                    return;
+                                }
                                 switch (index) {
                                     case 0 ->
                                             run(
@@ -936,32 +1159,52 @@ final class IckglLayout {
                             s.overlayTexture(
                                     texture(
                                             p -> {
-                                                glyphs[index].draw(p, 0, 1);
+                                                glyphs[index].draw(
+                                                        p.g,
+                                                        (index > 2 ? (widths[index] - 16) / 2 : 3),
+                                                        6);
                                                 p.fit(
                                                         names[index],
                                                         23,
                                                         5,
                                                         widths[index] - 24,
-                                                        card && index < 3 ? SHADOW : BLACK);
+                                                        (page == Page.CARD_INFO && index < 3
+                                                                        || page == Page.DUTY
+                                                                                && index == 1)
+                                                                ? SHADOW
+                                                                : BLACK);
                                             })));
         }
-        if (!card) {
-            var check = new UIElement();
-            at(content, check, 771, 43, 13, 13);
-            check.setAllowHitTest(false);
-            paint(check, p -> IckglGlyphs.CHECKBOX.draw(p, 0, 0));
-            label(content,
-                    I18n.get("screen.kuayue.card.edit_status_for_advisory_and_halt_notices"), 787, 44, 320);
-        }
+        var check = new UIElement();
+        at(content, check, 771, 43, 13, 13);
+        check.setAllowHitTest(false);
+        paint(check, p -> OfficeIcon.CHECKBOX.draw(p.g, -1, -1));
+        label(
+                content,
+                I18n.get("screen.kuayue.card.edit_status_for_advisory_and_halt_notices"),
+                787,
+                44,
+                320);
+    }
+
+    private void spinner(IckglPaint p, int x, int y) {
+        p.fill(x, y, 15, 19, BUTTON);
+        p.bevel(x, y, 15, 10, false);
+        p.bevel(x, y + 10, 15, 9, false);
+        for (int i = 0; i < 4; i++) p.fill(x + 7 - i, y + 3 + i, 2 * i + 1, 1, BLACK);
+        p.triangle(x + 4, y + 13, 2, BLACK);
     }
 
     private void cardInformation() {
         var fields = new UIElement();
-        at(content, fields, 9, 106, 1098, 163);
+        at(content, fields, 9, 106, 1098, 455);
         fields.setAllowHitTest(false);
         paint(
                 fields,
                 p -> {
+                    var d = page == Page.DUTY ? session.duty : session.checked;
+                    boolean freight = form != null ? form.freight() : d == null || d.freight();
+                    boolean helper = form != null ? form.helper() : d != null && d.helper();
                     p.group(I18n.get("screen.kuayue.card.duty_assignment"), 7, 0, 112, 79);
                     p.radio(17, 24, true);
                     p.text(I18n.get("screen.kuayue.card.train_crew_duty"), 32, 23, BLACK);
@@ -970,48 +1213,69 @@ final class IckglLayout {
                     p.group("", 127, 0, 81, 79);
                     p.text(I18n.get("screen.kuayue.card.cardholder"), 142, 24, BLACK);
                     p.field(145, 47, 47, 22);
-                    p.text("0", 148, 51, BLACK);
+                    p.fit(d == null ? "0" : d.driver(), 148, 51, 41, BLACK);
                     p.group("", 216, 0, 176, 79);
                     p.text(I18n.get("screen.kuayue.card.driver"), 223, 24, BLACK);
                     p.text(I18n.get("screen.kuayue.card.assistant_driver"), 223, 53, BLACK);
                     p.field(280, 18, 104, 23);
                     p.field(280, 48, 104, 23);
-                    p.text("0", 283, 22, BLACK);
-                    p.text("0", 283, 52, BLACK);
+                    p.fit(d == null ? "0" : d.driver(), 283, 22, 50, BLACK);
+                    p.fit(d == null ? "0" : d.assistant(), 283, 52, 50, BLACK);
                     p.group("", 400, 0, 129, 79);
                     p.text(I18n.get("screen.kuayue.card.journey_number"), 406, 24, BLACK);
                     p.text(I18n.get("screen.kuayue.card.station_code"), 406, 53, BLACK);
                     p.field(464, 18, 56, 23);
                     p.field(464, 48, 56, 23);
-                    p.text("0", 467, 22, BLACK);
-                    p.text("0", 467, 52, BLACK);
+                    p.fit(d == null ? "0" : "" + d.section(), 465, 22, 39, BLACK);
+                    p.fit(d == null ? "0" : "" + d.station(), 465, 52, 39, BLACK);
+                    if (page == Page.CARD_INFO) {
+                        spinner(p, 503, 20);
+                        spinner(p, 503, 50);
+                    }
                     p.group("", 537, 0, 360, 79);
                     p.text(I18n.get("screen.kuayue.card.train_prefix"), 544, 24, BLACK);
                     p.field(592, 18, 65, 23);
+                    if (d != null) {
+                        p.text(d.train().replaceAll("[0-9]", ""), 595, 22, BLACK);
+                        if (page == Page.CARD_INFO)
+                            p.text(
+                                    d.direction()
+                                                    == cn.kycraft.kuayue.driving.data.LkjData
+                                                            .LineDirection.DOWN
+                                            ? "下行"
+                                            : "上行",
+                                    930,
+                                    23,
+                                    BLACK);
+                    }
                     p.text(I18n.get("screen.kuayue.card.train_number"), 671, 24, BLACK);
                     p.field(729, 18, 56, 23);
-                    p.text("0", 732, 22, BLACK);
+                    p.fit(d == null ? "0" : d.train().replaceAll("[A-Z]", ""), 732, 22, 50, BLACK);
                     p.text(I18n.get("screen.kuayue.card.equivalent_length"), 790, 24, BLACK);
                     p.field(833, 18, 57, 23);
-                    p.text("0", 836, 22, BLACK);
+                    p.fit(d == null ? "0" : DutyForm.displayLength(d.length()), 836, 22, 50, BLACK);
                     p.text(I18n.get("screen.kuayue.card.total_weight"), 544, 53, BLACK);
                     p.field(584, 48, 72, 23);
-                    p.text("0", 587, 52, BLACK);
+                    p.fit(d == null ? "0" : d.weight(), 587, 52, 50, BLACK);
                     p.text(I18n.get("screen.kuayue.card.total_92"), 671, 53, BLACK);
                     p.field(729, 48, 56, 23);
-                    p.text("0", 732, 52, BLACK);
+                    p.fit(d == null ? "0" : d.cars(), 732, 52, 50, BLACK);
                     p.group(I18n.get("screen.kuayue.card.lead_helper"), 0, 91, 200, 44);
-                    p.radio(10, 114, true);
+                    p.radio(10, 114, !helper);
                     p.text(I18n.get("screen.kuayue.card.lead"), 26, 112, BLACK);
-                    p.radio(103, 114, false);
+                    p.radio(103, 114, helper);
                     p.text(I18n.get("screen.kuayue.card.helper"), 119, 112, BLACK);
                     p.group(I18n.get("screen.kuayue.card.passenger_freight"), 208, 91, 216, 44);
-                    p.radio(219, 114, true);
+                    p.radio(219, 114, freight);
                     p.text(I18n.get("screen.kuayue.card.freight"), 235, 112, BLACK);
-                    p.radio(324, 114, false);
+                    p.radio(324, 114, !freight);
                     p.text(I18n.get("screen.kuayue.card.passenger"), 340, 112, BLACK);
-                    p.text(I18n.get("screen.kuayue.card.operating_notices"), 16, 157, BLACK);
+                    p.group(I18n.get("screen.kuayue.card.operating_notices"), 10, 157, 1057, 298);
                 });
+        if (page == Page.DUTY) {
+            form = new DutyForm(this);
+            return;
+        }
         var read =
                 button(
                         content,
@@ -1023,6 +1287,10 @@ final class IckglLayout {
                         29,
                         true,
                         () -> {
+                            if (session.remote()) {
+                                session.inspect();
+                                return;
+                            }
                             inspectedNotices = List.copyOf(session.cardNotices());
                             inspected = true;
                             grid.move(-100000);
@@ -1032,10 +1300,14 @@ final class IckglLayout {
                         s.overlayTexture(
                                 texture(
                                         p -> {
-                                            IckglGlyphs.READBACK.draw(p, 5, 3);
+                                            OfficeIcon.READBACK.draw(p.g, 5, 3);
                                             p.fit(
                                                     I18n.get(
-                                                            "screen.kuayue.card.read_and_inspect_card"), 27, 7, 70, BLACK);
+                                                            "screen.kuayue.card.read_and_inspect_card"),
+                                                    27,
+                                                    7,
+                                                    70,
+                                                    BLACK);
                                         })));
         var save =
                 button(
@@ -1048,10 +1320,12 @@ final class IckglLayout {
                         29,
                         true,
                         () -> {
-                            if (!inspected) message(
+                            if (!inspected)
+                                message(
                                         I18n.get("screen.kuayue.card.notice"),
                                         I18n.get(
                                                 "screen.kuayue.card.read_and_inspect_the_card_first"));
+                            else if (session.remote()) noticeFile(true, true);
                             else
                                 run(
                                         () -> {
@@ -1067,11 +1341,206 @@ final class IckglLayout {
                         s.overlayTexture(
                                 texture(
                                         p -> {
-                                            IckglGlyphs.SAVE_READBACK.draw(p, 6, 3);
+                                            OfficeIcon.SAVE_CARD.draw(p.g, 6, 3);
                                             p.fit(
                                                     I18n.get(
-                                                            "screen.kuayue.card.export_card_notices"), 27, 7, 126, BLACK);
+                                                            "screen.kuayue.card.export_card_notices"),
+                                                    27,
+                                                    7,
+                                                    126,
+                                                    BLACK);
                                         })));
+    }
+
+    private void queryNotices() {
+        var rows =
+                page == Page.CARD_INFO
+                        ? inspectedNotices
+                        : page == Page.DUTY ? session.notices() : session.editorRows();
+        choose(
+                "查询",
+                rows.stream()
+                        .map(
+                                n ->
+                                        n.command()
+                                                + "    "
+                                                + n.kind().label
+                                                + "    "
+                                                + n.direction().label
+                                                + "    "
+                                                + n.start().display()
+                                                + "—"
+                                                + n.end().display()
+                                                + "  "
+                                                + n.text())
+                        .toList(),
+                i -> grid.move(i - grid.selected()),
+                0);
+    }
+
+    private boolean awaitingChart;
+    private int rangeRow;
+
+    private boolean pickingRange;
+
+    private void settings() {
+        choose(
+                "系统设置",
+                List.of("揭示编辑 — 选择测绘图…", "出勤及屏显写卡 — 选择 2KDATA 目录…"),
+                i -> {
+                    if (i == 0) selectSurvey();
+                    else dataFolder();
+                },
+                0);
+    }
+
+    private void selectSurvey() {
+        pickingRange = false;
+        session.listSheets();
+    }
+
+    private void pickRange() {
+        if (!grid.commit()) return;
+        rangeRow = session.editorRows().isEmpty() ? -1 : session.sourceRow(grid.selected());
+        pickingRange = true;
+        session.listSheets();
+    }
+
+    private void loadPath(IckglSession.RouteOption path) {
+        var panel = startModal(320, 84);
+        paint(
+                panel,
+                p -> {
+                    p.title("测绘图", 320, 84);
+                    p.text("正在读取测绘图…", 16, 45, BLACK);
+                });
+        awaitingChart = true;
+        session.loadChart(path);
+    }
+
+    void dataFolder() {
+        session.listFolders();
+    }
+
+    private void prompt(String title, String label, String initial, Consumer<String> apply) {
+        var panel = startModal(480, 154);
+        paint(panel, p -> p.title(title, 480, 154));
+        label(panel, label, 18, 54, 110);
+        var input = input(panel, "notice_value", initial, 126, 49, 334, 25);
+        button(
+                panel,
+                "notice_accept",
+                "确定",
+                258,
+                104,
+                94,
+                28,
+                true,
+                () -> {
+                    String value = input.getRawText().strip();
+                    dismissModal();
+                    run(() -> apply.accept(value));
+                });
+        button(panel, "notice_cancel_prompt", "取消", 364, 104, 94, 28, true, this::dismissModal);
+        input.focus();
+    }
+
+    void noticeFile(boolean save, boolean export) {
+        if (!save && !session.noticeFiles.isEmpty()) {
+            choose(
+                    "读文件",
+                    session.noticeFiles,
+                    i -> {
+                        session.noticeFile = session.noticeFiles.get(i);
+                        session.loadNotices();
+                    },
+                    0);
+            return;
+        }
+        prompt(
+                save ? "写文件" : "读文件",
+                "揭示文件名",
+                session.noticeFile,
+                name -> {
+                    if (name.isBlank()) throw new IllegalArgumentException("请输入文件名");
+                    session.noticeFile = name.endsWith(".nbt") ? name : name + ".nbt";
+                    if (export) session.saveCardNotices(inspectedNotices);
+                    else if (save) session.saveNotices();
+                    else session.loadNotices();
+                });
+    }
+
+    void noticeText(int index) {
+        var n = session.notices().get(index);
+        if (n.kind() == IckglNotice.Kind.LIMIT) return;
+        prompt(n.kind().label, "揭示内容", n.text(), text -> session.edit(index, 19, text));
+    }
+
+    void choose(
+            String title, List<String> items, java.util.function.IntConsumer select, int offset) {
+        if (items.isEmpty()) {
+            message(title, "没有记录");
+            return;
+        }
+        int end = Math.min(offset + 10, items.size());
+        int h = (end - offset) * 26 + 104;
+        var panel = startModal(480, h);
+        paint(
+                panel,
+                p -> {
+                    p.title(title, 480, h);
+                    p.field(15, 36, 450, h - 98);
+                });
+        for (int i = offset; i < end; i++) {
+            int index = i;
+            button(
+                            panel,
+                            "pick_" + index,
+                            "",
+                            18,
+                            39 + (i - offset) * 26,
+                            444,
+                            26,
+                            false,
+                            () -> {
+                                dismissModal();
+                                run(() -> select.accept(index));
+                            })
+                    .style(
+                            s ->
+                                    s.overlayTexture(
+                                            texture(
+                                                    p ->
+                                                            p.fit(
+                                                                    items.get(index),
+                                                                    6,
+                                                                    5,
+                                                                    430,
+                                                                    BLACK))));
+        }
+        if (offset > 0)
+            button(
+                    panel,
+                    "pick_previous",
+                    "上页",
+                    16,
+                    h - 44,
+                    80,
+                    27,
+                    true,
+                    () -> choose(title, items, select, offset - 10));
+        if (end < items.size())
+            button(
+                    panel,
+                    "pick_next",
+                    "下页",
+                    106,
+                    h - 44,
+                    80,
+                    27,
+                    true,
+                    () -> choose(title, items, select, end));
+        button(panel, "pick_close", "取消", 370, h - 44, 94, 27, true, this::dismissModal);
     }
 
     private void buildFilePicker() {
@@ -1102,10 +1571,12 @@ final class IckglLayout {
                                 selected.contains(file) ? WHITE : BLACK);
                     }
                     for (int i = 0; i < 3; i++) {
-                        IckglGlyphs.OPEN.draw(p, 257 + i * 7, 111 + i * 25);
+                        OfficeIcon.OPEN.draw(p.g, 257 + i * 7, 111 + i * 25);
                         p.text(
-                                i == 0 ? I18n.get("screen.kuayue.card.work_disk")
-                                        : i == 1 ? I18n.get(
+                                i == 0
+                                        ? I18n.get("screen.kuayue.card.work_disk")
+                                        : i == 1
+                                                ? I18n.get(
                                                         "screen.kuayue.card.relative_path_on_the_work_disk")
                                                 : session.directory(),
                                 284 + i * 7,
@@ -1237,10 +1708,16 @@ final class IckglLayout {
                             confirmation,
                             p -> {
                                 p.title(
-                                        I18n.get("screen.kuayue.card.delete_work_disk_files"), 420, 180);
+                                        I18n.get("screen.kuayue.card.delete_work_disk_files"),
+                                        420,
+                                        180);
                                 p.text(
                                         I18n.get("screen.kuayue.card.delete_the_selected")
-                                                + names.size() + I18n.get("screen.kuayue.card.work_disk_files"), 20, 55, BLACK);
+                                                + names.size()
+                                                + I18n.get("screen.kuayue.card.work_disk_files"),
+                                        20,
+                                        55,
+                                        BLACK);
                             });
                     button(
                                     confirmation,
@@ -1267,10 +1744,26 @@ final class IckglLayout {
                                 dismissModal();
                             });
                 });
-        button(panel, "file_open",
-                I18n.get("screen.kuayue.card.ok"), 486, 44, 103, 30, true, accept);
-        button(panel, "file_cancel",
-                I18n.get("screen.kuayue.card.cancel"), 486, 84, 103, 30, true, this::dismissModal);
+        button(
+                panel,
+                "file_open",
+                I18n.get("screen.kuayue.card.ok"),
+                486,
+                44,
+                103,
+                30,
+                true,
+                accept);
+        button(
+                panel,
+                "file_cancel",
+                I18n.get("screen.kuayue.card.cancel"),
+                486,
+                84,
+                103,
+                30,
+                true,
+                this::dismissModal);
         button(
                 panel,
                 "file_network",
@@ -1286,10 +1779,15 @@ final class IckglLayout {
                             folder,
                             p -> {
                                 p.title(
-                                        I18n.get("screen.kuayue.card.work_disk_directory"), 600, 190);
+                                        I18n.get("screen.kuayue.card.work_disk_directory"),
+                                        600,
+                                        190);
                                 p.text(
                                         I18n.get(
-                                                "screen.kuayue.card.enter_a_relative_path_on_the_work_disk"), 20, 48, BLACK);
+                                                "screen.kuayue.card.enter_a_relative_path_on_the_work_disk"),
+                                        20,
+                                        48,
+                                        BLACK);
                             });
                     var path =
                             input(folder, "disk_directory", session.directory(), 20, 76, 560, 28);

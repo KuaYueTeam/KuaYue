@@ -9,6 +9,7 @@ import java.io.*;
 import java.util.*;
 
 public final class DesignFiles {
+    private static final int VERSION = 3;
     private static final String DIR = "联锁设计";
     private final WorkVolume volume;
 
@@ -43,7 +44,7 @@ public final class DesignFiles {
 
     public static CompoundTag encode(InterlockingProject project) {
         var root = new CompoundTag();
-        root.putInt("Version", 1);
+        root.putInt("Version", VERSION);
         var sheets = new ListTag();
         for (var paper : project.sheets) sheets.add(SurveyDocumentCodec.encode(paper));
         root.put("Survey", sheets);
@@ -52,14 +53,25 @@ public final class DesignFiles {
     }
 
     public static InterlockingProject decode(CompoundTag root) {
-        if (root.getInt("Version") != 1)
+        if (root.getInt("Version") != VERSION)
             throw new IllegalArgumentException(
-                    "Unsupported interlocking project version " + root.getInt("Version"));
+                    "联锁工程版本 " + root.getInt("Version") + " 不受支持，请从完整测绘图重新生成并出图");
         var papers =
                 root.getList("Survey", Tag.TAG_COMPOUND).stream()
                         .map(t -> SurveyDocumentCodec.decode((CompoundTag) t))
                         .toList();
-        return new InterlockingProject(papers, decodeEdits(root.getByteArray("Edits")));
+        var edits = decodeEdits(root.getByteArray("Edits"));
+        if (papers.stream().anyMatch(SurveyDocument::hasDeclarations)
+                || edits.draft == null
+                        && !papers.stream()
+                                .map(SurveyDocument::id)
+                                .toList()
+                                .equals(edits.station.managedAreas))
+            throw new IllegalArgumentException("图纸含未受管资料或对站声明");
+        var project = new InterlockingProject(papers, edits);
+        if (project.edits.externalBindings.values().stream()
+                .anyMatch(x -> x.channel().local() != null)) TerminalPorts.validate(project, false);
+        return project;
     }
 
     public void save(String name, InterlockingProject project) throws IOException {

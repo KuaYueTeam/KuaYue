@@ -247,18 +247,18 @@ final class DesignWorkspace extends Editor {
                 m -> {
                     if (current != home) {
                         m.leaf("保存模板", () -> design.library.save(false));
-                        m.leaf("另存到个人库", () -> design.library.save(true));
+                        m.leaf("另存到本机库", () -> design.library.save(true));
                         m.leaf("返回站场", () -> openDocument(home));
                         return;
                     }
-                    m.leaf("从手中图册新建", design::importAtlas);
+                    m.leaf("从所选扫描件新建", design::importAtlas);
                     m.leaf("打开工程", design::browse);
                     if (design.project != null) {
                         m.leaf("保存", () -> design.save(false));
                         m.leaf("另存为", () -> design.save(true));
                         m.leaf("编译并出图", design::printStation);
                         m.crossLine();
-                        m.leaf("对比手中图册与底图…", design::update);
+                        m.leaf("对比扫描件与底图…", design::update);
                         m.leaf("自动绘制 6502 控制台", design.panel::generate);
                         m.leaf("生成 6502 组合图", design.panel::assemble);
                         m.leaf("检查工程", design::check);
@@ -272,7 +272,7 @@ final class DesignWorkspace extends Editor {
                         return;
                     }
                     if (design.readOnly()) {
-                        m.leaf("另存到个人库", () -> design.library.save(true));
+                        m.leaf("另存到本机库", () -> design.library.save(true));
                         return;
                     }
                     m.leaf("撤销", design::undo);

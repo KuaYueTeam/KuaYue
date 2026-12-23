@@ -11,8 +11,115 @@ import java.util.*;
  * A scratch pad for testing author drafts. Only explicit steps commit memory. Simulated field
  * equipment and test inputs stay local to this document, independent of world devices.
  */
-public final class DesignTrial {
+public final class DesignTrial implements RelayExchange.Endpoint {
     private final Map<String, Value> inputs = new HashMap<>(), memory = new HashMap<>();
+    private final Map<ChannelKey, Value> externalMocks = new HashMap<>();
+    private final Map<String, Value> externalInputs = new HashMap<>();
+    private final Map<ChannelKey, RelayExchange.AxleReading> localAxleReadings = new HashMap<>();
+    private boolean jointMode;
+    private boolean inJointStep;
+    private final Map<ChannelKey, TrialCounters> mockCounters = new HashMap<>();
+
+    private RelayExchange virtual = new RelayExchange();
+    private final List<String> lineEvents = new ArrayList<>();
+
+    List<String> lineEvents() {
+        return List.copyOf(lineEvents);
+    }
+
+    UUID virtualPeer(UUID id) {
+        return virtual.peer(id);
+    }
+
+    private ChannelKey axlePort(UUID terminal) {
+        return axleChannels().stream()
+                .filter(c -> c.local() != null && c.local().terminalId().equals(terminal))
+                .findFirst()
+                .orElse(null);
+    }
+
+    // Trial leads exist only inside this workspace. Never touch the survey or the installed slots.
+    void connectTrial(UUID local, UUID other) {
+        if (other == null) {
+            other = virtual.peer(local);
+            if (other == null) return;
+            virtual.unpair(local);
+        } else {
+            var ports = new HashMap<UUID, StationDesign.Profile>();
+            collectPorts(ports);
+            if (!ports.containsKey(local)
+                    || !ports.containsKey(other)
+                    || !OutsideLines.compatible(ports.get(local), ports.get(other)))
+                throw new IllegalArgumentException("试算端子不相容");
+            virtual.pair(local, other);
+        }
+        for (var id : List.of(local, other)) {
+            mockCounters.remove(axlePort(id));
+            externalMocks
+                    .keySet()
+                    .removeIf(ch -> ch.local() != null && ch.local().terminalId().equals(id));
+        }
+        clearExternalInputs();
+    }
+
+    TrialCounters counters(ChannelKey channel) {
+        var peer = virtual.peer(channel.local().terminalId());
+        if (peer == null) return mockCounters.computeIfAbsent(channel, TrialCounters::new);
+        var opposite = axlePort(peer);
+        if (opposite == null) return null;
+        var counter = mockCounters.computeIfAbsent(channel, c -> new TrialCounters(c, peer));
+        mockCounters.put(opposite, counter);
+        return counter;
+    }
+
+    void leaveTrial() {
+        clearExternalInputs();
+        clearExternalMocks();
+        clearAxleReadings();
+        mockCounters.clear();
+        virtual = new RelayExchange();
+        lineEvents.clear();
+    }
+
+    private void sampleTrial(InterlockingProject p) {
+        if (!inJointStep) loopbackLinePorts(p);
+        lineEvents.clear();
+        if (virtual.paired()) {
+            var before = virtual.snapshot().values();
+            var snapshot = virtual.transferTrials(List.of(this));
+            for (var e : snapshot.values().entrySet()) {
+                var port = e.getKey().local();
+                if (port == null
+                        || virtual.peer(port.terminalId()) == null
+                        || before.get(e.getKey()) == e.getValue()) continue;
+                int writers = snapshot.contributions().getOrDefault(e.getKey(), List.of()).size();
+                lineEvents.add(
+                        port.terminalId().toString().substring(0, 8)
+                                + " "
+                                + port.port()
+                                + " · "
+                                + writers
+                                + " 路写入 · 接收 "
+                                + e.getValue().label);
+            }
+        }
+        if (mockCounters.isEmpty()) return;
+        var commands = new HashSet<TrialCounters>();
+        for (var e : p.edits.externalBindings.entrySet()) {
+            var ch = e.getValue().channel();
+            var counters = mockCounters.get(ch);
+            if (counters == null || !e.getKey().endsWith("#axleHealthy")) continue;
+            String owner = InterlockingProject.Page.parse(e.getKey()).owner();
+            if (memory.get(owner + "/@RST_CMD") == Value.ON) commands.add(counters);
+        }
+        var sampled = new HashMap<TrialCounters, RelayExchange.AxleState>();
+        mockCounters.forEach(
+                (ch, pair) ->
+                        deliverAxle(
+                                ch,
+                                sampled.computeIfAbsent(
+                                        pair, c -> c.sample(step, commands.contains(c)))));
+    }
 
     public static final int TICKS_PER_SECOND = 20;
 
@@ -109,10 +216,200 @@ public final class DesignTrial {
         reset();
     }
 
+    boolean hasProject() {
+        return station != null;
+    }
+
+    void collectPorts(Map<UUID, StationDesign.Profile> ports) {
+        if (station == null) return;
+        for (var end : station.station.ends.values()) {
+            var t = station.station.terminal(end.gate());
+            var profile = station.station.profile(end.gate());
+            if (t != null && profile.outside())
+                ports.merge(t.id(), profile, (first, duplicate) -> StationDesign.Profile.EMPTY);
+        }
+    }
+
+    public void mockExternal(ChannelKey channel, Value value) {
+        Objects.requireNonNull(channel, "channel");
+        if (value == null || value == Value.UNKNOWN) externalMocks.remove(channel);
+        else externalMocks.put(channel, value);
+    }
+
+    public void clearExternalMocks() {
+        externalMocks.clear();
+    }
+
+    public Map<ChannelKey, Value> externalMocks() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(externalMocks));
+    }
+
+    public void clearExternalInputs() {
+        externalInputs.clear();
+        jointMode = false;
+    }
+
+    public void setAxleReading(ChannelKey channel, RelayExchange.AxleReading reading) {
+        Objects.requireNonNull(channel, "channel");
+        if (reading == null) {
+            localAxleReadings.remove(channel);
+            return;
+        }
+        if (!channel.equals(reading.channel()) || !axleChannels().contains(channel))
+            throw new IllegalArgumentException("试算读数须来自本端计轴柜");
+        var old = localAxleReadings.get(channel);
+        if (old != null
+                && old.resetGen() == reading.resetGen()
+                && (!old.healthy()
+                        || old.inAxles() > reading.inAxles()
+                        || old.outAxles() > reading.outAxles()))
+            reading =
+                    new RelayExchange.AxleReading(
+                            channel,
+                            reading.inAxles(),
+                            reading.outAxles(),
+                            reading.resetGen(),
+                            false);
+        localAxleReadings.put(channel, reading);
+    }
+
+    public void clearAxleReadings() {
+        localAxleReadings.clear();
+    }
+
+    @Override
+    public List<ChannelKey> axleChannels() {
+        if (station == null || station.edits.externalBindings.isEmpty()) return List.of();
+        var channels = new LinkedHashSet<ChannelKey>();
+        for (var entry : station.edits.externalBindings.entrySet()) {
+            var b = entry.getValue();
+            if (!b.subscribe() && !b.publish() && entry.getKey().endsWith("#axleHealthy"))
+                channels.add(b.channel());
+        }
+        return List.copyOf(channels);
+    }
+
+    @Override
+    public List<RelayExchange.AxleReading> axleReadings() {
+        return List.copyOf(localAxleReadings.values());
+    }
+
+    @Override
+    public void deliverAxle(ChannelKey channel, RelayExchange.AxleState state) {
+        jointMode = true;
+        if (station == null) return;
+        for (var entry : station.edits.externalBindings.entrySet()) {
+            var b = entry.getValue();
+            if (b.subscribe() || b.publish() || !b.channel().equals(channel)) continue;
+            if (entry.getKey().endsWith("#axleHealthy"))
+                externalInputs.put(entry.getKey(), Value.of(state.healthy()));
+            else if (entry.getKey().endsWith("#axleClear"))
+                externalInputs.put(entry.getKey(), Value.of(state.clear()));
+            else if (entry.getKey().endsWith("#axleOccupied"))
+                externalInputs.put(
+                        entry.getKey(), Value.of(state.healthy() && state.netAxles() > 0));
+        }
+    }
+
+    private void loopbackLinePorts(InterlockingProject p) {
+        var writes = new LinkedHashMap<ChannelKey, List<Value>>();
+        var owned = LinePorts.ownedTerminals(p);
+        var lineWrites = LinePorts.writes(p, owned);
+        if (lineWrites.isEmpty()) return;
+        var frame = new Frame(p);
+        for (var lw : lineWrites) {
+            var ch = lw.channel();
+            if (ch.local() == null || !ch.local().port().isLineSide()) continue;
+            var incoming = ch.opposite(ch.local().terminalId());
+            var val = frame.lookup(lw.page().owner(), lw.page().owner(), lw.page().member());
+            writes.computeIfAbsent(incoming, k -> new ArrayList<>()).add(val);
+        }
+        if (writes.isEmpty()) return;
+        for (var r : externalReads()) {
+            var vals = writes.get(r.channel());
+            if (vals == null || vals.isEmpty()) continue;
+            Value merged = RelayExchange.aggregate(vals, r.all(), r.initial(), r.requireLinked());
+            deliverExternal(r.id(), merged);
+        }
+    }
+
+    @Override
+    public List<RelayExchange.ReadSlot> externalReads() {
+        if (station == null) return List.of();
+        var list = new ArrayList<RelayExchange.ReadSlot>();
+        for (var entry : station.edits.externalBindings.entrySet()) {
+            var binding = entry.getValue();
+            if (!binding.subscribe()) continue;
+            var pin = station.combinations.inputs.get(entry.getKey());
+            if (pin == null) continue;
+            list.add(
+                    new RelayExchange.ReadSlot(
+                            entry.getKey(),
+                            binding.channel(),
+                            pin.all(),
+                            pin.initial(),
+                            binding.requireLinked()));
+        }
+        for (var entry :
+                LinePorts.repeaterReads(station, LinePorts.ownedTerminals(station)).entrySet()) {
+            var ch = entry.getValue();
+            list.add(
+                    new RelayExchange.ReadSlot(
+                            entry.getKey().id(), ch, false, false, LinePorts.requireLinked(ch)));
+        }
+        return list;
+    }
+
+    @Override
+    public List<RelayExchange.WriteContribution> collectExternalWrites() {
+        if (station == null) return List.of();
+        var frame = new Frame(station);
+        var list = new ArrayList<RelayExchange.WriteContribution>();
+        for (var entry : station.edits.externalBindings.entrySet()) {
+            var binding = entry.getValue();
+            if (!binding.publish()) continue;
+            var k = InterlockingProject.Page.parse(entry.getKey());
+            if (!station.combinations.inputs.containsKey(entry.getKey())) continue;
+            for (var source : station.combinations.drivers.getOrDefault(k, List.of())) {
+                var out = frame.graph(source).output();
+                int idx = out.bindings.indexOf(k.member());
+                if (idx < 0 || out.sources.get(idx) == 0) continue;
+                var val =
+                        frame.graph(source)
+                                .contribution(
+                                        out.sources.get(idx),
+                                        (n, state) -> frame.read(source.owner(), n, state));
+                list.add(new RelayExchange.WriteContribution(binding.channel(), val));
+            }
+        }
+        for (var lw : LinePorts.writes(station, LinePorts.ownedTerminals(station))) {
+            var val = frame.lookup(lw.page().owner(), lw.page().owner(), lw.page().member());
+            list.add(new RelayExchange.WriteContribution(lw.channel(), val));
+        }
+        return list;
+    }
+
+    @Override
+    public void deliverExternal(String readId, Value value) {
+        jointMode = true;
+        externalInputs.put(readId, value == null ? Value.UNKNOWN : value);
+    }
+
+    void stepJoint() {
+        if (station == null) return;
+        inJointStep = true;
+        try {
+            advance(station, "", null);
+        } finally {
+            inJointStep = false;
+        }
+    }
+
     public void reset() {
         field.reset();
         resetMemory();
         inputs.clear();
+        leaveTrial();
         if (station == null) return;
         for (var device : station.objects.values()) {
             if (station.partWays.containsKey(device.id())) continue;
@@ -125,6 +422,7 @@ public final class DesignTrial {
 
     void retain(InterlockingProject replacement) {
         clearKeys();
+        leaveTrial();
         field.retain(replacement);
         station = replacement;
         pending.clear();
@@ -148,6 +446,8 @@ public final class DesignTrial {
         memory.clear();
         pending.clear();
         requests.clear();
+        clearExternalInputs();
+        mockCounters.clear();
         step = 0;
     }
 
@@ -340,6 +640,7 @@ public final class DesignTrial {
     }
 
     public Step advance(InterlockingProject p, String page, LogicGraph graph) {
+        sampleTrial(p);
         var frame = new Frame(p);
         frame.visible = page;
         frame.draft = graph;
@@ -536,6 +837,29 @@ public final class DesignTrial {
             }
             var m = project.definition(k);
             var pin = project.combinations.inputs.get(k.id());
+            var ext = project.edits.externalBindings.get(k.id());
+            if (pin != null && ext != null && !ext.subscribe() && !ext.publish()) {
+                if (jointMode && externalInputs.containsKey(k.id()))
+                    return externalInputs.get(k.id());
+                return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
+            }
+            if (pin != null && ext != null && ext.subscribe()) {
+                var ch = ext.channel();
+                boolean lineOrUnpaired =
+                        (ch.local() != null && ch.local().port().isLineSide())
+                                || (virtual.paired()
+                                        && ch.local() != null
+                                        && virtual.peer(ch.local().terminalId()) == null);
+                if (lineOrUnpaired
+                        && externalMocks.containsKey(ch)
+                        && externalInputs.getOrDefault(k.id(), Value.UNKNOWN) == Value.UNKNOWN)
+                    return externalMocks.get(ch);
+                if (jointMode && externalInputs.containsKey(k.id()))
+                    return externalInputs.getOrDefault(
+                            k.id(), ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial()));
+                if (externalMocks.containsKey(ch)) return externalMocks.get(ch);
+                return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
+            }
             if (pin != null) {
                 if (pins.containsKey(k)) return pins.get(k);
                 if (!enter(k)) return Value.UNKNOWN;
@@ -575,6 +899,23 @@ public final class DesignTrial {
                     case "空闲", "有效", "接收有效", "解锁" -> and(values);
                     default -> or(values);
                 };
+            }
+            if (m == null
+                    && project.plan.external.contains(target)
+                    && LinePorts.DIR_FEEDBACK.equals(port)) {
+                if (externalInputs.containsKey(k.id())) return externalInputs.get(k.id());
+                var ch = LinePorts.repeaterChannel(project, k);
+                if (ch != null && externalMocks.containsKey(ch)) return externalMocks.get(ch);
+                return inputs.getOrDefault(k.id(), Value.OFF);
+            }
+            if (m == null
+                    && project.plan.external.contains(target)
+                    && LinePorts.ASP_FEEDBACK.contains(port)) {
+                var live = externalInputs.getOrDefault(k.id(), Value.UNKNOWN);
+                if (live != Value.UNKNOWN) return live;
+                var ch = LinePorts.repeaterChannel(project, k);
+                if (ch != null && externalMocks.containsKey(ch)) return externalMocks.get(ch);
+                if (jointMode) return Value.UNKNOWN;
             }
             if (m == null || project.combinations.placeholder(k)) return get(target, port);
             if (m.state()) return state(k);

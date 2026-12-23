@@ -87,6 +87,14 @@ public final class WorkspaceMenuGameTest {
                     @Override
                     public void send(Packet<?> packet, PacketSendListener listener) {}
                 };
+        var pos = helper.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
+        player.setPos(net.minecraft.world.phys.Vec3.atCenterOf(pos.above()));
+        level.setBlockAndUpdate(pos,
+                cn.kycraft.kuayue.content.booking.TicketOfficeComputer.BLOCK.get().defaultBlockState());
+        var computer = Objects.requireNonNull(level.getBlockEntity(pos));
+        var disk = computer.saveWithoutMetadata(level.registryAccess());
+        disk.putBoolean(cn.kycraft.kuayue.storage.Workstation.Software.DMKF.key(), true);
+        computer.loadWithComponents(disk, level.registryAccess());
         LkjWorkspaceMenu.open(player, false);
         helper.assertTrue(
                 player.containerMenu instanceof ModularUIContainerMenu,

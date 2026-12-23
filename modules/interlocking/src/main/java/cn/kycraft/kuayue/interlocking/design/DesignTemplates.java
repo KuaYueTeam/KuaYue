@@ -321,6 +321,19 @@ public final class DesignTemplates {
             result("邻端表示", read(id, "开放"));
             return;
         }
+        if (type == Op.RESULT && member.equals(LinePorts.DIR_FEEDBACK)) {
+            var profile = project.station.profile(id);
+            Node expr;
+            if (profile.use() == StationDesign.Use.IN) expr = add(Op.TRUE, "", "");
+            else if (profile.use() == StationDesign.Use.OUT && !profile.reverse())
+                expr = add(Op.FALSE, "", "");
+            else if (profile.use() == StationDesign.Use.OUT
+                    || profile.use() == StationDesign.Use.BOTH)
+                expr = read(id, "开放");
+            else expr = add(Op.FALSE, "", "");
+            result(LinePorts.DIR_FEEDBACK, expr);
+            return;
+        }
         var lamps = project.lamps(id);
         var red = lamps.stream().filter(s -> s.startsWith("H")).findFirst().orElse("灭");
         var yellow = lamps.stream().filter(s -> s.startsWith("U")).toList();
@@ -365,12 +378,40 @@ public final class DesignTemplates {
             output.rule("", lampCodes.get(i), lampInputs.get(i).id);
     }
 
-    static final List<String> CODES = List.of("L", "LU", "U", "HU");
+    static final List<String> CODES = List.of("HB", "HU", "UU", "UUS", "U2", "U2S", "U", "LU", "L");
 
     /** Both carriers use the same route and feedback checks. Keep these as editable attributes. */
     private Node codeRequest(Way w, String code, String track) {
+        if (code.equals("U2") || code.equals("U2S")) {
+            // Only an unambiguous following block can preannounce the next turnout.
+            if (!w.block()) return add(Op.FALSE, "", "");
+            var next = plan.next(w.id(), true).stream().map(plan.ways::get).filter(Way::block).toList();
+            if (next.size() != 1) return add(Op.FALSE, "", "");
+            return all(read(w.to(), "开放"), read(next.getFirst().to(),
+                    code.equals("U2S") ? "显示 UUS" : "显示 UU"));
+        }
         var lamp = read(w.to(), "显示 " + (code.equals("HU") ? "H" : code));
         return w.block() ? lamp : all(read(key("part/" + w.id() + "/" + track), "持有"), lamp);
+    }
+
+    private String chainBoundaryGate(
+            Way start,
+            boolean forward,
+            Map<String, List<Way>> arriving,
+            Map<String, List<Way>> leaving) {
+        var cur = start;
+        var visited = new HashSet<String>();
+        while (visited.add(cur.id())) {
+            String sigId = forward ? cur.to() : cur.from();
+            var sig = plan.signals.get(sigId);
+            if (sig == null) return null;
+            if (sig.entry()) return sig.terminal() != null ? sigId : null;
+            var in = arriving.getOrDefault(sigId, List.of());
+            var out = leaving.getOrDefault(sigId, List.of());
+            if (in.size() != 1 || out.size() != 1) return null;
+            cur = forward ? out.getFirst() : in.getFirst();
+        }
+        return null;
     }
 
     private void codes() {
@@ -379,9 +420,97 @@ public final class DesignTemplates {
         var areas = tracks.stream().map(t -> project.objects.get(t).area()).distinct().toList();
         if (type == Op.CODE) {
             var inputs = new ArrayList<Node>();
+            var blocks = plan.ways.values().stream().filter(Way::block)
+                    .filter(w -> !Collections.disjoint(w.tracks(), tracks)).toList();
+            var arriving = new HashMap<String, List<Way>>();
+            var leaving = new HashMap<String, List<Way>>();
+            for (var w : plan.ways.values()) {
+                if (!w.block()) continue;
+                arriving.computeIfAbsent(w.to(), k -> new ArrayList<>()).add(w);
+                leaving.computeIfAbsent(w.from(), k -> new ArrayList<>()).add(w);
+            }
+            boolean measured = !blocks.isEmpty()
+                    && blocks.stream().noneMatch(w -> project.station.blockBand(w).isEmpty());
+            // A single measured carrier and running direction still uses the editable per-code attributes.
+            // Separate opposing block requests whenever they share the same track or carrier band.
+            boolean sameRunDir = blocks.size() == 1
+                    || (blocks.stream().map(project.station::blockDirection).distinct().count() == 1
+                            && !project.station.blockDirection(blocks.getFirst()).isEmpty());
+            boolean oneBand = measured && areas.size() == 1
+                    && blocks.stream().allMatch(w -> w.area().equals(areas.getFirst()))
+                    && blocks.stream().map(project.station::blockBand).distinct().count() == 1
+                    && sameRunDir;
             for (String direction : List.of("下行", "上行")) {
                 for (String code : CODES) {
                     var requests = new ArrayList<Node>();
+                    if (measured) {
+                        String port = code + "码条件";
+                        boolean override = project.combinations.graph(
+                                new InterlockingProject.Page(id, port)) != null;
+                        var seenAreas = new HashSet<String>();
+                        for (var block : blocks) {
+                            if (!project.station.blockBand(block).equals(direction)) continue;
+                            if (oneBand) {
+                                requests.add(read(id, port));
+                                break;
+                            }
+                            String runDir = project.station.blockDirection(block);
+                            boolean sharedBand = blocks.stream().anyMatch(other ->
+                                    other != block
+                                            && project.station.blockBand(other).equals(direction)
+                                            && (runDir.isEmpty()
+                                                    || !project.station
+                                                            .blockDirection(other)
+                                                            .equals(runDir)));
+                            if (sharedBand) {
+                                String destGate = chainBoundaryGate(block, true, arriving, leaving);
+                                String originGate =
+                                        chainBoundaryGate(block, false, arriving, leaving);
+                                String areaDirKey =
+                                        block.area() + "/" + runDir + "/" + originGate + "/" + destGate;
+                                if (override && !seenAreas.add(areaDirKey)) continue;
+                                if (runDir.isEmpty()) {
+                                    requests.add(add(Op.FALSE, "", ""));
+                                    continue;
+                                }
+                                String oppRunDir = runDir.equals("下行") ? "上行" : "下行";
+                                var areaActive = all(
+                                        read(block.area(), runDir),
+                                        not(read(block.area(), oppRunDir)));
+                                Node activeDir = areaActive;
+                                if (destGate != null || originGate != null) {
+                                    var d =
+                                            destGate != null
+                                                    ? read(destGate, LinePorts.DIR_FEEDBACK)
+                                                    : add(Op.FALSE, "", "");
+                                    var o =
+                                            originGate != null
+                                                    ? read(originGate, LinePorts.DIR_FEEDBACK)
+                                                    : add(Op.FALSE, "", "");
+                                    activeDir =
+                                            add(
+                                                    Op.OR,
+                                                    "",
+                                                    "",
+                                                    all(d, not(o)),
+                                                    all(not(d), not(o), areaActive));
+                                }
+                                requests.add(all(
+                                        override ? read(id, port) : codeRequest(block, code, id),
+                                        activeDir));
+                                continue;
+                            }
+                            if (override) {
+                                if (seenAreas.add(block.area()))
+                                    requests.add(
+                                            all(read(id, port), read(block.area(), direction)));
+                                continue;
+                            }
+                            requests.add(codeRequest(block, code, id));
+                        }
+                        inputs.add(join(Op.OR, requests));
+                        continue;
+                    }
                     if (areas.size() == 1)
                         requests.add(
                                 all(read(id, code + "码条件"), read(areas.getFirst(), direction)));

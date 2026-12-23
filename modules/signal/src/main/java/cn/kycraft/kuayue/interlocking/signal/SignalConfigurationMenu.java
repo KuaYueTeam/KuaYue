@@ -89,7 +89,7 @@ public final class SignalConfigurationMenu implements PlayerUIMenuType.PlayerUIH
         if (!(owner instanceof ServerPlayer p) || !isStillValid(p)) return;
         if (value.division() && equipment().preset != SignalConfiguration.Preset.PASSING) return;
         if (!equipment().preset.exit() && value.indicator() != SignalConfiguration.AUTO) return;
-        equipment().apply(value, signalNumber);
+        equipment().apply(value.withDivision(false), signalNumber);
         message = "已保存";
         changed = true;
     }
@@ -104,12 +104,14 @@ public final class SignalConfigurationMenu implements PlayerUIMenuType.PlayerUIH
         }
         var be = h.equipment();
         int mask = RouteIndicator.fitted(be.levels());
+        var config = be.configuration().withDivision(be.signal() instanceof
+                cn.kycraft.kuayue.interlocking.signal.passing.PassingSignal passing && passing.managed());
         if (h.changed
-                || !be.configuration().equals(h.configuration)
+                || !config.equals(h.configuration)
                 || !Objects.equals(be.number(), h.number)
                 || mask != h.indicatorMask) {
             h.indicatorMask = mask;
-            h.configuration = be.configuration();
+            h.configuration = config;
             h.preset = be.preset;
             h.number = be.number();
             h.changed = false;

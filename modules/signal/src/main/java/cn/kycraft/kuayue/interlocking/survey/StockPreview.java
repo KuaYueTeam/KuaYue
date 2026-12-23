@@ -10,11 +10,11 @@ import java.util.*;
 record StockPreview(String dimension, SurveyRails map, List<Leg> path, boolean oneWay,
         List<Leg> base, Point turnout, List<Path> paths, List<Marker> markers, Role activeRole) {
     enum Role {
-        MAINLINE(0xF04444), STOCK(0x429BF0);
+        MAINLINE(0xF04444), STOCK(0x429BF0), SURVEY(0x5BE599);
         final int color;
         Role(int color) { this.color = color; }
     }
-    enum MarkerKind { SIGNAL, MILEAGE, STATION }
+    enum MarkerKind { SIGNAL, MILEAGE, STATION, DIVISION }
     record Path(UUID id, String label, Role role, List<Leg> legs) {
         Path { legs = List.copyOf(legs); }
     }
@@ -30,6 +30,17 @@ record StockPreview(String dimension, SurveyRails map, List<Leg> path, boolean o
     StockPreview(String dimension, SurveyRails map, List<Leg> path, boolean oneWay, List<Leg> base, Point turnout) {
         this(dimension, map, path, oneWay, base, turnout,
                 List.of(new Path(new UUID(0, 0), "股道", Role.STOCK, path)), List.of(), Role.STOCK);
+    }
+
+    static StockPreview addition(SurveyDocument doc, SurveyRails captured) {
+        var preview = of(doc, null, null, null, null, null);
+        var paths = new ArrayList<>(preview.paths);
+        int i = 0;
+        for (var rail : captured.rails)
+            paths.add(new Path(new UUID(0, ++i), "", Role.SURVEY,
+                    List.of(new Leg(rail.edge(), rail.lo(), rail.hi()))));
+        return new StockPreview(doc.dimension, doc.map, List.of(), false, null, null,
+                paths, preview.markers, Role.SURVEY);
     }
 
     static StockPreview of(SurveyDocument document, UUID activeLine, UUID activeTrack,
@@ -48,7 +59,7 @@ record StockPreview(String dimension, SurveyRails map, List<Leg> path, boolean o
                     editing ? draftPath : stock == null ? List.of() : stock.path));
         }
         for (var route : document.routes) {
-            if (activeLine != null && (!route.service.line().equals(activeLine) || route.service.up() != document.selection.up)) continue;
+            if (activeLine != null && (!route.service.line().equals(activeLine) || route.service.direction() != document.selection.direction)) continue;
             String line = document.lines.stream().filter(value -> value.id().equals(route.service.line()))
                     .map(SurveyDocument.Line::name).findFirst().orElse("正线");
             var legs = editing && activeTrack == null && route.id.equals(document.selection.route)
@@ -76,6 +87,10 @@ record StockPreview(String dimension, SurveyRails map, List<Leg> path, boolean o
                     ? Role.MAINLINE : Role.STOCK;
             markers.put(gate.id(), new Marker(gate.id(), MarkerKind.SIGNAL, gate.point(), tangent,
                     SurveySignalNumbers.label(gate), role));
+        }
+        for (var cut : map.divisions) {
+            var id = UUID.nameUUIDFromBytes(cut.key().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            markers.put(id, new Marker(id, MarkerKind.DIVISION, cut, map.tangent(cut), "管界", Role.SURVEY));
         }
         return new StockPreview(document.dimension, map, editing ? draftPath : List.of(), false, base, turnout,
                 paths, List.copyOf(markers.values()), activeTrack == null ? Role.MAINLINE : Role.STOCK);

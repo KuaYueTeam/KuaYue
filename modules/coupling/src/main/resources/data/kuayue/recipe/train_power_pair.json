@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "kuayue:train_power"
+    },
+    {
+      "item": "kuayue:train_power"
+    },
+    {
+      "item": "minecraft:copper_ingot"
+    }
+  ],
+  "result": {
+    "id": "kuayue:train_power_pair",
+    "count": 1
+  }
+}

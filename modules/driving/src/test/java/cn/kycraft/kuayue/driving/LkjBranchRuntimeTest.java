@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.driving;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.kycraft.kuayue.driving.data.LkjData;
+import cn.kycraft.kuayue.driving.card.DutyCard;
 import cn.kycraft.kuayue.driving.data.LkjData.*;
 
 import org.junit.jupiter.api.Test;
@@ -119,5 +119,52 @@ class LkjBranchRuntimeTest {
         assertTrue(cn.kycraft.kuayue.driving.data.LkjValidator.check(project).stream()
                         .anyMatch(i -> i.severity() == Severity.ERROR && i.message().contains("重复")),
                 "the compile step must refuse the ambiguity");
+    }
+
+    @Test
+    void noticesOnBranchesOnlyApplyToChosenPieces() {
+        var rt = runtime();
+        var main = rt.data().route(MAIN).orElseThrow();
+        var east = rt.data().route(EAST).orElseThrow();
+        var card =
+                new DutyCard(
+                        UUID.randomUUID(),
+                        new DutyCard.Duty(
+                                "1234",
+                                "001",
+                                "",
+                                1,
+                                1,
+                                LineDirection.DOWN,
+                                true,
+                                false,
+                                "900",
+                                "21",
+                                "100"),
+                        List.of(
+                                new DutyCard.Entry(
+                                        main.lineId(),
+                                        "甲乙丙",
+                                        LkjDutyTest.limit(1, "0.300", "0.700", 65)),
+                                new DutyCard.Entry(
+                                        east.lineId(),
+                                        "乙丁",
+                                        LkjDutyTest.limit(2, "0.100", "0.300", 40))));
+        var orders = new LkjNotices(card);
+        var now = java.time.LocalDateTime.of(2026, 1, 1, 0, 0);
+        rt.notices(orders, true, now);
+        assertEquals(1, orders.view().current().size());
+        assertTrue(rt.choose(ChoiceKind.BRANCH, 7).accepted());
+        rt.notices(orders, true, now);
+        assertEquals(
+                List.of(300.0, 600.0),
+                orders.view().current().stream().map(LkjNotices.Row::from).toList());
+        assertTrue(
+                rt.targets().stream()
+                        .anyMatch(t -> t.routePositionMeters() == 600 && t.speedKph() == 40));
+        assertTrue(rt.choose(ChoiceKind.BRANCH, 9).accepted());
+        rt.notices(orders, true, now);
+        assertFalse(rt.targets().stream().anyMatch(t -> t.speedKph() == 40));
+        assertEquals(1, orders.view().current().size());
     }
 }

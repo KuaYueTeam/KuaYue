@@ -42,7 +42,9 @@ public final class SurveySignalNumbers {
                 captured.gates.stream().map(g -> numbered(g, numbers.get(g.id()))).toList(),
                 captured.insulators,
                 captured.turns,
-                captured.forks);
+                captured.forks,
+                captured.divisions,
+                captured.axleCounters);
     }
 
     public static SurveyRails rename(SurveyRails snapshot, UUID signalId, String value) {
@@ -61,7 +63,9 @@ public final class SurveySignalNumbers {
                         .toList(),
                 snapshot.insulators,
                 snapshot.turns,
-                snapshot.forks);
+                snapshot.forks,
+                snapshot.divisions,
+                snapshot.axleCounters);
     }
 
     public static String label(SurveyRails.Gate gate) {
@@ -70,6 +74,12 @@ public final class SurveySignalNumbers {
 
     private static SurveyRails.Gate numbered(SurveyRails.Gate gate, String number) {
         return new SurveyRails.Gate(
-                gate.point(), gate.forward(), gate.kind(), gate.id(), number, gate.configuration());
+                gate.point(),
+                gate.forward(),
+                gate.kind(),
+                gate.id(),
+                number,
+                gate.configuration(),
+                gate.terminal());
     }
 }

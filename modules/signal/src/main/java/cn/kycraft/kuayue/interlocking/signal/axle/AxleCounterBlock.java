@@ -38,7 +38,10 @@ public final class AxleCounterBlock extends Block implements IBE<AxleCounterBloc
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof AxleCounterBlockEntity be) {
             var counter = be.counter();
             if (counter != null && player.isShiftKeyDown() && level.mayInteract(player, pos)) {
-                be.resetCounter();
+                if (!be.resetCounter()) {
+                    player.displayClientMessage(Component.literal("已接端子，请通过计轴柜复零"), true);
+                    return InteractionResult.SUCCESS;
+                }
                 player.displayClientMessage(Component.translatable("kuayue.axle_counter.reset"), true);
             } else {
                 player.displayClientMessage(counter == null ? Component.translatable("kuayue.axle_counter.unbound")

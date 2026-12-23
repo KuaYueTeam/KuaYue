@@ -164,6 +164,7 @@ final class DesignModes {
     }
 
     private void mode(Mode next) {
+        if (active == Mode.TEST && next != Mode.TEST) ui.trial.leaveTrial();
         if (next == Mode.TEST) previous = active;
         active = next;
         ui.testing = next == Mode.TEST;
@@ -312,7 +313,7 @@ final class DesignModes {
         for (var w : all) {
             if (!routeStart.isEmpty() && !w.from().equals(routeStart)) continue;
             if (!w.block() && !p.enabledRoutes.contains(w.id())) continue;
-            if (!p.station.data.area.isEmpty() && !w.area().equals(p.station.data.area)) continue;
+            if (!p.station.data.managedAreas.isEmpty() && !p.station.manages(w.area())) continue;
             var row = line();
             int fg = 0xffe3e7ef;
             row.style(

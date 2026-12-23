@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "kuayue:main_reservoir_pipe"
+    },
+    {
+      "item": "kuayue:main_reservoir_pipe"
+    },
+    {
+      "item": "create:fluid_pipe"
+    }
+  ],
+  "result": {
+    "id": "kuayue:main_reservoir_pipe_pair",
+    "count": 1
+  }
+}

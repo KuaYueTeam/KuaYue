@@ -25,6 +25,89 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         super(test, rail, signal, "通过信号测绘验收线");
     }
 
+    public void boundaries() {
+        var level = test.getLevel();
+        var module = cn.kycraft.kuayue.interlocking.signal.SignalModule.BOUNDARY_SIGN;
+        var item = new ItemStack(module.getEntry());
+        check(item.getItem() instanceof BoundarySignItem, "管界标物品注册");
+        var machine = (cn.kycraft.kuayue.interlocking.signal.passing.PassingSignalBlockEntity)
+                level.getBlockEntity(signal.apply("signal"));
+        var target = machine.signal();
+        var site = rail.apply(18, 4);
+        level.setBlockAndUpdate(site.below(), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+        player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, item);
+        for (var point : List.of(signal.apply("signal"), site.below())) {
+            player.setPos(point.getCenter().add(0, 1, 0));
+            var hit = new net.minecraft.world.phys.BlockHitResult(point.getCenter(), net.minecraft.core.Direction.UP, point, false);
+            item.onItemUseFirst(new net.minecraft.world.item.context.UseOnContext(
+                    player, net.minecraft.world.InteractionHand.MAIN_HAND, hit));
+        }
+        var links = BoundaryLinks.get(level);
+        check(level.getBlockState(site).is(module.getEntry()) && target.managed(), "选通过信号机再放标");
+        var pos = rail.apply(31, 8);
+        var loc = com.simibubi.create.content.trains.graph.TrackGraphHelper.getGraphLocationAt(
+                level, pos, net.minecraft.core.Direction.AxisDirection.POSITIVE, new net.minecraft.world.phys.Vec3(1, 0, 0));
+        check(loc != null, "第二股实轨");
+        player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                com.simibubi.create.AllItems.WRENCH.asStack());
+        player.setPos(site.getCenter().add(0, 1, 0));
+        BoundaryEditor.open(player, site, false);
+        player.setPos(pos.getCenter().add(0, 1, 0));
+        var hover = new BoundaryEditor.Request(BoundaryEditor.Op.HOVER, pos, null, null);
+        var reply = BoundaryEditor.handle(player, hover);
+        check(reply != null && reply.token() != null && reply.hint().contains("绑定"), "扳手预选钢轨");
+        var apply = new BoundaryEditor.Request(BoundaryEditor.Op.APPLY, pos, null, reply.token());
+        BoundaryEditor.handle(player, apply);
+        BoundaryEditor.handle(player, apply);
+        check(links.index.targets(site).size() == 2, "一牌两股，重复请求不反向解绑");
+        var link = links.index.targets(site).getLast();
+        check(link.owned(), "第二股创建独立切点");
+        check(!links.bind(site.above(), link), "不能抢绑");
+        var copy = BoundaryArchive.load(BoundaryArchive.get(level).save(
+                new net.minecraft.nbt.CompoundTag(), level.registryAccess()), level.registryAccess()).links;
+        check(copy.index.targets(site).equals(links.index.targets(site)), "目标存盘重读");
+        var type = cn.kycraft.kuayue.interlocking.signal.SignalModule.DIVISION_POINT.getEntry();
+        loc.graph.removePoint(type, link.pointId());
+        check(loc.graph.getPoint(type, link.pointId()) == null, "模拟重建后切点遗失");
+        copy.prepareSurvey(level, loc.graph);
+        check(loc.graph.getPoint(type, link.pointId()) != null, "重读后按原轨位恢复切点");
+        BoundaryEditor.handle(player, new BoundaryEditor.Request(BoundaryEditor.Op.CLOSE,site,null,null));
+        var first = survey(null, "", 10, 0);
+        var original = StationSheet.of(first).snapshot();
+        check(original.map.gates.size() == 1 && original.map.gates.getFirst().division(), "通过信号分管切图");
+        check(original.map.insulators.size() == 1, "保留同址绝缘节");
+        var tools = StockSurvey.get(player);
+        tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
+        player.setPos(rail.apply(10, 8).getCenter().add(0, 1, 0));
+        SurveyPaper.apply(player, rail.apply(10, 8), null);
+        tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+        check(original.equals(StationSheet.of(first).snapshot()), "取消追加不改图");
+        SurveyPaper.apply(player, rail.apply(10, 8), null);
+        tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
+        var saved = StationSheet.of(first).snapshot();
+        check(saved.map.divisions.size() == 1 && saved.map.gates.size() == 1, "普通管界点不生成信号机");
+        check(saved.map.path(saved.map.boundaries()).isEmpty(), "不连通的两股没有虚构路径");
+        check(saved.map.rails.size() > original.map.rails.size(), "追加钢轨随图纸保存");
+        player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                com.simibubi.create.AllItems.WRENCH.asStack());
+        player.setPos(site.getCenter().add(0, 1, 0));
+        BoundaryEditor.open(player, site, false);
+        player.setPos(pos.getCenter().add(0, 1, 0));
+        var remove = BoundaryEditor.handle(player, hover);
+        check(remove != null && remove.hint().contains("解除"), "扳手命中原切点");
+        var release = new BoundaryEditor.Request(BoundaryEditor.Op.APPLY, pos, null, remove.token());
+        BoundaryEditor.handle(player, release);
+        BoundaryEditor.handle(player, release);
+        check(links.index.targets(site).size() == 1 && target.managed(), "逐点解绑");
+        check(!links.remove(site, link.bindingId()), "重复解除不反向添加");
+        check(loc.graph.getPoint(cn.kycraft.kuayue.interlocking.signal.SignalModule.DIVISION_POINT.getEntry(),link.pointId()) == null,
+                "移除自有轨道点");
+        level.destroyBlock(site, false);
+        check(machine.signal() == target && !target.managed(), "拆牌不拆信号机");
+        check(links.index.targets(site).isEmpty(), "拆牌清空绑定");
+        System.out.println("SIGNAL BOUNDARY PASS: item / signal / joint / separate line / survey / detach");
+    }
+
     public void capture(UUID forward, UUID reverse, UUID coJoint, UUID soloJoint, UUID exit) {
         exitId = exit;
         forwardId = forward;
@@ -32,7 +115,7 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         sheet = survey("通过信号验收站", "PS", 20, 0);
         // Exercise the current visual tool flow: stock -> name -> mainline context -> ends ->
         // Finish.
-        click(sheet, StationSheet.Mode.TRACK, rail.apply(50, 0), false);
+        toolClick(sheet, StationSheet.Mode.TRACK, rail.apply(50, 0), false);
         var tools = StockSurvey.get(player);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         tools.answer(player, "answer", "Ⅰ股", tools.dialogToken());
@@ -43,9 +126,9 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
                 "answer",
                 StationSheet.of(sheet).document.selection.line + "/down",
                 tools.dialogToken());
-        click(sheet, StationSheet.Mode.ROUTE, rail.apply(50, 0), false);
-        click(sheet, StationSheet.Mode.ROUTE, rail.apply(10, 0), false);
-        click(sheet, StationSheet.Mode.ROUTE, rail.apply(90, 0), false);
+        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(50, 0), false);
+        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(10, 0), false);
+        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(90, 0), false);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         check(!StationSheet.pathOf(StationSheet.of(sheet).visit(false)).isEmpty(), "当前工具保存完整正线");
         var saved = PaperArchive.read(test.getLevel(), PaperArchive.id(sheet)).orElseThrow();

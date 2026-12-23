@@ -159,6 +159,12 @@ public final class CouplingInteractionValidator {
         if (bestEntity == null || bestContraption == null || bestPos == null) {
             return null;
         }
+        // A moving rack, valve or cab must get the click before a train-wide split shortcut.
+        if (bestContraption.getInteractors().containsKey(bestPos)) return null;
+        var targeted = bestContraption.getBlocks().get(bestPos);
+        if (targeted != null && targeted.state().getBlock() instanceof
+                cn.kycraft.kuayue.coupling.attachment.EndFittingBlock fitting && !fitting.line.mechanical())
+            return null;
         Carriage carriage = bestEntity instanceof CarriageContraptionEntityAccess access
                 ? access.lattice$getCarriage()
                 : null;
@@ -187,7 +193,11 @@ public final class CouplingInteractionValidator {
             if (cc.isHiddenInPortal(pos)) {
                 continue;
             }
-            Optional<Vec3> clip = new AABB(pos).clip(localOrigin, localTarget);
+            var state = cc.getBlocks().get(pos).state();
+            var box = state.getBlock() instanceof cn.kycraft.kuayue.coupling.attachment.EndFittingBlock
+                    ? state.getShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, pos).bounds().move(pos)
+                    : new AABB(pos);
+            Optional<Vec3> clip = box.clip(localOrigin, localTarget);
             if (clip.isEmpty()) {
                 continue;
             }

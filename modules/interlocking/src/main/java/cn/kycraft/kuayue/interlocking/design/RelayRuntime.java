@@ -14,6 +14,7 @@ final class RelayRuntime {
     final int[] islands;
     final Map<String, Integer> endpoints = new HashMap<>();
     final Map<Page, Value> inputs = new HashMap<>();
+    private final Set<Page> explicitUnknown = new HashSet<>();
     final Map<String, Value> memory = new HashMap<>();
 
     final Map<String, LogicExecution.Pending> pending = new HashMap<>();
@@ -38,6 +39,14 @@ final class RelayRuntime {
 
     void input(String owner, String port, Value value) {
         var key = new Page(owner, port);
+        explicitUnknown.remove(key);
+        Value old = value == UNKNOWN ? inputs.remove(key) : inputs.put(key, value);
+        if ((old == null ? UNKNOWN : old) != value) wake();
+    }
+
+    void deliverExternal(Page key, Value value) {
+        if (value == UNKNOWN) explicitUnknown.add(key);
+        else explicitUnknown.remove(key);
         Value old = value == UNKNOWN ? inputs.remove(key) : inputs.put(key, value);
         if ((old == null ? UNKNOWN : old) != value) wake();
     }
@@ -45,6 +54,7 @@ final class RelayRuntime {
     void disconnect(String owner) {
         endpoints.remove(owner);
         inputs.keySet().removeIf(k -> k.owner().equals(owner));
+        explicitUnknown.removeIf(k -> k.owner().equals(owner));
         wake();
     }
 
@@ -62,6 +72,47 @@ final class RelayRuntime {
     int island(String owner) {
         var i = plan.rackOf.get(owner);
         return i != null ? islands[i] : endpoints.getOrDefault(owner, -1);
+    }
+
+    int writeIsland(ExternalWrite write) {
+        String owner = write.sourceOwner();
+        if (plan.rackOf.containsKey(owner)
+                || plan.terminals.contains(owner)
+                || plan.panelElements.containsKey(owner)) {
+            return island(owner);
+        }
+        int referenced = findExprIsland(write.expr());
+        if (referenced != Integer.MIN_VALUE) return referenced;
+        for (int part : islands) if (part >= 0) return part;
+        return -1;
+    }
+
+    private int findExprIsland(Expr e) {
+        if (e.ref() != null) {
+            String owner = e.ref().owner();
+            int found = island(owner);
+            if (found >= 0) return found;
+            if (plan.rackOf.containsKey(owner)
+                    || plan.terminals.contains(owner)
+                    || plan.panelElements.containsKey(owner)) {
+                return -1;
+            }
+        }
+        for (var part : e.parts()) {
+            int found = findExprIsland(part);
+            if (found != Integer.MIN_VALUE) return found;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    Value evaluateExternal(ExternalWrite write) {
+        int part = writeIsland(write);
+        if (part < 0) return UNKNOWN;
+        try {
+            return new Frame(part).eval(write.expr());
+        } catch (IllegalStateException | IllegalArgumentException invalid) {
+            return UNKNOWN;
+        }
     }
 
     private final class Frame {
@@ -141,10 +192,15 @@ final class RelayRuntime {
                 }
             } else {
                 String observed = InterlockingProject.observedPort(k.member());
-                value =
-                        observed == null
-                                ? inputs.getOrDefault(k, UNKNOWN)
-                                : Value.of(inputs.containsKey(new Page(k.owner(), observed)));
+                if (observed != null) {
+                    value = Value.of(inputs.containsKey(new Page(k.owner(), observed)));
+                } else {
+                    value = inputs.getOrDefault(k, UNKNOWN);
+                    if (value == UNKNOWN && !explicitUnknown.contains(k)) {
+                        var ext = plan.externalReads.get(k);
+                        if (ext != null && !ext.requireLinked()) value = Value.of(ext.initial());
+                    }
+                }
             }
             busy.remove(k);
             if (activeDrives.isEmpty() && !sawCycle) cache.put(k, value);

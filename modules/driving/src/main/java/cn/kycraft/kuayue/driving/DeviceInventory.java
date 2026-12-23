@@ -1,193 +1,82 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.lattice.registration.lattice.equipment.DeviceContainerReg;
+import cn.kycraft.lattice.registration.lattice.equipment.DeviceReg;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.*;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Fixed physical slots. No implicit devices are manufactured by a host block. */
-public final class DeviceInventory {
-    public static final String KEY = "Devices";
+/** The same inventory is used by the cab save format, mounted devices and stationary racks. */
+public final class DeviceInventory extends cn.kycraft.lattice.content.equipment.DeviceInventory {
+    private final List<ItemStack> loose = new ArrayList<>();
 
-    public record Entry(int slot, UUID id, DeviceType type, CompoundTag data) {
-        public Entry {
-            data = data.copy();
-        }
-
-        @Override
-        public CompoundTag data() {
-            return data.copy();
-        }
+    public DeviceInventory(DeviceContainerReg layout) {
+        super(layout);
     }
 
-    private final ItemStack[] stacks;
-    private final DeviceType.Role role;
-
-    private record Runtime(DeviceType type, DeviceRuntime device) {}
-
-    private final Map<UUID, Runtime> stationary = new HashMap<>();
-
-    /** Shared by all menus observing this stationary container. Moving devices belong to TDS. */
-    public DeviceRuntime stationaryRuntime(UUID id) {
-        var entry =
-                entries().stream()
-                        .filter(e -> e.id().equals(id))
-                        .findFirst()
-                        .orElseThrow(() -> new IllegalArgumentException("设备已卸载"));
-        return stationary
-                .computeIfAbsent(
-                        id,
-                        key ->
-                                new Runtime(
-                                        entry.type(),
-                                        entry.type().factory().apply(key, entry.data())))
-                .device();
+    public DeviceInventory(int size, DeviceType.Role role) {
+        this(new DeviceContainerReg(size, role, null));
     }
 
-    public void closeRuntimes() {
-        stationary.forEach(
-                (id, runtime) -> {
-                    state(id, runtime.device().save());
-                    runtime.device().close();
-                });
-        stationary.clear();
-    }
-
-    public DeviceInventory(int slots, DeviceType.Role role) {
-        this.role = role;
-        stacks = new ItemStack[slots];
-    }
-
-    public int size() {
-        return stacks.length;
-    }
-
-    public ItemStack item(int slot) {
-        check(slot);
-        return stacks[slot] == null ? ItemStack.EMPTY : stacks[slot].copy();
-    }
-
-    public List<Entry> entries() {
-        var result = new ArrayList<Entry>();
-        for (int i = 0; i < stacks.length; i++)
-            if (stacks[i] != null && stacks[i].getItem() instanceof DeviceItem item)
-                result.add(
-                        new Entry(
-                                i,
-                                DeviceItem.identity(stacks[i]),
-                                item.type(),
-                                DeviceItem.state(stacks[i])));
-        return List.copyOf(result);
-    }
-
-    public void insert(int slot, ItemStack stack) {
-        check(slot);
-        if (stacks[slot] != null && !stacks[slot].isEmpty())
-            throw new IllegalArgumentException("槽位已占用");
-        if (!(stack.getItem() instanceof DeviceItem item)
-                || item.type().role() != role
-                || stack.getCount() != 1) throw new IllegalArgumentException("设备类型与槽位不匹配");
-        var copy = stack.copy();
-        var id = DeviceItem.identity(copy);
-        if (entries().stream().anyMatch(e -> e.id().equals(id)))
-            throw new IllegalArgumentException("设备身份已安装");
-        stacks[slot] = copy;
-    }
-
-    public ItemStack remove(int slot) {
-        check(slot);
-        var item = stacks[slot];
-        if (item == null) return ItemStack.EMPTY;
-        var runtime = stationary.remove(DeviceItem.identity(item));
-        if (runtime != null) {
-            DeviceItem.state(item, runtime.device().save());
-            runtime.device().removed();
-        }
-        stacks[slot] = null;
-        return item;
-    }
-
-    public void state(UUID id, CompoundTag value) {
-        for (var stack : stacks)
-            if (stack != null && !stack.isEmpty() && DeviceItem.identity(stack).equals(id)) {
-                DeviceItem.state(stack, value);
-                return;
-            }
-        throw new IllegalArgumentException("设备已卸载");
-    }
-
-    public UUID reissueId(int slot) {
-        check(slot);
-        var stack = stacks[slot];
-        if (stack == null || stack.isEmpty())
-            throw new IllegalArgumentException("槽位为空");
-        var fresh = UUID.randomUUID();
-        DeviceItem.identity(stack, fresh);
-        return fresh;
-    }
-
-    public String exchange(Player player, int slot) {
-        check(slot);
-        if (stacks[slot] != null && !stacks[slot].isEmpty()) {
-            flushStationary();
-            var copy = stacks[slot].copy();
-            if (!player.getInventory().add(copy)) return "背包已满，未卸载设备";
-            remove(slot);
-            return "已卸载，身份和设备数据保留";
-        }
-        var held = player.getMainHandItem();
-        if (held.isEmpty()) return "请手持设备物品";
-        var one = held.copyWithCount(1);
-        insert(slot, one);
-        held.shrink(1);
-        return "已安装设备";
-    }
-
-    private void flushStationary() {
-        stationary.forEach((id, runtime) -> state(id, runtime.device().save()));
-    }
-
-    public void write(CompoundTag root, HolderLookup.Provider registries) {
-        flushStationary();
-        var list = new ListTag();
-        for (int i = 0; i < stacks.length; i++)
-            if (stacks[i] != null && !stacks[i].isEmpty()) {
-                var row = new CompoundTag();
-                row.putInt("Slot", i);
-                row.put("Item", stacks[i].save(registries));
-                list.add(row);
-            }
-        root.put(KEY, list);
-    }
-
+    // Old enclosures accepted four interchangeable boards. A standalone device can now
+    // run only one matching unit. Keep surplus boards for recovery when dismantling.
+    @Override
     public void read(CompoundTag root, HolderLookup.Provider registries) {
-        var next = new DeviceInventory(size(), role);
-        for (var raw : root.getList(KEY, Tag.TAG_COMPOUND)) {
-            var row = (CompoundTag) raw;
-            var item =
-                    ItemStack.parse(registries, row.getCompound("Item"))
-                            .orElseThrow(() -> new IllegalArgumentException("无效设备物品"));
-            next.insert(row.getInt("Slot"), item);
-        }
-        var present = next.entries();
-        var runtimes = stationary.entrySet().iterator();
-        while (runtimes.hasNext()) {
-            var current = runtimes.next();
-            if (present.stream()
-                    .noneMatch(
-                            e ->
-                                    e.id().equals(current.getKey())
-                                            && e.type() == current.getValue().type())) {
-                current.getValue().device().removed();
-                runtimes.remove();
+        var rows = root.getList(KEY, Tag.TAG_COMPOUND);
+        var recovery = new ArrayList<ItemStack>();
+        for (var tag : root.getList("Unmounted", Tag.TAG_COMPOUND))
+            ItemStack.parse(registries, tag).ifPresent(recovery::add);
+        if (layout().role() == DeviceReg.Role.EQUIPMENT
+                && rows.stream()
+                        .anyMatch(
+                                raw ->
+                                        MonitorModule.boardReplacement(
+                                                        ((CompoundTag) raw)
+                                                                .getCompound("Item")
+                                                                .getString("id"))
+                                                != null)) {
+            var converted = new DeviceInventory(layout());
+            for (var raw : rows) {
+                var row = (CompoundTag) raw;
+                var tag = row.getCompound("Item");
+                var stack = ItemStack.parse(registries, tag).orElseThrow();
+                var item = MonitorModule.boardReplacement(tag.getString("id"));
+                if (item != null) stack = stack.transmuteCopy(item, 1);
+                var type = ((DeviceReg.Carrier) stack.getItem()).type();
+                int slot = layout().fixed() == null ? row.getInt("Slot") : 0;
+                if (!converted.fits(slot, type)) {
+                    slot = 0;
+                    while (slot < size() && !converted.fits(slot, type)) slot++;
+                }
+                if (slot == size()) recovery.add(stack);
+                else converted.insert(slot, stack);
             }
+            root = new CompoundTag();
+            converted.write(root, registries);
         }
-        System.arraycopy(next.stacks, 0, stacks, 0, stacks.length);
+        super.read(root, registries);
+        loose.clear();
+        loose.addAll(recovery);
     }
 
-    private void check(int slot) {
-        if (slot < 0 || slot >= size()) throw new IllegalArgumentException("无效槽位");
+    @Override
+    public void write(CompoundTag root, HolderLookup.Provider registries) {
+        super.write(root, registries);
+        if (loose.isEmpty()) root.remove("Unmounted");
+        else {
+            var list = new ListTag();
+            loose.forEach(stack -> list.add(stack.save(registries)));
+            root.put("Unmounted", list);
+        }
+    }
+
+    List<ItemStack> takeLoose() {
+        var copy = List.copyOf(loose);
+        loose.clear();
+        return copy;
     }
 }

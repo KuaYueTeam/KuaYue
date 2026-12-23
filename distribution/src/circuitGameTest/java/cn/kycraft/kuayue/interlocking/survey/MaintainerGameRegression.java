@@ -231,7 +231,7 @@ public class MaintainerGameRegression {
         var route =
                 add(
                         sheet.document.routes,
-                        new Route(new RouteService(UUID.randomUUID(), false, 0)));
+                        new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0)));
         route.adopted = new RoutePlan();
         var pin = add(route.adopted.via, new Waypoint());
         pin.stock = stock.id;
@@ -359,7 +359,7 @@ public class MaintainerGameRegression {
                 sheet.document.stationCode = "S" + i;
             }
             sheet.document.lines.add(new Line(line, "Populated atlas"));
-            var route = add(sheet.document.routes, new Route(new RouteService(line, false, 0)));
+            var route = add(sheet.document.routes, new Route(new RouteService(line, RouteService.Direction.DOWN, 0)));
             if (i % 2 == 0) {
                 route.adopted = new RoutePlan();
                 route.adopted.start = new Waypoint(start);

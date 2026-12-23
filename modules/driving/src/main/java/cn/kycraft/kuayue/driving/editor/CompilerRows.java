@@ -145,16 +145,7 @@ final class CompilerRows {
     }
 
     static double positionAtKilometre(LkjData.Route route, double kilometre) {
-        var positions = new ArrayList<Double>();
-        for (var segment : route.mileage()) {
-            if (segment.sign() == 0) continue;
-            double at = segment.from() + (kilometre - segment.kilometreAtFrom()) * 1000 / segment.sign();
-            if (at < segment.from() - 1e-6 || at > segment.to() + 1e-6) continue;
-            at = Math.clamp(at, segment.from(), segment.to());
-            if (!Double.isFinite(at) || Math.abs(route.kilometre(at) - kilometre) >= 1e-8) continue;
-            double candidate = at;
-            if (positions.stream().noneMatch(existing -> Math.abs(existing - candidate) < 1e-6)) positions.add(at);
-        }
+        var positions = route.positionsAt(kilometre);
         if (positions.size() != 1) throw new IllegalArgumentException(
                 net.minecraft.network.chat.Component.translatable(positions.isEmpty()
                         ? "screen.kuayue.compiler.kilometre_out_of_range"

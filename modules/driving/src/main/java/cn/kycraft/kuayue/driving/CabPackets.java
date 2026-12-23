@@ -73,7 +73,7 @@ public final class CabPackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("13");
+        var registrar = event.registrar("14");
         registrar.playToServer(
                 Action.TYPE,
                 StreamCodec.of(
@@ -108,7 +108,7 @@ public final class CabPackets {
                 (p, c) -> {
                     if (c.player().containerMenu instanceof ModularUIContainerMenu menu
                             && menu.containerId == p.menu
-                            && menu.uiHolder instanceof CabMenu cab) cab.view = p.view;
+                            && menu.uiHolder instanceof CabMenu cab) cab.receive(p.view);
                 });
     }
 

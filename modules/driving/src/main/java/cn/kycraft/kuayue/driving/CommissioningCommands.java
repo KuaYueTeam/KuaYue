@@ -6,10 +6,9 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
-/** Temporary command and hand-slot adapters, with explicit physical context. */
+/** Operator shortcuts use installed software on nearby computers. */
 public final class CommissioningCommands {
     public static void register(RegisterCommandsEvent e) {
-        //@TODO: Replacing with computer block
         e.getDispatcher()
                 .register(
                         Commands.literal("lkj")

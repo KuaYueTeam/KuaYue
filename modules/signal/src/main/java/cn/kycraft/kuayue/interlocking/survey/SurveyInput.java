@@ -32,8 +32,10 @@ public record SurveyInput(Op op, UUID document, BlockPos pos, BezierTrackPointLo
             if (!SurveyPaper.isSheet(item) || !SurveyPaper.available(p,item)) return;
             var sheetId = PaperArchive.id(item);
             if (m.document != null && !m.document.equals(sheetId)) return;
-            if (sheetId == null && m.op != Op.USE) return;
+            // Only first use can initialize a blank sheet. Its step carries the pending tool.
+            if (sheetId == null && (m.op != Op.USE || m.step < 0 || m.step >= SurveyToolState.Tool.values().length)) return;
             var session = StockSurvey.get(p);
+            if (sheetId == null) session.selectTool(m.step);
             switch (m.op) {
                 case SELECT_TOOL -> session.selectTool(m.step);
                 case SELECT_ACTION -> session.selectAction(m.step, false, p);

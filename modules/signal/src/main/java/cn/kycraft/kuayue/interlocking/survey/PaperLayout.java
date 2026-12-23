@@ -102,7 +102,6 @@ final class PaperLayout {
                     at(slot, 7 + 18 * (i % 9), 71 + 18 * (i / 9), 18, 18);
                 }
                 at(notes, 174, 71, width - 181, 54);
-                button("联锁设计", "design", width - 72, 127, 65);
                 previous.setId("previous_page");
                 forward.setId("forward_page");
                 previous.setText("<<", false).setOnClick(e -> send("prev", ""));

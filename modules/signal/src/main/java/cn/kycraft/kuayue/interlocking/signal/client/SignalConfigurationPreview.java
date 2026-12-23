@@ -13,8 +13,30 @@ import cn.kycraft.lattice.rendering.models.mc.backend.GuiModelPreview;
 
 import net.minecraft.client.Minecraft;
 
+import java.util.function.Consumer;
+
 /** Both views consume the same unsaved installation. The camera belongs to the editor. */
 final class SignalConfigurationPreview extends UIElement {
+    private static final Consumer<Runnable> DRAW_IMMEDIATELY = resolveImmediateDraw();
+
+    // LDLib 2.2.50+ records UI draws separately from GuiGraphics. Drain that queue
+    // before the preview binds its framebuffer, and keep model draws out of it.
+    private static Consumer<Runnable> resolveImmediateDraw() {
+        try {
+            var draw = Class.forName("com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIBatching")
+                    .getMethod("drawImmediately", Runnable.class);
+            return action -> {
+                try {
+                    draw.invoke(null, action);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("Failed to draw signal preview", e);
+                }
+            };
+        } catch (ClassNotFoundException | NoSuchMethodException unavailable) {
+            return Runnable::run;
+        }
+    }
+
     private SignalConfiguration configuration;
     private int indicatorMask;
     private String number = "";
@@ -102,7 +124,8 @@ final class SignalConfigurationPreview extends UIElement {
             // Keep the heads in view as the long post moves below the close-up.
             float panY = configuration.highPost() ? Math.max(0, zoom - 1.18f) * .31f : 0;
             camera.setView(yaw, pitch, zoom, 0, panY);
-            camera.render(g, x, y, w, divider - y, context.partialTick);
+            DRAW_IMMEDIATELY.accept(
+                    () -> camera.render(g, x, y, w, divider - y, context.partialTick));
         }
     }
 

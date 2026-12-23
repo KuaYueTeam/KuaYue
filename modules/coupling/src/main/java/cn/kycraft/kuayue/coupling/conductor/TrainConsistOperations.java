@@ -124,6 +124,7 @@ public final class TrainConsistOperations {
             Conductable leftTail = mergedCarriages.get(joinLeftIndex).getSecondConductor();
             Conductable rightHead = mergedCarriages.get(joinLeftIndex + 1).getFirstConductor();
             if (leftTail != null && rightHead != null) {
+                mergedCarriages.get(joinLeftIndex).ports.joinMechanical(mergedCarriages.get(joinLeftIndex+1).ports);
                 leftTail.setConnected(rightHead);
                 rightHead.setConnected(leftTail);
             }
@@ -439,6 +440,7 @@ public final class TrainConsistOperations {
         }
         original.navigation.cancelNavigation();
 
+        if(!isClientSide) cn.kycraft.kuayue.coupling.attachment.FittingPlacement.releaseCable(original,splitIndex,false);
         List<Carriage> keptCarriages = new ArrayList<>(original.carriages.subList(0, splitIndex + 1));
         List<Carriage> splitCarriages = new ArrayList<>(original.carriages.subList(splitIndex + 1, original.carriages.size()));
 
@@ -505,6 +507,8 @@ public final class TrainConsistOperations {
         List<CarriageAdditionalData> kept = new ArrayList<>(original.getCarriages().subList(0, splitIndex + 1));
         List<CarriageAdditionalData> split = new ArrayList<>(original.getCarriages().subList(splitIndex + 1, original.getCarriages().size()));
 
+        kept.getLast().ports.disconnect(false);
+        split.getFirst().ports.disconnect(true);
         Conductable leftTail = kept.get(kept.size() - 1).getSecondConductor();
         Conductable rightHead = split.get(0).getFirstConductor();
         if (leftTail != null) {
@@ -550,6 +554,9 @@ public final class TrainConsistOperations {
     }
 
     private static void reindexCarriages(Train train) {
+        // This operation writes Carriage.train directly, bypassing the Create setTrain hook.
+        var devices = cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(train);
+        if (devices != null) devices.markConsistDirty();
         for (int i = 0; i < train.carriages.size(); i++) {
             Carriage c = train.carriages.get(i);
             c.train = train;

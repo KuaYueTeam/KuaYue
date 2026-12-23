@@ -24,32 +24,31 @@ class SurveyValueTest {
     void returnedVisitCannotChangeItsIdentityOrSource() {
         var document = new SurveyDocument();
         document.id = UUID.randomUUID();
-        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
+        var route = new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0));
         var visit = new PaperNetwork.Visit(new StationSheet(document), route);
         var index = new HashMap<PaperNetwork.Visit, String>();
         index.put(visit, "connected");
-        route.decreasing = true;
+        route.id = UUID.randomUUID();
         visit.route().id = UUID.randomUUID();
         visit.sheet().document.id = UUID.randomUUID();
         assertEquals("connected", index.get(visit));
-        assertFalse(visit.route().decreasing());
+        assertNotEquals(route.id, visit.route().id);
         assertEquals(document.id, visit.sheet().id());
     }
 
     @Test
     void restoringAutomaticDiscardsBothAdoptedAndDraftRoute() {
-        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
+        var route = new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0));
         route.adopted = new RoutePlan();
         route.draft = new RouteDraft();
         route.draft.preview = List.of(new SurveyRails.Leg("r", 0, 1));
-        route.decreasing = true;
         var mark = new MileageMark();
         route.mileage.add(mark);
         RouteEdits.automatic(route);
         assertNull(route.adopted);
         assertNull(route.draft);
         assertEquals(List.of(mark), route.mileage);
-        assertTrue(route.decreasing());
+        assertEquals(RouteService.Direction.DOWN, route.service.direction());
     }
 
     @Test

@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.survey.*;
 
-import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import java.util.*;
@@ -151,12 +150,21 @@ public final class StationDiff {
         for (var e : s.ends.values()) {
             String id = e.gate();
             var a = s.profile(id);
+            var terminal = s.terminal(id);
+            if (terminal != null && !terminal.directionName().isEmpty())
+                put(map, id, name(p, id), "端子方向名称", terminal.directionName(), terminal.directionName());
             String detail =
                     s.title(id)
                             + " "
                             + s.use(id).title
                             + " "
-                            + a.block().title
+                            + a.layout().title
+                            + " "
+                            + a.equipment().title
+                            + " "
+                            + a.detection().title
+                            + " "
+                            + a.mode().title
                             + (a.reverse() ? " 可反向" : "")
                             + (a.minor() ? " 次要线路" : "");
             put(
@@ -164,23 +172,31 @@ public final class StationDiff {
                     id,
                     name(p, id),
                     "线路制式",
-                    s.line(id) + "/" + s.use(id) + "/" + a + "/" + e.service() + "/" + e.side(),
+                    s.line(id)
+                            + "/"
+                            + s.use(id)
+                            + "/"
+                            + a
+                            + "/"
+                            + e.receivingBand()
+                            + "/"
+                            + e.departingBand()
+                            + "/"
+                            + (e.approvalId() == null ? "" : e.approvalId()),
                     detail);
             put(
                     map,
                     id,
                     name(p, id),
-                    "区间衔接",
-                    e.interval() + "/" + e.neighbor() + "/" + e.issue(),
-                    e.issue().isEmpty()
-                            ? (e.interval().isEmpty()
-                                    ? "未测绘"
-                                    : name(p, e.interval())
-                                            + " → "
-                                            + (e.neighbor().isEmpty()
-                                                    ? "邻站未测绘"
-                                                    : name(p, e.neighbor())))
-                            : e.issue());
+                    "本站接口",
+                    e.interval()
+                            + "/"
+                            + e.terminalId()
+                            + "/"
+                            + (a.axle() && terminal != null ? terminal.named("") : "")
+                            + "/"
+                            + e.issue(),
+                    e.issue().isEmpty() ? a.components() : e.issue());
         }
         var outward = new LinkedHashMap<String, List<Way>>();
         for (var w : p.plan.ways.values()) {
@@ -214,7 +230,7 @@ public final class StationDiff {
                         profile + "/" + s.use(w.to()) + "/" + s.line(w.to()),
                         s.title(w.to())
                                 + " "
-                                + profile.block().title
+                                + profile.equipment().title
                                 + (s.use(w.to()) == StationDesign.Use.IN ? " 反向" : " 正向"));
             }
         }

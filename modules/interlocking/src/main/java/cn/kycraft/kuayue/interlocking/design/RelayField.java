@@ -4,6 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
 import static cn.kycraft.kuayue.interlocking.signal.SignalModule.*;
 
 import cn.kycraft.kuayue.interlocking.signal.*;
+import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounter;
 import cn.kycraft.kuayue.interlocking.signal.circuit.*;
 import cn.kycraft.kuayue.interlocking.signal.turnout.*;
 import cn.kycraft.kuayue.interlocking.plan.*;
@@ -69,6 +70,7 @@ final class RelayField {
                                 SHUNT_SIGNAL.getEdgePoint().getEntry(),
                                 PASSING_SIGNAL.getEdgePoint().getEntry(),
                                 INSULATOR.getEdgePoint().getEntry(),
+                                TERMINAL.getEntry(),
                                 LOGICAL_TURNOUT.getEdgePoint().getEntry())) {
                     for (var point : graph.getPoints(type)) {
                         if (point instanceof LogicalTurnout t && !t.linked(graph)) continue;
@@ -156,6 +158,18 @@ final class RelayField {
                 if (found != null) return null;
                 found = drive;
                 continue;
+            } else if (d.kind() == InterlockingPlan.Kind.TERMINAL) {
+                if (!exact
+                        || !(tep
+                                instanceof
+                                cn.kycraft.kuayue.interlocking.signal.line.InterstationTerminal)
+                        || !tep.id.toString().equals(key)) continue;
+            } else if (d.kind() == InterlockingPlan.Kind.AXLE_COUNTER) {
+                if (!(tep instanceof AxleCounter) || !exact) continue;
+                var mark = siteDefinition.joint();
+                if (mark != null
+                        && !mark.address().isEmpty()
+                        && !mark.address().equals(site.position.address())) continue;
             } else {
                 if (!(tep instanceof TrackInsulator) || !exact) continue;
                 var mark = siteDefinition.joint();
@@ -239,6 +253,11 @@ final class RelayField {
                             if (feed.feedback(lens, lv)) live.add(lens);
                         });
                 var contacts = p.schemas.get(key).signalFeedback(live);
+                // A saved brightness snapshot has no flash phase or lamp command. Restore
+                // the individual contacts, then wait for sampleSignals to prove the aspect.
+                contacts.put("开放", false);
+                for (var aspect : ObjectSchema.ASPECTS)
+                    if (!aspect.equals("显示 H")) contacts.put(aspect, false);
                 contacts.forEach((k, v) -> sim.input(key, k, Value.of(v)));
                 feedbackIndicator(sim, key, saved);
             }
@@ -247,7 +266,7 @@ final class RelayField {
         if (!changing.remove(key) && !flashing.contains(key) && feed.revision == faults.revision())
             return;
         feed.revision = faults.revision();
-        boolean broken = false;
+        boolean broken = false, flashingYellow = false;
         flashing.remove(key);
         var levels = brightness.computeIfAbsent(key, x -> new LinkedHashMap<>());
         var command = wired ? sim.lamps.getOrDefault(key, Map.of()) : Map.<String, String>of();
@@ -262,7 +281,10 @@ final class RelayField {
                 broken |= requested && fault.mainBroken();
                 int old = levels.getOrDefault(id, 0);
                 boolean pulse = lamp.flashing() || mode.equals("闪");
-                if (pulse && requested && fault.available()) flashing.add(key);
+                if (pulse && requested && fault.available()) {
+                    flashing.add(key);
+                    if (id.startsWith("U")) flashingYellow = true;
+                }
                 int next = feed.step(id, now, old, requested, pulse, fault);
                 if (next != old) {
                     levels.put(id, next);
@@ -288,8 +310,7 @@ final class RelayField {
         }
         if (!levels.equals(signal.levels())) signal.levels(levels);
         if (wired) {
-            var contacts = p.schemas.get(key).signalFeedback(live);
-            if (!LampFeed.matches(command, live)) contacts.put("开放", false);
+            var contacts = p.schemas.get(key).provedAspect(live, flashingYellow, command);
             contacts.forEach((k, v) -> sim.input(key, k, Value.of(v)));
             feedbackIndicator(sim, key, levels);
             sim.input(key, "主灯丝断丝", Value.of(broken));
@@ -435,7 +456,7 @@ final class RelayField {
                 (key, endpoint) -> {
                     if (endpoint instanceof ConfiguredSignal) changing.add(key);
                     if (endpoint instanceof TrackCircuitSegment t)
-                        t.codes(sim.codes.getOrDefault(key, Map.of()));
+                        t.codes(sim.endpoints.containsKey(key) ? sim.codes.getOrDefault(key, Map.of()) : Map.of());
                     if (endpoint instanceof LogicalTurnout.Drive t) {
                         t.motor.command(
                                 t.active() && sim.endpoints.containsKey(key)

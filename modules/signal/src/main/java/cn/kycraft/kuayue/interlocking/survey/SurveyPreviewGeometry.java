@@ -79,6 +79,9 @@ final class SurveyPreviewGeometry {
             lines.add(new Stroke(upper, tip));
             lines.add(new Stroke(tip, lower));
             lines.add(new Stroke(lower, upper));
+        } else if (kind == StockPreview.MarkerKind.DIVISION) {
+            for (int i = 0; i < 4; i++)
+                lines.add(new Stroke(anchor.add(up.scale(i * .3)), anchor.add(up.scale(i * .3 + .2))));
         } else if (kind == StockPreview.MarkerKind.STATION) {
             var centre = anchor.add(up.scale(1.08));
             lines.add(new Stroke(anchor, centre.add(up.scale(-.26))));

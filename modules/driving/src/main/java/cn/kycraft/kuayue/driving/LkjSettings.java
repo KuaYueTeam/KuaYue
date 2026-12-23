@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.driving.data.LkjData.LineDirection;
+
 import java.util.*;
 
 /** The fields of NeoKuayue's LKJ menu, independent of Minecraft's storage format. */
@@ -9,7 +11,7 @@ public final class LkjSettings {
         ASSISTANT("副司机号"),
         SECTION("区段号"),
         STATION("车站号"),
-        TRAIN_TYPE("车次种类", "C", "D", "K", "G", "DJ", "Z", "T"),
+        TRAIN_TYPE("车次种类", "C", "D", "K", "G", "DJ", "Z", "T", "无"),
         TRAIN_NUMBER("车次号"),
         CATEGORY("列车种类", "客车", "货车"),
         DUTY("本/补", "本务", "补机"),
@@ -23,7 +25,8 @@ public final class LkjSettings {
         EMPTY("空车"),
         INACTIVE("非运用车"),
         SUBSTITUTE("代客车"),
-        GUARD("守车");
+        GUARD("守车"),
+        DIRECTION("行别", "下行", "上行");
         public final String label;
         public final List<String> choices;
 
@@ -67,6 +70,34 @@ public final class LkjSettings {
         return true;
     }
 
+    public LineDirection direction() {
+        return "1".equals(get(Field.DIRECTION)) ? LineDirection.UP : LineDirection.DOWN;
+    }
+
+    public void direction(LineDirection direction) {
+        set(Field.DIRECTION, Objects.requireNonNull(direction) == LineDirection.DOWN ? "0" : "1");
+    }
+
+    /** The accepted departure settings are independent of any IC card transfer. */
+    public record Confirmation(String station, int changed) {
+        public static final Confirmation NONE = new Confirmation("", 0);
+
+        public boolean visible() {
+            return !station.isEmpty();
+        }
+
+        public boolean changed(Field field) {
+            return (changed & (1 << field.ordinal())) != 0;
+        }
+    }
+
+    Confirmation compareWith(LkjSettings previous, String station) {
+        int changed = 0;
+        for (var f : Field.values())
+            if (!display(f).equals(previous.display(f))) changed |= 1 << f.ordinal();
+        return new Confirmation(station, changed);
+    }
+
     public String display(Field f) {
         var v = get(f);
         if (!f.choices.isEmpty()) return choices(f).get(Integer.parseInt(v));
@@ -87,8 +118,7 @@ public final class LkjSettings {
 
     public Optional<Field> invalidField() {
         if (get(Field.DRIVER).length() < 3) return Optional.of(Field.DRIVER);
-        if (!get(Field.ASSISTANT).isEmpty() && get(Field.ASSISTANT).length() < 3)
-            return Optional.of(Field.ASSISTANT);
+
         for (var f :
                 List.of(
                         Field.SECTION,

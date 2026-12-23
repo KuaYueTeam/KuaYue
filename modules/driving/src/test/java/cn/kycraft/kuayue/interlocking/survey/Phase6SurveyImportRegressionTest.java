@@ -48,7 +48,7 @@ class Phase6SurveyImportRegressionTest {
                                                 0,
                                                 true))),
                         Set.of());
-        var source = new SurveyDocument.Route(new RouteService(lineId, false, 0));
+        var source = new SurveyDocument.Route(new RouteService(lineId, RouteService.Direction.DOWN, 0));
         source.adopted = new SurveyDocument.RoutePlan();
         source.adopted.path = List.of(new SurveyRails.Leg("e1", 0, 200));
         source.centres.add(new SurveyDocument.Located(rail.point(80)));
@@ -94,7 +94,7 @@ class Phase6SurveyImportRegressionTest {
                                         e2,
                                         "S2")),
                         Set.of());
-        var source = new SurveyDocument.Route(new RouteService(lineId, false, 0));
+        var source = new SurveyDocument.Route(new RouteService(lineId, RouteService.Direction.DOWN, 0));
         source.adopted = new SurveyDocument.RoutePlan();
         source.adopted.path = List.of(new SurveyRails.Leg("e1", 0, 200));
         source.centres.add(new SurveyDocument.Located(rail.point(80)));

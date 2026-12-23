@@ -178,7 +178,6 @@ final class Td5View extends UIElement {
                         return;
                     }
                     if (previous.station.areas.containsKey(k)) {
-                        ui.edit(() -> ui.project.station.data.area = k);
                         ui.desk.reset();
                         ui.select(k);
                         ui.canvas.reset();
@@ -234,7 +233,7 @@ final class Td5View extends UIElement {
         if (!checkSurvey(ui.project)) return;
         var s = ui.project.station;
         for (var e : s.ends.values())
-            if (e.area().equals(s.data.area) && !s.problem(e.gate()).isEmpty()) {
+            if (s.manages(e.area()) && !s.problem(e.gate()).isEmpty()) {
                 ui.select(e.gate());
                 ui.status(s.problem(e.gate()));
                 return;
@@ -299,8 +298,7 @@ final class Td5View extends UIElement {
         var seen = new HashSet<String>();
         for (var doc : project.sheets) {
             String id = doc.id().toString();
-            if (!project.station.data.area.isEmpty() && !id.equals(project.station.data.area))
-                continue;
+            if (!project.station.managedStationAreas().contains(id)) continue;
             if (!seen.add(id)) continue;
             try {
                 var next =
@@ -309,7 +307,8 @@ final class Td5View extends UIElement {
                                 project.plan,
                                 project.edits.names,
                                 project.edits.paired,
-                                project.edits.panels.get(id));
+                                project.edits.panels.get(id),
+                                Station6502.blockModes(project, id));
                 panels.put(id, next);
             } catch (IllegalArgumentException ex) {
                 errors.add(project.name(id) + " · " + ex.getMessage());
@@ -350,15 +349,15 @@ final class Td5View extends UIElement {
             fit();
         }
         previous = ui.project;
-        if (previous != null)
-            for (var id : previous.plan.of(InterlockingPlan.Kind.AREA)) {
-                if (!previous.station.areas.isEmpty() && !previous.station.areas.containsKey(id))
-                    continue;
-                if (id.equals(previous.station.data.area)) area = id;
+        if (previous != null) {
+            var managed = previous.station.managedStationAreas();
+            for (var id : managed) {
+                if (area.isEmpty()) area = id;
                 String title = previous.name(id);
                 if (areas.containsKey(title)) title += " · " + id.substring(0, 6);
                 areas.put(title, id);
             }
+        }
         if (!areas.containsValue(area)) area = areas.values().stream().findFirst().orElse("");
         sheets.setCandidates(List.copyOf(areas.keySet()));
         areas.forEach(
@@ -378,6 +377,10 @@ final class Td5View extends UIElement {
     }
 
     private void caption() {
+        if (previous != null && previous.station.managedStationAreas().isEmpty()) {
+            info.setText(Component.literal("当前工程为纯区间管辖，无需控制盘"));
+            return;
+        }
         String t = layout == null ? "" : layout.columns() + " × " + layout.rows() + "   ";
         info.setText(
                 Component.literal(

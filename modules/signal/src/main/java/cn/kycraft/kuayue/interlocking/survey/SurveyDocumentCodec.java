@@ -13,11 +13,35 @@ import net.minecraft.nbt.*;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.*;
+import java.io.*;
 import java.util.function.Function;
 
 /** The sole NBT schema for drawings, geometry, field context and stock previews. */
 public final class SurveyDocumentCodec {
+    public static final int VERSION = 5;
+
     private SurveyDocumentCodec() {}
+
+    static byte[] encodeScan(List<SurveyDocument> sheets, SurveyDocument atlas) throws IOException {
+        var root = new CompoundTag();
+        var pages = new ListTag();
+        for (var sheet : sheets) pages.add(SurveyDocumentCodec.encode(sheet));
+        root.put("Sheets", pages);
+        if (atlas != null) root.put("Atlas", SurveyDocumentCodec.encode(atlas));
+        var bytes = new ByteArrayOutputStream();
+        NbtIo.writeCompressed(root, bytes);
+        return bytes.toByteArray();
+    }
+
+    static SurveyScan.Scan decodeScan(byte[] data) throws IOException {
+        var root = NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.create(256L << 20));
+        var list = root.getList("Sheets", Tag.TAG_COMPOUND);
+        boolean atlas = root.contains("Atlas", Tag.TAG_COMPOUND);
+        if (list.isEmpty() || list.size() > (atlas ? AtlasPages.SIZE * AtlasPages.LIMIT : 1))
+            throw new IOException("扫描件无效");
+        return new SurveyScan.Scan(list.stream().map(t -> SurveyDocumentCodec.decode((CompoundTag)t)).toList(),
+                atlas ? SurveyDocumentCodec.decode(root.getCompound("Atlas")) : null);
+    }
 
     private static UUID uuid(CompoundTag t, String key) {
         return t.hasUUID(key) ? t.getUUID(key) : null;
@@ -126,8 +150,27 @@ public final class SurveyDocumentCodec {
                 t.contains("Source") ? reference(t.getCompound("Source")) : null);
     }
 
+    public static CompoundTag terminal(Terminal x) {
+        var t = new CompoundTag();
+        t.putUUID("Id", x.id());
+        t.putUUID("Gate", x.gate());
+        if (x.head() != null) t.put("Head", axleCounter(x.head()));
+        t.putBoolean("IntoPositive", x.intoPositive());
+        if (!x.directionName().isEmpty()) t.putString("DirectionName", x.directionName());
+        return t;
+    }
+
+    public static Terminal terminal(CompoundTag t) {
+        return new Terminal(
+                t.getUUID("Id"),
+                t.getUUID("Gate"),
+                t.contains("Head") ? axleCounter(t.getCompound("Head")) : null,
+                t.getBoolean("IntoPositive"), t.getString("DirectionName"));
+    }
+
     static CompoundTag gate(Gate g) {
         var t = point(g.point());
+        if (g.terminal() != null) t.put("Terminal", terminal(g.terminal()));
         t.putString("Kind", g.kind().name());
         t.putBoolean("Forward", g.forward());
         t.putUUID("Id", g.id());
@@ -149,14 +192,18 @@ public final class SurveyDocumentCodec {
                 t.getString("Number"),
                 t.contains("Installation")
                         ? SignalConfigurationCodec.read(t.getCompound("Installation"))
-                        : null);
+                        : null,
+                t.contains("Terminal") ? terminal(t.getCompound("Terminal")) : null);
     }
 
     public static CompoundTag rails(SurveyRails map) {
         var t = new CompoundTag();
         t.put("Rails", list(map.rails, SurveyDocumentCodec::rail));
         t.put("Gates", list(map.gates, SurveyDocumentCodec::gate));
+        if (!map.divisions.isEmpty()) t.put("Divisions", list(map.divisions, SurveyDocumentCodec::point));
         t.put("Insulators", list(map.insulators, SurveyDocumentCodec::insulator));
+        if (!map.axleCounters.isEmpty())
+            t.put("AxleCounters", list(map.axleCounters, SurveyDocumentCodec::axleCounter));
         if (!map.forks.isEmpty())
             t.put(
                     "Forks",
@@ -195,7 +242,9 @@ public final class SurveyDocumentCodec {
                 list(t, "Gates", SurveyDocumentCodec::gate),
                 list(t, "Insulators", SurveyDocumentCodec::insulator),
                 turns,
-                forks);
+                forks,
+                list(t, "Divisions", SurveyDocumentCodec::point),
+                list(t, "AxleCounters", SurveyDocumentCodec::axleCounter));
     }
 
     private static CompoundTag insulator(Insulator joint) {
@@ -206,6 +255,17 @@ public final class SurveyDocumentCodec {
 
     private static Insulator insulator(CompoundTag t) {
         return new Insulator(point(t), t.getUUID("Id"));
+    }
+
+    private static CompoundTag axleCounter(AxlePoint axle) {
+        var t = point(axle.point());
+        t.putBoolean("Forward", axle.forward());
+        t.putUUID("Id", axle.id());
+        return t;
+    }
+
+    private static AxlePoint axleCounter(CompoundTag t) {
+        return new AxlePoint(point(t), t.getBoolean("Forward"), t.getUUID("Id"));
     }
 
     private static CompoundTag located(Located p) {
@@ -351,9 +411,8 @@ public final class SurveyDocumentCodec {
         var t = new CompoundTag();
         uuid(t, "Id", r.id);
         uuid(t, "Line", r.service.line());
-        t.putBoolean("Up", r.service.up());
+        t.putString("Direction", r.service.direction().name());
         t.putInt("Pass", r.service.pass());
-        if (r.decreasing != null) t.putBoolean("Decreasing", r.decreasing);
         if (r.adopted != null) {
             t.merge(choices(r.adopted));
             t.put("Path", list(r.adopted.path, SurveyDocumentCodec::leg));
@@ -375,9 +434,11 @@ public final class SurveyDocumentCodec {
     static Route route(CompoundTag t) {
         var r =
                 new Route(
-                        new RouteService(t.getUUID("Line"), t.getBoolean("Up"), t.getInt("Pass")));
+                        new RouteService(
+                                t.getUUID("Line"),
+                                RouteService.Direction.valueOf(t.getString("Direction")),
+                                t.getInt("Pass")));
         r.id = t.getUUID("Id");
-        if (t.contains("Decreasing")) r.decreasing = t.getBoolean("Decreasing");
         if (t.contains("Path")) {
             r.adopted = choices(t, new RoutePlan());
             r.adopted.path = list(t, "Path", SurveyDocumentCodec::leg);
@@ -397,7 +458,7 @@ public final class SurveyDocumentCodec {
 
     public static CompoundTag encode(SurveyDocument d) {
         var t = new CompoundTag();
-        t.putInt("Version", 1);
+        t.putInt("Version", VERSION);
         uuid(t, "SheetId", d.id);
         uuid(t, "StationId", d.station);
         if (!d.name.isEmpty()) t.putString("Name", d.name);
@@ -410,7 +471,8 @@ public final class SurveyDocumentCodec {
         uuid(t, "ActiveVisit", s.route);
         uuid(t, "Filter", s.filter);
         if (s.mode != StationSheet.Mode.SURVEY) t.putString("Mode", s.mode.name());
-        if (s.up) t.putBoolean("Up", true);
+        if (s.direction != RouteService.Direction.DOWN)
+            t.putString("Direction", s.direction.name());
         if (s.pass != 0) t.putInt("Pass", s.pass);
         if (s.page != 0) t.putInt("Page", s.page);
         if (s.pageCount != 0) t.putInt("PageCount", s.pageCount);
@@ -423,6 +485,9 @@ public final class SurveyDocumentCodec {
                                 var x = new CompoundTag();
                                 x.putUUID("Id", l.id());
                                 x.putString("Name", l.name());
+                                uuid(x, "ApprovalId", l.approvalId());
+                                if (!l.approvalName().isEmpty())
+                                    x.putString("ApprovalName", l.approvalName());
                                 return x;
                             }));
         if (!d.stocks.isEmpty()) t.put("Tracks", list(d.stocks, SurveyDocumentCodec::stock));
@@ -432,9 +497,10 @@ public final class SurveyDocumentCodec {
     }
 
     public static SurveyDocument decode(CompoundTag t) {
-        if (t.getInt("Version") != 1)
+        int version = t.getInt("Version");
+        if (version != VERSION)
             throw new IllegalArgumentException(
-                    "Unsupported survey document version " + t.getInt("Version"));
+                    "Unsupported survey document version " + version);
         var d = new SurveyDocument();
         d.id = uuid(t, "SheetId");
         d.station = uuid(t, "StationId");
@@ -451,11 +517,23 @@ public final class SurveyDocumentCodec {
                 t.contains("Mode")
                         ? StationSheet.Mode.valueOf(t.getString("Mode"))
                         : StationSheet.Mode.SURVEY;
-        s.up = t.getBoolean("Up");
+        s.direction =
+                t.contains("Direction")
+                        ? RouteService.Direction.valueOf(t.getString("Direction"))
+                        : RouteService.Direction.DOWN;
         s.pass = t.getInt("Pass");
         s.page = t.getInt("Page");
         s.pageCount = t.getInt("PageCount");
-        d.lines.addAll(list(t, "Lines", x -> new Line(x.getUUID("Id"), x.getString("Name"))));
+        d.lines.addAll(
+                list(
+                        t,
+                        "Lines",
+                        x ->
+                                new Line(
+                                        x.getUUID("Id"),
+                                        x.getString("Name"),
+                                        uuid(x, "ApprovalId"),
+                                        x.getString("ApprovalName"))));
         d.stocks.addAll(list(t, "Tracks", SurveyDocumentCodec::stock));
         d.routes.addAll(list(t, "Visits", SurveyDocumentCodec::route));
         d.base = t.contains("BasePick") ? source(t.getCompound("BasePick")) : null;

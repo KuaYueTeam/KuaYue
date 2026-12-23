@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Per-train bogey weight/axle metadata managed by Lattice's {@link TrainDeviceSystem} (TDS).
+ * Train-wide catalogue for sync and old saves. CarriageBogeyWeights counts installed axles.
  * Serves as the KuaYue 2.0 TDS target for KuaYue 1.0's {@code BogeyAdditionalData}.
  */
 public class BogeyWeightDeviceSystem extends TrainDeviceSystem {
@@ -101,6 +101,7 @@ public class BogeyWeightDeviceSystem extends TrainDeviceSystem {
 
     public static synchronized void register() {
         if (!registered && TrainDeviceRegistry.get(ID) == null) {
+            CarriageBogeyWeights.TYPE.register(false);
             TrainDeviceRegistry.register(ID, TYPE, true);
             registered = true;
         }
@@ -146,6 +147,12 @@ public class BogeyWeightDeviceSystem extends TrainDeviceSystem {
 
     public float totalMaxWeight() {
         float sum = 0f;
+        if (manager != null && manager.getTrain() != null && registered) {
+            for (var car : manager.carriages())
+                for (var entry : CarriageBogeyWeights.TYPE.get(car).installed())
+                    sum += entry.maxWeight();
+            return sum;
+        }
         for (BogeyWeightEntry entry : entries.values()) {
             sum += entry.maxWeight();
         }

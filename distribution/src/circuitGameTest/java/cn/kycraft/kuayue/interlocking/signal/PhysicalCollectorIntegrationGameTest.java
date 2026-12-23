@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal;
 
+import cn.kycraft.kuayue.coupling.attachment.*;
+import cn.kycraft.kuayue.coupling.diagnostics.VehicleBus;
 import cn.kycraft.kuayue.driving.*;
 import cn.kycraft.lattice.create.compat.drive.ActualTrainSpeed;
 import cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers;
@@ -39,6 +41,117 @@ import java.util.*;
 /** Installed acquisition boards feed real native motion into the carriage-scoped LKJ bus. */
 public final class PhysicalCollectorIntegrationGameTest {
     @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void inspectOrdinaryHullBlockWithoutRailBogeys(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = RailTestTrack.fixtureOrigin(helper).offset(152, 32, 152);
+        var chunk = new net.minecraft.world.level.ChunkPos(origin);
+        var forced = new HashSet<net.minecraft.world.level.ChunkPos>();
+        if (level.setChunkForced(chunk.x, chunk.z, true)) forced.add(chunk);
+        level.setBlockAndUpdate(origin, Blocks.IRON_BLOCK.defaultBlockState());
+        level.setBlockAndUpdate(origin.above(), MonitorModule.HOST.get().defaultBlockState());
+        ((MonitorEquipmentBlockEntity) level.getBlockEntity(origin.above()))
+                .devices()
+                .insert(0, MonitorModule.HOST_BOARD.toStack());
+        var pipe = origin.west();
+        level.setBlockAndUpdate(
+                pipe,
+                EndFittingBlock.of(TrainLine.BRAKE)
+                        .defaultBlockState()
+                        .setValue(EndFittingBlock.FACING, Direction.WEST));
+        var fitting = (FittingEntity) level.getBlockEntity(pipe);
+        fitting.install(Direction.WEST, new EndPort(TrainLine.BRAKE), false);
+        var body =
+                SubLevelAssemblyHelper.assembleBlocks(
+                        level,
+                        origin,
+                        List.of(origin, origin.above(), pipe),
+                        new BoundingBox3i(pipe, origin.above()));
+        helper.runAtTickTime(
+                14,
+                () -> {
+                    var hull =
+                            equipment(body, MonitorEquipmentBlock.Kind.HOST).getBlockPos().below();
+                    helper.assertTrue(
+                            level.getBlockState(hull).is(Blocks.IRON_BLOCK),
+                            "Test position was not hull");
+                    var hit = ExternalTrainCarriers.inspect(level, hull);
+                    helper.assertTrue(
+                            hit != null
+                                    && hit.id().equals(body.getUniqueId())
+                                    && hit.devices() != null,
+                            "Plain Sable hull could not resolve the physical CDS");
+                    helper.assertTrue(
+                            VehicleBus.TIS.sample(hit.devices()).devices().size() >= 2,
+                            "Missing device feedback on Sable");
+                    helper.assertTrue(
+                            VehicleBus.TSS.sample(hit.devices()).devices().size() >= 2,
+                            "Missing LKJ on Sable");
+                    var valve =
+                            ((FittingEntity) level.getBlockEntity(hull.west()))
+                                    .port(Direction.WEST);
+                    var open = VehicleBus.BRAKE.sample(hit.devices()).ends().getFirst();
+                    helper.assertTrue(
+                            open.open() && open.id().equals(valve.id()),
+                            "Native cock doesn't identify the installed hose");
+                    valve.toggleValve();
+                    helper.assertTrue(
+                            !VehicleBus.BRAKE.sample(hit.devices()).ends().getFirst().open(),
+                            "Native valve change was not visible");
+                    helper.assertTrue(
+                            ExternalTrainCarriers.inspect(level, origin) == null,
+                            "Stationary block matched Sable");
+                    var player =
+                            new net.neoforged.neoforge.common.util.FakePlayer(
+                                    level,
+                                    new com.mojang.authlib.GameProfile(
+                                            UUID.randomUUID(), "vehicle-test")) {
+                                @Override
+                                public OptionalInt openMenu(
+                                        net.minecraft.world.MenuProvider provider,
+                                        java.util.function.Consumer<
+                                                        net.minecraft.network
+                                                                .RegistryFriendlyByteBuf>
+                                                writer) {
+                                    containerMenu = provider.createMenu(1, getInventory(), this);
+                                    return OptionalInt.of(1);
+                                }
+                            };
+                    var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+                    player.setItemInHand(hand, EndFittings.TESTER.toStack());
+                    player.setPos(hit.worldPosition().add(0, -1, 2));
+                    var event =
+                            new net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
+                                    .RightClickBlock(
+                                    player,
+                                    hand,
+                                    hull,
+                                    new net.minecraft.world.phys.BlockHitResult(
+                                            hull.getCenter(), Direction.SOUTH, hull, false));
+                    net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(event);
+                    helper.assertTrue(
+                            event.isCanceled()
+                                    && player.containerMenu
+                                            instanceof
+                                            com.lowdragmc.lowdraglib2.gui.holder
+                                                                    .ModularUIContainerMenu
+                                                            m
+                                    && m.uiHolder
+                                            instanceof
+                                            cn.kycraft.kuayue.coupling.diagnostics.VehicleMonitor vm
+                                    && vm.isStillValid(player),
+                            "Right-click on moving hull did not open its monitor");
+                    player.setPos(hit.worldPosition().add(0, 0, 16));
+                    helper.assertTrue(
+                            !player.containerMenu.stillValid(player),
+                            "Monitor stayed attached after leaving the hull");
+                    player.closeContainer();
+                    removeBody(level, body, forced);
+                    helper.succeed();
+                });
+    }
+
+    @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 120)
     public static void simurailBoardFeedsMeasuredNativeSpeedToLkj(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -53,26 +166,40 @@ public final class PhysicalCollectorIntegrationGameTest {
         long[] firstSampleTick = {Long.MIN_VALUE};
         boolean[] observedMotion = {false};
 
-        helper.runAtTickTime(12, () -> {
-            var collectorBlock = equipment(body, MonitorEquipmentBlock.Kind.SIMURAIL);
-            var ownership = ExternalTrainCarriers.ownership(collectorBlock);
-            helper.assertTrue(ownership != null, "Simurail body did not attach to TDS");
-            managers[0] = ownership.getFirst();
-            locations[0] = ownership.getSecond();
-            devices[0] = managers[0].getSystem(MonitorModule.DEVICE);
-            helper.assertTrue(devices[0] != null, "TDS monitor context was not registered");
-            helper.assertTrue(devices[0].collectors().size() == 1,
-                    "Installed Simurail board was not discovered in the moving body");
-            helper.assertTrue(devices[0].hosts(locations[0].carriageId()).size() == 1,
-                    "Installed LKJ host was not discovered in the same body");
-            var collector = devices[0].collectors().getFirst();
-            managers[0].security().selectProvider(locations[0], collector.id());
-            probe[0] = AcquisitionProbe.install(
-                    managers[0], locations[0], devices[0], collector.kind().name());
-            RigidBodyHandle.of(body).addLinearAndAngularVelocity(
-                    new org.joml.Vector3d(4, 0, 0), new org.joml.Vector3d());
-            System.out.println("PHYSICAL_COLLECTOR fixture=simurail body=" + body.getUniqueId());
-        });
+        helper.runAtTickTime(
+                12,
+                () -> {
+                    var collectorBlock = equipment(body, MonitorEquipmentBlock.Kind.SIMURAIL);
+                    var ownership = ExternalTrainCarriers.ownership(collectorBlock);
+                    helper.assertTrue(ownership != null, "Simurail body did not attach to TDS");
+                    managers[0] = ownership.getFirst();
+                    locations[0] = ownership.getSecond();
+                    var inspected =
+                            ExternalTrainCarriers.inspect(level, collectorBlock.getBlockPos());
+                    helper.assertTrue(
+                            inspected != null
+                                    && inspected.devices() == managers[0].carriage(locations[0]),
+                            "Vehicle tester must target the same native carriage as the installed"
+                                + " equipment");
+                    devices[0] = managers[0].carriage(locations[0]).getSystem(MonitorModule.DEVICE);
+                    helper.assertTrue(devices[0] != null, "CDS monitor context was not registered");
+                    helper.assertTrue(
+                            devices[0].collectors().size() == 1,
+                            "Installed Simurail board was not discovered in the moving body");
+                    helper.assertTrue(
+                            devices[0].hosts(locations[0].carriageId()).size() == 1,
+                            "Installed LKJ host was not discovered in the same body");
+                    var collector = devices[0].collectors().getFirst();
+                    managers[0].security().selectProvider(locations[0], collector.id());
+                    probe[0] =
+                            AcquisitionProbe.install(
+                                    managers[0], locations[0], devices[0], collector.kind().name());
+                    RigidBodyHandle.of(body)
+                            .addLinearAndAngularVelocity(
+                                    new org.joml.Vector3d(4, 0, 0), new org.joml.Vector3d());
+                    System.out.println(
+                            "PHYSICAL_COLLECTOR fixture=simurail body=" + body.getUniqueId());
+                });
         helper.onEachTick(() -> {
             if (completed[0] || probe[0] == null) return;
             if (!assertSample(helper, probe[0].latest, firstSampleTick, observedMotion)) return;
@@ -148,36 +275,60 @@ public final class PhysicalCollectorIntegrationGameTest {
             cart[0] = new SableTrain(logical.id(), level, logical.car(), true);
             com.lycoris.loconautics.trainphysics.state.SableTrainRegistry.register(cart[0]);
         });
-        helper.runAtTickTime(165, () -> {
-            var shadow = CreateTrainShadow.of(cart[0].id());
-            helper.assertTrue(shadow != null, "Loconautics Create shadow missing");
-            managers[0] = TrainDeviceManager.getManager(shadow);
-            var carriers = ExternalTrainCarriers.carriers(managers[0]);
-            helper.assertTrue(carriers.size() == 1, "Native Loconautics carrier was not attached");
-            var carrier = carriers.getFirst();
-            locations[0] = carrier.location(BlockPos.ZERO);
-            var collectorBlock = findIn(carrier.blockEntities(), MonitorEquipmentBlock.Kind.LOCONAUTICS);
-            helper.assertTrue(collectorBlock.devices().entries().size() == 1,
-                    "Installed Loconautics board did not move into the native body");
-            devices[0] = managers[0].getSystem(MonitorModule.DEVICE);
-            helper.assertTrue(devices[0].collectors().size() == 1
-                            && devices[0].hosts(locations[0].carriageId()).size() == 1,
-                    "Loconautics collector and LKJ host were not discovered in the same body");
-            var collector = devices[0].collectors().getFirst();
-            managers[0].security().selectProvider(locations[0], collector.id());
-            probe[0] = AcquisitionProbe.install(
-                    managers[0], locations[0], devices[0], collector.kind().name());
+        helper.runAtTickTime(
+                165,
+                () -> {
+                    var shadow = CreateTrainShadow.of(cart[0].id());
+                    helper.assertTrue(shadow != null, "Loconautics Create shadow missing");
+                    managers[0] = TrainDeviceManager.getManager(shadow);
+                    var carriers = ExternalTrainCarriers.carriers(managers[0]);
+                    helper.assertTrue(
+                            carriers.size() == 1, "Native Loconautics carrier was not attached");
+                    var carrier = carriers.getFirst();
+                    locations[0] = carrier.location(BlockPos.ZERO);
+                    var collectorBlock =
+                            findIn(carrier.blockEntities(), MonitorEquipmentBlock.Kind.LOCONAUTICS);
+                    helper.assertTrue(
+                            collectorBlock.devices().entries().size() == 1,
+                            "Installed Loconautics board did not move into the native body");
+                    var inspected =
+                            ExternalTrainCarriers.inspect(level, collectorBlock.getBlockPos());
+                    helper.assertTrue(
+                            inspected != null
+                                    && inspected.devices() == managers[0].carriage(locations[0]),
+                            "Vehicle tester must target the same native carriage as the installed"
+                                + " equipment");
+                    devices[0] = managers[0].carriage(locations[0]).getSystem(MonitorModule.DEVICE);
+                    helper.assertTrue(
+                            devices[0].collectors().size() == 1
+                                    && devices[0].hosts(locations[0].carriageId()).size() == 1,
+                            "Loconautics collector and LKJ host were not discovered in the same"
+                                + " body");
+                    var collector = devices[0].collectors().getFirst();
+                    managers[0].security().selectProvider(locations[0], collector.id());
+                    probe[0] =
+                            AcquisitionProbe.install(
+                                    managers[0], locations[0], devices[0], collector.kind().name());
 
-            var body = (ServerSubLevel) SubLevelContainer.getContainer(level)
-                    .getSubLevel(cart[0].car().subLevelId());
-            var local = new org.joml.Vector3d(cart[0].car().localLead())
-                    .sub(cart[0].car().localTrail()).normalize();
-            var axis = body.logicalPose().transformNormal(new Vec3(local.x, local.y, local.z));
-            cart[0].setDerailed(true, com.lycoris.loconautics.trainphysics.DerailReason.COMMAND);
-            RigidBodyHandle.of(body).addLinearAndAngularVelocity(
-                    new org.joml.Vector3d(axis.x, axis.y, axis.z).mul(2), new org.joml.Vector3d());
-            System.out.println("PHYSICAL_COLLECTOR fixture=loconautics body=" + body.getUniqueId());
-        });
+                    var body =
+                            (ServerSubLevel)
+                                    SubLevelContainer.getContainer(level)
+                                            .getSubLevel(cart[0].car().subLevelId());
+                    var local =
+                            new org.joml.Vector3d(cart[0].car().localLead())
+                                    .sub(cart[0].car().localTrail())
+                                    .normalize();
+                    var axis =
+                            body.logicalPose().transformNormal(new Vec3(local.x, local.y, local.z));
+                    cart[0].setDerailed(
+                            true, com.lycoris.loconautics.trainphysics.DerailReason.COMMAND);
+                    RigidBodyHandle.of(body)
+                            .addLinearAndAngularVelocity(
+                                    new org.joml.Vector3d(axis.x, axis.y, axis.z).mul(2),
+                                    new org.joml.Vector3d());
+                    System.out.println(
+                            "PHYSICAL_COLLECTOR fixture=loconautics body=" + body.getUniqueId());
+                });
         helper.onEachTick(() -> {
             if (completed[0] || probe[0] == null) return;
             if (!assertSample(helper, probe[0].latest, firstSampleTick, observedMotion)) return;

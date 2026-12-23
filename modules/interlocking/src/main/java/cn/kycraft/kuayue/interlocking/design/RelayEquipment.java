@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.RelayPlant.*;
 
-import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignalBlock;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfigurationChangedEvent;
 import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounterBlock;
@@ -135,6 +134,9 @@ public final class RelayEquipment {
                 });
         NeoForge.EVENT_BUS.addListener(
                 (SignalConfigurationChangedEvent ev) -> RelayWorld.markRescan(ev.level));
+        NeoForge.EVENT_BUS.addListener(
+                (cn.kycraft.kuayue.interlocking.signal.line.TerminalLinesChangedEvent ev) ->
+                        RelayWorld.markRescan(ev.level));
     }
 
     static boolean isFieldRelevant(BlockState state) {
@@ -144,7 +146,8 @@ public final class RelayEquipment {
                 || block instanceof ConfiguredSignalBlock<?>
                 || block instanceof LogicalTurnoutBlock
                 || block instanceof TrackInsulatorBlock
-                || block instanceof AxleCounterBlock;
+                || block instanceof AxleCounterBlock
+                || block instanceof cn.kycraft.kuayue.interlocking.signal.line.TerminalBox;
     }
 
     static UUID read(ItemStack stack, String key) {
@@ -152,40 +155,59 @@ public final class RelayEquipment {
         return t.hasUUID(key) ? t.getUUID(key) : null;
     }
 
-    static String print(ServerPlayer player, String name, InterlockingProject p) {
-        if (p.edits.panels.isEmpty()) {
-            for (var doc : p.sheets)
-                if (doc.stationId() != null) {
-                    var board = Td5Layout.generate(doc, p.plan, p.edits.names, p.edits.paired);
-                    p.edits.panels.put(board.area(), board);
-                }
-            if (p.edits.panels.isEmpty()) throw new IllegalArgumentException("请先编制控制盘");
-            p = new InterlockingProject(p.sheets, p.edits);
+    static String print(ServerPlayer player, String name, InterlockingProject project,
+                        cn.kycraft.kuayue.storage.Workstation computer) {
+        var result = new StringBuilder();
+        var job = planPrint(project);
+        computer.printSheets(
+                job.sheetCount(), () -> preparePrint(player, name, project, result, job));
+        return result.toString();
+    }
+
+    record PrintJob(RelayPlan plan, int sheetCount, boolean includesDesk) {}
+
+    static PrintJob planPrint(InterlockingProject p) {
+        var stationAreas = p.station.managedStationAreas();
+        for (var area : stationAreas)
+            if (!p.edits.panels.containsKey(area))
+                throw new IllegalArgumentException("请先为所有受管站场编制控制盘");
+        for (var end : p.station.ends.values()) {
+            if (!p.station.manages(end.area())) continue;
+            String reason = p.station.problem(end.gate());
+            if (!reason.isEmpty())
+                throw new IllegalArgumentException(p.name(end.gate()) + " · " + reason);
         }
+        var blockIssues = Station6502.blockProblems(p);
+        if (!blockIssues.isEmpty())
+            throw new IllegalArgumentException(blockIssues.getFirst().getMessage());
         var errors = p.check();
         if (!errors.isEmpty()) throw new IllegalArgumentException(errors.getFirst());
         var plan = new RelayPlan(p);
+        boolean includesDesk = !stationAreas.isEmpty();
+        return new PrintJob(plan, includesDesk ? 2 : 1, includesDesk);
+    }
+
+    private static List<ItemStack> preparePrint(
+            ServerPlayer player,
+            String name,
+            InterlockingProject p,
+            StringBuilder result,
+            PrintJob job) {
+        var plan = job.plan();
         String dimension = player.level().dimension().location().toString();
         String stationName = name.isBlank() ? p.sheets.getFirst().name() : name;
         String hash = planDigest(plan, dimension, stationName);
         var world = RelayWorld.get(player.serverLevel());
-        RelayPlant existing = null;
-        for (var candidate : world.plants.values()) {
-            if (dimension.equals(candidate.dimension) && hash.equals(candidate.contentHash)) {
-                existing = candidate;
-                break;
-            }
-        }
+        var existing = world.existing(dimension, hash);
         RelayPlant station;
         if (existing != null) {
             station = existing;
         } else {
             station = new RelayPlant(UUID.randomUUID(), stationName, dimension, plan, hash);
-            world.plants.put(station.id, station);
-            world.pruneUnplaced(player.serverLevel());
-            world.setDirty();
         }
-        for (var item : List.of(indoor, desk)) {
+        var items = job.includesDesk() ? List.of(indoor, desk) : List.of(indoor);
+        var outputs = new ArrayList<ItemStack>();
+        for (var item : items) {
             var stack = new ItemStack(item);
             CustomData.update(
                     DataComponents.CUSTOM_DATA,
@@ -194,13 +216,22 @@ public final class RelayEquipment {
                         t.putUUID("Station", station.id);
                         t.putString("Name", station.name);
                     });
-            give(player, stack);
+            outputs.add(stack);
         }
-        return (existing != null ? "已复用图纸 · " : "已出两张图纸 · ")
-                + plan.racks
-                + " 架 · "
-                + plan.list.size()
-                + " 只继电器";
+        if (existing == null) {
+            world.plants.put(station.id, station);
+            world.archiveUnplaced();
+            world.setDirty();
+        }
+        result.append(
+                (existing != null
+                                ? "已复用图纸 · "
+                                : outputs.size() == 1 ? "已出室内图纸 · " : "已出两张图纸 · ")
+                        + plan.racks
+                        + " 架 · "
+                        + plan.list.size()
+                        + " 只继电器");
+        return outputs;
     }
 
     private static String planDigest(RelayPlan plan, String dimension, String name) {

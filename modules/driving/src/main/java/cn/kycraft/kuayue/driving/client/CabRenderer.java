@@ -85,7 +85,7 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
             Matrix4f matrix,
             LkjDisplayData.View view,
             boolean lkjInstalled,
-            boolean cirInstalled) {
+            boolean cirInstalled, boolean inserted) {
         var old = MODELS.get(owner);
         var handle =
                 old == null
@@ -100,6 +100,7 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
         if (handle.mount()) handle.markRenderedThisFrame();
         var panel = old == null ? new WorldPanel(false) : old.panel;
         panel.view = view;
+        panel.inserted = inserted;
         var placement =
                 new Matrix4f(matrix)
                         .translate(.653f, 1.115f, .426f)
@@ -138,7 +139,9 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
                 new Matrix4f().translation(p.getX(), p.getY(), p.getZ()).mul(local),
                 LkjDisplayData.View.empty(),
                 installed(be.devices(), BuiltinDevices.LKJ_DISPLAY),
-                installed(be.devices(), BuiltinDevices.CIR));
+                installed(be.devices(), BuiltinDevices.CIR), EquipmentRenderer.inserted(-1, p, be.devices()));
+        if (installed(be.devices(), BuiltinDevices.LKJ_DISPLAY))
+            drawSlot(pose, local, buffers, light, EquipmentRenderer.inserted(-1, p, be.devices()));
     }
 
     @Override
@@ -160,14 +163,52 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
         // readings from Create's shared physical speed; the bound menu uses host events.
         var info = context.contraption.getBlocks().get(context.localPos);
         var tag = info != null ? info.nbt() : context.blockEntityData;
-        var inventory = new DeviceInventory(4, DeviceType.Role.INSTRUMENT);
+        var inventory = new DeviceInventory(CabBlock.LAYOUT);
         if (tag != null) inventory.read(tag.getCompound("Cab"), context.world.registryAccess());
+        int entity = context.contraption.entity == null ? -1 : context.contraption.entity.getId();
+        boolean card = EquipmentRenderer.inserted(entity, p, inventory);
         model(
                 context,
                 transform,
                 empty,
                 installed(inventory, BuiltinDevices.LKJ_DISPLAY),
-                installed(inventory, BuiltinDevices.CIR));
+                installed(inventory, BuiltinDevices.CIR), card);
+        if (installed(inventory, BuiltinDevices.LKJ_DISPLAY)) {
+            var pose = new PoseStack();
+            pose.last().pose().set(matrices.getModelViewProjection().last().pose());
+            pose.last().normal().set(matrices.getModelViewProjection().last().normal());
+            pose.translate(p.getX(), p.getY(), p.getZ());
+            drawSlot(pose, local, buffers, net.minecraft.client.renderer.LightTexture.FULL_BRIGHT, card);
+        }
+    }
+
+    /** Same inclined plane as the screen. The exposed handle protrudes towards the driver. */
+    private static void drawSlot(PoseStack pose, Matrix4f local, MultiBufferSource buffers, int light, boolean card) {
+        pose.pushPose();
+        pose.mulPose(local);
+        pose.translate(.653f, 1.115f, .426f);
+        pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(22.5f));
+        pose.translate(-.311f, -.092f, -.002f);
+        var vertices = buffers.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(EquipmentRenderer.WHITE));
+        EquipmentRenderer.rectangle(pose, vertices, -.009f,-.040f,.009f,.040f,0,0xff71777a,light);
+        EquipmentRenderer.rectangle(pose, vertices, -.005f,-.036f,.005f,.036f,-.001f,0xff14191c,light);
+        if (card) {
+            EquipmentRenderer.rectangle(pose, vertices, -.004f,-.035f,.004f,.035f,-.050f,0xffe1e5e6,light);
+            pose.pushPose();
+            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(90));
+            for (int side : new int[]{-1,1}) {
+                EquipmentRenderer.rectangle(pose, vertices, 0,-.035f,.050f,.035f,side*.004f,0xffbbc4ca,light);
+                for(int i=0;i<3;i++) {
+                    float x=.033f+i*.004f;
+                    EquipmentRenderer.rectangle(pose, vertices, x,-.021f,x+.0015f,.021f,side*.0043f,0xff858e93,light);
+                }
+            }
+            pose.popPose();
+            pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(90));
+            for(int side : new int[]{-1,1})
+                EquipmentRenderer.rectangle(pose, vertices, -.004f,-.050f,.004f,0,side*.035f,0xffdbe1e5,light);
+        }
+        pose.popPose();
     }
 
     private static boolean installed(DeviceInventory inventory, DeviceType type) {
@@ -180,6 +221,7 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
         LkjDisplayData.View view = LkjDisplayData.View.empty();
         final LkjCurveCalculators.Cache curveCache = new LkjCurveCalculators.Cache();
         final boolean cir;
+        boolean inserted;
 
         WorldPanel(boolean cir) {
             this.cir = cir;
@@ -188,7 +230,7 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
         @Override
         public void render(GuiGraphics g, int mx, int my, float pt) {
             if (cir) CirLayout.draw(g, CirSession.View.empty());
-            else CabLayout.drawLkj(g, view, curveCache.view(view.curve()));
+            else CabLayout.drawLkj(g, view, curveCache.view(view.curve()), inserted);
         }
 
         @Override

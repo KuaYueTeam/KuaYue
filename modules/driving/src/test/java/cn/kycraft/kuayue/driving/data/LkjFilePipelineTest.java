@@ -184,6 +184,8 @@ class LkjFilePipelineTest {
         var actual = new PathWorkVolume(UUID.randomUUID(), root);
         var volume =
                 new WorkVolume() {
+                    public List<String> paths() throws IOException { return actual.paths(); }
+
                     public UUID id() {
                         return actual.id();
                     }

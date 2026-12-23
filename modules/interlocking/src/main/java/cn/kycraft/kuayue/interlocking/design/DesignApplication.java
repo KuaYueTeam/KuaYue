@@ -20,7 +20,8 @@ public final class DesignApplication {
         STORE_TEMPLATE,
         EXPORT_TEMPLATE,
         DELETE_TEMPLATE,
-        LIBRARY
+        LIBRARY,
+        DIAGNOSE
     }
 
     public record Snapshot(
@@ -45,6 +46,10 @@ public final class DesignApplication {
         Map<String, CombinationTemplate.Pack> builtin() throws IOException;
 
         String print(String name, InterlockingProject project) throws IOException;
+
+        default String terminalStatus(UUID id) {
+            return "现场未连接";
+        }
     }
 
     private final Host host;
@@ -76,7 +81,7 @@ public final class DesignApplication {
         try {
             String message;
             switch (operation) {
-                case LIST -> message = "导入手中铁路路网图，或打开已保存工程";
+                case LIST -> message = "导入电脑上选中的扫描件，或打开已保存工程";
                 case IMPORT, UPDATE -> {
                     var replacement =
                             new InterlockingProject(host.survey(), new InterlockingProject.Edits());
@@ -89,7 +94,7 @@ public final class DesignApplication {
                         imported = true;
                     }
                     send = replacement;
-                    message = update ? "请核对底图差异" : "已导入 " + replacement.sheets.size() + " 幅图";
+                    message = update ? "请核对底图差异" : "已导入 " + replacement.available.size() + " 幅图";
                 }
                 case APPLY -> {
                     if (pending == null) throw new IllegalArgumentException("请重新预览底图");
@@ -111,10 +116,22 @@ public final class DesignApplication {
                     send = replacement;
                     message = "已打开 " + name;
                 }
+                case DIAGNOSE -> {
+                    var id = UUID.fromString(target);
+                    if (current() == null
+                            || current().available.stream()
+                                    .flatMap(s -> s.map().gates.stream())
+                                    .noneMatch(
+                                            g ->
+                                                    g.terminal() != null
+                                                            && id.equals(g.terminal().id())))
+                        throw new IllegalArgumentException("当前测绘资料中没有该端子");
+                    message = host.terminalStatus(id);
+                }
                 case LIBRARY -> message = "组合库已刷新";
                 case DELETE_TEMPLATE -> {
                     library.delete(target);
-                    message = "已从个人库移除";
+                    message = "已从本机库移除";
                 }
                 case STORE_TEMPLATE, EXPORT_TEMPLATE -> {
                     var pack = TemplateLibrary.decode(data, CombinationTemplate.Pack.class);
@@ -131,7 +148,7 @@ public final class DesignApplication {
                         throw new IllegalArgumentException("请先导入或完成底图更新");
                     var edits = DesignFiles.decodeEdits(data);
                     if (edits.draft != null) throw new IllegalArgumentException("模板不能覆盖站场工程");
-                    var replacement = new InterlockingProject(current().sheets, edits);
+                    var replacement = new InterlockingProject(current().available, edits);
                     if (operation == Operation.PRINT) message = host.print(name, replacement);
                     else {
                         disk.save(target, replacement);

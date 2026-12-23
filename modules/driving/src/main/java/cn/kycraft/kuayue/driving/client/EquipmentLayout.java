@@ -16,18 +16,18 @@ import java.util.List;
 public final class EquipmentLayout {
     public static ModularUI build(EquipmentMenu menu, Player player) {
         var root =
-                new cn.kycraft.kuayue.driving.client.render.SupersampledPanel("equipment")
+                new cn.kycraft.kuayue.client.ui.SupersampledPanel("equipment")
                         .layout(l -> l.width(540).height(330));
         root.setFocusable(true);
         long[] request = {0};
         String[] number = {""};
         int[] page = {0};
-        java.util.function.Consumer<EquipmentPackets.Slot> exchange =
-                slot ->
+        java.util.function.BiConsumer<EquipmentPackets.Slot, Boolean> exchange =
+                (slot, operate) ->
                         PacketDistributor.sendToServer(
                                 new EquipmentPackets.Action(
                                         player.containerMenu.containerId,
-                                        "slot",
+                                        operate ? "operate" : "slot",
                                         slot.slot(),
                                         slot.device(),
                                         ++request[0]));
@@ -95,7 +95,9 @@ public final class EquipmentLayout {
                                                             : slot.device()
                                                                             .toString()
                                                                             .substring(0, 8)
-                                                                    + "  点击卸载",
+                                                                    + (slot.fixed()
+                                                                            ? ""
+                                                                            : "  点击卸载"),
                                                     sx + 10,
                                                     sy + 32,
                                                     234,
@@ -108,9 +110,18 @@ public final class EquipmentLayout {
                                                             : slot.status().message(),
                                                     sx + 10,
                                                     sy + 52,
-                                                    234,
+                                                    slot.selector().isEmpty() ? 234 : 154,
                                                     10,
                                                     BLACK);
+                                            if (!slot.selector().isEmpty())
+                                                button(
+                                                        g,
+                                                        slot.selector(),
+                                                        sx + 178,
+                                                        sy + 33,
+                                                        68,
+                                                        32,
+                                                        false);
                                         }
                                         button(g, "上一页", 12, 230, 100, 26, false);
                                         button(g, "下一页", 428, 230, 100, 26, false);
@@ -160,16 +171,28 @@ public final class EquipmentLayout {
                         for (int n = 0; n < 4; n++) {
                             int index = page[0] * 4 + n;
                             if (index < menu.view.slots().size()
-                                    && inside(x, y, 12 + (n % 2) * 262, 48 + (n / 2) * 86, 254, 76))
-                                exchange.accept(menu.view.slots().get(index));
+                                    && inside(
+                                            x, y, 12 + (n % 2) * 262, 48 + (n / 2) * 86, 254, 76)) {
+                                var slot = menu.view.slots().get(index);
+                                boolean operate =
+                                        !slot.selector().isEmpty()
+                                                && inside(
+                                                        x,
+                                                        y,
+                                                        190 + (n % 2) * 262,
+                                                        81 + (n / 2) * 86,
+                                                        68,
+                                                        32);
+                                if (operate || !slot.fixed()) exchange.accept(slot, operate);
+                            }
                         }
                     }
                 });
         root.addEventListener(
                 UIEvents.KEY_DOWN,
                 e -> {
-                    if (menu.view.rows().isEmpty()
-                            || !menu.view.rows().getFirst().startsWith("通过")) return;
+                    if (menu.view.rows().isEmpty() || !menu.view.rows().getFirst().startsWith("通过"))
+                        return;
                     if (e.keyCode == 257) send.accept("number:" + number[0]);
                     else if (e.keyCode == 259 && !number[0].isEmpty())
                         number[0] = number[0].substring(0, number[0].length() - 1);

@@ -54,6 +54,24 @@ class VfsWorkVolumeTest {
             }
         }
     }
+    @Test void applicationViewLeavesDesktopAndScansUnderComputerControl() throws Exception {
+        try (var disk = new PathWorkVolume(UUID.randomUUID(), root)) {
+            disk.write("系统/desktop.json", new byte[] {1});
+            disk.write("测绘图纸/a.nbt", new byte[] {2});
+            try (var app = disk.excludingRoots("系统", "测绘图纸")) {
+                assertEquals(disk.id(), app.id());
+                assertThrows(IOException.class, () -> app.delete("系统/desktop.json"));
+                assertThrows(IOException.class, () -> app.listMeta("系统"));
+                assertThrows(IOException.class, () -> app.write("测绘图纸/a.nbt", new byte[0]));
+                assertThrows(IOException.class, () -> app.publish("测绘图纸", new WorkFiles()));
+                app.write("lkj/out/2KDATA.DAT", new byte[] {3});
+            }
+            assertArrayEquals(new byte[] {1}, disk.read("系统/desktop.json"));
+            assertArrayEquals(new byte[] {2}, disk.read("测绘图纸/a.nbt"));
+            assertArrayEquals(new byte[] {3}, disk.read("lkj/out/2KDATA.DAT"));
+        }
+    }
+
     @Test void directoryMountRejectsLinksOutsideItsRoot() throws Exception {
         var outside = Files.createDirectory(root.resolve("outside"));
         Files.write(outside.resolve("secret"), new byte[]{5});
@@ -67,7 +85,7 @@ class VfsWorkVolumeTest {
         }
     }
 
-    @Test void listMetaDoesNotReadFileBytesAndPlayerCacheReusesAndClosesVolumes() throws Exception {
+    @Test void listMetaDoesNotReadFileBytesAndDiskCacheReusesAndClosesVolumes() throws Exception {
         try (var memory = new InMemoryVfs("test:meta")) {
             var readCount = new int[1];
             VirtualFileSystem spy =
@@ -91,22 +109,25 @@ class VfsWorkVolumeTest {
 
         Object serverA = new Object();
         Object serverB = new Object();
-        UUID player = UUID.randomUUID();
+        UUID disk = UUID.randomUUID();
         var dirA = Files.createDirectory(root.resolve("serverA"));
         var dirB = Files.createDirectory(root.resolve("serverB"));
-        var first = PlayerWorkVolumes.openCached(serverA, player, dirA);
-        var second = PlayerWorkVolumes.openCached(serverA, player, dirA);
-        var otherServer = PlayerWorkVolumes.openCached(serverB, player, dirB);
+        var first = ComputerDisks.openCached(serverA, disk, dirA);
+        var second = ComputerDisks.openCached(serverA, disk, dirA);
+        var otherServer = ComputerDisks.openCached(serverB, disk, dirB);
         assertSame(first, second);
         assertNotSame(first, otherServer);
 
         first.write("a.txt", new byte[] {7});
-        PlayerWorkVolumes.closeAll(serverA);
+        first.write("测绘图纸/清河.nbt", new byte[] {8});
+        assertEquals(List.of("a.txt", "测绘图纸/清河.nbt"), first.paths());
+        assertTrue(otherServer.paths().isEmpty());
+        ComputerDisks.closeAll(serverA);
         assertThrows(IOException.class, () -> first.read("a.txt"), "closed volume must close DirectoryVfs");
-        var reopened = PlayerWorkVolumes.openCached(serverA, player, dirA);
+        var reopened = ComputerDisks.openCached(serverA, disk, dirA);
         assertNotSame(first, reopened);
         assertArrayEquals(new byte[] {7}, reopened.read("a.txt"));
-        PlayerWorkVolumes.closeAll(serverA);
-        PlayerWorkVolumes.closeAll(serverB);
+        ComputerDisks.closeAll(serverA);
+        ComputerDisks.closeAll(serverB);
     }
 }

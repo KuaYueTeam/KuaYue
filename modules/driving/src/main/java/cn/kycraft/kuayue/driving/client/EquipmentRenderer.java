@@ -24,7 +24,7 @@ import java.util.*;
 @EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
 public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEntity>
         implements BlockEntityRenderer<T> {
-    private static final ResourceLocation WHITE =
+    static final ResourceLocation WHITE =
             ResourceLocation.parse("kuayue:textures/block/equipment_white.png");
 
     private record Address(int entity, BlockPos position) {}
@@ -73,6 +73,15 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
                 new Address(packet.entity(), packet.position()), new Received(packet, ticks));
     }
 
+    static boolean inserted(int entity, BlockPos pos, DeviceInventory inventory) {
+        var received = INDICATORS.get(new Address(entity, pos));
+        if (entity >= 0 && received != null)
+            return received.value().indicators().stream()
+                    .anyMatch(EquipmentPackets.Indicator::card);
+        return inventory.entries().stream()
+                .anyMatch(e -> e.type() == BuiltinDevices.LKJ_DISPLAY && e.data().contains("Card"));
+    }
+
     private static List<EquipmentPackets.Indicator> indicators(
             int entity, BlockPos position, DeviceInventory inventory) {
         var received = INDICATORS.get(new Address(entity, position));
@@ -85,7 +94,11 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
                                             value.device(),
                                             ticks - received.tick() <= 60
                                                     ? value.lamp()
-                                                    : DeviceRuntime.Lamp.OFF))
+                                                    : DeviceRuntime.Lamp.OFF,
+                                            value.card(),
+                                            value.span(),
+                                            value.title(),
+                                            value.selector()))
                     .toList();
         // Stationary and external containers receive their manifest through block entity updates.
         return inventory.entries().stream()
@@ -99,7 +112,21 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
                                                 .map(EquipmentPackets.Indicator::lamp)
                                                 .findFirst()
                                                 .orElse(DeviceRuntime.Lamp.OFF);
-                            return new EquipmentPackets.Indicator(entry.slot(), entry.id(), lamp);
+                            String selector =
+                                    switch (entry.data().getString("DutySwitch")) {
+                                        case "MAIN" -> "本务";
+                                        case "HELPER" -> "补机";
+                                        case "ISOLATED" -> "隔离";
+                                        default -> entry.type() == BuiltinDevices.HOST ? "本务" : "";
+                                    };
+                            return new EquipmentPackets.Indicator(
+                                    entry.slot(),
+                                    entry.id(),
+                                    lamp,
+                                    false,
+                                    inventory.layout().span(entry.type()),
+                                    inventory.title(entry.slot()),
+                                    selector);
                         })
                 .toList();
     }
@@ -112,12 +139,42 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
             MultiBufferSource buffers,
             int light,
             int overlay) {
+        if (be.getBlockState().getBlock() instanceof AirMachineBlock) return;
         draw(
                 pose,
                 buffers,
+                be.getBlockState().getValue(EquipmentBlock.FACING),
                 be.devices().size(),
                 indicators(-1, be.getBlockPos(), be.devices()),
                 light);
+        var mc = Minecraft.getInstance();
+        if (mc.player == null
+                || !(be.getBlockState().getBlock() instanceof EquipmentCabinetBlock block)
+                || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)
+                || !hit.getBlockPos().equals(be.getBlockPos())
+                || hit.getDirection() != be.getBlockState().getValue(EquipmentBlock.FACING)
+                || !(mc.player.getMainHandItem().getItem()
+                        instanceof
+                        cn.kycraft.lattice.registration.lattice.equipment.DeviceReg.Carrier item))
+            return;
+        int first = block.row(be.getBlockPos(), hit);
+        int limit = Math.min(first + item.type().units(), be.devices().size());
+        boolean valid = be.devices().fits(first, item.type());
+        float step = .8f / be.devices().size();
+        pose.pushPose();
+        pose.translate(.5, 0, .5);
+        pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180 - hit.getDirection().toYRot()));
+        pose.translate(-.5, 0, -.5);
+        LevelRenderer.renderLineBox(
+                pose,
+                buffers.getBuffer(RenderType.lines()),
+                new net.minecraft.world.phys.AABB(
+                        .07, .9 - step * limit, -.033, .93, .9 - step * first, -.019),
+                valid ? .2f : 1f,
+                valid ? 1f : .18f,
+                .3f,
+                1f);
+        pose.popPose();
     }
 
     public static void moving(
@@ -134,6 +191,7 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
         draw(
                 pose,
                 buffers,
+                info.state().getValue(EquipmentBlock.FACING),
                 inventory.size(),
                 indicators(entity, context.localPos, inventory),
                 LightTexture.FULL_BRIGHT);
@@ -142,87 +200,131 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
     private static void draw(
             PoseStack pose,
             MultiBufferSource buffers,
+            net.minecraft.core.Direction facing,
             int capacity,
             List<EquipmentPackets.Indicator> indicators,
             int light) {
+        pose.pushPose();
+        pose.translate(.5, 0, .5);
+        pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180 - facing.toYRot()));
+        pose.translate(-.5, 0, -.5);
         var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE));
-        int columns = (int) Math.ceil(Math.sqrt(capacity));
-        int rows = (capacity + columns - 1) / columns;
-        // Every enclosure uses the north face as its front. The remaining faces retain the block
-        // model.
         rectangle(pose, vertices, .04f, .06f, .96f, .94f, -.002f, 0xff252b30, light);
-        for (int slot = 0; slot < capacity; slot++) {
-            int index = slot;
-            var indicator =
-                    indicators.stream()
-                            .filter(value -> value.slot() == index)
-                            .findFirst()
-                            .orElse(null);
-            float width = .82f / columns, height = .80f / rows;
-            float x = .09f + slot % columns * width,
-                    y = .10f + (rows - 1 - slot / columns) * height;
+        float unit = .8f / capacity;
+        for (int i = 0; i < capacity; i++) {
+            float y = .9f - unit * (i + 1);
+            rectangle(pose, vertices, .075f, y, .925f, y + unit - .009f, -.004f, 0xff101519, light);
+        }
+        for (var panel : indicators) {
+            float bottom = .9f - unit * (panel.slot() + panel.span());
+            float top = .9f - unit * panel.slot() - .009f;
+            float mid = (top + bottom) / 2;
+            rectangle(pose, vertices, .075f, bottom, .925f, top, -.006f, 0xff67717a, light);
             rectangle(
                     pose,
                     vertices,
-                    x,
-                    y,
-                    x + width - .025f,
-                    y + height - .025f,
-                    -.004f,
-                    indicator == null ? 0xff11171b : 0xff195c42,
+                    .085f,
+                    bottom + .007f,
+                    .915f,
+                    top - .007f,
+                    -.008f,
+                    0xff39444e,
                     light);
-            if (indicator == null) continue;
-            rectangle(
-                    pose,
-                    vertices,
-                    x + .035f,
-                    y + height * .32f,
-                    x + width * .55f,
-                    y + height * .7f,
-                    -.006f,
-                    0xff151a1f,
-                    light);
-            for (int pin = 0; pin < 4; pin++)
+            for (float x : new float[] {.107f, .886f})
                 rectangle(
                         pose,
                         vertices,
-                        x + .04f + pin * width * .13f,
-                        y + .018f,
-                        x + .07f + pin * width * .13f,
-                        y + .048f,
-                        -.006f,
-                        0xffc3a95e,
+                        x,
+                        mid - .010f,
+                        x + .016f,
+                        mid + .01f,
+                        -.010f,
+                        0xffa9b3af,
                         light);
+            if (!panel.selector().isEmpty()) {
+                rectangle(
+                        pose,
+                        vertices,
+                        .26f,
+                        mid - .034f,
+                        .334f,
+                        mid + .034f,
+                        -.011f,
+                        0xff182329,
+                        light);
+                float offset =
+                        switch (panel.selector()) {
+                            case "本务" -> .019f;
+                            case "隔离" -> -.019f;
+                            default -> 0f;
+                        };
+                rectangle(
+                        pose,
+                        vertices,
+                        .29f + offset,
+                        mid - .027f,
+                        .304f + offset,
+                        mid + .027f,
+                        -.013f,
+                        0xffefdbc0,
+                        light);
+            }
         }
-        // Requesting another render type can flush the preceding vertex consumer.
         var lamps = buffers.getBuffer(RenderType.entityTranslucentEmissive(WHITE));
-        for (var indicator : indicators) {
-            int slot = indicator.slot();
-            float width = .82f / columns, height = .80f / rows;
-            float x = .09f + slot % columns * width,
-                    y = .10f + (rows - 1 - slot / columns) * height;
+        for (var panel : indicators) {
+            float y = .896f - unit * (panel.slot() + panel.span() * .5f);
             int color =
-                    switch (indicator.lamp()) {
-                        case OFF -> 0xff3c4144;
+                    switch (panel.lamp()) {
+                        case OFF -> 0xff161e22;
                         case READY -> 0xff26be65;
                         case FAULT -> 0xffff3c32;
-                        case ACTIVE ->
-                                System.currentTimeMillis() / 250 % 2 == 0 ? 0xff62ff86 : 0xff176a36;
+                        case ACTIVE -> (ticks / 5) % 2 == 0 ? 0xff64ff9c : 0xff176732;
                     };
             rectangle(
                     pose,
                     lamps,
-                    x + width - .095f,
-                    y + height - .1f,
-                    x + width - .055f,
-                    y + height - .06f,
-                    -.008f,
+                    .811f,
+                    y - .017f,
+                    .845f,
+                    y + .017f,
+                    -.012f,
                     color,
                     LightTexture.FULL_BRIGHT);
         }
+        var font = Minecraft.getInstance().font;
+        for (var panel : indicators) {
+            float y = .896f - unit * (panel.slot() + panel.span() * .5f);
+            pose.pushPose();
+            pose.translate(.77, y, -.015);
+            pose.scale(-.005f, -.005f, .005f);
+            font.drawInBatch(
+                    font.plainSubstrByWidth(panel.title(), 82),
+                    0,
+                    -4,
+                    0xfff3f0dd,
+                    false,
+                    pose.last().pose(),
+                    buffers,
+                    net.minecraft.client.gui.Font.DisplayMode.NORMAL,
+                    0,
+                    light);
+            font.drawInBatch(
+                    panel.selector(),
+                    105,
+                    -4,
+                    0xfff3f0dd,
+                    false,
+                    pose.last().pose(),
+                    buffers,
+                    net.minecraft.client.gui.Font.DisplayMode.NORMAL,
+                    0,
+                    light);
+            pose.popPose();
+        }
+        pose.popPose();
     }
 
-    private static void rectangle(
+    static void rectangle(
             PoseStack pose,
             VertexConsumer vertices,
             float left,

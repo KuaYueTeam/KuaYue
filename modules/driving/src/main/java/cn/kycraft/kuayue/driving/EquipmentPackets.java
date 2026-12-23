@@ -18,12 +18,24 @@ public final class EquipmentPackets {
     public static void setIndicatorHandler(Consumer<Indicators> handler) {
         indicatorHandler = handler;
     }
+
     public record Slot(
             int slot,
             UUID device,
             ResourceLocation type,
             String title,
-            DeviceRuntime.Status status) {
+            DeviceRuntime.Status status,
+            String selector,
+            boolean fixed) {
+        public Slot(
+                int slot,
+                UUID device,
+                ResourceLocation type,
+                String title,
+                DeviceRuntime.Status status) {
+            this(slot, device, type, title, status, "", false);
+        }
+
         public Slot {
             if (slot < 0 || (device == null) != (type == null))
                 throw new IllegalArgumentException("Invalid device slot");
@@ -61,7 +73,22 @@ public final class EquipmentPackets {
         }
     }
 
-    public record Indicator(int slot, UUID device, DeviceRuntime.Lamp lamp) {
+    public record Indicator(
+            int slot,
+            UUID device,
+            DeviceRuntime.Lamp lamp,
+            boolean card,
+            int span,
+            String title,
+            String selector) {
+        public Indicator(int slot, UUID device, DeviceRuntime.Lamp lamp, boolean card) {
+            this(slot, device, lamp, card, 1, "", "");
+        }
+
+        public Indicator(int slot, UUID device, DeviceRuntime.Lamp lamp) {
+            this(slot, device, lamp, false);
+        }
+
         public Indicator {
             if (slot < 0) throw new IllegalArgumentException("Invalid indicator slot");
             Objects.requireNonNull(device);
@@ -85,11 +112,16 @@ public final class EquipmentPackets {
             indicators = List.copyOf(indicators);
             var slots = new HashSet<Integer>();
             var ids = new HashSet<UUID>();
-            for (var indicator : indicators)
-                if (indicator.slot() >= capacity
-                        || !slots.add(indicator.slot())
+            for (var indicator : indicators) {
+                if (indicator.span() < 1
+                        || indicator.span() > capacity
+                        || indicator.slot() > capacity - indicator.span()
                         || !ids.add(indicator.device()))
                     throw new IllegalArgumentException("Duplicate or invalid indicator");
+                for (int i = 0; i < indicator.span(); i++)
+                    if (!slots.add(indicator.slot() + i))
+                        throw new IllegalArgumentException("Overlapping equipment");
+            }
         }
 
         public Type<Indicators> type() {
@@ -98,7 +130,7 @@ public final class EquipmentPackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("3");
+        var registrar = event.registrar("4");
         registrar.playToClient(
                 Indicators.TYPE,
                 StreamCodec.of(EquipmentPackets::writeIndicators, EquipmentPackets::readIndicators),
@@ -156,6 +188,8 @@ public final class EquipmentPackets {
             b.writeEnum(slot.status.lamp());
             b.writeUtf(slot.status.message(), 256);
             b.writeVarLong(slot.status.activityTick());
+            b.writeUtf(slot.selector, 64);
+            b.writeBoolean(slot.fixed);
         }
     }
 
@@ -185,7 +219,9 @@ public final class EquipmentPackets {
                             new DeviceRuntime.Status(
                                     b.readEnum(DeviceRuntime.Lamp.class),
                                     b.readUtf(256),
-                                    b.readVarLong())));
+                                    b.readVarLong()),
+                            b.readUtf(64),
+                            b.readBoolean()));
         }
         return new View(menu, new State(rows, slots));
     }
@@ -199,6 +235,10 @@ public final class EquipmentPackets {
             b.writeVarInt(indicator.slot());
             b.writeUUID(indicator.device());
             b.writeEnum(indicator.lamp());
+            b.writeBoolean(indicator.card());
+            b.writeVarInt(indicator.span());
+            b.writeUtf(indicator.title(), 256);
+            b.writeUtf(indicator.selector(), 64);
         }
     }
 
@@ -211,7 +251,13 @@ public final class EquipmentPackets {
         for (int i = 0; i < count; i++)
             indicators.add(
                     new Indicator(
-                            b.readVarInt(), b.readUUID(), b.readEnum(DeviceRuntime.Lamp.class)));
+                            b.readVarInt(),
+                            b.readUUID(),
+                            b.readEnum(DeviceRuntime.Lamp.class),
+                            b.readBoolean(),
+                            b.readVarInt(),
+                            b.readUtf(256),
+                            b.readUtf(64)));
         return new Indicators(entity, position, capacity, indicators);
     }
 }

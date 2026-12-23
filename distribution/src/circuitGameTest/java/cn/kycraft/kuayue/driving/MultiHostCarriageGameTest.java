@@ -13,6 +13,7 @@ import com.simibubi.create.content.trains.track.*;
 
 import cn.kycraft.lattice.create.compat.createconsist.CarriageDeviceState;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.drive.TrainDynamicsSystem;
 import cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem;
 
 import net.minecraft.core.*;
@@ -42,6 +43,114 @@ public final class MultiHostCarriageGameTest {
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 1000)
     public static void twoHostsKeepTheirBindingsDataAuthorityAndProtection(GameTestHelper helper) {
         new Example(helper).run();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void monitorSystemRerouteUnobservedCarrierAndExplicitDetach(
+            GameTestHelper helper) {
+        var cars = new ArrayList<Carriage>();
+        cars.add(new Carriage(new CarriageBogey(AllBlocks.SMALL_BOGEY.get(), false, null), null, 0));
+        cars.add(new Carriage(new CarriageBogey(AllBlocks.SMALL_BOGEY.get(), false, null), null, 0));
+        var train =
+                new Train(UUID.randomUUID(), null, null, cars, List.of(4), true, 0);
+        var manager = TrainDeviceManager.getManager(train);
+        var carA = manager.carriages().get(0);
+        var monitors = carA.getSystem(MonitorModule.DEVICE);
+
+        UUID hostId = UUID.randomUUID();
+        BlockPos pos = new BlockPos(1, 2, 3);
+        var flushed = new java.util.concurrent.atomic.AtomicReference<CompoundTag>();
+        var entry =
+                new MountedCabDevices.Mounted(
+                        hostId,
+                        carA.id(),
+                        pos,
+                        null,
+                        new CompoundTag(),
+                        null,
+                        0,
+                        BuiltinDevices.HOST,
+                        "LKJ主机",
+                        carA.carriage(),
+                        null,
+                        CompoundTag::new,
+                        flushed::set);
+        monitors.reconcile(new MountedCabDevices.Observation(List.of(entry), false));
+        var host = monitors.host(carA.id(), hostId);
+        helper.assertTrue(host != null, "host should mount on external carrier observation");
+        helper.assertTrue(
+                carA.store().write().contains("Device/" + hostId),
+                "device state should be stored");
+
+        // Feed live speed so unintended detach() wipes sourceValid/speedTick -> INPUT_UNAVAILABLE.
+        UUID probeId = UUID.randomUUID();
+        var providerLoc = carA.location(BlockPos.ZERO);
+        var emitter =
+                carA.security()
+                        .register(
+                                providerLoc,
+                                probeId,
+                                new TrainSecuritySystem.Capability(
+                                        "sensor",
+                                        cn.kycraft.lattice.create.content.train.security
+                                                        .TrainSignalProvider.Input
+                                                ::unavailable));
+        carA.security().selectProvider(providerLoc, probeId);
+        emitter.emit(
+                cn.kycraft.lattice.create.content.train.security.TrainInputEvents.SPEED,
+                new cn.kycraft.lattice.create.content.train.security.TrainInputEvents.Speed(20.0),
+                1);
+        carA.security().sample(1);
+        host.tick(1);
+        helper.assertTrue(
+                host.status() == LkjMonitorHost.Status.CURVE_UNAVAILABLE,
+                "host should observe valid speed before reroute");
+
+        // Reorder carriages [A, B] -> [B, A] in the same train (invokes MonitorDeviceSystem.rerouted).
+        emitter.emit(
+                cn.kycraft.lattice.create.content.train.security.TrainInputEvents.SPEED,
+                new cn.kycraft.lattice.create.content.train.security.TrainInputEvents.Speed(20.0),
+                2);
+        carA.security().sample(2);
+        Collections.reverse(train.carriages);
+        manager.markConsistDirty();
+        manager.remapConsistIfNeeded();
+        helper.assertTrue(carA.index() == 1, "carA should reindex to 1");
+        monitors.reconcile(new MountedCabDevices.Observation(List.of(entry), false));
+        host.tick(2);
+        helper.assertTrue(
+                monitors.host(carA.id(), hostId) == host
+                        && host.status() == LkjMonitorHost.Status.CURVE_UNAVAILABLE,
+                "pure carriage reindex must relocate host without calling detach()");
+
+        // Unloaded external carrier chunks (observed=false, empty) must preserve runtime and Store.
+        monitors.reconcile(new MountedCabDevices.Observation(List.of(), false));
+        helper.assertTrue(
+                monitors.host(carA.id(), hostId) == host
+                        && carA.store().write().contains("Device/" + hostId),
+                "unloaded external carrier chunks must not erase live host or Store");
+
+        // Explicit detach (onRemove / onSneakWrenched) must flush latest state even after suspended.
+        host.state().settings.set(LkjSettings.Field.DRIVER, "777");
+        monitors.suspended();
+        var loc = carA.location(pos);
+        monitors.detachDevice(loc, hostId);
+        helper.assertTrue(
+                flushed.get() != null
+                        && "777"
+                                .equals(
+                                        new LkjMonitorHost(hostId, flushed.get())
+                                                .state()
+                                                .settings
+                                                .get(LkjSettings.Field.DRIVER)),
+                "detachDevice must flush latest runtime state even after suspended()");
+        helper.assertTrue(
+                monitors.host(carA.id(), hostId) == null
+                        && !carA.store().write().contains("Device/" + hostId),
+                "detachDevice must release runtime and clean Store");
+        monitors.detachDevice(loc, hostId);
+        helper.succeed();
     }
 
     private static final class Example {
@@ -214,8 +323,8 @@ public final class MultiHostCarriageGameTest {
                     train != null && train.carriages.size() == 1,
                     "one real Create carriage assembled");
             manager = TrainDeviceManager.getManager(train);
-            monitors = manager.getSystem(MonitorModule.DEVICE);
-            var mounted = MountedCabDevices.observe(manager, level).mounted();
+            monitors = manager.carriages().getFirst().getSystem(MonitorModule.DEVICE);
+            var mounted = MountedCabDevices.observe(manager.carriages().getFirst(), level).mounted();
             displays =
                     mounted.stream()
                             .filter(m -> m.type() == BuiltinDevices.LKJ_DISPLAY)
@@ -267,8 +376,8 @@ public final class MultiHostCarriageGameTest {
                     displayState(1).session.epoch,
                     ++menus[1].nextRequest);
             check(
-                    displayState(0).displayHostId.equals(hosts[0].id())
-                            && displayState(1).displayHostId.equals(hosts[1].id()),
+                    hosts[0].id().equals(displayState(0).displayHostId)
+                            && hosts[1].id().equals(displayState(1).displayHostId),
                     "display menus explicitly bind different hosts");
             poll(2);
             check(
@@ -521,8 +630,13 @@ public final class MultiHostCarriageGameTest {
                     hosts[0].authorizedDisplayId().equals(displays.get(0).id())
                             && hosts[1].authorizedDisplayId().equals(displays.get(1).id()),
                     "independent operation authorities survive rejected requests");
+            // On level track the LKJ unloads traction before the service threshold.
+            // A descending vehicle can still accelerate while coasting. Feed only the
+            // dynamics model, leaving the speed probe and both LKJ inputs unmodified.
+            manager.carriages().getFirst().reportDynamics(new TrainDynamicsSystem.CarEquipment(
+                    40_000, List.of(new TrainDynamicsSystem.Axle(80_000, 120_000)), 0, 400, -30));
             manager.circuit().selectCab(displays.get(0).location(), controlId(0));
-            var cabs = manager.getSystem(CabModule.DEVICE);
+            var cabs = manager.carriages().getFirst().getSystem(CabModule.DEVICE);
             cabs.control(controlId(0), 1, 0);
             cabs.control(controlId(0), 0, 8);
         }
@@ -596,7 +710,7 @@ public final class MultiHostCarriageGameTest {
                     Arrays.equals(
                             bBytes, hosts[1].fileArea().read("2KDATA.DAT").orElseThrow().bytes()),
                     "removing host A does not modify host B file bytes");
-            var cabs = manager.getSystem(CabModule.DEVICE);
+            var cabs = manager.carriages().getFirst().getSystem(CabModule.DEVICE);
             cabs.control(controlId(0), 0, 0);
             cabs.control(controlId(0), 3, 8);
         }
@@ -689,10 +803,10 @@ public final class MultiHostCarriageGameTest {
                     };
             player.setPos(
                     entity.toGlobalVector(Vec3.atCenterOf(display.localPos()), 1).add(0, 0, 2));
-            CabMenu.observe(player, display.localPos(), entity.getId());
+            CabMenu.openMaintenance(player, display.localPos(), entity.getId());
             check(
                     player.containerMenu instanceof ModularUIContainerMenu,
-                    "actual server observer menu opens for " + name);
+                    "actual server maintenance menu opens for " + name);
             return player;
         }
 

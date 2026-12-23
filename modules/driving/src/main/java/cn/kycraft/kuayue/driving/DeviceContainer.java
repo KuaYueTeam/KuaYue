@@ -1,13 +1,10 @@
 package cn.kycraft.kuayue.driving;
 
-/** Implemented by carrier-independent host blocks. Moving blocks use the same slot layout. */
-public interface DeviceContainer {
-    int deviceSlots();
-
-    DeviceType.Role deviceRole();
-
+/** Only the driving console carries cab state in addition to its instruments. */
+public interface DeviceContainer extends cn.kycraft.lattice.content.equipment.DeviceContainer {
+    @Override
     default DeviceInventory inventory() {
-        return new DeviceInventory(deviceSlots(), deviceRole());
+        return new DeviceInventory(deviceLayout());
     }
 
     default boolean controls() {

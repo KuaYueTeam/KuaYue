@@ -132,7 +132,7 @@ final class LkjStockImport {
     private static List<Leg> stockPath(Part part, RailwaySnapshot.Stock stock) {
         var main = part.source();
         var saved = part.document().routes().stream().filter(r -> r.service().line().equals(main.service().line())
-                && r.service().up() == main.service().up() && r.startPoint() != null && r.endPoint() != null
+                && r.service().direction() == main.service().direction() && r.startPoint() != null && r.endPoint() != null
                 && PaperNetwork.matches(r.startPoint(), main.startPoint()) && PaperNetwork.matches(r.endPoint(), main.endPoint())
                 && StockMeasurements.containsStock(r.path(), stock.path())).map(RailwaySnapshot.Route::path).distinct().toList();
         if (saved.size() == 1) return saved.getFirst();

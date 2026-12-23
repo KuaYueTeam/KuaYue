@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.lattice.create.registration.train.CarriageSystemReg;
 import com.simibubi.create.api.behaviour.movement.MovementBehaviour;
 
 import cn.kycraft.lattice.create.content.train.device.*;
@@ -25,9 +26,9 @@ public final class CabModule {
     private static final DeferredRegister<BlockEntityType<?>> ENTITIES =
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, "kuayue");
     public static final DeferredBlock<CabBlock> CAB =
-            BLOCKS.register(
+            CabBlock.LAYOUT.block(BLOCKS,
                     "internal_combustion_drive_controller",
-                    () -> new CabBlock(BlockBehaviour.Properties.of().strength(2).noOcclusion()));
+                    layout -> new CabBlock(BlockBehaviour.Properties.of().strength(2).noOcclusion()));
     public static final DeferredItem<BlockItem> CAB_ITEM = ITEMS.registerSimpleBlockItem(CAB);
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CabBlockEntity>>
             CAB_ENTITY =
@@ -62,8 +63,8 @@ public final class CabModule {
                                     .sized(.25f, .35f)
                                     .clientTrackingRange(10)
                                     .build("kuayue:driver_seat"));
-    public static final TrainDeviceSystemType<CabDevice> DEVICE =
-            new TrainDeviceSystemType<>(CabDevice::new);
+    public static final CarriageSystemReg<CabDevice> DEVICE =
+            CarriageSystemReg.create(ResourceLocation.parse("kuayue:driving_cabs"), CabDevice::new);
 
     public static void register(IEventBus bus) {
         for (var key : List.of("internal_combustion_drive_controller", "double_driver_seat")) {
@@ -93,12 +94,12 @@ public final class CabModule {
                 (FMLCommonSetupEvent e) ->
                         e.enqueueWork(
                                 () -> {
-                                    TrainDeviceRegistry.register(
-                                            ResourceLocation.parse("kuayue:driving_cabs"),
-                                            DEVICE,
-                                            true);
+                                    MountedCabDevices.TYPE.register(false);
+                                    DEVICE.register(true);
                                     MovementBehaviour.REGISTRY.register(
                                             CAB.get(), new CabMovement());
+                                    com.simibubi.create.api.behaviour.interaction.MovingInteractionBehaviour.REGISTRY
+                                            .register(CAB.get(), new EquipmentInteraction());
                                     MovementBehaviour.REGISTRY.register(
                                             SEAT.get(), new DriverSeatMovement());
                                     CabMenu.register();
@@ -109,6 +110,8 @@ public final class CabModule {
         NeoForge.EVENT_BUS.addListener(EquipmentMenu::tick);
         NeoForge.EVENT_BUS.addListener(LkjMaintenance::tickAll);
         NeoForge.EVENT_BUS.addListener(LkjMaintenance::stopped);
+        NeoForge.EVENT_BUS.addListener(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu::tick);
+        NeoForge.EVENT_BUS.addListener(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu::stopped);
         NeoForge.EVENT_BUS.addListener(CabMenu::tick);
         NeoForge.EVENT_BUS.addListener(CabMenu::closed);
     }

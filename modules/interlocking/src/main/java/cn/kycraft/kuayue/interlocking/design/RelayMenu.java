@@ -31,7 +31,7 @@ final class RelayMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     static void open(ServerPlayer p, UUID id, String type, UUID frame) {
-        var plant = RelayWorld.get(p.serverLevel()).plants.get(id);
+        var plant = RelayWorld.get(p.serverLevel()).resolve(id);
         if (plant == null) {
             RelayEquipment.tell(p, "当前世界没有这份图纸");
             return;

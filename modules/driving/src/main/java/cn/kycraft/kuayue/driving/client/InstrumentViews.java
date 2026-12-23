@@ -67,6 +67,10 @@ public final class InstrumentViews {
         private final LkjCurveCalculators.Cache cache = new LkjCurveCalculators.Cache();
         private final List<java.util.UUID> hosts = new ArrayList<>();
 
+        private boolean inserted;
+
+        public int width() { return 268; }
+
         Lkj(BiConsumer<String, Integer> send) {
             this.send = send;
         }
@@ -80,6 +84,7 @@ public final class InstrumentViews {
         }
 
         public void update(CabPackets.Instrument snapshot) {
+            inserted = snapshot.data().getBoolean("Card");
             var bytes = snapshot.data().getByteArray("View");
             var buffer =
                     new net.minecraft.network.RegistryFriendlyByteBuf(
@@ -96,7 +101,9 @@ public final class InstrumentViews {
         }
 
         public void draw(GuiGraphics g) {
-            CabLayout.drawLkj(g, view, cache.view(view.curve()));
+            CabLayout.drawLkj(g, view, cache.view(view.curve()), inserted);
+            DevicePaint.border(g, 259, 58, 7, 76, 0xff9da0a2);
+            if (inserted) DevicePaint.fill(g,260,59,5,74,0xffd4d7db);
             if (!hosts.isEmpty())
                 DevicePaint.text(
                         g,
@@ -117,7 +124,8 @@ public final class InstrumentViews {
                     send.accept("lkj_bind:" + hosts.get(index), 0);
                 return;
             }
-            CabLayout.clickLkj(x, y, view, this::send);
+            if (CabLayout.cardHit(x, y)) send.accept("lkj_card_slot",0);
+            else if (x < 256) CabLayout.clickLkj(x, y, view, this::send);
         }
 
         private void send(String action, int value) {

@@ -114,6 +114,18 @@ public final class LkjCurveState {
         return cachedZero;
     }
 
+    /** Only the head is needed for emergency supervision. Use the same resolved grade work. */
+    double emergencySpeedKph(double serviceSpeed) {
+        if (vehicleData.emergency().equals(vehicleData.service())) return serviceSpeed + 3;
+        var r = resolve(true).route();
+        var emergency = new LkjCurve.Route(r.currentPositionMeters(), r.lineSpeedKph(),
+                r.targets(), LkjVehicleData.BrakeMode.EMERGENCY, r.context(), r.direction(),
+                r.gradeProfile());
+        var point = LkjCurve.at(vehicleData, emergency, 0);
+        return point.source() == LkjCurve.Source.TARGET ? point.allowedSpeedKph()
+                : point.allowedSpeedKph() + 3;
+    }
+
     private LkjVehicleData lastVehicle;
     private LkjCurve.Route lastRoute;
     private LkjCurve.View cached;

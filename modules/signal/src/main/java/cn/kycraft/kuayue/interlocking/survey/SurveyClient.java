@@ -5,6 +5,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.api.distmarker.Dist;
@@ -24,6 +25,9 @@ public final class SurveyClient {
     private static long openedDialog;
     private static java.util.UUID viewing, heldDocument;
     private static boolean toolHeld;
+    // Choosing a tool must not turn a blank consumable into an archived document.
+    private static ItemStack blankSheet;
+    private static int blankTool;
 
     @EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
     public static final class Registration {
@@ -34,6 +38,7 @@ public final class SurveyClient {
                 net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
             cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(PaperMenu.class, PaperLayout::build);
             LineApproval.setClientOpener(LineApprovalScreen::open);
+            BoundaryEditor.receive = BoundaryClient::receive;
             SurveyToolState.setClientReceiver(SurveyClient::receive);
         }
     }
@@ -72,6 +77,10 @@ public final class SurveyClient {
             heldDocument = held; openedDialog = 0;
             if (mc.screen instanceof SurveyDialog dialog && !dialog.owns(held)) mc.setScreen(null);
         }
+        if (blankSheet != null && (player == null || player.getMainHandItem() != blankSheet || held != null)) {
+            blankSheet = null;
+            blankTool = 0;
+        }
         boolean down = toolDown();
         if (down && !toolHeld && holding() && mc.screen == null) mc.setScreen(new SurveyToolbarScreen());
         if (mc.screen instanceof SurveyToolbarScreen && (!down || !holding())) mc.setScreen(null);
@@ -93,15 +102,30 @@ public final class SurveyClient {
 
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        blankSheet = null;
+        blankTool = 0;
         PaperArchive.VIEW.clear(); StockPreviewTransport.VIEW.clear(); state = null; openedDialog = 0; viewing = null; heldDocument = null; toolHeld = false;
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void scroll(InputEvent.MouseScrollingEvent event) {
-        if (Minecraft.getInstance().screen != null || !holding() || !TOOL_KEY.isDown() || event.getScrollDeltaY() == 0) return;
+        if (Minecraft.getInstance().screen != null || !holding() || !toolDown() || event.getScrollDeltaY() == 0) return;
         event.setCanceled(true);
-        PacketDistributor.sendToServer(new SurveyInput(SurveyInput.Op.CYCLE, current() ? state.document() : null,
-                null, null, event.getScrollDeltaY() > 0 ? 1 : -1, "", 0));
+        choose(SurveyInput.Op.CYCLE, event.getScrollDeltaY() > 0 ? 1 : -1);
+    }
+
+    static void choose(SurveyInput.Op op, int step) {
+        if (!holding()) return;
+        var item = Minecraft.getInstance().player.getMainHandItem();
+        var id = PaperArchive.id(item);
+        if (id == null && (op == SurveyInput.Op.CYCLE || op == SurveyInput.Op.SELECT_TOOL)) {
+            if (item != blankSheet) blankTool = 0;
+            blankSheet = item;
+            blankTool = op == SurveyInput.Op.CYCLE
+                    ? Math.floorMod(blankTool + step, SurveyToolState.Tool.values().length) : step;
+            return;
+        }
+        PacketDistributor.sendToServer(new SurveyInput(op, id, null, null, step, "", 0));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -112,8 +136,9 @@ public final class SurveyClient {
         var curve = TrackBlockOutline.result; var hit = Minecraft.getInstance().hitResult;
         var pos = curve != null ? curve.blockEntity().getBlockPos()
                 : hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK ? b.getBlockPos() : null;
-        PacketDistributor.sendToServer(new SurveyInput(SurveyInput.Op.USE, current() ? state.document() : null,
-                pos, curve == null ? null : curve.loc(), 0, "", 0));
+        var item = Minecraft.getInstance().player.getMainHandItem();
+        PacketDistributor.sendToServer(new SurveyInput(SurveyInput.Op.USE, PaperArchive.id(item),
+                pos, curve == null ? null : curve.loc(), item == blankSheet ? blankTool : 0, "", 0));
     }
 
     @SubscribeEvent
@@ -130,10 +155,9 @@ public final class SurveyClient {
     static void drawToolbar(net.minecraft.client.gui.GuiGraphics g, boolean mouse, SurveyToolState snapshot) {
         var mc = Minecraft.getInstance(); var font = mc.font;
         boolean editing = snapshot != null && snapshot.editing();
-        String[] labels = editing
-                ? java.util.Arrays.stream(SurveyToolState.Action.values()).map(a -> a.title).toArray(String[]::new)
-                : java.util.Arrays.stream(SurveyToolState.Tool.values()).map(a -> a.title).toArray(String[]::new);
-        int selected = snapshot != null ? editing ? snapshot.action().ordinal() : snapshot.tool().ordinal() : 0;
+        String[] labels = labels(snapshot);
+        int selected = editing ? SurveyToolState.actions(snapshot.tool()).indexOf(snapshot.action())
+                : snapshot != null ? snapshot.tool().ordinal() : blankTool;
         int total = java.util.Arrays.stream(labels).mapToInt(s -> font.width(s) + 16).sum();
         float scale = Math.min(1f, (mc.getWindow().getGuiScaledWidth() - 12f) / total);
         g.pose().pushPose(); g.pose().scale(scale, scale, 1);
@@ -154,17 +178,24 @@ public final class SurveyClient {
         return font.width(text)<=width?text:font.plainSubstrByWidth(text,Math.max(0,width-font.width("…")))+"…";
     }
 
+    private static String[] labels(SurveyToolState snapshot) {
+        return snapshot != null && snapshot.editing()
+                ? SurveyToolState.actions(snapshot.tool()).stream().map(a -> a.title).toArray(String[]::new)
+                : java.util.Arrays.stream(SurveyToolState.Tool.values()).map(t -> t.title).toArray(String[]::new);
+    }
+
     static int toolbarHit(double mouseX, double mouseY) {
         var mc=Minecraft.getInstance();
-        String[] labels=current() && state.editing()
-                ? java.util.Arrays.stream(SurveyToolState.Action.values()).map(a->a.title).toArray(String[]::new)
-                : java.util.Arrays.stream(SurveyToolState.Tool.values()).map(t->t.title).toArray(String[]::new);
+        var snapshot = current() ? state : null;
+        String[] labels = labels(snapshot);
         int total=java.util.Arrays.stream(labels).mapToInt(t->mc.font.width(t)+16).sum();
         float scale=Math.min(1f,(mc.getWindow().getGuiScaledWidth()-12f)/total);
         double x=(mc.getWindow().getGuiScaledWidth()-total*scale)/2, y=mc.getWindow().getGuiScaledHeight()-120;
         for(int i=0;i<labels.length;i++) {
             double cell=(mc.font.width(labels[i])+16)*scale;
-            if(mouseX>=x && mouseX<x+cell && mouseY>=y && mouseY<y+20*scale) return i;
+            if(mouseX>=x && mouseX<x+cell && mouseY>=y && mouseY<y+20*scale)
+                return snapshot != null && snapshot.editing()
+                        ? SurveyToolState.actions(snapshot.tool()).get(i).ordinal() : i;
             x+=cell;
         }
         return -1;

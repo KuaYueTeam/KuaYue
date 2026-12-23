@@ -12,6 +12,35 @@ import java.util.UUID;
 
 class LkjStatusIndicatorsTest {
     @Test
+    void markerUsesCabCodeWithoutInventingAnAspectOnCodeLoss() {
+        assertEquals(0, LkjCabSignal.NONE.markerLower(0));
+        assertEquals(0, LkjCabSignal.B.markerLower(0));
+        assertEquals(LkjCabSignal.H.face(0), LkjCabSignal.HU.markerLower(0));
+        assertEquals(0, LkjCabSignal.HU.markerUpper(0));
+        assertEquals(LkjCabSignal.L.face(0), LkjCabSignal.LU.markerUpper(0));
+        assertEquals(LkjCabSignal.U.face(0), LkjCabSignal.LU.markerLower(0));
+        assertEquals(LkjCabSignal.U.face(0), LkjCabSignal.U2S.markerLower(0));
+        assertEquals(0, LkjCabSignal.U2S.markerLower(10));
+        assertEquals(LkjCabSignal.U.face(0), LkjCabSignal.UUS.markerUpper(0));
+        assertEquals(0, LkjCabSignal.UUS.markerUpper(10));
+        assertEquals(LkjCabSignal.U.face(0), LkjCabSignal.UUS.markerLower(10));
+    }
+
+    @Test
+    void brakeIndicatorsRepresentThisHostsOutputsIndependentlyOfTheStatusText() {
+        var display = UUID.randomUUID();
+        for (var lamps : List.of(LkjBrakeLights.OFF, new LkjBrakeLights(true, false, false),
+                new LkjBrakeLights(true, true, false), new LkjBrakeLights(true, false, true))) {
+            var state = new LkjHostEvents.State(UUID.randomUUID(), display, false, true, true, 1,
+                    0, LkjMonitorHost.Status.BRAKING, null, "", java.util.Map.of(), LkjCabSignal.NONE, lamps);
+            var cells = LkjStatusIndicators.cells(LkjRouteProjection.of(state, display), new LkjSettings());
+            assertEquals(lamps.emergency(), cells.get(2).palette() == LkjStatusIndicators.Palette.RED_YELLOW);
+            assertEquals(lamps.service(), cells.get(3).palette() == LkjStatusIndicators.Palette.RED_YELLOW);
+            assertEquals(lamps.unload(), cells.get(4).palette() == LkjStatusIndicators.Palette.YELLOW_BLUE);
+        }
+    }
+
+    @Test
     void defaultSidingOneLightsWhenPermittedAndRetainedThreeIsDarkAfterPermissionCloses() {
         var settings = new LkjSettings();
         var before = permittedRoute(0, 1, ChoiceKind.SIDING);

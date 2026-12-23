@@ -1,12 +1,14 @@
 package cn.kycraft.kuayue.driving;
 
-import com.simibubi.create.content.trains.entity.*;
-
-import cn.kycraft.lattice.create.compat.createconsist.CarriageIdentity;
+import cn.kycraft.lattice.content.equipment.DeviceContainer;
 import cn.kycraft.lattice.create.content.train.device.*;
+import cn.kycraft.lattice.create.registration.train.CarriageSystemReg;
+
+import com.simibubi.create.content.trains.entity.*;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -17,11 +19,15 @@ import java.util.*;
 import java.util.function.*;
 
 /** Carrier adapters expose read/write handles. Device semantics come from installed item types. */
-public final class MountedCabDevices {
+public final class MountedCabDevices implements CarriageDeviceSystem {
+    static final CarriageSystemReg<MountedCabDevices> TYPE =
+            CarriageSystemReg.create(
+                    ResourceLocation.parse("kuayue:mounted_cab_devices"),
+                    owner -> new MountedCabDevices());
+
     private MountedCabDevices() {}
 
-    public record Observation(
-            List<Mounted> mounted, Set<UUID> carriages, Set<UUID> observedCarriages) {}
+    public record Observation(List<Mounted> mounted, boolean observed) {}
 
     public record Mounted(
             UUID id,
@@ -31,7 +37,8 @@ public final class MountedCabDevices {
             CompoundTag nbt,
             CarriageContraptionEntity entity,
             int slot,
-            DeviceType type,
+            cn.kycraft.lattice.registration.lattice.equipment.DeviceReg<?> type,
+            String title,
             Carriage carriage,
             Level level,
             Supplier<CompoundTag> reader,
@@ -45,6 +52,10 @@ public final class MountedCabDevices {
         }
 
         public void save(CompoundTag value) {
+            if (state == null || level == null) {
+                writer.accept(value.copy());
+                return;
+            }
             var root = reader.get().copy();
             var layout = (DeviceContainer) state.getBlock();
             var inventory = layout.inventory();
@@ -69,8 +80,12 @@ public final class MountedCabDevices {
         }
     }
 
+    private static boolean isConsole(DeviceContainer layout) {
+        return layout instanceof cn.kycraft.kuayue.driving.DeviceContainer cab && cab.controls();
+    }
+
     private static CompoundTag deviceRoot(CompoundTag root, DeviceContainer layout) {
-        if (!layout.controls()) return root;
+        if (!isConsole(layout)) return root;
         if (!root.contains("Cab")) root.put("Cab", new CompoundTag());
         return root.getCompound("Cab");
     }
@@ -98,61 +113,76 @@ public final class MountedCabDevices {
         return tag.getUUID("DeviceId");
     }
 
-    public static List<Mounted> scan(TrainDeviceManager manager, Level level) {
-        return observe(manager, level).mounted();
-    }
-
     private record SlotKey(UUID carriageId, BlockPos localPos, int slot) {}
 
     private record ContraptionScan(int blockCount, List<BlockPos> positions) {}
 
-    private static int cacheTick = Integer.MIN_VALUE;
-    private static final WeakHashMap<TrainDeviceManager, Observation> CACHE = new WeakHashMap<>();
-    private static final WeakHashMap<CarriageContraptionEntity, ContraptionScan> CONTAINER_CACHE =
+    private int cacheTick;
+    private Observation cached;
+    private final WeakHashMap<CarriageContraptionEntity, ContraptionScan> positionsByEntity =
             new WeakHashMap<>();
 
-    public static void invalidate(TrainDeviceManager manager) {
-        if (manager != null) CACHE.remove(manager);
+    @Override
+    public void suspended() {
+        cached = null;
+        positionsByEntity.clear();
     }
 
-    public static Observation observe(TrainDeviceManager manager, Level level) {
-        if (manager == null || manager.getTrain() == null || !(level instanceof ServerLevel server))
-            return new Observation(List.of(), Set.of(), Set.of());
-        int tick = server.getServer().getTickCount();
-        if (cacheTick != tick) {
-            CACHE.clear();
-            cacheTick = tick;
-        }
-        var cached = CACHE.get(manager);
-        if (cached != null) return cached;
+    @Override
+    public void rerouted() {
+        suspended();
+    }
+
+    @Override
+    public void notifyDisassemble(net.minecraft.core.Direction face, BlockPos pos) {
+        suspended();
+    }
+
+    public static void invalidate(CarriageDeviceManager manager) {
+        if (manager != null) TYPE.get(manager).cached = null;
+    }
+
+    public static Observation observe(CarriageDeviceManager manager, Level level) {
+        if (manager == null || !(level instanceof ServerLevel server))
+            return new Observation(List.of(), false);
+        return TYPE.get(manager).observeCurrent(manager, server);
+    }
+
+    private Observation observeCurrent(CarriageDeviceManager manager, ServerLevel level) {
+        int tick = level.getServer().getTickCount();
+        if (cached != null && cacheTick == tick) return cached;
         var found = new LinkedHashMap<SlotKey, Mounted>();
         var seenIds = new HashSet<UUID>();
-        var carriages = new HashSet<UUID>();
-        var observed = new HashSet<UUID>();
-        for (var carriage : manager.getTrain().carriages) {
-            if (!(carriage instanceof CarriageIdentity identity)
-                    || identity.lattice$carriageId() == null) continue;
-            var carriageId = identity.lattice$carriageId();
-            carriages.add(carriageId);
+        boolean[] observed = {false};
+        var carriage = manager.carriage();
+        var carriageId = manager.id();
+        var physical =
+                cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(
+                                manager.trainManager())
+                        .stream()
+                        .filter(c -> c.carriage() == carriage)
+                        .findFirst();
+        if (physical.isEmpty()) {
             carriage.forEachPresentEntity(
                     entity -> {
                         if (entity.isRemoved() || entity.getContraption() == null) return;
-                        observed.add(carriageId);
+                        observed[0] = true;
                         var blocks = entity.getContraption().getBlocks();
-                        var scan = CONTAINER_CACHE.get(entity);
+                        var scan = positionsByEntity.get(entity);
                         if (scan == null || scan.blockCount() != blocks.size()) {
                             var positions = new ArrayList<BlockPos>();
                             for (var info : blocks.values())
                                 if (info.state().getBlock() instanceof DeviceContainer)
                                     positions.add(info.pos().immutable());
                             scan = new ContraptionScan(blocks.size(), List.copyOf(positions));
-                            CONTAINER_CACHE.put(entity, scan);
+                            positionsByEntity.put(entity, scan);
                         }
                         for (var pos : scan.positions()) {
                             var info = blocks.get(pos);
-                            if (info == null || !(info.state().getBlock() instanceof DeviceContainer layout))
+                            if (info == null
+                                    || !(info.state().getBlock() instanceof DeviceContainer layout))
                                 continue;
-                            if (layout.controls()) identity(entity, pos);
+                            if (isConsole(layout)) identity(entity, pos);
                             Supplier<CompoundTag> read =
                                     () -> {
                                         var current = entity.getContraption().getBlocks().get(pos);
@@ -188,13 +218,13 @@ public final class MountedCabDevices {
                                     write);
                         }
                     });
-        }
-        for (var carrier : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(manager)) {
-            var carriageId = carrier.location(BlockPos.ZERO).carriageId();
-            carriages.add(carriageId);
-            observed.add(carriageId);
+        } else {
+            // External carriers hold real world blocks whose chunks may unload independently.
+            // Keep observed=false so reconcile never wipes devices from an unloaded chunk;
+            // explicit removal is handled by EquipmentMenu and block onRemove/onSneakWrenched.
+            var carrier = physical.get();
             for (var be : carrier.blockEntities()) {
-                if (!(be instanceof DeviceContainerEntity container)
+                if (!(be instanceof DeviceContainer.Host container)
                         || !(be.getBlockState().getBlock() instanceof DeviceContainer layout))
                     continue;
                 // An external carrier takes runtime ownership from the stationary container.
@@ -203,9 +233,10 @@ public final class MountedCabDevices {
                 Supplier<CompoundTag> read =
                         () -> {
                             var root = new CompoundTag();
-                            if (layout.controls()) {
-                                root.putUUID("DeviceId", container.controlIdentity());
-                                root.put("Cab", container.controlData());
+                            if (isConsole(layout)
+                                    && container instanceof DeviceContainerEntity console) {
+                                root.putUUID("DeviceId", console.controlIdentity());
+                                root.put("Cab", console.controlData());
                             }
                             container
                                     .devices()
@@ -216,10 +247,11 @@ public final class MountedCabDevices {
                         };
                 Consumer<CompoundTag> write =
                         tag -> {
-                            if (layout.controls()) {
+                            if (isConsole(layout)
+                                    && container instanceof DeviceContainerEntity console) {
                                 if (tag.hasUUID("DeviceId"))
-                                    container.controlIdentity(tag.getUUID("DeviceId"));
-                                container.controlData(tag.getCompound("Cab"));
+                                    console.controlIdentity(tag.getUUID("DeviceId"));
+                                console.controlData(tag.getCompound("Cab"));
                             }
                             container
                                     .devices()
@@ -241,10 +273,9 @@ public final class MountedCabDevices {
                         write);
             }
         }
-        var result =
-                new Observation(
-                        List.copyOf(found.values()), Set.copyOf(carriages), Set.copyOf(observed));
-        CACHE.put(manager, result);
+        var result = new Observation(List.copyOf(found.values()), observed[0]);
+        cached = result;
+        cacheTick = tick;
         return result;
     }
 
@@ -261,7 +292,7 @@ public final class MountedCabDevices {
             Consumer<CompoundTag> write) {
         var layout = (DeviceContainer) state.getBlock();
         var root = read.get();
-        if (layout.controls()) {
+        if (isConsole(layout)) {
             var id = root.getUUID("DeviceId");
             if (!seenIds.add(id)) {
                 id = UUID.randomUUID();
@@ -281,6 +312,7 @@ public final class MountedCabDevices {
                             entity,
                             -1,
                             null,
+                            "",
                             carriage,
                             level,
                             read,
@@ -290,6 +322,9 @@ public final class MountedCabDevices {
         inventory.read(deviceRoot(root, layout), level.registryAccess());
         boolean reissued = false;
         for (var item : inventory.entries()) {
+            var vehicleType = item.type();
+            if (cn.kycraft.lattice.create.registration.train.TrainDeviceReg.find(vehicleType)
+                    == null) continue;
             var id = item.id();
             var data = item.data();
             if (!seenIds.add(id)) {
@@ -307,7 +342,8 @@ public final class MountedCabDevices {
                             data,
                             entity,
                             item.slot(),
-                            item.type(),
+                            vehicleType,
+                            inventory.title(item.slot()),
                             carriage,
                             level,
                             read,

@@ -12,14 +12,18 @@ final class SurveyDialog extends Screen {
     private final SurveyToolState snapshot;
     private EditBox name;
     private int line;
-    private boolean up;
+    private RouteService.Direction direction = RouteService.Direction.DOWN;
     private boolean sent;
     SurveyDialog(SurveyToolState state) {
         super(Component.literal(switch(state.dialog()) { case "context" -> "选择线路和行别"; case "signal" -> "信号机编号"; default -> "股道名称"; }));
         snapshot = state;
         if (state.dialog().equals("context")) {
             var parts=state.value().split("/",-1);
-            if(parts.length==2) { for(int i=0;i<state.lines().size();i++) if(state.lines().get(i).id().toString().equals(parts[0])) line=i; up=parts[1].equals("up"); }
+            if(parts.length==2) {
+                for(int i=0;i<state.lines().size();i++) if(state.lines().get(i).id().toString().equals(parts[0])) line=i;
+                var parsed = RouteService.Direction.parse(parts[1]);
+                if (parsed != null) direction = parsed;
+            }
         }
     }
     boolean owns(java.util.UUID document) { return snapshot.document().equals(document); }
@@ -30,7 +34,26 @@ final class SurveyDialog extends Screen {
             var choose = Button.builder(Component.literal(snapshot.lines().isEmpty() ? "请先在图纸中放入正式线路卡" : snapshot.lines().get(line).name()), b -> {
                 line=(line+1)%snapshot.lines().size(); b.setMessage(Component.literal(snapshot.lines().get(line).name()));
             }).bounds(x,y,240,20).build(); choose.active=!snapshot.lines().isEmpty(); addRenderableWidget(choose);
-            addRenderableWidget(Button.builder(Component.literal(up?"上行":"下行"), b -> { up=!up; b.setMessage(Component.literal(up?"上行":"下行")); }).bounds(x,y+24,240,20).build());
+            var dirs = RouteService.Direction.values();
+            var dirButtons = new Button[dirs.length];
+            int gap = 4, bw = (240 - gap * (dirs.length - 1)) / dirs.length;
+            for (int i = 0; i < dirs.length; i++) {
+                var d = dirs[i];
+                int bx = x + i * (bw + gap);
+                int w = i == dirs.length - 1 ? 240 - i * (bw + gap) : bw;
+                dirButtons[i] =
+                        addRenderableWidget(
+                                Button.builder(
+                                                Component.literal(d.label),
+                                                b -> {
+                                                    direction = d;
+                                                    for (int j = 0; j < dirs.length; j++)
+                                                        dirButtons[j].active = dirs[j] != direction;
+                                                })
+                                        .bounds(bx, y + 24, w, 20)
+                                        .build());
+                dirButtons[i].active = d != direction;
+            }
         } else {
             name = new EditBox(font,x,y+12,240,20,Component.literal(snapshot.dialog().equals("signal")?"编号":"名称"));
             name.setMaxLength(snapshot.dialog().equals("signal")?32:60); name.setValue(snapshot.value()); addRenderableWidget(name); setInitialFocus(name);
@@ -40,7 +63,7 @@ final class SurveyDialog extends Screen {
         addRenderableWidget(Button.builder(Component.literal("取消"),b -> onClose()).bounds(x+124,y+52,116,20).build());
     }
     private void answer() {
-        String value = name!=null ? name.getValue() : snapshot.lines().get(line).id()+"/"+(up?"up":"down");
+        String value = name!=null ? name.getValue() : snapshot.lines().get(line).id()+"/"+direction.token;
         send(SurveyInput.Op.ANSWER,value); minecraft.setScreen(null);
     }
     private void send(SurveyInput.Op op,String value) {

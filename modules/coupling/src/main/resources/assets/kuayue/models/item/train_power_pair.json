@@ -1,0 +1,80 @@
+{
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "minecraft:block/polished_deepslate"
+  },
+  "children": {
+    "a": {
+      "parent": "kuayue:block/train_power"
+    },
+    "b": {
+      "parent": "kuayue:block/train_power",
+      "transform": {
+        "rotation": {
+          "y": 180
+        },
+        "origin": "corner"
+      }
+    },
+    "lead": {
+      "parent": "kuayue:block/fittings/train_power_lead"
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        26,
+        117,
+        0
+      ],
+      "scale": [
+        0.91,
+        0.91,
+        0.91
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        3,
+        0
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        90,
+        0
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        120,
+        0
+      ],
+      "translation": [
+        -2,
+        1,
+        3
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        70,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.7,
+        0.7,
+        0.7
+      ]
+    }
+  }
+}

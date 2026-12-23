@@ -27,10 +27,17 @@ class TrialFieldTest {
         assertTrue(source.station.ends.containsKey(issue.device), issue.getMessage());
         for (String gate : source.station.ends.keySet()) {
             String number = source.plan.signals.get(gate).number();
-            source.station.data.uses.put(
-                    gate, number.endsWith("F") ? StationDesign.Use.OUT : StationDesign.Use.IN);
+
             source.station.configure(
-                    gate, new StationDesign.Profile(StationDesign.Block.FOUR, false, false));
+                    gate,
+                    new StationDesign.Profile(
+                            StationDesign.LineLayout.DOUBLE,
+                            number.endsWith("F") ? StationDesign.Use.OUT : StationDesign.Use.IN,
+                            StationDesign.BlockEquipment.AUTO_FOUR,
+                            StationDesign.Detection.TRACK_CIRCUIT,
+                            StationDesign.BlockMode.AUTOMATIC,
+                            false,
+                            false));
         }
         x = signal(source, "X");
         var way =

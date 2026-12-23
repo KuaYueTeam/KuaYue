@@ -30,18 +30,25 @@ public final class LkjDisplayData {
             Dashboard dashboard,
             LkjCurveInput curve,
             LkjRouteView route,
-            LkjMaintenance.View maintenance) {
+            LkjMaintenance.View maintenance,
+            LkjSpeedHistory.View history) {
+        public View(Dashboard dashboard, LkjCurveInput curve, LkjRouteView route,
+                LkjMaintenance.View maintenance) {
+            this(dashboard, curve, route, maintenance, LkjSpeedHistory.EMPTY);
+        }
+
         public View(Dashboard dashboard, LkjCurveInput curve) {
             this(dashboard, curve, LkjRouteView.empty(), LkjMaintenance.View.empty());
         }
 
         public View withDisplay(LkjRouteView route, LkjMaintenance.View maintenance) {
-            return new View(dashboard, curve, route, maintenance);
+            return new View(dashboard, curve, route, maintenance, history);
         }
 
         public View {
             Objects.requireNonNull(dashboard);
             Objects.requireNonNull(curve);
+            Objects.requireNonNull(history);
         }
 
         public boolean connected() {
@@ -113,7 +120,14 @@ public final class LkjDisplayData {
             LkjCurveSync.Update curve,
             long epoch,
             LkjRouteView route,
-            LkjMaintenance.View maintenance) {
+            LkjMaintenance.View maintenance,
+            LkjHistorySync.Update history) {
+        public Snapshot(int menu, Dashboard dashboard, LkjCurveSync.Update curve, long epoch,
+                LkjRouteView route, LkjMaintenance.View maintenance) {
+            this(menu, dashboard, curve, epoch, route, maintenance,
+                    new LkjHistorySync.Update(0, false, false, 0, List.of()));
+        }
+
         public Snapshot(int menu, View view, LkjCurveSync.Sender sender) {
             this(menu, view, sender, 0);
         }
@@ -129,7 +143,8 @@ public final class LkjDisplayData {
                     sender.update(view.curve()),
                     epoch,
                     view.route(),
-                    view.maintenance());
+                    view.maintenance(),
+                    sender.history.update(view.history()));
         }
 
         public View resolve(LkjCurveSync.Receiver receiver) {
@@ -139,7 +154,7 @@ public final class LkjDisplayData {
                                     ? curve
                                     : new LkjCurveSync.Update(
                                             LkjCurve.Status.DISCONNECTED, null, null));
-            return new View(dashboard, input, route, maintenance);
+            return new View(dashboard, input, route, maintenance, receiver.history.accept(history));
         }
     }
 
@@ -160,9 +175,14 @@ public final class LkjDisplayData {
         writeValues(b, v.panels.values());
         b.writeUtf(v.panels.message(), 128);
         b.writeVarInt(v.panels.flags());
+        v.panels.notices().write(b);
+        var confirmation = v.panels.confirmation();
+        b.writeUtf(confirmation.station());
+        b.writeVarInt(confirmation.changed());
         LkjCurveSync.write(b, packet.curve);
         packet.route.write(b);
         packet.maintenance.write(b);
+        packet.history.write(b);
     }
 
     private static void writeValues(RegistryFriendlyByteBuf b, List<String> values) {
@@ -197,7 +217,9 @@ public final class LkjDisplayData {
                         b.readVarInt(),
                         readValues(b),
                         b.readUtf(128),
-                        b.readVarInt());
+                        b.readVarInt(),
+                        LkjNoticePanel.Screen.read(b),
+                        new LkjSettings.Confirmation(b.readUtf(), b.readVarInt()));
         var curve = LkjCurveSync.read(b);
         return new Snapshot(
                 menu,
@@ -206,6 +228,7 @@ public final class LkjDisplayData {
                 curve,
                 epoch,
                 LkjRouteView.read(b),
-                LkjMaintenance.View.read(b));
+                LkjMaintenance.View.read(b),
+                LkjHistorySync.Update.read(b));
     }
 }

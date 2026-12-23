@@ -12,6 +12,7 @@ import java.util.function.Function;
 final class AuthoringCodec {
     private static final Gson JSON = new Gson();
     private static final int VERSION = 1;
+    private static final int EDITS_VERSION = 5;
 
     record BuiltinTemplate(String format, int version, TemplateData data) {}
 
@@ -28,13 +29,16 @@ final class AuthoringCodec {
 
     static byte[] edits(InterlockingProject.Edits edits) {
         return JSON.toJson(
-                        new EditsFile("kuayue:interlocking-edits", VERSION, EditsData.from(edits)))
+                        new EditsFile(
+                                "kuayue:interlocking-edits",
+                                EDITS_VERSION,
+                                EditsData.from(edits)))
                 .getBytes(StandardCharsets.UTF_8);
     }
 
     static InterlockingProject.Edits edits(byte[] bytes) {
         var file = JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), EditsFile.class);
-        version(file.format, file.version, "kuayue:interlocking-edits");
+        version(file.format, file.version, "kuayue:interlocking-edits", EDITS_VERSION);
         return file.data.toModel();
     }
 
@@ -56,7 +60,12 @@ final class AuthoringCodec {
     }
 
     private static void version(String actual, int version, String expected) {
-        if (!expected.equals(actual) || version != VERSION)
+        version(actual, version, expected, VERSION);
+    }
+
+    private static void version(
+            String actual, int version, String expected, int expectedVersion) {
+        if (!expected.equals(actual) || version != expectedVersion)
             throw new IllegalArgumentException("Unsupported authoring format or version");
     }
 
@@ -242,10 +251,9 @@ final class AuthoringCodec {
     }
 
     record StationData(
-            String area,
+            List<UUID> managedAreas,
             Map<String, StationDesign.Route> routes,
             Map<String, StationDesign.Profile> profiles,
-            Map<String, StationDesign.Use> uses,
             Map<String, String> lines,
             Map<String, String> names,
             Set<String> singles,
@@ -253,10 +261,9 @@ final class AuthoringCodec {
             Map<String, StationDiff.Fact> baseline) {
         static StationData from(StationDesign.Data g) {
             return new StationData(
-                    g.area,
+                    List.copyOf(g.managedAreas),
                     g.routes,
                     g.profiles,
-                    g.uses,
                     g.lines,
                     g.names,
                     g.singles,
@@ -266,10 +273,9 @@ final class AuthoringCodec {
 
         StationDesign.Data toModel() {
             var g = new StationDesign.Data();
-            g.area = area;
+            g.managedAreas.addAll(managedAreas);
             g.routes = routes == null ? null : new LinkedHashMap<>(routes);
             g.profiles.putAll(profiles);
-            g.uses.putAll(uses);
             g.lines.putAll(lines);
             g.names.putAll(names);
             g.singles.addAll(singles);
@@ -348,6 +354,7 @@ final class AuthoringCodec {
             Map<String, TemplateData> templates,
             Map<String, CombinationTemplate.Instance> instances,
             Map<String, CombinationTemplate.Input> inputs,
+            Map<String, InterlockingProject.ExternalBinding> externalBindings,
             Map<String, String> names,
             Map<String, String> normal,
             Map<String, Integer> frog,
@@ -375,6 +382,7 @@ final class AuthoringCodec {
                     map(g.templates, TemplateData::from),
                     g.instances,
                     g.inputs,
+                    g.externalBindings,
                     g.names,
                     g.normal,
                     g.frog,
@@ -404,6 +412,20 @@ final class AuthoringCodec {
             g.templates.putAll(map(templates, TemplateData::toModel));
             g.instances.putAll(instances);
             g.inputs.putAll(inputs);
+            Objects.requireNonNull(externalBindings, "externalBindings");
+            externalBindings.forEach(
+                    (k, v) -> {
+                        Objects.requireNonNull(k, "external binding key");
+                        Objects.requireNonNull(v, "external binding");
+                        g.externalBindings.put(
+                                k,
+                                new InterlockingProject.ExternalBinding(
+                                        v.channel(),
+                                        v.publish(),
+                                        v.subscribe(),
+                                        v.requireLinked(),
+                                        v.terminalDevice()));
+                    });
             g.names.putAll(names);
             g.normal.putAll(normal);
             g.frog.putAll(frog);
@@ -432,10 +454,9 @@ final class AuthoringCodec {
 
     static void copyStation(StationData data, StationDesign.Data target) {
         var source = data.toModel();
-        target.area = source.area;
+        target.managedAreas.addAll(source.managedAreas);
         target.routes = source.routes;
         target.profiles.putAll(source.profiles);
-        target.uses.putAll(source.uses);
         target.lines.putAll(source.lines);
         target.names.putAll(source.names);
         target.singles.addAll(source.singles);

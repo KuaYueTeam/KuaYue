@@ -53,8 +53,9 @@ final class TrialField {
                 levels.put(lamp, next);
                 if (feed.feedback(lamp, next)) live.add(lamp);
             }
-            var contacts = p.schema(id).signalFeedback(live);
-            if (!LampFeed.matches(modes, live)) contacts.put("开放", false);
+            boolean flashingYellow = live.stream().anyMatch(lamp -> lamp.startsWith("U")
+                    && (pulse.contains(lamp) || "闪".equals(modes.get(lamp))));
+            var contacts = p.schema(id).provedAspect(live, flashingYellow, modes);
             contacts.forEach((key, value) -> trial.observe(id, key, Value.of(value)));
             trial.observe(id, "主灯丝断丝", Value.OFF);
             var display = p.departure(id);

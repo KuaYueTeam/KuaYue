@@ -169,6 +169,7 @@ final class SurveyDraft {
             plan.end = waypoint(original.map.pointAt(last.edge(), last.to()));
             var via = waypoint(stock.point); via.stock = stock.id; via.name = stock.name; plan.via.add(via);
             saved.adopted = plan; saved.draft = null; saved.section = null;
+            RouteMileage.orient(saved, latest.map);
             sheet.document.routes.removeIf(r -> route.id.equals(r.id)); sheet.document.routes.add(saved);
             sheet.document.selection = original.selection.copy(); sheet.document.selection.route = saved.id;
         }

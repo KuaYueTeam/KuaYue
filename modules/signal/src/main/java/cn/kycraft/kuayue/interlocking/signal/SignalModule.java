@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.interlocking.signal;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.interlocking.signal.line.*;
+import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
+import cn.kycraft.lattice.create.registration.edge_point.TrackEdgePointReg;
 import cn.kycraft.kuayue.interlocking.signal.passing.*;
 import cn.kycraft.kuayue.interlocking.signal.shunt.*;
 import cn.kycraft.kuayue.interlocking.signal.turnout.*;
@@ -35,10 +38,26 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
-import java.util.Optional;
 
 @Context()
 public class SignalModule {
+    public static final TrackEdgePointReg<InterstationTerminal> TERMINAL =
+            new TrackEdgePointReg<>("interstation_terminal", InterstationTerminal::new)
+                    .setParent(KuaYue.REGISTRY);
+    public static final BlockReg<TerminalBox> TERMINAL_BOX =
+            BlockReg.of("terminal_box", TerminalBox::new)
+                    .withBlockItem("terminal_box", () -> TerminalBox.Tool::new)
+                    .setParent(KuaYue.REGISTRY);
+    public static final ItemReg<TerminalBox.Module> LINE_MODULE =
+            ItemReg.of("line_module", TerminalBox.Module::new)
+                    .tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location)
+                    .setParent(KuaYue.REGISTRY);
+    public static final TrackEdgePointReg<DivisionPoint> DIVISION_POINT =
+            new TrackEdgePointReg<>("signal_division", DivisionPoint::new).setParent(KuaYue.REGISTRY);
+    public static final BlockReg<BoundarySign> BOUNDARY_SIGN =
+            BlockReg.of("signal_boundary_sign", BoundarySign::new)
+                    .withBlockItem("signal_boundary_sign", () -> BoundarySignItem::new)
+                    .setParent(KuaYue.REGISTRY);
     public static SignalDeviceRegistry<StationEntryBlock, StationEntryBlockEntity, StationEntry> STATION_ENTRY =
             new SignalDeviceRegistry<>(
                     "station_entry",
@@ -104,32 +123,35 @@ public class SignalModule {
     IEventBus eventBus;
     @Inject @Named("forgeEventBus")
     IEventBus forgeEventBus;
-    @Inject
-    Optional<SurveyDesignEditor> designEditor;
-
     @PostConstruct
     public void init() {
+        cn.kycraft.kuayue.storage.Workstation.Programs.drawings(new cn.kycraft.kuayue.interlocking.survey.SurveyScan());
         eventBus.addListener(RegisterPayloadHandlersEvent.class, SurveyInput::register);
+        eventBus.addListener(RegisterPayloadHandlersEvent.class, BoundaryEditor::register);
+        eventBus.addListener(RegisterPayloadHandlersEvent.class, TerminalLabels::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, PaperPacket::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, TurnoutItem::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, SignalConfigurationPackets::register);
         this.eventBus.addListener(this::onFMLCommonSetupEvent);
         this.eventBus.addListener(RegisterEvent.class, e->e.register(Registries.SOUND_EVENT, registry->
                 registry.register(LogicalTurnoutBlockEntity.MOTOR.getLocation(),LogicalTurnoutBlockEntity.MOTOR)));
-        this.eventBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
-            if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
-                event.accept(STATION_ENTRY.getBlock().getEntry());
-                event.accept(STATION_EXIT.getBlock().getEntry());
-                event.accept(PASSING_SIGNAL.getBlock().getEntry());
-                event.accept(SHUNT_SIGNAL.getBlock().getEntry());
-                event.accept(INSULATOR.getBlock().getEntry());
-                event.accept(AXLE_COUNTER.getBlock().getEntry());
-                event.accept(LOGICAL_TURNOUT.getBlock().getEntry());
-            }
-        });
+        this.eventBus.addListener(
+                (BuildCreativeModeTabContentsEvent event) -> {
+                    if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+                        event.accept(BOUNDARY_SIGN.getEntry());
+                        event.accept(TERMINAL_BOX.getEntry());
+                        event.accept(STATION_ENTRY.getBlock().getEntry());
+                        event.accept(STATION_EXIT.getBlock().getEntry());
+                        event.accept(PASSING_SIGNAL.getBlock().getEntry());
+                        event.accept(SHUNT_SIGNAL.getBlock().getEntry());
+                        event.accept(INSULATOR.getBlock().getEntry());
+                        event.accept(AXLE_COUNTER.getBlock().getEntry());
+                        event.accept(LOGICAL_TURNOUT.getBlock().getEntry());
+                    }
+                });
         this.eventBus.addListener(RegisterEvent.class, event -> event.register(Registries.RECIPE_SERIALIZER,
                 ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "copy_survey_document"), () -> CopySurveyDocument.SERIALIZER));
-        PaperMenu.register(designEditor.orElse(null));
+        PaperMenu.register();
         SignalConfigurationMenu.register();
         forgeEventBus.addListener(SignalConfigurationMenu::tick);
         forgeEventBus.addListener(PaperMenu::sync);
@@ -151,6 +173,7 @@ public class SignalModule {
                 TrackCircuitSegment::new
         );
 
+        CarriageTrackContacts.TYPE.register(false);
         TrainDeviceRegistry.register(
                 ResourceLocation.tryBuild(KuaYue.MODID, "bogey_circuit_connector"),
                 BOGEY_CIRCUIT_CONNECTOR,

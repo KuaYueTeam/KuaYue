@@ -62,7 +62,7 @@ public final class PaperNetwork {
         String name() {
             return sheet.name()
                     + " · "
-                    + (route.service.up() ? "上行" : "下行")
+                    + route.service.direction().title
                     + " #"
                     + (route.service.pass() + 1);
         }
@@ -158,14 +158,30 @@ public final class PaperNetwork {
             }
             for (var line : s.document.lines) lines.put(line.id(), line.name());
         }
-        indexed.stream()
-                .filter(s -> !invalid.contains(s))
-                .sorted(Comparator.comparing(StationSheet::id))
-                .forEach(
-                        s -> {
-                            unique.put(s.id(), s);
-                            s.document.routes.forEach(r -> visits.add(Visit.inSnapshot(s, r)));
-                        });
+        var kept =
+                indexed.stream()
+                        .filter(s -> !invalid.contains(s))
+                        .sorted(Comparator.comparing(StationSheet::id))
+                        .toList();
+        var oriented = RouteMileage.orientAll(kept.stream().map(s -> s.document).toList());
+        for (int i = 0; i < kept.size(); i++) {
+            var raw = kept.get(i);
+            var orientedDoc = oriented.documents().get(i);
+            for (var route : orientedDoc.routes) {
+                var problem = oriented.routeProblems().get(route.id);
+                if (problem != null) {
+                    var msg = raw.name() + "：" + problem;
+                    if (!conflicts.contains(msg)) conflicts.add(msg);
+                    sheetErrors
+                            .computeIfAbsent(archives.get(raw), k -> new LinkedHashSet<>())
+                            .add(msg);
+                }
+            }
+            var sheet = new StationSheet(RouteMileage.projectDirected(orientedDoc, oriented));
+            archives.put(sheet, archives.get(raw));
+            unique.put(sheet.id(), sheet);
+            sheet.document.routes.forEach(r -> visits.add(Visit.inSnapshot(sheet, r)));
+        }
         var paths = new HashMap<Visit, List<Leg>>();
         for (var v : visits) {
             var path = pathOf(v.route);
@@ -255,7 +271,7 @@ public final class PaperNetwork {
             for (var sheet : indexed)
                 if (!sheet.isStation()) {
                     var map = maps.get(sheet);
-                    for (var g : map.gates) if (g.boundary()) intervalEnds.add(g.point().key());
+                    for (var p : map.boundaries()) intervalEnds.add(p.key());
                 }
         }
         joinedBoundaries = SurveyRails.joinedBoundaries(maps.values());
@@ -321,7 +337,7 @@ public final class PaperNetwork {
 
     static boolean sameLine(Visit a, Visit b) {
         return a.route.service.line().equals(b.route.service.line())
-                && a.route.service.up() == b.route.service.up();
+                && a.route.service.direction() == b.route.service.direction();
     }
 
     private void inspect(
@@ -351,7 +367,8 @@ public final class PaperNetwork {
                                     + other.sheet.name()
                                     + " · "
                                     + lines.get(v.route.service.line())
-                                    + (v.route.service.up() ? " 上行" : " 下行")
+                                    + " "
+                                    + v.route.service.direction().title
                                     + "：区间待测";
                     addGap(reason, v.sheet, other.sheet);
                 }
@@ -389,7 +406,8 @@ public final class PaperNetwork {
                         pair
                                 + " · "
                                 + lines.get(v.route.service.line())
-                                + (v.route.service.up() ? " 上行" : " 下行")
+                                + " "
+                                + v.route.service.direction().title
                                 + "：区间待测",
                         v.sheet,
                         other.sheet);
@@ -501,7 +519,7 @@ public final class PaperNetwork {
             d -= axis.position(overlap(previousPath, currentPath));
             previousPath = currentPath;
             if (part.equals(canonical)) origin = d;
-            int direction = part.route.decreasing() ? -1 : 1;
+            int direction = part.route.service.direction().sign;
             // A new part inherits the reading at its entry, not the predecessor's slope.
             PaperMileage.Calibration prior = null;
             for (var mark : marks)
@@ -526,7 +544,7 @@ public final class PaperNetwork {
                                         new PaperMileage.Calibration(
                                                 m.distance() - shift, m.mm(), m.direction()))
                         .toList(),
-                selected.route.decreasing(),
+                selected.route.service.direction().sign,
                 PaperMileage.Axis.of(StationSheet.pathOf(selected.route)));
     }
 }

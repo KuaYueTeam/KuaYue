@@ -1,8 +1,10 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.interlocking.signal.line.InterstationTerminal;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
 import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignal;
+import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounter;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulator;
 import cn.kycraft.kuayue.interlocking.signal.entry.StationEntry;
 import cn.kycraft.kuayue.interlocking.signal.passing.PassingSignal;
@@ -77,7 +79,8 @@ public final class CreateSurveyRails {
 
     static boolean cutsSurvey(TrackEdgePoint point) {
         return point instanceof StationEntry
-                || point instanceof PassingSignal passing && passing.configuration().division();
+                || point instanceof DivisionPoint
+                || point instanceof PassingSignal passing && passing.managed();
     }
 
     public static SurveyRails capture(TrackGraphLocation seed) {
@@ -86,7 +89,7 @@ public final class CreateSurveyRails {
                 new RailPlanGraph(
                         seed.graph,
                         cuts,
-                        p -> p instanceof ConfiguredSignal || p instanceof SignalBoundary);
+                        p -> p instanceof ConfiguredSignal || p instanceof SignalBoundary || p instanceof DivisionPoint);
         var start = graph.at(seed);
         if (start == null) throw new IllegalArgumentException("选点未接入轨道");
         var visited = new HashSet<RailPlanGraph.Vertex>();
@@ -118,7 +121,9 @@ public final class CreateSurveyRails {
         }
         var rails = new TreeMap<String, Rail>();
         var signals = new LinkedHashSet<Gate>();
+        var divisions = new LinkedHashSet<Point>();
         var insulators = new LinkedHashMap<UUID, Insulator>();
+        var axleCounters = new LinkedHashMap<UUID, AxlePoint>();
         var turns = new HashSet<String>();
         for (var a : arcs) {
             var e = a.edge();
@@ -155,6 +160,20 @@ public final class CreateSurveyRails {
             // and route geometry, including when a joint shares a signal's cross section.
             if (positive(e))
                 for (var p : e.getEdgeData().getPoints()) {
+                    if (p instanceof DivisionPoint) {
+                        double at = p.getLocationOn(e);
+                        if (at >= a.start() - EPS && at <= a.end() + EPS) divisions.add(point(e, at));
+                    }
+                    if (p instanceof AxleCounter) {
+                        double at = p.getLocationOn(e);
+                        if (at >= a.start() - EPS && at <= a.end() + EPS)
+                            axleCounters.putIfAbsent(
+                                    p.id,
+                                    new AxlePoint(
+                                            point(e, at),
+                                            p.isPrimary(e.node2) == positive(e),
+                                            p.id));
+                    }
                     if (!(p instanceof TrackInsulator)) continue;
                     double at = p.getLocationOn(e);
                     if (at >= a.start() - EPS && at <= a.end() + EPS)
@@ -210,7 +229,11 @@ public final class CreateSurveyRails {
                         .sorted(Comparator.comparing(i -> i.point().key()))
                         .toList(),
                 turns,
-                forks);
+                forks,
+                List.copyOf(divisions),
+                axleCounters.values().stream()
+                        .sorted(Comparator.comparing(ap -> ap.point().key()))
+                        .toList());
     }
 
     private static void addGate(Set<Gate> out, TrackEdgePoint p, TrackEdge e) {
@@ -250,7 +273,12 @@ public final class CreateSurveyRails {
                             kind,
                             p.id,
                             signal.number(),
-                            signal.configuration()));
+                            signal instanceof PassingSignal passing
+                                    ? signal.configuration().withDivision(passing.managed())
+                                    : signal.configuration(),
+                            signal instanceof StationEntry entry
+                                    ? InterstationTerminal.measured(e, entry)
+                                    : null));
         }
     }
 }

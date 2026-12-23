@@ -11,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 /** Face the cabinet. Racks count up from the lower left, TD5 drawings down from the upper left. */
-final class RelayPlant {
+final class RelayPlant implements RelayExchange.Endpoint {
     enum Kind {
         RACK(Direction.UP),
         FRAME(Direction.UP),
@@ -261,10 +261,19 @@ final class RelayPlant {
     }
 
     String press(Unit u, Vec3 hit, long now) {
+        return press(u, hit, now, false);
+    }
+
+    String press(Unit u, Vec3 hit, long now, boolean confirmed) {
         var board = plan.panels.get(u.number);
         var button = PanelSurface.of(u, board).button(board, u.x(hit), u.y(hit));
         if (button == null) return "";
         String key = button.element();
+        var source = board.elements().get(key).source();
+        if (!confirmed
+                && source.startsWith("block/")
+                && key.equals(Td5Layout.elementId(board.area(), source, "SGA")))
+            return "事故复原须核实区间状态，潜行按下确认破封";
         actuate(key, board.elements().get(key), now);
         return board.elements().get(key).name();
     }
@@ -289,7 +298,83 @@ final class RelayPlant {
         return true;
     }
 
-    boolean tick(long now) {
+    boolean active() {
+        return !units.isEmpty() && sim.fault.isEmpty();
+    }
+
+    @Override
+    public List<RelayExchange.ReadSlot> externalReads() {
+        if (plan.externalReads.isEmpty()) return List.of();
+        var list = new ArrayList<RelayExchange.ReadSlot>(plan.externalReads.size());
+        for (var r : plan.externalReads.values())
+            list.add(
+                    new RelayExchange.ReadSlot(
+                            r.page().id(), r.channel(), r.all(), r.initial(), r.requireLinked()));
+        return list;
+    }
+
+    @Override
+    public List<RelayExchange.WriteContribution> collectExternalWrites() {
+        if (!active() || plan.externalWrites.isEmpty()) return List.of();
+        var list = new ArrayList<RelayExchange.WriteContribution>(plan.externalWrites.size());
+        for (var w : plan.externalWrites) {
+            if (!writeOnline(w)) continue;
+            list.add(new RelayExchange.WriteContribution(w.channel(), sim.evaluateExternal(w)));
+        }
+        return list;
+    }
+
+    private boolean writeOnline(RelayPlan.ExternalWrite w) {
+        if (!w.terminalDevice().isEmpty()) {
+            if (!bindings.containsKey(w.terminalDevice())
+                    || field.missing.contains(w.terminalDevice())
+                    || !sim.endpoints.containsKey(w.terminalDevice())) return false;
+        }
+        if (w.channel().local() != null
+                && (!wired(w.terminalDevice())
+                        || sim.writeIsland(w) != sim.island(w.terminalDevice()))) return false;
+        return sim.writeIsland(w) >= 0;
+    }
+
+    @Override
+    public void deliverExternal(String readId, Value value) {
+        var page = InterlockingProject.Page.parse(readId);
+        var slot = plan.externalReads.get(page);
+        if (!active()) value = Value.UNKNOWN;
+        if (slot != null && slot.channel().local() != null) {
+            var local = slot.channel().local();
+            var id = local.terminalId().toString();
+            if (!local.port().isLineSide() || plan.terminals.contains(id)) {
+                if (!wired(id) || sim.island(id) != sim.island(page.owner())) value = Value.UNKNOWN;
+            }
+        }
+        sim.deliverExternal(page, value);
+    }
+
+    boolean wired(String id) {
+        return active()
+                && bindings.containsKey(id)
+                && sim.island(id) >= 0
+                && !field.missing.contains(id)
+                && field.bound.containsKey(id);
+    }
+
+    void measured(RelayPlan.AxleBinding a, RelayExchange.AxleState state) {
+        sim.input(
+                a.healthyPage().owner(),
+                a.healthyPage().member(),
+                state == null ? Value.UNKNOWN : Value.of(state.healthy()));
+        sim.input(
+                a.clearPage().owner(),
+                a.clearPage().member(),
+                state == null ? Value.UNKNOWN : Value.of(state.clear()));
+        sim.input(
+                a.occupiedPage().owner(),
+                a.occupiedPage().member(),
+                state == null ? Value.UNKNOWN : Value.of(state.healthy() && state.netAxles() > 0));
+    }
+
+    void prepare(long now) {
         pressed.entrySet()
                 .removeIf(
                         e -> {
@@ -299,15 +384,18 @@ final class RelayPlant {
                             refresh = true;
                             return true;
                         });
+        if (reloading) field.sample(now, false);
+        else field.sample(now, true);
+    }
+
+    boolean finishTick(long now) {
         boolean changed;
         if (reloading) {
-            field.sample(now, false);
             sim.wake();
             changed = sim.tick(now);
             reloading = false;
             field.sampleSignals(now);
         } else {
-            field.sample(now, true);
             changed = sim.tick(now);
         }
         if (changed) field.publish();
@@ -349,6 +437,11 @@ final class RelayPlant {
             buttons.update(plan.panelElements, sim.panel, now);
         }
         return true;
+    }
+
+    boolean tick(long now) {
+        prepare(now);
+        return finishTick(now);
     }
 
     CompoundTag save() {
@@ -430,15 +523,32 @@ final class RelayPlant {
                 .forEach(
                         v -> {
                             var t = (CompoundTag) v;
-                            plant.links.add(Link.of(t.getUUID("A"), t.getUUID("B")));
+                            var a = plant.units.get(t.getUUID("A"));
+                            var b = plant.units.get(t.getUUID("B"));
+                            if (a == null
+                                    || b == null
+                                    || a == b
+                                    || a.kind() != Kind.RACK && b.kind() != Kind.RACK)
+                                throw new IllegalArgumentException("机架线束无效");
+                            plant.links.add(Link.of(a.id(), b.id()));
                         });
         var ports = tag.getCompound("Ports");
-        for (String k : ports.getAllKeys()) plant.bindings.put(k, ports.getUUID(k));
+        for (String k : ports.getAllKeys()) {
+            var frame = plant.units.get(ports.getUUID(k));
+            if (frame == null || frame.kind() != Kind.FRAME || !plant.plan.terminals.contains(k))
+                throw new IllegalArgumentException("分线盘接线不在本机图纸内");
+            plant.bindings.put(k, frame.id());
+        }
         var slots = tag.getCompound("Slots");
         for (var s : plant.plan.list)
             if (slots.getBoolean(s.page().id() + ":" + s.copy())) plant.sim.insert(s, true);
         var values = tag.getCompound("Values");
-        for (var k : values.getAllKeys()) plant.sim.memory.put(k, Value.of(values.getBoolean(k)));
+        for (var k : values.getAllKeys()) {
+            if (!plant.plan.coils.containsKey(InterlockingProject.Page.parse(k))
+                    || !values.contains(k, Tag.TAG_BYTE))
+                throw new IllegalArgumentException("继电器状态不在本机图纸内");
+            plant.sim.memory.put(k, Value.of(values.getBoolean(k)));
+        }
         var delay = tag.getCompound("Delays");
         for (var k : delay.getAllKeys()) {
             long due = delay.getLong(k);

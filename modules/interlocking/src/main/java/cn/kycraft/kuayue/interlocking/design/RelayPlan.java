@@ -185,11 +185,36 @@ public final class RelayPlan {
             List<InterlockingPlan.JointEnd> ends,
             SurveyRails.Point joint,
             int machineSlot,
-            boolean inverted) {
+            boolean inverted,
+            StationDesign.Profile profile) {
         Site {
             ends = List.copyOf(ends);
         }
     }
+
+    record ExternalRead(
+            Page page,
+            ChannelKey channel,
+            boolean all,
+            boolean initial,
+            boolean requireLinked) {}
+
+    record ExternalWrite(
+            ChannelKey channel, String sourceOwner, String terminalDevice, Expr expr) {
+        ExternalWrite {
+            terminalDevice = terminalDevice == null ? "" : terminalDevice;
+        }
+    }
+
+    record AxleBinding(
+            ChannelKey channel,
+            String deviceId,
+            boolean intoIntervalPositive,
+            Page healthyPage,
+            Page clearPage,
+            Page occupiedPage,
+            UUID headId,
+            Page resetCmdPage) {}
 
     record Definition(
             Map<Page, Winding> coils,
@@ -214,7 +239,10 @@ public final class RelayPlan {
             Map<String, String> names,
             Map<Page, String> titles,
             Map<String, String> codes,
-            Map<String, String> hosts) {}
+            Map<String, String> hosts,
+            Map<Page, ExternalRead> externalReads,
+            List<ExternalWrite> externalWrites,
+            List<AxleBinding> axleBindings) {}
 
     final Map<Page, Winding> coils, outputs;
     final Map<Page, Expr> logic;
@@ -233,10 +261,14 @@ public final class RelayPlan {
     final int racks;
     final CircuitNetwork network;
     final Map<String, Site> sites;
+    final List<Site> outsidePorts;
     final Map<String, ObjectSchema> schemas;
     final Map<String, List<String>> recipients;
     final Map<String, Td5Layout.Element> panelElements;
     final List<Sheet> sheets;
+    final Map<Page, ExternalRead> externalReads;
+    final List<ExternalWrite> externalWrites;
+    final List<AxleBinding> axleBindings;
     private final Map<String, String> names, codes, hosts;
     private final Map<Page, String> titles;
     private final net.minecraft.nbt.CompoundTag source;
@@ -264,7 +296,8 @@ public final class RelayPlan {
                                     p.plan.jointEnds(id),
                                     p.plan.jointLocations.get(id),
                                     p.plan.machineSlots.getOrDefault(id, 0),
-                                    p.inverted(id)));
+                                    p.inverted(id),
+                                    p.station.ends.containsKey(id) ? p.station.profile(id) : null));
                     schemas.put(id, p.schema(id));
                     recipients.put(id, List.copyOf(p.codeRecipients(id)));
                     names.put(id, p.name(id));
@@ -302,7 +335,10 @@ public final class RelayPlan {
                 names,
                 titles,
                 codes,
-                hosts);
+                hosts,
+                c.externalReads,
+                c.externalWrites,
+                c.axleBindings);
     }
 
     RelayPlan(Definition d, net.minecraft.nbt.CompoundTag source) {
@@ -323,6 +359,10 @@ public final class RelayPlan {
         racks = d.racks;
         network = CircuitNetwork.frozen(d.network);
         sites = ordered(d.sites);
+        outsidePorts =
+                sites.values().stream()
+                        .filter(site -> site.profile() != null && site.profile().outside())
+                        .toList();
         schemas = ordered(d.schemas);
         recipients = lists(d.recipients);
         panelElements = ordered(d.panelElements);
@@ -331,6 +371,9 @@ public final class RelayPlan {
         titles = ordered(d.titles);
         codes = ordered(d.codes);
         hosts = ordered(d.hosts);
+        externalReads = ordered(d.externalReads);
+        externalWrites = List.copyOf(d.externalWrites);
+        axleBindings = List.copyOf(d.axleBindings);
         var byPage = new LinkedHashMap<Page, List<Socket>>();
         var byModule = new LinkedHashMap<String, List<Socket>>();
         var byRack = new LinkedHashMap<Integer, List<Socket>>();
@@ -383,7 +426,10 @@ public final class RelayPlan {
                 names,
                 titles,
                 codes,
-                hosts);
+                hosts,
+                externalReads,
+                externalWrites,
+                axleBindings);
     }
 
     net.minecraft.nbt.CompoundTag source() {

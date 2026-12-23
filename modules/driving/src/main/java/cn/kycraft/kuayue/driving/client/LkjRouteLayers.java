@@ -19,27 +19,13 @@ final class LkjRouteLayers {
         return LkjPlotAxis.x(meters);
     }
 
-    static void draw(GuiGraphics g, LkjRouteView route) {
+    static void draw(GuiGraphics g, LkjRouteView route, LkjCabSignal signal, long tick) {
         for (var f : route.features()) {
             int a = Math.max(45, x(f.from())), b = Math.min(746, x(f.to()));
             if (b < 45 || a > 746) continue;
             switch (f.kind()) {
                 case SIGNAL_ENTRY, SIGNAL_EXIT, SIGNAL_BLOCK, SIGNAL_CHAIN -> {
-                    if (x(f.from()) < 45 || x(f.from()) > 746) continue;
-                    int center = x(f.from());
-                    boolean single = f.kind() == LkjRouteView.Kind.SIGNAL_BLOCK;
-                    // Crop away only the upper head; preserve the lower head and its native UV.
-                    body(g, center - 7, 355, 242, single ? 77 : 65, 14, single ? 13 : 25);
-                    pole(g, center, 355 + (single ? 13 : 25), 452);
-                    fit(g, f.label(), center + 10, 375, 80, 16, INK);
-                    fit(
-                            g,
-                            String.format(Locale.ROOT, "%.3f", f.value()),
-                            Math.max(46, center - 15),
-                            435,
-                            58,
-                            12,
-                            INK);
+                    drawSignal(g, f, route.currentSignal(f) ? signal : LkjCabSignal.NONE, tick);
                 }
                 case STATION -> {
                     if (x(f.from()) < 45 || x(f.from()) > 746) continue;
@@ -123,6 +109,32 @@ final class LkjRouteLayers {
                         LkjEngineeringPlot.INK);
             }
         }
+    }
+
+    private static void drawSignal(
+            GuiGraphics g, LkjRouteView.Feature f, LkjCabSignal signal, long tick) {
+        int center = x(f.from());
+        boolean single = f.kind() == LkjRouteView.Kind.SIGNAL_BLOCK;
+        // The existing sprite has lens centres 6 and 18 pixels below its top edge.
+        body(g, center - 7, 355, 242, single ? 77 : 65, 14, single ? 13 : 25);
+        int top = signal.markerUpper(tick), bottom = signal.markerLower(tick);
+        if (single && top != 0 && bottom != 0 && top != bottom) {
+            for (int y = -5; y <= 5; y++) {
+                int dx = (int) Math.sqrt(25 - y * y);
+                fill(g, center - dx, 361 + y, 2 * dx + 1, 1, y < 0 ? top : bottom);
+            }
+        } else {
+            if (!single && top != 0) LkjDisplay.circle(g, center, 361, 5, top);
+            if (bottom != 0 || single && top != 0)
+                LkjDisplay.circle(g, center, single ? 361 : 373, 5, bottom != 0 ? bottom : top);
+        }
+        pole(g, center, 355 + (single ? 13 : 25), 452);
+        int width = Math.min(80, (int) Math.ceil(textWidth(f.label(), 16)));
+        int labelX = center + 10 + width <= 746 ? center + 10 : center - 10 - width;
+        fit(g, f.label(), labelX, 375, 80, 16, INK);
+        String mileage = String.format(Locale.ROOT, "%.3f", f.value());
+        int mileageWidth = Math.min(58, (int) Math.ceil(textWidth(mileage, 12)));
+        fit(g, mileage, Math.clamp(center - 15, 46, 746 - mileageWidth), 435, 58, 12, INK);
     }
 
     private static void body(GuiGraphics g, int x, int y, int u, int v, int w, int h) {

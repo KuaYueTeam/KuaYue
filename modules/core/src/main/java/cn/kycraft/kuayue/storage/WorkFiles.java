@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.storage;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
 import java.util.*;
 
 /** Persistent file bytes, deliberately independent from the currently loaded runtime data. */
@@ -41,7 +43,7 @@ public final class WorkFiles {
     }
 
     public void put(String name, byte[] bytes) {
-        put(new Entry(name, bytes, System.currentTimeMillis()));
+        put(new Entry(name, bytes, RailwayClock.millis()));
     }
 
     public boolean delete(String name) {

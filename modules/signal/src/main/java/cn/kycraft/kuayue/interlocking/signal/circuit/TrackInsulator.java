@@ -13,7 +13,9 @@ public class TrackInsulator extends CustomBoundary implements AxlePassageSensor 
     @Override
     public boolean canCoexistWith(
             com.simibubi.create.content.trains.graph.EdgePointType<?> otherType, boolean front) {
-        return otherType == SignalModule.STATION_ENTRY.getEdgePoint().getEntry()
+        return otherType == SignalModule.TERMINAL.getEntry()
+                || otherType == SignalModule.DIVISION_POINT.getEntry()
+                || otherType == SignalModule.STATION_ENTRY.getEdgePoint().getEntry()
                 || otherType == SignalModule.STATION_EXIT.getEdgePoint().getEntry()
                 || otherType == SignalModule.SHUNT_SIGNAL.getEdgePoint().getEntry()
                 || otherType == SignalModule.PASSING_SIGNAL.getEdgePoint().getEntry();

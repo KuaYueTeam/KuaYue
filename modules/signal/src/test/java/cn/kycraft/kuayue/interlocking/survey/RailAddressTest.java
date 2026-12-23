@@ -86,7 +86,12 @@ class RailAddressTest {
 
     private static PaperNetwork.Visit visit(UUID line, boolean up) {
         var sheet = new StationSheet();
-        var route = new SurveyDocument.Route(new RouteService(line, up, 0));
+        var route =
+                new SurveyDocument.Route(
+                        new RouteService(
+                                line,
+                                up ? RouteService.Direction.UP : RouteService.Direction.DOWN,
+                                0));
         var localLabel = new SurveyDocument.Located();
         localLabel.name = UUID.randomUUID().toString();
         route.centres.add(localLabel);

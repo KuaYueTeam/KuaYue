@@ -127,7 +127,7 @@ final class TrialPanel {
         boolean first = ui.trial.step() == 1;
         if (first) log.clear();
         String time = "第 " + ui.trial.step() + " 拍";
-        var events = new ArrayList<String>();
+        var events = new ArrayList<>(ui.trial.lineEvents());
         if (!ui.trial.keyLog().isEmpty()) events.add(ui.trial.keyLog());
         if (!result.conflicts().isEmpty())
             events.add("冲突  " + String.join("、", result.conflicts()));
@@ -312,6 +312,113 @@ final class TrialPanel {
         add(row);
     }
 
+    private void trialLeads(UUID id) {
+        var p = ui.project;
+        var trial = ui.trial;
+        var peer = trial.virtualPeer(id);
+        if (peer != null) {
+            var row = line();
+            option(
+                    row,
+                    "断开试算外线 · " + peer.toString().substring(0, 8),
+                    AMBER,
+                    false,
+                    () -> trial.connectTrial(id, null));
+            add(row);
+            return;
+        }
+        var station = p.station;
+        var local =
+                station.ends.values().stream()
+                        .filter(
+                                e -> {
+                                    var t = station.terminal(e.gate());
+                                    return t != null && t.id().equals(id);
+                                })
+                        .findFirst()
+                        .orElse(null);
+        if (local == null) return;
+        for (var end : station.ends.values()) {
+            if (end.area().equals(local.area())) continue;
+            var candidate = station.terminal(end.gate());
+            if (candidate == null
+                    || trial.virtualPeer(candidate.id()) != null
+                    || !OutsideLines.compatible(
+                            station.profile(local.gate()), station.profile(end.gate()))) continue;
+            var row = line();
+            option(
+                    row,
+                    "联合试算 · "
+                            + p.name(end.gate())
+                            + " · "
+                            + candidate.id().toString().substring(0, 8),
+                    BLUE,
+                    false,
+                    () -> trial.connectTrial(id, candidate.id()));
+            add(row);
+        }
+    }
+
+    private void outside(String id) {
+        var p = ui.project;
+        var trial = ui.trial;
+        var shown = new HashSet<UUID>();
+        for (var e : p.edits.externalBindings.entrySet()) {
+            var page = Page.parse(e.getKey());
+            var binding = e.getValue();
+            var ch = binding.channel();
+            var port = ch.local();
+            if (!page.owner().equals(id) && !id.equals(binding.terminalDevice())) continue;
+            if (port != null && shown.add(port.terminalId())) trialLeads(port.terminalId());
+            if (port != null && port.port() == ChannelKey.Port.AXLE) {
+                if (!page.member().equals("#axleHealthy")) continue;
+                var counters = trial.counters(ch);
+                if (counters == null) {
+                    caption("对方未装计轴监测", AMBER);
+                    continue;
+                }
+                var state = counters.evaluate();
+                caption(state.healthy() ? "计轴 · 净轴 " + state.netAxles() : "计轴 · 待确认或故障", BLUE);
+                for (int k = 0; k < 2; k++) {
+                    int end = k ^ counters.end(ch);
+                    int index = end * 2;
+                    caption((k == 0 ? "本端 " : "模拟对端 ") + counters.totals(end), GRAY);
+                    var actions = line();
+                    for (var n : new long[] {1, 2, 6, 8, 120})
+                        option(actions, "入" + n, AMBER, false, () -> counters.pass(index, n));
+                    add(actions);
+                    var out = line();
+                    for (var n : new long[] {1, 2, 6, 8})
+                        option(out, "出" + n, GREEN, false, () -> counters.pass(index + 1, n));
+                    add(out);
+                }
+                var row = line();
+                option(
+                        row,
+                        "确认无车后按 FLA",
+                        GREEN,
+                        counters.confirmed(trial.step()),
+                        () -> counters.confirm(trial.step()));
+                option(row, "模拟故障", RED, false, counters::fault);
+                add(row);
+                continue;
+            }
+            var name = port == null ? ch.slot() : port.direction() + " " + port.port();
+            caption(name + " · " + trial.current(p, page).label, BLUE);
+            if (!binding.subscribe()
+                    || port != null && trial.virtualPeer(port.terminalId()) != null) continue;
+            var row = line();
+            for (var value : Value.values())
+                option(
+                        row,
+                        value.label,
+                        GRAY,
+                        trial.externalMocks().getOrDefault(ch, Value.UNKNOWN) == value,
+                        () -> trial.mockExternal(ch, value));
+            add(row);
+        }
+    }
+
     void inspect() {
         var p = ui.project;
         String id = ui.selected;
@@ -334,6 +441,7 @@ final class TrialPanel {
         var device = p.objects.get(id);
         if (device == null) return;
         var kind = device.kind();
+        outside(id);
         boolean physical =
                 kind == Kind.POINTS
                         || kind == Kind.SIGNAL

@@ -1,13 +1,14 @@
 package cn.kycraft.kuayue.driving.editor;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 
 /** Classic desktop primitives, measured in pixels of the 1355 x 703 reference. */
 final class CompilerPaint {
-    static final int FACE = 0xfff0f0f0, WHITE = 0xffffffff, BLACK = 0xff000000;
-    static final int SHADOW = 0xffa0a0a0, GRID = 0xffc0c0c0, BLUE = 0xff0000ff;
-    static final int SELECT = 0xff0078d7;
+    static final int FACE = ComputerSkin.FACE, WHITE = 0xffffffff, BLACK = 0xff000000;
+    static final int SHADOW = ComputerSkin.SHADOW, GRID = 0xffc0c0c0, BLUE = 0xff0000ff;
+    static final int SELECT = ComputerSkin.SELECT;
     static final float FONT_SIZE = 13.5f;
     private static final float LARGE_FONT_SIZE = 14;
     final GuiGraphics g;
@@ -31,6 +32,20 @@ final class CompilerPaint {
         fill(x, y, 1, h, a);
         line(x, y + h - 1, w, b);
         fill(x + w - 1, y, 1, h, b);
+    }
+
+    void titleBar(int x, int y, int width, int height) {
+        ComputerSkin.titleBar(g, x, y, width, height, true);
+    }
+
+    void scrollbar(int height, CompilerScroll scroll) {
+        fill(0, 0, 18, height, ComputerSkin.LIGHT);
+        frame(0, 0, 18, 18, false);
+        frame(0, height - 18, 18, 18, false);
+        int ink = scroll.maximum() == 0 ? SHADOW : BLACK;
+        arrow(5, 6, true, ink);
+        arrow(5, height - 10, false, ink);
+        if (scroll.maximum() > 0) frame(0, scroll.thumbTop(), 18, scroll.thumbHeight(), false);
     }
 
     void text(String text, float x, float y, int color) {

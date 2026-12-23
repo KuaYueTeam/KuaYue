@@ -1,5 +1,11 @@
 package cn.kycraft.kuayue.driving.card;
 
+import cn.kycraft.kuayue.time.RailwayClock;
+
+import cn.kycraft.kuayue.driving.data.LkjData.LineDirection;
+import cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation;
+import cn.kycraft.kuayue.driving.survey.NoticeSurvey;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -49,6 +55,170 @@ public final class IckglSession {
 
     private String remoteResult = "", currentFile = "";
     private boolean resultReady;
+    final List<DutyDesk.Stop> stops = new ArrayList<>();
+    final List<DutyCard.Duty> duties = new ArrayList<>();
+    final List<String> noticeFiles = new ArrayList<>();
+
+    record RouteOption(java.util.UUID id, String label) {}
+
+    List<RouteOption> pathResult;
+    List<String> sheetsResult;
+    List<String> folderResult;
+    NoticeSurvey.Chart chartResult;
+    private String catalogDirectory = "";
+
+    void listFolders() {
+        send(Operation.DUTY_FOLDERS, List.of());
+    }
+
+    void selectDirectory(String path) {
+        send(Operation.DUTY_CATALOG, List.of(path, "remember"));
+    }
+
+    void listSheets() {
+        send(Operation.NOTICE_SHEETS, List.of());
+    }
+
+    void listPaths(String path) {
+        send(Operation.NOTICE_PATHS, path.isEmpty() ? List.of() : List.of(path));
+    }
+
+    void listNoticeFiles() {
+        if (remote) send(Operation.NOTICE_FILES, List.of());
+    }
+
+    void loadChart(RouteOption option) {
+        workspace.action(Operation.NOTICE_CHART, option.id());
+    }
+
+    void applyRange(int index, NoticeSurvey.Chart chart, double first, double last) {
+        requireIdle();
+        var record = index < 0 ? newNotice() : notices.get(index);
+        var changed = record.withRange(chart.route(), first, last);
+        var next = new ArrayList<>(notices);
+        if (index < 0) next.add(changed);
+        else next.set(index, changed);
+        notices = List.copyOf(next);
+    }
+
+    String noticeFile = "运行揭示.nbt";
+    DutyCard.Duty duty, checked;
+    private long updated = -1;
+    int change;
+    IckglNotice.Kind kind = IckglNotice.Kind.LIMIT;
+
+    boolean hasCompiledFiles() {
+        return availableFiles.stream()
+                .map(ScreenFile::name)
+                .toList()
+                .containsAll(cn.kycraft.kuayue.driving.data.LkjDataCodec.FILES);
+    }
+
+    public void catalog(String directory) {
+        if (remote) send(Operation.DUTY_CATALOG, List.of(directory));
+    }
+
+    void updateDuty(boolean delete) {
+        send(delete ? Operation.DUTY_DELETE : Operation.DUTY_SAVE, List.of(duty.encode()));
+    }
+
+    void inspect() {
+        if (remote) send(Operation.DUTY_READ, List.of());
+    }
+
+    private List<String> rows(String header, List<IckglNotice> records) {
+        var result = new ArrayList<String>();
+        result.add(header);
+        records.forEach(n -> result.add(n.encode()));
+        return result;
+    }
+
+    List<DutyCard.Duty> matches(String train) {
+        return duties.stream().filter(d -> d.train().equalsIgnoreCase(train.strip())).toList();
+    }
+
+    private void catalogRow(String s) {
+        var fields = s.split("\t", -1);
+        switch (fields[0]) {
+            case "D" -> duties.add(DutyCard.Duty.decode(s.substring(2)));
+            case "S" ->
+                    stops.add(
+                            new DutyDesk.Stop(
+                                    Integer.parseInt(fields[1]),
+                                    LineDirection.valueOf(fields[2]),
+                                    fields[3],
+                                    Integer.parseInt(fields[4]),
+                                    fields[5]));
+            case "F" -> noticeFiles.add(fields[1]);
+        }
+    }
+
+    private void response(cn.kycraft.kuayue.driving.data.LkjWorkspace.Snapshot view) {
+        if (view.operation() == null) {
+            checked = null;
+            cardNotices = List.of();
+            change++;
+            return;
+        }
+        if (updated == view.sequence()) return;
+        updated = view.sequence();
+        if (view.failed()) {
+            resultReady = true;
+            return;
+        }
+        var data = view.dutyRows();
+        if (!catalogDirectory.equals(view.directory())) {
+            stops.clear();
+            catalogDirectory = view.directory();
+        }
+        switch (view.operation()) {
+            case DUTY_FOLDERS -> folderResult = data;
+            case NOTICE_SHEETS -> sheetsResult = data;
+            case NOTICE_FILES -> {
+                noticeFiles.clear();
+                noticeFiles.addAll(data);
+            }
+            case NOTICE_PATHS ->
+                    pathResult =
+                            data.stream()
+                                    .map(
+                                            row -> {
+                                                var fields = row.split("\t", 2);
+                                                return new RouteOption(
+                                                        java.util.UUID.fromString(fields[0]),
+                                                        fields[1]);
+                                            })
+                                    .toList();
+            case NOTICE_CHART -> chartResult = view.chart();
+            case DUTY_CATALOG, DUTY_SAVE, DUTY_DELETE -> {
+                stops.clear();
+                duties.clear();
+                noticeFiles.clear();
+                data.forEach(this::catalogRow);
+                resultReady = view.operation() != Operation.DUTY_CATALOG;
+            }
+            case DUTY_WRITE, ERASE_CARD -> {
+                checked = null;
+                cardNotices = List.of();
+                change++;
+                resultReady = true;
+            }
+            case DUTY_READ -> {
+                checked = DutyCard.Duty.decode(data.getFirst());
+                cardNotices = data.stream().skip(1).map(IckglNotice::decode).toList();
+                change++;
+            }
+            case NOTICE_OPEN -> {
+                notices = data.stream().map(IckglNotice::decode).toList();
+                change++;
+            }
+            case NOTICE_SAVE -> {
+                if (!noticeFiles.contains(noticeFile)) noticeFiles.add(noticeFile);
+                resultReady = true;
+            }
+            default -> {}
+        }
+    }
 
     public IckglSession() {
         this(null);
@@ -124,6 +294,7 @@ public final class IckglSession {
         containerBytes = view.cardContainerBytes();
         remoteResult = view.status().getString();
         currentFile = view.current();
+        response(view);
     }
 
     private void send(
@@ -176,6 +347,17 @@ public final class IckglSession {
         return notices;
     }
 
+    // A tab is a filtered view. Saving and issuing always use the whole file.
+    List<IckglNotice> editorRows() {
+        return notices.stream().filter(n -> n.kind() == kind).toList();
+    }
+
+    int sourceRow(int visible) {
+        for (int i = 0; i < notices.size(); i++)
+            if (notices.get(i).kind() == kind && visible-- == 0) return i;
+        throw new IllegalArgumentException("请选择揭示");
+    }
+
     public List<IckglNotice> cardNotices() {
         return cardNotices;
     }
@@ -198,7 +380,8 @@ public final class IckglSession {
 
     public void port(int port) {
         requireIdle();
-        if (port < 1 || port > 4) throw new IllegalArgumentException(
+        if (port < 1 || port > 4)
+            throw new IllegalArgumentException(
                     net.minecraft.network.chat.Component.translatable(
                                     "screen.kuayue.card.error.invalid_port")
                             .getString());
@@ -207,7 +390,8 @@ public final class IckglSession {
 
     public void reader(int reader) {
         requireIdle();
-        if (reader < 0 || reader > 3) throw new IllegalArgumentException(
+        if (reader < 0 || reader > 3)
+            throw new IllegalArgumentException(
                     net.minecraft.network.chat.Component.translatable(
                                     "screen.kuayue.card.error.invalid_reader")
                             .getString());
@@ -222,7 +406,8 @@ public final class IckglSession {
     public void beginFileWrite() {
         requireIdle();
         if (remote) {
-            if (diskFiles.isEmpty()) throw new IllegalArgumentException(
+            if (diskFiles.isEmpty())
+                throw new IllegalArgumentException(
                         net.minecraft.network.chat.Component.translatable(
                                         "screen.kuayue.card.error.select_disk_files")
                                 .getString());
@@ -231,7 +416,8 @@ public final class IckglSession {
                     diskFiles.stream().map(ScreenFile::name).toList());
             return;
         }
-        if (diskFiles.isEmpty()) throw new IllegalArgumentException(
+        if (diskFiles.isEmpty())
+            throw new IllegalArgumentException(
                     net.minecraft.network.chat.Component.translatable(
                                     "screen.kuayue.card.error.open_files")
                             .getString());
@@ -246,12 +432,14 @@ public final class IckglSession {
     }
 
     public void beginNoticeWrite() {
-        if (remote) throw new IllegalStateException(
-                    net.minecraft.network.chat.Component.translatable(
-                                    "screen.kuayue.card.error.notice_write_unavailable")
-                            .getString());
         requireIdle();
-        if (notices.isEmpty()) throw new IllegalArgumentException(
+        if (remote) {
+            if (duty == null) throw new IllegalArgumentException("请填写出勤信息");
+            send(Operation.DUTY_WRITE, rows(duty.encode(), notices));
+            return;
+        }
+        if (notices.isEmpty())
+            throw new IllegalArgumentException(
                     net.minecraft.network.chat.Component.translatable(
                                     "screen.kuayue.card.error.no_notices")
                             .getString());
@@ -275,9 +463,7 @@ public final class IckglSession {
     public void cancelWrite() {
         if (remote) {
             if (remoteBusy)
-                send(
-                        cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.CANCEL,
-                        List.of());
+                send(cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.CANCEL, List.of());
             return;
         }
         pendingFiles = null;
@@ -288,9 +474,7 @@ public final class IckglSession {
 
     public void eraseFiles() {
         if (remote) {
-            send(
-                    cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.ERASE_CARD,
-                    List.of());
+            send(cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.ERASE_CARD, List.of());
             return;
         }
         requireIdle();
@@ -300,7 +484,8 @@ public final class IckglSession {
 
     public void copyCardFilesToDisk() {
         if (remote) {
-            if (selectedCardFiles.isEmpty()) throw new IllegalArgumentException(
+            if (selectedCardFiles.isEmpty())
+                throw new IllegalArgumentException(
                         net.minecraft.network.chat.Component.translatable(
                                         "screen.kuayue.card.error.select_card_files")
                                 .getString());
@@ -324,9 +509,34 @@ public final class IckglSession {
     public void addNotice() {
         requireIdle();
         var next = new ArrayList<>(notices);
-        int number = next.stream().mapToInt(IckglNotice::command).max().orElse(0) + 1;
-        next.add(referenceNotices().getFirst().edit(0, "" + number));
+        next.add(newNotice());
         notices = List.copyOf(next);
+    }
+
+    private IckglNotice newNotice() {
+        if (notices.size() >= DutyCard.MAX_NOTICES)
+            throw new IllegalArgumentException("揭示超过 512 条");
+        int number = notices.stream().mapToInt(IckglNotice::command).max().orElse(0) + 1;
+        if (!remote) return referenceNotices().getFirst().edit(0, "" + number);
+        var time =
+                RailwayClock.now()
+                        .withSecond(0)
+                        .withNano(0);
+        var pt = new IckglNotice.Point(BigDecimal.ZERO, false, "");
+        return new IckglNotice(
+                number,
+                0,
+                IckglNotice.Direction.BOTH,
+                pt,
+                pt,
+                BigDecimal.ZERO,
+                time,
+                time.plusDays(1),
+                0,
+                0,
+                false,
+                kind,
+                "");
     }
 
     public void deleteNotice(int row) {
@@ -338,21 +548,35 @@ public final class IckglSession {
 
     public void saveNotices() {
         requireIdle();
+        if (remote) {
+            send(Operation.NOTICE_SAVE, rows(noticeFile, notices));
+            return;
+        }
         savedNotices = List.copyOf(notices);
     }
 
     public void saveCardNotices(List<IckglNotice> readback) {
         requireIdle();
+        if (remote) {
+            if (checked == null) throw new IllegalArgumentException("请重新读卡检查");
+            send(Operation.NOTICE_SAVE, rows(noticeFile, readback));
+            return;
+        }
         savedNotices = List.copyOf(readback);
     }
 
     public void loadNotices() {
         requireIdle();
+        if (remote) {
+            send(Operation.NOTICE_OPEN, List.of(noticeFile));
+            return;
+        }
         notices = savedNotices == null ? referenceNotices() : savedNotices;
     }
 
     private void requireIdle() {
-        if (busy()) throw new IllegalStateException(
+        if (busy())
+            throw new IllegalStateException(
                     net.minecraft.network.chat.Component.translatable(
                                     "screen.kuayue.card.error.write_busy")
                             .getString());

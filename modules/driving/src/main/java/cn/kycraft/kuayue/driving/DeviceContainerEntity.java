@@ -1,7 +1,8 @@
 package cn.kycraft.kuayue.driving;
 
 /** Host persistence. Scanner does not need concrete block entity classes. */
-public interface DeviceContainerEntity {
+public interface DeviceContainerEntity
+        extends cn.kycraft.lattice.content.equipment.DeviceContainer.Host {
     DeviceInventory devices();
 
     default java.util.UUID controlIdentity() {

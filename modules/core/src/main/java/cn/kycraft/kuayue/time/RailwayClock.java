@@ -1,0 +1,70 @@
+package cn.kycraft.kuayue.time;
+
+import java.time.*;
+
+/** One calendar per save. One uninterrupted Minecraft day per 24,000 simulation ticks. */
+public final class RailwayClock {
+    public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    static final int DAY_TICKS = 24_000;
+    private static final int DAY_MILLIS = 86_400_000;
+    private static final int MILLIS_PER_TICK = DAY_MILLIS / DAY_TICKS;
+
+    /** Convert durations measured at normal game speed, never absolute timetable timestamps. */
+    public static final int SECONDS_PER_SIM_SECOND = MILLIS_PER_TICK * 20 / 1000;
+
+    // Strictly less than 30 real seconds at nominal 20 TPS (36 railway minutes).
+    private static final long BACKWARD_LIMIT = 30_000L * SECONDS_PER_SIM_SECOND;
+
+    private static volatile long stamp = Long.MIN_VALUE;
+
+    private RailwayClock() {}
+
+    /** MC time 0 is 06:00. Read daylight only on installation or explicit calibration. */
+    static long initialTime(LocalDate date, long dayTime) {
+        long midnight = date.atStartOfDay(ZONE).toInstant().toEpochMilli();
+        return midnight
+                + Math.floorMod(dayTime + DAY_TICKS / 4, (long) DAY_TICKS) * MILLIS_PER_TICK;
+    }
+
+    /** Align to the overworld clock face without importing its day count or the host date. */
+    static long calibratedTime(long current, long dayTime) {
+        long target = initialTime(dateTime(current).toLocalDate(), dayTime);
+        // Compare across midnight too: at 00:05 a sky reading of 23:55 is ten minutes behind.
+        long backward = Math.floorMod(current - target, (long) DAY_MILLIS);
+        return backward < BACKWARD_LIMIT ? current - backward : current + (DAY_MILLIS - backward);
+    }
+
+    static long offset(long gameTick, long epochMillis) {
+        return epochMillis - gameTick * MILLIS_PER_TICK;
+    }
+
+    static long at(long offset, long gameTick) {
+        return offset + gameTick * MILLIS_PER_TICK;
+    }
+
+    static void publish(long millis) {
+        stamp = millis;
+    }
+
+    public static long millis() {
+        long value = stamp;
+        // Menus and tests outside a running world have no saved clock.
+        return value == Long.MIN_VALUE ? System.currentTimeMillis() : value;
+    }
+
+    static LocalDateTime dateTime(long millis) {
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZONE);
+    }
+
+    public static LocalDateTime now() {
+        return dateTime(millis());
+    }
+
+    public static LocalDate date() {
+        return now().toLocalDate();
+    }
+
+    public static LocalTime time() {
+        return now().toLocalTime();
+    }
+}

@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
@@ -60,6 +61,36 @@ final class DesignLayout {
 
     private ModularUI build() {
         var window = new EditorWindow(() -> root = new DesignWorkspace(this));
+        // Let LDLib lay out the editor and its dock targets inside the glass at native scale.
+        int rim = 8;
+        var monitor = new UIElement();
+        monitor.layout(
+                l ->
+                        l.widthPercent(100)
+                                .heightPercent(100)
+                                .paddingAll(rim)
+                                .paddingBottom(rim + rim / 2));
+        monitor.style(
+                s ->
+                        s.backgroundTexture(
+                                (g, mx, my, x, y, w, h, tick) -> {
+                                    int rw = Math.round(w), rh = Math.round(h);
+                                    int drawRim =
+                                            Math.max(
+                                                    0,
+                                                    Math.min(
+                                                            rim,
+                                                            Math.min((rw - 1) / 2, (rh - 1) / 3)));
+                                    new ComputerSkin.Monitor(
+                                                    Math.round(x) + drawRim,
+                                                    Math.round(y) + drawRim,
+                                                    Math.max(1, rw - 2 * drawRim),
+                                                    Math.max(1, rh - 2 * drawRim - drawRim / 2),
+                                                    1,
+                                                    drawRim)
+                                            .draw(g);
+                                }));
+        monitor.addChild(window);
         root.modes.shortcuts(window);
         library.install();
         trialPanel.install();
@@ -100,7 +131,7 @@ final class DesignLayout {
                 tree.layout(l -> l.flex(1).widthPercent(100)));
         root.addEventListener(UIEvents.TICK, e -> tick());
         return ModularUI.of(
-                        UI.of(window, com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager.GDP),
+                        UI.of(monitor, com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager.GDP),
                         player)
                 .shouldCloseOnKeyInventory(false);
     }
@@ -218,7 +249,7 @@ final class DesignLayout {
                     root.modes.go(DesignModes.Mode.STATION);
                     update =
                             new InterlockingProject(
-                                    snapshot.project().sheets,
+                                    snapshot.project().available,
                                     DesignFiles.decodeEdits(DesignFiles.edits(project.edits)));
                     report = project.diff(update);
                     desk.open(new StationDiff(update));
@@ -278,7 +309,7 @@ final class DesignLayout {
         if (waiting && DesignMenu.VIEW.failed(DesignMenu.VIEW_ID)) {
             waiting = false;
             status("接收工程失败");
-            panel.error("接收工程失败", "请重新打开工程或重新导入图册");
+            panel.error("接收工程失败", "请重新打开工程或重新导入扫描件");
         }
         if (project != null) browser.highlight();
         if (dirtyTree || dirtyInspector) library.refreshMap();
@@ -313,6 +344,10 @@ final class DesignLayout {
 
     void cancelSurvey() {
         ask(CANCEL, "");
+    }
+
+    void diagnose(java.util.UUID id) {
+        attempt(() -> ask(DesignApplication.Operation.DIAGNOSE, id.toString()));
     }
 
     private void ask(DesignApplication.Operation op, String name) {
@@ -356,8 +391,8 @@ final class DesignLayout {
     }
 
     String primary() {
-        if (project.edits.draft == null && !project.station.data.area.isEmpty())
-            return project.station.data.area;
+        if (project.edits.draft == null && !project.station.data.managedAreas.isEmpty())
+            return project.station.data.managedAreas.getFirst().toString();
         return project.edits.draft == null
                 ? project.plan.of(Kind.AREA).getFirst()
                 : CombinationTemplate.SELF;
@@ -494,7 +529,7 @@ final class DesignLayout {
 
     private void writable() {
         if (waiting || update != null) throw new IllegalArgumentException("请先完成工作盘操作");
-        if (readOnly()) throw new IllegalArgumentException("只读模板，请另存到个人库");
+        if (readOnly()) throw new IllegalArgumentException("只读模板，请另存到本机库");
     }
 
     void edit(Runnable action) {
@@ -710,7 +745,7 @@ final class DesignLayout {
         dropdown.setDisplay(!browse && project.edits.draft == null);
         search.setDisplay(!browse);
         if (browse) {
-            item(tree, "从手中图册新建", this::importAtlas);
+            item(tree, "从所选扫描件新建", this::importAtlas);
             for (String s : files) item(tree, s, () -> ask(OPEN, s));
             if (project != null)
                 item(
@@ -794,11 +829,7 @@ final class DesignLayout {
                                                             || p.enabledRoutes.contains(r.id())))
                             .count();
             boolean station =
-                    p.sheets.stream()
-                            .anyMatch(
-                                    sheet ->
-                                            sheet.id().toString().equals(id)
-                                                    && sheet.stationId() != null);
+                    p.plan.areaKinds.get(id) == AreaKind.STATION;
             label(station ? count + " 条进路" : count + " 个闭塞分区");
             if (root.modes.active() == DesignModes.Mode.DESIGN) button("新建总线", wiring::create);
             button(station ? "查看进路" : "查看闭塞分区", () -> filter(station ? Kind.ROUTE : Kind.BLOCK));

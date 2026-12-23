@@ -20,7 +20,13 @@ class RelayPlantTest {
         var p =
                 cn.kycraft.kuayue.interlocking.design.HistoricalDesignFixture.read(
                         NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
-        var panel = Td5Layout.generate(p.sheets.getFirst(), p.plan, p.edits.names, p.edits.paired);
+        var sheet = p.sheets.getFirst();
+        for (var g : sheet.map().gates)
+            if (g.entry() && g.terminal() == null)
+                CorridorFixtures.wire(sheet, g.number(), null);
+        var panel =
+                Td5Layout.generate(
+                        sheet, p.plan, p.edits.names, p.edits.paired, null, Map.of());
         p.edits.panels.put(panel.area(), panel);
         return new InterlockingProject(p.sheets, p.edits);
     }
@@ -191,7 +197,12 @@ class RelayPlantTest {
         plant.tick(35);
         assertEquals(Value.ON, plant.sim.inputs.get(button));
         plant.tick(36);
-        String dsa = Td5Layout.elementId(td.area(), td.area(), "西咽喉 DSA");
+        String dsa =
+                td.elements().entrySet().stream()
+                        .filter(e -> e.getValue().name().contains("DSA"))
+                        .map(Map.Entry::getKey)
+                        .findFirst()
+                        .orElseThrow();
         plant.actuate(dsa, td.elements().get(dsa), 36);
         assertEquals(Value.OFF, plant.sim.inputs.get(button));
         plant.link(a, b, true);

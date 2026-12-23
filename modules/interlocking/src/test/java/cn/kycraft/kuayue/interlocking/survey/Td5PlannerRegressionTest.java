@@ -24,9 +24,9 @@ class Td5PlannerRegressionTest {
         stock.path = List.of(new SurveyRails.Leg(main.edge(), 0, 60));
         doc.stocks.add(stock);
 
-        var plan = InterlockingPlan.build(List.of(doc));
+        var plan = InterlockingPlan.build(List.of(doc), null);
         String siteKey = plan.siteForNode(doc.dimension(), "fork");
-        var layout = Td5Layout.generate(doc, plan, Map.of(), Map.of());
+        var layout = Td5Layout.generate(doc, plan, Map.of(), Map.of(), null, Map.of());
         assertFalse(layout.junctions().isEmpty());
         assertTrue(
                 layout.junctions().stream()
@@ -70,7 +70,7 @@ class Td5PlannerRegressionTest {
                                 new Gate(r1.point(10), true, SignalKind.SHUNT)),
                         Set.of("e+>e+"));
         sheet.station("测站", "CZ");
-        var plan = InterlockingPlan.build(List.of(sheet.document));
+        var plan = InterlockingPlan.build(List.of(sheet.document), null);
         String siteKey = plan.siteForNode(sheet.document.dimension(), "cutA");
         assertTrue(siteKey.contains("/cut/"), siteKey);
         assertTrue(plan.devices.containsKey(InterlockingPlan.key("points/" + siteKey)));

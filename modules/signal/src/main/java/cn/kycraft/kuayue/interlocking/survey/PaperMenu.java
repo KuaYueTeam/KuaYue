@@ -24,7 +24,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 
-import org.jetbrains.annotations.Nullable;
+
 
 import java.util.*;
 
@@ -43,7 +43,6 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
         FIELD
     }
 
-    @Nullable private final SurveyDesignEditor designEditor;
     final Kind kind;
     final ItemStack owner;
     final SimpleContainer slots;
@@ -69,20 +68,15 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
     private boolean loading;
     private int page;
 
-    public static void register(@Nullable SurveyDesignEditor designEditor) {
+    public static void register() {
         PlayerUIMenuType.register(FIELD, p -> new PaperMenu(p, Kind.FIELD));
         PlayerUIMenuType.register(PLAN, p -> new PaperMenu(p, Kind.PLAN));
-        PlayerUIMenuType.register(ATLAS, p -> new PaperMenu(p, Kind.ATLAS, designEditor));
+        PlayerUIMenuType.register(ATLAS, p -> new PaperMenu(p, Kind.ATLAS));
         PlayerUIMenuType.register(PRINT, p -> new PaperMenu(p, Kind.PRINT));
         PlayerUIMenuType.register(DESK, p -> new PaperMenu(p, Kind.DESK));
     }
 
     PaperMenu(Player player, Kind kind) {
-        this(player, kind, null);
-    }
-
-    PaperMenu(Player player, Kind kind, @Nullable SurveyDesignEditor designEditor) {
-        this.designEditor = designEditor;
         this.kind = kind;
         if (player.level().isClientSide) {
             PaperArchive.VIEW.clear();
@@ -307,10 +301,6 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
             return;
         }
         if (kind == Kind.ATLAS) {
-            if (action.equals("design")) {
-                if (designEditor != null) designEditor.open(player);
-                return;
-            }
             if (action.equals("next")
                     || action.equals("prev")
                     || action.equals("addPage")
@@ -420,8 +410,9 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
         if (sheet.mode() == Mode.ROUTE) {
             if (sheet.document.selection.line == null) return "请先在平面图中放入正式线路卡";
             if (op.equals("routeChoice")) {
-                if (!arg.equals("up") && !arg.equals("down")) return "";
-                sheet.direction(arg.equals("up"));
+                var dir = RouteService.Direction.parse(arg);
+                if (dir == null) return "";
+                sheet.direction(dir);
                 remember(player, sheet);
                 return "已选线路径路";
             }
@@ -433,7 +424,6 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
             if (op.equals("automatic")) return sheet.restoreAutomatic();
             if (op.equals("cancel")) return sheet.cancelPreview();
             if (op.equals("removeVia")) return sheet.removeVia(point);
-            if (op.equals("increasing")) return sheet.toggleMileageDirection();
         }
         if (sheet.mode() == Mode.TRACK && op.equals("oneway")) {
             return "股道保存已测路径，方向由信号及所选径路解释";

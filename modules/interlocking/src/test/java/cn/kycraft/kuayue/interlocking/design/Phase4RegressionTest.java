@@ -17,10 +17,17 @@ class Phase4RegressionTest {
                 new InterlockingProject(
                         RelayPlantTest.station("清河列车进路").sheets, new InterlockingProject.Edits());
         for (String gate : source.station.ends.keySet()) {
-            source.station.data.uses.put(
-                    gate, StationDesign.Use.BOTH);
+
             source.station.configure(
-                    gate, new StationDesign.Profile(StationDesign.Block.FOUR, true, false));
+                    gate,
+                    new StationDesign.Profile(
+                            StationDesign.LineLayout.DOUBLE,
+                            StationDesign.Use.BOTH,
+                            StationDesign.BlockEquipment.AUTO_FOUR,
+                            StationDesign.Detection.TRACK_CIRCUIT,
+                            StationDesign.BlockMode.AUTOMATIC,
+                            true,
+                            false));
         }
         return Station6502.generate(source, Station6502Test.standardPacks()).project();
     }

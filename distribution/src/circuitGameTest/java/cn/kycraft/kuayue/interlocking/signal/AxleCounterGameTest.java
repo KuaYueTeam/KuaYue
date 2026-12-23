@@ -244,7 +244,7 @@ public class AxleCounterGameTest {
                                 System.out.println(
                                         "AXLE_COUNTER ghost outward=4 return=4; re-embodiment,"
                                                 + " opposite orientation and graph NBT verified");
-                                controls.release();
+                                NativeTestControls.controls(cart).release();
                                 SableTrainSpawner.remove(cart);
                                 level.removeBlock(block, false);
                                 level.removeBlock(block.south(), false);

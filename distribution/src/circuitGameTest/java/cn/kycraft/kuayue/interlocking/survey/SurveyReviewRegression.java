@@ -66,7 +66,7 @@ public final class SurveyReviewRegression {
         var first = StationSheet.of(items.get(1));
         var second = StationSheet.of(items.get(3));
         var joined = SheetMerge.merge(first, second, true);
-        var routes = joined.document.routes.stream().filter(r -> !r.service.up()).toList();
+        var routes = joined.document.routes.stream().filter(r -> r.service.direction() == RouteService.Direction.DOWN).toList();
         check(routes.size() == 2, "different intervals retain both routes");
         for (var source : List.of(first, second))
             check(
@@ -103,7 +103,7 @@ public final class SurveyReviewRegression {
         var network = new PaperNetwork(items);
         var visit =
                 network.visits.stream()
-                        .filter(v -> v.source().name().equals("东河") && !v.state().service.up())
+                        .filter(v -> v.source().name().equals("东河") && v.state().service.direction() == RouteService.Direction.DOWN)
                         .findFirst()
                         .orElseThrow();
         var before = network.mileage(visit).at(0);
@@ -146,37 +146,58 @@ public final class SurveyReviewRegression {
             for (var route : sheet.document.routes) {
                 route.mileage.clear();
                 route.references.clear();
-                route.decreasing = false;
             }
             sheet.save(copy);
             copies.add(copy);
         }
         var a = StationSheet.of(copies.get(0));
-        var route =
-                a.document.routes.stream().filter(r -> !r.service.up()).findFirst().orElseThrow();
-        var mark = add(route.mileage, new MileageMark());
-        mark.point = route.start().point;
+        var downA =
+                a.document.routes.stream()
+                        .filter(r -> r.service.direction() == RouteService.Direction.DOWN)
+                        .findFirst()
+                        .orElseThrow();
+        var mark = add(downA.mileage, new MileageMark());
+        mark.point = downA.start().point;
         mark.millimetres = 1_000_000L;
         a.save(copies.get(0));
         var b = StationSheet.of(copies.get(2));
-        var selected =
-                b.document.routes.stream().filter(r -> !r.service.up()).findFirst().orElseThrow();
-        var previous = new PaperNetwork(copies);
-        long entry = previous.mileage(new PaperNetwork.Visit(b, selected)).at(0).after();
-        selected.decreasing = true;
-        b.save(copies.get(2));
-        var changed = new PaperNetwork(copies).mileage(new PaperNetwork.Visit(b, selected));
+        var downB =
+                b.document.routes.stream()
+                        .filter(r -> r.service.direction() == RouteService.Direction.DOWN)
+                        .findFirst()
+                        .orElseThrow();
+        var downRead = new PaperNetwork(copies).mileage(new PaperNetwork.Visit(b, downB));
+        long downEntry = downRead.at(0).after();
         check(
-                Objects.equals(entry, changed.at(0).after()),
-                "downstream direction preserves upstream entry mileage");
+                Objects.equals(downEntry + 1000, downRead.at(1).after()),
+                "down direction strictly increases mileage after the shared entry");
+
+        // Fixed global convention: UP strictly decreases mileage (-1), leaving DOWN untouched.
+        var c = StationSheet.of(copies.get(4));
+        var upC =
+                c.document.routes.stream()
+                        .filter(r -> r.service.direction() == RouteService.Direction.UP)
+                        .findFirst()
+                        .orElseThrow();
+        var upMark = add(upC.mileage, new MileageMark());
+        upMark.point = upC.start().point;
+        upMark.millimetres = 2_000_000L;
+        c.save(copies.get(4));
+        var upB =
+                b.document.routes.stream()
+                        .filter(r -> r.service.direction() == RouteService.Direction.UP)
+                        .findFirst()
+                        .orElseThrow();
+        var upRead = new PaperNetwork(copies).mileage(new PaperNetwork.Visit(b, upB));
+        long upEntry = upRead.at(0).after();
         check(
-                Objects.equals(entry - 1000, changed.at(1).after()),
-                "new direction applies after the shared entry");
+                Objects.equals(upEntry - 1000, upRead.at(1).after()),
+                "up direction strictly decreases mileage after the shared entry");
         check(
                 PaperArchive.read(test.getLevel(), PaperArchive.id(copies.get(0)))
                         .orElseThrow()
                         .equals(a.document),
-                "downstream edit leaves upstream chart unchanged");
+                "upstream edit leaves independent chart unchanged");
     }
 
     private void rebind(List<ItemStack> items) {
@@ -255,13 +276,14 @@ public final class SurveyReviewRegression {
                         && (changed.visit(false).draft != null
                                 && !changed.visit(false).draft.preview.isEmpty()),
                 "field menu removes one waypoint in a preview while keeping adopted route");
-        new PaperMenu(player, PaperMenu.Kind.PLAN).action(player, "adopt", "");
+        changed.adopt();
+        changed.save(item);
         changed = StationSheet.of(item);
         check(
                 changed.visit(false).via().size() == before - 1
                         && !(changed.visit(false).draft != null)
                         && !pathOf(changed.visit(false)).isEmpty(),
-                "plan menu adopts the corrected route");
+                "drawing adopts the corrected route");
     }
 
     private PaperMenu fieldMenu(

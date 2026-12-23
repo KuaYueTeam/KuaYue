@@ -10,6 +10,15 @@ public final class Td5Wiring {
     private Td5Wiring() {}
 
     public static void connect(InterlockingProject project, Td5Layout board) {
-        StationWiring6502.connect(project, board, List.of(), Set.of());
+        StationWiring6502.connect(
+                project,
+                board,
+                java.util.Map.of(),
+                java.util.Map.of(),
+                java.util.Map.of(),
+                List.of(),
+                Set.of(),
+                java.util.Map.of(),
+                java.util.Map.of());
     }
 }

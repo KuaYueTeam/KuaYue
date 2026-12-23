@@ -25,10 +25,15 @@ class SurveyDocumentCodecTest {
                 new SurveyRails(
                         List.of(rail),
                         List.of(new Gate(rail.point(0), true, SignalKind.ENTRY)),
-                        Set.of("a"));
+                        List.of(),
+                        Set.of("a"),
+                        Map.of(),
+                        List.of(),
+                        List.of(new AxlePoint(rail.point(10), true, UUID.randomUUID())));
         d.seed = rail.point(20);
         var line = UUID.randomUUID();
-        d.lines.add(new Line(line, "测试线"));
+        var approval = UUID.randomUUID();
+        d.lines.add(new Line(line, "测试线上行", approval, "测试线批复"));
         var stock = new Stock();
         stock.name = "I股";
         stock.point = rail.point(50);
@@ -38,9 +43,8 @@ class SurveyDocumentCodecTest {
         stock.path = List.of(new Leg("edge", 20, 70));
         stock.alongTangent = true;
         d.stocks.add(stock);
-        var route = new Route(new RouteService(line, true, 2));
+        var route = new Route(new RouteService(line, RouteService.Direction.UP, 2));
         d.routes.add(route);
-        route.decreasing = false;
         route.adopted = new RoutePlan();
         route.adopted.start = new Waypoint(rail.point(0));
         route.adopted.end = new Waypoint(rail.point(100));
@@ -80,7 +84,7 @@ class SurveyDocumentCodecTest {
         d.selection.line = line;
         d.selection.route = route.id;
         d.selection.filter = line;
-        d.selection.up = true;
+        d.selection.direction = RouteService.Direction.UP;
         d.selection.pass = 2;
         d.selection.page = 7;
         d.selection.pageCount = 9;
@@ -92,8 +96,14 @@ class SurveyDocumentCodecTest {
     void completeDocumentAndDraftSurviveStorageRoundTrip() {
         var original = complete();
         var encoded = SurveyDocumentCodec.encode(original);
+        assertEquals(SurveyDocumentCodec.VERSION, encoded.getInt("Version"));
         var restored = SurveyDocumentCodec.decode(encoded);
         assertEquals(original, restored);
+        assertEquals(original.map.axleCounters, restored.map.axleCounters);
+        assertEquals(original.lines.getFirst().approvalId(), restored.lines.getFirst().approvalId());
+        assertEquals(
+                original.lines.getFirst().approvalName(),
+                restored.lines.getFirst().approvalName());
         assertEquals(original.hashCode(), restored.hashCode());
         restored.routes.getFirst().draft.via.clear();
         restored.routes.getFirst().references.getFirst().source.visit = null;

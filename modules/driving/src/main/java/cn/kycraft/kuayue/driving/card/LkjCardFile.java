@@ -13,18 +13,46 @@ public final class LkjCardFile {
     private LkjCardFile() {}
 
     public static WorkFiles read(Path path) throws IOException {
-        if (!Files.exists(path)) return new WorkFiles();
+        return LkjDataCodec.readFileArea(container(path));
+    }
+
+    private static net.minecraft.nbt.CompoundTag container(Path path) throws IOException {
+        if (!Files.exists(path)) return new net.minecraft.nbt.CompoundTag();
         long size = Files.size(path);
         if (size > MAX_CARD_BYTES)
             throw new IOException("Card container exceeds limit: " + size + " > " + MAX_CARD_BYTES);
-        return LkjDataCodec.readFileArea(LkjDataCodec.decompress(Files.readAllBytes(path)));
+        return LkjDataCodec.decompress(Files.readAllBytes(path));
+    }
+
+    public static DutyCard readDuty(Path path) throws IOException {
+        var tag = container(path);
+        return tag.contains("Duty") ? DutyCard.read(tag.getCompound("Duty")) : null;
+    }
+
+    public static void writeDuty(Path path, DutyCard duty) throws IOException {
+        var tag = container(path);
+        tag.put("Duty", duty.save());
+        commit(path, tag);
+    }
+
+    public static void erase(Path path) throws IOException {
+        commit(path, LkjDataCodec.writeFileArea(new WorkFiles()));
     }
 
     public static void write(Path path, WorkFiles files) throws IOException {
         long rawBytes = files.size();
         if (rawBytes > MAX_CARD_BYTES)
             throw new IOException("Card data exceeds limit: " + rawBytes + " > " + MAX_CARD_BYTES);
-        byte[] bytes = LkjDataCodec.compress(LkjDataCodec.writeFileArea(files));
+        var tag = container(path);
+        tag.put(
+                "files",
+                LkjDataCodec.writeFileArea(files)
+                        .getList("files", net.minecraft.nbt.Tag.TAG_COMPOUND));
+        commit(path, tag);
+    }
+
+    private static void commit(Path path, net.minecraft.nbt.CompoundTag tag) throws IOException {
+        byte[] bytes = LkjDataCodec.compress(tag);
         if (bytes.length > MAX_CARD_BYTES)
             throw new IOException(
                     "Compressed card container exceeds limit: "

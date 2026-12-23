@@ -44,18 +44,18 @@ class LkjMonitorHostTest {
     }
 
     @Test
-    void runsWithoutAMenuAndWithdrawsOnlyItsOwnRequestAtTheExistingLimit() {
+    void unloadsWithoutAMenuAndWithdrawsOnlyItsOwnRequestAfterHysteresis() {
         var circuit = new TrainCircuitSystem(null);
         var host = configured(circuit, 40);
-        for (int tick = 0; tick < 20; tick++) host.accept(speed(40.01));
+        for (int tick = 0; tick < 20; tick++) host.accept(speed(38));
         assertEquals(20, host.cycles());
-        assertEquals(LkjMonitorHost.Status.BRAKING, host.status());
+        assertEquals(LkjMonitorHost.Status.MONITORING, host.status());
         assertTrue(circuit.resolve().tractionBlocked());
-        assertEquals(1, circuit.resolve().command().brakeD());
+        assertEquals(0, circuit.resolve().command().brakeD());
         assertFalse(circuit.resolve().emergency());
         var other = circuit.registerMonitor(UUID.randomUUID(), "independent request");
         other.drive(new TrainCircuitSystem.MonitorOutput(false, .4, false));
-        host.accept(speed(40));
+        host.accept(speed(37));
         assertEquals(LkjMonitorHost.Status.MONITORING, host.status());
         assertEquals(LkjMonitorHost.CLEAR, host.output());
         assertEquals(.4, circuit.resolve().command().brakeD());
@@ -79,11 +79,11 @@ class LkjMonitorHostTest {
         var circuit = new TrainCircuitSystem(null);
         var first = configured(circuit, 30);
         var second = configured(circuit, 40);
-        first.accept(speed(60));
-        second.accept(speed(60));
+        first.accept(speed(31));
+        second.accept(speed(38));
         circuit.setBypassed(first.id(), true);
         assertEquals(List.of(second.id()), circuit.resolve().activeMonitors());
-        second.accept(speed(40));
+        second.accept(speed(37));
         circuit.setBypassed(second.id(), true);
         second.close();
         assertTrue(circuit.resolve().activeMonitors().isEmpty());
@@ -94,7 +94,7 @@ class LkjMonitorHostTest {
         circuit.setBypassed(first.id(), false);
         assertTrue(circuit.resolve().controlled());
         second.connect(circuit);
-        second.accept(speed(40));
+        second.accept(speed(37));
         assertEquals(LkjMonitorHost.Status.MONITORING, second.status());
     }
 
@@ -150,5 +150,23 @@ class LkjMonitorHostTest {
         assertEquals(1, nextCircuit.resolve().command().brakeD());
         moved.accept(TrainSignalProvider.Input.unavailable());
         assertTrue(nextCircuit.resolve().emergency());
+    }
+
+    @Test
+    void invalidDutySwitchTagFallsBackSafelyToMain() {
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("DutySwitch", "CORRUPTED_VALUE");
+        var host = new LkjMonitorHost(UUID.randomUUID(), tag);
+        assertEquals(LkjMonitorHost.DutyPosition.MAIN, host.dutyPosition());
+
+        var intTag = new net.minecraft.nbt.CompoundTag();
+        intTag.putInt("DutySwitch", 99);
+        assertEquals(
+                LkjMonitorHost.DutyPosition.MAIN, LkjMonitorHost.parseDutyPosition(intTag));
+
+        var validTag = new net.minecraft.nbt.CompoundTag();
+        validTag.putString("DutySwitch", "ISOLATED");
+        assertEquals(
+                LkjMonitorHost.DutyPosition.ISOLATED, LkjMonitorHost.parseDutyPosition(validTag));
     }
 }

@@ -25,7 +25,10 @@ public final class AxleCounterBlockEntity extends SmartBlockEntity {
 
     public boolean resetCounter() {
         var c = counter();
-        if (c == null) return false;
+        if (c == null
+                || level instanceof net.minecraft.server.level.ServerLevel server
+                        && cn.kycraft.kuayue.interlocking.signal.line.TerminalLines.get(server)
+                                .inUse(c.id)) return false;
         c.reset();
         setChanged();
         return true;

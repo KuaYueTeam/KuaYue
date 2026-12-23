@@ -20,7 +20,7 @@ final class IntervalInference {
     private record Journey(Visit from, Visit to, List<Section> sections) {}
 
     private final Map<StationSheet, SurveyRails> maps;
-    private final Map<String, Gate> gates = new HashMap<>();
+    private final Map<String, Point> gates = new HashMap<>();
     private final Map<String, Set<UUID>> stations = new HashMap<>();
     private final Map<String, List<SheetMap>> sections = new HashMap<>();
     private final Map<Port, List<Visit>> arrivals = new HashMap<>();
@@ -31,11 +31,10 @@ final class IntervalInference {
         for (var entry : maps.entrySet()) {
             var sheet = entry.getKey();
             var chart = new SheetMap(sheet, entry.getValue());
-            for (var gate : chart.map.gates) {
-                if (!gate.boundary()) continue;
-                var key = gate.point().key();
+            for (var gate : chart.map.boundaries()) {
+                var key = gate.key();
                 gates.putIfAbsent(key, gate);
-                if (sheet.isStation() && gate.entry())
+                if (sheet.isStation() && chart.map.entryAt(gate))
                     stations.computeIfAbsent(key, k -> new HashSet<>()).add(sheet.id());
                 else if (!sheet.isStation()) {
                     var group = sections.computeIfAbsent(key, k -> new ArrayList<>());
@@ -58,7 +57,7 @@ final class IntervalInference {
         if (pin == null || pin.point == null) return null;
         var id = pin.point.key();
         var gate = gates.get(id);
-        if (gate == null || !PaperNetwork.matches(pin, gate.point()) || !leg.contains(pin.point))
+        if (gate == null || !PaperNetwork.matches(pin, gate) || !leg.contains(pin.point))
             return null;
         return new Port(id, leg.to() > leg.from());
     }
@@ -68,12 +67,11 @@ final class IntervalInference {
         for (var chart : sections.getOrDefault(from.gate, List.of())) {
             var start = pin(from, chart.map);
             var visited = new HashSet<String>();
-            for (var gate : chart.map.gates) {
-                if (!gate.boundary()
-                        || gate.point().key().equals(from.gate)
-                        || !visited.add(gate.point().key())) continue;
+            for (var gate : chart.map.boundaries()) {
+                if (gate.key().equals(from.gate)
+                        || !visited.add(gate.key())) continue;
                 for (boolean positive : List.of(false, true)) {
-                    var end = gate.point();
+                    var end = gate;
                     var path =
                             chart.map.shortest(
                                     List.of(start, end),
@@ -90,7 +88,7 @@ final class IntervalInference {
                                 new Section(
                                         chart.sheet,
                                         from,
-                                        new Port(gate.point().key(), positive),
+                                        new Port(gate.key(), positive),
                                         path,
                                         StationSheet.length(path.legs())));
                 }
@@ -181,12 +179,11 @@ final class IntervalInference {
     }
 
     private boolean matches(Located pin, Port port) {
-        return PaperNetwork.matches(pin, gates.get(port.gate).point());
+        return PaperNetwork.matches(pin, gates.get(port.gate));
     }
 
     private Point pin(Port port, SurveyRails map) {
-        return map.gates.stream()
-                .map(Gate::point)
+        return map.boundaries().stream()
                 .filter(p -> p.key().equals(port.gate))
                 .findFirst()
                 .orElseThrow();
@@ -261,7 +258,7 @@ final class IntervalInference {
                 network.addConflict(
                         network.lines.get(origin.state().service.line())
                                 + " "
-                                + (origin.state().service.up() ? "上行" : "下行")
+                                + (origin.state().service.direction().title)
                                 + " · "
                                 + origin.source().name()
                                 + " → "
@@ -297,7 +294,6 @@ final class IntervalInference {
                             || RouteSection.of(candidate.state())
                                     .map(section::matches)
                                     .orElse(false)) consumedAnnotations.add(candidate);
-                if (r.decreasing == null) r.decreasing = origin.state().decreasing;
                 r.adopted = new RoutePlan();
                 r.adopted.start = new Waypoint(pin(part.from, maps.get(part.sheet)));
                 r.adopted.end = new Waypoint(pin(part.to, maps.get(part.sheet)));
@@ -307,7 +303,7 @@ final class IntervalInference {
                                 + "/"
                                 + r.service.line()
                                 + "/"
-                                + r.service.up()
+                                + r.service.direction().name()
                                 + "/"
                                 + r.service.pass()
                                 + "/"

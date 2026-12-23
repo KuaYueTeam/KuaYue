@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.lattice.registration.lattice.equipment.DeviceContainerReg;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 
 import net.minecraft.core.*;
@@ -80,22 +81,19 @@ public final class CabBlock extends Block implements EntityBlock, IWrenchable, D
         if (!state.is(next.getBlock())
                 && !moving
                 && !level.isClientSide
-                && level.getBlockEntity(pos) instanceof DeviceContainerEntity container)
+                && level.getBlockEntity(pos) instanceof DeviceContainerEntity container) {
+            EquipmentBlock.detachFromCarrier(container);
             for (int slot = 0; slot < container.devices().size(); slot++)
                 net.minecraft.world.level.block.Block.popResource(
                         level, pos, container.devices().remove(slot));
+        }
         super.onRemove(state, level, pos, next, moving);
     }
 
     @Override
-    public int deviceSlots() {
-        return 4;
-    }
+    public DeviceContainerReg deviceLayout() { return LAYOUT; }
 
-    @Override
-    public DeviceType.Role deviceRole() {
-        return DeviceType.Role.INSTRUMENT;
-    }
+    public static final DeviceContainerReg LAYOUT = CabState.LAYOUT;
 
     @Override
     public boolean controls() {

@@ -24,6 +24,14 @@ public final class LkjConfig {
     public static final ModConfigSpec.DoubleValue SHUNTING_LIMIT = BUILDER
             .comment("Shunting speed limit in km/h.")
             .defineInRange("shuntingSpeedLimitKph", 40D, 1D, 120D);
+    private static final ModConfigSpec.DoubleValue SIDE = BUILDER
+            .comment("Ordinary diverging route ceiling in km/h. A lower compiled restriction still applies.")
+            .defineInRange("ordinarySideLimitKph", 45D, 1D, 200D);
+    private static final ModConfigSpec.DoubleValue FAST_SIDE = BUILDER
+            .comment("Flashing double-yellow diverging route ceiling in km/h.")
+            .defineInRange("flashingSideLimitKph", 80D, 1D, 200D);
+    public static double sideLimitKph(boolean flashing) { return value(flashing ? FAST_SIDE : SIDE); }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
     private LkjConfig() {}
 

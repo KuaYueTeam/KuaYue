@@ -15,44 +15,6 @@ import java.util.*;
 public final class LkjSurveyImport {
     private LkjSurveyImport() {}
 
-    public record Slot(UUID playerId, int slot, UUID documentId) {
-        public static Slot bind(ServerPlayer player) {
-            // @TODO: Replacing with computer block
-            int slot = player.getInventory().selected;
-            var id = PaperArchive.id(player.getInventory().getItem(slot));
-            return new Slot(player.getUUID(), slot, id);
-        }
-
-        public List<SurveyDocument> read(ServerPlayer player) {
-            if (!playerId.equals(player.getUUID())
-                    || documentId == null
-                    || !documentId.equals(PaperArchive.id(player.getInventory().getItem(slot))))
-                throw new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
-                        net.minecraft.network.chat.Component.translatable(
-                                "workspace.kuayue.error.survey_slot_invalid"));
-            var result = new ArrayList<SurveyDocument>();
-            var doc =
-                    PaperArchive.read(player.serverLevel(), documentId)
-                            .orElseThrow(() -> new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
-                                                    net.minecraft.network.chat.Component
-                                                            .translatable(
-                                                                    "workspace.kuayue.error.survey_unreadable")));
-            if (doc.map() != null) result.add(doc);
-            for (var item :
-                    PaperArchive.contents(player.serverLevel(), documentId).orElse(List.of())) {
-                var id = PaperArchive.id(item);
-                if (id != null)
-                    PaperArchive.read(player.serverLevel(), id)
-                            .filter(d -> d.map() != null)
-                            .ifPresent(result::add);
-            }
-            if (result.isEmpty()) throw new cn.kycraft.kuayue.driving.data.LkjWorkspace.Failure(
-                        net.minecraft.network.chat.Component.translatable(
-                                "workspace.kuayue.error.survey_empty"));
-            return List.copyOf(result);
-        }
-    }
-
     public record ImportOption(UUID id, UUID lineId, String lineName, LineDirection direction,
             UUID startStationId, String startStationName, UUID endStationId, String endStationName,
             String pathName, double length) {}
@@ -91,7 +53,7 @@ public final class LkjSurveyImport {
                             .collect(java.util.stream.Collectors.joining()))
                     .collect(java.util.stream.Collectors.joining(" → "));
             result.add(new Candidate(new ImportOption(stable(identity), lineId, line,
-                    first.source().service().up() ? LineDirection.UP : LineDirection.DOWN,
+                    first.source().service().direction() == cn.kycraft.kuayue.interlocking.survey.RouteService.Direction.UP ? LineDirection.UP : LineDirection.DOWN,
                     first.document().stationId(), stations.getFirst(), last.document().stationId(),
                     stations.getLast(), via + intervalDescription(chain), chain.stream().mapToDouble(p -> StationSheet.length(p.source().path())).sum()),
                     List.copyOf(chain)));
@@ -99,17 +61,24 @@ public final class LkjSurveyImport {
         }
         for (var next : available) {
             if (chain.stream().anyMatch(p -> p.source().id().equals(next.source().id()))) continue;
-            if (!first.source().service().line().equals(next.source().service().line())
-                    || first.source().service().up() != next.source().service().up()) continue;
-            if (!last.document().dimension().equals(next.document().dimension())
-                    || !PaperNetwork.matches(last.source().endPoint(), next.source().startPoint())) continue;
-            var outgoing = last.source().path().getLast();
-            var incoming = next.source().path().getFirst();
-            if ((outgoing.to() > outgoing.from()) != (incoming.to() > incoming.from())) continue;
+            if (!connects(last, next)) continue;
             chain.add(next);
             collect(available, chain, result);
             chain.removeLast();
         }
+    }
+
+    static boolean connects(Part last, Part next) {
+        return SurveySnapshots.connects(last, next);
+    }
+
+    static SurveyRails.Rail railFor(RailwaySnapshot.Area doc, SurveyRails.Leg leg) {
+        double from = Math.min(leg.from(), leg.to());
+        double to = Math.max(leg.from(), leg.to());
+        return doc.map().rails.stream()
+                .filter(r -> r.edge().equals(leg.edge()) && r.lo() <= from + 1e-6 && r.hi() >= to - 1e-6)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("测绘径路缺少轨段: " + leg.edge()));
     }
 
     private static String intervalDescription(List<Part> parts) {
@@ -227,26 +196,7 @@ public final class LkjSurveyImport {
                 double length = StationSheet.length(source.path()), cursor = 0;
                 net.minecraft.world.phys.Vec3 last = null;
                 for (var leg : source.path()) {
-                    var rail =
-                            doc.map().rails.stream()
-                                    .filter(
-                                            r ->
-                                                    r.edge().equals(leg.edge())
-                                                            && r.lo()
-                                                                    <= Math.min(
-                                                                                    leg.from(),
-                                                                                    leg.to())
-                                                                            + 1e-6
-                                                            && r.hi()
-                                                                    >= Math.max(
-                                                                                    leg.from(),
-                                                                                    leg.to())
-                                                                            - 1e-6)
-                                    .findFirst()
-                                    .orElseThrow(
-                                            () ->
-                                                    new IllegalArgumentException(
-                                                            "测绘径路缺少轨段: " + leg.edge()));
+                    var rail = railFor(doc, leg);
                     var from = rail.xyz(leg.from());
                     if (last != null && last.distanceTo(from) > 0.05)
                         throw new IllegalArgumentException("测绘径路不连续: " + source.id());
@@ -373,7 +323,7 @@ public final class LkjSurveyImport {
                                 routes.size() + 1,
                                 line
                                         + " · "
-                                        + (source.service().up() ? "上行" : "下行")
+                                        + source.service().direction().title
                                         + " #"
                                         + (source.service().pass() + 1),
                                 length,
@@ -480,12 +430,15 @@ public final class LkjSurveyImport {
         var curves = new ArrayList<Curve>();
         var facilities = new ArrayList<Facility>();
         var corrections = new ArrayList<Correction>();
+        record Span(double start, double end, int sign) {}
+        var spans = new ArrayList<Span>();
         double length = 0;
         Double boundaryCalibration = null;
         for (var route : chosen) {
             final double offset = length;
             var source = documents.stream().flatMap(d -> d.routes().stream())
                     .filter(r -> r.id().equals(route.id())).findFirst().orElseThrow();
+            spans.add(new Span(offset, offset + route.length(), source.service().direction().sign));
             mileageBreaks(source).forEach(at -> explicitMileageBreaks.add(offset + at));
             double firstMapped = route.mileage().isEmpty() ? route.length() : route.mileage().getFirst().from();
             if (firstMapped > 0 && (boundaryCalibration != null || !mileage.isEmpty())) {
@@ -493,7 +446,7 @@ public final class LkjSurveyImport {
                 if (boundaryCalibration != null || Math.abs(prior.to() - offset) < 1e-6) {
                     double kilometre = boundaryCalibration != null ? boundaryCalibration
                             : prior.kilometreAtFrom() + (prior.to() - prior.from()) * prior.sign() / 1000;
-                    mileage.add(new Mileage(offset, offset + firstMapped, kilometre, source.decreasing() ? -1 : 1));
+                    mileage.add(new Mileage(offset, offset + firstMapped, kilometre, source.service().direction().sign));
                 }
             }
             route.mileage()
@@ -610,6 +563,22 @@ public final class LkjSurveyImport {
                 if (reading != null) boundaryCalibration = reading / 1_000_000d;
             }
             length += route.length();
+        }
+        if (!mileage.isEmpty() && mileage.getFirst().from() > 1e-6) {
+            double cursor = mileage.getFirst().from();
+            double km = mileage.getFirst().kilometreAtFrom();
+            var prefix = new ArrayList<Mileage>();
+            for (int i = spans.size() - 1; i >= 0 && cursor > 1e-6; i--) {
+                var span = spans.get(i);
+                if (span.start() >= cursor - 1e-6) continue;
+                double hi = Math.min(cursor, span.end());
+                double lo = span.start();
+                km -= (hi - lo) * span.sign() / 1000d;
+                prefix.add(new Mileage(lo, hi, km, span.sign()));
+                cursor = lo;
+            }
+            Collections.reverse(prefix);
+            mileage.addAll(0, prefix);
         }
         var routes = new ArrayList<>(project.routes());
         routes.add(

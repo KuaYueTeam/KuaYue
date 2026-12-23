@@ -80,10 +80,10 @@ public final class PaperMileage {
     final int sign;
     private final Axis axis;
 
-    PaperMileage(List<Calibration> marks, boolean decreasing, Axis axis) {
+    PaperMileage(List<Calibration> marks, int sign, Axis axis) {
         this.marks =
                 marks.stream().sorted(Comparator.comparingDouble(Calibration::distance)).toList();
-        this.sign = decreasing ? -1 : 1;
+        this.sign = sign < 0 ? -1 : 1;
         this.axis = axis;
     }
 
@@ -104,7 +104,7 @@ public final class PaperMileage {
                 calibration(r, path).stream()
                         .map(m -> new Calibration(axis.position(m.distance), m.mm))
                         .toList(),
-                r.decreasing(),
+                r.service.direction().sign,
                 axis);
     }
 

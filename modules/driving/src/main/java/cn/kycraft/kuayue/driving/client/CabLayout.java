@@ -79,8 +79,16 @@ public final class CabLayout {
     }
 
     public static void drawLkj(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve) {
+        drawLkj(g, v, curve, false);
+    }
+
+    static boolean cardHit(float x, float y) {
+        return x >= 256 && x < 268 && y >= 55 && y < 137;
+    }
+
+    static void drawLkj(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, boolean card) {
         rect(g, 0, 0, 256, HEIGHT, 0xff28292c);
-        LkjDisplay.draw(g, v, curve);
+        LkjDisplay.draw(g, v, curve, card);
         for (var k : KEYS) {
             atlas(
                     g,
@@ -94,6 +102,8 @@ public final class CabLayout {
                     k.w == 22 ? 44 : 38,
                     k.w == 22 ? 44 : 24,
                     256);
+            boolean release = k.action.equals("resetBreak") && v.route().brakes().releaseAllowed();
+            if (release) rect(g, k.x + 1, k.y + 1, k.w - 2, k.h - 2, 0xff57ff57);
             if (!k.digit.isEmpty()) {
                 text(g, k.label, k.x + 2, k.y + 2, 5, 2f / k.label.length(), 0, 0, 0xffeeeeee);
                 text(g, k.digit, k.x + 14, k.y + 7, 4, 1, 0, 0, 0xffffffff);
@@ -107,7 +117,7 @@ public final class CabLayout {
                         1,
                         0,
                         0,
-                        0xffeeeeee);
+                        release ? 0xff0000a8 : 0xffeeeeee);
             }
         }
     }

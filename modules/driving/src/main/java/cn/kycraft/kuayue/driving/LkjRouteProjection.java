@@ -42,7 +42,7 @@ public final class LkjRouteProjection {
                     List.of(),
                     0,
                     runtime == null ? Double.NaN : runtime.trainLengthMeters(),
-                    operating, error);
+                    operating, error, false, false, state.cabSignal(), state.brakes());
         var features = new ArrayList<Feature>();
         double origin = runtime.position();
         for (var signal : layers == null ? runtime.signals() : layers.signals())
@@ -128,7 +128,7 @@ public final class LkjRouteProjection {
                 runtime.trainLengthMeters(),
                 operating, error,
                 uniqueWindows && branchWindows == 1,
-                uniqueWindows && sidingWindows == 1);
+                uniqueWindows && sidingWindows == 1, state.cabSignal(), state.brakes());
     }
 
     private static boolean visible(double from, double to) {

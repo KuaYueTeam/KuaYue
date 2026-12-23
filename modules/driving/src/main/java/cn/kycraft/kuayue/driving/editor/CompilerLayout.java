@@ -4,6 +4,8 @@ import static cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.*;
 import static cn.kycraft.kuayue.driving.editor.CompilerPaint.*;
 import static cn.kycraft.kuayue.driving.editor.CompilerWidgets.*;
 
+import cn.kycraft.kuayue.client.ui.ComputerSkin;
+import cn.kycraft.kuayue.driving.client.OfficeIcon;
 import cn.kycraft.kuayue.driving.data.*;
 import cn.kycraft.kuayue.driving.data.LkjProjectEdits.*;
 
@@ -44,7 +46,7 @@ final class CompilerLayout {
     private static final int TREE_ROW_HEIGHT = 16, TREE_CENTER_Y = 8;
     private static final int TREE_GUIDE = 0xff6d6d6d;
     private final UIElement root = new UIElement(),
-            desktop = new cn.kycraft.kuayue.driving.client.render.SupersampledPanel("compiler");
+            desktop = new cn.kycraft.kuayue.client.ui.SupersampledPanel("compiler");
     private final UIElement tree = new ClippedPanel(),
             properties = new UIElement(),
             branchList = new ClippedPanel();
@@ -107,9 +109,11 @@ final class CompilerLayout {
                 root,
                 List.of(),
                 size -> {
-                    scale = Math.min(size.width / (float) WIDTH, size.height / (float) HEIGHT);
-                    offsetX = (size.width - WIDTH * scale) / 2;
-                    offsetY = (size.height - HEIGHT * scale) / 2;
+                    var screen = ComputerSkin.Monitor.fit(size.width, size.height, WIDTH, HEIGHT, false);
+                    scale = screen.scale();
+                    offsetX = screen.x();
+                    offsetY = screen.y();
+                    paint(root, p -> screen.draw(p.g));
                     desktop.layout(l -> l.left(offsetX).top(offsetY));
                     desktop.transform(t -> t.pivot(0, 0).scale(scale));
                     return size;
@@ -118,10 +122,9 @@ final class CompilerLayout {
 
     private void background(CompilerPaint p) {
         p.fill(0, 0, WIDTH, HEIGHT, FACE);
-        p.fill(0, 0, WIDTH, 20, WHITE);
-        p.fill(1306, 20, WIDTH - 1306, 19, WHITE);
-        CompilerGlyphs.APPLICATION.draw(p, 0, 0);
-        CompilerGlyphs.DOCUMENT.draw(p, 0, 21);
+        p.titleBar(1, 1, WIDTH - 2, 19);
+        OfficeIcon.APPLICATION.draw(p.g, 2, 2);
+        OfficeIcon.DOCUMENT.draw(p.g, 2, 22);
         p.text(
                 I18n.get("screen.kuayue.compiler.lkj_basic_data_editor_2000_version")
                         + CompilerReference.VERSION
@@ -129,9 +132,9 @@ final class CompilerLayout {
                         + project().name()
                         + "]"
                         + "",
-                20,
-                2,
-                BLACK);
+                22,
+                4,
+                WHITE);
         p.line(0, 40, WIDTH, SHADOW);
         p.line(0, 41, WIDTH, WHITE);
         p.line(0, 72, WIDTH, SHADOW);
@@ -182,75 +185,41 @@ final class CompilerLayout {
                     false,
                     () -> menuAction(menuIndex, label));
         }
-        button(
-                        desktop,
-                        "minimize",
-                        "",
-                        1226,
-                        0,
-                        45,
-                        20,
-                        false,
-                        () -> unavailable(I18n.get("screen.kuayue.compiler.minimize")))
-                .style(
-                        style ->
-                                style.overlayTexture(
-                                        texture(p -> CompilerGlyphs.MINIMIZE.draw(p, 14, 1))));
-        button(
-                        desktop,
-                        "maximize",
-                        "",
-                        1271,
-                        0,
-                        44,
-                        20,
-                        false,
-                        () -> unavailable(I18n.get("screen.kuayue.compiler.window_size")))
-                .style(
-                        style ->
-                                style.overlayTexture(
-                                        texture(p -> CompilerGlyphs.RESTORE.draw(p, 14, 1))));
-        button(
-                        desktop,
-                        "close",
-                        "",
-                        1315,
-                        0,
-                        40,
-                        20,
-                        false,
-                        () -> Minecraft.getInstance().screen.onClose())
-                .style(
-                        style ->
-                                style.overlayTexture(
-                                        texture(p -> CompilerGlyphs.CLOSE.draw(p, 17, 1))));
+        OfficeIcon[] buttons = {OfficeIcon.MINIMIZE, OfficeIcon.RESTORE, OfficeIcon.CLOSE};
+        for (int i = 0; i < buttons.length; i++) {
+            int index = i;
+            button(desktop, new String[]{"minimize","maximize","close"}[i], "",
+                    WIDTH - 59 + i * 19, 2, 17, 17, true, () -> {
+                        if (index == 2) Minecraft.getInstance().screen.onClose();
+                        else unavailable(I18n.get("screen.kuayue.compiler." + (index == 0 ? "minimize" : "window_size")));
+                    }).style(style -> style.overlayTexture(texture(p -> buttons[index].draw(p.g, 1, 1))));
+        }
         String[] documentActions = {
             I18n.get("screen.kuayue.compiler.minimize_document"),
             I18n.get("screen.kuayue.compiler.restore_document_window"),
             I18n.get("screen.kuayue.compiler.close_document")
         };
-        CompilerGlyphs.Glyph[] documentGlyphs = {
-            CompilerGlyphs.DOCUMENT_MINIMIZE,
-            CompilerGlyphs.DOCUMENT_RESTORE,
-            CompilerGlyphs.DOCUMENT_CLOSE
+        OfficeIcon[] documentGlyphs = {
+            OfficeIcon.MINIMIZE,
+            OfficeIcon.RESTORE,
+            OfficeIcon.CLOSE
         };
         for (int i = 0; i < documentGlyphs.length; i++) {
             int index = i;
-            // The reference capture ends partway through the last MDI button.
             button(
                             desktop,
                             "document_window_" + i,
                             "",
-                            1306 + 19 * i,
+                            1297 + 19 * i,
                             21,
-                            i == 2 ? 11 : 18,
                             18,
-                            false,
+                            18,
+                            true,
                             () -> unavailable(documentActions[index]))
                     .style(
                             style ->
                                     style.overlayTexture(
-                                            texture(p -> documentGlyphs[index].draw(p, 0, 0))));
+                                            texture(p -> documentGlyphs[index].draw(p.g, 1, 1))));
         }
     }
 
@@ -264,12 +233,12 @@ final class CompilerLayout {
         };
         int[] xs = {3, 28, 62, 92, 122};
         int[] glyphX = {3, 3, 4, 3, 4};
-        CompilerGlyphs.Glyph[] glyphs = {
-            CompilerGlyphs.OPEN,
-            CompilerGlyphs.SAVE,
-            CompilerGlyphs.CUT,
-            CompilerGlyphs.COPY,
-            CompilerGlyphs.PASTE
+        OfficeIcon[] glyphs = {
+            OfficeIcon.OPEN,
+            OfficeIcon.SAVE,
+            OfficeIcon.CUT,
+            OfficeIcon.COPY,
+            OfficeIcon.PASTE
         };
         for (int i = 0; i < 5; i++) {
             final int icon = i;
@@ -293,7 +262,7 @@ final class CompilerLayout {
                                 else unavailable(names[icon]);
                             });
             control.style(
-                    s -> s.overlayTexture(texture(p -> glyphs[icon].draw(p, glyphX[icon], 3))));
+                    s -> s.overlayTexture(texture(p -> glyphs[icon].draw(p.g, glyphX[icon], 3))));
         }
         var separators = new UIElement();
         at(desktop, separators, 0, 43, 150, 26);
@@ -594,9 +563,9 @@ final class CompilerLayout {
                         }
                         var glyph =
                                 item.journeyId.equals(journeyId) && item.direction == (down ? 1 : 0)
-                                        ? CompilerGlyphs.ACTIVE_BRANCH
-                                        : CompilerGlyphs.BRANCH;
-                        glyph.draw(p, item.direction < 0 ? 19 : 38, y);
+                                        ? OfficeIcon.ACTIVE_BRANCH
+                                        : OfficeIcon.BRANCH;
+                        glyph.draw(p.g, item.direction < 0 ? 19 : 38, y);
                         p.text(
                                 item.direction < 0
                                         ? item.route + I18n.get("screen.kuayue.compiler.journey_53")
@@ -673,13 +642,9 @@ final class CompilerLayout {
         paint(
                 bar,
                 p -> {
-                    p.fill(0, 0, 18, height, 0xfff5f5f5);
                     var scroll = geometry.get();
                     setOffset.accept(scroll.offset());
-                    int arrow = scroll.maximum() == 0 ? 0xffb0b0b0 : 0xff606060;
-                    p.arrow(5, 6, true, arrow);
-                    p.arrow(5, height - 10, false, arrow);
-                    p.fill(1, scroll.thumbTop(), 16, scroll.thumbHeight(), 0xffcdcdcd);
+                    p.scrollbar(height, scroll);
                 });
         bar.addEventListener(
                 UIEvents.MOUSE_DOWN,
@@ -916,13 +881,9 @@ final class CompilerLayout {
         paint(
                 bar,
                 p -> {
-                    p.fill(0, 0, 18, DOCK_HEIGHT - 22, 0xfff5f5f5);
                     var scroll = geometry.get();
                     setOffset.accept(scroll.offset());
-                    int arrow = scroll.maximum() == 0 ? 0xffb0b0b0 : 0xff606060;
-                    p.arrow(5, 6, true, arrow);
-                    p.arrow(5, DOCK_HEIGHT - 32, false, arrow);
-                    p.fill(1, scroll.thumbTop(), 16, scroll.thumbHeight(), 0xffcdcdcd);
+                    p.scrollbar(DOCK_HEIGHT - 22, scroll);
                 });
         bar.addEventListener(
                 UIEvents.MOUSE_DOWN,

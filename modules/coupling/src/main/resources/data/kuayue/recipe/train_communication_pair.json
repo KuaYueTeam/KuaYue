@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "kuayue:train_communication"
+    },
+    {
+      "item": "kuayue:train_communication"
+    },
+    {
+      "item": "minecraft:copper_ingot"
+    }
+  ],
+  "result": {
+    "id": "kuayue:train_communication_pair",
+    "count": 1
+  }
+}

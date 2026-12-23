@@ -18,6 +18,7 @@ final class Td5Planner {
     final String area;
     final SurveyRails map;
     final Map<String, String> names, paired;
+    final Map<String, BlockKind> blockModes;
     final List<SurveyDocument.Stock> stocks;
     final Map<String, Vec3> vertices = new LinkedHashMap<>();
     final Map<String, List<Rail>> edges = new LinkedHashMap<>(), adj = new LinkedHashMap<>();
@@ -35,7 +36,7 @@ final class Td5Planner {
     final Map<Rail, NavigableMap<Double, XY>> paths = new IdentityHashMap<>();
     final Vec3 axis, origin;
     final double center;
-    int width, height;
+    int width, height, blockRows;
 
     record Arm(Rail r, boolean fromA, String ref, double angle) {
         String in() {
@@ -95,13 +96,25 @@ final class Td5Planner {
             SurveyDocument doc,
             InterlockingPlan plan,
             Map<String, String> names,
-            Map<String, String> paired) {
+            Map<String, String> paired,
+            Map<String, BlockKind> blockModes) {
         this.doc = doc;
         this.area = doc.id().toString();
         this.plan = plan;
         this.map = doc.map();
         this.names = names;
         this.paired = paired;
+        this.blockModes = new LinkedHashMap<>();
+        if (blockModes != null)
+            blockModes.forEach(
+                    (gate, mode) -> {
+                        var dev = plan.devices.get(gate);
+                        if (mode != null
+                                && dev != null
+                                && area.equals(dev.area())
+                                && !plan.external.contains(gate))
+                            this.blockModes.put(gate, mode);
+                    });
         stocks = doc.stocks().stream().filter(s -> !s.pending()).toList();
         if (map.rails.isEmpty()) throw new Limit("图幅内没有测绘轨道");
         for (var r : map.rails) {
@@ -546,7 +559,13 @@ final class Td5Planner {
         var tiles = new Td5Tiles(this);
         tiles.arrange();
         var draw = new Td5Elements(this);
-        size(tiles, draw.racks());
+        int blockSlots = blockModes.size();
+        int minWidth = Math.max(draw.racks(), blockSlots * 8);
+        size(tiles, minWidth);
+        if (blockSlots > 0) {
+            blockRows = 4;
+            height += blockRows;
+        }
         tiles.route();
         return draw.finish();
     }

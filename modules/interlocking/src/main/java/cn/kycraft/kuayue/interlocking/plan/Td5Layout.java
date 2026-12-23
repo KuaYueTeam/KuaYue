@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.interlocking.plan;
 
-import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key;
@@ -118,6 +117,28 @@ public record Td5Layout(
         return key("td5/" + area + "/draw/" + name);
     }
 
+    public enum BlockKind {
+        SEMI,
+        D64_AUX,
+        STATION,
+        FB,
+        JB,
+        FB_MONITOR,
+        JB_MONITOR;
+
+        public boolean d64() {
+            return this == SEMI || this == D64_AUX || this == STATION;
+        }
+
+        public boolean send() {
+            return this == FB || this == FB_MONITOR;
+        }
+
+        public boolean axle() {
+            return this != SEMI && this != FB && this != JB;
+        }
+    }
+
     public static class Limit extends IllegalArgumentException {
         public Limit(String why) {
             super(why);
@@ -128,17 +149,10 @@ public record Td5Layout(
             SurveyDocument doc,
             InterlockingPlan plan,
             Map<String, String> names,
-            Map<String, String> paired) {
-        return generate(doc, plan, names, paired, null);
-    }
-
-    public static Td5Layout generate(
-            SurveyDocument doc,
-            InterlockingPlan plan,
-            Map<String, String> names,
             Map<String, String> paired,
-            Td5Layout previous) {
-        var next = new Td5Planner(doc, plan, names, paired).generate();
+            Td5Layout previous,
+            Map<String, BlockKind> blockModes) {
+        var next = new Td5Planner(doc, plan, names, paired, blockModes).generate();
         if (previous != null && previous.area().equals(next.area())) {
             previous.elements.forEach(
                     (id, e) -> {

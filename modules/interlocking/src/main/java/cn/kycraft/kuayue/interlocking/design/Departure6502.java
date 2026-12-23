@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.survey.*;
 
-import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Way;
@@ -63,17 +62,20 @@ public final class Departure6502 {
             if (!reason.isEmpty())
                 throw new IllegalArgumentException(project.name(id) + " · " + reason);
         }
-        boolean auto = exits.stream().anyMatch(id -> station.profile(id).block().automatic());
+        boolean auto = exits.stream().anyMatch(id -> station.profile(id).equipment().automatic());
         boolean four =
                 exits.stream()
-                        .anyMatch(id -> station.profile(id).block() == StationDesign.Block.FOUR);
+                        .anyMatch(
+                                id ->
+                                        station.profile(id).equipment()
+                                                == StationDesign.BlockEquipment.AUTO_FOUR);
         Set<String> alternate = new LinkedHashSet<>(),
                 reverse = new LinkedHashSet<>(),
                 indicate = new LinkedHashSet<>();
         var groups = new LinkedHashMap<Boolean, List<String>>();
         for (var id : exits) {
             var profile = station.profile(id);
-            boolean secondary = !profile.block().automatic() && (auto || profile.minor());
+            boolean secondary = !profile.equipment().automatic() && (auto || profile.minor());
             groups.computeIfAbsent(secondary, k -> new ArrayList<>()).add(id);
             if (station.use(id) == StationDesign.Use.IN) reverse.add(id);
         }
@@ -101,8 +103,12 @@ public final class Departure6502 {
                             + indicate.size()
                             + " 方向 "
                             + names(indicate));
+        boolean hasYellow = lamps.stream().anyMatch(l -> l.startsWith("U"));
         return new Display(
-                four || exits.isEmpty() ? 4 : auto ? 3 : 2, alternate, reverse, indicate);
+                four || (exits.isEmpty() && hasYellow) ? 4 : auto ? 3 : 2,
+                alternate,
+                reverse,
+                indicate);
     }
 
     private String names(Collection<String> ids) {

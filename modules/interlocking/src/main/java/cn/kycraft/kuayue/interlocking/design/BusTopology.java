@@ -17,6 +17,7 @@ public final class BusTopology {
     private record Half(String site, String leg) {}
 
     public final Map<String, Map<String, Leg>> sites = new LinkedHashMap<>();
+    private final Map<String, List<Leg>> approaches = new HashMap<>();
     private final Map<String, Leg> byLeg = new LinkedHashMap<>();
     private final Map<Half, Half> rail = new LinkedHashMap<>();
     private final InterlockingPlan plan;
@@ -34,6 +35,21 @@ public final class BusTopology {
                     add(id, edge.a(), edge.rail(), "+", a, line.get(1), mid);
                     add(id, edge.b(), edge.rail(), "-", b, line.get(line.size() - 2), mid);
                 });
+        // A station bus stops at its entry. The adjoining interval still supplies
+        // actual approach measurements, even when both sheets share one office.
+        p.signals.forEach((id, gate) -> {
+            if (!gate.entry()) return;
+            var site = p.sites.get(id);
+            var legs = sites.get(site);
+            if (legs == null) return;
+            var outside = legs.values().stream()
+                    .filter(l -> p.areaKinds.get(p.spans.get(l.span()).area()) == InterlockingPlan.AreaKind.INTERVAL)
+                    .toList();
+            if (outside.isEmpty()) return;
+            approaches.put(site, outside);
+            if (p.areaKinds.get(p.devices.get(id).area()) == InterlockingPlan.AreaKind.STATION)
+                for (var leg : outside) legs.remove(leg.id());
+        });
         for (var legs : sites.values()) {
             var sorted = new ArrayList<>(legs.values());
             sorted.sort(
@@ -61,6 +77,10 @@ public final class BusTopology {
 
     public Map<String, Leg> legs(String site) {
         return sites.getOrDefault(site, Map.of());
+    }
+
+    List<Leg> approaches(String site) {
+        return approaches.getOrDefault(site, List.of());
     }
 
     public String description(InterlockingProject p, String site, String leg) {

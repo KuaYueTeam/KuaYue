@@ -1,0 +1,16 @@
+{
+  "loader": "neoforge:obj",
+  "model": "kuayue:models/block/fittings/train_communication.obj",
+  "flip_v": true,
+  "automatic_culling": false,
+  "visibility": {
+    "mount": false,
+    "covered": false,
+    "raised": false,
+    "lead": false
+  },
+  "textures": {
+    "band": "minecraft:block/green_concrete",
+    "particle": "minecraft:block/polished_deepslate"
+  }
+}

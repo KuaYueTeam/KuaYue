@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.driving.workspace;
 
 import cn.kycraft.kuayue.driving.data.*;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport.ImportOption;
+import cn.kycraft.kuayue.driving.survey.NoticeSurvey;
 
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -137,6 +138,37 @@ public final class LkjWorkspaceCodec {
             options.add(item);
         }
         tag.put("options", options);
+        var rows = new ListTag();
+        view.dutyRows().forEach(s -> rows.add(StringTag.valueOf(s)));
+        tag.put("duty", rows);
+        if (view.chart() != null) tag.put("surveyChart", writeChart(view.chart()));
+        return tag;
+    }
+
+    public static CompoundTag writeChart(NoticeSurvey.Chart chart) {
+        var tag = new CompoundTag();
+        // Keep the survey polylines compact. Never send the complete atlas or drawing NBT.
+        var path = new long[chart.path().size() * 3];
+        int i = 0;
+        for (var p : chart.path()) {
+            path[i++] = Double.doubleToLongBits(p.metres());
+            path[i++] = Double.doubleToLongBits(p.x());
+            path[i++] = Double.doubleToLongBits(p.z());
+        }
+        tag.putLongArray("chartPath", path);
+        var rails = new long[chart.rails().size() * 4];
+        i = 0;
+        for (var r : chart.rails()) {
+            rails[i++] = Double.doubleToLongBits(r.x());
+            rails[i++] = Double.doubleToLongBits(r.z());
+            rails[i++] = Double.doubleToLongBits(r.endX());
+            rails[i++] = Double.doubleToLongBits(r.endZ());
+        }
+        tag.putLongArray("chartRails", rails);
+        tag.put("chartRoute", LkjDataCodec.writeRoute(chart.route()));
+        var stations = new ListTag();
+        chart.stations().forEach(s -> stations.add(LkjDataCodec.writeStation(s)));
+        tag.put("chartStations", stations);
         return tag;
     }
 
@@ -176,7 +208,36 @@ public final class LkjWorkspaceCodec {
                 tag.getString("current"),
                 tag.getBoolean("busy"),
                 tag.getLong("cardBytes"),
-                List.copyOf(options));
+                List.copyOf(options),
+                tag.getList("duty", Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
+                tag.contains("surveyChart") ? readChart(tag.getCompound("surveyChart")) : null);
+    }
+
+    public static NoticeSurvey.Chart readChart(CompoundTag tag) {
+        var points = new ArrayList<NoticeSurvey.Point>();
+        var path = tag.getLongArray("chartPath");
+        for (int i = 0; i < path.length; i += 3)
+            points.add(
+                    new NoticeSurvey.Point(
+                            Double.longBitsToDouble(path[i]),
+                            Double.longBitsToDouble(path[i + 1]),
+                            Double.longBitsToDouble(path[i + 2])));
+        var rails = new ArrayList<NoticeSurvey.Stroke>();
+        var data = tag.getLongArray("chartRails");
+        for (int i = 0; i < data.length; i += 4)
+            rails.add(
+                    new NoticeSurvey.Stroke(
+                            Double.longBitsToDouble(data[i]),
+                            Double.longBitsToDouble(data[i + 1]),
+                            Double.longBitsToDouble(data[i + 2]),
+                            Double.longBitsToDouble(data[i + 3])));
+        return new NoticeSurvey.Chart(
+                LkjDataCodec.readRoute(tag.getCompound("chartRoute")),
+                tag.getList("chartStations", Tag.TAG_COMPOUND).stream()
+                        .map(t -> LkjDataCodec.readStation((CompoundTag) t))
+                        .toList(),
+                points,
+                rails);
     }
 
     private static ListTag writeFiles(List<LkjWorkspace.FileInfo> files) {

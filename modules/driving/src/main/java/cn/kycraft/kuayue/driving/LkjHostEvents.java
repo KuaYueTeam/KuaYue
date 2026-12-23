@@ -12,17 +12,35 @@ public final class LkjHostEvents {
 
     public enum Action {
         SETTINGS,
+        RELEASE_NOTICE,
         START,
         ENTER_SHUNTING,
         EXIT_SHUNTING,
         CORRECT,
         ROUTE_SELECTION,
-        RESTART
+        RESTART,
+        RELEASE_BRAKE
     }
 
     public record Request(
-            UUID requestId, UUID hostId, Action action, List<String> settings, int value,
-            Map<UUID, Integer> routeChoices) {
+            UUID requestId,
+            UUID hostId,
+            Action action,
+            List<String> settings,
+            int value,
+            Map<UUID, Integer> routeChoices,
+            cn.kycraft.kuayue.driving.card.DutyCard duty,
+            LkjNotices.Release release) {
+        public Request(
+                UUID requestId,
+                UUID hostId,
+                Action action,
+                List<String> settings,
+                int value,
+                Map<UUID, Integer> choices) {
+            this(requestId, hostId, action, settings, value, choices, null, null);
+        }
+
         public Request(UUID requestId, UUID hostId, Action action, List<String> settings, int value) {
             this(requestId, hostId, action, settings, value, Map.of());
         }
@@ -46,7 +64,33 @@ public final class LkjHostEvents {
             LkjMonitorHost.Status status,
             LkjRuntime.Snapshot runtime,
             String inputError,
-            Map<UUID, String> deviceErrors) {
+            Map<UUID, String> deviceErrors,
+            LkjCabSignal cabSignal, LkjBrakeLights brakes) implements CarriageEventBus.Readout {
+        @Override
+        public String readout() {
+            String mode =
+                    switch (status) {
+                        case OFFLINE -> "离线";
+                        case INPUT_UNAVAILABLE -> "输入无效";
+                        case CURVE_UNAVAILABLE -> "曲线无效";
+                        case MONITORING -> shunting ? "调车" : "监控";
+                        case BRAKING -> "制动";
+                        case FAULT -> "故障";
+                    };
+            String action =
+                    brakes.emergency()
+                            ? " 紧急"
+                            : brakes.service() ? " 常用" : brakes.unload() ? " 卸载" : "";
+            return mode + " " + (cabSignal == LkjCabSignal.NONE ? "掉码" : cabSignal.name()) + action;
+        }
+
+        public State(UUID hostId, UUID authorizedDisplayId, boolean shunting, boolean filesValid,
+                boolean inputValid, long startupSequence, double signedSpeed,
+                LkjMonitorHost.Status status, LkjRuntime.Snapshot runtime, String inputError,
+                Map<UUID, String> deviceErrors) {
+            this(hostId, authorizedDisplayId, shunting, filesValid, inputValid, startupSequence,
+                    signedSpeed, status, runtime, inputError, deviceErrors, LkjCabSignal.NONE, LkjBrakeLights.OFF);
+        }
         public State {
             deviceErrors = Map.copyOf(deviceErrors);
         }
@@ -58,13 +102,16 @@ public final class LkjHostEvents {
         }
     }
 
-    public record Initialization(UUID hostId, List<String> settings) {
+    public record Initialization(
+            UUID hostId, List<String> settings, LkjSettings.Confirmation confirmation) {
         public Initialization {
             settings = List.copyOf(settings);
         }
     }
 
     public record Curve(UUID hostId, LkjCurveInput input) {}
+
+    public record History(UUID hostId, LkjSpeedHistory.View view) {}
 
     public record Layers(
             UUID hostId, List<LkjRuntime.SignalView> signals, List<LkjRuntime.Mark> marks) {
@@ -73,6 +120,11 @@ public final class LkjHostEvents {
             marks = List.copyOf(marks);
         }
     }
+
+    public record Notices(UUID hostId, LkjNotices.View view, long unlockedUntil) {}
+
+    public static final CarriageEventBus.Type<Notices> NOTICES =
+            type("notices", Notices.class, true);
 
     public record Correction(UUID hostId, boolean accepted, String reason, long eventTick) {}
 
@@ -86,6 +138,8 @@ public final class LkjHostEvents {
             type("initialization", Initialization.class, true);
     public static final CarriageEventBus.Type<Layers> LAYERS = type("layers", Layers.class, true);
     public static final CarriageEventBus.Type<Curve> CURVE = type("curve", Curve.class, true);
+    public static final CarriageEventBus.Type<History> HISTORY =
+            type("history", History.class, true);
     public static final CarriageEventBus.Type<Correction> CORRECTION =
             type("correction", Correction.class, false);
     public static final CarriageEventBus.Type<Startup> STARTUP =

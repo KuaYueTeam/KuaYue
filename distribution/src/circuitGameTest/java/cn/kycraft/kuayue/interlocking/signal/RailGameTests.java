@@ -9,7 +9,12 @@ import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 public class RailGameTests {
     @SubscribeEvent
     public static void register(RegisterGameTestsEvent event) {
-        if ("1".equals(System.getenv("KUAYUE_DEVICE_TESTS"))) {
+        if ("1".equals(System.getenv("KUAYUE_CDS_TESTS"))) {
+            event.register(cn.kycraft.kuayue.driving.CarriageSystemGameTest.class);
+            event.register(CabPortGameTest.class);
+        }
+        if ("1".equals(System.getenv("KUAYUE_DEVICE_TESTS"))
+                || "1".equals(System.getenv("KUAYUE_CDS_TESTS"))) {
             event.register(cn.kycraft.kuayue.driving.DeviceItemsGameTest.class);
             event.register(cn.kycraft.kuayue.driving.WorkspaceMenuGameTest.class);
             event.register(cn.kycraft.kuayue.driving.MultiHostCarriageGameTest.class);
@@ -27,6 +32,7 @@ public class RailGameTests {
         }
         if ("1".equals(System.getenv("KUAYUE_SIGNAL_INSTALLATION_TESTS"))) {
             event.register(SignalInsulatorCoexistenceGameTest.class);
+            event.register(TrackCircuitTeardownCleanupGameTest.class);
             event.register(PassingSignalSurveyGameTest.class);
             return;
         }
@@ -78,7 +84,9 @@ public class RailGameTests {
         event.register(cn.kycraft.kuayue.interlocking.survey.MaintainerGameRegression.class);
         event.register(LineApprovalGameTest.class);
         event.register(StationPlanGameTest.class);
+        event.register(TerminalGameTest.class);
         event.register(SignalInsulatorCoexistenceGameTest.class);
+        event.register(TrackCircuitTeardownCleanupGameTest.class);
         event.register(PassingSignalSurveyGameTest.class);
         event.register(cn.kycraft.kuayue.interlocking.survey.AtlasPagesGameTest.class);
         if (mods.isLoaded("loconautics")) {

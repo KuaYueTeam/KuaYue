@@ -80,7 +80,7 @@ class LkjSavedIntervalsTest {
     }
     @Test void explicitCalibrationAtPaperEndGovernsNextPaperAndIsNeverMergedAway() {
         for(long millimetres:List.of(10_050_000L,30_000_000L)) {
-            var docs=papers(false);var source=docs.getFirst().routes.stream().filter(r -> !r.service().up()).findFirst().orElseThrow();
+            var docs=papers(false);var source=docs.getFirst().routes.stream().filter(r -> r.service().direction()==RouteService.Direction.DOWN).findFirst().orElseThrow();
             source.mileage.add(mark(source.endPoint(),millimetres));
             var project=LkjSurveyImportTest.append(LkjData.Project.empty("图幅接缝重标"),docs);
             var down=project.route(project.journeys().getFirst().downRouteId()).orElseThrow();

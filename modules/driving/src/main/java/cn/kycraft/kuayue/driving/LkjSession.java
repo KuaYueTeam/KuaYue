@@ -9,6 +9,17 @@ public final class LkjSession {
         SPECIAL
     }
 
+    // Existing button IDs 19..25 are used by physical displays and example controls.
+    public static final int DIRECTION_FOCUS = 26;
+
+    public static int fieldIndex(int focus) {
+        return focus == DIRECTION_FOCUS
+                ? LkjSettings.Field.DIRECTION.ordinal()
+                : focus >= 19 ? -1 : focus;
+    }
+
+    cn.kycraft.kuayue.driving.card.DutyCard duty;
+    int pendingCount = -1;
     public long epoch;
     public Page page = Page.MAIN;
 
@@ -19,9 +30,11 @@ public final class LkjSession {
                 + ":"
                 + selecting
                 + ":"
-                + panels.view().page()
+                + panels.notices.context()
                 + ":"
-                + panels.view().focus();
+                + panels.page()
+                + ":"
+                + panels.focus();
     }
 
     public final LkjPanels panels = new LkjPanels();
@@ -38,6 +51,15 @@ public final class LkjSession {
         "1.地面信号确认", "2.绿色许可证", "3.路         票", "4.转入20km/h限速模式", "5.货车特殊前行", "0.返回"
     };
 
+    void cardRemoved() {
+        if (duty == null || pendingCount >= 0) return;
+        duty = null;
+        page = Page.MAIN;
+        draft = new LkjSettings();
+        panels.open(LkjPanels.Page.MESSAGE);
+        panels.notice("IC 卡已拔出，请重新设定");
+    }
+
     public void key(String key, LkjState state) {
         if (panels.active()) {
             panels.key(key, speed);
@@ -45,6 +67,7 @@ public final class LkjSession {
         }
         if (page == Page.MAIN) {
             if (key.equals("settings")) {
+                duty = null;
                 draft = new LkjSettings(state.settings);
                 page = Page.SETTINGS;
             } else if (key.equals("query")) page = Page.QUERY;
@@ -92,7 +115,7 @@ public final class LkjSession {
             return;
         }
         var fields = LkjSettings.Field.values();
-        if (focus >= fields.length) {
+        if (fieldIndex(focus) < 0) {
             if (key.equals("confirm")) {
                 if (focus == 20) panels.open(LkjPanels.Page.SYSTEM_PASSWORD);
                 if (focus == 21) panels.open(LkjPanels.Page.CLOCK);
@@ -109,7 +132,7 @@ public final class LkjSession {
             else if (key.equals("up")) focus = 7;
             return;
         }
-        var field = fields[focus];
+        var field = fields[fieldIndex(focus)];
         if (selecting) {
             if (key.equals("confirm")) selecting = false;
             else if (key.equals("up") || key.equals("down")) {
@@ -128,17 +151,35 @@ public final class LkjSession {
             var value = draft.get(field);
             if (!value.isEmpty()) draft.set(field, value.substring(0, value.length() - 1));
         } else if (key.equals("down") || key.equals("confirm"))
-            focus = focus == 7 || focus == 11 || focus == 18 ? 24 : focus + 1;
+            focus =
+                    focus == 11
+                            ? DIRECTION_FOCUS
+                            : focus == 7 || focus == DIRECTION_FOCUS || focus == 18
+                                    ? 24
+                                    : focus + 1;
         else if (key.equals("up"))
-            focus = Math.max(focus == 8 || focus == 12 ? focus : 0, focus - 1);
+            focus =
+                    focus == DIRECTION_FOCUS
+                            ? 11
+                            : Math.max(focus == 8 || focus == 12 ? focus : 0, focus - 1);
         else if (key.equals("right"))
-            focus = focus < 8 ? Math.min(11, focus + 8) : focus < 12 ? focus + 4 : focus;
+            focus =
+                    focus == DIRECTION_FOCUS
+                            ? 16
+                            : focus == 4
+                                    ? DIRECTION_FOCUS
+                                    : focus < 8
+                                            ? Math.min(11, focus + 8)
+                                            : focus < 12 ? focus + 4 : focus;
         else if (key.equals("left"))
-            focus = focus >= 12 ? focus - 4 : focus >= 8 ? focus - 8 : focus;
+            focus =
+                    focus == DIRECTION_FOCUS
+                            ? 4
+                            : focus >= 12 ? focus - 4 : focus >= 8 ? focus - 8 : focus;
     }
 
     public void focus(int index) {
-        if (page == Page.SETTINGS && index >= 0 && index <= 25) {
+        if (page == Page.SETTINGS && index >= 0 && index <= DIRECTION_FOCUS) {
             focus = index;
             selecting = false;
         } else if (page == Page.QUERY && index >= 0 && index < QUERY.length

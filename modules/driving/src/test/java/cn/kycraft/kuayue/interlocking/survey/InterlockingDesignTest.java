@@ -18,7 +18,6 @@ import cn.kycraft.kuayue.interlocking.design.*;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 
-import net.minecraft.world.phys.Vec3;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,9 +88,9 @@ class InterlockingDesignTest {
         var docs = split();
         var a = docs.getLast();
         var b = docs.get(2);
-        var west = InterlockingPlan.build(List.of(a));
-        var east = InterlockingPlan.build(List.of(b));
-        var one = InterlockingPlan.build(List.of(a, b));
+        var west = InterlockingPlan.build(List.of(a), null);
+        var east = InterlockingPlan.build(List.of(b), null);
+        var one = InterlockingPlan.build(List.of(a, b), null);
         String id =
                 one.signals.entrySet().stream()
                         .filter(e -> e.getValue().division())
@@ -113,7 +112,7 @@ class InterlockingDesignTest {
         assertEquals(2, way.tracks().size());
         a.map = new SurveyRails(a.map.rails, a.map.gates, Set.of());
         b.map = new SurveyRails(b.map.rails, b.map.gates, Set.of());
-        assertEquals(1, InterlockingPlan.build(List.of(b, a)).of(Kind.TRACK).size());
+        assertEquals(1, InterlockingPlan.build(List.of(b, a), null).of(Kind.TRACK).size());
     }
 
 
@@ -267,7 +266,7 @@ class InterlockingDesignTest {
                         List.of(replacement, b.map.gates.getLast()),
                         b.map.insulators,
                         b.map.turns);
-        var plan = InterlockingPlan.build(docs);
+        var plan = InterlockingPlan.build(docs, null);
         assertEquals(1, plan.signals.values().stream().filter(Gate::division).count());
         var compiled = LkjSurveyImportTest.append(LkjData.Project.empty("替换分管"), docs);
         for (var route : compiled.routes())
@@ -778,14 +777,27 @@ class InterlockingDesignTest {
                         .findFirst()
                         .orElseThrow();
         p.station.configure(
-                known, new StationDesign.Profile(StationDesign.Block.FOUR, false, false));
+                known,
+                new StationDesign.Profile(
+                        StationDesign.LineLayout.DOUBLE,
+                        StationDesign.Use.BOTH,
+                        StationDesign.BlockEquipment.AUTO_FOUR,
+                        StationDesign.Detection.TRACK_CIRCUIT,
+                        StationDesign.BlockMode.AUTOMATIC,
+                        false,
+                        false));
         assertTrue(p.station.ends.get(known).interval().isEmpty());
         var partial = new InterlockingProject(List.of(docs.getFirst(), docs.getLast()), p.edits);
-        assertEquals(docs.getLast().id().toString(), partial.station.ends.get(known).interval());
-        assertTrue(partial.station.ends.get(known).neighbor().isEmpty());
+        assertTrue(partial.station.ends.get(known).interval().isEmpty());
         var complete = new InterlockingProject(docs, p.edits);
-        assertEquals(docs.get(1).id().toString(), complete.station.ends.get(known).neighbor());
-        assertEquals(StationDesign.Block.FOUR, complete.station.profile(known).block());
+        assertEquals(partial.station.ends.get(known), complete.station.ends.get(known));
+        assertEquals(
+                StationDesign.BlockEquipment.AUTO_FOUR,
+                complete.station.profile(known).equipment());
+        assertEquals(1, complete.plan.boundaries.get(known).size());
+        complete.station.data.managedAreas.add(docs.getLast().id());
+        complete.rebuild();
+        assertEquals(docs.getLast().id().toString(), complete.station.ends.get(known).interval());
         assertEquals(2, complete.plan.boundaries.get(known).size());
     }
 }

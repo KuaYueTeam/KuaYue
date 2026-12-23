@@ -1,5 +1,8 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.lattice.content.equipment.DeviceStack;
+import cn.kycraft.lattice.registration.lattice.equipment.DeviceReg;
+
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import com.mojang.authlib.GameProfile;
 
@@ -44,18 +47,18 @@ public final class DeviceItemsGameTest {
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
     public static void physicalBoardsPersistIdentityBytesAndSlotMoves(GameTestHelper h) {
-        var inventory = new DeviceInventory(7, DeviceType.Role.EQUIPMENT);
-        var item = MonitorModule.HOST_BOARD.toStack();
-        var id = DeviceItem.identity(item);
+        var inventory = new DeviceInventory(8, DeviceType.Role.EQUIPMENT);
+        var item = MonitorModule.HOST.get().asItem().getDefaultInstance();
+        var id = DeviceStack.identity(item);
         var state = new CompoundTag();
         state.putByteArray("Opaque", new byte[] {0, -1, 2, 3});
-        DeviceItem.state(item, state);
+        DeviceStack.state(item, state);
         inventory.insert(0, item);
-        inventory.insert(4, MonitorModule.CREATE_BOARD.toStack());
+        inventory.insert(4, MonitorModule.CREATE_BOX.get().asItem().getDefaultInstance());
         h.assertTrue(inventory.entries().size() == 2, "Multiple boards installed in one container");
         var tag = new CompoundTag();
         inventory.write(tag, h.getLevel().registryAccess());
-        var loaded = new DeviceInventory(7, DeviceType.Role.EQUIPMENT);
+        var loaded = new DeviceInventory(8, DeviceType.Role.EQUIPMENT);
         loaded.read(tag, h.getLevel().registryAccess());
         var removed = loaded.remove(0);
         loaded.insert(6, removed);
@@ -104,6 +107,17 @@ public final class DeviceItemsGameTest {
         be.devices().insert(2, MonitorModule.LKJ_DISPLAY.toStack());
         var p = player(h, "DeviceActions", pos);
         CabMenu.observe(p, pos, -1);
+        var observer = (CabMenu) ((ModularUIContainerMenu) p.containerMenu).uiHolder;
+        CabMenu.tick(new PlayerTickEvent.Post(p));
+        var readOnly = observer.view.instruments().getFirst();
+        observer.action(readOnly.id(), "settings", 0, readOnly.epoch(), 1);
+        CabMenu.tick(new PlayerTickEvent.Post(p));
+        h.assertTrue(
+                CirInstrument.view(observer.view.instruments().getFirst().data()).page()
+                        == CirSession.Page.MAIN,
+                "Observer must not issue device actions");
+        p.closeContainer();
+        CabMenu.openMaintenance(p, pos, -1);
         var menu = (CabMenu) ((ModularUIContainerMenu) p.containerMenu).uiHolder;
         CabMenu.tick(new PlayerTickEvent.Post(p));
         h.assertTrue(
@@ -161,7 +175,7 @@ public final class DeviceItemsGameTest {
         var p = player(h, "DeviceSlots", pos);
         p.setItemInHand(
                 net.minecraft.world.InteractionHand.MAIN_HAND,
-                MonitorModule.CREATE_BOARD.toStack());
+                MonitorModule.CREATE_BOX.get().asItem().getDefaultInstance());
         EquipmentMenu.open(p, pos);
         var menu = (EquipmentMenu) ((ModularUIContainerMenu) p.containerMenu).uiHolder;
         menu.action("slot", 0, null, 1);
@@ -182,7 +196,7 @@ public final class DeviceItemsGameTest {
         menu.action("slot", 0, id, 4);
         h.assertTrue(
                 be.devices().entries().isEmpty()
-                        && DeviceItem.identity(p.getInventory().getItem(1)).equals(id),
+                        && DeviceStack.identity(p.getInventory().getItem(1)).equals(id),
                 "Uninstall returns the same physical device");
         boolean rejected = false;
         try {
@@ -200,7 +214,7 @@ public final class DeviceItemsGameTest {
 
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
-    public static void stationaryObserversShareOneInstrumentAndReleaseIndependently(
+    public static void stationaryOperatorsShareOneInstrumentAndReleaseIndependently(
             GameTestHelper h) {
         var pos = h.absolutePos(new BlockPos(1, 2, 1));
         h.getLevel().setBlockAndUpdate(pos, CabModule.CAB.get().defaultBlockState());
@@ -208,8 +222,8 @@ public final class DeviceItemsGameTest {
         be.devices().insert(0, MonitorModule.CIR.toStack());
         var first = player(h, "FirstObserver", pos);
         var second = player(h, "SecondObserver", pos);
-        CabMenu.observe(first, pos, -1);
-        CabMenu.observe(second, pos, -1);
+        CabMenu.openMaintenance(first, pos, -1);
+        CabMenu.openMaintenance(second, pos, -1);
         var a = (CabMenu) ((ModularUIContainerMenu) first.containerMenu).uiHolder;
         var b = (CabMenu) ((ModularUIContainerMenu) second.containerMenu).uiHolder;
         CabMenu.tick(new PlayerTickEvent.Post(first));
@@ -221,7 +235,7 @@ public final class DeviceItemsGameTest {
         h.assertTrue(
                 CirInstrument.view(b.view.instruments().getFirst().data()).page()
                         == CirSession.Page.SETTINGS,
-                "Second observer sees shared state and cannot overwrite it with a stale epoch");
+                "Second operator sees shared state and cannot overwrite it with a stale epoch");
         first.closeContainer();
         var current = b.view.instruments().getFirst();
         b.action(current.id(), "cancel", 0, current.epoch(), 2);
@@ -255,11 +269,11 @@ public final class DeviceItemsGameTest {
             var item =
                     i == 0
                             ? MonitorModule.LKJ_DISPLAY.toStack()
-                            : MonitorModule.HOST_BOARD.toStack();
-            var id = DeviceItem.identity(item);
+                            : MonitorModule.HOST.get().asItem().getDefaultInstance();
+            var id = DeviceStack.identity(item);
             var data = new CompoundTag();
             data.putByteArray("Payload", new byte[] {1, -1, 7});
-            DeviceItem.state(item, data);
+            DeviceStack.state(item, data);
             container.devices().insert(0, item);
             h.getLevel().destroyBlock(pos, false);
             var drops =
@@ -272,14 +286,14 @@ public final class DeviceItemsGameTest {
                             .map(net.minecraft.world.entity.item.ItemEntity::getItem)
                             .filter(
                                     stack ->
-                                            stack.getItem() instanceof DeviceItem
-                                                    && DeviceItem.identity(stack).equals(id))
+                                            stack.getItem() instanceof DeviceReg.Carrier
+                                                    && DeviceStack.identity(stack).equals(id))
                             .toList();
             h.assertTrue(
                     same.size() == 1
                             && Arrays.equals(
                                     new byte[] {1, -1, 7},
-                                    DeviceItem.state(same.getFirst()).getByteArray("Payload")),
+                                    DeviceStack.state(same.getFirst()).getByteArray("Payload")),
                     "Breaking each enclosure drops its installed item exactly once with identity"
                             + " and data");
         }

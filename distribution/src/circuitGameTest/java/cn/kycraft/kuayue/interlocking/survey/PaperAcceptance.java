@@ -6,6 +6,10 @@ import static cn.kycraft.kuayue.interlocking.survey.SurveyDocument.*;
 import cn.kycraft.kuayue.interlocking.signal.SignalModule;
 
 import com.mojang.authlib.GameProfile;
+import com.simibubi.create.content.trains.track.*;
+import com.simibubi.create.content.trains.graph.TrackGraphLocation;
+import com.simibubi.create.content.trains.graph.TrackGraphHelper;
+import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -83,6 +87,17 @@ public class PaperAcceptance {
         return menu.getCarried();
     }
 
+    public static SurveyDocument terminalStation(
+            GameTestHelper helper,
+            BiFunction<Integer, Integer, BlockPos> rail,
+            int center,
+            String label) {
+        var form = new PaperAcceptance(helper, rail, id -> null, "站间外线试验");
+        var sheet = form.survey(label, label, center, 0);
+        form.field(sheet, Mark.TRACK, "1G", rail.apply(center, 0));
+        return StationSheet.of(sheet).snapshot();
+    }
+
     public static void run(
             GameTestHelper t,
             BiFunction<Integer, Integer, BlockPos> rail,
@@ -100,7 +115,76 @@ public class PaperAcceptance {
         return new PaperMenu(player, PaperMenu.Kind.PLAN);
     }
 
+    // These tests exercise PaperMenu's server-side field operations. The handheld
+    // stock and mainline tools have a separate, per-player SurveyDraft workflow.
+    private void fieldMenu(ItemStack stack, Mode mode, BlockPos pos, boolean menu) {
+        var level = player.serverLevel();
+        var state = level.getBlockState(pos);
+        var device =
+                level.getBlockEntity(pos) instanceof SmartBlockEntity be
+                        ? be.getBehaviour(TrackTargetingBehaviour.TYPE)
+                        : null;
+        var target = device == null ? null : device.getEdgePoint();
+        TrackGraphLocation loc = null;
+        if (device != null) loc = device.determineGraphLocation();
+        else if (state.getBlock() instanceof ITrackBlock track) {
+            var axis = track.getNearestTrackAxis(level, pos, state, player.getLookAngle());
+            loc =
+                    TrackGraphHelper.getGraphLocationAt(
+                            level, pos, axis.getSecond(), axis.getFirst());
+        }
+        if (loc == null) return;
+        var s = StationSheet.of(stack);
+        var point =
+                s.map()
+                        .rebind(
+                                CreateSurveyRails.point(loc),
+                                loc.graph
+                                        .getConnection(loc.edge.map(loc.graph::locateNode))
+                                        .getDirectionAt(loc.position));
+        if (point == null) return;
+        s.mode(mode);
+        PaperMenu.resume(player, s);
+        if (menu) {
+            s.save(stack);
+            PaperMenu.openField(
+                    player,
+                    new FieldTarget(
+                            RailRef.of(loc),
+                            point,
+                            target == null ? null : pos,
+                            target == null ? null : target.getType().getId().toString(),
+                            mode));
+        } else if (mode == Mode.ROUTE) {
+            var r = s.visit(false);
+            if (r != null && r.draft != null && !r.draft.preview.isEmpty()) s.adopt();
+            else
+                s.field(
+                        r == null || r.draft == null || r.draft.start == null
+                                ? Mark.START
+                                : Mark.END,
+                        loc,
+                        target,
+                        "",
+                        player.getLookAngle());
+            s.save(stack);
+        } else if (!s.document.stocks.isEmpty()) {
+            var stock = s.document.stocks.getLast();
+            s.field(Mark.EXTEND, loc, target, stock.name, player.getLookAngle());
+            s.save(stack);
+        }
+    }
+
     void click(ItemStack sheet, Mode mode, BlockPos pos, boolean sneak) {
+        interact(sheet, mode, pos, sneak, false);
+    }
+
+    void toolClick(ItemStack sheet, Mode mode, BlockPos pos, boolean sneak) {
+        interact(sheet, mode, pos, sneak, true);
+    }
+
+    private void interact(
+            ItemStack sheet, Mode mode, BlockPos pos, boolean sneak, boolean handheld) {
         if (player.containerMenu != player.inventoryMenu) player.closeContainer();
         player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
         var tool =
@@ -118,7 +202,9 @@ public class PaperAcceptance {
         player.setYRot(-90);
         player.setShiftKeyDown(sneak);
         var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
-        sheet.onItemUseFirst(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
+        if (!handheld && (mode == Mode.TRACK || mode == Mode.ROUTE))
+            fieldMenu(sheet, mode, pos, sneak);
+        else sheet.onItemUseFirst(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
         player.setShiftKeyDown(false);
     }
 
@@ -546,7 +632,7 @@ public class PaperAcceptance {
         check(!new PaperNetwork(List.of(a, PaperArchive.copy(a))).conflicts.isEmpty(), "同图两版入册标红");
         var v =
                 net.visits.stream()
-                        .filter(i -> i.sheet().name().equals("东河") && !i.route().service.up())
+                        .filter(i -> i.sheet().name().equals("东河") && i.route().service.direction() == RouteService.Direction.DOWN)
                         .findFirst()
                         .orElseThrow();
         check(

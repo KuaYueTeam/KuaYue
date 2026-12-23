@@ -15,7 +15,7 @@ class SurveyDraftTest {
         var stem = rail("stem","a","j",0,10); var left=rail("left","j","b",10,20); var right=rail("right","j","c",10,20);
         d.map=new SurveyRails(List.of(stem,left,right),List.of(new Gate(stem.point(0),false,SignalKind.EXIT),new Gate(left.point(10),true,SignalKind.EXIT),new Gate(right.point(10),true,SignalKind.EXIT)),Set.of("stem+>left+","stem+>right+"));
         var stock=new Stock();stock.name="I";stock.point=stem.point(5);stock.pins=List.of(stock.point);stock.path=List.of(new Leg("stem",0,10));d.stocks.add(stock);
-        var route=new Route(new RouteService(UUID.randomUUID(),false,0));route.adopted=new RoutePlan();route.adopted.path=List.copyOf(stock.path);var via=new Waypoint(stock.point);via.stock=stock.id;route.adopted.via.add(via);d.routes.add(route);
+        var route=new Route(new RouteService(UUID.randomUUID(),RouteService.Direction.DOWN,0));route.adopted=new RoutePlan();route.adopted.path=List.copyOf(stock.path);var via=new Waypoint(stock.point);via.stock=stock.id;route.adopted.via.add(via);d.routes.add(route);
         return d;
     }
     private static Rail rail(String edge,String a,String b,double x,double y) { return new Rail(edge,a,b,0,10,List.of(new Vec3(x,0,0),new Vec3(y,0,0))); }
@@ -58,7 +58,7 @@ class SurveyDraftTest {
         assertEquals(SurveyToolState.Action.SELECT,session.action);
     }
     @Test void mainlineConnectsChosenStockWithoutChoosingParallelShortestStock() {
-        var d=LkjStockImportTest.papers(180).getFirst();d.selection.line=d.lines.getFirst().id();d.selection.up=false;
+        var d=LkjStockImportTest.papers(180).getFirst();d.selection.line=d.lines.getFirst().id();d.selection.direction=RouteService.Direction.DOWN;
         var draft=SurveyDraft.mainline(d,at(d,"s0",90));var before=d.copy();
         draft.select(at(d,"join0",30));draft.select(at(d,"join1",10));
         assertTrue(draft.complete());var saved=draft.commit(d,"");assertEquals(before,d);
@@ -66,11 +66,11 @@ class SurveyDraftTest {
         assertTrue(route.path().stream().noneMatch(l->l.edge().equals("m0")));
     }
     @Test void incompleteMainlineCannotCommitAndOppositeServicesAreIndependent() {
-        var d=LkjStockImportTest.papers(180).getFirst();d.selection.line=d.lines.getFirst().id();d.selection.up=true;
+        var d=LkjStockImportTest.papers(180).getFirst();d.selection.line=d.lines.getFirst().id();d.selection.direction=RouteService.Direction.UP;
         var down=d.routes.getFirst().copy();var draft=SurveyDraft.mainline(d,at(d,"s0",90));
         assertThrows(IllegalArgumentException.class,()->draft.commit(d,""));
         draft.select(at(d,"join1",10));draft.select(at(d,"join0",30));
-        var saved=draft.commit(d,"");assertEquals(down,saved.document.routes.stream().filter(r->!r.service.up()).findFirst().orElseThrow());
+        var saved=draft.commit(d,"");assertEquals(down,saved.document.routes.stream().filter(r->r.service.direction()==RouteService.Direction.DOWN).findFirst().orElseThrow());
         assertEquals("join1",saved.visit(false).path().getFirst().edge());
     }
     @Test void ambiguousConnectionRequiresAnExplicitBranchRatherThanTheShortestPath() {

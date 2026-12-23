@@ -11,6 +11,9 @@ public interface WorkVolume extends AutoCloseable {
 
     void write(String path, byte[] bytes) throws IOException;
 
+    /** Relative file paths visible to this application on this disk. */
+    List<String> paths() throws IOException;
+
     List<WorkFiles.Entry> list(String directory) throws IOException;
 
     default List<WorkFiles.Meta> listMeta(String directory) throws IOException {
