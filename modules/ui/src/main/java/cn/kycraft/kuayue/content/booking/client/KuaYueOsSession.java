@@ -40,6 +40,7 @@ final class KuaYueOsSession {
             if (equals(EDITOR)) return Software.DMKF;
             if (equals(CARD)) return Software.THINKER;
             if (equals(DESIGN)) return Software.DESIGN;
+            if (equals(CBI)) return Software.CBI;
             if (equals(TIMETABLE)) return Software.TIMETABLE;
             return TICKET_PROGRAMS.contains(this) ? Software.TRS : null;
         }
@@ -118,13 +119,14 @@ final class KuaYueOsSession {
     static final Program CARD = professional("thinker", "跨越 IC 卡管理", 2);
     static final Program DESIGN = professional("design", "6502 联锁设计台", 3);
     static final Program SCANNER = professional("scanner", "扫描与打印", 4);
+    static final Program CBI = professional("cbi", "计算机联锁操表", 5);
     static final Program TIMETABLE = professional("timetable", "列车运行图编制", 6);
 
     private static final Set<Program> TICKET_PROGRAMS = Set.of(SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
             DATA_MAINTENANCE, GENERAL_QUERY, ROUTES, MONITOR, FLASH_REPORT, E_REPORTS, PLANS, TICKET_STOCK,
             FRONT_AUDIT, REVENUE, EMERGENCY);
 
-    static final List<Program> BUILT_INS = List.of(EDITOR, CARD, DESIGN, SCANNER, TIMETABLE, SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
+    static final List<Program> BUILT_INS = List.of(EDITOR, CARD, DESIGN, SCANNER, CBI, TIMETABLE, SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
             DATA_MAINTENANCE, GENERAL_QUERY, ROUTES, MONITOR, FLASH_REPORT, E_REPORTS,
             PLANS, TICKET_STOCK, FRONT_AUDIT, REVENUE, EMERGENCY, COMPUTER, RECYCLE, FILE_MANAGER, NOTEPAD, PAINT, WEB, CONTROL_PANEL, CMD, MESSENGER, MAIL, MINEFIELD, SNAKE);
 
@@ -197,6 +199,10 @@ final class KuaYueOsSession {
     }
 
     boolean usesMonitor() { return monitor != null; }
+    void usbCopyIn(String path) { if (monitor != null) monitor.request("usb_copy_in", path); }
+    void usbCopyOut(String path) { if (monitor != null) monitor.request("usb_copy_out", path); }
+    void usbDelete(String path) { if (monitor != null) monitor.request("usb_delete", path); }
+    void usbEject() { if (monitor != null) monitor.request("usb_eject", ""); }
 
     static String unquote(String value) {
         return value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")
@@ -355,6 +361,10 @@ final class KuaYueOsSession {
     }
 
     void openFile(KuaYueFiles.Entry entry) {
+        if (KuaYueFiles.isUsbEntry(entry.id())) {
+            if (entry.kind() == KuaYueFiles.Kind.DIRECTORY) openUtility(FILE_MANAGER, entry.id());
+            return;
+        }
         if (entry.kind() == KuaYueFiles.Kind.RAIL && monitor != null) {
             var path = entry.content();
             if (path.startsWith(ComputerNetwork.SCANS)) monitor.choose(path);

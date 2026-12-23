@@ -185,7 +185,26 @@ class Phase5CircuitRegressionTest {
         var z2 = zones.getLast().name();
         assertNotNull(elementByName(p, z1 + " JCA 挤岔切铃"));
         assertNotNull(elementByName(p, z1 + " JCJ 挤岔报警"));
-        assertNotNull(elementByName(p, z1 + " SGA 故障解锁"));
+        String area = p.station.managedStationAreas().getFirst();
+        assertFalse(
+                p.panelElements.values().stream()
+                        .anyMatch(e -> (z1 + " SGA 故障解锁").equals(e.name())),
+                "Legacy zone-wide SGA button must not exist");
+        var z1QTracks =
+                zones.getFirst().tracks().stream()
+                        .filter(
+                                t -> {
+                                    var d = p.plan.devices.get(t);
+                                    return d != null && d.kind() == InterlockingPlan.Kind.TRACK;
+                                })
+                        .toList();
+        assertFalse(z1QTracks.isEmpty());
+        for (var trackId : z1QTracks) {
+            String sgaId = Td5Layout.elementId(area, trackId, "SGA");
+            var el = p.panelElements.get(sgaId);
+            assertNotNull(el, "Missing per-section SGA for track " + trackId);
+            assertEquals(trackId, el.source());
+        }
         assertNotNull(elementByName(p, z1 + " 3' 3'"));
         assertNotNull(elementByName(p, z1 + " 30\" 30\""));
         assertNotNull(elementByName(p, z1 + " GDA 轨道停电"));

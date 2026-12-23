@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.kuayue.storage.UsbDrives;
 import cn.kycraft.kuayue.storage.Workstation;
 import cn.kycraft.kuayue.storage.Workstation.Software;
 import net.minecraft.core.BlockPos;
@@ -15,7 +16,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import java.io.*;
 import java.util.*;
 
-/** Clients choose an operation. Paths, software ownership and peripherals are resolved on the server. */
+/** Clients choose an operation. Paths, software ownership, USB drives and peripherals are resolved on the server. */
 public final class ComputerNetwork {
     public record Action(CompoundTag data) implements CustomPacketPayload {
         static final Type<Action> TYPE = new Type<>(ResourceLocation.parse("kuayue:computer_action"));
@@ -31,6 +32,7 @@ public final class ComputerNetwork {
     public static final String SCANS = OfficeDevice.SCANS;
     public static final int MAX_DESKTOP = 8 << 20;
     public static final int CHUNK = 24000;
+    private static final int MAX_INDEX_BYTES = 450000;
 
     static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
@@ -49,6 +51,18 @@ public final class ComputerNetwork {
         return t;
     }
 
+    private static ListTag encodeIndex(List<String> paths, boolean skipSystem) throws IOException {
+        var names = new ListTag();
+        int size = 0;
+        for (var path : paths) {
+            if (skipSystem && path.startsWith("系统/")) continue;
+            size += 4 + path.length() * 3;
+            if (size > MAX_INDEX_BYTES) throw new IOException("文件索引太大");
+            names.add(StringTag.valueOf(path));
+        }
+        return names;
+    }
+
     static void show(ServerPlayer player, OfficeDevice pc, String op, String value) {
         if (!pc.nearby(player)) return;
         try {
@@ -56,28 +70,36 @@ public final class ComputerNetwork {
             if (!op.equals("install")) {
                 for (var program : pc.installed) tag.putBoolean(program.key(), true);
                 tag.putString("Selected", pc.selected);
-                tag.putBoolean("Printer",pc.peripheral(false) != null);
-                tag.putBoolean("Reader",pc.peripheral(true) != null);
+                tag.putBoolean("Printer", pc.peripheral(false) != null);
+                tag.putBoolean("Reader", pc.peripheral(true) != null);
+                tag.putInt(
+                        "LinkedCount",
+                        cn.kycraft.kuayue.storage.DeviceLinks.connectedPositions(
+                                        pc.getLevel(), pc.getBlockPos(), pc)
+                                .size());
                 var paths = pc.volume().paths();
-                var names = new ListTag();
-                int size = 0;
-                for (var path : paths) if (!path.startsWith("系统/")) {
-                    size += 4 + path.length() * 3;
-                    if (size > 450000) throw new IOException("文件索引太大");
-                    names.add(StringTag.valueOf(path));
+                tag.put("Files", encodeIndex(paths, true));
+
+                boolean hasUsb = pc.hasUsb();
+                tag.putBoolean("UsbPresent", hasUsb);
+                if (hasUsb) {
+                    UUID usbId = pc.usbId();
+                    if (usbId != null) tag.putString("UsbId", UsbDrives.shortId(usbId));
+                    var usb = pc.usbVolume();
+                    tag.put("UsbFiles", usb == null ? new ListTag() : encodeIndex(usb.paths(), false));
                 }
-                tag.put("Files", names);
+
                 var desktop = paths.contains(OfficeDevice.SHELL) ? pc.volume().read(OfficeDevice.SHELL) : new byte[0];
                 if (desktop.length > MAX_DESKTOP) throw new IOException("桌面文件过大");
                 for (int i = 0; i < desktop.length; i += CHUNK) {
                     var chunk = header(pc.getBlockPos(), pc.disk, "chunk", "");
                     chunk.putBoolean("First", i == 0);
                     chunk.putByteArray("Data", Arrays.copyOfRange(desktop, i, Math.min(desktop.length, i + CHUNK)));
-                    PacketDistributor.sendToPlayer(player,new Snapshot(chunk));
+                    PacketDistributor.sendToPlayer(player, new Snapshot(chunk));
                 }
                 tag.putInt("Bytes", desktop.length);
             }
-            PacketDistributor.sendToPlayer(player,new Snapshot(tag));
+            PacketDistributor.sendToPlayer(player, new Snapshot(tag));
         } catch (IOException | RuntimeException e) {
             player.sendSystemMessage(Component.literal("打开硬盘失败 · " + e.getMessage()));
         }
@@ -104,24 +126,34 @@ public final class ComputerNetwork {
                     var app = Software.valueOf(value);
                     var host = pc.connect(app);
                     if (host == null) throw new IllegalArgumentException("请先安装软件");
-                    Workstation.Programs.launch(app,player,host);
+                    Workstation.Programs.launch(app, player, host);
                     return;
                 }
-                case "desktop" -> { saveDesktop(player,pc,tag); return; }
+                case "desktop" -> { saveDesktop(player, pc, tag); return; }
                 case "scan" -> pc.scan(value.strip());
                 case "select" -> pc.select(value);
                 case "print" -> pc.printScan();
-                case "resume" -> { show(player,pc,"resume",""); return; }
+                case "usb_copy_in" -> pc.copyFromUsb(value);
+                case "usb_copy_out" -> pc.copyToUsb(value);
+                case "usb_delete" -> pc.deleteFromUsb(value);
+                case "usb_eject" -> {
+                    if (!pc.ejectUsb(player)) throw new IllegalArgumentException("当前未插入 U 盘");
+                }
+                case "resume" -> { show(player, pc, "resume", ""); return; }
                 default -> { return; }
             }
-            show(player,pc,"update",switch (tag.getString("Op")) {
+            show(player, pc, "update", switch (tag.getString("Op")) {
                 case "scan" -> "扫描完成";
                 case "print" -> "已出图，请取走成品";
+                case "usb_copy_in" -> "已从 U 盘拷入 " + value;
+                case "usb_copy_out" -> "已拷出到 U 盘 " + value;
+                case "usb_delete" -> "已从 U 盘删除 " + value;
+                case "usb_eject" -> "已弹出 U 盘";
                 default -> "已选择扫描件";
             });
         } catch (IOException | RuntimeException error) {
             UPLOADS.remove(player);
-            show(player,pc,"error", Objects.toString(error.getMessage(), "电脑操作失败"));
+            show(player, pc, "error", Objects.toString(error.getMessage(), "电脑操作失败"));
         }
     }
 
@@ -141,6 +173,6 @@ public final class ComputerNetwork {
         if (!UUID.nameUUIDFromBytes(old).equals(version)) throw new IOException("其他用户已修改桌面，已重新加载");
         var data = upload.bytes.toByteArray();
         KuaYueFiles.validateDesktop(data);
-        volume.write(OfficeDevice.SHELL,data);
+        volume.write(OfficeDevice.SHELL, data);
     }
 }

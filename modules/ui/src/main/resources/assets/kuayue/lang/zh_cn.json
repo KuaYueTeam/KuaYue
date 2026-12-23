@@ -6,5 +6,8 @@
   "item.kuayue.trs_floppy": "TRS5.0 售票软件软盘",
   "item.kuayue.dmkf_floppy": "DMKF2000 软件软盘",
   "item.kuayue.thinker_floppy": "跨越 IC 卡管理软件软盘",
-  "item.kuayue.design_floppy": "6502 联锁设计台软件软盘"
+  "item.kuayue.design_floppy": "6502 联锁设计台软件软盘",
+  "item.kuayue.cbi_floppy": "计算机联锁操表软件软盘",
+  "item.kuayue.usb_drive": "U 盘",
+  "item.kuayue.device_cable": "数据连接线缆"
 }

@@ -11,7 +11,7 @@ import java.util.function.*;
 public interface Workstation {
     enum Software {
         TRS("TRS5.0 售票"), DMKF("DMKF2000"), THINKER("跨越 IC 卡管理"), DESIGN("6502 联锁设计台"),
-        TIMETABLE("列车运行图编制");
+        TIMETABLE("列车运行图编制"), CBI("计算机联锁操表");
         public final String title;
         Software(String title) { this.title = title; }
         public String key() { return name().toLowerCase(Locale.ROOT); }
@@ -47,6 +47,12 @@ public interface Workstation {
 
     /** Validate paper and output space before compiling and publishing blueprint sheets. */
     void printSheets(int count, Supplier<List<ItemStack>> job);
+
+    /** Borrowed view of the inserted USB drive VFS volume, or {@code null} when absent. */
+    default WorkVolume usb() { return null; }
+
+    /** External endpoint positions linked to this computer via device cable. */
+    default List<net.minecraft.core.BlockPos> linkedEndpoints() { return List.of(); }
 
     final class Programs {
         private static final Map<Software, BiConsumer<ServerPlayer, Workstation>> LAUNCHERS =

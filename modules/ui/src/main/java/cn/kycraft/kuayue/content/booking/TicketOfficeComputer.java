@@ -132,9 +132,26 @@ public final class TicketOfficeComputer extends HorizontalDirectionalBlock imple
 
     @Override protected net.minecraft.world.ItemInteractionResult useItemOn(net.minecraft.world.item.ItemStack stack,
             BlockState state, Level level, BlockPos pos, Player player, net.minecraft.world.InteractionHand hand, BlockHitResult hit) {
-        if (stack.getItem() instanceof ComputerHardware.Floppy)
+        if (stack.getItem() instanceof ComputerHardware.Floppy
+                || stack.getItem() instanceof ComputerHardware.DeviceCableItem) {
             return net.minecraft.world.ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
+        }
+        if (cn.kycraft.kuayue.storage.UsbDrives.isUsb(stack)) {
+            if (player instanceof net.minecraft.server.level.ServerPlayer server
+                    && level.getBlockEntity(pos) instanceof OfficeDevice pc && pc.computer()) {
+                pc.insertUsb(server, stack);
+            }
+            return net.minecraft.world.ItemInteractionResult.sidedSuccess(level.isClientSide);
+        }
         return net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+    }
+
+    @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
+        if (!next.is(this) && level.getBlockEntity(pos) instanceof OfficeDevice pc && !level.isClientSide) {
+            net.minecraft.world.Containers.dropContents(level, pos, pc.slots);
+            pc.unlinkAll();
+        }
+        super.onRemove(state, level, pos, next, moving);
     }
 
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,

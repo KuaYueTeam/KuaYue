@@ -6,5 +6,8 @@
   "item.kuayue.trs_floppy": "TRS5.0 Ticketing Disk",
   "item.kuayue.dmkf_floppy": "DMKF2000 Installation Disk",
   "item.kuayue.thinker_floppy": "KuaYue IC Card Manager Disk",
-  "item.kuayue.design_floppy": "6502 Interlocking Design Disk"
+  "item.kuayue.design_floppy": "6502 Interlocking Design Disk",
+  "item.kuayue.cbi_floppy": "CBI Operator Console Disk",
+  "item.kuayue.usb_drive": "USB Flash Drive",
+  "item.kuayue.device_cable": "Device Data Cable"
 }
