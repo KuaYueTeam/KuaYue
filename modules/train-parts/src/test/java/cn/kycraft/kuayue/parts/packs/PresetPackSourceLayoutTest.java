@@ -58,6 +58,7 @@ class PresetPackSourceLayoutTest {
             Map.entry("kuayue:m1", CARRIAGE_TAB),
             Map.entry("kuayue:meter_freight", FREIGHT_TAB),
             Map.entry("kuayue:dfh2", LOCO_TAB),
+            Map.entry("kuayue:dfh3", LOCO_TAB),
             Map.entry("kuayue:dfh21", LOCO_TAB),
             Map.entry("kuayue:gc220ii", LOCO_TAB),
             Map.entry("kuayue:df11", LOCO_TAB),
@@ -229,7 +230,7 @@ class PresetPackSourceLayoutTest {
                         ));
             }
         }
-        assertEquals(38, parcelCount);
+        assertEquals(39, parcelCount);
         assertFalse(Files.exists(PACKS.getParent().resolve("tracks")));
         assertFalse(Files.exists(Path.of("src/main/resources/kuayue-packs")));
     }

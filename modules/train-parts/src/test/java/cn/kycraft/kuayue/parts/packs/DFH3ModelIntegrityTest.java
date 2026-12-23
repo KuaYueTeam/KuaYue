@@ -100,6 +100,18 @@ class DFH3ModelIntegrityTest {
     }
 
     @Test
+    void headAttachesDirectionalHeadlightsAndCabLight() throws IOException {
+        var head = KsgBbModelLoader.loadGeometry(
+                ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/dfh3/dfh3_head.bbmodel"),
+                Files.readString(MODELS.resolve("dfh3/dfh3_head.bbmodel")));
+        var bones = head.getSkeleton().getBoneMap();
+        assertTrue(bones.containsKey("forward_lenses"));
+        assertTrue(bones.containsKey("marker_lenses"));
+        var headComponents = (ModelComponentsData) head.getModelData();
+        assertTrue(headComponents != null && headComponents.components().lights().size() == 12);
+    }
+
+    @Test
     void mirroredSidePartsMatchLeftGeometryAndNormals() throws IOException {
         List<String> mirroredParts = List.of(
                 "dfh3_cab_door",

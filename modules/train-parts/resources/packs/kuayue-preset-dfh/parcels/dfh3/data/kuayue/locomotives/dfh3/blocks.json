@@ -2,9 +2,10 @@
   "blocks": [
     {
       "id": "kuayue:dfh3_head",
-      "type": "train_panel_proxy",
+      "type": "dfh2_lamp_panel",
       "registry_group": "kuayue:dfh3_panels",
       "params": {
+        "initial_leading": true,
         "shape_bindings": {
           "states": [
             {
