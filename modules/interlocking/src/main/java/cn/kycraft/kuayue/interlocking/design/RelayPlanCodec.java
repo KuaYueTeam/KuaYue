@@ -110,7 +110,9 @@ final class RelayPlanCodec {
                 require(
                         check.externalReads.equals(definition.externalReads())
                                 && check.externalWrites.equals(definition.externalWrites())
-                                && check.axleBindings.equals(definition.axleBindings()),
+                                && check.axleBindings.equals(definition.axleBindings())
+                                && check.portBindings.equals(definition.portBindings())
+                                && check.indications.equals(definition.indications()),
                         "source ports");
             }
             return new RelayPlan(definition, root.getCompound("Source"));
@@ -723,6 +725,125 @@ final class RelayPlanCodec {
         }
         root.put("aB", aB);
 
+        // portBindings
+        var pB = new ListTag();
+        for (var b : d.portBindings()) {
+            var bt = new CompoundTag();
+            bt.putInt("k", pool.str(b.elementKey()));
+            bt.putInt("p", pool.str(b.primaryPort().encode()));
+            if (!b.memberForks().isEmpty()) {
+                var fArr = new int[b.memberForks().size()];
+                int fi = 0;
+                for (String fork : b.memberForks()) fArr[fi++] = pool.str(fork);
+                bt.putIntArray("f", fArr);
+            }
+            bt.putBoolean("m", b.maintained());
+            bt.putBoolean("s", b.requiresSealConfirm());
+            if (!b.targetRacks().isEmpty()) bt.putIntArray("r", toIntArray(b.targetRacks()));
+            pB.add(bt);
+        }
+        root.put("pB", pB);
+
+        // standard indications
+        var ind = d.indications();
+        var sI = new CompoundTag();
+        var indSigs = new ListTag();
+        for (var s : ind.signals()) {
+            var st = new CompoundTag();
+            st.putInt("a", pool.str(s.area()));
+            st.putInt("id", pool.str(s.signalId()));
+            st.putInt("n", pool.str(s.name()));
+            if (!s.lampFeedbackPages().isEmpty()) {
+                var lArr = new int[s.lampFeedbackPages().size() * 2];
+                int li = 0;
+                for (var e : s.lampFeedbackPages().entrySet()) {
+                    lArr[li++] = pool.str(e.getKey());
+                    lArr[li++] = pool.page(e.getValue());
+                }
+                st.putIntArray("l", lArr);
+            }
+            if (s.validPage() != null) st.putInt("v", pool.page(s.validPage()));
+            if (s.openPage() != null) st.putInt("o", pool.page(s.openPage()));
+            indSigs.add(st);
+        }
+        sI.put("sig", indSigs);
+        var indSecs = new ListTag();
+        for (var s : ind.sections()) {
+            var st = new CompoundTag();
+            st.putInt("a", pool.str(s.area()));
+            st.putInt("id", pool.str(s.sectionId()));
+            st.putInt("n", pool.str(s.name()));
+            if (s.occupiedPage() != null) st.putInt("oc", pool.page(s.occupiedPage()));
+            if (s.validPage() != null) st.putInt("v", pool.page(s.validPage()));
+            if (s.lockedPage() != null) st.putInt("lk", pool.page(s.lockedPage()));
+            if (s.unlockingPage() != null) st.putInt("ul", pool.page(s.unlockingPage()));
+            indSecs.add(st);
+        }
+        sI.put("sec", indSecs);
+        var indPts = new ListTag();
+        for (var pt : ind.points()) {
+            var ptTag = new CompoundTag();
+            ptTag.putInt("a", pool.str(pt.area()));
+            ptTag.putInt("id", pool.str(pt.forkId()));
+            ptTag.putInt("n", pool.str(pt.name()));
+            if (!pt.groupForks().isEmpty()) {
+                var gArr = new int[pt.groupForks().size()];
+                int gi = 0;
+                for (String gf : pt.groupForks()) gArr[gi++] = pool.str(gf);
+                ptTag.putIntArray("g", gArr);
+            }
+            if (pt.normalPage() != null) ptTag.putInt("nm", pool.page(pt.normalPage()));
+            if (pt.reversePage() != null) ptTag.putInt("rv", pool.page(pt.reversePage()));
+            if (pt.validPage() != null) ptTag.putInt("v", pool.page(pt.validPage()));
+            if (pt.singleLockedPage() != null)
+                ptTag.putInt("sl", pool.page(pt.singleLockedPage()));
+            if (pt.sectionLockedPage() != null)
+                ptTag.putInt("ql", pool.page(pt.sectionLockedPage()));
+            indPts.add(ptTag);
+        }
+        sI.put("pt", indPts);
+        var indBlks = new ListTag();
+        for (var b : ind.blocks()) {
+            var bt = new CompoundTag();
+            bt.putInt("a", pool.str(b.area()));
+            bt.putInt("id", pool.str(b.gateId()));
+            bt.putInt("n", pool.str(b.name()));
+            if (!b.lampPages().isEmpty()) {
+                var lArr = new int[b.lampPages().size() * 2];
+                int li = 0;
+                for (var e : b.lampPages().entrySet()) {
+                    lArr[li++] = pool.str(e.getKey());
+                    lArr[li++] = pool.page(e.getValue());
+                }
+                bt.putIntArray("l", lArr);
+            }
+            if (b.bellPage() != null) bt.putInt("b", pool.page(b.bellPage()));
+            if (b.axleHealthyPage() != null) bt.putInt("ah", pool.page(b.axleHealthyPage()));
+            if (b.axleClearPage() != null) bt.putInt("ac", pool.page(b.axleClearPage()));
+            if (b.axleOccupiedPage() != null) bt.putInt("ao", pool.page(b.axleOccupiedPage()));
+            indBlks.add(bt);
+        }
+        sI.put("blk", indBlks);
+        var indZones = new ListTag();
+        for (var z : ind.zones()) {
+            var zt = new CompoundTag();
+            zt.putInt("a", pool.str(z.area()));
+            if (!z.forkIds().isEmpty()) {
+                var fArr = new int[z.forkIds().size()];
+                int fi = 0;
+                for (String fk : z.forkIds()) fArr[fi++] = pool.str(fk);
+                zt.putIntArray("f", fArr);
+            }
+            zt.putInt("n", pool.str(z.name()));
+            if (z.yzsjPage() != null) zt.putInt("yz", pool.page(z.yzsjPage()));
+            if (z.alarmPage() != null) zt.putInt("al", pool.page(z.alarmPage()));
+            if (z.timer3mPage() != null) zt.putInt("t3m", pool.page(z.timer3mPage()));
+            if (z.timer30sPage() != null) zt.putInt("t30", pool.page(z.timer30sPage()));
+            indZones.add(zt);
+        }
+        sI.put("zn", indZones);
+        root.put("sI", sI);
+
         // sites, panelElements, panels (JSON blobs inside binary NBT; small relative to graph)
         root.putByteArray(
                 "sites", JSON.toJson(d.sites(), SITE_MAP_TYPE).getBytes(StandardCharsets.UTF_8));
@@ -955,6 +1076,120 @@ final class RelayPlanCodec {
                             pages[at.getInt("rP")]));
         }
 
+        var pBList = root.getList("pB", Tag.TAG_COMPOUND);
+        var portBindings = new ArrayList<StandardPorts.PortBindingDescriptor>(pBList.size());
+        for (int j = 0; j < pBList.size(); j++) {
+            var bt = pBList.getCompound(j);
+            var forks = new LinkedHashSet<String>();
+            if (bt.contains("f"))
+                for (int fi : bt.getIntArray("f")) forks.add(getStr(strs, fi));
+            var racksList = new ArrayList<Integer>();
+            if (bt.contains("r")) for (int ri : bt.getIntArray("r")) racksList.add(ri);
+            portBindings.add(
+                    new StandardPorts.PortBindingDescriptor(
+                            getStr(strs, bt.getInt("k")),
+                            StandardPorts.StandardPortId.decode(getStr(strs, bt.getInt("p"))),
+                            forks,
+                            bt.getBoolean("m"),
+                            bt.getBoolean("s"),
+                            racksList));
+        }
+
+        var sI = root.getCompound("sI");
+        var sigList = sI.getList("sig", Tag.TAG_COMPOUND);
+        var indSigs = new ArrayList<StationTelemetry.SignalIndication>(sigList.size());
+        for (int j = 0; j < sigList.size(); j++) {
+            var st = sigList.getCompound(j);
+            var lamps = new LinkedHashMap<String, Page>();
+            if (st.contains("l")) {
+                int[] lArr = st.getIntArray("l");
+                for (int li = 0; li + 1 < lArr.length; li += 2)
+                    lamps.put(getStr(strs, lArr[li]), pages[lArr[li + 1]]);
+            }
+            indSigs.add(
+                    new StationTelemetry.SignalIndication(
+                            getStr(strs, st.getInt("a")),
+                            getStr(strs, st.getInt("id")),
+                            getStr(strs, st.getInt("n")),
+                            lamps,
+                            st.contains("v") ? pages[st.getInt("v")] : null,
+                            st.contains("o") ? pages[st.getInt("o")] : null));
+        }
+        var secList = sI.getList("sec", Tag.TAG_COMPOUND);
+        var indSecs = new ArrayList<StationTelemetry.SectionIndication>(secList.size());
+        for (int j = 0; j < secList.size(); j++) {
+            var st = secList.getCompound(j);
+            indSecs.add(
+                    new StationTelemetry.SectionIndication(
+                            getStr(strs, st.getInt("a")),
+                            getStr(strs, st.getInt("id")),
+                            getStr(strs, st.getInt("n")),
+                            st.contains("oc") ? pages[st.getInt("oc")] : null,
+                            st.contains("v") ? pages[st.getInt("v")] : null,
+                            st.contains("lk") ? pages[st.getInt("lk")] : null,
+                            st.contains("ul") ? pages[st.getInt("ul")] : null));
+        }
+        var ptList = sI.getList("pt", Tag.TAG_COMPOUND);
+        var indPts = new ArrayList<StationTelemetry.PointIndication>(ptList.size());
+        for (int j = 0; j < ptList.size(); j++) {
+            var ptTag = ptList.getCompound(j);
+            var gf = new LinkedHashSet<String>();
+            if (ptTag.contains("g"))
+                for (int gi : ptTag.getIntArray("g")) gf.add(getStr(strs, gi));
+            indPts.add(
+                    new StationTelemetry.PointIndication(
+                            getStr(strs, ptTag.getInt("a")),
+                            getStr(strs, ptTag.getInt("id")),
+                            getStr(strs, ptTag.getInt("n")),
+                            gf,
+                            ptTag.contains("nm") ? pages[ptTag.getInt("nm")] : null,
+                            ptTag.contains("rv") ? pages[ptTag.getInt("rv")] : null,
+                            ptTag.contains("v") ? pages[ptTag.getInt("v")] : null,
+                            ptTag.contains("sl") ? pages[ptTag.getInt("sl")] : null,
+                            ptTag.contains("ql") ? pages[ptTag.getInt("ql")] : null));
+        }
+        var blkList = sI.getList("blk", Tag.TAG_COMPOUND);
+        var indBlks = new ArrayList<StationTelemetry.BlockIndication>(blkList.size());
+        for (int j = 0; j < blkList.size(); j++) {
+            var bt = blkList.getCompound(j);
+            var lamps = new LinkedHashMap<String, Page>();
+            if (bt.contains("l")) {
+                int[] lArr = bt.getIntArray("l");
+                for (int li = 0; li + 1 < lArr.length; li += 2)
+                    lamps.put(getStr(strs, lArr[li]), pages[lArr[li + 1]]);
+            }
+            indBlks.add(
+                    new StationTelemetry.BlockIndication(
+                            getStr(strs, bt.getInt("a")),
+                            getStr(strs, bt.getInt("id")),
+                            getStr(strs, bt.getInt("n")),
+                            lamps,
+                            bt.contains("b") ? pages[bt.getInt("b")] : null,
+                            bt.contains("ah") ? pages[bt.getInt("ah")] : null,
+                            bt.contains("ac") ? pages[bt.getInt("ac")] : null,
+                            bt.contains("ao") ? pages[bt.getInt("ao")] : null));
+        }
+        var znList = sI.getList("zn", Tag.TAG_COMPOUND);
+        var indZones = new ArrayList<StationTelemetry.ZoneIndication>(znList.size());
+        for (int j = 0; j < znList.size(); j++) {
+            var zt = znList.getCompound(j);
+            var forks = new LinkedHashSet<String>();
+            if (zt.contains("f"))
+                for (int fi : zt.getIntArray("f")) forks.add(getStr(strs, fi));
+            indZones.add(
+                    new StationTelemetry.ZoneIndication(
+                            getStr(strs, zt.getInt("a")),
+                            forks,
+                            getStr(strs, zt.getInt("n")),
+                            zt.contains("yz") ? pages[zt.getInt("yz")] : null,
+                            zt.contains("al") ? pages[zt.getInt("al")] : null,
+                            zt.contains("t3m") ? pages[zt.getInt("t3m")] : null,
+                            zt.contains("t30") ? pages[zt.getInt("t30")] : null));
+        }
+        var indications =
+                new StationTelemetry.StandardIndications(
+                        indSigs, indSecs, indPts, indBlks, indZones);
+
         Map<String, Site> sites =
                 JSON.fromJson(
                         new String(root.getByteArray("sites"), StandardCharsets.UTF_8),
@@ -994,7 +1229,9 @@ final class RelayPlanCodec {
                 hosts,
                 externalReads,
                 externalWrites,
-                axleBindings);
+                axleBindings,
+                portBindings,
+                indications);
     }
 
     private static void require(boolean valid, String field) {
@@ -1031,6 +1268,8 @@ final class RelayPlanCodec {
             }
         Objects.requireNonNull(d.externalWrites(), "externalWrites");
         Objects.requireNonNull(d.axleBindings(), "axleBindings");
+        Objects.requireNonNull(d.portBindings(), "portBindings");
+        Objects.requireNonNull(d.indications(), "indications");
         require(d.schemas().keySet().equals(d.sites().keySet()), "object schemas");
         d.sites()
                 .forEach(
@@ -1283,6 +1522,18 @@ final class RelayPlanCodec {
             require(
                     sheet.id() != null && sheet.name() != null && sheetIds.add(sheet.id()),
                     "sheet identity");
+        for (var binding : d.portBindings()) {
+            Objects.requireNonNull(binding, "port binding");
+            require(
+                    d.panelElements().containsKey(binding.elementKey())
+                            && d.sites().containsKey(binding.elementKey()),
+                    "port binding element");
+            for (String fork : binding.memberForks())
+                require(d.sites().containsKey(fork), "port binding fork");
+            for (int rack : binding.targetRacks())
+                require(rack >= 0 && rack < d.racks(), "port binding rack");
+        }
+        for (var pg : RelayCompiler.indicationPages(d.indications())) page(d, pg);
     }
 
     static RelayPlan.Site lineTerminal(RelayPlan.Definition d, ChannelKey channel) {

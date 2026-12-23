@@ -69,6 +69,10 @@ final class RelayPlant implements RelayExchange.Endpoint {
         }
     }
 
+    private static final UUID LEGACY_SOURCE = new UUID(0L, 0L);
+
+    private record ExtraControlSource(int island, Set<String> elementKeys) {}
+
     final UUID id;
     final String dimension, name, contentHash;
     final RelayPlan plan;
@@ -76,9 +80,17 @@ final class RelayPlant implements RelayExchange.Endpoint {
     final Map<UUID, Unit> units = new LinkedHashMap<>();
     final Set<Link> links = new LinkedHashSet<>();
     final Map<String, UUID> bindings = new LinkedHashMap<>();
+    /** Rack-hosted maintained button state (persisted in NBT "Retained"). */
+    final Map<String, Boolean> latchedControls = new LinkedHashMap<>();
+    /** Transient button presses tracked per source physical unit UUID -> expiry tick. */
+    final Map<String, Map<UUID, Long>> activePresses = new HashMap<>();
+    /** Derived view mirroring latchedControls + activePresses for legacy callers (e.g. RelayTile). */
     final Map<String, Long> pressed = new HashMap<>();
     final ButtonFlash buttons = new ButtonFlash();
     final Map<UUID, Integer> parts = new HashMap<>();
+    /** Physical unit UUID -> connected electrical island index. */
+    final Map<UUID, Integer> unitIslands = new HashMap<>();
+    private final Map<UUID, ExtraControlSource> extraControlSources = new LinkedHashMap<>();
     final RelayField field;
     final Map<BlockPos, Unit> tiles = new HashMap<>();
     boolean refresh = true;
@@ -165,8 +177,8 @@ final class RelayPlant implements RelayExchange.Endpoint {
                     sim.insert(s, false);
                     dropped.add(s);
                 }
-        if (u.kind == Kind.DESK)
-            plan.panels.get(u.number).elements().keySet().forEach(pressed::remove);
+        if (u.kind == Kind.DESK) dropTransientPresses(u.id);
+        extraControlSources.remove(u.id);
         for (var entry : List.copyOf(bindings.entrySet()))
             if (entry.getValue().equals(u.id)) unbind(entry.getKey());
         units.remove(u.id);
@@ -206,9 +218,74 @@ final class RelayPlant implements RelayExchange.Endpoint {
         return changed;
     }
 
+    void attachControlSource(UUID sourceUnit, int island, Collection<String> elementKeys) {
+        Objects.requireNonNull(sourceUnit, "sourceUnit");
+        if (island < 0 || elementKeys == null || elementKeys.isEmpty()) {
+            detachControlSource(sourceUnit);
+            return;
+        }
+        var keys = new LinkedHashSet<String>();
+        for (String key : elementKeys)
+            if (key != null && plan.panelElements.containsKey(key)) keys.add(key);
+        if (keys.isEmpty()) {
+            detachControlSource(sourceUnit);
+            return;
+        }
+        extraControlSources.put(sourceUnit, new ExtraControlSource(island, Set.copyOf(keys)));
+        rebuild();
+    }
+
+    void detachControlSource(UUID sourceUnit) {
+        if (sourceUnit == null) return;
+        dropTransientPresses(sourceUnit);
+        if (extraControlSources.remove(sourceUnit) != null) rebuild();
+    }
+
+    private void dropTransientPresses(UUID sourceUnit) {
+        var it = activePresses.entrySet().iterator();
+        while (it.hasNext()) {
+            var e = it.next();
+            if (e.getValue().remove(sourceUnit) != null && e.getValue().isEmpty()) {
+                it.remove();
+                syncPressedMirror(e.getKey());
+            } else {
+                syncPressedMirror(e.getKey());
+            }
+        }
+    }
+
+    private boolean isTransientActive(String key) {
+        var map = activePresses.get(key);
+        return map != null && !map.isEmpty();
+    }
+
+    private void syncPressedMirror(String key) {
+        if (Boolean.TRUE.equals(latchedControls.get(key))) {
+            pressed.put(key, Long.MAX_VALUE);
+            return;
+        }
+        var map = activePresses.get(key);
+        if (map == null || map.isEmpty()) {
+            pressed.remove(key);
+            return;
+        }
+        long max = Long.MIN_VALUE;
+        for (long until : map.values()) if (until > max) max = until;
+        pressed.put(key, max);
+    }
+
+    private static int[] toIntArray(BitSet bits) {
+        int[] out = new int[bits.cardinality()];
+        int idx = 0;
+        for (int b = bits.nextSetBit(0); b >= 0; b = bits.nextSetBit(b + 1)) out[idx++] = b;
+        return out;
+    }
+
     void rebuild() {
         parts.clear();
+        unitIslands.clear();
         sim.endpoints.clear();
+        sim.multiEndpoints.clear();
         Arrays.fill(sim.islands, -1);
         int part = 0;
         for (var start : units.keySet())
@@ -225,25 +302,53 @@ final class RelayPlant implements RelayExchange.Endpoint {
                 }
                 part++;
             }
+        unitIslands.putAll(parts);
         for (var u : units.values())
-            if (u.kind == Kind.RACK) sim.islands[u.number] = parts.get(u.id);
+            if (u.kind == Kind.RACK) sim.islands[u.number] = unitIslands.get(u.id);
         var active = new HashSet<Integer>();
         for (int group : sim.islands) if (group >= 0) active.add(group);
-        for (var k : plan.panelElements.keySet()) sim.input(k, "按下", Value.UNKNOWN);
-        for (var u : units.values())
-            if (u.kind == Kind.DESK && active.contains(parts.get(u.id)))
-                plan.panels
-                        .get(u.number)
-                        .elements()
-                        .forEach(
-                                (k, e) -> {
-                                    sim.endpoints.put(k, parts.get(u.id));
-                                    if (e.role() == Td5Layout.Role.BUTTON)
-                                        sim.input(k, "按下", Value.of(pressed.containsKey(k)));
-                                });
+        var ownerSources = new LinkedHashMap<String, BitSet>();
+        for (var u : units.values()) {
+            int isl = unitIslands.get(u.id);
+            if (u.kind == Kind.DESK && active.contains(isl)) {
+                for (String k : plan.panels.get(u.number).elements().keySet()) {
+                    ownerSources.computeIfAbsent(k, x -> new BitSet()).set(isl);
+                }
+            }
+        }
+        for (var src : extraControlSources.values()) {
+            if (active.contains(src.island())) {
+                for (String k : src.elementKeys()) {
+                    ownerSources.computeIfAbsent(k, x -> new BitSet()).set(src.island());
+                }
+            }
+        }
+        for (var entry : plan.panelElements.entrySet()) {
+            String k = entry.getKey();
+            boolean maintained = entry.getValue().maintained();
+            var srcIslands = ownerSources.get(k);
+            if (srcIslands != null && !srcIslands.isEmpty()) {
+                sim.setOwnerIslands(k, toIntArray(srcIslands));
+                if (entry.getValue().role() == Td5Layout.Role.BUTTON) {
+                    boolean on =
+                            maintained
+                                    ? Boolean.TRUE.equals(latchedControls.get(k))
+                                    : isTransientActive(k);
+                    sim.input(k, "按下", Value.of(on));
+                }
+            } else if (maintained && latchedControls.containsKey(k)) {
+                // Rack-hosted maintained latch survives loss of every operator desk/cabinet.
+                sim.clearOwnerIslands(k);
+                sim.input(k, "按下", Value.of(Boolean.TRUE.equals(latchedControls.get(k))));
+            } else {
+                sim.clearOwnerIslands(k);
+                sim.input(k, "按下", Value.UNKNOWN);
+            }
+        }
         bindings.forEach(
                 (key, id) -> {
-                    if (active.contains(parts.get(id))) sim.endpoints.put(key, parts.get(id));
+                    Integer isl = unitIslands.get(id);
+                    if (isl != null && active.contains(isl)) sim.setOwnerIslands(key, isl);
                     else sim.disconnect(key);
                 });
         sim.wake();
@@ -284,27 +389,92 @@ final class RelayPlant implements RelayExchange.Endpoint {
         return press(u, hit, now, false);
     }
 
+    private boolean requiresSealConfirm(String elementKey) {
+        for (var b : plan.portBindings) {
+            if (b.elementKey().equals(elementKey)) return b.requiresSealConfirm();
+        }
+        return false;
+    }
+
     String press(Unit u, Vec3 hit, long now, boolean confirmed) {
         var board = plan.panels.get(u.number);
         var button = PanelSurface.of(u, board).button(board, u.x(hit), u.y(hit));
         if (button == null) return "";
         String key = button.element();
-        var source = board.elements().get(key).source();
+        var el = board.elements().get(key);
+        var source = el.source();
         if (!confirmed
                 && source.startsWith("block/")
                 && key.equals(Td5Layout.elementId(board.area(), source, "SGA")))
             return "事故复原须核实区间状态，潜行按下确认破封";
-        actuate(key, board.elements().get(key), now);
-        return board.elements().get(key).name();
+        if (el.maintained()) {
+            return setLatch(u.id, key, !Boolean.TRUE.equals(latchedControls.get(key)));
+        }
+        return pressTransient(u.id, key, now, 6, true);
+    }
+
+    String pressTransient(
+            UUID sourceUnit, String elementKey, long now, int durationTicks, boolean confirmed) {
+        var el = plan.panelElements.get(elementKey);
+        if (el == null || el.role() != Td5Layout.Role.BUTTON) return "";
+        if (el.maintained()) return setLatch(sourceUnit, elementKey, !Boolean.TRUE.equals(latchedControls.get(elementKey)));
+        if (!confirmed && requiresSealConfirm(elementKey))
+            return "事故复原须核实区间状态，潜行按下确认破封";
+        int ticks = durationTicks > 0 ? durationTicks : 6;
+        UUID owner = sourceUnit != null ? sourceUnit : LEGACY_SOURCE;
+        activePresses.computeIfAbsent(elementKey, k -> new HashMap<>()).put(owner, now + ticks);
+        syncPressedMirror(elementKey);
+        if (sim.hasOwnerIsland(elementKey)) sim.input(elementKey, "按下", Value.ON);
+        refresh = true;
+        return el.name();
+    }
+
+    String setLatch(UUID sourceUnit, String elementKey, boolean locked) {
+        var el = plan.panelElements.get(elementKey);
+        if (el == null || !el.maintained()) return "";
+        boolean changed;
+        if (locked) changed = !Boolean.TRUE.equals(latchedControls.put(elementKey, true));
+        else changed = latchedControls.remove(elementKey) != null;
+        if (changed) markSaveDirty();
+        syncPressedMirror(elementKey);
+        // Rack hosts maintained state: always output confirmed value regardless of operator link state.
+        sim.input(elementKey, "按下", Value.of(locked));
+        refresh = true;
+        return el.name();
+    }
+
+    boolean pressCombo(
+            UUID sourceUnit,
+            String prefixKey,
+            String targetKey,
+            long now,
+            int overlapTicks,
+            boolean confirmed) {
+        var prefix = plan.panelElements.get(prefixKey);
+        var target = plan.panelElements.get(targetKey);
+        if (prefix == null
+                || target == null
+                || prefix.role() != Td5Layout.Role.BUTTON
+                || target.role() != Td5Layout.Role.BUTTON) return false;
+        if (!confirmed && (requiresSealConfirm(prefixKey) || requiresSealConfirm(targetKey)))
+            return false;
+        int ticks = overlapTicks > 0 ? overlapTicks : 8;
+        pressTransient(sourceUnit, prefixKey, now, ticks, true);
+        pressTransient(sourceUnit, targetKey, now, ticks, true);
+        return true;
+    }
+
+    StationTelemetry.StationTelemetrySnapshot sampleTelemetry(
+            java.util.function.IntPredicate islandAllowed) {
+        return sim.sampleTelemetry(islandAllowed);
     }
 
     void actuate(String key, Td5Layout.Element button, long now) {
-        if (button.maintained() && pressed.containsKey(key)) pressed.remove(key);
-        else pressed.put(key, button.maintained() ? Long.MAX_VALUE : now + 6);
-        if (button.maintained()) markSaveDirty();
-        if (sim.endpoints.containsKey(key))
-            sim.input(key, "按下", Value.of(pressed.containsKey(key)));
-        refresh = true;
+        if (button.maintained()) {
+            setLatch(LEGACY_SOURCE, key, !Boolean.TRUE.equals(latchedControls.get(key)));
+        } else {
+            pressTransient(LEGACY_SOURCE, key, now, 6, true);
+        }
     }
 
     private long nextBell;
@@ -396,15 +566,23 @@ final class RelayPlant implements RelayExchange.Endpoint {
     }
 
     void prepare(long now) {
-        pressed.entrySet()
-                .removeIf(
-                        e -> {
-                            if (e.getValue() > now) return false;
-                            if (sim.endpoints.containsKey(e.getKey()))
-                                sim.input(e.getKey(), "按下", Value.OFF);
-                            refresh = true;
-                            return true;
-                        });
+        var it = activePresses.entrySet().iterator();
+        while (it.hasNext()) {
+            var e = it.next();
+            String key = e.getKey();
+            var sources = e.getValue();
+            boolean removed = sources.entrySet().removeIf(se -> se.getValue() <= now);
+            if (!removed) continue;
+            if (sources.isEmpty()) {
+                it.remove();
+                syncPressedMirror(key);
+                if (!Boolean.TRUE.equals(latchedControls.get(key)) && sim.hasOwnerIsland(key))
+                    sim.input(key, "按下", Value.OFF);
+                refresh = true;
+            } else {
+                syncPressedMirror(key);
+            }
+        }
         if (reloading) field.sample(now, false);
         else field.sample(now, true);
     }
@@ -517,9 +695,9 @@ final class RelayPlant implements RelayExchange.Endpoint {
                 (key, v) -> delay.putLong(key, v.target() == Value.ON ? v.due() : ~v.due()));
         tag.put("Delays", delay);
         var retained = new CompoundTag();
-        pressed.forEach(
-                (key, until) -> {
-                    if (until == Long.MAX_VALUE) retained.putBoolean(key, true);
+        latchedControls.forEach(
+                (key, on) -> {
+                    if (Boolean.TRUE.equals(on)) retained.putBoolean(key, true);
                 });
         tag.put("Retained", retained);
         tag.put("Light", field.save());
@@ -596,7 +774,10 @@ final class RelayPlant implements RelayExchange.Endpoint {
         }
         for (var key : tag.getCompound("Retained").getAllKeys()) {
             var button = plant.plan.panelElements.get(key);
-            if (button != null && button.maintained()) plant.pressed.put(key, Long.MAX_VALUE);
+            if (button != null && button.maintained()) {
+                plant.latchedControls.put(key, true);
+                plant.pressed.put(key, Long.MAX_VALUE);
+            }
         }
         plant.field.load(tag.getCompound("Light"));
         plant.rebuild();

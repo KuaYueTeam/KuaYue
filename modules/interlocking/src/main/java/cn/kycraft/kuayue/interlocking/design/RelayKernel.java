@@ -159,6 +159,35 @@ final class RelayKernel {
     final boolean[] extWriteFirstRefStructural;
     final Map<ExternalWrite, Integer> extWriteIds;
 
+    // Standard indications (dense page IDs aligned with plan.indications)
+    final int indSigCount, indSecCount, indPtCount, indBlkCount, indZoneCount, indTotalCount;
+    final int[] indSigOwnerId;
+    final String[][] indSigLampKeys;
+    final int[][] indSigLampPages;
+    final int[] indSigValidPage;
+    final int[] indSigOpenPage;
+    final int[] indSecOccupiedPage;
+    final int[] indSecValidPage;
+    final int[] indSecLockedPage;
+    final int[] indSecUnlockingPage;
+    final int[] indPtOwnerId;
+    final int[] indPtNormalPage;
+    final int[] indPtReversePage;
+    final int[] indPtValidPage;
+    final int[] indPtSingleLockedPage;
+    final int[] indPtSectionLockedPage;
+    final int[] indBlkOwnerId;
+    final String[][] indBlkLampKeys;
+    final int[][] indBlkLampPages;
+    final int[] indBlkBellPage;
+    final int[] indBlkAxleHealthyPage;
+    final int[] indBlkAxleClearPage;
+    final int[] indBlkAxleOccupiedPage;
+    final int[] indZoneYzsjPage;
+    final int[] indZoneAlarmPage;
+    final int[] indZoneTimer3mPage;
+    final int[] indZoneTimer30sPage;
+
     // Direct reverse dependency graph over nodes:
     //   [0 .. pageCount-1]                             = pages
     //   [pageCount .. pageCount+sourceCount-1]         = sources
@@ -174,6 +203,8 @@ final class RelayKernel {
     final int[] revDepartureTo;
     final int[] revPanelHead;
     final int[] revPanelTo;
+    final int[] revIndicationHead;
+    final int[] revIndicationTo;
 
     private static final class IntBuf {
         int[] data;
@@ -638,6 +669,165 @@ final class RelayKernel {
             }
         }
 
+        // Standard indications
+        var ind = plan.indications;
+        indSigCount = ind.signals().size();
+        indSecCount = ind.sections().size();
+        indPtCount = ind.points().size();
+        indBlkCount = ind.blocks().size();
+        indZoneCount = ind.zones().size();
+        indTotalCount = indSigCount + indSecCount + indPtCount + indBlkCount + indZoneCount;
+
+        indSigOwnerId = new int[indSigCount];
+        indSigLampKeys = new String[indSigCount][];
+        indSigLampPages = new int[indSigCount][];
+        indSigValidPage = new int[indSigCount];
+        indSigOpenPage = new int[indSigCount];
+        for (int i = 0; i < indSigCount; i++) {
+            var s = ind.signals().get(i);
+            indSigOwnerId[i] = internOwner(s.signalId(), ownerMap, ownerList);
+            var keys = new String[s.lampFeedbackPages().size()];
+            var pgs = new int[s.lampFeedbackPages().size()];
+            int j = 0;
+            for (var e : s.lampFeedbackPages().entrySet()) {
+                keys[j] = e.getKey();
+                pgs[j] = internPage(e.getValue(), pageMap, pageList, ownerMap, ownerList);
+                j++;
+            }
+            indSigLampKeys[i] = keys;
+            indSigLampPages[i] = pgs;
+            indSigValidPage[i] =
+                    s.validPage() == null
+                            ? -1
+                            : internPage(s.validPage(), pageMap, pageList, ownerMap, ownerList);
+            indSigOpenPage[i] =
+                    s.openPage() == null
+                            ? -1
+                            : internPage(s.openPage(), pageMap, pageList, ownerMap, ownerList);
+        }
+
+        indSecOccupiedPage = new int[indSecCount];
+        indSecValidPage = new int[indSecCount];
+        indSecLockedPage = new int[indSecCount];
+        indSecUnlockingPage = new int[indSecCount];
+        for (int i = 0; i < indSecCount; i++) {
+            var s = ind.sections().get(i);
+            indSecOccupiedPage[i] =
+                    s.occupiedPage() == null
+                            ? -1
+                            : internPage(s.occupiedPage(), pageMap, pageList, ownerMap, ownerList);
+            indSecValidPage[i] =
+                    s.validPage() == null
+                            ? -1
+                            : internPage(s.validPage(), pageMap, pageList, ownerMap, ownerList);
+            indSecLockedPage[i] =
+                    s.lockedPage() == null
+                            ? -1
+                            : internPage(s.lockedPage(), pageMap, pageList, ownerMap, ownerList);
+            indSecUnlockingPage[i] =
+                    s.unlockingPage() == null
+                            ? -1
+                            : internPage(s.unlockingPage(), pageMap, pageList, ownerMap, ownerList);
+        }
+
+        indPtOwnerId = new int[indPtCount];
+        indPtNormalPage = new int[indPtCount];
+        indPtReversePage = new int[indPtCount];
+        indPtValidPage = new int[indPtCount];
+        indPtSingleLockedPage = new int[indPtCount];
+        indPtSectionLockedPage = new int[indPtCount];
+        for (int i = 0; i < indPtCount; i++) {
+            var pt = ind.points().get(i);
+            indPtOwnerId[i] = internOwner(pt.forkId(), ownerMap, ownerList);
+            indPtNormalPage[i] =
+                    pt.normalPage() == null
+                            ? -1
+                            : internPage(pt.normalPage(), pageMap, pageList, ownerMap, ownerList);
+            indPtReversePage[i] =
+                    pt.reversePage() == null
+                            ? -1
+                            : internPage(pt.reversePage(), pageMap, pageList, ownerMap, ownerList);
+            indPtValidPage[i] =
+                    pt.validPage() == null
+                            ? -1
+                            : internPage(pt.validPage(), pageMap, pageList, ownerMap, ownerList);
+            indPtSingleLockedPage[i] =
+                    pt.singleLockedPage() == null
+                            ? -1
+                            : internPage(
+                                    pt.singleLockedPage(), pageMap, pageList, ownerMap, ownerList);
+            indPtSectionLockedPage[i] =
+                    pt.sectionLockedPage() == null
+                            ? -1
+                            : internPage(
+                                    pt.sectionLockedPage(), pageMap, pageList, ownerMap, ownerList);
+        }
+
+        indBlkOwnerId = new int[indBlkCount];
+        indBlkLampKeys = new String[indBlkCount][];
+        indBlkLampPages = new int[indBlkCount][];
+        indBlkBellPage = new int[indBlkCount];
+        indBlkAxleHealthyPage = new int[indBlkCount];
+        indBlkAxleClearPage = new int[indBlkCount];
+        indBlkAxleOccupiedPage = new int[indBlkCount];
+        for (int i = 0; i < indBlkCount; i++) {
+            var b = ind.blocks().get(i);
+            indBlkOwnerId[i] = internOwner(b.gateId(), ownerMap, ownerList);
+            var keys = new String[b.lampPages().size()];
+            var pgs = new int[b.lampPages().size()];
+            int j = 0;
+            for (var e : b.lampPages().entrySet()) {
+                keys[j] = e.getKey();
+                pgs[j] = internPage(e.getValue(), pageMap, pageList, ownerMap, ownerList);
+                j++;
+            }
+            indBlkLampKeys[i] = keys;
+            indBlkLampPages[i] = pgs;
+            indBlkBellPage[i] =
+                    b.bellPage() == null
+                            ? -1
+                            : internPage(b.bellPage(), pageMap, pageList, ownerMap, ownerList);
+            indBlkAxleHealthyPage[i] =
+                    b.axleHealthyPage() == null
+                            ? -1
+                            : internPage(
+                                    b.axleHealthyPage(), pageMap, pageList, ownerMap, ownerList);
+            indBlkAxleClearPage[i] =
+                    b.axleClearPage() == null
+                            ? -1
+                            : internPage(
+                                    b.axleClearPage(), pageMap, pageList, ownerMap, ownerList);
+            indBlkAxleOccupiedPage[i] =
+                    b.axleOccupiedPage() == null
+                            ? -1
+                            : internPage(
+                                    b.axleOccupiedPage(), pageMap, pageList, ownerMap, ownerList);
+        }
+
+        indZoneYzsjPage = new int[indZoneCount];
+        indZoneAlarmPage = new int[indZoneCount];
+        indZoneTimer3mPage = new int[indZoneCount];
+        indZoneTimer30sPage = new int[indZoneCount];
+        for (int i = 0; i < indZoneCount; i++) {
+            var z = ind.zones().get(i);
+            indZoneYzsjPage[i] =
+                    z.yzsjPage() == null
+                            ? -1
+                            : internPage(z.yzsjPage(), pageMap, pageList, ownerMap, ownerList);
+            indZoneAlarmPage[i] =
+                    z.alarmPage() == null
+                            ? -1
+                            : internPage(z.alarmPage(), pageMap, pageList, ownerMap, ownerList);
+            indZoneTimer3mPage[i] =
+                    z.timer3mPage() == null
+                            ? -1
+                            : internPage(z.timer3mPage(), pageMap, pageList, ownerMap, ownerList);
+            indZoneTimer30sPage[i] =
+                    z.timer30sPage() == null
+                            ? -1
+                            : internPage(z.timer30sPage(), pageMap, pageList, ownerMap, ownerList);
+        }
+
         // 4. Register underlying pages for any observedPort pages (loop safely as we append)
         for (int i = 0; i < pageList.size(); i++) {
             var p = pageList.get(i);
@@ -795,6 +985,7 @@ final class RelayKernel {
         var revOutput = new AdjBuilder(revNodeCount);
         var revDeparture = new AdjBuilder(revNodeCount);
         var revPanel = new AdjBuilder(revNodeCount);
+        var revInd = new AdjBuilder(revNodeCount);
         var readsBuf = new IntBuf(32);
 
         // Observed port wrapper edges
@@ -873,6 +1064,40 @@ final class RelayKernel {
             revPanel.add(panelFlashPage[pe], pe);
         }
 
+        // Standard indication consumers
+        int indIdx = 0;
+        for (int i = 0; i < indSigCount; i++, indIdx++) {
+            for (int pg : indSigLampPages[i]) revInd.add(pg, indIdx);
+            revInd.add(indSigValidPage[i], indIdx);
+            revInd.add(indSigOpenPage[i], indIdx);
+        }
+        for (int i = 0; i < indSecCount; i++, indIdx++) {
+            revInd.add(indSecOccupiedPage[i], indIdx);
+            revInd.add(indSecValidPage[i], indIdx);
+            revInd.add(indSecLockedPage[i], indIdx);
+            revInd.add(indSecUnlockingPage[i], indIdx);
+        }
+        for (int i = 0; i < indPtCount; i++, indIdx++) {
+            revInd.add(indPtNormalPage[i], indIdx);
+            revInd.add(indPtReversePage[i], indIdx);
+            revInd.add(indPtValidPage[i], indIdx);
+            revInd.add(indPtSingleLockedPage[i], indIdx);
+            revInd.add(indPtSectionLockedPage[i], indIdx);
+        }
+        for (int i = 0; i < indBlkCount; i++, indIdx++) {
+            for (int pg : indBlkLampPages[i]) revInd.add(pg, indIdx);
+            revInd.add(indBlkBellPage[i], indIdx);
+            revInd.add(indBlkAxleHealthyPage[i], indIdx);
+            revInd.add(indBlkAxleClearPage[i], indIdx);
+            revInd.add(indBlkAxleOccupiedPage[i], indIdx);
+        }
+        for (int i = 0; i < indZoneCount; i++, indIdx++) {
+            revInd.add(indZoneYzsjPage[i], indIdx);
+            revInd.add(indZoneAlarmPage[i], indIdx);
+            revInd.add(indZoneTimer3mPage[i], indIdx);
+            revInd.add(indZoneTimer30sPage[i], indIdx);
+        }
+
         var rn = revNode.freeze();
         revNodeHead = rn[0];
         revNodeTo = rn[1];
@@ -888,6 +1113,9 @@ final class RelayKernel {
         var rp = revPanel.freeze();
         revPanelHead = rp[0];
         revPanelTo = rp[1];
+        var ri = revInd.freeze();
+        revIndicationHead = ri[0];
+        revIndicationTo = ri[1];
     }
 
     private static String firstRefOwner(Expr e) {

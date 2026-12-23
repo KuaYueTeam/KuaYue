@@ -15,6 +15,7 @@ final class RelayRuntime {
     final BitSet installed = new BitSet(), up = new BitSet();
     final int[] islands;
     final Map<String, Integer> endpoints = new HashMap<>();
+    final Map<String, BitSet> multiEndpoints = new HashMap<>();
     final Map<Page, Value> inputs = new HashMap<>();
     private final Set<Page> explicitUnknown = new HashSet<>();
     final Map<String, Value> memory = new HashMap<>();
@@ -32,6 +33,7 @@ final class RelayRuntime {
 
     // Flat arrays indexed by RelayKernel IDs
     private final int[] ownerIsland;
+    private final BitSet[] ownerIslands;
     private final byte[] inputVal;
     private final boolean[] inputPresent;
     private final boolean[] explicitUnknownArr;
@@ -91,6 +93,18 @@ final class RelayRuntime {
     private int extEvalIsland = Integer.MIN_VALUE;
     private int extEvalStamp = -1;
 
+    // Incremental standard telemetry cache
+    boolean indicationDirty = true;
+    private final BitSet dirtyIndications;
+    private final BitSet lastTelemetryMask = new BitSet();
+    private boolean hasTelemetryMask;
+    private StationTelemetry.SignalSnapshot[] cachedSigSnaps;
+    private StationTelemetry.SectionSnapshot[] cachedSecSnaps;
+    private StationTelemetry.PointSnapshot[] cachedPtSnaps;
+    private StationTelemetry.BlockSnapshot[] cachedBlkSnaps;
+    private StationTelemetry.ZoneSnapshot[] cachedZoneSnaps;
+    private StationTelemetry.StationTelemetrySnapshot cachedTelemetry;
+
     RelayRuntime(RelayPlan plan) {
         this.plan = plan;
         this.k = plan.kernel;
@@ -99,6 +113,13 @@ final class RelayRuntime {
 
         ownerIsland = new int[k.ownerCount];
         Arrays.fill(ownerIsland, -1);
+        ownerIslands = new BitSet[k.ownerCount];
+        dirtyIndications = new BitSet(k.indTotalCount);
+        cachedSigSnaps = new StationTelemetry.SignalSnapshot[k.indSigCount];
+        cachedSecSnaps = new StationTelemetry.SectionSnapshot[k.indSecCount];
+        cachedPtSnaps = new StationTelemetry.PointSnapshot[k.indPtCount];
+        cachedBlkSnaps = new StationTelemetry.BlockSnapshot[k.indBlkCount];
+        cachedZoneSnaps = new StationTelemetry.ZoneSnapshot[k.indZoneCount];
         inputVal = new byte[k.pageCount];
         Arrays.fill(inputVal, VAL_UNKNOWN);
         inputPresent = new boolean[k.pageCount];
@@ -143,6 +164,43 @@ final class RelayRuntime {
     void wake() {
         due = 0;
         fullEval = true;
+        markAllIndicationsDirty();
+    }
+
+    private void markAllIndicationsDirty() {
+        indicationDirty = true;
+        if (k.indTotalCount > 0) dirtyIndications.set(0, k.indTotalCount);
+        cachedTelemetry = null;
+    }
+
+    private void markNodeIndicationsDirty(int node) {
+        if (node < 0 || node >= k.revNodeCount) return;
+        int start = k.revIndicationHead[node];
+        int end = k.revIndicationHead[node + 1];
+        if (start < end) {
+            indicationDirty = true;
+            cachedTelemetry = null;
+            for (int i = start; i < end; i++) dirtyIndications.set(k.revIndicationTo[i]);
+        }
+    }
+
+    private void propagateIndicationsFromPage(int startPid) {
+        if (startPid < 0 || startPid >= k.revNodeCount) return;
+        int mark = nextPropStamp();
+        int qHead = 0, qTail = 0;
+        propStampArr[startPid] = mark;
+        propQueue[qTail++] = startPid;
+        while (qHead < qTail) {
+            int node = propQueue[qHead++];
+            markNodeIndicationsDirty(node);
+            for (int i = k.revNodeHead[node]; i < k.revNodeHead[node + 1]; i++) {
+                int next = k.revNodeTo[i];
+                if (propStampArr[next] != mark) {
+                    propStampArr[next] = mark;
+                    propQueue[qTail++] = next;
+                }
+            }
+        }
     }
 
     private void queueDirtyPage(int pid) {
@@ -179,9 +237,12 @@ final class RelayRuntime {
 
     private void notifyInputChanged(int pid, boolean wasPresent, boolean isPresent) {
         queueDirtyPage(pid);
+        markNodeIndicationsDirty(pid);
         if (wasPresent != isPresent) {
             for (int i = k.observedByBaseHead[pid]; i < k.observedByBaseHead[pid + 1]; i++) {
-                queueDirtyPage(k.observedByBaseList[i]);
+                int obs = k.observedByBaseList[i];
+                queueDirtyPage(obs);
+                markNodeIndicationsDirty(obs);
             }
         }
         due = 0;
@@ -272,11 +333,105 @@ final class RelayRuntime {
 
     void disconnect(String owner) {
         endpoints.remove(owner);
+        multiEndpoints.remove(owner);
         Integer oid = k.ownerIds.get(owner);
-        if (oid != null) ownerIsland[oid] = -1;
+        if (oid != null) {
+            ownerIsland[oid] = -1;
+            ownerIslands[oid] = null;
+        }
         clearOwnerInputs(owner);
         wake();
         extEvalStamp = -1;
+    }
+
+    void setOwnerIslands(String owner, int... islandIds) {
+        var bits = new BitSet();
+        if (islandIds != null) {
+            for (int id : islandIds) if (id >= 0) bits.set(id);
+        }
+        if (bits.isEmpty()) {
+            clearOwnerIslands(owner);
+            return;
+        }
+        int first = bits.nextSetBit(0);
+        endpoints.put(owner, first);
+        if (bits.cardinality() == 1) {
+            multiEndpoints.remove(owner);
+        } else {
+            multiEndpoints.put(owner, bits);
+        }
+        Integer oid = k.ownerIds.get(owner);
+        if (oid != null) {
+            if (bits.cardinality() == 1) {
+                ownerIsland[oid] = first;
+                ownerIslands[oid] = null;
+            } else {
+                ownerIsland[oid] = -2;
+                ownerIslands[oid] = (BitSet) bits.clone();
+            }
+        }
+        markAllIndicationsDirty();
+        due = 0;
+        extEvalStamp = -1;
+    }
+
+    void addOwnerIsland(String owner, int islandId) {
+        if (islandId < 0) return;
+        var bits = new BitSet();
+        var existingMulti = multiEndpoints.get(owner);
+        if (existingMulti != null) bits.or(existingMulti);
+        Integer existing = endpoints.get(owner);
+        if (existing != null && existing >= 0) bits.set(existing);
+        bits.set(islandId);
+        int first = bits.nextSetBit(0);
+        endpoints.put(owner, first);
+        if (bits.cardinality() == 1) {
+            multiEndpoints.remove(owner);
+        } else {
+            multiEndpoints.put(owner, bits);
+        }
+        Integer oid = k.ownerIds.get(owner);
+        if (oid != null) {
+            if (bits.cardinality() == 1) {
+                ownerIsland[oid] = first;
+                ownerIslands[oid] = null;
+            } else {
+                ownerIsland[oid] = -2;
+                ownerIslands[oid] = (BitSet) bits.clone();
+            }
+        }
+        markAllIndicationsDirty();
+        due = 0;
+        extEvalStamp = -1;
+    }
+
+    void clearOwnerIslands(String owner) {
+        endpoints.remove(owner);
+        multiEndpoints.remove(owner);
+        Integer oid = k.ownerIds.get(owner);
+        if (oid != null) {
+            ownerIsland[oid] = -1;
+            ownerIslands[oid] = null;
+        }
+        markAllIndicationsDirty();
+        due = 0;
+        extEvalStamp = -1;
+    }
+
+    boolean hasOwnerIsland(String owner) {
+        if (plan.rackOf.containsKey(owner)) return islands[plan.rackOf.get(owner)] >= 0;
+        if (multiEndpoints.containsKey(owner)) return !multiEndpoints.get(owner).isEmpty();
+        return endpoints.getOrDefault(owner, -1) >= 0;
+    }
+
+    boolean isOwnerConnectedToIsland(int ownerId, int island) {
+        if (island < 0 || ownerId < 0 || ownerId >= k.ownerCount) return false;
+        int rack = k.ownerRack[ownerId];
+        if (rack >= 0) return islands[rack] == island;
+        int ep = ownerIsland[ownerId];
+        if (ep >= 0) return ep == island;
+        if (ep == -2) return ownerIslands[ownerId] != null && ownerIslands[ownerId].get(island);
+        return false;
     }
 
     void insert(Socket s, boolean present) {
@@ -322,7 +477,26 @@ final class RelayRuntime {
     private int islandById(int ownerId) {
         int rack = k.ownerRack[ownerId];
         if (rack >= 0) return islands[rack];
-        return ownerIsland[ownerId];
+        int ep = ownerIsland[ownerId];
+        if (ep == -2) {
+            var bits = ownerIslands[ownerId];
+            return bits == null ? -1 : bits.nextSetBit(0);
+        }
+        return ep;
+    }
+
+    private void collectOwnerIslands(int ownerId, Set<Integer> out) {
+        int rack = k.ownerRack[ownerId];
+        if (rack >= 0) {
+            if (islands[rack] >= 0) out.add(islands[rack]);
+            return;
+        }
+        int ep = ownerIsland[ownerId];
+        if (ep >= 0) out.add(ep);
+        else if (ep == -2 && ownerIslands[ownerId] != null) {
+            var bits = ownerIslands[ownerId];
+            for (int b = bits.nextSetBit(0); b >= 0; b = bits.nextSetBit(b + 1)) out.add(b);
+        }
     }
 
     int writeIsland(ExternalWrite write) {
@@ -382,9 +556,23 @@ final class RelayRuntime {
 
     private void syncOwnerIslands() {
         Arrays.fill(ownerIsland, -1);
+        Arrays.fill(ownerIslands, null);
         for (var entry : endpoints.entrySet()) {
             Integer oid = k.ownerIds.get(entry.getKey());
-            if (oid != null) ownerIsland[oid] = entry.getValue();
+            if (oid != null && entry.getValue() != null && entry.getValue() >= 0)
+                ownerIsland[oid] = entry.getValue();
+        }
+        for (var entry : multiEndpoints.entrySet()) {
+            Integer oid = k.ownerIds.get(entry.getKey());
+            var bits = entry.getValue();
+            if (oid == null || bits == null || bits.isEmpty()) continue;
+            if (bits.cardinality() == 1) {
+                ownerIsland[oid] = bits.nextSetBit(0);
+                ownerIslands[oid] = null;
+            } else {
+                ownerIsland[oid] = -2;
+                ownerIslands[oid] = (BitSet) bits.clone();
+            }
         }
     }
 
@@ -437,7 +625,9 @@ final class RelayRuntime {
         int rack = k.ownerRack[ownerId];
         if (rack >= 0) return islands[rack] == curIsland;
         int ep = ownerIsland[ownerId];
-        return ep < 0 || ep == curIsland;
+        if (ep >= 0) return ep == curIsland;
+        if (ep == -1) return true;
+        return ownerIslands[ownerId] != null && ownerIslands[ownerId].get(curIsland);
     }
 
     private byte drive(int srcId) {
@@ -792,7 +982,15 @@ final class RelayRuntime {
                 // Evaluate per-island (reuse one stamp per island)
                 var islandSet = new HashSet<Integer>();
                 for (int part : islands) if (part >= 0) islandSet.add(part);
-                for (int part : ownerIsland) if (part >= 0) islandSet.add(part);
+                for (int oid = 0; oid < k.ownerCount; oid++) {
+                    int ep = ownerIsland[oid];
+                    if (ep >= 0) islandSet.add(ep);
+                    else if (ep == -2 && ownerIslands[oid] != null) {
+                        var bits = ownerIslands[oid];
+                        for (int b = bits.nextSetBit(0); b >= 0; b = bits.nextSetBit(b + 1))
+                            islandSet.add(b);
+                    }
+                }
 
                 var activeIslands = new int[islandSet.size()];
                 int ai = 0;
@@ -854,21 +1052,21 @@ final class RelayRuntime {
                         if (k.outputIsCode[o]) {
                             boolean applies = false;
                             for (int recId : k.outputRecipientIds[o]) {
-                                if (islandById(recId) == part) {
+                                if (isOwnerConnectedToIsland(recId, part)) {
                                     applies = true;
                                     break;
                                 }
                             }
                             if (applies) evalOutput(o);
-                        } else if (islandById(k.outputOwnerId[o]) == part) {
+                        } else if (isOwnerConnectedToIsland(k.outputOwnerId[o], part)) {
                             evalOutput(o);
                         }
                     }
                     for (int d = 0; d < k.departureCount; d++) {
-                        if (islandById(k.departureOwnerId[d]) == part) evalDeparture(d);
+                        if (isOwnerConnectedToIsland(k.departureOwnerId[d], part)) evalDeparture(d);
                     }
                     for (int pe = 0; pe < k.panelCount; pe++) {
-                        if (islandById(k.panelOwnerId[pe]) == part) evalPanel(pe);
+                        if (isOwnerConnectedToIsland(k.panelOwnerId[pe], part)) evalPanel(pe);
                     }
                 }
 
@@ -885,6 +1083,7 @@ final class RelayRuntime {
                     memory.put(k.coilPageIdStr[c], VALUES[nv]);
                     queueNextDirtyPage(k.coilPage[c]);
                     queueNextDirtyCoil(c);
+                    propagateIndicationsFromPage(k.coilPage[c]);
                 }
             } else {
                 // Incremental tick: propagate from queued dirty pages/coils + due pending timers
@@ -929,6 +1128,7 @@ final class RelayRuntime {
                 // BFS over direct reverse dependency graph
                 while (qHead < qTail) {
                     int node = propQueue[qHead++];
+                    markNodeIndicationsDirty(node);
                     for (int i = k.revCoilHead[node]; i < k.revCoilHead[node + 1]; i++) {
                         int c = k.revCoilTo[i];
                         if (dirtyCoilMark[c] != mark) {
@@ -969,28 +1169,22 @@ final class RelayRuntime {
                 // Collect unique islands touched by dirty items
                 var touched = new HashSet<Integer>();
                 for (int i = 0; i < dCoils; i++) {
-                    int part = islandById(k.coilOwner[dirtyCoilsBuf[i]]);
-                    if (part >= 0) touched.add(part);
+                    collectOwnerIslands(k.coilOwner[dirtyCoilsBuf[i]], touched);
                 }
                 for (int i = 0; i < dOutputs; i++) {
                     int o = dirtyOutputsBuf[i];
                     if (k.outputIsCode[o]) {
-                        for (int recId : k.outputRecipientIds[o]) {
-                            int part = islandById(recId);
-                            if (part >= 0) touched.add(part);
-                        }
+                        for (int recId : k.outputRecipientIds[o])
+                            collectOwnerIslands(recId, touched);
                     } else {
-                        int part = islandById(k.outputOwnerId[o]);
-                        if (part >= 0) touched.add(part);
+                        collectOwnerIslands(k.outputOwnerId[o], touched);
                     }
                 }
                 for (int i = 0; i < dDeps; i++) {
-                    int part = islandById(k.departureOwnerId[dirtyDeparturesBuf[i]]);
-                    if (part >= 0) touched.add(part);
+                    collectOwnerIslands(k.departureOwnerId[dirtyDeparturesBuf[i]], touched);
                 }
                 for (int i = 0; i < dPanels; i++) {
-                    int part = islandById(k.panelOwnerId[dirtyPanelsBuf[i]]);
-                    if (part >= 0) touched.add(part);
+                    collectOwnerIslands(k.panelOwnerId[dirtyPanelsBuf[i]], touched);
                 }
 
                 var changedCoils = new int[Math.max(1, dCoils)];
@@ -1060,23 +1254,23 @@ final class RelayRuntime {
                         if (k.outputIsCode[o]) {
                             boolean applies = false;
                             for (int recId : k.outputRecipientIds[o]) {
-                                if (islandById(recId) == part) {
+                                if (isOwnerConnectedToIsland(recId, part)) {
                                     applies = true;
                                     break;
                                 }
                             }
                             if (applies) evalOutput(o);
-                        } else if (islandById(k.outputOwnerId[o]) == part) {
+                        } else if (isOwnerConnectedToIsland(k.outputOwnerId[o], part)) {
                             evalOutput(o);
                         }
                     }
                     for (int i = 0; i < dDeps; i++) {
                         int d = dirtyDeparturesBuf[i];
-                        if (islandById(k.departureOwnerId[d]) == part) evalDeparture(d);
+                        if (isOwnerConnectedToIsland(k.departureOwnerId[d], part)) evalDeparture(d);
                     }
                     for (int i = 0; i < dPanels; i++) {
                         int pe = dirtyPanelsBuf[i];
-                        if (islandById(k.panelOwnerId[pe]) == part) evalPanel(pe);
+                        if (isOwnerConnectedToIsland(k.panelOwnerId[pe], part)) evalPanel(pe);
                     }
                 }
 
@@ -1100,6 +1294,7 @@ final class RelayRuntime {
                     memory.put(k.coilPageIdStr[c], VALUES[nv]);
                     queueNextDirtyPage(k.coilPage[c]);
                     queueNextDirtyCoil(c);
+                    propagateIndicationsFromPage(k.coilPage[c]);
                 }
             }
 
@@ -1136,7 +1331,291 @@ final class RelayRuntime {
             pendingCoilCount = 0;
             due = Long.MAX_VALUE;
             fullEval = true;
+            markAllIndicationsDirty();
         }
         return true;
+    }
+
+    private int allowedIslandForOwner(
+            int ownerId, java.util.function.IntPredicate islandAllowed) {
+        if (ownerId < 0 || ownerId >= k.ownerCount) return -1;
+        int rack = k.ownerRack[ownerId];
+        if (rack >= 0) {
+            int isl = islands[rack];
+            return isl >= 0 && islandAllowed.test(isl) ? isl : -1;
+        }
+        int ep = ownerIsland[ownerId];
+        if (ep >= 0) return islandAllowed.test(ep) ? ep : -1;
+        if (ep == -2 && ownerIslands[ownerId] != null) {
+            var bits = ownerIslands[ownerId];
+            for (int b = bits.nextSetBit(0); b >= 0; b = bits.nextSetBit(b + 1)) {
+                if (islandAllowed.test(b)) return b;
+            }
+        }
+        return -1;
+    }
+
+    private byte sampleIndPage(
+            int pid,
+            java.util.function.IntPredicate islandAllowed,
+            int[] lastFrameIsland) {
+        if (pid < 0 || !fault.isEmpty()) return VAL_UNKNOWN;
+        int isl = allowedIslandForOwner(k.pageOwner[pid], islandAllowed);
+        if (isl < 0) return VAL_UNKNOWN;
+        try {
+            if (lastFrameIsland[0] != isl) {
+                beginFrame(isl);
+                lastFrameIsland[0] = isl;
+            }
+            return readPage(pid, 0);
+        } catch (IllegalStateException | IllegalArgumentException invalid) {
+            return VAL_UNKNOWN;
+        }
+    }
+
+    private BitSet computeAllowedMask(java.util.function.IntPredicate islandAllowed) {
+        var mask = new BitSet();
+        for (int part : islands) if (part >= 0 && islandAllowed.test(part)) mask.set(part);
+        for (int oid = 0; oid < k.ownerCount; oid++) {
+            int ep = ownerIsland[oid];
+            if (ep >= 0 && islandAllowed.test(ep)) mask.set(ep);
+            else if (ep == -2 && ownerIslands[oid] != null) {
+                var bits = ownerIslands[oid];
+                for (int b = bits.nextSetBit(0); b >= 0; b = bits.nextSetBit(b + 1))
+                    if (islandAllowed.test(b)) mask.set(b);
+            }
+        }
+        return mask;
+    }
+
+    /**
+     * Incrementally samples {@link RelayPlan#indications()} for owners connected to islands
+     * permitted by {@code islandAllowed}. Disconnected owners report {@link Value#UNKNOWN} /
+     * {@code online = false} and never fabricate open signal aspects from lamp commands.
+     */
+    StationTelemetry.StationTelemetrySnapshot sampleTelemetry(
+            java.util.function.IntPredicate islandAllowed) {
+        Objects.requireNonNull(islandAllowed, "islandAllowed");
+        syncOwnerIslands();
+        if (fullEval) syncMapsToArrays();
+        var allowedMask = computeAllowedMask(islandAllowed);
+        boolean maskChanged = !hasTelemetryMask || !allowedMask.equals(lastTelemetryMask);
+        if (!maskChanged && !indicationDirty && cachedTelemetry != null) {
+            return cachedTelemetry;
+        }
+        if (maskChanged) {
+            lastTelemetryMask.clear();
+            lastTelemetryMask.or(allowedMask);
+            hasTelemetryMask = true;
+            if (k.indTotalCount > 0) dirtyIndications.set(0, k.indTotalCount);
+        }
+        var ind = plan.indications;
+        int[] frameIsl = {Integer.MIN_VALUE};
+        int baseSec = k.indSigCount;
+        int basePt = baseSec + k.indSecCount;
+        int baseBlk = basePt + k.indPtCount;
+        int baseZone = baseBlk + k.indBlkCount;
+        boolean faulted = !fault.isEmpty();
+
+        for (int i = 0; i < k.indSigCount; i++) {
+            if (!dirtyIndications.get(i) && cachedSigSnaps[i] != null) continue;
+            var decl = ind.signals().get(i);
+            boolean online =
+                    !faulted && allowedIslandForOwner(k.indSigOwnerId[i], islandAllowed) >= 0;
+            if (!online) {
+                cachedSigSnaps[i] =
+                        new StationTelemetry.SignalSnapshot(
+                                decl.area(),
+                                decl.signalId(),
+                                decl.name(),
+                                Set.of(),
+                                Set.of(),
+                                UNKNOWN,
+                                UNKNOWN,
+                                false);
+            } else {
+                byte validB = sampleIndPage(k.indSigValidPage[i], islandAllowed, frameIsl);
+                byte openB = sampleIndPage(k.indSigOpenPage[i], islandAllowed, frameIsl);
+                var litLamps = new TreeSet<String>();
+                var aspects = new TreeSet<String>();
+                var keys = k.indSigLampKeys[i];
+                var pgs = k.indSigLampPages[i];
+                for (int j = 0; j < keys.length; j++) {
+                    byte v = sampleIndPage(pgs[j], islandAllowed, frameIsl);
+                    if (v != VAL_ON) continue;
+                    String key = keys[j];
+                    if (key.startsWith("显示 ")) aspects.add(StationTelemetry.aspectCode(key));
+                    else if (!"关闭".equals(key)) litLamps.add(key);
+                }
+                if (validB != VAL_ON) {
+                    litLamps.clear();
+                    aspects.clear();
+                }
+                cachedSigSnaps[i] =
+                        new StationTelemetry.SignalSnapshot(
+                                decl.area(),
+                                decl.signalId(),
+                                decl.name(),
+                                litLamps,
+                                aspects,
+                                toValue(validB),
+                                validB == VAL_ON ? toValue(openB) : UNKNOWN,
+                                true);
+            }
+        }
+
+        for (int i = 0; i < k.indSecCount; i++) {
+            if (!dirtyIndications.get(baseSec + i) && cachedSecSnaps[i] != null) continue;
+            var decl = ind.sections().get(i);
+            byte occ = sampleIndPage(k.indSecOccupiedPage[i], islandAllowed, frameIsl);
+            byte valid = sampleIndPage(k.indSecValidPage[i], islandAllowed, frameIsl);
+            byte sj = sampleIndPage(k.indSecLockedPage[i], islandAllowed, frameIsl);
+            byte unlock = sampleIndPage(k.indSecUnlockingPage[i], islandAllowed, frameIsl);
+            byte locked = sj == VAL_ON ? VAL_OFF : sj == VAL_OFF ? VAL_ON : VAL_UNKNOWN;
+            boolean online =
+                    !faulted
+                            && (k.indSecOccupiedPage[i] < 0
+                                    || allowedIslandForOwner(
+                                                    k.pageOwner[k.indSecOccupiedPage[i]],
+                                                    islandAllowed)
+                                            >= 0);
+            cachedSecSnaps[i] =
+                    new StationTelemetry.SectionSnapshot(
+                            decl.area(),
+                            decl.sectionId(),
+                            decl.name(),
+                            toValue(occ),
+                            toValue(valid),
+                            toValue(locked),
+                            toValue(unlock),
+                            online);
+        }
+
+        for (int i = 0; i < k.indPtCount; i++) {
+            if (!dirtyIndications.get(basePt + i) && cachedPtSnaps[i] != null) continue;
+            var decl = ind.points().get(i);
+            boolean online =
+                    !faulted && allowedIslandForOwner(k.indPtOwnerId[i], islandAllowed) >= 0;
+            byte normal = sampleIndPage(k.indPtNormalPage[i], islandAllowed, frameIsl);
+            byte reverse = sampleIndPage(k.indPtReversePage[i], islandAllowed, frameIsl);
+            byte valid = sampleIndPage(k.indPtValidPage[i], islandAllowed, frameIsl);
+            byte singleLock = sampleIndPage(k.indPtSingleLockedPage[i], islandAllowed, frameIsl);
+            byte sj = sampleIndPage(k.indPtSectionLockedPage[i], islandAllowed, frameIsl);
+            byte secLock = sj == VAL_ON ? VAL_OFF : sj == VAL_OFF ? VAL_ON : VAL_UNKNOWN;
+            StationTelemetry.PointPosition pos = StationTelemetry.PointPosition.UNKNOWN;
+            if (online && valid == VAL_ON) {
+                if (normal == VAL_ON && reverse == VAL_OFF)
+                    pos = StationTelemetry.PointPosition.NORMAL;
+                else if (reverse == VAL_ON && normal == VAL_OFF)
+                    pos = StationTelemetry.PointPosition.REVERSE;
+                else if (normal == VAL_OFF && reverse == VAL_OFF)
+                    pos = StationTelemetry.PointPosition.LOST;
+            }
+            cachedPtSnaps[i] =
+                    new StationTelemetry.PointSnapshot(
+                            decl.area(),
+                            decl.forkId(),
+                            decl.name(),
+                            decl.groupForks(),
+                            pos,
+                            toValue(valid),
+                            toValue(singleLock),
+                            toValue(secLock),
+                            online);
+        }
+
+        for (int i = 0; i < k.indBlkCount; i++) {
+            if (!dirtyIndications.get(baseBlk + i) && cachedBlkSnaps[i] != null) continue;
+            var decl = ind.blocks().get(i);
+            var lampsMap = new LinkedHashMap<String, Value>();
+            boolean anyOnline = false;
+            var keys = k.indBlkLampKeys[i];
+            var pgs = k.indBlkLampPages[i];
+            for (int j = 0; j < keys.length; j++) {
+                int isl = allowedIslandForOwner(k.pageOwner[pgs[j]], islandAllowed);
+                if (isl >= 0) anyOnline = true;
+                lampsMap.put(keys[j], toValue(sampleIndPage(pgs[j], islandAllowed, frameIsl)));
+            }
+            byte bell = sampleIndPage(k.indBlkBellPage[i], islandAllowed, frameIsl);
+            byte ah = sampleIndPage(k.indBlkAxleHealthyPage[i], islandAllowed, frameIsl);
+            byte ac = sampleIndPage(k.indBlkAxleClearPage[i], islandAllowed, frameIsl);
+            byte ao = sampleIndPage(k.indBlkAxleOccupiedPage[i], islandAllowed, frameIsl);
+            if (!anyOnline
+                    && k.indBlkAxleHealthyPage[i] >= 0
+                    && allowedIslandForOwner(k.pageOwner[k.indBlkAxleHealthyPage[i]], islandAllowed)
+                            >= 0) anyOnline = true;
+            cachedBlkSnaps[i] =
+                    new StationTelemetry.BlockSnapshot(
+                            decl.area(),
+                            decl.gateId(),
+                            decl.name(),
+                            lampsMap,
+                            toValue(bell),
+                            toValue(ah),
+                            toValue(ac),
+                            toValue(ao),
+                            !faulted && anyOnline);
+        }
+
+        for (int i = 0; i < k.indZoneCount; i++) {
+            if (!dirtyIndications.get(baseZone + i) && cachedZoneSnaps[i] != null) continue;
+            var decl = ind.zones().get(i);
+            byte yz = sampleIndPage(k.indZoneYzsjPage[i], islandAllowed, frameIsl);
+            byte al = sampleIndPage(k.indZoneAlarmPage[i], islandAllowed, frameIsl);
+            byte t3m = sampleIndPage(k.indZoneTimer3mPage[i], islandAllowed, frameIsl);
+            byte t30 = sampleIndPage(k.indZoneTimer30sPage[i], islandAllowed, frameIsl);
+            boolean online =
+                    !faulted
+                            && ((k.indZoneYzsjPage[i] >= 0
+                                            && allowedIslandForOwner(
+                                                            k.pageOwner[k.indZoneYzsjPage[i]],
+                                                            islandAllowed)
+                                                    >= 0)
+                                    || (k.indZoneAlarmPage[i] >= 0
+                                            && allowedIslandForOwner(
+                                                            k.pageOwner[k.indZoneAlarmPage[i]],
+                                                            islandAllowed)
+                                                    >= 0)
+                                    || (k.indZoneTimer3mPage[i] >= 0
+                                            && allowedIslandForOwner(
+                                                            k.pageOwner[k.indZoneTimer3mPage[i]],
+                                                            islandAllowed)
+                                                    >= 0)
+                                    || (k.indZoneTimer30sPage[i] >= 0
+                                            && allowedIslandForOwner(
+                                                            k.pageOwner[k.indZoneTimer30sPage[i]],
+                                                            islandAllowed)
+                                                    >= 0));
+            cachedZoneSnaps[i] =
+                    new StationTelemetry.ZoneSnapshot(
+                            decl.area(),
+                            decl.forkIds(),
+                            decl.name(),
+                            toValue(yz),
+                            toValue(al),
+                            toValue(t3m),
+                            toValue(t30),
+                            online);
+        }
+
+        dirtyIndications.clear();
+        indicationDirty = false;
+        var disconnected = new TreeSet<String>();
+        for (var s : cachedSigSnaps) if (!s.online()) disconnected.add(s.area());
+        for (var s : cachedSecSnaps) if (!s.online()) disconnected.add(s.area());
+        for (var p : cachedPtSnaps) if (!p.online()) disconnected.add(p.area());
+        for (var b : cachedBlkSnaps) if (!b.online()) disconnected.add(b.area());
+        for (var z : cachedZoneSnaps) if (!z.online()) disconnected.add(z.area());
+        boolean allOnline = !faulted && disconnected.isEmpty();
+        cachedTelemetry =
+                new StationTelemetry.StationTelemetrySnapshot(
+                        Arrays.asList(cachedSigSnaps),
+                        Arrays.asList(cachedSecSnaps),
+                        Arrays.asList(cachedPtSnaps),
+                        Arrays.asList(cachedBlkSnaps),
+                        Arrays.asList(cachedZoneSnaps),
+                        allOnline,
+                        disconnected);
+        return cachedTelemetry;
     }
 }

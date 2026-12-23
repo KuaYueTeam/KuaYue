@@ -242,7 +242,9 @@ public final class RelayPlan {
             Map<String, String> hosts,
             Map<Page, ExternalRead> externalReads,
             List<ExternalWrite> externalWrites,
-            List<AxleBinding> axleBindings) {}
+            List<AxleBinding> axleBindings,
+            List<StandardPorts.PortBindingDescriptor> portBindings,
+            StationTelemetry.StandardIndications indications) {}
 
     final Map<Page, Winding> coils, outputs;
     final Map<Page, Expr> logic;
@@ -269,6 +271,8 @@ public final class RelayPlan {
     final Map<Page, ExternalRead> externalReads;
     final List<ExternalWrite> externalWrites;
     final List<AxleBinding> axleBindings;
+    final List<StandardPorts.PortBindingDescriptor> portBindings;
+    final StationTelemetry.StandardIndications indications;
     private final Map<String, String> names, codes, hosts;
     private final Map<Page, String> titles;
     private final net.minecraft.nbt.CompoundTag source;
@@ -340,7 +344,9 @@ public final class RelayPlan {
                 hosts,
                 c.externalReads,
                 c.externalWrites,
-                c.axleBindings);
+                c.axleBindings,
+                c.portBindings,
+                c.indications);
     }
 
     RelayPlan(Definition d, net.minecraft.nbt.CompoundTag source) {
@@ -376,6 +382,11 @@ public final class RelayPlan {
         externalReads = ordered(d.externalReads);
         externalWrites = List.copyOf(d.externalWrites);
         axleBindings = List.copyOf(d.axleBindings);
+        portBindings = d.portBindings == null ? List.of() : List.copyOf(d.portBindings);
+        indications =
+                d.indications == null
+                        ? StationTelemetry.StandardIndications.EMPTY
+                        : d.indications;
         var byPage = new LinkedHashMap<Page, List<Socket>>();
         var byModule = new LinkedHashMap<String, List<Socket>>();
         var byRack = new LinkedHashMap<Integer, List<Socket>>();
@@ -440,7 +451,9 @@ public final class RelayPlan {
                 hosts,
                 externalReads,
                 externalWrites,
-                axleBindings);
+                axleBindings,
+                portBindings,
+                indications);
     }
 
     net.minecraft.nbt.CompoundTag source() {
@@ -461,6 +474,18 @@ public final class RelayPlan {
 
     String host(String owner) {
         return hosts.getOrDefault(owner, owner);
+    }
+
+    public List<StandardPorts.PortBindingDescriptor> portBindings() {
+        return portBindings;
+    }
+
+    public StandardPorts.Resolution resolvePort(StandardPorts.StandardPortId requested) {
+        return StandardPorts.PortBindingDescriptor.resolve(portBindings, requested);
+    }
+
+    public StationTelemetry.StandardIndications indications() {
+        return indications;
     }
 
     static <K, V> Map<K, V> ordered(Map<K, V> values) {
