@@ -356,15 +356,15 @@ class RelayExchangeTest {
         source.putInt("Version", 2);
         assertThrows(IllegalArgumentException.class, () -> DesignFiles.decode(source));
 
-        // RelayPlanCodec v5 round-trip.
+        // RelayPlanCodec v6 round-trip (compact binary NBT).
         var plan = new RelayPlan(rig.project());
         var tag = RelayPlanCodec.encode(plan);
-        assertEquals(5, tag.getInt("Version"));
+        assertEquals(6, tag.getInt("Version"));
         var restored = RelayPlanCodec.decode(tag);
         assertEquals(plan.externalReads, restored.externalReads);
         assertEquals(plan.externalWrites, restored.externalWrites);
 
-        for (int version : List.of(2, 4)) {
+        for (int version : List.of(2, 4, 5)) {
             var oldVersion = tag.copy();
             oldVersion.putInt("Version", version);
             assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(oldVersion));
@@ -376,49 +376,58 @@ class RelayExchangeTest {
         // Reject blank channel field.
         rejectDef(
                 tag,
-                json ->
-                        json.getAsJsonArray("externalWrites")
-                                .get(0)
-                                .getAsJsonObject()
-                                .getAsJsonObject("channel")
-                                .addProperty("slot", " "));
+                def -> {
+                    var strs = def.getList("S", net.minecraft.nbt.Tag.TAG_STRING);
+                    int blank = strs.size();
+                    strs.add(net.minecraft.nbt.StringTag.valueOf(" "));
+                    def.getList("eW", net.minecraft.nbt.Tag.TAG_COMPOUND)
+                            .getCompound(0)
+                            .getCompound("c")
+                            .putInt("s", blank);
+                });
         // Reject unknown sourceOwner.
         rejectDef(
                 tag,
-                json ->
-                        json.getAsJsonArray("externalWrites")
-                                .get(0)
-                                .getAsJsonObject()
-                                .addProperty("sourceOwner", "missing-owner"));
+                def -> {
+                    var strs = def.getList("S", net.minecraft.nbt.Tag.TAG_STRING);
+                    int missing = strs.size();
+                    strs.add(net.minecraft.nbt.StringTag.valueOf("missing-owner"));
+                    def.getList("eW", net.minecraft.nbt.Tag.TAG_COMPOUND)
+                            .getCompound(0)
+                            .putInt("s", missing);
+                });
         // Reject unknown terminalDevice.
         rejectDef(
                 tag,
-                json ->
-                        json.getAsJsonArray("externalWrites")
-                                .get(0)
-                                .getAsJsonObject()
-                                .addProperty("terminalDevice", "missing-terminal"));
+                def -> {
+                    var strs = def.getList("S", net.minecraft.nbt.Tag.TAG_STRING);
+                    int missing = strs.size();
+                    strs.add(net.minecraft.nbt.StringTag.valueOf("missing-terminal"));
+                    def.getList("eW", net.minecraft.nbt.Tag.TAG_COMPOUND)
+                            .getCompound(0)
+                            .putInt("t", missing);
+                });
         // Reject externalRead overlapping coils.
         rejectDef(
                 tag,
-                json -> {
-                    var coilEntry = json.getAsJsonArray("coils").get(0).getAsJsonArray();
-                    var firstRead =
-                            json.getAsJsonArray("externalReads").get(0).getAsJsonArray();
-                    firstRead.set(0, coilEntry.get(0));
+                def -> {
+                    int coilKey =
+                            def.getList("co", net.minecraft.nbt.Tag.TAG_COMPOUND)
+                                    .getCompound(0)
+                                    .getInt("k");
+                    def.getList("eR", net.minecraft.nbt.Tag.TAG_COMPOUND)
+                            .getCompound(0)
+                            .putInt("k", coilKey);
                 });
     }
 
     private static void rejectDef(
             net.minecraft.nbt.CompoundTag source,
-            java.util.function.Consumer<com.google.gson.JsonObject> mutate) {
+            java.util.function.Consumer<net.minecraft.nbt.CompoundTag> mutate) {
         var copy = source.copy();
-        var json =
-                JsonParser.parseString(
-                                new String(copy.getByteArray("Definition"), StandardCharsets.UTF_8))
-                        .getAsJsonObject();
-        mutate.accept(json);
-        copy.putByteArray("Definition", json.toString().getBytes(StandardCharsets.UTF_8));
+        var def = RelayPlanCodec.readDefinitionTag(copy.getByteArray("Definition"));
+        mutate.accept(def);
+        copy.putByteArray("Definition", RelayPlanCodec.writeDefinitionTag(def));
         assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(copy));
     }
 

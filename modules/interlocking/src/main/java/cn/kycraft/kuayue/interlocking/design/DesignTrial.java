@@ -6,25 +6,28 @@ import static cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key;
 import cn.kycraft.kuayue.interlocking.signal.RouteIndicator;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
  * A scratch pad for testing author drafts. Only explicit steps commit memory. Simulated field
  * equipment and test inputs stay local to this document, independent of world devices.
  */
 public final class DesignTrial implements RelayExchange.Endpoint {
-    private final Map<String, Value> inputs = new HashMap<>(), memory = new HashMap<>();
-    private final Map<ChannelKey, Value> externalMocks = new HashMap<>();
-    private final Map<String, Value> externalInputs = new HashMap<>();
-    private final Map<ChannelKey, RelayExchange.AxleReading> localAxleReadings = new HashMap<>();
-    private boolean jointMode;
-    private boolean inJointStep;
-    private final Map<ChannelKey, TrialCounters> mockCounters = new HashMap<>();
+    private final Map<String, Value> inputs = new ConcurrentHashMap<>(),
+            memory = new ConcurrentHashMap<>();
+    private final Map<ChannelKey, Value> externalMocks = new ConcurrentHashMap<>();
+    private final Map<String, Value> externalInputs = new ConcurrentHashMap<>();
+    private final Map<ChannelKey, RelayExchange.AxleReading> localAxleReadings = new ConcurrentHashMap<>();
+    private volatile boolean jointMode;
+    private volatile boolean inJointStep;
+    private final Map<ChannelKey, TrialCounters> mockCounters = new ConcurrentHashMap<>();
 
     private RelayExchange virtual = new RelayExchange();
-    private final List<String> lineEvents = new ArrayList<>();
+    private volatile List<String> lineEvents = List.of();
 
     List<String> lineEvents() {
-        return List.copyOf(lineEvents);
+        return lineEvents;
     }
 
     UUID virtualPeer(UUID id) {
@@ -78,12 +81,12 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         clearAxleReadings();
         mockCounters.clear();
         virtual = new RelayExchange();
-        lineEvents.clear();
+        lineEvents = List.of();
     }
 
     private void sampleTrial(InterlockingProject p) {
         if (!inJointStep) loopbackLinePorts(p);
-        lineEvents.clear();
+        var nextLineEvents = new ArrayList<String>();
         if (virtual.paired()) {
             var before = virtual.snapshot().values();
             var snapshot = virtual.transferTrials(List.of(this));
@@ -93,7 +96,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                         || virtual.peer(port.terminalId()) == null
                         || before.get(e.getKey()) == e.getValue()) continue;
                 int writers = snapshot.contributions().getOrDefault(e.getKey(), List.of()).size();
-                lineEvents.add(
+                nextLineEvents.add(
                         port.terminalId().toString().substring(0, 8)
                                 + " "
                                 + port.port()
@@ -103,6 +106,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                                 + e.getValue().label);
             }
         }
+        lineEvents = nextLineEvents.isEmpty() ? List.of() : List.copyOf(nextLineEvents);
         if (mockCounters.isEmpty()) return;
         var commands = new HashSet<TrialCounters>();
         for (var e : p.edits.externalBindings.entrySet()) {
@@ -126,7 +130,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     // Keyed by the instance's page, even when instances use the same template.
     // A virtual clock supplies sample time to the same transition kernel used in the world.
 
-    private final Map<String, LogicExecution.Pending> pending = new HashMap<>();
+    private final Map<String, LogicExecution.Pending> pending = new ConcurrentHashMap<>();
 
     public long remainingTicks(InterlockingProject.Page page) {
         var wait = pending.get(page.id());
@@ -153,14 +157,14 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         throw new IllegalArgumentException("延时请输入非负秒数，最小步长 0.05 秒");
     }
 
-    private InterlockingProject station;
+    private volatile InterlockingProject station;
     private final TrialField field = new TrialField();
 
     private record KeyEvent(String id, boolean down) {}
 
-    private final Deque<KeyEvent> keys = new ArrayDeque<>();
+    private final Deque<KeyEvent> keys = new ConcurrentLinkedDeque<>();
     private final Set<String> held = new HashSet<>();
-    private String keyLog = "";
+    private volatile String keyLog = "";
 
     // A click wholly between two ticks is still one press followed by a release.
     // Do not merge a paused sequence of start and end buttons into simultaneous inputs.
@@ -173,9 +177,10 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     String queued() {
-        if (keys.isEmpty()) return "";
+        var s = station;
         var e = keys.peekFirst();
-        return (e.down() ? "待按下 " : "待松开 ") + station.name(e.id());
+        if (s == null || e == null) return "";
+        return (e.down() ? "待按下 " : "待松开 ") + s.name(e.id());
     }
 
     TrialField.Wait waiting() {
@@ -197,8 +202,8 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         keyLog = "";
     }
 
-    private long step;
-    private final Map<InterlockingProject.Page, String> requests = new HashMap<>();
+    private volatile long step;
+    private final Map<InterlockingProject.Page, String> requests = new ConcurrentHashMap<>();
 
     public DesignTrial() {}
 
@@ -612,6 +617,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     private Value transition(
             InterlockingProject p,
             InterlockingProject.Page page,
+            String pageId,
             Node out,
             Value old,
             Value set,
@@ -634,8 +640,8 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                         kind,
                         out.setDelayTicks,
                         out.resetDelayTicks,
-                        pending.get(page.id()));
-        if (result.pending() != null) next.put(page.id(), result.pending());
+                        pending.get(pageId));
+        if (result.pending() != null) next.put(pageId, result.pending());
         return result.value();
     }
 
@@ -662,9 +668,34 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         requests.clear();
         var trackCodes = new LinkedHashMap<String, Map<String, String>>();
         var outputs = new LinkedHashMap<String, OutputTypes.Command>();
-        for (var k : p.pages()) {
+        var pages = p.pages();
+        for (int pi = 0, ps = pages.size(); pi < ps; pi++) {
+            var k = pages.get(pi);
+            String kid = frame.pageId(k);
+            var m = frame.definition(k);
+            if (m != null
+                    && (m.type() == Op.BIND || m.type() == Op.RESULT)
+                    && !kid.equals(page)) {
+                continue;
+            }
+            var g = frame.graph(k);
+            var out = g.output();
+            if (out.op == Op.STATE) {
+                Value old = frame.state(k);
+                String sc = frame.scope(k);
+                var memo = new HashMap<Integer, Value>(g.nodes.size() * 2 + 1);
+                java.util.function.BiFunction<Node, String, Value> reader =
+                        (n, port) -> frame.read(sc, n, port);
+                // Matches original preview.values().getOrDefault(0, Value.OFF): LogicGraph.value(0)
+                // returns UNKNOWN without inserting key 0 into memo, so unplugged STATE pins are OFF.
+                int setSrc = out.sources.get(0);
+                int rstSrc = out.sources.get(1);
+                Value set = setSrc == 0 ? Value.OFF : g.evalNode(setSrc, reader, memo);
+                Value reset = rstSrc == 0 ? Value.OFF : g.evalNode(rstSrc, reader, memo);
+                changes.put(kid, transition(p, k, kid, out, old, set, reset, nextPending));
+                continue;
+            }
             var preview = frame.evaluate(k);
-            var out = frame.graph(k).output();
             if (simulate && k.member().equals("output")) {
                 if (out.op == Op.POINTS && p.plan.arms.containsKey(k.owner()))
                     field.points(k.owner(), out, preview);
@@ -677,12 +708,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 var codes = OutputTypes.of(out).command(p.schema(k.owner()), preview.carrierCodes()).fields();
                 for (var track : p.codeRecipients(k.owner())) trackCodes.put(track, codes);
             }
-            if (out.op == Op.STATE) {
-                Value old = frame.state(k);
-                Value set = preview.values().getOrDefault(out.sources.get(0), Value.OFF);
-                Value reset = preview.values().getOrDefault(out.sources.get(1), Value.OFF);
-                changes.put(k.id(), transition(p, k, out, old, set, reset, nextPending));
-            } else if (out.op != Op.RESULT && out.op != Op.BIND) {
+            if (out.op != Op.RESULT && out.op != Op.BIND) {
                 String result = preview.results().get(out.id);
                 if (result == null || result.isBlank() || result.equals("无请求")) continue;
                 requests.put(k, result);
@@ -694,10 +720,11 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         for (var k : previous.keySet())
             if (p.objects.containsKey(k.owner())) changed.add(p.name(k.owner()) + " 无请求");
         frame.allCircuits();
-        pending.clear();
+        pending.keySet().retainAll(nextPending.keySet());
         pending.putAll(nextPending);
         memory.putAll(changes);
         if (simulate) field.advance(p, this);
+        field.publish();
         if (event != null && event.down() && !frame.button.isEmpty())
             keyLog = p.name(event.id()) + (frame.readButton ? " 已采到" : " 未被逻辑读取");
         step++;
@@ -720,8 +747,13 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         }
 
         final InterlockingProject project;
-        final Map<InterlockingProject.Page, Value> pins = new HashMap<>();
-        final Map<InterlockingProject.Page, Preview> cache = new HashMap<>();
+        final Map<InterlockingProject.Page, Value> pins = new HashMap<>(512);
+        final Map<InterlockingProject.Page, Preview> cache = new HashMap<>(256);
+        final Map<InterlockingProject.Page, Value> resultCache = new HashMap<>(512);
+        final Map<InterlockingProject.Page, LogicGraph> graphCache = new HashMap<>(512);
+        final Map<InterlockingProject.Page, String> scopeCache = new HashMap<>(512);
+        final Map<InterlockingProject.Page, InterlockingProject.Member> defCache = new HashMap<>(512);
+        final Map<InterlockingProject.Page, String> idCache = new HashMap<>(512);
         final Set<InterlockingProject.Page> stack = new LinkedHashSet<>(), cyclic = new HashSet<>();
         final Set<String> issues = new LinkedHashSet<>();
         String visible = "", button = "";
@@ -732,12 +764,43 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             project = p;
         }
 
+        String pageId(InterlockingProject.Page k) {
+            String id = idCache.get(k);
+            if (id == null) {
+                id = k.id();
+                idCache.put(k, id);
+            }
+            return id;
+        }
+
+        InterlockingProject.Member definition(InterlockingProject.Page k) {
+            if (defCache.containsKey(k)) return defCache.get(k);
+            var m = project.definition(k);
+            defCache.put(k, m);
+            return m;
+        }
+
+        String scope(InterlockingProject.Page k) {
+            String s = scopeCache.get(k);
+            if (s == null) {
+                s = project.combinations.scope(k);
+                scopeCache.put(k, s);
+            }
+            return s;
+        }
+
         LogicGraph graph(InterlockingProject.Page k) {
-            return k.id().equals(visible) ? draft : project.graph(k);
+            if (visible != null && !visible.isEmpty() && pageId(k).equals(visible)) return draft;
+            var g = graphCache.get(k);
+            if (g == null) {
+                g = project.graph(k);
+                graphCache.put(k, g);
+            }
+            return g;
         }
 
         Value state(InterlockingProject.Page k) {
-            return memory.getOrDefault(k.id(), Value.of(graph(k).output().initial));
+            return memory.getOrDefault(pageId(k), Value.of(graph(k).output().initial));
         }
 
         String describe(InterlockingProject.Page k) {
@@ -761,7 +824,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             if (cached != null) return cached;
             if (!enter(k)) return new Preview(Map.of(), Map.of());
             var g = graph(k);
-            var result = g.preview((n, port) -> read(project.combinations.scope(k), n, port));
+            var result = g.preview((n, port) -> read(scope(k), n, port));
             var out = g.output();
             if (out.op == Op.LAMP) {
                 // Keep the requested aspect for inspection even if the fitted lenses cannot display
@@ -835,12 +898,13 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 if (cyclic.contains(k)) pins.put(k, v = Value.UNKNOWN);
                 return v;
             }
-            var m = project.definition(k);
-            var pin = project.combinations.inputs.get(k.id());
-            var ext = project.edits.externalBindings.get(k.id());
+            var m = definition(k);
+            String kid = pageId(k);
+            var pin = project.combinations.inputs.get(kid);
+            var ext = project.edits.externalBindings.get(kid);
             if (pin != null && ext != null && !ext.subscribe() && !ext.publish()) {
-                if (jointMode && externalInputs.containsKey(k.id()))
-                    return externalInputs.get(k.id());
+                if (jointMode && externalInputs.containsKey(kid))
+                    return externalInputs.get(kid);
                 return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
             }
             if (pin != null && ext != null && ext.subscribe()) {
@@ -852,31 +916,33 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                                         && virtual.peer(ch.local().terminalId()) == null);
                 if (lineOrUnpaired
                         && externalMocks.containsKey(ch)
-                        && externalInputs.getOrDefault(k.id(), Value.UNKNOWN) == Value.UNKNOWN)
+                        && externalInputs.getOrDefault(kid, Value.UNKNOWN) == Value.UNKNOWN)
                     return externalMocks.get(ch);
-                if (jointMode && externalInputs.containsKey(k.id()))
+                if (jointMode && externalInputs.containsKey(kid))
                     return externalInputs.getOrDefault(
-                            k.id(), ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial()));
+                            kid, ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial()));
                 if (externalMocks.containsKey(ch)) return externalMocks.get(ch);
                 return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
             }
             if (pin != null) {
                 if (pins.containsKey(k)) return pins.get(k);
                 if (!enter(k)) return Value.UNKNOWN;
-                var values = new ArrayList<Value>();
-                for (var source : project.combinations.drivers.getOrDefault(k, List.of())) {
-                    var out = graph(source).output();
+                var drivers = project.combinations.drivers.getOrDefault(k, List.of());
+                var values = new ArrayList<Value>(drivers.size());
+                for (int di = 0, ds = drivers.size(); di < ds; di++) {
+                    var source = drivers.get(di);
+                    var g = graph(source);
+                    var out = g.output();
                     var i = out.bindings.indexOf(port);
                     if (i < 0 || out.sources.get(i) == 0) continue;
                     values.add(
-                            graph(source)
-                                    .contribution(
-                                            out.sources.get(i),
-                                            (n, state) -> read(source.owner(), n, state)));
+                            g.contribution(
+                                    out.sources.get(i),
+                                    (n, state) -> read(source.owner(), n, state)));
                 }
                 var result =
                         values.isEmpty()
-                                ? inputs.getOrDefault(k.id(), Value.of(pin.initial()))
+                                ? inputs.getOrDefault(kid, Value.of(pin.initial()))
                                 : pin.all() ? and(values) : or(values);
                 stack.remove(k);
                 if (cyclic.contains(k)) result = Value.UNKNOWN;
@@ -919,9 +985,19 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             }
             if (m == null || project.combinations.placeholder(k)) return get(target, port);
             if (m.state()) return state(k);
-            Value outVal = evaluate(k).values().getOrDefault(graph(k).output().id, Value.UNKNOWN);
+            Value cachedResult = resultCache.get(k);
+            if (cachedResult != null) return cachedResult;
+            if (!enter(k)) return Value.UNKNOWN;
+            var g = graph(k);
+            String sc = scope(k);
+            int outId = g.output().id;
+            Value outVal =
+                    g.evalNode(outId, (n, p2) -> read(sc, n, p2), new HashMap<>(g.nodes.size() * 2 + 1));
+            stack.remove(k);
+            if (cyclic.contains(k)) outVal = Value.UNKNOWN;
             if (outVal == Value.UNKNOWN && ("@red".equals(port) || "@local".equals(port)))
-                return Value.ON;
+                outVal = Value.ON;
+            resultCache.put(k, outVal);
             return outVal;
         }
 

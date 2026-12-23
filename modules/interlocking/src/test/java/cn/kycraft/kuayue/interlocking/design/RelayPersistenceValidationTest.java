@@ -4,13 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.survey.*;
 
-import com.google.gson.*;
-
 import net.minecraft.nbt.*;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -107,67 +104,59 @@ class RelayPersistenceValidationTest {
                         .contains(duplicate));
     }
 
-    private void reject(Consumer<JsonObject> change) {
+    private void reject(Consumer<CompoundTag> change) {
         var tag = RelayPlanCodec.encode(plan());
-        var json =
-                JsonParser.parseString(
-                                new String(tag.getByteArray("Definition"), StandardCharsets.UTF_8))
-                        .getAsJsonObject();
-        change.accept(json);
-        tag.putByteArray("Definition", json.toString().getBytes(StandardCharsets.UTF_8));
+        var def = RelayPlanCodec.readDefinitionTag(tag.getByteArray("Definition"));
+        change.accept(def);
+        tag.putByteArray("Definition", RelayPlanCodec.writeDefinitionTag(def));
         assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(tag));
     }
 
     @Test
     void rejectsInvalidRackReferencesAndSocketCopies() {
         reject(
-                json -> {
-                    var racks = json.getAsJsonObject("rackOf");
-                    racks.addProperty(
-                            racks.keySet().iterator().next(), json.get("racks").getAsInt());
+                def -> {
+                    int[] rO = def.getIntArray("rO").clone();
+                    rO[1] = def.getInt("R");
+                    def.putIntArray("rO", rO);
                 });
         reject(
-                json ->
-                        json.getAsJsonArray("sockets")
-                                .get(0)
-                                .getAsJsonObject()
-                                .addProperty("copy", 3));
+                def -> {
+                    int[] sk = def.getIntArray("sk").clone();
+                    sk[6] = 3;
+                    def.putIntArray("sk", sk);
+                });
         reject(
-                json ->
-                        json.getAsJsonArray("sockets")
-                                .get(0)
-                                .getAsJsonObject()
-                                .addProperty("rack", -1));
+                def -> {
+                    int[] sk = def.getIntArray("sk").clone();
+                    sk[3] = -1;
+                    def.putIntArray("sk", sk);
+                });
     }
 
     @Test
     void rejectsMissingRowsUnknownOperationsAndMissingReferences() {
         reject(
-                json ->
-                        json.getAsJsonArray("coils")
-                                .get(0)
-                                .getAsJsonArray()
-                                .get(1)
-                                .getAsJsonObject()
-                                .add("rows", new JsonArray()));
+                def ->
+                        def.getList("co", Tag.TAG_COMPOUND)
+                                .getCompound(0)
+                                .putByteArray("r", new byte[] {0}));
         reject(
-                json ->
-                        json.getAsJsonArray("coils")
-                                .get(0)
-                                .getAsJsonArray()
-                                .get(1)
-                                .getAsJsonObject()
-                                .getAsJsonObject("out")
-                                .addProperty("op", "BOGUS"));
-        reject(json -> json.remove("network"));
+                def -> {
+                    var strs = def.getList("S", Tag.TAG_STRING);
+                    int bogus = strs.size();
+                    strs.add(StringTag.valueOf("BOGUS"));
+                    def.getList("co", Tag.TAG_COMPOUND)
+                            .getCompound(0)
+                            .getCompound("o")
+                            .putInt("op", bogus);
+                });
+        reject(def -> def.remove("nw"));
         reject(
-                json ->
-                        json.getAsJsonObject("schemas")
-                                .remove(
-                                        json.getAsJsonObject("schemas")
-                                                .keySet()
-                                                .iterator()
-                                                .next()));
+                def -> {
+                    int[] sc = def.getIntArray("sc");
+                    def.putIntArray("sc", Arrays.copyOfRange(sc, 2, sc.length));
+                });
     }
 
     @Test

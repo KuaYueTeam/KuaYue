@@ -179,6 +179,7 @@ final class DesignWorkspace extends Editor {
         current.project = design.project;
         current.selected = design.selected;
 
+        design.awaitTrial();
         current = next;
         tabs = next.sheets;
         design.project = next.session.project() != null ? next.session.project() : next.project;
@@ -233,6 +234,7 @@ final class DesignWorkspace extends Editor {
 
     DesignWorkspace(DesignLayout design) {
         this.design = design;
+        design.awaitTrial();
         design.trial = home.trial;
         bottomWindow.getParentWindow().splitStyle(s -> s.percentage(77));
         bottomWindow.getLeftBottom().addViews(resources, nodes).selectView(resources);

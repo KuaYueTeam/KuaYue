@@ -8,15 +8,18 @@ import cn.kycraft.kuayue.interlocking.signal.turnout.PointMachine;
 import cn.kycraft.kuayue.interlocking.signal.turnout.SwitchGeometry;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Offline field equipment. Sample all commands before writing any feedback for the next frame. */
 final class TrialField {
     private final Map<String, PointMachine> motors = new LinkedHashMap<>();
     private final Map<String, Head> heads = new LinkedHashMap<>();
-    private final Set<String> manual = new HashSet<>();
+    private final Set<String> manual = ConcurrentHashMap.newKeySet();
     private final Map<String, Integer> commands = new LinkedHashMap<>();
     private final Map<String, Map<String, String>> lamps = new LinkedHashMap<>();
     private final Map<String, Integer> selections = new HashMap<>();
+    private volatile Map<String, Integer> publishedCommands = Map.of();
+    private volatile Map<String, Map<String, String>> publishedLamps = Map.of();
     private long clock;
 
     private static final class Head {
@@ -77,6 +80,8 @@ final class TrialField {
         manual.clear();
         clock = 0;
         begin();
+        publishedCommands = Map.of();
+        publishedLamps = Map.of();
     }
 
     void retain(InterlockingProject p) {
@@ -84,6 +89,8 @@ final class TrialField {
         motors.keySet().retainAll(p.plan.arms.keySet());
         heads.keySet().retainAll(p.plan.signals.keySet());
         begin();
+        publishedCommands = Map.of();
+        publishedLamps = Map.of();
     }
 
     void restore(String id) {
@@ -164,10 +171,25 @@ final class TrialField {
                 });
     }
 
+    void publish() {
+        publishedCommands =
+                commands.isEmpty()
+                        ? Map.of()
+                        : Collections.unmodifiableMap(new LinkedHashMap<>(commands));
+        if (lamps.isEmpty()) {
+            publishedLamps = Map.of();
+        } else {
+            var copy = new LinkedHashMap<String, Map<String, String>>(lamps.size());
+            lamps.forEach(
+                    (k, v) -> copy.put(k, Collections.unmodifiableMap(new LinkedHashMap<>(v))));
+            publishedLamps = Collections.unmodifiableMap(copy);
+        }
+    }
+
     record Wait(String device, String text) {}
 
     Wait waiting(InterlockingProject p, DesignTrial trial) {
-        for (var e : commands.entrySet()) {
+        for (var e : publishedCommands.entrySet()) {
             String id = e.getKey();
             int mask = e.getValue();
             if (mask == 0) continue;
@@ -187,7 +209,7 @@ final class TrialField {
             return new Wait(
                     id, p.name(id) + " · " + text + " · " + state + (manual(id) ? "（手动）" : ""));
         }
-        for (var e : lamps.entrySet()) {
+        for (var e : publishedLamps.entrySet()) {
             String id = e.getKey();
             for (var lens : e.getValue().entrySet()) {
                 boolean lit = !lens.getValue().equals("灭");

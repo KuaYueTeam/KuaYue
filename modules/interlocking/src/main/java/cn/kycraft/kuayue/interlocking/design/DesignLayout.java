@@ -37,6 +37,7 @@ final class DesignLayout {
     private final TextField search = new TextField();
     boolean testing;
     DesignTrial trial = new DesignTrial();
+    final DesignTrialWorker trialWorker = new DesignTrialWorker();
     boolean dirtyTree, dirtyInspector, started, waiting, showFiles = true;
     String filter = "", start = "", currentFile = "";
 
@@ -211,12 +212,31 @@ final class DesignLayout {
         root.modes.toggleTest();
     }
 
-    void advance() {
-        if (project == null) return;
-        var step = trial.advance(project, page == null ? "" : page.id(), graph);
-        status(trialPanel.record(step));
+    void awaitTrial() {
+        trialWorker.awaitIdle();
+        drainTrialResult();
+    }
+
+    private void drainTrialResult() {
+        var done = trialWorker.poll();
+        if (done == null) return;
+        if (done.trial() != trial || done.project() != project) return;
+        if (done.error() != null) {
+            library.running = false;
+            status("试算失败: " + done.error().getMessage());
+            dirtyInspector = true;
+            return;
+        }
+        status(trialPanel.record(done.step()));
         evaluate();
         dirtyInspector = true;
+    }
+
+    void advance() {
+        if (project == null) return;
+        String pageId = page == null ? "" : page.id();
+        LogicGraph graphCopy = graph == null ? null : graph.copy();
+        trialWorker.submit(trial, project, pageId, graphCopy);
     }
 
     void restore() {
@@ -237,7 +257,9 @@ final class DesignLayout {
             root.activateSelected();
             root.modes.follow();
         }
-        if (testing && library.running && !busy() && project != null) advance();
+        drainTrialResult();
+        if (testing && library.running && !busy() && !trialWorker.isRunning() && project != null)
+            advance();
         var snapshot = DesignMenu.VIEW.get(DesignMenu.VIEW_ID);
         if (snapshot != null && snapshot != last) {
             waiting = false;
@@ -268,6 +290,7 @@ final class DesignLayout {
                     browser.reset();
                     canvas.reset();
 
+                    awaitTrial();
                     trial.reset(project);
                     root.current.trialLog.clear();
                     root.modes.reset();
@@ -283,6 +306,7 @@ final class DesignLayout {
                 update = null;
                 desk.reset();
                 session().open(project, true);
+                awaitTrial();
                 trial.reset(project);
                 root.current.trialLog.clear();
                 modified(true);
@@ -533,6 +557,7 @@ final class DesignLayout {
     }
 
     void edit(Runnable action) {
+        awaitTrial();
         writable();
         try {
             session().edit(p -> action.run());
@@ -548,6 +573,7 @@ final class DesignLayout {
     }
 
     void replace(InterlockingProject next) {
+        awaitTrial();
         writable();
         session().replace(next);
         project = session().project();
@@ -565,6 +591,7 @@ final class DesignLayout {
 
     private void restoreSnapshot(boolean forward) {
         if (waiting || update != null || readOnly()) return;
+        awaitTrial();
         if (!(forward ? session().redo() : session().undo())) return;
         project = session().project();
         desk.reset();
@@ -584,6 +611,7 @@ final class DesignLayout {
     }
 
     void mutateGraph(Runnable action) {
+        awaitTrial();
         writable();
         try {
             session()
@@ -629,6 +657,7 @@ final class DesignLayout {
     }
 
     void test(String id, String port) {
+        awaitTrial();
         trial.set(
                 id,
                 port,

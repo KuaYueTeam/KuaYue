@@ -99,6 +99,7 @@ final class TrialPanel {
     private void reset(boolean all) {
         if (!ready()) return;
         ui.library.running = false;
+        ui.awaitTrial();
         if (all) ui.trial.reset(ui.project);
         else ui.trial.resetMemory();
         ui.root.current.trialLog.clear();
@@ -144,6 +145,7 @@ final class TrialPanel {
 
     private void edit(Runnable action) {
         if (!ready()) return;
+        ui.awaitTrial();
         action.run();
         ui.evaluate();
         ui.dirtyInspector = true;
@@ -425,10 +427,12 @@ final class TrialPanel {
         if (session != ui.trial || ui.trial.step() == 0) refreshLog();
         step.setText(Component.literal("第 " + ui.trial.step() + " 拍"));
         run.setText(ui.library.running ? "暂停" : "连续运行", false);
-        var status = ui.trial.waiting();
-        focus = status == null ? "" : status.device();
-        waiting.setDisplay(status != null);
-        if (status != null) waiting.setText(Component.literal(status.text()).withColor(AMBER));
+        if (!ui.trialWorker.isRunning()) {
+            var status = ui.trial.waiting();
+            focus = status == null ? "" : status.device();
+            waiting.setDisplay(status != null);
+            if (status != null) waiting.setText(Component.literal(status.text()).withColor(AMBER));
+        }
         String queue = ui.trial.queued();
         pending.setText(
                 Component.literal(queue.isEmpty() ? (ui.library.running ? "" : "已暂停") : queue)

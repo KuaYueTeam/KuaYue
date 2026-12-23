@@ -126,8 +126,9 @@ final class RelayWorld extends SavedData {
             world.outsideLines.transfer(level, active, now);
             // Phase 3: step every active plant against the same cross-project snapshot.
             for (var p : active) {
+                boolean wasDirty = p.isSaveDirty();
                 if (p.finishTick(now)) {
-                    world.setDirty();
+                    if (p.isSaveDirty() || !wasDirty && p.field.lightChanged) world.setDirty();
                     for (var e : p.tiles.entrySet())
                         if (p.redraw(e.getValue())
                                 && level.hasChunkAt(e.getKey())

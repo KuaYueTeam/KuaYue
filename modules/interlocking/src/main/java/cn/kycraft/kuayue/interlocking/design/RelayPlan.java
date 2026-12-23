@@ -272,6 +272,8 @@ public final class RelayPlan {
     private final Map<String, String> names, codes, hosts;
     private final Map<Page, String> titles;
     private final net.minecraft.nbt.CompoundTag source;
+    final RelayKernel kernel;
+    private volatile byte[] cachedDefinitionBytes;
 
     public RelayPlan(InterlockingProject project) {
         this(compile(project), DesignFiles.encode(project));
@@ -387,6 +389,15 @@ public final class RelayPlan {
         modules = lists(byModule);
         rackSockets = lists(byRack);
         this.source = source.copy();
+        this.kernel = new RelayKernel(this);
+    }
+
+    byte[] cachedDefinitionBytes() {
+        return cachedDefinitionBytes;
+    }
+
+    void cacheDefinitionBytes(byte[] bytes) {
+        cachedDefinitionBytes = bytes;
     }
 
     private static Td5Layout freezePanel(Td5Layout panel) {

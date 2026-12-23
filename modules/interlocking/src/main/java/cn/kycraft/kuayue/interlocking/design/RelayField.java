@@ -218,7 +218,7 @@ final class RelayField {
                     bound.put(key, value);
                     changing.add(key);
                 }
-                sim.inputs.keySet().removeIf(k -> k.owner().equals(key));
+                sim.clearOwnerInputs(key);
                 sim.wake();
             }
         }
@@ -390,7 +390,7 @@ final class RelayField {
             boolean wired = sim.endpoints.containsKey(key);
             if (endpoint instanceof LogicalTurnout.Drive t && !t.active()) {
                 t.motor.command(0);
-                sim.inputs.keySet().removeIf(pin -> pin.owner().equals(key));
+                sim.clearOwnerInputs(key);
                 sim.wake();
                 missing.add(key);
                 rescan = true;
@@ -424,7 +424,7 @@ final class RelayField {
             for (String key : mismatchedSignals) {
                 reset(key);
                 brightness.remove(key);
-                sim.inputs.keySet().removeIf(pin -> pin.owner().equals(key));
+                sim.clearOwnerInputs(key);
                 sim.wake();
                 missing.add(key);
                 rescan = true;

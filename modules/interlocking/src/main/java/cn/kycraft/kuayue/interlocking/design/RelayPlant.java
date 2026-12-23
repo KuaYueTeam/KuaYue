@@ -87,6 +87,17 @@ final class RelayPlant implements RelayExchange.Endpoint {
     final Map<Integer, RelayRackSync.Delta> rackChanges = new HashMap<>();
     private final Map<String, Integer> shownLights = new HashMap<>();
     private boolean all, console;
+    private boolean saveDirty = true;
+    private CompoundTag savedCache;
+
+    void markSaveDirty() {
+        saveDirty = true;
+        savedCache = null;
+    }
+
+    boolean isSaveDirty() {
+        return saveDirty;
+    }
 
     boolean redraw(Unit u) {
         return all
@@ -143,6 +154,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
         units.put(u.id, u);
         for (int i = 0; i < u.width; i++)
             for (int j = 0; j < u.height; j++) tiles.put(u.at(i, j), u);
+        markSaveDirty();
     }
 
     List<RelayPlan.Socket> remove(Unit u) {
@@ -160,6 +172,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
         units.remove(u.id);
         tiles.values().removeIf(v -> v.equals(u));
         links.removeIf(l -> l.a.equals(u.id) || l.b.equals(u.id));
+        markSaveDirty();
         rebuild();
         return dropped;
     }
@@ -169,6 +182,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
             throw new IllegalArgumentException("图纸中没有该端子");
         if (bindings.containsKey(key)) throw new IllegalArgumentException("该设备已有绑定");
         bindings.put(key, u.id);
+        markSaveDirty();
         rebuild();
     }
 
@@ -176,6 +190,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
         bindings.remove(key);
         field.clear(key);
         sim.disconnect(key);
+        markSaveDirty();
         rebuild();
     }
 
@@ -184,7 +199,10 @@ final class RelayPlant implements RelayExchange.Endpoint {
             throw new IllegalArgumentException("线束一端须接另一台组合架");
         var l = Link.of(a.id, b.id);
         boolean changed = disconnect ? links.remove(l) : links.add(l);
-        if (changed) rebuild();
+        if (changed) {
+            markSaveDirty();
+            rebuild();
+        }
         return changed;
     }
 
@@ -238,6 +256,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
             for (var s : plan.list)
                 if (s.rack() == u.number && s.type() == type && !sim.installed.get(s.index())) {
                     sim.insert(s, true);
+                    markSaveDirty();
                     refresh = true;
                     return s;
                 }
@@ -254,6 +273,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
                         && s.layer() == layer
                         && sim.installed.get(s.index())) {
                     sim.insert(s, false);
+                    markSaveDirty();
                     refresh = true;
                     return s;
                 }
@@ -281,6 +301,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
     void actuate(String key, Td5Layout.Element button, long now) {
         if (button.maintained() && pressed.containsKey(key)) pressed.remove(key);
         else pressed.put(key, button.maintained() ? Long.MAX_VALUE : now + 6);
+        if (button.maintained()) markSaveDirty();
         if (sim.endpoints.containsKey(key))
             sim.input(key, "按下", Value.of(pressed.containsKey(key)));
         refresh = true;
@@ -398,7 +419,14 @@ final class RelayPlant implements RelayExchange.Endpoint {
         } else {
             changed = sim.tick(now);
         }
-        if (changed) field.publish();
+        if (changed) {
+            field.publish();
+            if (sim.persistentChanged) {
+                sim.persistentChanged = false;
+                markSaveDirty();
+            }
+        }
+        if (field.lightChanged) markSaveDirty();
         if (!changed && !refresh) return false;
         all = refresh;
         refresh = false;
@@ -445,6 +473,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
     }
 
     CompoundTag save() {
+        if (!saveDirty && savedCache != null) return savedCache.copy();
         var tag = new CompoundTag();
         tag.putUUID("Id", id);
         tag.putString("Name", name);
@@ -494,7 +523,9 @@ final class RelayPlant implements RelayExchange.Endpoint {
                 });
         tag.put("Retained", retained);
         tag.put("Light", field.save());
-        return tag;
+        savedCache = tag;
+        saveDirty = false;
+        return tag.copy();
     }
 
     static RelayPlant load(CompoundTag tag) {
@@ -570,6 +601,8 @@ final class RelayPlant implements RelayExchange.Endpoint {
         plant.field.load(tag.getCompound("Light"));
         plant.rebuild();
         plant.reloading = true;
+        plant.savedCache = tag.copy();
+        plant.saveDirty = false;
         return plant;
     }
 }
