@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuayue:block/interface_cabinet_6502",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "kuayue:block/interface_cabinet_6502",
+      "y": 270
+    },
+    "facing=south": {
+      "model": "kuayue:block/interface_cabinet_6502",
+      "y": 0
+    },
+    "facing=west": {
+      "model": "kuayue:block/interface_cabinet_6502",
+      "y": 90
+    }
+  }
+}

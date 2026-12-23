@@ -160,6 +160,16 @@ final class DesignLayout {
         attempt(() -> ask(PRINT, currentFile));
     }
 
+    void exportCbiScreen() {
+        String initial =
+                !currentFile.isBlank()
+                        ? currentFile
+                        : project != null && !project.sheets.isEmpty()
+                                ? project.sheets.getFirst().name() + "_CBI"
+                                : "CBI画面";
+        prompt("导出 CBI 操表画面到 VFS", initial, name -> ask(EXPORT_CBI_SCREEN, name));
+    }
+
     void save(boolean as) {
         if (!as && !currentFile.isBlank()) attempt(() -> ask(SAVE, currentFile));
         else
@@ -381,6 +391,7 @@ final class DesignLayout {
         if (update != null && op != APPLY && op != CANCEL)
             throw new IllegalArgumentException("请先核对底图差异");
         if (op == SAVE) DesignFiles.path(name);
+        if (op == EXPORT_CBI_SCREEN) CbiScreenCodec.path(name);
         if (modified() && (op == IMPORT || op == OPEN)) {
             confirm("放弃当前工程未保存的修改？", () -> send(op, name));
             return;

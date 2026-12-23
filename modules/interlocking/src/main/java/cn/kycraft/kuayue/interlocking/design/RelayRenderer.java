@@ -30,6 +30,8 @@ public final class RelayRenderer implements BlockEntityRenderer<RelayTile> {
                 DesignMenu.class, (menu, player) -> DesignLayout.build(player));
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
                 RelayMenu.class, (menu, player) -> RelayDrawing.build(player));
+        cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
+                CbiOperatorMenu.class, (menu, player) -> CbiOperatorScreen.build(player));
     }
 
     private static final ResourceLocation WHITE =

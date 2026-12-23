@@ -255,6 +255,7 @@ final class DesignWorkspace extends Editor {
                     }
                     m.leaf("从所选扫描件新建", design::importAtlas);
                     m.leaf("打开工程", design::browse);
+                    m.leaf("导出 CBI 画面到 VFS…", design::exportCbiScreen);
                     if (design.project != null) {
                         m.leaf("保存", () -> design.save(false));
                         m.leaf("另存为", () -> design.save(true));

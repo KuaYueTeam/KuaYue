@@ -71,7 +71,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
 
     private static final UUID LEGACY_SOURCE = new UUID(0L, 0L);
 
-    private record ExtraControlSource(int island, Set<String> elementKeys) {}
+    private record ExtraControlSource(int fixedIsland, UUID rackUnitId, Set<String> elementKeys) {}
 
     final UUID id;
     final String dimension, name, contentHash;
@@ -231,8 +231,42 @@ final class RelayPlant implements RelayExchange.Endpoint {
             detachControlSource(sourceUnit);
             return;
         }
-        extraControlSources.put(sourceUnit, new ExtraControlSource(island, Set.copyOf(keys)));
+        extraControlSources.put(sourceUnit, new ExtraControlSource(island, null, Set.copyOf(keys)));
         rebuild();
+    }
+
+    /** Attach a control source bound to a specific rack unit so it follows that rack's island. */
+    void attachControlSource(UUID sourceUnit, UUID rackUnitId, Collection<String> elementKeys) {
+        Objects.requireNonNull(sourceUnit, "sourceUnit");
+        if (rackUnitId == null || elementKeys == null || elementKeys.isEmpty()) {
+            detachControlSource(sourceUnit);
+            return;
+        }
+        var keys = new LinkedHashSet<String>();
+        for (String key : elementKeys)
+            if (key != null && plan.panelElements.containsKey(key)) keys.add(key);
+        if (keys.isEmpty()) {
+            detachControlSource(sourceUnit);
+            return;
+        }
+        extraControlSources.put(sourceUnit, new ExtraControlSource(-1, rackUnitId, Set.copyOf(keys)));
+        rebuild();
+    }
+
+    int sourceIsland(UUID sourceUnit) {
+        if (sourceUnit == null || !active()) return -1;
+        var src = extraControlSources.get(sourceUnit);
+        if (src == null) return -1;
+        Integer isl = src.rackUnitId() != null ? unitIslands.get(src.rackUnitId()) : src.fixedIsland();
+        if (isl == null || isl < 0) return -1;
+        for (int rackIsl : sim.islands) {
+            if (rackIsl == isl) return isl;
+        }
+        return -1;
+    }
+
+    boolean isLatched(String elementKey) {
+        return Boolean.TRUE.equals(latchedControls.get(elementKey));
     }
 
     void detachControlSource(UUID sourceUnit) {
@@ -241,15 +275,20 @@ final class RelayPlant implements RelayExchange.Endpoint {
         if (extraControlSources.remove(sourceUnit) != null) rebuild();
     }
 
-    private void dropTransientPresses(UUID sourceUnit) {
+    void dropTransientPresses(UUID sourceUnit) {
         var it = activePresses.entrySet().iterator();
         while (it.hasNext()) {
             var e = it.next();
+            String key = e.getKey();
             if (e.getValue().remove(sourceUnit) != null && e.getValue().isEmpty()) {
                 it.remove();
-                syncPressedMirror(e.getKey());
+                syncPressedMirror(key);
+                if (!Boolean.TRUE.equals(latchedControls.get(key)) && sim.hasOwnerIsland(key)) {
+                    sim.input(key, "按下", Value.OFF);
+                    refresh = true;
+                }
             } else {
-                syncPressedMirror(e.getKey());
+                syncPressedMirror(key);
             }
         }
     }
@@ -316,10 +355,14 @@ final class RelayPlant implements RelayExchange.Endpoint {
                 }
             }
         }
-        for (var src : extraControlSources.values()) {
-            if (active.contains(src.island())) {
+        for (var entry : extraControlSources.entrySet()) {
+            var src = entry.getValue();
+            Integer isl =
+                    src.rackUnitId() != null ? unitIslands.get(src.rackUnitId()) : src.fixedIsland();
+            if (isl != null && active.contains(isl)) {
+                unitIslands.put(entry.getKey(), isl);
                 for (String k : src.elementKeys()) {
-                    ownerSources.computeIfAbsent(k, x -> new BitSet()).set(src.island());
+                    ownerSources.computeIfAbsent(k, x -> new BitSet()).set(isl);
                 }
             }
         }

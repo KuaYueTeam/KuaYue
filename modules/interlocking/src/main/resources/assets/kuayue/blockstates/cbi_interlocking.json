@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuayue:block/cbi_interlocking",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "kuayue:block/cbi_interlocking",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuayue:block/cbi_interlocking",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuayue:block/cbi_interlocking",
+      "y": 270
+    }
+  }
+}

@@ -21,7 +21,8 @@ public final class DesignApplication {
         EXPORT_TEMPLATE,
         DELETE_TEMPLATE,
         LIBRARY,
-        DIAGNOSE
+        DIAGNOSE,
+        EXPORT_CBI_SCREEN
     }
 
     public record Snapshot(
@@ -127,6 +128,26 @@ public final class DesignApplication {
                                                             && id.equals(g.terminal().id())))
                         throw new IllegalArgumentException("当前测绘资料中没有该端子");
                     message = host.terminalStatus(id);
+                }
+                case EXPORT_CBI_SCREEN -> {
+                    List<SurveyDocument> sheets;
+                    Set<String> managed = new LinkedHashSet<>();
+                    if (current() != null && !current().sheets.isEmpty()) {
+                        sheets = current().sheets;
+                        for (var id : current().edits.station.managedAreas) {
+                            managed.add(id.toString());
+                        }
+                    } else {
+                        sheets = host.survey();
+                    }
+                    String screenName = target == null ? "" : target.strip();
+                    if (screenName.isEmpty()) {
+                        screenName =
+                                sheets.isEmpty() ? "CBI画面" : sheets.getFirst().name() + "_CBI";
+                    }
+                    var layout = CbiScreenLayout.generate(sheets, managed, screenName);
+                    CbiScreenLayout.exportToVolume(host.volume(), screenName, layout);
+                    message = "已导出 CBI 画面 " + CbiScreenCodec.path(screenName);
                 }
                 case LIBRARY -> message = "组合库已刷新";
                 case DELETE_TEMPLATE -> {

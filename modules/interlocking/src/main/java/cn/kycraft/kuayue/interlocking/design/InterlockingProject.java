@@ -103,6 +103,7 @@ public final class InterlockingProject {
     public static final class Edits {
         public CombinationTemplate draft;
         public final Map<String, Td5Layout> panels = new LinkedHashMap<>();
+        public final Map<String, CbiScreenLayout> cbiScreens = new LinkedHashMap<>();
         public final Map<String, StationBus> buses = new LinkedHashMap<>();
         public final Map<String, CircuitBoard> boards = new LinkedHashMap<>();
         public final Map<String, String> paired = new LinkedHashMap<>();
@@ -133,6 +134,7 @@ public final class InterlockingProject {
             var e = new Edits();
             e.draft = draft == null ? null : draft.copy();
             panels.forEach((k, v) -> e.panels.put(k, v.copy()));
+            cbiScreens.forEach((k, v) -> e.cbiScreens.put(k, v.copy()));
             buses.forEach((k, v) -> e.buses.put(k, v.copy()));
             boards.forEach((k, v) -> e.boards.put(k, v.copy()));
             e.paired.putAll(paired);

@@ -31,6 +31,7 @@ final class RelayWorld extends SavedData {
         if (level == null) return;
         cn.kycraft.kuayue.interlocking.signal.line.TerminalLines.get(level).invalidatePaths();
         for (var plant : get(level).plants.values()) plant.field.rescan = true;
+        cn.kycraft.kuayue.interlocking.cbi.CbiWorld.markRescan(level);
     }
 
     RelayPlant resolve(UUID id) {
@@ -122,9 +123,12 @@ final class RelayWorld extends SavedData {
                 p.prepare(now);
                 active.add(p);
             }
-            // Phase 1 & 2: collect all online writes and publish aggregated values before stepping.
-            world.outsideLines.transfer(level, active, now);
+            var activeCbi =
+                    cn.kycraft.kuayue.interlocking.cbi.CbiWorld.prepareLevel(level, now);
+            // Phase 1 & 2: collect all online writes (6502 + CBI) and publish aggregated values.
+            world.outsideLines.transfer(level, active, activeCbi, now);
             // Phase 3: step every active plant against the same cross-project snapshot.
+            cn.kycraft.kuayue.interlocking.cbi.CbiWorld.finishLevel(level, activeCbi, now);
             for (var p : active) {
                 boolean wasDirty = p.isSaveDirty();
                 if (p.finishTick(now)) {
@@ -194,10 +198,164 @@ final class RelayWorld extends SavedData {
         }
     }
 
+    static void useInterfaceCabinet(ServerPlayer sp, BlockPos cabinetPos, ItemStack stack) {
+        var level = sp.serverLevel();
+        if (!level.hasChunkAt(cabinetPos)
+                || !(level.getBlockEntity(cabinetPos) instanceof InterfaceCabinet6502.Tile cabinet))
+            return;
+        var world = get(level);
+        try {
+            if (sp.isShiftKeyDown()) {
+                CustomData.update(
+                        DataComponents.CUSTOM_DATA,
+                        stack,
+                        t -> {
+                            t.remove("First");
+                            t.remove("CabinetPos");
+                            t.remove("CabinetDim");
+                        });
+                tell(sp, cabinet.unbindRack());
+                world.setDirty();
+                return;
+            }
+            var first = read(stack, "First");
+            if (first == null) {
+                String dim = level.dimension().location().toString();
+                CustomData.update(
+                        DataComponents.CUSTOM_DATA,
+                        stack,
+                        t -> {
+                            t.putLong("CabinetPos", cabinetPos.asLong());
+                            t.putString("CabinetDim", dim);
+                        });
+                tell(sp, "线束已接 " + cabinet.linkLabel() + "，请右击目标 6502 组合架");
+                return;
+            }
+            CustomData.update(
+                    DataComponents.CUSTOM_DATA,
+                    stack,
+                    t -> {
+                        t.remove("First");
+                        t.remove("CabinetPos");
+                        t.remove("CabinetDim");
+                    });
+            RelayPlant foundPlant = null;
+            Unit foundUnit = null;
+            for (var p : world.plants.values()) {
+                var u = p.units.get(first);
+                if (u != null) {
+                    foundPlant = p;
+                    foundUnit = u;
+                    break;
+                }
+            }
+            if (foundPlant == null || foundUnit == null) {
+                throw new IllegalArgumentException("起点组合架已移除或不存在");
+            }
+            String msg = cabinet.bindToRack(foundPlant, foundUnit);
+            world.setDirty();
+            tell(sp, msg);
+        } catch (IllegalArgumentException invalid) {
+            tell(sp, invalid.getMessage());
+        }
+    }
+
+    static void useCbiInterlocking(ServerPlayer sp, BlockPos cbiPos, ItemStack stack) {
+        var level = sp.serverLevel();
+        if (!level.hasChunkAt(cbiPos)
+                || !(level.getBlockEntity(cbiPos)
+                        instanceof cn.kycraft.kuayue.interlocking.cbi.CbiEquipment
+                                .CbiInterlockingBlockEntity cbi)) return;
+        var tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        if (sp.isShiftKeyDown()) {
+            CustomData.update(
+                    DataComponents.CUSTOM_DATA,
+                    stack,
+                    t -> {
+                        t.remove("CbiPos");
+                        t.remove("CbiDim");
+                        t.remove("FramePos");
+                        t.remove("FrameDim");
+                    });
+            tell(sp, "已取消线束选中");
+            return;
+        }
+        if (tag.contains("FramePos") && tag.contains("FrameDim")) {
+            var framePos = BlockPos.of(tag.getLong("FramePos"));
+            var frameDim = tag.getString("FrameDim");
+            CustomData.update(
+                    DataComponents.CUSTOM_DATA,
+                    stack,
+                    t -> {
+                        t.remove("FramePos");
+                        t.remove("FrameDim");
+                        t.remove("CbiPos");
+                        t.remove("CbiDim");
+                    });
+            if (!level.dimension().location().toString().equals(frameDim)) {
+                tell(sp, "不能跨维度连接 CBI 联锁机与分线盘");
+                return;
+            }
+            boolean added = cbi.linkFrame(framePos);
+            tell(sp, cbi.linkLabel() + " ↔ 分线盘" + (added ? " 已连接" : " 已断开"));
+            return;
+        }
+        String dim = level.dimension().location().toString();
+        CustomData.update(
+                DataComponents.CUSTOM_DATA,
+                stack,
+                t -> {
+                    t.putLong("CbiPos", cbiPos.asLong());
+                    t.putString("CbiDim", dim);
+                    t.remove("First");
+                    t.remove("CabinetPos");
+                    t.remove("CabinetDim");
+                });
+        tell(sp, "线束已接 " + cbi.linkLabel() + "，请右击目标分线盘");
+    }
+
     private String click(ServerPlayer sp, BlockPos pos, Vec3 hit, ItemStack stack) {
         var level = sp.serverLevel();
         var state = level.getBlockState(pos);
         var block = (Cabinet) state.getBlock();
+        if (stack.is(wire) && block.kind == Kind.FRAME) {
+            var tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+            if (tag.contains("CbiPos") && tag.contains("CbiDim")) {
+                var cbiPos = BlockPos.of(tag.getLong("CbiPos"));
+                var cbiDim = tag.getString("CbiDim");
+                CustomData.update(
+                        DataComponents.CUSTOM_DATA,
+                        stack,
+                        t -> {
+                            t.remove("CbiPos");
+                            t.remove("CbiDim");
+                            t.remove("FramePos");
+                            t.remove("FrameDim");
+                        });
+                if (!level.dimension().location().toString().equals(cbiDim)) {
+                    throw new IllegalArgumentException("不能跨维度连接 CBI 联锁机与分线盘");
+                }
+                if (!level.hasChunkAt(cbiPos)
+                        || !(level.getBlockEntity(cbiPos)
+                                instanceof cn.kycraft.kuayue.interlocking.cbi.CbiEquipment
+                                        .CbiInterlockingBlockEntity cbi)) {
+                    throw new IllegalArgumentException("起点 CBI 联锁机已移除或未加载");
+                }
+                boolean added = cbi.linkFrame(pos);
+                return cbi.linkLabel() + " ↔ 分线盘" + (added ? " 已连接" : " 已断开");
+            }
+            if (at(pos) == null) {
+                String dim = level.dimension().location().toString();
+                CustomData.update(
+                        DataComponents.CUSTOM_DATA,
+                        stack,
+                        t -> {
+                            t.putLong("FramePos", pos.asLong());
+                            t.putString("FrameDim", dim);
+                        });
+                return "线束已接分线盘，请右击目标 CBI 联锁机";
+            }
+        }
         var p = at(pos);
         if (stack.is(indoor) || stack.is(desk)) {
             var plant = resolve(read(stack, "Station"));
@@ -235,6 +393,30 @@ final class RelayWorld extends SavedData {
                     block.kind == Kind.DESK ? "请先安装控制盘图纸" : "请先安装室内继电设备图纸");
         var unit = p.tiles.get(pos);
         if (stack.is(wire)) {
+            var tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+            if (tag.contains("CabinetPos") && tag.contains("CabinetDim")) {
+                var cabPos = BlockPos.of(tag.getLong("CabinetPos"));
+                var cabDim = tag.getString("CabinetDim");
+                CustomData.update(
+                        DataComponents.CUSTOM_DATA,
+                        stack,
+                        t -> {
+                            t.remove("CabinetPos");
+                            t.remove("CabinetDim");
+                            t.remove("First");
+                        });
+                if (!level.dimension().location().toString().equals(cabDim)) {
+                    throw new IllegalArgumentException("不能跨维度连接 6502 接口柜");
+                }
+                if (!level.hasChunkAt(cabPos)
+                        || !(level.getBlockEntity(cabPos)
+                                instanceof InterfaceCabinet6502.Tile cabinet)) {
+                    throw new IllegalArgumentException("起点 6502 接口柜已移除或未加载");
+                }
+                return sp.isShiftKeyDown()
+                        ? cabinet.unbindRack()
+                        : cabinet.bindToRack(p, unit);
+            }
             var first = read(stack, "First");
             if (first == null) {
                 CustomData.update(

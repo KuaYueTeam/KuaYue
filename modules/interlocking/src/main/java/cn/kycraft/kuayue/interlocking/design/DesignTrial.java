@@ -400,7 +400,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         externalInputs.put(readId, value == null ? Value.UNKNOWN : value);
     }
 
-    void stepJoint() {
+    public void stepJoint() {
         if (station == null) return;
         inJointStep = true;
         try {
