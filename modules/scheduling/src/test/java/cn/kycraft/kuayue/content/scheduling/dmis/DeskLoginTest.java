@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.content.scheduling.dmis;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import cn.kycraft.kuayue.interlocking.dispatch.StationFeed;
 import cn.kycraft.kuayue.storage.*;
 
 import net.minecraft.core.BlockPos;
@@ -10,10 +11,84 @@ import net.minecraft.world.item.ItemStack;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Supplier;
 
 class DeskLoginTest {
+    static final class MutableComputer implements Workstation {
+        final UUID disk = UUID.randomUUID();
+        final BlockPos pos;
+        List<ServerRacks.Rack> racks;
+        UUID selected;
+
+        MutableComputer(BlockPos pos, List<ServerRacks.Rack> racks, UUID selected) {
+            this.pos = pos;
+            this.racks = racks;
+            this.selected = selected;
+        }
+
+        public UUID diskId() {
+            return disk;
+        }
+
+        public BlockPos position() {
+            return pos;
+        }
+
+        public List<ServerRacks.Rack> racks() {
+            return racks;
+        }
+
+        public UUID selectedRack() {
+            return selected;
+        }
+
+        public void selectRack(UUID id) {
+            selected = id;
+        }
+
+        public void clearSelectedRack() {
+            selected = null;
+        }
+
+        public boolean connected() {
+            return true;
+        }
+
+        public boolean valid(ServerPlayer player) {
+            return true;
+        }
+
+        public WorkVolume volume() {
+            throw new UnsupportedOperationException();
+        }
+
+        public String selectedScan() {
+            return "";
+        }
+
+        public List<String> scans() {
+            return List.of();
+        }
+
+        public byte[] scan() {
+            throw new UnsupportedOperationException();
+        }
+
+        public void selectScan(String path) {
+            throw new UnsupportedOperationException();
+        }
+
+        public Reader reader() {
+            return null;
+        }
+
+        public void printSheets(int count, Supplier<List<ItemStack>> job) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
     record Computer(List<ServerRacks.Rack> racks, UUID selectedRack) implements Workstation {
         public boolean connected() {
             return true;
@@ -156,5 +231,199 @@ class DeskLoginTest {
         var windowed = DeskConnection.windowOrders(all);
         assertEquals(256, windowed.size());
         for (var id : unsigned) assertTrue(windowed.containsKey(id));
+    }
+
+    private static StationFeed.Board board(String name) {
+        return new StationFeed.Board(
+                UUID.randomUUID(),
+                name,
+                UUID.randomUUID(),
+                new BlockPos(1, 64, 1),
+                "A",
+                new byte[0]);
+    }
+
+    @Test
+    void survivalRackRemovalPreservesOfflineStpcAndWaitingReportsAndSupportsManualUnbind() {
+        var racks = new ServerRacks();
+        var stations = new WiredStations();
+        var owner = UUID.randomUUID();
+        var rackA = racks.place(new BlockPos(0, 64, 0), owner, null);
+        var rackB = racks.place(new BlockPos(4, 64, 0), owner, null);
+        rackA.install(DispatchCentre.SERVICE);
+        rackA.power(DispatchCentre.SERVICE, true);
+        rackB.install(DispatchCentre.SERVICE);
+        rackB.power(DispatchCentre.SERVICE, true);
+
+        var pc = new MutableComputer(new BlockPos(2, 64, 2), List.of(rackA), rackA.id());
+        var b = board("乙站");
+        var terminal = stations.open(racks, rackA, pc, List.of(b), 1000L);
+        var pending = new DispatchCentre.Event();
+        pending.key = "ev-1";
+        pending.in = "G123";
+        terminal.queueManual(pending, true);
+
+        // Survival break: rack is removed from world but retained in ServerRacks for relocation.
+        racks.remove(rackA);
+        pc.racks = List.of(rackB);
+
+        assertNotNull(racks.find(rackA.id()));
+        assertTrue(WiredStations.isOfflineBinding(terminal, pc, racks));
+        assertTrue(WiredStations.isKnownBinding(terminal, pc, null, racks));
+        assertSame(rackA, WiredStations.resolveRack(terminal, pc, null, racks));
+        assertEquals(1, terminal.waiting.size());
+
+        // Switching to another rack while old rack still exists and has waiting reports stays blocked.
+        var ex =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> stations.open(racks, rackB, pc, List.of(b), 2000L));
+        assertEquals("原站有报点待补传，请先接回原机柜", ex.getMessage());
+
+        // Rack B cannot remove a terminal belonging to still-existing Rack A.
+        assertTrue(stations.list(null, racks, rackB).isEmpty());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> stations.removeOffline(null, racks, rackB, pc.diskId()));
+
+        // Operator can manually unbind the STPC terminal (e.g. if the dropped rack item was lost).
+        assertEquals("乙站", stations.unbind(pc));
+        assertNull(stations.local(pc));
+        assertNull(pc.selectedRack());
+        assertSame(rackB, WiredStations.resolveRack(null, pc, null, racks));
+    }
+
+    @Test
+    void creativeRackPurgeUnblocksStpcAndAllowsListingRemovalAndMigration() {
+        var racks = new ServerRacks();
+        var stations = new WiredStations();
+        var owner = UUID.randomUUID();
+        var rackA = racks.place(new BlockPos(0, 64, 0), owner, null);
+        var rackB = racks.place(new BlockPos(4, 64, 0), owner, null);
+        rackA.install(DispatchCentre.SERVICE);
+        rackA.power(DispatchCentre.SERVICE, true);
+        rackB.install(DispatchCentre.SERVICE);
+        rackB.power(DispatchCentre.SERVICE, true);
+
+        var unregister = ServerRacks.onPurge((level, id) -> stations.onRackPurged(id));
+        try {
+            var cleanPc = new MutableComputer(new BlockPos(2, 64, 2), List.of(rackA), rackA.id());
+            var pendingPc =
+                    new MutableComputer(new BlockPos(6, 64, 2), List.of(rackA), rackA.id());
+            var cleanBoard = board("甲站");
+            var pendingBoard = board("乙站");
+
+            stations.open(racks, rackA, cleanPc, List.of(cleanBoard), 1000L);
+            var pendingTerminal =
+                    stations.open(racks, rackA, pendingPc, List.of(pendingBoard), 1000L);
+            var pending = new DispatchCentre.Event();
+            pending.key = "ev-2";
+            pending.in = "K101";
+            pendingTerminal.queueManual(pending, true);
+
+            // Creative break purges rackA permanently and fires purge hook.
+            racks.purge(rackA);
+            assertNull(racks.find(rackA.id()));
+
+            // Clean terminal with no pending state is removed automatically.
+            assertNull(stations.local(cleanPc));
+            // Terminal with pending state stays inspectable as orphaned without breaking STPC.
+            assertSame(pendingTerminal, stations.local(pendingPc));
+
+            // Unwired STPC never enters broken offline branch or throws "未找到本站机柜".
+            pendingPc.racks = List.of();
+            assertFalse(WiredStations.isOfflineBinding(pendingTerminal, pendingPc, racks));
+            assertFalse(WiredStations.isKnownBinding(pendingTerminal, pendingPc, null, racks));
+            var noWire =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () -> WiredStations.resolveRack(pendingTerminal, pendingPc, null, racks));
+            assertEquals("请用信号线接入服务器机柜", noWire.getMessage());
+
+            // DMIS Maint on rackB lists the orphaned terminal clearly and can remove it.
+            var listed = stations.list(null, racks, rackB);
+            assertEquals(1, listed.size());
+            assertEquals(pendingPc.diskId(), listed.getFirst().disk());
+            assertFalse(listed.getFirst().online());
+            assertTrue(listed.getFirst().detail().contains("原机柜已清除"));
+
+            // Re-wired STPC can select rackB and migrate without being blocked by stale waiting reports.
+            pendingPc.racks = List.of(rackB);
+            assertTrue(WiredStations.needsChoice(pendingPc));
+            assertSame(rackB, WiredStations.resolveRack(pendingTerminal, pendingPc, rackB.id(), racks));
+            var migrated = stations.open(racks, rackB, pendingPc, List.of(pendingBoard), 2000L);
+            assertEquals(rackB.id(), migrated.cabinet);
+            assertTrue(migrated.waiting.isEmpty());
+
+            // Also verify manual removal of an orphaned terminal from DMIS Maint on another rack.
+            var orphanPc = new MutableComputer(new BlockPos(8, 64, 2), List.of(rackB), rackB.id());
+            var orphanTerminal =
+                    stations.open(racks, rackB, orphanPc, List.of(board("丙站")), 3000L);
+            orphanTerminal.queueManual(pending, true);
+            var rackC = racks.place(new BlockPos(10, 64, 0), owner, null);
+            rackC.install(DispatchCentre.SERVICE);
+            rackC.power(DispatchCentre.SERVICE, true);
+            racks.purge(rackB);
+            assertEquals("丙站", stations.removeOffline(null, racks, rackC, orphanPc.diskId()));
+            assertNull(stations.local(orphanPc));
+        } finally {
+            unregister.run();
+        }
+    }
+
+    @Test
+    void singleRackDmisLoginRecordsHandoverAndPersistsWithoutPlanSave() {
+        var db = new DispatchCentre();
+        LocalDate date = DispatchCentreTest.DATE;
+        long now = DispatchCentreTest.T;
+        String id = db.publish(DispatchCentreTest.file(60, 0), "编图", now);
+        db.enable(id, date, "维护", now);
+        var initial = db.day(date);
+        assertEquals(0, initial.revision);
+        assertEquals(0, initial.shift);
+
+        // Invalid shift arguments are rejected without logging or mutating the plan.
+        int auditBefore = db.auditCount();
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> DeskConnection.loginDispatch(db, date, true, List.of(), "甲调度", now + 1));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> DeskConnection.loginDispatch(db, date, true, List.of("2"), "甲调度", now + 1));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        DeskConnection.loginDispatch(
+                                db, date, true, List.of("abc"), "甲调度", now + 1));
+        assertEquals(auditBefore, db.auditCount());
+        assertEquals(0, db.day(date).revision);
+
+        // Single-rack DMIS login with shift=1 invokes handover atomically on the server.
+        var afterFirst =
+                DeskConnection.loginDispatch(db, date, true, List.of("1"), "甲调度", now + 10);
+        assertSame(db.day(date), afterFirst);
+        assertEquals("甲调度", afterFirst.operator);
+        assertEquals(1, afterFirst.shift);
+        assertEquals(1, afterFirst.revision);
+        var audit = db.audit();
+        assertTrue(audit.stream().anyMatch(entry -> entry.endsWith("甲调度 接班")));
+        assertTrue(audit.stream().anyMatch(entry -> entry.endsWith("甲调度 第2班")));
+        assertTrue(audit.stream().noneMatch(entry -> entry.contains("调整")));
+
+        // Persists across snapshot/read even without any subsequent plan save/commit.
+        var reloaded = DispatchCentre.read(db.snapshot());
+        var persisted = reloaded.day(date);
+        assertEquals("甲调度", persisted.operator);
+        assertEquals(1, persisted.shift);
+        assertEquals(1, persisted.revision);
+        assertTrue(reloaded.audit().stream().anyMatch(entry -> entry.endsWith("甲调度 第2班")));
+
+        // Changing back to shift 0 logs a new handover and increments revision.
+        var afterSecond =
+                DeskConnection.loginDispatch(reloaded, date, true, List.of("0"), "乙调度", now + 20);
+        assertEquals("乙调度", afterSecond.operator);
+        assertEquals(0, afterSecond.shift);
+        assertEquals(2, afterSecond.revision);
+        assertTrue(reloaded.audit().stream().anyMatch(entry -> entry.endsWith("乙调度 第1班")));
     }
 }

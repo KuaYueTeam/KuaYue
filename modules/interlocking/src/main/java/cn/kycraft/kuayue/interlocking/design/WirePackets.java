@@ -18,6 +18,7 @@ import java.util.function.Consumer;
 /** Inspection is read-only. Only a normal, server-accepted item use may cut a connection. */
 final class WirePackets {
     static final UUID NONE = new UUID(0, 0);
+    static final UUID UNLOCK = new UUID(0, 1);
     static Consumer<View> display = view -> {};
     static BooleanSupplier lock = () -> false;
 
@@ -78,7 +79,7 @@ final class WirePackets {
                         (v, c) -> c.enqueueWork(() -> display.accept(v)));
     }
 
-    private record Focus(
+    record Focus(
             ResourceKey<Level> dimension,
             BlockPos hit,
             UUID source,
@@ -86,57 +87,126 @@ final class WirePackets {
             boolean pinned,
             long expires) {}
 
-    private static final Map<ServerPlayer, Focus> focus = new WeakHashMap<>();
+    record SourceView(UUID id, WirePoint point, List<WirePoint> peers) {}
+
+    static final class FocusStore<K> {
+        private final Map<K, Focus> focuses;
+
+        FocusStore(Map<K, Focus> backing) {
+            this.focuses = backing;
+        }
+
+        Focus get(K player) {
+            return focuses.get(player);
+        }
+
+        void clear(K player) {
+            focuses.remove(player);
+        }
+
+        boolean canLock(K player, ResourceKey<Level> dimension, long gameTime) {
+            var selected = focuses.get(player);
+            if (selected == null
+                    || !Objects.equals(selected.dimension(), dimension)
+                    || selected.target().equals(NONE)) {
+                return false;
+            }
+            if (selected.pinned()) {
+                return true;
+            }
+            return selected.expires() >= gameTime;
+        }
+
+        View inspect(
+                K player,
+                ResourceKey<Level> dimension,
+                long gameTime,
+                boolean holdingTool,
+                boolean spectator,
+                boolean canInteract,
+                Inspect request,
+                java.util.function.Supplier<SourceView> sourceLookup) {
+            if (!holdingTool || spectator) return null;
+            if (!request.pinned && UNLOCK.equals(request.source) && UNLOCK.equals(request.target)) {
+                focuses.remove(player);
+                return null;
+            }
+            var previous = focuses.get(player);
+            if (previous != null && !Objects.equals(previous.dimension(), dimension)) {
+                focuses.remove(player);
+                previous = null;
+            }
+            if (request.pinned) {
+                // Following an already inspected connection gives no access to arbitrary remote blocks.
+                if (previous == null
+                        || !Objects.equals(previous.dimension(), dimension)
+                        || !previous.hit().equals(request.hit)
+                        || !previous.source().equals(request.source)
+                        || !previous.target().equals(NONE) && !previous.target().equals(request.target))
+                    return null;
+            } else {
+                if (previous != null && previous.pinned()) {
+                    focuses.remove(player);
+                }
+                if (!canInteract) return null;
+            }
+            var source = sourceLookup.get();
+            if (source == null || request.pinned && !source.id().equals(request.source)) return null;
+            var peers = source.peers();
+            boolean known =
+                    source.id().equals(request.source)
+                            && peers.stream().anyMatch(p -> p.id().equals(request.target));
+            UUID target =
+                    known
+                            ? request.target
+                            : !request.pinned && request.target.equals(NONE) && !peers.isEmpty()
+                                    ? peers.getFirst().id()
+                                    : NONE;
+            focuses.put(
+                    player,
+                    new Focus(
+                            dimension,
+                            request.hit,
+                            source.id(),
+                            target,
+                            request.pinned,
+                            gameTime + 30));
+            return new View(request.hit, source.point(), peers);
+        }
+    }
+
+    private static final FocusStore<ServerPlayer> focus = new FocusStore<>(new WeakHashMap<>());
+
+    static void clear(ServerPlayer player) {
+        focus.clear(player);
+    }
 
     static boolean canLock(ServerPlayer player) {
-        var selected = focus.get(player);
-        if (selected == null
-                || selected.dimension != player.level().dimension()
-                || selected.target.equals(NONE)) {
-            return false;
-        }
-        if (selected.pinned) {
-            focus.remove(player);
-            return true;
-        }
-        return selected.expires >= player.level().getGameTime();
+        return focus.canLock(player, player.level().dimension(), player.level().getGameTime());
     }
 
     private static void inspect(ServerPlayer player, Inspect request) {
         var level = player.serverLevel();
-        if (!SignalTool.holding(player) || player.isSpectator()) return;
-        var previous = focus.get(player);
-        if (request.pinned) {
-            // Following an already inspected connection gives no access to arbitrary remote blocks.
-            if (previous == null
-                    || previous.dimension != level.dimension()
-                    || !previous.hit.equals(request.hit)
-                    || !previous.source.equals(request.source)
-                    || !previous.target.equals(NONE) && !previous.target.equals(request.target))
-                return;
-        } else if (!player.canInteractWithBlock(request.hit, 0)) return;
-        var source = SignalWiring.at(level, request.hit);
-        if (source == null || request.pinned && !source.id().equals(request.source)) return;
-        var peers = new SignalWiring(level, source).connections();
-        boolean known =
-                source.id().equals(request.source)
-                        && peers.stream().anyMatch(p -> p.id().equals(request.target));
-        UUID target =
-                known
-                        ? request.target
-                        : !request.pinned && request.target.equals(NONE) && !peers.isEmpty()
-                                ? peers.getFirst().id()
-                                : NONE;
-        focus.put(
-                player,
-                new Focus(
+        var view =
+                focus.inspect(
+                        player,
                         level.dimension(),
-                        request.hit,
-                        source.id(),
-                        target,
-                        request.pinned,
-                        level.getGameTime() + 30));
-        PacketDistributor.sendToPlayer(player, new View(request.hit, source.point(false), peers));
+                        level.getGameTime(),
+                        SignalTool.holding(player),
+                        player.isSpectator(),
+                        player.canInteractWithBlock(request.hit, 0),
+                        request,
+                        () -> {
+                            var source = SignalWiring.at(level, request.hit);
+                            if (source == null) return null;
+                            return new SourceView(
+                                    source.id(),
+                                    source.point(false),
+                                    new SignalWiring(level, source).connections());
+                        });
+        if (view != null) {
+            PacketDistributor.sendToPlayer(player, view);
+        }
     }
 
     static String cut(ServerPlayer player, BlockPos hit, SignalWiring.End source) {

@@ -412,4 +412,39 @@ class DmisTrackingTest {
         }
         assertEquals(List.of("注意出站", "通过"), sent);
     }
+
+    @Test
+    void interlockingTrackingContinuesWhenStpcRadioNotCollectingAndSuppressesAdvice() {
+        var store = new DmisStations();
+        var tracker = new DmisTracker(DIAGRAM);
+        tracker.report(0, "x", "G123", "甲");
+        var sent = new ArrayList<String>();
+        DmisTracker.Formatter fmt =
+                (n, track, entry, through, direction) -> entry ? "接车开放" : "发车开放";
+
+        // STPC chunk unloaded (collecting == false): interlocking snapshot STILL drives tracker
+        // without marking the moving train 待核对, while suppressing wireless GSM-R advice!
+        long t = 100;
+        for (var snap :
+                List.of(
+                        observation("x"),
+                        observation("", "1"),
+                        observation("", "1", "2"),
+                        observation("", "2", "stock"),
+                        observation("", "stock"))) {
+            store.tickStation(tracker, snap, t, t, false, fmt, n -> "RADIO-A", (n, b) -> sent.add(b));
+            t++;
+        }
+        assertTrue(sent.isEmpty(), "Wireless advice must stay suppressed while collecting == false");
+        assertNull(tracker.at("x"));
+        var arrived = tracker.at("i");
+        assertNotNull(arrived, "Train must advance to ⅠG even while STPC radio is not collecting");
+        assertFalse(arrived.check, "Live interlocking tracking must NOT mark train 待核对");
+        assertEquals("到达", arrived.state());
+
+        // STPC chunk loads again (collecting == true): wireless advice resumes cleanly!
+        var exitOpen = observation("exit", "stock");
+        store.tickStation(tracker, exitOpen, t, t, true, fmt, n -> "RADIO-A", (n, b) -> sent.add(b));
+        assertEquals(List.of("发车开放"), sent);
+    }
 }

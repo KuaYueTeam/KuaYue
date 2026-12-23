@@ -46,6 +46,7 @@ public interface Workstation {
     /** The last choice belongs to this application. Only STPC uses it for background collection. */
     default UUID selectedRack() { return null; }
     default void selectRack(UUID id) { throw new IllegalArgumentException("未连接机柜"); }
+    default void clearSelectedRack() {}
 
     boolean connected();
     boolean valid(ServerPlayer player);

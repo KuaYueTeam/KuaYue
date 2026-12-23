@@ -168,11 +168,14 @@ final class StationDesk {
                         drop(
                                 4,
                                 41,
-                                List.of("重新登录", "注销用户", "退出"),
+                                journal
+                                        ? List.of("重新登录", "注销用户", "退出")
+                                        : List.of("重新登录", "注销用户", "解绑终端", "退出"),
                                 item -> {
                                     switch (item) {
                                         case "重新登录" -> login();
                                         case "注销用户" -> d.menu.command("logout");
+                                        case "解绑终端" -> unbind();
                                         default -> d.player.closeContainer();
                                     }
                                 }));
@@ -212,10 +215,13 @@ final class StationDesk {
                             drop(
                                     390,
                                     41,
-                                    List.of("重新登录", "注销用户"),
+                                    List.of("重新登录", "注销用户", "解绑终端"),
                                     s -> {
-                                        if (s.equals("重新登录")) login();
-                                        else d.menu.command("logout");
+                                        switch (s) {
+                                            case "重新登录" -> login();
+                                            case "注销用户" -> d.menu.command("logout");
+                                            default -> unbind();
+                                        }
                                     }));
             menu(
                     "显示(V)",
@@ -406,6 +412,13 @@ final class StationDesk {
 
     private void login() {
         d.forms.stationLogin();
+    }
+
+    private void unbind() {
+        d.forms.message(
+                "解绑终端",
+                "确认解除本站与当前机柜的绑定？未补传报点将不再上传。",
+                () -> d.menu.command("unbind"));
     }
 
     private void histories(int x) {

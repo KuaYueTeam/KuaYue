@@ -94,18 +94,18 @@ final class DmisStations extends SavedData {
                     && station.host().equals(device.hostId())) host = device.currentInstallation();
             var snap = host != null && host.hostOnline() ? host.telemetrySnapshot() : null;
             var radio = StationFeed.advice();
-            if (radio != null && !radio.collecting(level, station.host(), tracker.diagram.area()))
-                snap = null;
-            if (tracker.tick(snap, RailwayClock.millis())) {
-                prune(tracker);
-                setDirty();
-            }
-            if (radio != null
-                    && snap != null
-                    && tracker.advise(
-                            snap,
-                            level.getGameTime(),
-                            (train, stock, entry, through, direction) ->
+            boolean collecting =
+                    radio != null
+                            && radio.collecting(level, station.host(), tracker.diagram.area());
+            tickStation(
+                    tracker,
+                    snap,
+                    RailwayClock.millis(),
+                    level.getGameTime(),
+                    collecting,
+                    radio == null
+                            ? null
+                            : (train, stock, entry, through, direction) ->
                                     radio.text(
                                             level,
                                             station.host(),
@@ -116,16 +116,48 @@ final class DmisStations extends SavedData {
                                             entry,
                                             through,
                                             direction),
-                            train ->
+                    radio == null
+                            ? null
+                            : train ->
                                     radio.target(
                                             level, station.host(), tracker.diagram.area(), train),
-                            (train, body) ->
+                    radio == null
+                            ? null
+                            : (train, body) ->
                                     radio.send(
                                             level,
                                             station.host(),
                                             tracker.diagram.area(),
                                             train,
-                                            body))) setDirty();
+                                            body));
+        }
+    }
+
+    /**
+     * Advance interlocking-backed train tracking independently from STPC/GSM-R collection state.
+     * Unloading the STPC computer chunk suppresses wireless advice without dropping live
+     * interlocking tracking.
+     */
+    void tickStation(
+            DmisTracker tracker,
+            StationTelemetry.StationTelemetrySnapshot snap,
+            long clockMillis,
+            long gameTime,
+            boolean collecting,
+            DmisTracker.Formatter formatter,
+            java.util.function.Function<String, String> target,
+            java.util.function.BiPredicate<String, String> send) {
+        if (tracker.tick(snap, clockMillis)) {
+            prune(tracker);
+            setDirty();
+        }
+        if (collecting
+                && snap != null
+                && formatter != null
+                && target != null
+                && send != null
+                && tracker.advise(snap, gameTime, formatter, target, send)) {
+            setDirty();
         }
     }
 

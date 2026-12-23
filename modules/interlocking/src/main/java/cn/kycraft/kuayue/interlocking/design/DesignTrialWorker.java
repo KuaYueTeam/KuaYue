@@ -15,6 +15,8 @@ final class DesignTrialWorker {
             InterlockingProject project,
             String pageId,
             DesignTrial.Step step,
+            DesignTrial.Snapshot snapshot,
+            LogicGraph.Preview preview,
             Throwable error) {}
 
     private static final ExecutorService EXECUTOR =
@@ -45,9 +47,25 @@ final class DesignTrialWorker {
                         () -> {
                             try {
                                 var step = trial.advance(project, pageId, graphSnapshot);
-                                completed.set(new Completed(trial, project, pageId, step, null));
+                                var snapshot = trial.snapshot();
+                                LogicGraph.Preview preview =
+                                        graphSnapshot != null
+                                                        && pageId != null
+                                                        && !pageId.isEmpty()
+                                                ? snapshot.preview(project, pageId, graphSnapshot)
+                                                : null;
+                                completed.set(
+                                        new Completed(
+                                                trial,
+                                                project,
+                                                pageId,
+                                                step,
+                                                snapshot,
+                                                preview,
+                                                null));
                             } catch (Throwable t) {
-                                completed.set(new Completed(trial, project, pageId, null, t));
+                                completed.set(
+                                        new Completed(trial, project, pageId, null, null, null, t));
                             } finally {
                                 running.set(false);
                             }

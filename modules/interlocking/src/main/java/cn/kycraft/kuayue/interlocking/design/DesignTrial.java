@@ -24,14 +24,286 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     private final Map<ChannelKey, TrialCounters> mockCounters = new ConcurrentHashMap<>();
 
     private RelayExchange virtual = new RelayExchange();
+    private final Map<UUID, UUID> virtualPeers = new LinkedHashMap<>();
     private volatile List<String> lineEvents = List.of();
+    private int suppressPublish;
+    private volatile Snapshot publishedSnapshot = Snapshot.EMPTY;
+
+    private interface StateView {
+        InterlockingProject station();
+
+        Map<String, Value> inputs();
+
+        Map<String, Value> memory();
+
+        Map<ChannelKey, Value> externalMocks();
+
+        Map<String, Value> externalInputs();
+
+        Map<UUID, UUID> virtualPeers();
+
+        boolean jointMode();
+
+        default Value get(String owner, String port) {
+            var s = station();
+            if (s != null
+                    && s.panelElements.containsKey(owner)
+                    && ("按下".equals(port) || "按下已知".equals(port)))
+                return port.equals("按下已知")
+                        ? Value.ON
+                        : inputs().getOrDefault(owner + "/按下", Value.OFF);
+            var observed = InterlockingProject.observedPort(port);
+            if (observed != null) return Value.of(inputs().containsKey(owner + "/" + observed));
+            return inputs().getOrDefault(
+                    owner + "/" + port, memory().getOrDefault(owner + "/" + port, Value.UNKNOWN));
+        }
+    }
+
+    /**
+     * Immutable, thread-safe view of a completed trial state. UI/inspector threads read from {@link
+     * #snapshot()} without racing on mutable trial maps while {@link #advance} runs on a worker
+     * thread.
+     */
+    public static final class Snapshot implements StateView {
+        static final Snapshot EMPTY =
+                new Snapshot(
+                        0,
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        false,
+                        List.of(),
+                        "");
+
+        private final long step;
+        private final InterlockingProject station;
+        private final Map<String, Value> inputs;
+        private final Map<String, Value> memory;
+        private final Map<ChannelKey, Value> externalMocks;
+        private final Map<String, Value> externalInputs;
+        private final Map<String, LogicExecution.Pending> pending;
+        private final Map<InterlockingProject.Page, String> requests;
+        private final Map<UUID, UUID> virtualPeers;
+        private final boolean jointMode;
+        private final List<String> lineEvents;
+        private final String keyLog;
+
+        Snapshot(
+                long step,
+                InterlockingProject station,
+                Map<String, Value> inputs,
+                Map<String, Value> memory,
+                Map<ChannelKey, Value> externalMocks,
+                Map<String, Value> externalInputs,
+                Map<String, LogicExecution.Pending> pending,
+                Map<InterlockingProject.Page, String> requests,
+                Map<UUID, UUID> virtualPeers,
+                boolean jointMode,
+                List<String> lineEvents,
+                String keyLog) {
+            this.step = step;
+            this.station = station;
+            this.inputs = Map.copyOf(inputs);
+            this.memory = Map.copyOf(memory);
+            this.externalMocks = Map.copyOf(externalMocks);
+            this.externalInputs = Map.copyOf(externalInputs);
+            this.pending = Map.copyOf(pending);
+            this.requests = Map.copyOf(requests);
+            this.virtualPeers = Map.copyOf(virtualPeers);
+            this.jointMode = jointMode;
+            this.lineEvents = List.copyOf(lineEvents);
+            this.keyLog = keyLog == null ? "" : keyLog;
+        }
+
+        public long step() {
+            return step;
+        }
+
+        @Override
+        public InterlockingProject station() {
+            return station;
+        }
+
+        @Override
+        public Map<String, Value> inputs() {
+            return inputs;
+        }
+
+        @Override
+        public Map<String, Value> memory() {
+            return memory;
+        }
+
+        @Override
+        public Map<ChannelKey, Value> externalMocks() {
+            return externalMocks;
+        }
+
+        @Override
+        public Map<String, Value> externalInputs() {
+            return externalInputs;
+        }
+
+        @Override
+        public Map<UUID, UUID> virtualPeers() {
+            return virtualPeers;
+        }
+
+        @Override
+        public boolean jointMode() {
+            return jointMode;
+        }
+
+        public List<String> lineEvents() {
+            return lineEvents;
+        }
+
+        public String keyLog() {
+            return keyLog;
+        }
+
+        public UUID virtualPeer(UUID id) {
+            return virtualPeers.get(id);
+        }
+
+        public String request(InterlockingProject.Page page) {
+            return requests.get(page);
+        }
+
+        public long remainingTicks(InterlockingProject.Page page) {
+            var wait = pending.get(page.id());
+            return wait == null ? 0 : Math.max(0, wait.due() + 1 - step);
+        }
+
+        public Value current(InterlockingProject p, InterlockingProject.Page page) {
+            return new Frame(p, this).lookup(page.owner(), page.owner(), page.member());
+        }
+
+        public Preview preview(InterlockingProject p, String page, LogicGraph graph) {
+            var frame = new Frame(p, this);
+            frame.visible = page;
+            frame.draft = graph;
+            return frame.evaluate(InterlockingProject.Page.parse(page));
+        }
+
+        public DepartureDisplay.Selection departure(InterlockingProject p, String signal) {
+            return new Frame(p, this).departure(signal);
+        }
+
+        public Map<String, Value> attributes(InterlockingProject p, String owner) {
+            var values = new LinkedHashMap<String, Value>();
+            var frame = new Frame(p, this);
+            for (var m : p.fields(owner))
+                if (m.type() == Op.RESULT && !m.hidden())
+                    values.put(m.name() + "  " + m.id(), frame.lookup(owner, owner, m.key()));
+            return values;
+        }
+
+        public Value read(InterlockingProject p, Node n) {
+            return new Frame(p, this).read(n.target, n, n.port);
+        }
+
+        Map<String, Integer> lights(
+                InterlockingProject p, cn.kycraft.kuayue.interlocking.plan.Td5Layout panel) {
+            var result = new HashMap<String, Integer>();
+            var frame = new Frame(p, this);
+            for (var id : panel.elements().keySet()) {
+                if (!p.edits.graphs.containsKey(id + "/点亮")
+                        && !p.edits.graphs.containsKey(id + "/红光")
+                        && !p.edits.graphs.containsKey(id + "/白光")) continue;
+                Value redVal = frame.lookup(id, id, RailwayPorts.RED_BAND);
+                boolean red =
+                        redVal == Value.ON
+                                || (redVal == Value.UNKNOWN
+                                        && p.edits.graphs.containsKey(id + "/红光"));
+                if (red
+                        || frame.lookup(id, id, RailwayPorts.WHITE_BAND) == Value.ON
+                        || frame.lookup(id, id, RailwayPorts.LIT_LAMP) == Value.ON)
+                    result.put(
+                            id,
+                            (red ? 3 : 1)
+                                    + (frame.lookup(id, id, RailwayPorts.FLASH_LAMP) == Value.ON
+                                            ? 1
+                                            : 0));
+            }
+            return result;
+        }
+    }
+
+    private final StateView liveView =
+            new StateView() {
+                @Override
+                public InterlockingProject station() {
+                    return station;
+                }
+
+                @Override
+                public Map<String, Value> inputs() {
+                    return inputs;
+                }
+
+                @Override
+                public Map<String, Value> memory() {
+                    return memory;
+                }
+
+                @Override
+                public Map<ChannelKey, Value> externalMocks() {
+                    return externalMocks;
+                }
+
+                @Override
+                public Map<String, Value> externalInputs() {
+                    return externalInputs;
+                }
+
+                @Override
+                public Map<UUID, UUID> virtualPeers() {
+                    return virtualPeers;
+                }
+
+                @Override
+                public boolean jointMode() {
+                    return jointMode;
+                }
+            };
+
+    public Snapshot snapshot() {
+        return publishedSnapshot;
+    }
+
+    private void publishSnapshot() {
+        publishedSnapshot =
+                new Snapshot(
+                        step,
+                        station,
+                        inputs,
+                        memory,
+                        externalMocks,
+                        externalInputs,
+                        pending,
+                        requests,
+                        virtualPeers,
+                        jointMode,
+                        lineEvents,
+                        keyLog);
+    }
+
+    private void publishIfReady() {
+        if (suppressPublish == 0) publishSnapshot();
+    }
 
     List<String> lineEvents() {
-        return lineEvents;
+        return publishedSnapshot.lineEvents();
     }
 
     UUID virtualPeer(UUID id) {
-        return virtual.peer(id);
+        return publishedSnapshot.virtualPeer(id);
     }
 
     private ChannelKey axlePort(UUID terminal) {
@@ -43,30 +315,40 @@ public final class DesignTrial implements RelayExchange.Endpoint {
 
     // Trial leads exist only inside this workspace. Never touch the survey or the installed slots.
     void connectTrial(UUID local, UUID other) {
-        if (other == null) {
-            other = virtual.peer(local);
-            if (other == null) return;
-            virtual.unpair(local);
-        } else {
-            var ports = new HashMap<UUID, StationDesign.Profile>();
-            collectPorts(ports);
-            if (!ports.containsKey(local)
-                    || !ports.containsKey(other)
-                    || !OutsideLines.compatible(ports.get(local), ports.get(other)))
-                throw new IllegalArgumentException("试算端子不相容");
-            virtual.pair(local, other);
+        suppressPublish++;
+        try {
+            if (other == null) {
+                other = virtual.peer(local);
+                if (other == null) return;
+                virtual.unpair(local);
+                virtualPeers.remove(local);
+                virtualPeers.remove(other);
+            } else {
+                var ports = new HashMap<UUID, StationDesign.Profile>();
+                collectPorts(ports);
+                if (!ports.containsKey(local)
+                        || !ports.containsKey(other)
+                        || !OutsideLines.compatible(ports.get(local), ports.get(other)))
+                    throw new IllegalArgumentException("试算端子不相容");
+                virtual.pair(local, other);
+                virtualPeers.put(local, other);
+                virtualPeers.put(other, local);
+            }
+            for (var id : List.of(local, other)) {
+                mockCounters.remove(axlePort(id));
+                externalMocks
+                        .keySet()
+                        .removeIf(ch -> ch.local() != null && ch.local().terminalId().equals(id));
+            }
+            clearExternalInputs();
+        } finally {
+            suppressPublish--;
+            publishIfReady();
         }
-        for (var id : List.of(local, other)) {
-            mockCounters.remove(axlePort(id));
-            externalMocks
-                    .keySet()
-                    .removeIf(ch -> ch.local() != null && ch.local().terminalId().equals(id));
-        }
-        clearExternalInputs();
     }
 
     TrialCounters counters(ChannelKey channel) {
-        var peer = virtual.peer(channel.local().terminalId());
+        var peer = virtualPeer(channel.local().terminalId());
         if (peer == null) return mockCounters.computeIfAbsent(channel, TrialCounters::new);
         var opposite = axlePort(peer);
         if (opposite == null) return null;
@@ -76,12 +358,19 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     void leaveTrial() {
-        clearExternalInputs();
-        clearExternalMocks();
-        clearAxleReadings();
-        mockCounters.clear();
-        virtual = new RelayExchange();
-        lineEvents = List.of();
+        suppressPublish++;
+        try {
+            clearExternalInputs();
+            clearExternalMocks();
+            clearAxleReadings();
+            mockCounters.clear();
+            virtualPeers.clear();
+            virtual = new RelayExchange();
+            lineEvents = List.of();
+        } finally {
+            suppressPublish--;
+            publishIfReady();
+        }
     }
 
     private void sampleTrial(InterlockingProject p) {
@@ -133,8 +422,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     private final Map<String, LogicExecution.Pending> pending = new ConcurrentHashMap<>();
 
     public long remainingTicks(InterlockingProject.Page page) {
-        var wait = pending.get(page.id());
-        return wait == null ? 0 : Math.max(0, wait.due() + 1 - step);
+        return publishedSnapshot.remainingTicks(page);
     }
 
     public static String seconds(long ticks) {
@@ -173,7 +461,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     String keyLog() {
-        return keyLog;
+        return publishedSnapshot.keyLog();
     }
 
     String queued() {
@@ -212,7 +500,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     public long step() {
-        return step;
+        return publishedSnapshot.step();
     }
 
     /** Raw graph tests may have no station. Editor sessions always supply the open document. */
@@ -239,19 +527,22 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         Objects.requireNonNull(channel, "channel");
         if (value == null || value == Value.UNKNOWN) externalMocks.remove(channel);
         else externalMocks.put(channel, value);
+        publishIfReady();
     }
 
     public void clearExternalMocks() {
         externalMocks.clear();
+        publishIfReady();
     }
 
     public Map<ChannelKey, Value> externalMocks() {
-        return Collections.unmodifiableMap(new LinkedHashMap<>(externalMocks));
+        return publishedSnapshot.externalMocks();
     }
 
     public void clearExternalInputs() {
         externalInputs.clear();
         jointMode = false;
+        publishIfReady();
     }
 
     public void setAxleReading(ChannelKey channel, RelayExchange.AxleReading reading) {
@@ -302,7 +593,10 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     @Override
     public void deliverAxle(ChannelKey channel, RelayExchange.AxleState state) {
         jointMode = true;
-        if (station == null) return;
+        if (station == null) {
+            publishIfReady();
+            return;
+        }
         for (var entry : station.edits.externalBindings.entrySet()) {
             var b = entry.getValue();
             if (b.subscribe() || b.publish() || !b.channel().equals(channel)) continue;
@@ -314,6 +608,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 externalInputs.put(
                         entry.getKey(), Value.of(state.healthy() && state.netAxles() > 0));
         }
+        publishIfReady();
     }
 
     private void loopbackLinePorts(InterlockingProject p) {
@@ -321,7 +616,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         var owned = LinePorts.ownedTerminals(p);
         var lineWrites = LinePorts.writes(p, owned);
         if (lineWrites.isEmpty()) return;
-        var frame = new Frame(p);
+        var frame = new Frame(p, liveView);
         for (var lw : lineWrites) {
             var ch = lw.channel();
             if (ch.local() == null || !ch.local().port().isLineSide()) continue;
@@ -368,7 +663,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     @Override
     public List<RelayExchange.WriteContribution> collectExternalWrites() {
         if (station == null) return List.of();
-        var frame = new Frame(station);
+        var frame = new Frame(station, liveView);
         var list = new ArrayList<RelayExchange.WriteContribution>();
         for (var entry : station.edits.externalBindings.entrySet()) {
             var binding = entry.getValue();
@@ -398,6 +693,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     public void deliverExternal(String readId, Value value) {
         jointMode = true;
         externalInputs.put(readId, value == null ? Value.UNKNOWN : value);
+        publishIfReady();
     }
 
     public void stepJoint() {
@@ -411,61 +707,91 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     public void reset() {
-        field.reset();
-        resetMemory();
-        inputs.clear();
-        leaveTrial();
-        if (station == null) return;
-        for (var device : station.objects.values()) {
-            if (station.partWays.containsKey(device.id())) continue;
-            switch (device.kind()) {
-                case POINTS, TRACK, SIGNAL -> restoreDevice(station, device.id());
-                default -> {}
+        suppressPublish++;
+        try {
+            field.reset();
+            resetMemory();
+            inputs.clear();
+            leaveTrial();
+            if (station == null) return;
+            for (var device : station.objects.values()) {
+                if (station.partWays.containsKey(device.id())) continue;
+                switch (device.kind()) {
+                    case POINTS, TRACK, SIGNAL -> restoreDevice(station, device.id());
+                    default -> {}
+                }
             }
+        } finally {
+            suppressPublish--;
+            publishIfReady();
         }
     }
 
     void retain(InterlockingProject replacement) {
-        clearKeys();
-        leaveTrial();
-        field.retain(replacement);
-        station = replacement;
-        pending.clear();
-        inputs.keySet()
-                .removeIf(
-                        key ->
-                                !replacement.objects.containsKey(
-                                        InterlockingProject.Page.parse(key).owner()));
-        memory.keySet()
-                .removeIf(
-                        key -> {
-                            var member =
-                                    replacement.definition(InterlockingProject.Page.parse(key));
-                            return member == null || !member.state();
-                        });
+        suppressPublish++;
+        try {
+            clearKeys();
+            leaveTrial();
+            field.retain(replacement);
+            station = replacement;
+            pending.clear();
+            inputs.keySet()
+                    .removeIf(
+                            key ->
+                                    !replacement.objects.containsKey(
+                                            InterlockingProject.Page.parse(key).owner()));
+            memory.keySet()
+                    .removeIf(
+                            key -> {
+                                var member =
+                                        replacement.definition(InterlockingProject.Page.parse(key));
+                                return member == null || !member.state();
+                            });
+        } finally {
+            suppressPublish--;
+            publishIfReady();
+        }
     }
 
     public void resetMemory() {
-        clearKeys();
-        field.begin();
-        memory.clear();
-        pending.clear();
-        requests.clear();
-        clearExternalInputs();
-        mockCounters.clear();
-        step = 0;
+        suppressPublish++;
+        try {
+            clearKeys();
+            field.begin();
+            memory.clear();
+            pending.clear();
+            requests.clear();
+            clearExternalInputs();
+            mockCounters.clear();
+            step = 0;
+        } finally {
+            suppressPublish--;
+            publishIfReady();
+        }
     }
 
     private void feedback(String owner, Map<String, Boolean> values) {
-        values.forEach((key, value) -> set(owner, key, Value.of(value)));
+        suppressPublish++;
+        try {
+            values.forEach((key, value) -> set(owner, key, Value.of(value)));
+        } finally {
+            suppressPublish--;
+            publishIfReady();
+        }
     }
 
     public void restoreDevice(InterlockingProject p, String owner) {
-        for (String port : p.inputs(owner)) inputs.remove(owner + "/" + port);
-        p.schema(owner)
-                .initialFeedback()
-                .forEach((key, value) -> observe(owner, key, Value.of(value)));
-        field.restore(owner);
+        suppressPublish++;
+        try {
+            for (String port : p.inputs(owner)) inputs.remove(owner + "/" + port);
+            p.schema(owner)
+                    .initialFeedback()
+                    .forEach((key, value) -> observe(owner, key, Value.of(value)));
+            field.restore(owner);
+        } finally {
+            suppressPublish--;
+            publishIfReady();
+        }
     }
 
     public void signal(InterlockingProject p, String owner, Collection<String> lamps) {
@@ -473,10 +799,16 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     public void occupation(String owner, Value occupied) {
-        set(owner, "占用", occupied);
-        set(owner, "空闲", occupied.inverse());
-        set(owner, "接收有效", Value.of(occupied != Value.UNKNOWN));
-        set(owner, "有效", Value.of(occupied != Value.UNKNOWN));
+        suppressPublish++;
+        try {
+            set(owner, "占用", occupied);
+            set(owner, "空闲", occupied.inverse());
+            set(owner, "接收有效", Value.of(occupied != Value.UNKNOWN));
+            set(owner, "有效", Value.of(occupied != Value.UNKNOWN));
+        } finally {
+            suppressPublish--;
+            publishIfReady();
+        }
     }
 
     public enum Position {
@@ -487,39 +819,39 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     public void position(String owner, Position value) {
-        set(owner, "定位表示", Value.of(value == Position.NORMAL));
-        set(owner, "反位表示", Value.of(value == Position.REVERSE));
-        set(owner, "失表示", Value.of(value == Position.LOST));
-        set(owner, "转换中", Value.of(value == Position.MOVING));
-        set(owner, "静止", Value.of(value != Position.MOVING));
-        set(owner, "反馈有效", Value.ON);
+        suppressPublish++;
+        try {
+            set(owner, "定位表示", Value.of(value == Position.NORMAL));
+            set(owner, "反位表示", Value.of(value == Position.REVERSE));
+            set(owner, "失表示", Value.of(value == Position.LOST));
+            set(owner, "转换中", Value.of(value == Position.MOVING));
+            set(owner, "静止", Value.of(value != Position.MOVING));
+            set(owner, "反馈有效", Value.ON);
+        } finally {
+            suppressPublish--;
+            publishIfReady();
+        }
     }
 
     public void lock(String owner, Value locked) {
-        set(owner, "锁闭表示", locked == Value.UNKNOWN ? Value.OFF : locked);
-        set(owner, "解锁表示", Value.of(locked == Value.OFF));
-        set(owner, "锁闭未知", Value.of(locked == Value.UNKNOWN));
+        suppressPublish++;
+        try {
+            set(owner, "锁闭表示", locked == Value.UNKNOWN ? Value.OFF : locked);
+            set(owner, "解锁表示", Value.of(locked == Value.OFF));
+            set(owner, "锁闭未知", Value.of(locked == Value.UNKNOWN));
+        } finally {
+            suppressPublish--;
+            publishIfReady();
+        }
     }
 
     /** One frame for the entire hover card, without committing any State. */
     public Map<String, Value> attributes(InterlockingProject p, String owner) {
-        var values = new LinkedHashMap<String, Value>();
-        var frame = new Frame(p);
-        for (var m : p.fields(owner))
-            if (m.type() == Op.RESULT && !m.hidden())
-                values.put(m.name() + "  " + m.id(), frame.lookup(owner, owner, m.key()));
-        return values;
+        return publishedSnapshot.attributes(p, owner);
     }
 
     public Value get(String owner, String port) {
-        if (station != null
-                && station.panelElements.containsKey(owner)
-                && ("按下".equals(port) || "按下已知".equals(port)))
-            return port.equals("按下已知") ? Value.ON : inputs.getOrDefault(owner + "/按下", Value.OFF);
-        var observed = InterlockingProject.observedPort(port);
-        if (observed != null) return Value.of(inputs.containsKey(owner + "/" + observed));
-        return inputs.getOrDefault(
-                owner + "/" + port, memory.getOrDefault(owner + "/" + port, Value.UNKNOWN));
+        return publishedSnapshot.get(owner, port);
     }
 
     public void set(String owner, String port, Value value) {
@@ -534,50 +866,28 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         String key = owner + "/" + port;
         if (value == Value.UNKNOWN) inputs.remove(key);
         else inputs.put(key, value);
+        publishIfReady();
     }
 
     public Value read(InterlockingProject p, Node n) {
-        return new Frame(p).read(n.target, n, n.port);
+        return publishedSnapshot.read(p, n);
     }
 
     Map<String, Integer> lights(
             InterlockingProject p, cn.kycraft.kuayue.interlocking.plan.Td5Layout panel) {
-        var result = new HashMap<String, Integer>();
-        var frame = new Frame(p);
-        for (var id : panel.elements().keySet()) {
-            if (!p.edits.graphs.containsKey(id + "/点亮")
-                    && !p.edits.graphs.containsKey(id + "/红光")
-                    && !p.edits.graphs.containsKey(id + "/白光")) continue;
-            Value redVal = frame.lookup(id, id, RailwayPorts.RED_BAND);
-            boolean red =
-                    redVal == Value.ON
-                            || (redVal == Value.UNKNOWN && p.edits.graphs.containsKey(id + "/红光"));
-            if (red
-                    || frame.lookup(id, id, RailwayPorts.WHITE_BAND) == Value.ON
-                    || frame.lookup(id, id, RailwayPorts.LIT_LAMP) == Value.ON)
-                result.put(
-                        id,
-                        (red ? 3 : 1)
-                                + (frame.lookup(id, id, RailwayPorts.FLASH_LAMP) == Value.ON
-                                        ? 1
-                                        : 0));
-        }
-        return result;
+        return publishedSnapshot.lights(p, panel);
     }
 
     public Value current(InterlockingProject p, InterlockingProject.Page page) {
-        return new Frame(p).lookup(page.owner(), page.owner(), page.member());
+        return publishedSnapshot.current(p, page);
     }
 
     public Preview preview(InterlockingProject p, String page, LogicGraph graph) {
-        var frame = new Frame(p);
-        frame.visible = page;
-        frame.draft = graph;
-        return frame.evaluate(InterlockingProject.Page.parse(page));
+        return publishedSnapshot.preview(p, page, graph);
     }
 
     public List<String> cycles(InterlockingProject p) {
-        var frame = new Frame(p);
+        var frame = new Frame(p, publishedSnapshot);
         p.pages().forEach(frame::evaluate);
         frame.allCircuits();
         return List.copyOf(frame.issues);
@@ -586,7 +896,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     public record CircuitSample(Map<String, Value> levels, Map<Integer, Value> digital) {}
 
     public CircuitSample sample(InterlockingProject p, String owner, String circuit) {
-        var frame = new Frame(p);
+        var frame = new Frame(p, publishedSnapshot);
         var levels = new LinkedHashMap<String, Value>();
         for (String point : p.bus.taps(owner).keySet())
             if (point.startsWith("%" + circuit + ":"))
@@ -598,7 +908,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     public Map<String, Value> levels(InterlockingProject p, String owner) {
-        var frame = new Frame(p);
+        var frame = new Frame(p, publishedSnapshot);
         var levels = new LinkedHashMap<String, Value>();
         for (String point : p.bus.taps(owner).keySet())
             levels.put(point, frame.lookup(owner, owner, point));
@@ -646,107 +956,114 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     public Step advance(InterlockingProject p, String page, LogicGraph graph) {
-        sampleTrial(p);
-        var frame = new Frame(p);
-        frame.visible = page;
-        frame.draft = graph;
-        var event = keys.pollFirst();
-        keyLog = "";
-        if (event != null && p.panelElements.containsKey(event.id())) {
-            if (event.down()) held.add(event.id());
-            else held.remove(event.id());
-            observe(event.id(), "按下", Value.of(event.down()));
-            frame.button = event.id();
+        suppressPublish++;
+        try {
+            sampleTrial(p);
+            var frame = new Frame(p, liveView);
+            frame.visible = page;
+            frame.draft = graph;
+            var event = keys.pollFirst();
+            keyLog = "";
+            if (event != null && p.panelElements.containsKey(event.id())) {
+                if (event.down()) held.add(event.id());
+                else held.remove(event.id());
+                observe(event.id(), "按下", Value.of(event.down()));
+                frame.button = event.id();
+            }
+            boolean simulate = station == p && p.edits.draft == null;
+            field.begin();
+            var changes = new HashMap<String, Value>();
+            var nextPending = new HashMap<String, LogicExecution.Pending>();
+            var actions = new ArrayList<String>();
+            var changed = new ArrayList<String>();
+            var previous = new HashMap<>(requests);
+            requests.clear();
+            var trackCodes = new LinkedHashMap<String, Map<String, String>>();
+            var outputs = new LinkedHashMap<String, OutputTypes.Command>();
+            var pages = p.pages();
+            for (int pi = 0, ps = pages.size(); pi < ps; pi++) {
+                var k = pages.get(pi);
+                String kid = frame.pageId(k);
+                var m = frame.definition(k);
+                if (m != null
+                        && (m.type() == Op.BIND || m.type() == Op.RESULT)
+                        && !kid.equals(page)) {
+                    continue;
+                }
+                var g = frame.graph(k);
+                var out = g.output();
+                if (out.op == Op.STATE) {
+                    Value old = frame.state(k);
+                    String sc = frame.scope(k);
+                    var memo = new HashMap<Integer, Value>(g.nodes.size() * 2 + 1);
+                    java.util.function.BiFunction<Node, String, Value> reader =
+                            (n, port) -> frame.read(sc, n, port);
+                    // Matches original preview.values().getOrDefault(0, Value.OFF): LogicGraph.value(0)
+                    // returns UNKNOWN without inserting key 0 into memo, so unplugged STATE pins are OFF.
+                    int setSrc = out.sources.get(0);
+                    int rstSrc = out.sources.get(1);
+                    Value set = setSrc == 0 ? Value.OFF : g.evalNode(setSrc, reader, memo);
+                    Value reset = rstSrc == 0 ? Value.OFF : g.evalNode(rstSrc, reader, memo);
+                    changes.put(kid, transition(p, k, kid, out, old, set, reset, nextPending));
+                    continue;
+                }
+                var preview = frame.evaluate(k);
+                if (simulate && k.member().equals("output")) {
+                    if (out.op == Op.POINTS && p.plan.arms.containsKey(k.owner()))
+                        field.points(k.owner(), out, preview);
+                    if (out.op == Op.LAMP && p.plan.signals.containsKey(k.owner()))
+                        field.light(k.owner(), preview, frame.departure(k.owner()).selected());
+                }
+                if (out.op == Op.OUTPUT)
+                    outputs.put(k.owner(), OutputTypes.of(out).command(p.schema(k.owner()), preview.outputFields()));
+                if (out.op == Op.CODE) {
+                    var codes = OutputTypes.of(out).command(p.schema(k.owner()), preview.carrierCodes()).fields();
+                    for (var track : p.codeRecipients(k.owner())) trackCodes.put(track, codes);
+                }
+                if (out.op != Op.RESULT && out.op != Op.BIND) {
+                    String result = preview.results().get(out.id);
+                    if (result == null || result.isBlank() || result.equals("无请求")) continue;
+                    requests.put(k, result);
+                    var action = p.name(k.owner()) + " " + result;
+                    actions.add(action);
+                    if (!result.equals(previous.remove(k))) changed.add(action);
+                }
+            }
+            for (var k : previous.keySet())
+                if (p.objects.containsKey(k.owner())) changed.add(p.name(k.owner()) + " 无请求");
+            frame.allCircuits();
+            pending.keySet().retainAll(nextPending.keySet());
+            pending.putAll(nextPending);
+            memory.putAll(changes);
+            if (simulate) field.advance(p, this);
+            field.publish();
+            if (event != null && event.down() && !frame.button.isEmpty())
+                keyLog = p.name(event.id()) + (frame.readButton ? " 已采到" : " 未被逻辑读取");
+            step++;
+            return new Step(
+                    List.copyOf(actions),
+                    List.copyOf(frame.issues),
+                    Map.copyOf(trackCodes),
+                    List.copyOf(changed), Map.copyOf(outputs));
+        } finally {
+            suppressPublish--;
+            publishIfReady();
         }
-        boolean simulate = station == p && p.edits.draft == null;
-        field.begin();
-        var changes = new HashMap<String, Value>();
-        var nextPending = new HashMap<String, LogicExecution.Pending>();
-        var actions = new ArrayList<String>();
-        var changed = new ArrayList<String>();
-        var previous = new HashMap<>(requests);
-        requests.clear();
-        var trackCodes = new LinkedHashMap<String, Map<String, String>>();
-        var outputs = new LinkedHashMap<String, OutputTypes.Command>();
-        var pages = p.pages();
-        for (int pi = 0, ps = pages.size(); pi < ps; pi++) {
-            var k = pages.get(pi);
-            String kid = frame.pageId(k);
-            var m = frame.definition(k);
-            if (m != null
-                    && (m.type() == Op.BIND || m.type() == Op.RESULT)
-                    && !kid.equals(page)) {
-                continue;
-            }
-            var g = frame.graph(k);
-            var out = g.output();
-            if (out.op == Op.STATE) {
-                Value old = frame.state(k);
-                String sc = frame.scope(k);
-                var memo = new HashMap<Integer, Value>(g.nodes.size() * 2 + 1);
-                java.util.function.BiFunction<Node, String, Value> reader =
-                        (n, port) -> frame.read(sc, n, port);
-                // Matches original preview.values().getOrDefault(0, Value.OFF): LogicGraph.value(0)
-                // returns UNKNOWN without inserting key 0 into memo, so unplugged STATE pins are OFF.
-                int setSrc = out.sources.get(0);
-                int rstSrc = out.sources.get(1);
-                Value set = setSrc == 0 ? Value.OFF : g.evalNode(setSrc, reader, memo);
-                Value reset = rstSrc == 0 ? Value.OFF : g.evalNode(rstSrc, reader, memo);
-                changes.put(kid, transition(p, k, kid, out, old, set, reset, nextPending));
-                continue;
-            }
-            var preview = frame.evaluate(k);
-            if (simulate && k.member().equals("output")) {
-                if (out.op == Op.POINTS && p.plan.arms.containsKey(k.owner()))
-                    field.points(k.owner(), out, preview);
-                if (out.op == Op.LAMP && p.plan.signals.containsKey(k.owner()))
-                    field.light(k.owner(), preview, frame.departure(k.owner()).selected());
-            }
-            if (out.op == Op.OUTPUT)
-                outputs.put(k.owner(), OutputTypes.of(out).command(p.schema(k.owner()), preview.outputFields()));
-            if (out.op == Op.CODE) {
-                var codes = OutputTypes.of(out).command(p.schema(k.owner()), preview.carrierCodes()).fields();
-                for (var track : p.codeRecipients(k.owner())) trackCodes.put(track, codes);
-            }
-            if (out.op != Op.RESULT && out.op != Op.BIND) {
-                String result = preview.results().get(out.id);
-                if (result == null || result.isBlank() || result.equals("无请求")) continue;
-                requests.put(k, result);
-                var action = p.name(k.owner()) + " " + result;
-                actions.add(action);
-                if (!result.equals(previous.remove(k))) changed.add(action);
-            }
-        }
-        for (var k : previous.keySet())
-            if (p.objects.containsKey(k.owner())) changed.add(p.name(k.owner()) + " 无请求");
-        frame.allCircuits();
-        pending.keySet().retainAll(nextPending.keySet());
-        pending.putAll(nextPending);
-        memory.putAll(changes);
-        if (simulate) field.advance(p, this);
-        field.publish();
-        if (event != null && event.down() && !frame.button.isEmpty())
-            keyLog = p.name(event.id()) + (frame.readButton ? " 已采到" : " 未被逻辑读取");
-        step++;
-        return new Step(
-                List.copyOf(actions),
-                List.copyOf(frame.issues),
-                Map.copyOf(trackCodes),
-                List.copyOf(changed), Map.copyOf(outputs));
     }
 
     /** One evaluation snapshot. A state read never enters the graph that writes that state. */
     DepartureDisplay.Selection departure(InterlockingProject p, String signal) {
-        return new Frame(p).departure(signal);
+        return publishedSnapshot.departure(p, signal);
     }
 
-    private final class Frame {
+    private static final class Frame {
         private DepartureDisplay.Selection departure(String signal) {
             return project.departure(signal)
                     .select(page -> lookup(signal, signal, page.member()) == Value.ON);
         }
 
         final InterlockingProject project;
+        final StateView state;
         final Map<InterlockingProject.Page, Value> pins = new HashMap<>(512);
         final Map<InterlockingProject.Page, Preview> cache = new HashMap<>(256);
         final Map<InterlockingProject.Page, Value> resultCache = new HashMap<>(512);
@@ -760,8 +1077,9 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         boolean readButton;
         LogicGraph draft;
 
-        Frame(InterlockingProject p) {
-            project = p;
+        Frame(InterlockingProject p, StateView state) {
+            this.project = p;
+            this.state = state;
         }
 
         String pageId(InterlockingProject.Page k) {
@@ -800,7 +1118,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         }
 
         Value state(InterlockingProject.Page k) {
-            return memory.getOrDefault(pageId(k), Value.of(graph(k).output().initial));
+            return state.memory().getOrDefault(pageId(k), Value.of(graph(k).output().initial));
         }
 
         String describe(InterlockingProject.Page k) {
@@ -879,7 +1197,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             if (port.equals("按下") && target.equals(button)) readButton = true;
             int lens = RouteIndicator.feedbackIndex(port);
             if (lens >= 0) {
-                if (inputs.containsKey(k.id())) return get(target, port);
+                if (state.inputs().containsKey(k.id())) return state.get(target, port);
                 if (pins.containsKey(k)) return pins.get(k);
                 if (!enter(k)) return Value.UNKNOWN;
                 var display = project.departure(target);
@@ -903,25 +1221,25 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             var pin = project.combinations.inputs.get(kid);
             var ext = project.edits.externalBindings.get(kid);
             if (pin != null && ext != null && !ext.subscribe() && !ext.publish()) {
-                if (jointMode && externalInputs.containsKey(kid))
-                    return externalInputs.get(kid);
+                if (state.jointMode() && state.externalInputs().containsKey(kid))
+                    return state.externalInputs().get(kid);
                 return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
             }
             if (pin != null && ext != null && ext.subscribe()) {
                 var ch = ext.channel();
                 boolean lineOrUnpaired =
                         (ch.local() != null && ch.local().port().isLineSide())
-                                || (virtual.paired()
+                                || (!state.virtualPeers().isEmpty()
                                         && ch.local() != null
-                                        && virtual.peer(ch.local().terminalId()) == null);
+                                        && !state.virtualPeers().containsKey(ch.local().terminalId()));
                 if (lineOrUnpaired
-                        && externalMocks.containsKey(ch)
-                        && externalInputs.getOrDefault(kid, Value.UNKNOWN) == Value.UNKNOWN)
-                    return externalMocks.get(ch);
-                if (jointMode && externalInputs.containsKey(kid))
-                    return externalInputs.getOrDefault(
+                        && state.externalMocks().containsKey(ch)
+                        && state.externalInputs().getOrDefault(kid, Value.UNKNOWN) == Value.UNKNOWN)
+                    return state.externalMocks().get(ch);
+                if (state.jointMode() && state.externalInputs().containsKey(kid))
+                    return state.externalInputs().getOrDefault(
                             kid, ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial()));
-                if (externalMocks.containsKey(ch)) return externalMocks.get(ch);
+                if (state.externalMocks().containsKey(ch)) return state.externalMocks().get(ch);
                 return ext.requireLinked() ? Value.UNKNOWN : Value.of(pin.initial());
             }
             if (pin != null) {
@@ -938,11 +1256,11 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                     values.add(
                             g.contribution(
                                     out.sources.get(i),
-                                    (n, state) -> read(source.owner(), n, state)));
+                                    (n, s2) -> read(source.owner(), n, s2)));
                 }
                 var result =
                         values.isEmpty()
-                                ? inputs.getOrDefault(kid, Value.of(pin.initial()))
+                                ? state.inputs().getOrDefault(kid, Value.of(pin.initial()))
                                 : pin.all() ? and(values) : or(values);
                 stack.remove(k);
                 if (cyclic.contains(k)) result = Value.UNKNOWN;
@@ -958,7 +1276,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                                 .map(
                                         track ->
                                                 project.objects.containsKey(track)
-                                                        ? get(track, port)
+                                                        ? state.get(track, port)
                                                         : Value.UNKNOWN)
                                 .toList();
                 return switch (port) {
@@ -969,21 +1287,23 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             if (m == null
                     && project.plan.external.contains(target)
                     && LinePorts.DIR_FEEDBACK.equals(port)) {
-                if (externalInputs.containsKey(k.id())) return externalInputs.get(k.id());
+                if (state.externalInputs().containsKey(k.id())) return state.externalInputs().get(k.id());
                 var ch = LinePorts.repeaterChannel(project, k);
-                if (ch != null && externalMocks.containsKey(ch)) return externalMocks.get(ch);
-                return inputs.getOrDefault(k.id(), Value.OFF);
+                if (ch != null && state.externalMocks().containsKey(ch))
+                    return state.externalMocks().get(ch);
+                return state.inputs().getOrDefault(k.id(), Value.OFF);
             }
             if (m == null
                     && project.plan.external.contains(target)
                     && LinePorts.ASP_FEEDBACK.contains(port)) {
-                var live = externalInputs.getOrDefault(k.id(), Value.UNKNOWN);
+                var live = state.externalInputs().getOrDefault(k.id(), Value.UNKNOWN);
                 if (live != Value.UNKNOWN) return live;
                 var ch = LinePorts.repeaterChannel(project, k);
-                if (ch != null && externalMocks.containsKey(ch)) return externalMocks.get(ch);
-                if (jointMode) return Value.UNKNOWN;
+                if (ch != null && state.externalMocks().containsKey(ch))
+                    return state.externalMocks().get(ch);
+                if (state.jointMode()) return Value.UNKNOWN;
             }
-            if (m == null || project.combinations.placeholder(k)) return get(target, port);
+            if (m == null || project.combinations.placeholder(k)) return state.get(target, port);
             if (m.state()) return state(k);
             Value cachedResult = resultCache.get(k);
             if (cachedResult != null) return cachedResult;
@@ -1013,7 +1333,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             String way = project.partWays.getOrDefault(target, target);
             for (var member : project.scope(target, n.range)) {
                 if (n.range.equals("仍持有的区段")) {
-                    Value held = get(key("part/" + way + "/" + member), "持有");
+                    Value held = this.state.get(key("part/" + way + "/" + member), "持有");
                     if (held == Value.UNKNOWN) return Value.UNKNOWN;
                     if (held == Value.OFF) continue;
                 }

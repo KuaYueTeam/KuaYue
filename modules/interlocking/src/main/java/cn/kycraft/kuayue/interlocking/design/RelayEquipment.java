@@ -168,6 +168,15 @@ public final class RelayEquipment {
         NeoForge.EVENT_BUS.addListener(
                 (cn.kycraft.kuayue.interlocking.signal.line.TerminalLinesChangedEvent ev) ->
                         RelayWorld.markRescan(ev.level));
+        NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent ev) -> {
+                    if (ev.getEntity() instanceof ServerPlayer sp) WirePackets.clear(sp);
+                });
+        NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent
+                                ev) -> {
+                    if (ev.getEntity() instanceof ServerPlayer sp) WirePackets.clear(sp);
+                });
     }
 
     static boolean isFieldRelevant(BlockState state) {

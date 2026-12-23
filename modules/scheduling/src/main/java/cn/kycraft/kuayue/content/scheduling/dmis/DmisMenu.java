@@ -9,6 +9,7 @@ import cn.kycraft.kuayue.interlocking.dispatch.StationMonitor;
 import cn.kycraft.kuayue.radio.GsmEquipment;
 import cn.kycraft.kuayue.radio.RadioDispatch;
 import cn.kycraft.kuayue.spi.ui.ClientUiHooks;
+import cn.kycraft.kuayue.storage.ServerRacks;
 import cn.kycraft.kuayue.storage.Workstation;
 import cn.kycraft.kuayue.time.RailwayClock;
 
@@ -173,6 +174,10 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
             NeoForge.EVENT_BUS.addListener(
                     net.neoforged.neoforge.event.tick.LevelTickEvent.Post.class,
                     DeskConnection::tick);
+            ServerRacks.onPurge(
+                    (level, rackId) -> {
+                        if (level != null) WiredStations.get(level).onRackPurged(rackId);
+                    });
             StationFeed.registerAdvice(new WiredStations.Radio());
         }
     }
@@ -196,12 +201,10 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
     private static void open(ServerPlayer p, Workstation pc, Workstation.Software app) {
         boolean standalone = app == DMIS && pc.racks().isEmpty() && pc.selectedRack() == null;
         var local = app == STPC ? WiredStations.get(p.serverLevel()).local(pc) : null;
-        // Keep an offline station usable if another cabinet was attached during the outage.
+        // Keep an offline station usable if another cabinet was attached during the outage,
+        // but only while the recorded cabinet still exists in ServerRacks (not purged).
         boolean offline =
-                local != null
-                        && local.cabinet.equals(pc.selectedRack())
-                        && local.pos.equals(pc.position())
-                        && pc.racks().stream().noneMatch(r -> r.id().equals(local.cabinet));
+                WiredStations.isOfflineBinding(local, pc, ServerRacks.get(p.serverLevel()));
         if (WiredStations.needsChoice(pc) && !offline) {
             new DmisMenu(pc, null, new Login(app, "", "")).show(p, app);
             return;
@@ -392,6 +395,14 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                                         }
                                         if (h.login != null)
                                             throw new IllegalArgumentException("请先选择调度中心");
+                                        if (r.op.equals("unbind")) {
+                                            String message =
+                                                    h.remote.command(r.op, r.args, r.expected);
+                                            p.closeContainer();
+                                            p.displayClientMessage(
+                                                    Component.literal(message), false);
+                                            return;
+                                        }
                                         result = h.remote.command(r.op, r.args, r.expected);
                                     } catch (IOException | RuntimeException ex) {
                                         result = Objects.toString(ex.getMessage(), "请核对输入");

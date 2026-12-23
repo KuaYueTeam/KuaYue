@@ -49,6 +49,17 @@ public final class CbiField {
         final Map<UUID, SiteRecord> insulators = new HashMap<>();
         final Map<UUID, Set<UUID>> joints = new HashMap<>();
 
+        Index(
+                List<SiteRecord> sites,
+                Map<UUID, TrackCircuitSegment> segments,
+                Map<UUID, SiteRecord> insulators,
+                Map<UUID, Set<UUID>> joints) {
+            if (sites != null) this.sites.addAll(sites);
+            if (segments != null) this.segments.putAll(segments);
+            if (insulators != null) this.insulators.putAll(insulators);
+            if (joints != null) this.joints.putAll(joints);
+        }
+
         public Index(String dimension) {
             var data = Lattice.getBean(RailwayManager.class).getData();
             if (data != null) {
@@ -160,18 +171,44 @@ public final class CbiField {
         }
     }
 
-    private static Object resolve(
+    private static EdgePointType<?> expectedSignalType(SurveyRails.SignalKind kind) {
+        return switch (kind) {
+            case ENTRY -> STATION_ENTRY.getEdgePoint().getEntry();
+            case EXIT -> STATION_EXIT.getEdgePoint().getEntry();
+            case SHUNT -> SHUNT_SIGNAL.getEdgePoint().getEntry();
+            default -> PASSING_SIGNAL.getEdgePoint().getEntry();
+        };
+    }
+
+    private static boolean matchesSurveyAddress(
+            SurveyRails.Point expected, SurveyRails.Point actual) {
+        return expected == null
+                || expected.address() == null
+                || expected.address().isEmpty()
+                || expected.address().equals(actual.address());
+    }
+
+    static Object resolve(
             String key,
             CbiPlan.Site siteDef,
             Map<String, CbiPlan.Site> all,
             Index index) {
+        return resolve(key, siteDef, all, index, CbiField::expectedSignalType);
+    }
+
+    static Object resolve(
+            String key,
+            CbiPlan.Site siteDef,
+            Map<String, CbiPlan.Site> all,
+            Index index,
+            java.util.function.Function<SurveyRails.SignalKind, EdgePointType<?>> signalTypes) {
         if (siteDef == null) return null;
         var d = siteDef.device();
         if (d.kind() == InterlockingPlan.Kind.TRACK) {
             var ids = new HashSet<UUID>();
             UUID segment = null;
             for (var end : siteDef.ends()) {
-                var joint = resolve(end.joint(), all.get(end.joint()), all, index);
+                var joint = resolve(end.joint(), all.get(end.joint()), all, index, signalTypes);
                 if (!(joint instanceof TrackInsulator ti)) return null;
                 var rec = index.insulators.get(ti.id);
                 UUID group = ti.getGroupId(end.increasing() == rec.forward());
@@ -193,14 +230,9 @@ public final class CbiField {
                 if (!(tep instanceof ConfiguredSignal signal)
                         || !exact
                         || gate.forward() != rec.forward()) continue;
-                var expected =
-                        switch (gate.kind()) {
-                            case ENTRY -> STATION_ENTRY.getEdgePoint().getEntry();
-                            case EXIT -> STATION_EXIT.getEdgePoint().getEntry();
-                            case SHUNT -> SHUNT_SIGNAL.getEdgePoint().getEntry();
-                            default -> PASSING_SIGNAL.getEdgePoint().getEntry();
-                        };
-                if (tep.getType() != expected) continue;
+                var expected = signalTypes.apply(gate.kind());
+                if (tep.getType() != expected
+                        || !matchesSurveyAddress(gate.point(), rec.position())) continue;
                 if (gate.configuration() != null
                         && !gate.configuration().equals(signal.configuration())) continue;
             } else if (d.kind() == InterlockingPlan.Kind.POINTS) {
@@ -216,9 +248,13 @@ public final class CbiField {
                 if (!exact || !(tep instanceof InterstationTerminal) || !tep.id.toString().equals(key))
                     continue;
             } else if (d.kind() == InterlockingPlan.Kind.AXLE_COUNTER) {
-                if (!(tep instanceof AxleCounter) || !exact) continue;
+                if (!(tep instanceof AxleCounter)
+                        || !exact
+                        || !matchesSurveyAddress(siteDef.joint(), rec.position())) continue;
             } else {
-                if (!(tep instanceof TrackInsulator) || !exact) continue;
+                if (!(tep instanceof TrackInsulator)
+                        || !exact
+                        || !matchesSurveyAddress(siteDef.joint(), rec.position())) continue;
             }
             if (found != null) return null;
             found = tep;

@@ -72,4 +72,140 @@ class SignalWiringTest {
         assertEquals(base.getY(), point.destination().y);
         assertEquals(base.getY() + 1.0, point.center().y);
     }
+
+    @Test
+    void pinnedWireFocusPersistsAcrossCanLockAndRefreshesUntilExplicitlyUnlocked() {
+        var store = new WirePackets.FocusStore<String>(new java.util.HashMap<>());
+        var overworld = net.minecraft.world.level.Level.OVERWORLD;
+        var nether = net.minecraft.world.level.Level.NETHER;
+        var hit = new BlockPos(10, 64, 20);
+        var sourceId = UUID.randomUUID();
+        var peerAId = UUID.randomUUID();
+        var peerBId = UUID.randomUUID();
+        var sourcePoint = new WirePoint(sourceId, hit, hit, "机柜", false, true);
+        var peerAUnloaded = new WirePoint(peerAId, hit.east(50), hit.east(50), "道岔", true, false);
+        var peerALoaded = new WirePoint(peerAId, hit.east(50), hit.east(50), "道岔", true, true);
+        var peerB = new WirePoint(peerBId, hit.north(30), hit.north(30), "信号机", true, true);
+
+        var currentPeers = new java.util.ArrayList<>(java.util.List.of(peerAUnloaded));
+        java.util.function.Supplier<WirePackets.SourceView> lookup =
+                () -> new WirePackets.SourceView(sourceId, sourcePoint, java.util.List.copyOf(currentPeers));
+
+        // 1. Initial unpinned inspect selects peerA.
+        var initial =
+                store.inspect(
+                        "player1",
+                        overworld,
+                        100L,
+                        true,
+                        false,
+                        true,
+                        new WirePackets.Inspect(hit, WirePackets.NONE, WirePackets.NONE, false),
+                        lookup);
+        assertNotNull(initial);
+        assertEquals(1, initial.peers().size());
+
+        // 2. Pin focus -> canLock returns true and MUST NOT consume the pinned focus!
+        var pinnedView =
+                store.inspect(
+                        "player1",
+                        overworld,
+                        101L,
+                        true,
+                        false,
+                        true,
+                        new WirePackets.Inspect(hit, sourceId, peerAId, true),
+                        lookup);
+        assertNotNull(pinnedView);
+        assertTrue(store.canLock("player1", overworld, 101L));
+        assertTrue(store.canLock("player1", overworld, 102L));
+
+        // 3. Repeated 10-tick pinned refreshes (even out of interaction reach & >30 ticks later)
+        // continue succeeding and reflecting chunk loads, new links, and cuts!
+        currentPeers.set(0, peerALoaded);
+        currentPeers.add(peerB);
+        var refresh1 =
+                store.inspect(
+                        "player1",
+                        overworld,
+                        200L,
+                        true,
+                        false,
+                        false,
+                        new WirePackets.Inspect(hit, sourceId, peerAId, true),
+                        lookup);
+        assertNotNull(refresh1);
+        assertEquals(2, refresh1.peers().size());
+        assertTrue(refresh1.peers().getFirst().loaded());
+
+        currentPeers.remove(peerB);
+        var refresh2 =
+                store.inspect(
+                        "player1",
+                        overworld,
+                        210L,
+                        true,
+                        false,
+                        false,
+                        new WirePackets.Inspect(hit, sourceId, peerAId, true),
+                        lookup);
+        assertNotNull(refresh2);
+        assertEquals(1, refresh2.peers().size());
+
+        // 4. Explicit UNLOCK clears the pinned focus; subsequent pinned refreshes are rejected.
+        assertNull(
+                store.inspect(
+                        "player1",
+                        overworld,
+                        220L,
+                        true,
+                        false,
+                        false,
+                        new WirePackets.Inspect(BlockPos.ZERO, WirePackets.UNLOCK, WirePackets.UNLOCK, false),
+                        lookup));
+        assertFalse(store.canLock("player1", overworld, 221L));
+        assertNull(
+                store.inspect(
+                        "player1",
+                        overworld,
+                        221L,
+                        true,
+                        false,
+                        false,
+                        new WirePackets.Inspect(hit, sourceId, peerAId, true),
+                        lookup));
+
+        // 5. Re-pin, then verify dimension change and disconnect (clear) also drop pinned focus.
+        assertNotNull(
+                store.inspect(
+                        "player1",
+                        overworld,
+                        300L,
+                        true,
+                        false,
+                        true,
+                        new WirePackets.Inspect(hit, sourceId, peerAId, false),
+                        lookup));
+        assertNotNull(
+                store.inspect(
+                        "player1",
+                        overworld,
+                        301L,
+                        true,
+                        false,
+                        true,
+                        new WirePackets.Inspect(hit, sourceId, peerAId, true),
+                        lookup));
+        assertNull(
+                store.inspect(
+                        "player1",
+                        nether,
+                        310L,
+                        true,
+                        false,
+                        false,
+                        new WirePackets.Inspect(hit, sourceId, peerAId, true),
+                        lookup));
+        assertNull(store.get("player1"));
+    }
 }

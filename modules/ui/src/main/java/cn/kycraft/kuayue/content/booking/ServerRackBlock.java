@@ -147,7 +147,7 @@ final class ServerRackBlock extends HorizontalDirectionalBlock implements Entity
             if (r != null) {
                 var base = r.position();
                 DeviceLinks.unlinkAll(l, base, r.wires());
-                book.purge(r);
+                book.purge(world, r);
                 var other = pos.equals(base) ? base.above() : base;
                 if (l.getBlockState(other).is(this)) l.removeBlock(other, false);
             }

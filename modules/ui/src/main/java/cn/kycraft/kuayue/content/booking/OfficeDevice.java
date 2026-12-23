@@ -310,6 +310,10 @@ final class OfficeDevice extends BlockEntity
                 pc.setChanged();
             }
 
+            public void clearSelectedRack() {
+                if (pc.selectedRacks.remove(app) != null) pc.setChanged();
+            }
+
             public boolean connected() {
                 return pc.connected() && installed.contains(app);
             }

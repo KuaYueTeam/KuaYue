@@ -89,13 +89,13 @@ final class CbiOperatorScreen {
                 screen.h = height;
                 screen.top = first;
                 screen.bottom = end;
-                paint.fill(4, first, width - 8, end - first, BLACK);
+                if (width > 8 && end > first) paint.fill(4, first, width - 8, end - first, BLACK);
                 screen.codeTip = "";
                 if (screen.page() != null) screen.station(screen.page());
-                if (!screen.codeTip.isEmpty() && !screen.dmis.modal()) {
+                if (!screen.codeTip.isEmpty() && !screen.dmis.modal() && width >= 8 && end - first >= 22) {
                     int n = paint.width(screen.codeTip) + 12;
                     int left = Math.clamp(paint.mx + 13, 3, Math.max(3, width - n - 3));
-                    int y = Math.clamp(paint.my + 17, first, end - 22);
+                    int y = Math.clamp(paint.my + 17, first, Math.max(first, end - 22));
                     paint.fill(left, y, n, 21, 0xffffffd8);
                     paint.box(left, y, n, 21, BLACK);
                     paint.text(screen.codeTip, left + 6, y + 4);

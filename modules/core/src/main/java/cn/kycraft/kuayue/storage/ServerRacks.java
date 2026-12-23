@@ -7,6 +7,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 /**
@@ -14,10 +16,24 @@ import java.util.function.Function;
  * chunk sleeps. Its physical location and both wire ends are authoritative.
  */
 public final class ServerRacks extends SavedData {
+    private static final List<BiConsumer<ServerLevel, UUID>> PURGE_LISTENERS =
+            new CopyOnWriteArrayList<>();
+
     public static ServerRacks get(ServerLevel level) {
-        return level.getDataStorage()
-                .computeIfAbsent(
-                        new Factory<>(ServerRacks::new, ServerRacks::load), "kuayue_server_racks");
+        var data =
+                level.getDataStorage()
+                        .computeIfAbsent(
+                                new Factory<>(ServerRacks::new, ServerRacks::load),
+                                "kuayue_server_racks");
+        data.level = level;
+        return data;
+    }
+
+    /** Register a callback invoked after a rack is permanently purged. Returns an unregister hook. */
+    public static Runnable onPurge(BiConsumer<ServerLevel, UUID> listener) {
+        Objects.requireNonNull(listener, "listener");
+        PURGE_LISTENERS.add(listener);
+        return () -> PURGE_LISTENERS.remove(listener);
     }
 
     /** A service owns its schema and validation. The cabinet only stores snapshots. */
@@ -27,6 +43,7 @@ public final class ServerRacks extends SavedData {
 
     private final Map<UUID, Rack> racks = new LinkedHashMap<>();
     private final Map<Long, Rack> placed = new HashMap<>();
+    private transient ServerLevel level;
 
     /** Identity kept in a dropped machine. A move token can only be consumed once. */
     public record Transfer(UUID id, UUID token) {}
@@ -256,9 +273,17 @@ public final class ServerRacks extends SavedData {
 
     /** Permanently delete a rack record and all of its stored snapshots (e.g. creative break). */
     public void purge(Rack rack) {
+        purge(level, rack);
+    }
+
+    /** Permanently delete a rack record and notify purge listeners with the owning level. */
+    public void purge(ServerLevel world, Rack rack) {
         if (rack == null) return;
         remove(rack);
-        if (racks.remove(rack.id) != null) setDirty();
+        if (racks.remove(rack.id) != null) {
+            setDirty();
+            for (var listener : PURGE_LISTENERS) listener.accept(world, rack.id);
+        }
     }
 
     /**

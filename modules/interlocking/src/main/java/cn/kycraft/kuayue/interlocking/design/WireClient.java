@@ -61,11 +61,21 @@ public final class WireClient {
     }
 
     private static void clear() {
+        clear(false);
+    }
+
+    private static void clear(boolean notifyServer) {
+        boolean wasPinned = pinned;
         hit = null;
         view = null;
         chosen = WirePackets.NONE;
         pinned = false;
         refresh = 0;
+        if (notifyServer && wasPinned && Minecraft.getInstance().getConnection() != null) {
+            PacketDistributor.sendToServer(
+                    new WirePackets.Inspect(
+                            BlockPos.ZERO, WirePackets.UNLOCK, WirePackets.UNLOCK, false));
+        }
     }
 
     private static void poll() {
@@ -90,7 +100,7 @@ public final class WireClient {
                             return;
                         }
                     }
-                clear();
+                clear(true);
                 return;
             }
             if (next.peers().isEmpty()) {
@@ -113,7 +123,7 @@ public final class WireClient {
         var mc = Minecraft.getInstance();
         if (mc.player == null) return false;
         if (pinned) {
-            clear();
+            clear(true);
             mc.player.displayClientMessage(Component.literal("已取消定位"), true);
             return true;
         } else if (selected() != null) {
@@ -136,11 +146,11 @@ public final class WireClient {
                 || mc.player == null
                 || !SignalTool.holding(mc.player)
                 || mc.player.isSpectator()) {
-            clear();
+            clear(level != null && mc.player != null);
             return;
         }
         if (mc.screen != null) return;
-        if (pinned && level.hasChunkAt(hit) && !SignalWiring.supported(level, hit)) clear();
+        if (pinned && level.hasChunkAt(hit) && !SignalWiring.supported(level, hit)) clear(true);
         if (!pinned) {
             var aimed =
                     mc.hitResult instanceof BlockHitResult b

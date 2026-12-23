@@ -129,18 +129,84 @@ final class WiredStations extends SavedData {
         return desks.get(terminal.diskId());
     }
 
+    static boolean isOfflineBinding(Terminal local, Workstation pc, ServerRacks racks) {
+        return local != null
+                && local.cabinet.equals(pc.selectedRack())
+                && local.pos.equals(pc.position())
+                && racks.find(local.cabinet) != null
+                && pc.racks().stream().noneMatch(r -> r.id().equals(local.cabinet));
+    }
+
+    static boolean isKnownBinding(
+            Terminal local, Workstation pc, UUID requested, ServerRacks racks) {
+        return local != null
+                && local.cabinet.equals(requested == null ? pc.selectedRack() : requested)
+                && local.pos.equals(pc.position())
+                && racks.find(local.cabinet) != null;
+    }
+
+    static ServerRacks.Rack resolveRack(
+            Terminal local, Workstation pc, UUID requested, ServerRacks racks) {
+        boolean known = isKnownBinding(local, pc, requested, racks);
+        var rack = known && requested == null ? racks.find(local.cabinet) : selected(pc, requested);
+        if (rack == null) throw new IllegalArgumentException("未找到本站机柜");
+        return rack;
+    }
+
+    void onRackPurged(UUID rackId) {
+        if (rackId == null) return;
+        boolean changed = false;
+        var it = desks.values().iterator();
+        while (it.hasNext()) {
+            var desk = it.next();
+            if (!rackId.equals(desk.cabinet)) continue;
+            if (desk.waiting.isEmpty() && desk.local.isEmpty()) it.remove();
+            else {
+                desk.cached = null;
+                desk.current = null;
+                desk.sequence = -1;
+            }
+            changed = true;
+        }
+        if (changed) setDirty();
+    }
+
+    String unbind(Workstation pc) {
+        var removed = desks.remove(pc.diskId());
+        if (removed == null) throw new IllegalArgumentException("本站尚未绑定机柜");
+        pc.clearSelectedRack();
+        setDirty();
+        return removed.board.name();
+    }
+
     Terminal open(ServerLevel world, ServerRacks.Rack rack, Workstation pc, String file) {
         var old = local(pc);
         if (old != null
                 && old.pos.equals(pc.position())
                 && old.cabinet.equals(rack.id())
                 && file.isEmpty()) return old;
-        List<Board> boards = StationFeed.provider().boards(world, pc, file);
+        return open(
+                ServerRacks.get(world),
+                rack,
+                pc,
+                StationFeed.provider().boards(world, pc, file),
+                RailwayClock.millis());
+    }
+
+    Terminal open(
+            ServerRacks racks,
+            ServerRacks.Rack rack,
+            Workstation pc,
+            List<Board> boards,
+            long now) {
+        var old = local(pc);
         if (boards.size() != 1) throw new IllegalArgumentException("请在文件管理中选用单站画面");
         var board = boards.getFirst();
         if (old != null
                 && (!old.cabinet.equals(rack.id()) || !old.board.site().equals(board.site()))
-                && !old.waiting.isEmpty()) throw new IllegalArgumentException("原站有报点待补传，请先接回原机柜");
+                && !old.waiting.isEmpty()
+                && racks.find(old.cabinet) != null)
+            throw new IllegalArgumentException("原站有报点待补传，请先接回原机柜");
         var d =
                 old != null
                                 && old.board.site().equals(board.site())
@@ -156,7 +222,7 @@ final class WiredStations extends SavedData {
         desks.put(d.disk, d);
         var db = getCentre(rack);
         db.station(board.site()).name = board.name();
-        db.log(RailwayClock.millis(), "登记 " + board.name());
+        db.log(now, "登记 " + board.name());
         setDirty();
         return d;
     }
@@ -168,36 +234,51 @@ final class WiredStations extends SavedData {
     record TerminalInfo(UUID disk, UUID site, String name, boolean online, String detail) {}
 
     List<TerminalInfo> list(ServerLevel world, ServerRacks.Rack rack) {
+        return list(world, ServerRacks.get(world), rack);
+    }
+
+    List<TerminalInfo> list(ServerLevel world, ServerRacks racks, ServerRacks.Rack rack) {
         var result = new ArrayList<TerminalInfo>();
         for (var desk : desks.values()) {
-            if (!rack.id().equals(desk.cabinet)) continue;
-            var local = desk.online(world, rack);
+            boolean orphaned = racks.find(desk.cabinet) == null;
+            if (!rack.id().equals(desk.cabinet) && !orphaned) continue;
+            var local = orphaned || world == null ? null : desk.online(world, rack);
             var b = desk.board;
             String detail =
                     b.name()
                             + " "
                             + b.site().toString().substring(0, 8)
                             + "   "
-                            + (local == null
-                                    ? "脱机"
-                                    : "在线   "
-                                            + (local.linkedEndpoints().contains(b.device())
-                                                                    && world.hasChunkAt(b.device())
-                                                            ? "联锁接线正常"
-                                                            : "联锁中断")
-                                            + (GsmEquipment.access(world, local) != null
-                                                    ? "   G网接入"
-                                                    : "   G网未接"));
+                            + (orphaned
+                                    ? "原机柜已清除"
+                                    : local == null
+                                            ? "脱机"
+                                            : "在线   "
+                                                    + (local.linkedEndpoints().contains(b.device())
+                                                                            && world.hasChunkAt(
+                                                                                    b.device())
+                                                                    ? "联锁接线正常"
+                                                                    : "联锁中断")
+                                                    + (GsmEquipment.access(world, local) != null
+                                                            ? "   G网接入"
+                                                            : "   G网未接"));
             result.add(new TerminalInfo(desk.disk, b.site(), b.name(), local != null, detail));
         }
         return List.copyOf(result);
     }
 
     String removeOffline(ServerLevel world, ServerRacks.Rack rack, UUID disk) {
+        return removeOffline(world, ServerRacks.get(world), rack, disk);
+    }
+
+    String removeOffline(ServerLevel world, ServerRacks racks, ServerRacks.Rack rack, UUID disk) {
         var desk = desks.get(disk);
-        if (desk == null || !rack.id().equals(desk.cabinet))
+        if (desk == null) throw new IllegalArgumentException("未找到该车站终端");
+        boolean orphaned = racks.find(desk.cabinet) == null;
+        if (!rack.id().equals(desk.cabinet) && !orphaned)
             throw new IllegalArgumentException("未找到该车站终端");
-        if (desk.online(world, rack) != null) throw new IllegalArgumentException("在线终端不可移除");
+        if (!orphaned && world != null && desk.online(world, rack) != null)
+            throw new IllegalArgumentException("在线终端不可移除");
         desks.remove(disk);
         setDirty();
         return desk.board.name();
@@ -237,10 +318,12 @@ final class WiredStations extends SavedData {
 
     void tick(ServerLevel world) {
         Set<String> seen = new HashSet<>();
+        var racks = ServerRacks.get(world);
         for (var t : desks.values()) {
+            var rack = racks.find(t.cabinet);
+            if (rack == null) continue;
             var pc = t.pc(world);
             if (pc == null) continue;
-            var rack = ServerRacks.get(world).find(t.cabinet);
             var active = t.online(world, rack);
             var site = t.board.site();
             if (active != null && seen.add(t.cabinet + "/" + site)) {
@@ -335,8 +418,10 @@ final class WiredStations extends SavedData {
         @Override
         public boolean collecting(ServerLevel level, UUID host, String area) {
             boolean registered = false;
+            var racks = ServerRacks.get(level);
             for (var t : get(level).desks.values()) {
                 if (!t.board.host().equals(host) || !t.board.area().equals(area)) continue;
+                if (racks.find(t.cabinet) == null) continue;
                 registered = true;
                 var pc = t.pc(level);
                 if (pc != null && pc.linkedEndpoints().contains(t.board.device())) return true;

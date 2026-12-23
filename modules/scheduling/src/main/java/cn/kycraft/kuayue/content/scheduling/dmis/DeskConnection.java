@@ -162,16 +162,10 @@ public final class DeskConnection {
         date = RailwayClock.date();
         user = player.getGameProfile().getName();
         stations = WiredStations.get(level);
+        var racks = ServerRacks.get(level);
         var local = app == STPC ? stations.local(pc) : null;
-        boolean known =
-                local != null
-                        && local.cabinet.equals(requested == null ? pc.selectedRack() : requested)
-                        && local.pos.equals(pc.position());
-        rack =
-                known && requested == null
-                        ? ServerRacks.get(level).find(local.cabinet)
-                        : WiredStations.selected(pc, requested);
-        if (rack == null) throw new IllegalArgumentException("未找到本站机柜");
+        boolean known = WiredStations.isKnownBinding(local, pc, requested, racks);
+        rack = WiredStations.resolveRack(local, pc, requested, racks);
         readOnly = app == DMIS && !rack.permits(player.getUUID(), "dispatch");
         role =
                 app == STPC
@@ -187,8 +181,34 @@ public final class DeskConnection {
 
     void login(int shift) {
         if (app == DMIS_MAINT || readOnly || player.isSpectator()) return;
-        command("login", List.of(), revision);
-        if (hasPlan()) db().handover(plan, shift, user, RailwayClock.millis());
+        command("login", app == DMIS ? List.of(Integer.toString(shift)) : List.of(), revision);
+    }
+
+    static int parseShift(List<String> args) {
+        requireArgs(args, 1);
+        int shift;
+        try {
+            shift = Integer.parseInt(args.getFirst());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("请核对班别");
+        }
+        if (shift < 0 || shift > 1) throw new IllegalArgumentException("请核对班别");
+        return shift;
+    }
+
+    static DispatchPlan loginDispatch(
+            DispatchCentre db,
+            LocalDate date,
+            boolean hasPlan,
+            List<String> args,
+            String user,
+            long now) {
+        int shift = parseShift(args);
+        db.log(now, user + " 接班");
+        if (!hasPlan) return null;
+        var current = db.day(date);
+        db.handover(current, shift, user, now);
+        return current;
     }
 
     private DispatchCentre db() {
@@ -211,6 +231,7 @@ public final class DeskConnection {
                         && pc.connected()
                         && station == stations.local(pc)
                         && rack.id().equals(pc.selectedRack())
+                        && ServerRacks.get(level).find(rack.id()) != null
                         && rack.permits(player.getUUID(), role);
     }
 
@@ -486,6 +507,13 @@ public final class DeskConnection {
 
     String command(String op, List<String> args, long expected) {
         var now = RailwayClock.millis();
+        if (app == STPC && op.equals("unbind") && valid()) {
+            if (player.isSpectator()) throw new IllegalArgumentException("旁观者不能解绑终端");
+            requireArgs(args, 0);
+            String name = stations.unbind(pc);
+            if (wired()) db().log(now, user + " 解绑终端 " + name);
+            return "已解除 " + name + " 终端绑定";
+        }
         if (app == STPC && op.equals("report") && duty && valid() && !player.isSpectator())
             return report(args, now);
         if (app == STPC
@@ -554,11 +582,22 @@ public final class DeskConnection {
             generation = rack.generation();
             return "操作完成";
         }
-        if (op.equals("login") || op.equals("logout")) {
+        if (op.equals("logout")) {
             requireArgs(args, 0);
-            duty = op.equals("login");
-            db.log(now, user + " " + (duty ? "接班" : "交班"));
-            return duty ? "已接班" : "已交班";
+            duty = false;
+            db.log(now, user + " 交班");
+            return "已交班";
+        }
+        if (op.equals("login")) {
+            if (app == DMIS) {
+                var updated = loginDispatch(db, date, hasPlan(), args, user, now);
+                if (updated != null) plan = updated;
+            } else {
+                requireArgs(args, 0);
+                db.log(now, user + " 接班");
+            }
+            duty = true;
+            return "已接班";
         }
         if (app == STPC) {
             if (!duty) throw new IllegalArgumentException("请先登录");

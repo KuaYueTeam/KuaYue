@@ -260,10 +260,15 @@ final class Forms {
         f.confirm =
                 () -> {
                     if (f.val("operator").isBlank()) throw new IllegalArgumentException("请输入姓名");
-                    if (choose && connect(f, f.val("shift"))) return;
-                    if (d.book.online()) d.menu.command("login");
+                    String shift = f.val("shift");
+                    if (choose && connect(f, shift)) return;
+                    if (d.menu.network != null) {
+                        d.menu.command("login", shift);
+                        f.close();
+                        return;
+                    }
                     d.book.operator = f.val("operator");
-                    d.book.shift = Integer.parseInt(f.val("shift"));
+                    d.book.shift = Integer.parseInt(shift);
                     f.done();
                 };
         f.paint =

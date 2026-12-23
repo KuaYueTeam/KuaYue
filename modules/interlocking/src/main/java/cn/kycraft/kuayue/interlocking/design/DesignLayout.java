@@ -243,7 +243,11 @@ final class DesignLayout {
             return;
         }
         status(trialPanel.record(done.step()));
-        evaluate();
+        if (done.preview() != null && page != null && page.id().equals(done.pageId())) {
+            preview = done.preview();
+        } else {
+            evaluate();
+        }
         dirtyInspector = true;
     }
 
@@ -692,7 +696,7 @@ final class DesignLayout {
     }
 
     void evaluate() {
-        if (graph != null) preview = trial.preview(project, page.id(), graph);
+        if (graph != null) preview = trial.snapshot().preview(project, page.id(), graph);
     }
 
     void select(String id) {

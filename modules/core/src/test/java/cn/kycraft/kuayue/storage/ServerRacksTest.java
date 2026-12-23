@@ -105,4 +105,33 @@ class ServerRacksTest {
         assertEquals(tokenBefore, other.transfer());
         assertSame(other, racks.place(pos.north(3), owner, tokenBefore));
     }
+
+    @Test
+    void purgeListenerFiresOnlyOnPermanentPurgeAndCanUnregister() {
+        var racks = new ServerRacks();
+        var owner = UUID.randomUUID();
+        var purged = new ArrayList<UUID>();
+        var unregister = ServerRacks.onPurge((level, id) -> purged.add(id));
+        try {
+            var a = racks.place(new BlockPos(1, 64, 1), owner, null);
+            var b = racks.place(new BlockPos(5, 64, 1), owner, null);
+
+            // Survival break keeps the rack alive and must not fire purge listeners.
+            racks.remove(a);
+            assertTrue(purged.isEmpty());
+            assertSame(a, racks.find(a.id()));
+
+            // Creative purge fires the listener once.
+            racks.purge(a);
+            assertEquals(List.of(a.id()), purged);
+            racks.purge(a);
+            assertEquals(List.of(a.id()), purged);
+
+            unregister.run();
+            racks.purge(b);
+            assertEquals(List.of(a.id()), purged);
+        } finally {
+            unregister.run();
+        }
+    }
 }

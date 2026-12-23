@@ -201,32 +201,70 @@ public final class CbiConditionHooks {
         }
     }
 
+    public static final Set<String> VALID_ASPECT_CODES =
+            Set.of("H", "A", "B", "L", "U", "UU", "LU", "LL", "HB");
+
+    public static boolean isValidAspectCode(String code) {
+        return code != null && VALID_ASPECT_CODES.contains(code);
+    }
+
     /**
-     * Evaluate an aspect-override hook. Returns empty when no downgrade applies, or a replacement
-     * aspect code (e.g. {@code "H"}, {@code "A"}, {@code "U"}). A {@code RESULT} hook that returns
-     * {@code OFF} or {@code UNKNOWN} forces the stop aspect.
+     * Evaluate an aspect-override hook.
+     *
+     * <ul>
+     *   <li>When {@code graph == null}, no override hook is configured: returns {@link
+     *       Optional#empty()} so the caller uses the compiled target aspect.
+     *   <li>When {@code graph != null}, a hook IS configured and is strictly stop-safe:
+     *       <ul>
+     *         <li>{@link Op#RESULT}: {@link Value#ON} keeps the normal target aspect ({@link
+     *             Optional#empty()}); {@link Value#OFF} or {@link Value#UNKNOWN} forces {@code
+     *             stopAspect}.
+     *         <li>{@link Op#LAMP} / {@link Op#OUTPUT}: evaluates rows in priority order; any
+     *             {@link Value#UNKNOWN} input before a match, no matching row, or any non-aspect
+     *             code (such as lamp modes {@code "亮"}/{@code "闪"}/{@code "灭"}) forces {@code
+     *             stopAspect}.
+     *         <li>Any other output node or evaluation error forces {@code stopAspect}.
+     *       </ul>
+     * </ul>
      */
     public static Optional<String> evaluateAspectOverride(
             LogicGraph graph, EvaluationContext context, String stopAspect) {
         if (graph == null) return Optional.empty();
-        if (context == null) return Optional.of(stopAspect);
+        String safeStop = isValidAspectCode(stopAspect) ? stopAspect : "H";
+        if (context == null) return Optional.of(safeStop);
         try {
             var out = graph.output();
             var preview = graph.preview((Node n, String port) -> context.read(n.target, port));
             if (out.op == Op.RESULT) {
                 Value v = preview.values().getOrDefault(out.id, Value.UNKNOWN);
-                return v == Value.ON ? Optional.empty() : Optional.of(stopAspect);
+                return v == Value.ON ? Optional.empty() : Optional.of(safeStop);
             }
             if (out.op == Op.LAMP || out.op == Op.OUTPUT) {
-                for (int i = 0; i < out.rows.size() && i < out.sources.size(); i++) {
-                    Value v = preview.values().getOrDefault(out.sources.get(i), Value.UNKNOWN);
-                    if (v == Value.ON) return Optional.of(out.rows.get(i).code());
+                if (out.rows.isEmpty() || out.sources.isEmpty()) {
+                    return Optional.of(safeStop);
                 }
-                return Optional.empty();
+                int count = Math.min(out.rows.size(), out.sources.size());
+                for (int i = 0; i < count; i++) {
+                    int src = out.sources.get(i);
+                    Value v =
+                            src == 0
+                                    ? Value.UNKNOWN
+                                    : preview.values().getOrDefault(src, Value.UNKNOWN);
+                    if (v == Value.UNKNOWN) {
+                        return Optional.of(safeStop);
+                    }
+                    if (v == Value.ON) {
+                        String code = out.rows.get(i).code();
+                        return isValidAspectCode(code)
+                                ? Optional.of(code)
+                                : Optional.of(safeStop);
+                    }
+                }
+                return Optional.of(safeStop);
             }
-            return Optional.of(stopAspect);
+            return Optional.of(safeStop);
         } catch (RuntimeException ex) {
-            return Optional.of(stopAspect);
+            return Optional.of(safeStop);
         }
     }
 

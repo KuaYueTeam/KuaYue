@@ -12,8 +12,12 @@ import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.SignalEntry;
 import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.ZoneEntry;
 import cn.kycraft.kuayue.interlocking.cbi.CbiRuntimeEngine.RoutePhase;
 import cn.kycraft.kuayue.interlocking.design.CombinationTemplate;
+import cn.kycraft.kuayue.interlocking.design.LogicGraph;
+import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignal;
 import cn.kycraft.kuayue.interlocking.signal.Filaments;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
+import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounter;
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulator;
 import cn.kycraft.kuayue.interlocking.design.DesignTrial;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
@@ -35,11 +39,13 @@ import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 import cn.kycraft.kuayue.interlocking.survey.CorridorFixtures;
 import cn.kycraft.kuayue.interlocking.survey.Station6502Test;
 import cn.kycraft.kuayue.interlocking.survey.SurveyDocument;
+import cn.kycraft.kuayue.interlocking.survey.SurveyRails;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
 import cn.kycraft.kuayue.storage.PathWorkVolume;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.phys.Vec3;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -1153,6 +1159,402 @@ public class PureCbiEngineAndBlockTest {
                         "trailing ",
                         "a".repeat(56))) {
             assertThrows(IllegalArgumentException.class, () -> CbiPlanCodec.pathFor(bad), bad);
+        }
+    }
+
+    @Test
+    void approachOccupancyOrUnknownDuringRedProofFadeArmsFullApproachDelay() {
+        // 1. Train route: cancel while approach is clear and open lamp is still lit (no red proof).
+        String area = "app-fade";
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addSignal(new SignalEntry(area, "X1", "X1", SignalKind.ENTRY, List.of("H", "U", "L"), false, null, ""))
+                .addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
+                .addSignal(new SignalEntry(area, "D1", "D1", SignalKind.SHUNT, List.of("A", "B"), false, null, ""))
+                .addSignal(new SignalEntry(area, "D2", "D2", SignalKind.SHUNT, List.of("A", "B"), false, null, ""))
+                .addSection(new SectionEntry(area, "APP_T", "列车接近", List.of("APP_T")))
+                .addSection(new SectionEntry(area, "SEC_T", "1DG", List.of("SEC_T")))
+                .addSection(new SectionEntry(area, "APP_S", "调车接近", List.of("APP_S")))
+                .addSection(new SectionEntry(area, "SEC_S", "2DG", List.of("SEC_S")))
+                .addRoute(
+                        new RouteEntry(
+                                "TRAIN",
+                                area,
+                                "X1->S1",
+                                true,
+                                new SignalPort(area, "X1", Role.LA),
+                                new SignalPort(area, "S1", Role.LA),
+                                "S1",
+                                List.of(),
+                                List.of("SEC_T"),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(),
+                                List.of("APP_T"),
+                                "U",
+                                "",
+                                "U"))
+                .addRoute(
+                        new RouteEntry(
+                                "SHUNT",
+                                area,
+                                "D1->D2",
+                                false,
+                                new SignalPort(area, "D1", Role.DA),
+                                new SignalPort(area, "D2", Role.DA),
+                                "D2",
+                                List.of(),
+                                List.of("SEC_S"),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(),
+                                List.of("APP_S"),
+                                "B",
+                                "",
+                                ""));
+        var plan = CbiPlan.compile("接近锁闭复查站", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY);
+        var engine = new CbiRuntimeEngine(plan);
+        engine.setAllSectionsClear();
+        engine.setAllSignalsRedProved();
+
+        // Open train route and prove open lamp (so red proof is NOT present when cancel is issued).
+        assertTrue(engine.requestRoute("TRAIN").accepted());
+        engine.tick();
+        engine.applyIdealFieldEcho();
+        engine.tick();
+        assertTrue(engine.isSignalCommandedOpen("X1"));
+
+        // Cancel while approach is clear -> waits for red proof with timer=0.
+        assertTrue(engine.cancelRoute("TRAIN").accepted());
+        var ar = engine.activeRoute("TRAIN").orElseThrow();
+        assertEquals(RoutePhase.CANCELLING, ar.phase);
+        assertEquals(0, ar.releaseTimerTicks);
+        assertFalse(ar.approachLocked);
+
+        // Train enters approach during red-proof fade (signal still fading, not yet red-proved).
+        engine.setSectionOccupied("APP_T", true);
+        engine.tick();
+        assertTrue(engine.activeRoute("TRAIN").isPresent(), "Must NOT release early");
+        assertTrue(ar.approachLocked, "Approach lock must engage during cancellation");
+        assertEquals(CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS, ar.releaseTimerTicks);
+
+        // Without red proof, timer MUST NOT count down!
+        for (int i = 0; i < 20; i++) engine.tick();
+        assertEquals(
+                CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS,
+                ar.releaseTimerTicks,
+                "Timer must not tick down before red proof is valid");
+
+        // Red proof arrives -> route stays locked and counts down full 3600 ticks.
+        engine.setSignalRedProved("X1");
+        for (int i = 0; i < CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS - 1; i++) engine.tick();
+        assertTrue(engine.activeRoute("TRAIN").isPresent(), "Must stay locked until full 180s elapse");
+        engine.tick();
+        assertTrue(engine.activeRoute("TRAIN").isEmpty(), "Releases after full 180s with red proof");
+
+        // 2. Shunt route: approach becomes UNKNOWN on the exact tick red proof arrives -> arms 30s!
+        engine.setAllSectionsClear();
+        engine.setAllSignalsRedProved();
+        assertTrue(engine.requestRoute("SHUNT").accepted());
+        engine.tick();
+        engine.applyIdealFieldEcho();
+        engine.tick();
+        assertTrue(engine.isSignalCommandedOpen("D1"));
+
+        assertTrue(engine.cancelRoute("SHUNT").accepted());
+        var sar = engine.activeRoute("SHUNT").orElseThrow();
+        assertEquals(0, sar.releaseTimerTicks);
+        assertFalse(sar.approachLocked);
+
+        // Same tick: approach becomes UNKNOWN and blue stop proof arrives simultaneously!
+        engine.setSectionOccupied("APP_S", UNKNOWN);
+        engine.setSignalRedProved("D1");
+        engine.tick();
+        assertTrue(engine.activeRoute("SHUNT").isPresent(), "Must NOT release when approach turns UNKNOWN");
+        assertTrue(sar.approachLocked);
+        assertEquals(CbiRuntimeEngine.SHUNT_APPROACH_RELEASE_TICKS, sar.releaseTimerTicks);
+
+        for (int i = 0; i < CbiRuntimeEngine.SHUNT_APPROACH_RELEASE_TICKS - 1; i++) engine.tick();
+        assertTrue(engine.activeRoute("SHUNT").isPresent(), "Must stay locked for full 30s delay");
+        engine.tick();
+        assertTrue(engine.activeRoute("SHUNT").isEmpty());
+    }
+
+    @Test
+    void cbiFieldResolveDisambiguatesColocatedDevicesBySurveyAddress() throws Exception {
+        var pos = new Vec3(10.0, 64.0, 20.0);
+        var ptA = new SurveyRails.Point("edgeA", 5.0, pos, "edgeA:5.0");
+        var ptB = new SurveyRails.Point("edgeB", 5.0, pos, "edgeB:5.0");
+        var ptEmpty = new SurveyRails.Point("edgeA", 5.0, pos, "");
+
+        // 1. Co-located ConfiguredSignals with identical pos, forward, kind, and config.
+        var sigA = new ConfiguredSignal(SignalConfiguration.Preset.ENTRY) {};
+        var sigB = new ConfiguredSignal(SignalConfiguration.Preset.ENTRY) {};
+        var axleA = new AxleCounter();
+        var axleB = new AxleCounter();
+        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        unsafeField.setAccessible(true);
+        var unsafe = (sun.misc.Unsafe) unsafeField.get(null);
+        var insA = (TrackInsulator) unsafe.allocateInstance(TrackInsulator.class);
+        var insB = (TrackInsulator) unsafe.allocateInstance(TrackInsulator.class);
+
+        var index =
+                new CbiField.Index(
+                        List.of(
+                                new CbiField.SiteRecord(sigA, ptA, true),
+                                new CbiField.SiteRecord(sigB, ptB, true),
+                                new CbiField.SiteRecord(axleA, ptA, true),
+                                new CbiField.SiteRecord(axleB, ptB, true),
+                                new CbiField.SiteRecord(insA, ptA, true),
+                                new CbiField.SiteRecord(insB, ptB, true)),
+                        Map.of(),
+                        Map.of(),
+                        Map.of());
+
+        var sigSiteA =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("sigA", InterlockingPlan.Kind.SIGNAL, "ar", "XA", pos),
+                        new SurveyRails.Gate(ptA, true, SignalKind.ENTRY, UUID.randomUUID(), "XA", sigA.configuration()),
+                        List.of(),
+                        null,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+        var sigSiteB =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("sigB", InterlockingPlan.Kind.SIGNAL, "ar", "XB", pos),
+                        new SurveyRails.Gate(ptB, true, SignalKind.ENTRY, UUID.randomUUID(), "XB", sigB.configuration()),
+                        List.of(),
+                        null,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+        var sigSiteAmbig =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("sigAmb", InterlockingPlan.Kind.SIGNAL, "ar", "XC", pos),
+                        new SurveyRails.Gate(ptEmpty, true, SignalKind.ENTRY, UUID.randomUUID(), "XC", sigA.configuration()),
+                        List.of(),
+                        null,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+
+        assertSame(sigA, CbiField.resolve("sigA", sigSiteA, Map.of(), index, k -> null));
+        assertSame(sigB, CbiField.resolve("sigB", sigSiteB, Map.of(), index, k -> null));
+        assertNull(CbiField.resolve("sigAmb", sigSiteAmbig, Map.of(), index, k -> null));
+
+        // 2. Co-located AxleCounters with distinct survey addresses.
+        var axleSiteA =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("axA", InterlockingPlan.Kind.AXLE_COUNTER, "ar", "AXA", pos),
+                        null,
+                        List.of(),
+                        ptA,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+        var axleSiteB =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("axB", InterlockingPlan.Kind.AXLE_COUNTER, "ar", "AXB", pos),
+                        null,
+                        List.of(),
+                        ptB,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+        var axleSiteAmbig =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("axAmb", InterlockingPlan.Kind.AXLE_COUNTER, "ar", "AXC", pos),
+                        null,
+                        List.of(),
+                        ptEmpty,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+
+        assertSame(axleA, CbiField.resolve("axA", axleSiteA, Map.of(), index, k -> null));
+        assertSame(axleB, CbiField.resolve("axB", axleSiteB, Map.of(), index, k -> null));
+        assertNull(CbiField.resolve("axAmb", axleSiteAmbig, Map.of(), index, k -> null));
+
+        // 3. Co-located TrackInsulators with distinct survey addresses.
+        var insSiteA =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("inA", InterlockingPlan.Kind.JOINT, "ar", "JA", pos),
+                        null,
+                        List.of(),
+                        ptA,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+        var insSiteB =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("inB", InterlockingPlan.Kind.JOINT, "ar", "JB", pos),
+                        null,
+                        List.of(),
+                        ptB,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+        var insSiteAmbig =
+                new CbiPlan.Site(
+                        new InterlockingPlan.Device("inAmb", InterlockingPlan.Kind.JOINT, "ar", "JC", pos),
+                        null,
+                        List.of(),
+                        ptEmpty,
+                        0,
+                        false,
+                        StationDesign.Profile.EMPTY);
+
+        assertSame(insA, CbiField.resolve("inA", insSiteA, Map.of(), index, k -> null));
+        assertSame(insB, CbiField.resolve("inB", insSiteB, Map.of(), index, k -> null));
+        assertNull(CbiField.resolve("inAmb", insSiteAmbig, Map.of(), index, k -> null));
+    }
+
+    @Test
+    void aspectOverrideHooksAreStopSafeRejectLampModesAndDeriveTrackCode() {
+        // 1. Direct CbiConditionHooks.evaluateAspectOverride semantics.
+        assertEquals(
+                Optional.empty(),
+                CbiConditionHooks.evaluateAspectOverride(null, (t, p) -> UNKNOWN, "H"),
+                "Absent hook must return empty to use compiled target aspect");
+
+        // Configured LAMP hook with aspect rows: UNKNOWN or unmatched MUST be stop-safe.
+        var aspectGraph = new LogicGraph();
+        var rU = aspectGraph.add(Op.READ, "ext", "wantU", 0, 0);
+        var rUU = aspectGraph.add(Op.READ, "ext", "wantUU", 0, 40);
+        var rLU = aspectGraph.add(Op.READ, "ext", "wantLU", 0, 80);
+        var rHB = aspectGraph.add(Op.READ, "ext", "wantHB", 0, 120);
+        var rL = aspectGraph.add(Op.READ, "ext", "wantL", 0, 160);
+        var lampOut = aspectGraph.add(Op.LAMP, "X", "output", 200, 0);
+        lampOut.rule("", "U", rU.id);
+        lampOut.rule("", "UU", rUU.id);
+        lampOut.rule("", "LU", rLU.id);
+        lampOut.rule("", "HB", rHB.id);
+        lampOut.rule("", "L", rL.id);
+
+        // Unmatched (all OFF) -> stop-safe "H" / "A".
+        assertEquals(
+                Optional.of("H"),
+                CbiConditionHooks.evaluateAspectOverride(aspectGraph, (t, p) -> OFF, "H"));
+        assertEquals(
+                Optional.of("A"),
+                CbiConditionHooks.evaluateAspectOverride(aspectGraph, (t, p) -> OFF, "A"));
+
+        // UNKNOWN earlier row must NOT skip to lower-priority permissive "L".
+        assertEquals(
+                Optional.of("H"),
+                CbiConditionHooks.evaluateAspectOverride(
+                        aspectGraph,
+                        (t, p) -> "wantU".equals(p) ? UNKNOWN : "wantL".equals(p) ? ON : OFF,
+                        "H"));
+
+        // Lamp-mode strings ("亮"/"闪"/"灭") MUST NEVER be returned as signal aspects!
+        for (String lampMode : List.of("亮", "闪", "灭")) {
+            var badLampGraph = new LogicGraph();
+            var tNode = badLampGraph.add(Op.TRUE, "", "", 0, 0);
+            var out = badLampGraph.add(Op.LAMP, "X", "output", 160, 0);
+            out.rule("L", lampMode, tNode.id);
+            assertEquals(
+                    Optional.of("H"),
+                    CbiConditionHooks.evaluateAspectOverride(badLampGraph, (t, p) -> ON, "H"),
+                    "Lamp mode '" + lampMode + "' must fall back stop-safe");
+        }
+
+        // 2. End-to-end CbiRuntimeEngine: no hook -> normal aspect & trackCode; with hook -> derived trackCode.
+        String area = "ov";
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addSignal(
+                        new SignalEntry(
+                                area,
+                                "X",
+                                "X",
+                                SignalKind.ENTRY,
+                                List.of("H", "U1", "U2", "L", "B"),
+                                false,
+                                null,
+                                ""))
+                .addSignal(new SignalEntry(area, "S", "S", SignalKind.EXIT, List.of("H", "L"), false, null, ""))
+                .addSection(new SectionEntry(area, "1DG", "1DG", List.of("1DG")))
+                .addRoute(
+                        new RouteEntry(
+                                "R1",
+                                area,
+                                "X->S",
+                                true,
+                                new SignalPort(area, "X", Role.LA),
+                                new SignalPort(area, "S", Role.LA),
+                                "S",
+                                List.of(),
+                                List.of("1DG"),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(),
+                                List.of(),
+                                "L",
+                                "",
+                                "L"));
+
+        // Without hook: normal compiled aspect "L" and trackCode "L".
+        var noHookEngine =
+                new CbiRuntimeEngine(
+                        CbiPlan.compile("无Hook站", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY));
+        noHookEngine.setAllSectionsClear();
+        noHookEngine.setAllSignalsRedProved();
+        assertTrue(noHookEngine.requestRoute("R1").accepted());
+        noHookEngine.tick();
+        noHookEngine.applyIdealFieldEcho();
+        noHookEngine.tick();
+        assertEquals("L", noHookEngine.signalAspectCommand("X"));
+        assertEquals("L", noHookEngine.trackCode("1DG"));
+
+        // With aspectOverride hook: trackCode derives from overridden aspect and stays empty on stop-safe fallback!
+        var hooks = CbiConditionHooks.EMPTY.withRouteHook("R1", HookSlot.ASPECT_OVERRIDE, aspectGraph);
+        var engine =
+                new CbiRuntimeEngine(
+                        CbiPlan.compile("显示覆写站", "minecraft:overworld", Set.of(area), table, hooks));
+        engine.setAllSectionsClear();
+        engine.setAllSignalsRedProved();
+        assertTrue(engine.requestRoute("R1").accepted());
+
+        // Inputs UNKNOWN -> stop-safe "H", signal closed, trackCode "".
+        engine.tick();
+        engine.applyIdealFieldEcho();
+        engine.tick();
+        assertEquals("H", engine.signalAspectCommand("X"));
+        assertFalse(engine.isSignalCommandedOpen("X"));
+        assertEquals("", engine.trackCode("1DG"));
+
+        // All inputs OFF (unmatched) -> stop-safe "H", signal closed, trackCode "".
+        for (String port : List.of("wantU", "wantUU", "wantLU", "wantHB", "wantL")) {
+            engine.setExternalInput("ext", port, OFF);
+        }
+        engine.tick();
+        assertEquals("H", engine.signalAspectCommand("X"));
+        assertFalse(engine.isSignalCommandedOpen("X"));
+        assertEquals("", engine.trackCode("1DG"));
+
+        // Override to U, UU, LU, HB, L -> assert commanded aspect AND derived trackCode match!
+        Map<String, String> cases = new LinkedHashMap<>();
+        cases.put("wantU", "U");
+        cases.put("wantUU", "UU");
+        cases.put("wantLU", "LU");
+        cases.put("wantHB", "HB");
+        cases.put("wantL", "L");
+        for (var e : cases.entrySet()) {
+            for (String port : cases.keySet()) {
+                engine.setExternalInput("ext", port, port.equals(e.getKey()) ? ON : OFF);
+            }
+            engine.tick();
+            assertEquals(e.getValue(), engine.signalAspectCommand("X"));
+            assertTrue(engine.isSignalCommandedOpen("X"));
+            engine.applyIdealFieldEcho();
+            engine.tick();
+            assertEquals(
+                    e.getValue(),
+                    engine.trackCode("1DG"),
+                    "trackCode must match overridden aspect " + e.getValue());
         }
     }
 

@@ -58,7 +58,10 @@ public final class WireLocatorRenderer {
     }
 
     private static String fit(Font f, String s, int max) {
-        return f.width(s) > max ? f.plainSubstrByWidth(s, max - f.width("…")) + "…" : s;
+        if (max <= 0) return "";
+        return f.width(s) > max
+                ? f.plainSubstrByWidth(s, Math.max(0, max - f.width("…"))) + "…"
+                : s;
     }
 
     private static void draw(GuiGraphics g) {
@@ -118,11 +121,15 @@ public final class WireLocatorRenderer {
             int y = Math.round((1 - plate.y / plate.w) * h / 2);
             String label = fit(font, active.name() + "  ·  " + distance(b), Math.min(w / 2, 250));
             int half = font.width(label) / 2 + 6;
-            x = Math.clamp(x, half + 2, w - half - 2);
-            y = Math.clamp(y, 17, h - 44);
-            g.fill(x - half, y - 15, x + half, y, DARK);
-            g.fill(x - half, y - 1, x + half, y, color);
-            g.drawCenteredString(font, label, x, y - 12, WHITE);
+            int minX = half + 2, maxX = w - half - 2;
+            int minY = 17, maxY = h - 44;
+            if (minX <= maxX && minY <= maxY) {
+                x = Math.clamp(x, minX, maxX);
+                y = Math.clamp(y, minY, maxY);
+                g.fill(x - half, y - 15, x + half, y, DARK);
+                g.fill(x - half, y - 1, x + half, y, color);
+                g.drawCenteredString(font, label, x, y - 12, WHITE);
+            }
         }
         int mid = w / 2, y = h - 29;
         g.fill(mid - 91, y, mid + 91, y + 5, 0xff080e12);

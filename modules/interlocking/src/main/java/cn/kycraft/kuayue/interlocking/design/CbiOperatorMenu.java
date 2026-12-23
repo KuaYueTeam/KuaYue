@@ -526,6 +526,10 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private void handleAction(ServerPlayer player, Command cmd, ActionKind kind) {
+        if (player.isSpectator()) {
+            fail("旁观者不能操作联锁设备");
+            return;
+        }
         if (monitorOnly || activeScreen == null || activeScreen.readOnly()) {
             fail("未打开可操作画面");
             return;

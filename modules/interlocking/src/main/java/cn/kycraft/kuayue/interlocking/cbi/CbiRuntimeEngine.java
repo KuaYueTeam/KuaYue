@@ -702,10 +702,11 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             if (ar.signalCommandedOpen && ar.phase == RoutePhase.SIGNAL_OPEN) {
                 signalAspectCommands.put(startSig, ar.commandedAspect);
                 signalOpenCommands.put(startSig, true);
-                // Cab-signal coding ONLY when real lamp feedback proves an open aspect!
-                if (!entry.trackCode().isEmpty() && provesOpen(startSig, ar.commandedAspect)) {
+                // Cab-signal coding ONLY when real lamp feedback proves the commanded aspect!
+                String code = deriveTrackCode(entry, ar.commandedAspect);
+                if (!code.isEmpty() && provesCommandedCode(startSig, ar.commandedAspect)) {
                     for (String sec : ar.lockedSections) {
-                        trackCodeCommands.put(sec, entry.trackCode());
+                        trackCodeCommands.put(sec, code);
                     }
                 }
             } else {
@@ -787,7 +788,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         String startSig = entry.startPort().signalId();
         String stopAspect = stopAspectFor(entry.trainRoute());
 
-        if (ar.releaseTimerTicks > 0) {
+        if (ar.releaseTimerTicks > 0 && hasRedProof(startSig)) {
             ar.releaseTimerTicks--;
             saveDirty = true;
         }
@@ -801,6 +802,18 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
                 ar.phase = RoutePhase.RELEASING;
                 saveDirty = true;
             } else {
+                // Continuously re-check approach occupancy/unknown before allowing immediate release.
+                if (!ar.approachLocked
+                        && ar.releaseTimerTicks == 0
+                        && isApproachOccupiedOrUnknown(entry)) {
+                    ar.approachLocked = true;
+                    ar.releaseTimerTicks =
+                            entry.trainRoute()
+                                    ? TRAIN_APPROACH_RELEASE_TICKS
+                                    : SHUNT_APPROACH_RELEASE_TICKS;
+                    saveDirty = true;
+                    return;
+                }
                 if (ar.releaseTimerTicks == 0 && hasRedProof(startSig) && allLockedSectionsClear(ar)) {
                     releaseWholeRoute(ar, entry);
                 }
@@ -881,13 +894,19 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             return;
         }
 
-        // Determine display aspect (apply aspectOverride hook if configured).
+        // Determine display aspect (apply aspectOverride hooks if configured).
         String aspect = entry.targetAspect();
-        var override =
+        var routeOverride =
                 CbiConditionHooks.evaluateAspectOverride(
                         routeHooks.aspectOverride(), ctx, stopAspect);
-        if (override.isPresent()) {
-            aspect = override.get();
+        if (routeOverride.isPresent()) {
+            aspect = routeOverride.get();
+        }
+        var sigOverride =
+                CbiConditionHooks.evaluateAspectOverride(
+                        hooks.forDevice(startSig).aspectOverride(), ctx, stopAspect);
+        if (sigOverride.isPresent() && !"H".equals(aspect) && !"A".equals(aspect)) {
+            aspect = sigOverride.get();
         }
         boolean isStop = "H".equals(aspect) || "A".equals(aspect);
         var nextPhase = isStop ? RoutePhase.LOCKED : RoutePhase.SIGNAL_OPEN;
@@ -1600,6 +1619,37 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             bg.fsbj = gt.getBoolean("Fsbj");
         }
         saveDirty = false;
+    }
+
+    static String deriveTrackCode(RouteEntry entry, String commandedAspect) {
+        if (!entry.trainRoute() || entry.trackCode().isEmpty() || commandedAspect == null) {
+            return "";
+        }
+        if (commandedAspect.equals(entry.targetAspect())) {
+            return entry.trackCode();
+        }
+        return switch (commandedAspect) {
+            case "L", "LL" -> "L";
+            case "LU" -> "LU";
+            case "U" -> "U";
+            case "UU" -> "UU";
+            case "HB" -> "HB";
+            case "H", "A", "B" -> "";
+            default -> "";
+        };
+    }
+
+    private boolean provesCommandedCode(String id, String requested) {
+        if ("HB".equals(requested)) {
+            var feedback = signalFeedbackValue(id);
+            var signal = table.signals().get(id);
+            if (signal == null || feedback.valid() != Value.ON || feedback.provedLamps().isEmpty()) {
+                return false;
+            }
+            var expected = CbiField.lampTargets(signal.lamps(), requested);
+            return !expected.isEmpty() && feedback.provedLamps().equals(expected);
+        }
+        return provesOpen(id, requested);
     }
 
     private boolean provesOpen(String id, String requested) {
