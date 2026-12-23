@@ -4,14 +4,16 @@ import net.minecraft.core.BlockPos;
 
 import java.util.Collection;
 
-/** Common contract for block entities that can be void-linked using the device data cable. */
+/** Common contract for block entities that can be connected using a signal wire. */
 public interface DeviceLinkEndpoint {
     enum Role {
         COMPUTER("电脑"),
         PRINTER("图纸扫描打印机"),
         CARD_READER("IC 卡读写器"),
         INTERLOCKING_HOST("CBI 联锁机"),
-        INTERFACE_CABINET("6502 接口柜");
+        INTERFACE_CABINET("6502 接口柜"),
+        GSM_R_TERMINAL("GSM-R 接入终端"),
+        SERVER_RACK("通用服务器机柜");
 
         public final String title;
 
@@ -19,6 +21,12 @@ public interface DeviceLinkEndpoint {
             this.title = title;
         }
     }
+
+    /** Both halves of tall devices share one physical wiring point. */
+    default BlockPos wireOrigin(BlockPos hit) { return hit; }
+
+    /** Upper corner of tall devices for adjacency discovery and wire locator bounds. */
+    default BlockPos wireUpper(BlockPos origin) { return origin; }
 
     Role linkRole();
 

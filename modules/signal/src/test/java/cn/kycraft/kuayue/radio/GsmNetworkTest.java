@@ -1,0 +1,302 @@
+package cn.kycraft.kuayue.radio;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.*;
+import java.util.concurrent.atomic.*;
+
+class GsmNetworkTest {
+    private final GsmNetwork net = new GsmNetwork();
+
+    private GsmNetwork.Port attach() {
+        return net.attach(UUID.randomUUID(), null, () -> BlockPos.ZERO, () -> true);
+    }
+
+    @Test
+    void driverFunctionsKeepLeadingZerosAndVariableLengths() {
+        assertEquals("200001234501", FunctionalNumbers.train("12345", 1));
+        assertEquals("2007112301", FunctionalNumbers.train("G123", 1));
+        assertEquals("2759000405", FunctionalNumbers.train("KZ004", 5));
+        assertEquals("24871102", FunctionalNumbers.train("0G1", 2));
+        assertEquals("2484812301", FunctionalNumbers.train("00123", 1));
+        assertEquals("30200031", FunctionalNumbers.engineId("302", "31"));
+        assertEquals("33020003101", FunctionalNumbers.engine("30200031"));
+        for (var train : List.of("K", "X1C", "ABC123", "a1", "G123456", "123456", "-1", ""))
+            assertEquals("", FunctionalNumbers.train(train, 1));
+        assertEquals("", FunctionalNumbers.train("G1", 6));
+        assertEquals("", FunctionalNumbers.engine("30231"));
+    }
+
+    @Test
+    void discoveryRetuningAndDeletionDoNotLeakBetweenChannels() {
+        var a = attach();
+        var b = attach();
+        var c = attach();
+        assertTrue(a.discover().isEmpty());
+        assertFalse(a.registerTrain("G123", 1));
+        net.exchange("switch", true);
+        var other = net.create("京广");
+        assertThrows(IllegalArgumentException.class, () -> net.create(" 京广 "));
+        assertThrows(IllegalArgumentException.class, () -> net.delete(1));
+        assertEquals(2, c.discover().size());
+        assertTrue(a.registerTrain("G123", 1));
+        assertFalse(b.registerTrain("G123", 1));
+        assertTrue(b.tune(other.id()));
+        assertTrue(b.registerTrain("G123", 1));
+        assertEquals(a.number(), c.resolve("G123").orElseThrow());
+        assertTrue(c.tune(other.id()));
+        assertEquals(b.number(), c.resolve("G123").orElseThrow());
+        var key = ResourceLocation.parse("example:call");
+        var data = new AtomicReference<byte[]>();
+        b.listen(
+                key,
+                (id, payload) -> {
+                    assertEquals(c.number(), id);
+                    data.set(payload);
+                    return true;
+                });
+        assertFalse(a.send(b.number(), key, new byte[] {1}));
+        assertFalse(c.send(b.number(), key, new byte[GsmNetwork.MAX_PAYLOAD + 1]));
+        assertTrue(c.send(b.number(), key, new byte[] {5}));
+        assertArrayEquals(new byte[] {5}, data.get());
+        net.delete(other.id());
+        assertFalse(b.available());
+        assertTrue(b.train().isEmpty());
+        assertNotEquals(other.id(), net.create("京广").id());
+        assertFalse(c.send(b.number(), key, new byte[] {2}));
+        assertTrue(c.tune(1));
+        net.exchange("switch", false);
+        assertTrue(c.resolve("G123").isEmpty());
+        net.exchange("replacement", true);
+        assertEquals(a.number(), c.resolve("G123").orElseThrow());
+    }
+
+    @Test
+    void registrationIsScopedToRoleButEngineSurvivesTripAndIsReachable() {
+        net.exchange("test", true);
+        var lead = attach();
+        var helper = attach();
+        var desk = attach();
+        assertTrue(lead.registerEngine("30200031"));
+        assertFalse(helper.registerEngine("30200031"));
+        assertTrue(helper.registerEngine("30200032"));
+        assertTrue(lead.registerTrain("G123", 1));
+        assertTrue(helper.registerTrain("G123", 2));
+        assertFalse(helper.registerTrain("G123", 1));
+        assertEquals(lead.number(), desk.resolve("G123").orElseThrow());
+        assertEquals(helper.number(), desk.resolve("G123", "30200032").orElseThrow());
+        assertEquals(helper.number(), desk.resolveFunction("2007112302").orElseThrow());
+        assertTrue(lead.registerTrain("", 1));
+        assertTrue(desk.resolve("G123").isEmpty());
+        assertEquals(lead.number(), desk.resolveFunction("33020003101").orElseThrow());
+        assertTrue(desk.resolve("G123", "30200031").isEmpty());
+        lead.close();
+        assertTrue(desk.resolveFunction("33020003101").isEmpty());
+    }
+
+    @Test
+    void endpointIdentitySurvivesRestartButSessionsDoNot() {
+        var device = UUID.randomUUID();
+        var valid = new AtomicBoolean(true);
+        var a = net.attach(device, null, () -> BlockPos.ZERO, valid::get);
+        net.exchange("main", true);
+        int id = net.create("京张").id();
+        assertNull(net.attach(device, null, () -> BlockPos.ZERO, valid::get));
+        assertTrue(a.tune(id));
+        assertTrue(a.registerTrain("C1", 1));
+        valid.set(false);
+        var b = net.attach(device, null, () -> BlockPos.ZERO, () -> true, id);
+        assertEquals(a.number(), b.number());
+        assertTrue(b.registerTrain("C1", 1));
+        a.close();
+        assertTrue(b.attached());
+        var copy = GsmNetwork.load(net.save(new CompoundTag(), null), null);
+        var restored = copy.attach(device, null, () -> BlockPos.ZERO, () -> true, id);
+        assertEquals(a.number(), restored.number());
+        assertTrue(restored.available());
+        assertEquals("京张", restored.channelName());
+        assertTrue(restored.resolve("C1").isEmpty());
+    }
+
+    @Test
+    void noReceiptUntilStoredAndExplicitlySignedByTheActualRecipient() {
+        var desk = attach();
+        var radio = attach();
+        var wrong = attach();
+        var disk = UUID.randomUUID();
+        var revision = UUID.randomUUID();
+        net.exchange("test", true);
+        assertTrue(radio.registerTrain("G123", 1));
+        var app = new RadioDispatch();
+        var wired = new AtomicBoolean(true);
+        app.listen(desk, d -> wired.get() && d.equals(disk));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> app.issue(desk, disk, revision, "G123", 123, "限速", "甲", "乙", "", "正文"));
+        assertTrue(app.history(disk).isEmpty());
+        var received = new ArrayList<RadioDispatch.Document>();
+        RadioDispatch.receive(radio, received::add);
+        for (int i = 0; i < 2; i++)
+            app.issue(desk, disk, revision, "G123", 123, "限速", "甲", "乙", "", "正文");
+        assertEquals(1, received.size());
+        var doc = received.getFirst();
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> app.issue(wrong, disk, revision, "G123", 123, "限速", "甲", "乙", "", "正文"));
+        assertTrue(desk.tune(net.create("京广").id()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> app.issue(desk, disk, revision, "G123", 123, "限速", "甲", "乙", "", "正文"));
+        assertTrue(desk.tune(1));
+        assertEquals(1, received.size());
+        assertFalse(app.history(disk).iterator().next().confirmed());
+        wired.set(false);
+        assertFalse(RadioDispatch.sign(radio, doc, "司机"));
+        wired.set(true);
+        radio.registerTrain("", 1);
+        wrong.registerTrain("G123", 1);
+        assertFalse(RadioDispatch.sign(wrong, doc, "其他司机"));
+        wrong.close();
+        radio.registerTrain("G123", 1);
+        assertTrue(RadioDispatch.sign(radio, doc, "司机"));
+        var copy = RadioDispatch.load(app.save(new CompoundTag(), null), null);
+        assertEquals("司机", copy.history(disk).iterator().next().signer());
+        assertTrue(copy.history(UUID.randomUUID()).isEmpty());
+    }
+
+    @Test
+    void resolveRejectsEmptyOrNullTrainAndNullLocomotive() {
+        net.exchange("test", true);
+        var loco = attach();
+        var desk = attach();
+        assertTrue(loco.registerEngine("30200031"));
+        assertTrue(desk.resolve("", "30200031").isEmpty());
+        assertTrue(desk.resolve(null, "30200031").isEmpty());
+        assertTrue(desk.resolve("G123", null).isEmpty());
+        assertEquals("", FunctionalNumbers.engineId(null, "31"));
+        assertEquals("", FunctionalNumbers.engineId("302", null));
+    }
+
+    @Test
+    void radioDispatchCapsPerDeskJournalPreservingUnconfirmedManualOrders() {
+        net.exchange("test", true);
+        var desk = attach();
+        var radio = attach();
+        var disk = UUID.randomUUID();
+        assertTrue(radio.registerTrain("G123", 1));
+        var app = new RadioDispatch();
+        app.listen(desk, d -> d.equals(disk));
+        var docs = new ArrayList<RadioDispatch.Document>();
+        RadioDispatch.receive(radio, docs::add);
+
+        var unconfirmedIds = new HashSet<UUID>();
+        for (int i = 1; i <= 5; i++) {
+            var delivery =
+                    app.issue(
+                            desk,
+                            disk,
+                            UUID.randomUUID(),
+                            "G123",
+                            i,
+                            "调度命令",
+                            "甲",
+                            "乙",
+                            "",
+                            "正文" + i);
+            unconfirmedIds.add(delivery.id());
+        }
+        var signedIds = new ArrayList<UUID>();
+        for (int i = 6; i <= 7; i++) {
+            var delivery =
+                    app.issue(
+                            desk,
+                            disk,
+                            UUID.randomUUID(),
+                            "G123",
+                            i,
+                            "调度命令",
+                            "甲",
+                            "乙",
+                            "",
+                            "正文" + i);
+            signedIds.add(delivery.id());
+            assertTrue(RadioDispatch.sign(radio, docs.getLast(), "司机"));
+        }
+
+        assertFalse(app.advise(desk, disk, "G123", null, "进路已开放"));
+        assertFalse(app.advise(desk, disk, "G123", "清河站", null));
+        assertFalse(app.advise(desk, disk, "G123", "清河站", "   "));
+        for (int i = 0; i < RadioDispatch.MAX_PER_DESK + 8; i++) {
+            assertTrue(app.advise(desk, disk, "G123", "清河站", "进路预告 " + i));
+        }
+
+        assertEquals(RadioDispatch.MAX_PER_DESK, app.history(disk).size());
+        var retainedIds =
+                app.history(disk).stream()
+                        .map(RadioDispatch.Delivery::id)
+                        .collect(java.util.stream.Collectors.toSet());
+        assertTrue(retainedIds.containsAll(unconfirmedIds));
+        assertTrue(retainedIds.containsAll(signedIds));
+        var saved = app.save(new CompoundTag(), null);
+        assertEquals(RadioDispatch.MAX_PER_DESK, saved.getList("Journal", Tag.TAG_STRING).size());
+
+        // Without route advices, oldest confirmed manual orders are evicted before unconfirmed
+        // manual orders.
+        var desk2 = attach();
+        var disk2 = UUID.randomUUID();
+        var app2 = new RadioDispatch();
+        app2.listen(desk2, d -> d.equals(disk2));
+        var unconfirmed2 = new HashSet<UUID>();
+        for (int i = 1; i <= 2; i++) {
+            unconfirmed2.add(
+                    app2.issue(
+                                    desk2,
+                                    disk2,
+                                    UUID.randomUUID(),
+                                    "G123",
+                                    i,
+                                    "未签命令",
+                                    "甲",
+                                    "乙",
+                                    "",
+                                    "正文" + i)
+                            .id());
+        }
+        var signed2 = new ArrayList<UUID>();
+        for (int i = 0; i < RadioDispatch.MAX_PER_DESK; i++) {
+            signed2.add(
+                    app2.issue(
+                                    desk2,
+                                    disk2,
+                                    UUID.randomUUID(),
+                                    "G123",
+                                    100 + i,
+                                    "已签命令",
+                                    "甲",
+                                    "乙",
+                                    "",
+                                    "正文" + i)
+                            .id());
+            assertTrue(RadioDispatch.sign(radio, docs.getLast(), "司机"));
+        }
+        assertEquals(RadioDispatch.MAX_PER_DESK, app2.history(disk2).size());
+        var retained2 =
+                app2.history(disk2).stream()
+                        .map(RadioDispatch.Delivery::id)
+                        .collect(java.util.stream.Collectors.toSet());
+        assertTrue(retained2.containsAll(unconfirmed2));
+        assertFalse(retained2.contains(signed2.get(0)));
+        assertFalse(retained2.contains(signed2.get(1)));
+        assertTrue(retained2.contains(signed2.getLast()));
+        assertEquals(
+                RadioDispatch.MAX_PER_DESK,
+                app2.save(new CompoundTag(), null).getList("Journal", Tag.TAG_STRING).size());
+    }
+}

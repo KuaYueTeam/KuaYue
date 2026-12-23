@@ -5,6 +5,7 @@ import cn.kycraft.kuayue.interlocking.design.InterlockingHostEndpoint;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.PortBindingDescriptor;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.StandardPortId;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.StationTelemetrySnapshot;
+import cn.kycraft.kuayue.interlocking.design.WireIndex;
 import cn.kycraft.kuayue.storage.DeviceLinkEndpoint;
 import cn.kycraft.kuayue.storage.DeviceLinks;
 import cn.kycraft.kuayue.storage.UsbDrives;
@@ -47,7 +48,7 @@ import java.util.*;
 
 /**
  * Registers {@code kuayue:cbi_interlocking} block, item, and {@link CbiInterlockingBlockEntity}.
- * Supports USB VFS {@code .cbi_plan} installation, void-cable & adjacent linking to computers, and
+ * Supports USB VFS {@code .cbi_plan} installation, signal wire and adjacent linking to computers, and
  * Plan B direct connection to {@code kuayue:distribution_frame}.
  */
 public final class CbiEquipment {
@@ -159,7 +160,7 @@ public final class CbiEquipment {
                                             + " | 进路 "
                                             + plant.plan.table().routes().size()
                                             + " 条 | 分线盘 "
-                                            + plant.linkedFrames().size()
+                                            + be.activeFrames().size()
                                             + " 面 | "
                                             + (plant.hostOnline() ? "在线" : "离线")),
                             true);
@@ -175,6 +176,7 @@ public final class CbiEquipment {
                 if (level.getBlockEntity(pos) instanceof CbiInterlockingBlockEntity be) {
                     DeviceLinks.unlinkAll(level, pos, be.linkedPositions());
                 }
+                WireIndex.update(server, pos, Set.of());
                 CbiWorld.get(server).removeAt(pos);
             }
             super.onRemove(state, level, pos, next, moved);
@@ -208,31 +210,25 @@ public final class CbiEquipment {
             if (server == null || !(level instanceof ServerLevel serverLevel)) {
                 return "无法访问服务端存储";
             }
-            try (WorkVolume volume = UsbDrives.open(server, usbStack)) {
+            try {
+                WorkVolume volume = UsbDrives.open(server, usbStack);
                 var files = CbiPlanCodec.listInVolume(volume);
                 if (files.isEmpty()) {
                     return "U 盘未找到 cbi_plans/*.cbi_plan 联锁计划文件";
                 }
                 int idx = Math.floorMod(usbPlanIndex, files.size());
                 String selected = files.get(idx);
-                usbPlanIndex = (idx + 1) % files.size();
                 CbiPlan plan = CbiPlanCodec.readFromVolume(volume, selected);
-                // Discover horizontally adjacent distribution frames for Plan B direct connection.
-                var discoveredFrames = new LinkedHashSet<>(linkedFrames);
-                for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                    var adj = worldPosition.relative(dir);
-                    if (isDistributionFrame(serverLevel, adj)) discoveredFrames.add(adj.immutable());
-                }
                 var plant =
                         CbiWorld.get(serverLevel)
                                 .install(
                                         worldPosition,
                                         serverLevel.dimension().location().toString(),
                                         plan,
-                                        discoveredFrames);
+                                        activeFrames());
+                usbPlanIndex = (idx + 1) % files.size();
                 plantId = plant.id;
-                linkedFrames.clear();
-                linkedFrames.addAll(discoveredFrames);
+                // Automatic neighbours are live contacts, not manually installed wires.
                 setChanged();
                 String prefix = files.size() > 1 ? "[" + (idx + 1) + "/" + files.size() + "] " : "";
                 return prefix
@@ -249,24 +245,52 @@ public final class CbiEquipment {
             }
         }
 
+        @Override
+        public void onLoad() {
+            super.onLoad();
+            if (level instanceof ServerLevel server) WireIndex.update(server, worldPosition, linkedFrames);
+        }
+
+        /** Explicit wire ends. Adjacent frames are discovered separately, even without a plan. */
+        public Set<BlockPos> wiredFrames() {
+            return Collections.unmodifiableSet(linkedFrames);
+        }
+
+        /** Toggle a manual frame wire and keep the installed plan and reverse lookup in sync. */
         public boolean linkFrame(BlockPos framePos) {
             if (!(level instanceof ServerLevel serverLevel)
                     || !isDistributionFrame(serverLevel, framePos)) return false;
             BlockPos imm = framePos.immutable();
             boolean added = linkedFrames.add(imm);
+            if (!added) linkedFrames.remove(imm);
+            updateFrames(serverLevel);
+            return added;
+        }
+
+        /** Remove a wire whose frame has been dismantled without touching neighbouring contacts. */
+        public void forgetFrame(BlockPos pos) {
+            if (level instanceof ServerLevel server && linkedFrames.remove(pos)) updateFrames(server);
+        }
+
+        private void updateFrames(ServerLevel server) {
             var plant = plant();
             if (plant != null) {
-                if (added) plant.addLinkedFrame(imm);
-                else {
-                    linkedFrames.remove(imm);
-                    plant.removeLinkedFrame(imm);
-                }
-                CbiWorld.get(serverLevel).setDirty();
-            } else if (!added) {
-                linkedFrames.remove(imm);
+                plant.setLinkedFrames(activeFrames());
+                CbiWorld.get(server).setDirty();
             }
+            WireIndex.update(server, worldPosition, linkedFrames);
             setChanged();
-            return added;
+        }
+
+        /** Present manual and automatic frame contacts, excluding broken or unloaded blocks. */
+        public Set<BlockPos> activeFrames() {
+            var result = new LinkedHashSet<BlockPos>();
+            for (var pos : linkedFrames) if (isDistributionFrame(level,pos)) result.add(pos);
+            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                var pos = worldPosition.relative(dir);
+                if (isDistributionFrame(level,pos)) result.add(pos);
+            }
+            return result;
         }
 
         public boolean hasActiveFrame(ServerLevel serverLevel) {
@@ -329,6 +353,12 @@ public final class CbiEquipment {
         // ---- InterlockingHostEndpoint delegation ----
 
         @Override
+        public InterlockingHostEndpoint currentInstallation() {
+            var running = plant();
+            return running == null ? this : running;
+        }
+
+        @Override
         public UUID hostId() {
             var p = plant();
             return p != null ? p.hostId() : new UUID(0L, worldPosition.asLong());
@@ -361,6 +391,12 @@ public final class CbiEquipment {
         public List<PortBindingDescriptor> availablePorts() {
             var p = plant();
             return p != null ? p.availablePorts() : List.of();
+        }
+
+        @Override
+        public boolean latched(PortBindingDescriptor binding) {
+            var p = plant();
+            return p != null && p.latched(binding);
         }
 
         @Override

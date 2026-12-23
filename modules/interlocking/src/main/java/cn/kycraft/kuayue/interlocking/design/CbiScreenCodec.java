@@ -6,10 +6,12 @@ import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.Point2D;
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.PointWidget;
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.ScreenPage;
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.SectionWidget;
+import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.TrackEnd;
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.SignalWidget;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.Role;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.StandardPortId;
 import cn.kycraft.kuayue.storage.WorkVolume;
+import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 
 import com.google.gson.Gson;
 
@@ -32,14 +34,14 @@ public final class CbiScreenCodec {
             String sectionId,
             String label,
             List<Point2D> polyline,
-            boolean visible) {
+            boolean visible, TrackEnd start, TrackEnd end) {
         static SectionData from(SectionWidget w) {
             return new SectionData(
-                    w.widgetId(), w.area(), w.sectionId(), w.label(), w.polyline(), w.visible());
+                    w.widgetId(), w.area(), w.sectionId(), w.label(), w.polyline(), w.visible(), w.start(), w.end());
         }
 
         SectionWidget toModel() {
-            return new SectionWidget(widgetId, area, sectionId, label, polyline, visible);
+            return new SectionWidget(widgetId, area, sectionId, label, polyline, visible, start, end);
         }
     }
 
@@ -96,7 +98,7 @@ public final class CbiScreenCodec {
             boolean exit,
             boolean shunting,
             List<String> roles,
-            boolean visible) {
+            boolean visible, SignalConfiguration installation) {
         static SignalData from(SignalWidget w) {
             return new SignalData(
                     w.widgetId(),
@@ -111,7 +113,7 @@ public final class CbiScreenCodec {
                     w.exit(),
                     w.shunting(),
                     w.roles().stream().map(Role::name).toList(),
-                    w.visible());
+                    w.visible(), w.installation());
         }
 
         SignalWidget toModel() {
@@ -132,7 +134,7 @@ public final class CbiScreenCodec {
                     exit,
                     shunting,
                     parsedRoles,
-                    visible);
+                    visible, installation);
         }
     }
 
@@ -213,7 +215,7 @@ public final class CbiScreenCodec {
             List<PointData> points,
             List<SignalData> signals,
             List<ButtonData> buttons,
-            List<BlockData> blocks) {
+            List<BlockData> blocks, DmisDiagram diagram) {
         static PageData from(ScreenPage p) {
             return new PageData(
                     p.pageId(),
@@ -224,7 +226,7 @@ public final class CbiScreenCodec {
                     p.points().stream().map(PointData::from).toList(),
                     p.signals().stream().map(SignalData::from).toList(),
                     p.buttons().stream().map(ButtonData::from).toList(),
-                    p.blocks().stream().map(BlockData::from).toList());
+                    p.blocks().stream().map(BlockData::from).toList(),p.diagram());
         }
 
         ScreenPage toModel() {
@@ -237,7 +239,7 @@ public final class CbiScreenCodec {
                     points == null ? List.of() : points.stream().map(PointData::toModel).toList(),
                     signals == null ? List.of() : signals.stream().map(SignalData::toModel).toList(),
                     buttons == null ? List.of() : buttons.stream().map(ButtonData::toModel).toList(),
-                    blocks == null ? List.of() : blocks.stream().map(BlockData::toModel).toList());
+                    blocks == null ? List.of() : blocks.stream().map(BlockData::toModel).toList(), diagram);
         }
     }
 

@@ -12,6 +12,8 @@ import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.SignalEntry;
 import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.ZoneEntry;
 import cn.kycraft.kuayue.interlocking.cbi.CbiRuntimeEngine.RoutePhase;
 import cn.kycraft.kuayue.interlocking.design.CombinationTemplate;
+import cn.kycraft.kuayue.interlocking.signal.Filaments;
+import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 import cn.kycraft.kuayue.interlocking.design.DesignTrial;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
@@ -181,6 +183,146 @@ public class PureCbiEngineAndBlockTest {
     }
 
     @Test
+    void aFailedSecondYellowCannotProveDoubleYellowOrEnableCoding() {
+        String area = "station";
+        var start = new SignalPort(area, "X", Role.LA);
+        var end = new SignalPort(area, "S3", Role.LA);
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addSignal(new SignalEntry(area, "X", "X", SignalKind.ENTRY,
+                        List.of("U1", "L", "H", "U2", "B"), true, null, ""))
+                .addSignal(new SignalEntry(area, "S3", "S3", SignalKind.EXIT,
+                        List.of("H", "L"), false, null, ""))
+                .addSection(new SectionEntry(area, "1DG", "1DG", List.of("1DG")))
+                .addRoute(new RouteEntry("r", area, "接车", true, start, end, "S3", List.of(),
+                        List.of("1DG"), Map.of(), Map.of(), Map.of(), Set.of(), List.of(), "UU", "", "UU"));
+        var engine = new CbiRuntimeEngine(CbiPlan.compile(
+                "test", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY));
+        engine.setAllSectionsClear();
+        engine.setAllSignalsRedProved();
+        engine.requestRoute("r");
+        engine.tick();
+        engine.tick();
+        assertEquals("UU", engine.signalAspectCommand("X"));
+        engine.setSignalFeedback("X", Set.of("U1"), ON);
+        engine.tick();
+        var failed = engine.telemetrySnapshot().signal("X").orElseThrow();
+        assertEquals(Set.of("U1"), failed.litLamps());
+        assertTrue(failed.aspects().isEmpty());
+        assertNotEquals(ON, failed.open());
+        assertEquals(OFF, engine.evaluationContext().read("signal/X", "open"));
+        assertEquals("", engine.trackCode("1DG"));
+        engine.setSignalFeedback("X", Set.of("U1", "U2"), ON);
+        engine.tick();
+        assertEquals(Set.of("UU"), engine.telemetrySnapshot().signal("X").orElseThrow().aspects());
+        assertEquals("UU", engine.trackCode("1DG"));
+        assertEquals(ON, engine.evaluationContext().read("signal/X", "open"));
+        engine.setSignalFeedback("X", Set.of(), UNKNOWN);
+        engine.tick();
+        assertTrue(engine.telemetrySnapshot().signal("X").orElseThrow().aspects().isEmpty());
+        assertEquals("", engine.trackCode("1DG"));
+    }
+
+    private static CbiRuntimeEngine openArrival() {
+        var plan = CbiPlan.compile("接车站", "minecraft:overworld", Set.of("ar"),
+                manualArrivalTable("ar"), CbiConditionHooks.EMPTY);
+        var engine = new CbiRuntimeEngine(plan);
+        engine.setAllSectionsClear();
+        engine.setAllSignalsRedProved();
+        engine.requestRoute("ARR");
+        engine.tick();
+        engine.tick();
+        assertTrue(engine.isSignalCommandedOpen("XA"));
+        return engine;
+    }
+
+    @Test
+    void lossOfOneRequiredLensStopsTheSignalUntilRouteIsReleasedEvenAcrossReload() {
+        var layout = new SignalConfiguration(
+                List.of(SignalConfiguration.Column.parse("U1 L H U2 B")), true, false, 0, 0);
+        var filaments = new Filaments();
+        var pair = Set.of("U1", "U2");
+        assertFalse(CbiField.canLightAll(layout, filaments, Set.of("U1", "U3")));
+        filaments.set("U2", Filaments.Fault.MAIN);
+        assertTrue(CbiField.canLightAll(layout, filaments, pair));
+        filaments.set("U2", Filaments.Fault.BOTH);
+        assertFalse(CbiField.canLightAll(layout, filaments, pair));
+
+        var engine = openArrival();
+        engine.failSignalDrive("XA");
+        engine.tick();
+        assertEquals("H", engine.signalAspectCommand("XA"));
+        assertTrue(engine.isSectionLocked("S1"));
+        var restored = new CbiRuntimeEngine(engine.plan());
+        restored.load(engine.save());
+        restored.setAllSectionsClear();
+        restored.setAllSignalsRedProved();
+        restored.tick();
+        assertEquals("H", restored.signalAspectCommand("XA"));
+        assertTrue(restored.isSectionLocked("S1"));
+        assertTrue(restored.cancelRoute("ARR").accepted());
+        assertTrue(restored.requestRoute("ARR").accepted());
+        restored.tick();
+        restored.tick();
+        assertTrue(restored.isSignalCommandedOpen("XA"));
+    }
+
+    @Test
+    void loadingAnotherUsbPlanCannotEraseAnActiveRoute() {
+        var plan = openArrival().plan();
+        var world = new CbiWorld();
+        var location = net.minecraft.core.BlockPos.ZERO;
+        String dimension = "minecraft:overworld";
+        var plant = world.install(location, dimension, plan, List.of());
+        plant.engine.setAllSectionsClear();
+        plant.engine.setAllSignalsRedProved();
+        plant.engine.requestRoute("ARR");
+        plant.engine.tick();
+        assertThrows(IllegalStateException.class, () -> world.install(location, dimension, plan, List.of()));
+        assertSame(plant, world.plantAt(location));
+        assertTrue(plant.engine.isSectionLocked("S1"));
+        assertTrue(plant.engine.availablePorts().stream()
+                .noneMatch(b -> b.primaryPort().role() == Role.YA || b.primaryPort().role() == Role.DA));
+    }
+
+    @Test
+    void aTrainEnteringDuringCancellationMustCompleteSectionReleaseWithStopProof() {
+        var engine = openArrival();
+        engine.setSectionOccupied("JG", true);
+        assertTrue(engine.cancelRoute("ARR").accepted());
+        engine.setSectionOccupied("S1", true);
+        for (int i = 0; i < CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS; i++) engine.tick();
+        assertTrue(engine.isSectionLocked("S1"));
+        engine.setSignalFeedback("XA", Set.of(), UNKNOWN);
+        engine.setSectionOccupied("S2", true);
+        engine.tick();
+        engine.setSectionOccupied("S1", false);
+        engine.tick();
+        assertTrue(engine.isSectionLocked("S1"));
+        engine.setSignalRedProved("XA");
+        engine.tick();
+        assertFalse(engine.isSectionLocked("S1"));
+        assertTrue(engine.isSectionLocked("S2"));
+    }
+
+    @Test
+    void cancellationCannotReleaseWithUnknownSectionAndPartialReleaseCannotReopen() {
+        var engine = openArrival();
+        engine.setSectionOccupied("S2", UNKNOWN);
+        engine.cancelRoute("ARR");
+        engine.tick();
+        assertTrue(engine.isSectionLocked("S2"));
+        engine.setSectionOccupied("S2", false);
+        engine.tick();
+        assertTrue(engine.activeRoute("ARR").isEmpty());
+
+        engine = openArrival();
+        assertTrue(engine.triggerSectionFaultRelease("S1", true).accepted());
+        engine.tick();
+        assertFalse(engine.isSignalCommandedOpen("XA"));
+        assertTrue(engine.isSectionLocked("S2"));
+    }
+
+    @Test
     void a9ManualEmptyTableSupportsExclusionApproachTimerThreePointAndPersistence() {
         String area = "manual-area";
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
@@ -330,6 +472,9 @@ public class PureCbiEngineAndBlockTest {
         reloaded.setSectionOccupied("SEC2", true);
         reloaded.tick();
         reloaded.setSectionOccupied("SEC1", false);
+        reloaded.tick();
+        assertTrue(reloaded.isSectionLocked("SEC1"), "The last field sample still proves an open signal");
+        reloaded.applyIdealFieldEcho();
         reloaded.tick();
         assertFalse(reloaded.isSectionLocked("SEC1"), "SEC1 must release after 3-point check");
         assertTrue(reloaded.isSectionLocked("SEC2"), "SEC2 must remain locked while occupied");
@@ -570,11 +715,445 @@ public class PureCbiEngineAndBlockTest {
         // Complete 3-point release of first section -> JSBJ drops OFF!
         arrEngine.setSectionOccupied("S1", true);
         arrEngine.tick();
+        assertFalse(arrEngine.isSignalCommandedOpen("XA"));
+        arrEngine.applyIdealFieldEcho();
         arrEngine.setSectionOccupied("S2", true);
         arrEngine.tick();
         arrEngine.setSectionOccupied("S1", false);
         arrEngine.tick();
         assertEquals(OFF, arrEngine.blockGate("XA").orElseThrow().jsbjDrive(), "JSBJ must drop after first section normal release");
+    }
+
+    @Test
+    void drivingPointsStopsWhenSectionOccupiedOrUnknownAndSkipsSingleLockedPoint() {
+        String area = "drv";
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
+                .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
+                .addRoute(
+                        new RouteEntry(
+                                "R1",
+                                area,
+                                "S1->S2",
+                                true,
+                                new SignalPort(area, "S1", Role.LA),
+                                new SignalPort(area, "S2", Role.LA),
+                                "S2",
+                                List.of(),
+                                List.of("SEC1"),
+                                Map.of("P1", false), // requires REVERSE
+                                Map.of(),
+                                Map.of(),
+                                Set.of(),
+                                List.of(),
+                                "UU",
+                                "",
+                                "UU"));
+        var engine =
+                new CbiRuntimeEngine(
+                        CbiPlan.compile(
+                                "道岔驱动安全测试", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY));
+        engine.setAllSectionsClear();
+        engine.setAllPointsNormal();
+        engine.setAllSignalsRedProved();
+
+        assertTrue(engine.requestRoute("R1").accepted());
+        engine.tick();
+        assertEquals(RoutePhase.DRIVING_POINTS, engine.activeRoute("R1").orElseThrow().phase);
+        assertEquals(CbiRuntimeEngine.PointDrive.REVERSE, engine.pointCommand("P1"));
+
+        // Locked section becomes occupied mid-drive -> motor MUST stop (HOLD)!
+        engine.setSectionOccupied("SEC1", true);
+        engine.tick();
+        assertEquals(RoutePhase.DRIVING_POINTS, engine.activeRoute("R1").orElseThrow().phase);
+        assertEquals(CbiRuntimeEngine.PointDrive.HOLD, engine.pointCommand("P1"));
+
+        // Locked section becomes UNKNOWN mid-drive -> motor MUST stay HOLD!
+        engine.setSectionOccupied("SEC1", UNKNOWN);
+        engine.tick();
+        assertEquals(CbiRuntimeEngine.PointDrive.HOLD, engine.pointCommand("P1"));
+
+        // Section clears, but P1 is single-locked -> motor MUST stay HOLD!
+        engine.setSectionOccupied("SEC1", false);
+        assertTrue(
+                engine.setLatchPort(
+                                UUID.randomUUID(), new PointPort(area, "P1", Role.SINGLE_LOCK), true)
+                        .accepted());
+        engine.tick();
+        assertEquals(CbiRuntimeEngine.PointDrive.HOLD, engine.pointCommand("P1"));
+    }
+
+    @Test
+    void guidingTotalLockYzsaBlocksManualTurnoutControl() {
+        String area = "yz";
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"));
+        var engine =
+                new CbiRuntimeEngine(
+                        CbiPlan.compile(
+                                "引导总锁测试", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY));
+        engine.setAllPointsNormal();
+
+        UUID client = UUID.randomUUID();
+        var yzsa = new ZonePort(area, Set.of("P1"), Role.YZSA);
+        var zfa = new ZonePort(area, Set.of("P1"), Role.ZFA);
+        var ca = new PointPort(area, "P1", Role.CA);
+
+        // Start a manual move before YZSA is latched -> motor drives REVERSE.
+        assertTrue(engine.pressComboPorts(client, zfa, ca, 1, false).accepted());
+        engine.tick();
+        assertEquals(CbiRuntimeEngine.PointDrive.REVERSE, engine.pointCommand("P1"));
+
+        // Latch YZSA -> ongoing manual move MUST immediately drop to HOLD!
+        assertTrue(engine.setLatchPort(client, yzsa, true).accepted());
+        assertTrue(engine.isPointGuidingLocked("P1"));
+        engine.tick();
+        assertEquals(CbiRuntimeEngine.PointDrive.HOLD, engine.pointCommand("P1"));
+
+        // New manual commands (ZFA+CA and direct CA) MUST be rejected while YZSA is latched.
+        var comboRes = engine.pressComboPorts(client, zfa, ca, 2, false);
+        assertFalse(comboRes.accepted());
+        assertTrue(comboRes.message().contains("引导总锁"));
+
+        var directRes = engine.pressPort(client, ca, 3, false);
+        assertFalse(directRes.accepted());
+        assertTrue(directRes.message().contains("引导总锁"));
+
+        // Release YZSA -> manual move succeeds again.
+        assertTrue(engine.setLatchPort(client, yzsa, false).accepted());
+        assertFalse(engine.isPointGuidingLocked("P1"));
+        assertTrue(engine.pressComboPorts(client, zfa, ca, 4, false).accepted());
+        engine.tick();
+        assertEquals(CbiRuntimeEngine.PointDrive.REVERSE, engine.pointCommand("P1"));
+    }
+
+    @Test
+    void zraRequiresConfirmationAndZqaRejectsApproachLockedCancel() {
+        String area = "zq";
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
+                .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addSection(new SectionEntry(area, "APP", "接近", List.of("APP")))
+                .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
+                .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"))
+                .addRoute(
+                        new RouteEntry(
+                                "R1",
+                                area,
+                                "S1->S2",
+                                true,
+                                new SignalPort(area, "S1", Role.LA),
+                                new SignalPort(area, "S2", Role.LA),
+                                "S2",
+                                List.of(),
+                                List.of("SEC1"),
+                                Map.of("P1", true),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(),
+                                List.of("APP"),
+                                "U",
+                                "",
+                                "U"));
+        var engine =
+                new CbiRuntimeEngine(
+                        CbiPlan.compile(
+                                "取消与人解测试", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY));
+        engine.setAllSectionsClear();
+        engine.setAllPointsNormal();
+        engine.setAllSignalsRedProved();
+
+        UUID client = UUID.randomUUID();
+        var zqa = new ZonePort(area, Set.of("P1"), Role.ZQA);
+        var zra = new ZonePort(area, Set.of("P1"), Role.ZRA);
+        var sigLa = new SignalPort(area, "S1", Role.LA);
+        var sigDa = new SignalPort(area, "S1", Role.DA);
+        var wrongAreaZra = new ZonePort("other", Set.of("P1"), Role.ZRA);
+
+        engine.requestRoute("R1");
+        engine.tick();
+        engine.applyIdealFieldEcho();
+        engine.tick();
+        assertTrue(engine.isSignalCommandedOpen("S1"));
+
+        // Mismatched area or mismatched button role MUST be rejected.
+        assertFalse(engine.pressComboPorts(client, wrongAreaZra, sigLa, 1, true).accepted());
+        assertFalse(engine.pressComboPorts(client, zra, sigDa, 1, true).accepted());
+
+        // Approach occupied -> ZQA MUST reject without closing signal or starting timer!
+        engine.setSectionOccupied("APP", true);
+        var zqaBlocked = engine.pressComboPorts(client, zqa, sigLa, 2, false);
+        assertFalse(zqaBlocked.accepted());
+        assertTrue(engine.isSignalCommandedOpen("S1"));
+        assertEquals(RoutePhase.SIGNAL_OPEN, engine.activeRoute("R1").orElseThrow().phase);
+
+        // Approach UNKNOWN -> ZQA MUST also reject!
+        engine.setSectionOccupied("APP", UNKNOWN);
+        assertFalse(engine.pressComboPorts(client, zqa, sigLa, 3, false).accepted());
+        assertTrue(engine.isSignalCommandedOpen("S1"));
+
+        // Unconfirmed ZRA -> MUST require seal confirmation without modifying active route!
+        var zraUnconfirmed = engine.pressComboPorts(client, zra, sigLa, 4, false);
+        assertFalse(zraUnconfirmed.accepted());
+        assertTrue(zraUnconfirmed.requiresConfirmation());
+        assertTrue(engine.isSignalCommandedOpen("S1"));
+
+        // Confirmed ZRA -> enters MANUAL_RELEASING with full train approach timer!
+        var zraConfirmed = engine.pressComboPorts(client, zra, sigLa, 5, true);
+        assertTrue(zraConfirmed.accepted());
+        var ar = engine.activeRoute("R1").orElseThrow();
+        assertEquals(RoutePhase.MANUAL_RELEASING, ar.phase);
+        assertEquals(CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS, ar.releaseTimerTicks);
+        assertFalse(engine.isSignalCommandedOpen("S1"));
+
+        // Re-lock route with approach clear -> ZQA cancels cleanly with red proof.
+        engine.setAllSectionsClear();
+        engine.setSignalRedProved("S1");
+        for (int i = 0; i < CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS; i++) engine.tick();
+        assertTrue(engine.activeRoute("R1").isEmpty());
+
+        engine.requestRoute("R1");
+        engine.tick();
+        engine.tick();
+        engine.setSignalRedProved("S1");
+        assertTrue(engine.pressComboPorts(client, zqa, sigLa, 10, false).accepted());
+        assertTrue(engine.activeRoute("R1").isEmpty());
+    }
+
+    @Test
+    void offlineCbiPlantRejectsCommandsAndReportsOfflineTelemetry() {
+        String area = "off";
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
+                .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"));
+        var plan = CbiPlan.compile("离线站", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY);
+        var plant = new CbiPlant(UUID.randomUUID(), "minecraft:overworld", plan);
+        plant.engine.setAllSectionsClear();
+        plant.engine.setAllPointsNormal();
+        plant.engine.setAllSignalsRedProved();
+
+        // No linked frame -> fieldConnected == false -> hostOnline() == false.
+        assertFalse(plant.hostOnline());
+        UUID client = UUID.randomUUID();
+        assertFalse(plant.pressPort(client, new SignalPort(area, "S1", Role.LA), 0, false).accepted());
+        assertFalse(
+                plant.setLatchPort(client, new PointPort(area, "P1", Role.SINGLE_LOCK), true)
+                        .accepted());
+        assertFalse(
+                plant.pressComboPorts(
+                                client,
+                                new ZonePort(area, Set.of("P1"), Role.ZDA),
+                                new PointPort(area, "P1", Role.CA),
+                                0,
+                                false)
+                        .accepted());
+
+        var offlineSnap = plant.telemetrySnapshot();
+        assertFalse(offlineSnap.online());
+        assertEquals(Set.of(area), offlineSnap.disconnectedAreas());
+        assertTrue(
+                offlineSnap.signals().stream()
+                        .allMatch(s -> !s.online() && s.valid() == UNKNOWN && s.open() == UNKNOWN));
+        assertTrue(
+                offlineSnap.sections().stream()
+                        .allMatch(s -> !s.online() && s.occupied() == UNKNOWN && s.valid() == UNKNOWN));
+        assertTrue(
+                offlineSnap.points().stream()
+                        .allMatch(
+                                p ->
+                                        !p.online()
+                                                && p.position() == PointPosition.UNKNOWN
+                                                && p.valid() == UNKNOWN));
+
+        // Direct engine.setLatchPort must also reject when engine is offline.
+        plant.engine.setOnline(false);
+        assertFalse(
+                plant.engine
+                        .setLatchPort(client, new PointPort(area, "P1", Role.SINGLE_LOCK), true)
+                        .accepted());
+    }
+
+    @Test
+    void autoFourPureCbiDepartureOpensWithout64DAndGuidingHbWorks() {
+        String area = "auto";
+        var autoProfile =
+                new StationDesign.Profile(
+                        StationDesign.LineLayout.DOUBLE,
+                        StationDesign.Use.BOTH,
+                        StationDesign.BlockEquipment.AUTO_FOUR,
+                        StationDesign.Detection.TRACK_CIRCUIT,
+                        StationDesign.BlockMode.AUTOMATIC,
+                        false,
+                        false);
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addSignal(new SignalEntry(area, "SX", "SX", SignalKind.EXIT, List.of("H", "L", "U"), false, null, ""))
+                .addSignal(new SignalEntry(area, "X", "X", SignalKind.ENTRY, List.of("H", "U", "L", "B"), true, UUID.randomUUID(), "X"))
+                .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
+                .addSection(new SectionEntry(area, "SEC2", "2DG", List.of("SEC2")))
+                .addBlockGate(new BlockGateEntry(area, "X", "X", UUID.randomUUID(), autoProfile, List.of(), "SEC2"))
+                .addRoute(
+                        new RouteEntry(
+                                "DEP_AUTO",
+                                area,
+                                "SX->X",
+                                true,
+                                new SignalPort(area, "SX", Role.LA),
+                                new SignalPort(area, "X", Role.LA),
+                                "X",
+                                List.of(),
+                                List.of("SEC1"),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(),
+                                List.of(),
+                                "L",
+                                "X",
+                                "L"))
+                .addRoute(
+                        new RouteEntry(
+                                "GUIDE_ARR",
+                                area,
+                                "X->SX 引导",
+                                true,
+                                new SignalPort(area, "X", Role.YA),
+                                new SignalPort(area, "SX", Role.LA),
+                                "SX",
+                                List.of(),
+                                List.of("SEC2"),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(),
+                                List.of(),
+                                "HB",
+                                "",
+                                ""));
+
+        var engine =
+                new CbiRuntimeEngine(
+                        CbiPlan.compile(
+                                "自闭引导站", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY));
+        engine.setAllSectionsClear();
+        engine.setAllSignalsRedProved();
+
+        // 1. AUTO_FOUR departure opens cleanly without 64D KTXZ/FSBJ_FB.
+        assertTrue(engine.requestRoute("DEP_AUTO").accepted());
+        engine.tick();
+        engine.tick();
+        assertTrue(engine.isSignalCommandedOpen("SX"));
+        assertEquals("L", engine.signalAspectCommand("SX"));
+        assertEquals(RoutePhase.SIGNAL_OPEN, engine.activeRoute("DEP_AUTO").orElseThrow().phase);
+
+        // Release DEP_AUTO cleanly.
+        assertTrue(engine.cancelRoute("DEP_AUTO").accepted());
+        assertTrue(engine.activeRoute("DEP_AUTO").isEmpty());
+
+        // 2. Guiding aspect "HB" opens signal with "HB" command and telemetry reports "HB".
+        assertTrue(engine.requestRoute("GUIDE_ARR").accepted());
+        engine.tick();
+        engine.tick();
+        assertTrue(engine.isSignalCommandedOpen("X"));
+        assertEquals("HB", engine.signalAspectCommand("X"));
+        assertEquals(RoutePhase.SIGNAL_OPEN, engine.activeRoute("GUIDE_ARR").orElseThrow().phase);
+        engine.setSignalOpenProved("X", "HB");
+        var snap = engine.telemetrySnapshot().signal("X").orElseThrow();
+        assertTrue(snap.aspects().contains("HB"));
+    }
+
+    @Test
+    void pendingStartExpiresAfterTimeoutAndClearsOnOtherActions() {
+        String area = "ps";
+        var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
+        table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
+                .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
+                .addRoute(
+                        new RouteEntry(
+                                "R1",
+                                area,
+                                "S1->S2",
+                                true,
+                                new SignalPort(area, "S1", Role.LA),
+                                new SignalPort(area, "S2", Role.LA),
+                                "S2",
+                                List.of(),
+                                List.of("SEC1"),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Set.of(),
+                                List.of(),
+                                "U",
+                                "",
+                                "U"));
+        var engine =
+                new CbiRuntimeEngine(
+                        CbiPlan.compile(
+                                "始端超时测试", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY));
+        engine.setAllSectionsClear();
+        engine.setAllPointsNormal();
+        engine.setAllSignalsRedProved();
+
+        UUID client = UUID.randomUUID();
+        var s1 = new SignalPort(area, "S1", Role.LA);
+        var s2 = new SignalPort(area, "S2", Role.LA);
+
+        // 1. Timeout expiration via tickCount / now: S1 followed by 200 ticks later S2 does NOT form R1.
+        assertTrue(engine.pressPort(client, s1, 10, false).accepted());
+        for (int i = 0; i < CbiRuntimeEngine.PENDING_START_TIMEOUT_TICKS; i++) engine.tick();
+        var afterTimeout = engine.pressPort(client, s2, 10 + CbiRuntimeEngine.PENDING_START_TIMEOUT_TICKS, false);
+        assertTrue(afterTimeout.message().contains("已选始端"));
+        engine.tick();
+        assertTrue(engine.activeRoute("R1").isEmpty());
+
+        // 2. Non-signal latch clears pending start so S2 does not pair with stale S1.
+        assertTrue(engine.pressPort(client, s1, 500, false).accepted());
+        assertTrue(
+                engine.setLatchPort(client, new PointPort(area, "P1", Role.SINGLE_LOCK), true)
+                        .accepted());
+        var afterLatch = engine.pressPort(client, s2, 501, false);
+        assertTrue(afterLatch.message().contains("已选始端"));
+        engine.tick();
+        assertTrue(engine.activeRoute("R1").isEmpty());
+
+        // 3. Unlatch P1 (also clears pending S2) then timely S1 -> S2 forms R1 cleanly.
+        assertTrue(
+                engine.setLatchPort(client, new PointPort(area, "P1", Role.SINGLE_LOCK), false)
+                        .accepted());
+        assertTrue(engine.pressPort(client, s1, 600, false).accepted());
+        assertTrue(engine.pressPort(client, s2, 610, false).accepted());
+        engine.tick();
+        assertTrue(engine.activeRoute("R1").isPresent());
+    }
+
+    @Test
+    void cbiPlanCodecPathForRejectsUnsafeWindowsCharacters() {
+        assertEquals("cbi_plans/清河_1.cbi_plan", CbiPlanCodec.pathFor("清河_1"));
+        assertEquals("cbi_plans/station-a.cbi_plan", CbiPlanCodec.pathFor("station-a.cbi_plan"));
+        for (String bad :
+                List.of(
+                        "",
+                        "   ",
+                        ".cbi_plan",
+                        "bad:name",
+                        "bad*name",
+                        "bad?name",
+                        "bad/name",
+                        "bad\\name",
+                        "../escape",
+                        " leading",
+                        "trailing ",
+                        "a".repeat(56))) {
+            assertThrows(IllegalArgumentException.class, () -> CbiPlanCodec.pathFor(bad), bad);
+        }
     }
 
     // ---- Test helpers ----

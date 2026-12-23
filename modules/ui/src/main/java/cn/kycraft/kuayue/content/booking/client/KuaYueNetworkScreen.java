@@ -594,7 +594,7 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
             case "ver" -> print("KuaYueOS2000 [版本 5.00]");
             case "echo" -> print(argument.isEmpty() ? "ECHO 处于打开状态。" : argument);
             case "date" -> print(RailwayClock.date().toString());
-            case "time" -> print(RailwayClock.time().withNano(0).toString());
+            case "time" -> print(RailwayClock.displaySecond(RailwayClock.millis()));
             case "whoami" -> print(os.user);
             case "exit" -> onClose();
             case "dir", "cd", "type", "tree", "mkdir", "md", "rmdir", "rd", "del", "erase",

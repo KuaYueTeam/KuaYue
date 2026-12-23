@@ -4,19 +4,18 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
-/** Shared point-to-point void linking logic for the device data cable. */
+/** Selection and connectivity rules for signal wires and adjacent devices. */
 public final class DeviceLinks {
     public static final String LINK_POS_KEY = "LinkPos";
     public static final String LINK_DIM_KEY = "LinkDim";
@@ -48,6 +47,7 @@ public final class DeviceLinks {
         if (tag == null) return;
         tag.remove(LINK_POS_KEY);
         tag.remove(LINK_DIM_KEY);
+        tag.remove("WireOrigin");
     }
 
     public static boolean hasSelection(CompoundTag tag) {
@@ -79,31 +79,120 @@ public final class DeviceLinks {
         return true;
     }
 
-    /** Perform a point-A to point-B select/link/unlink interaction with a {@link DeviceLinkEndpoint}. */
-    public static String interact(ServerPlayer player, ItemStack cable, BlockPos pos) {
-        Level level = player.level();
-        if (!level.hasChunkAt(pos) || !(level.getBlockEntity(pos) instanceof DeviceLinkEndpoint target)) {
-            return "该方块不支持数据线缆连接";
+    /**
+     * Run a signal wire without toggling an existing connection or silently unplugging a
+     * single-host peripheral. A manual connection can disambiguate two adjacent computers.
+     */
+    public static LinkResult connect(
+            BlockPos a, DeviceLinkEndpoint first, BlockPos b, DeviceLinkEndpoint second) {
+        return connect(a, first, b, second, pos -> false, pos -> null);
+    }
+
+    public static LinkResult connect(
+            Level level,
+            BlockPos a,
+            DeviceLinkEndpoint first,
+            BlockPos b,
+            DeviceLinkEndpoint second) {
+        if (level == null) return connect(a, first, b, second);
+        return connect(
+                a,
+                first,
+                b,
+                second,
+                level::hasChunkAt,
+                pos ->
+                        level.hasChunkAt(pos)
+                                        && level.getBlockEntity(pos)
+                                                instanceof DeviceLinkEndpoint found
+                                ? found
+                                : null);
+    }
+
+    public static LinkResult connect(
+            BlockPos a,
+            DeviceLinkEndpoint first,
+            BlockPos b,
+            DeviceLinkEndpoint second,
+            Predicate<BlockPos> isLoaded,
+            Function<BlockPos, DeviceLinkEndpoint> lookup) {
+        Objects.requireNonNull(a, "a");
+        Objects.requireNonNull(first, "first");
+        Objects.requireNonNull(b, "b");
+        Objects.requireNonNull(second, "second");
+        Objects.requireNonNull(isLoaded, "isLoaded");
+        Objects.requireNonNull(lookup, "lookup");
+        BlockPos firstOrigin = first.wireOrigin(a).immutable();
+        BlockPos secondOrigin = second.wireOrigin(b).immutable();
+        if (firstOrigin.equals(secondOrigin)) {
+            return new LinkResult(Outcome.SAME_BLOCK, "已取消选中，不能连接设备自身");
         }
-        String dim = level.dimension().location().toString();
-        CompoundTag tag = cable.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-        if (!hasSelection(tag)) {
-            CustomData.update(DataComponents.CUSTOM_DATA, cable, t -> select(t, pos, dim));
-            return "已选中 " + target.linkLabel() + "，请右击目标设备连接；潜行右击空气取消";
+        if (!first.canLinkTo(second) || !second.canLinkTo(first)) {
+            return new LinkResult(
+                    Outcome.REJECTED,
+                    "无法连接 " + first.linkLabel() + " ↔ " + second.linkLabel());
         }
-        BlockPos startPos = selectedPos(tag);
-        Outcome check = validateSelection(tag, pos, dim);
-        CustomData.update(DataComponents.CUSTOM_DATA, cable, DeviceLinks::clear);
-        if (check == Outcome.WRONG_DIMENSION) {
-            return "不能跨维度连接设备，已取消选中";
+        if (first.linkedPositions().contains(secondOrigin)
+                && second.linkedPositions().contains(firstOrigin)) {
+            return new LinkResult(Outcome.LINKED, "已有信号线连接");
         }
-        if (check == Outcome.SAME_BLOCK) {
-            return "已取消选中，不能连接设备自身";
+        if (occupied(firstOrigin, first, secondOrigin, isLoaded, lookup)
+                || occupied(secondOrigin, second, firstOrigin, isLoaded, lookup)) {
+            return new LinkResult(Outcome.REJECTED, "请先用电工钳剪断外设原有的信号线");
         }
-        if (!level.hasChunkAt(startPos) || !(level.getBlockEntity(startPos) instanceof DeviceLinkEndpoint start)) {
-            return "起点设备已移除或未加载，已取消选中";
+        return applyPair(firstOrigin, first, secondOrigin, second);
+    }
+
+    private static boolean occupied(
+            BlockPos self,
+            DeviceLinkEndpoint endpoint,
+            BlockPos target,
+            Predicate<BlockPos> isLoaded,
+            Function<BlockPos, DeviceLinkEndpoint> lookup) {
+        if (!endpoint.singleHost()) return false;
+        for (BlockPos existing : List.copyOf(endpoint.linkedPositions())) {
+            if (existing == null || existing.equals(self) || existing.equals(target)) continue;
+            if (isLoaded.test(existing) && !isSymmetricPeer(self, endpoint, existing, lookup)) {
+                endpoint.unlink(existing);
+                continue;
+            }
+            return true;
         }
-        return applyPair(startPos.immutable(), start, pos.immutable(), target).message();
+        return false;
+    }
+
+    private static boolean isSymmetricPeer(
+            BlockPos self,
+            DeviceLinkEndpoint endpoint,
+            BlockPos otherPos,
+            Function<BlockPos, DeviceLinkEndpoint> lookup) {
+        var peer = lookup.apply(otherPos);
+        if (peer == null) return false;
+        BlockPos peerOrigin = peer.wireOrigin(otherPos).immutable();
+        if (peerOrigin.equals(self)) return false;
+        var canonical = peerOrigin.equals(otherPos) ? peer : lookup.apply(peerOrigin);
+        if (canonical == null) canonical = peer;
+        return endpoint.canLinkTo(canonical)
+                && canonical.canLinkTo(endpoint)
+                && canonical.linkedPositions().contains(self);
+    }
+
+    private static boolean hasActiveExplicitLink(
+            BlockPos self,
+            DeviceLinkEndpoint endpoint,
+            Predicate<BlockPos> isLoaded,
+            Function<BlockPos, DeviceLinkEndpoint> lookup) {
+        for (BlockPos other : endpoint.linkedPositions()) {
+            if (other == null || other.equals(self)) continue;
+            if (!isLoaded.test(other)) return true;
+            if (isSymmetricPeer(self, endpoint, other, lookup)) return true;
+        }
+        return false;
+    }
+
+    private static List<BlockPos> ports(BlockPos origin, DeviceLinkEndpoint endpoint) {
+        BlockPos upper = endpoint.wireUpper(origin).immutable();
+        return upper.equals(origin) ? List.of(origin) : List.of(origin, upper);
     }
 
     /**
@@ -165,7 +254,7 @@ public final class DeviceLinks {
 
     /**
      * Resolve all currently connected peer positions for {@code endpoint}: combines symmetric
-     * explicit void-cable links with automatic horizontal-adjacent connections for compatible
+     * explicit signal wires with automatic horizontal-adjacent connections for compatible
      * endpoints.
      */
     public static List<BlockPos> connectedPositions(
@@ -174,6 +263,7 @@ public final class DeviceLinks {
         return connectedPositions(
                 self,
                 endpoint,
+                level::hasChunkAt,
                 pos ->
                         level.hasChunkAt(pos)
                                         && level.getBlockEntity(pos)
@@ -186,62 +276,88 @@ public final class DeviceLinks {
             BlockPos self,
             DeviceLinkEndpoint endpoint,
             Function<BlockPos, DeviceLinkEndpoint> lookup) {
+        return connectedPositions(self, endpoint, pos -> true, lookup);
+    }
+
+    public static List<BlockPos> connectedPositions(
+            BlockPos self,
+            DeviceLinkEndpoint endpoint,
+            Predicate<BlockPos> isLoaded,
+            Function<BlockPos, DeviceLinkEndpoint> lookup) {
         Objects.requireNonNull(self, "self");
         Objects.requireNonNull(endpoint, "endpoint");
+        Objects.requireNonNull(isLoaded, "isLoaded");
         Objects.requireNonNull(lookup, "lookup");
-        BlockPos origin = self.immutable();
+        BlockPos origin = endpoint.wireOrigin(self).immutable();
         var result = new LinkedHashSet<BlockPos>();
 
-        // 1. Explicit symmetric void-cable links.
+        // 1. Explicit symmetric signal wires.
         for (BlockPos otherPos : endpoint.linkedPositions()) {
-            if (otherPos == null || otherPos.equals(origin)) continue;
+            if (otherPos == null) continue;
             var peer = lookup.apply(otherPos);
-            if (peer != null
-                    && endpoint.canLinkTo(peer)
-                    && peer.canLinkTo(endpoint)
-                    && peer.linkedPositions().contains(origin)) {
-                result.add(otherPos.immutable());
+            if (peer == null) continue;
+            BlockPos peerOrigin = peer.wireOrigin(otherPos).immutable();
+            if (peerOrigin.equals(origin)) continue;
+            var canonical = peerOrigin.equals(otherPos) ? peer : lookup.apply(peerOrigin);
+            if (canonical == null) canonical = peer;
+            if (endpoint.canLinkTo(canonical)
+                    && canonical.canLinkTo(endpoint)
+                    && canonical.linkedPositions().contains(origin)) {
+                result.add(peerOrigin);
             }
         }
 
         // 2. Horizontal-adjacent auto-connection for compatible endpoints.
         if (endpoint.singleHost()) {
-            if (endpoint.linkedPositions().isEmpty()) {
+            if (!hasActiveExplicitLink(origin, endpoint, isLoaded, lookup)) {
                 BlockPos unique = uniqueAdjacentCompatible(origin, endpoint, lookup);
                 if (unique != null) result.add(unique);
             }
             return List.copyOf(result);
         }
 
-        for (Direction dir : Direction.Plane.HORIZONTAL) {
-            BlockPos adjPos = origin.relative(dir).immutable();
-            if (result.contains(adjPos)) continue;
-            var peer = lookup.apply(adjPos);
-            if (peer == null || !endpoint.canLinkTo(peer) || !peer.canLinkTo(endpoint)) continue;
-            if (peer.singleHost()) {
-                if (peer.linkedPositions().isEmpty()
-                        && origin.equals(uniqueAdjacentCompatible(adjPos, peer, lookup))) {
-                    result.add(adjPos);
+        for (BlockPos port : ports(origin, endpoint)) {
+            for (Direction dir : Direction.Plane.HORIZONTAL) {
+                BlockPos adjPos = port.relative(dir).immutable();
+                var peer = lookup.apply(adjPos);
+                if (peer == null) continue;
+                BlockPos peerOrigin = peer.wireOrigin(adjPos).immutable();
+                if (peerOrigin.equals(origin) || result.contains(peerOrigin)) continue;
+                var canonical = peerOrigin.equals(adjPos) ? peer : lookup.apply(peerOrigin);
+                if (canonical == null) canonical = peer;
+                if (!endpoint.canLinkTo(canonical) || !canonical.canLinkTo(endpoint)) continue;
+                if (canonical.singleHost()) {
+                    if (!hasActiveExplicitLink(peerOrigin, canonical, isLoaded, lookup)
+                            && origin.equals(uniqueAdjacentCompatible(peerOrigin, canonical, lookup))) {
+                        result.add(peerOrigin);
+                    }
+                } else {
+                    result.add(peerOrigin);
                 }
-            } else {
-                result.add(adjPos);
             }
         }
         return List.copyOf(result);
     }
 
     private static BlockPos uniqueAdjacentCompatible(
-            BlockPos self,
+            BlockPos origin,
             DeviceLinkEndpoint endpoint,
             Function<BlockPos, DeviceLinkEndpoint> lookup) {
-        var matches = new ArrayList<BlockPos>(4);
-        for (Direction dir : Direction.Plane.HORIZONTAL) {
-            BlockPos adjPos = self.relative(dir).immutable();
-            var peer = lookup.apply(adjPos);
-            if (peer != null && endpoint.canLinkTo(peer) && peer.canLinkTo(endpoint)) {
-                matches.add(adjPos);
+        var matches = new LinkedHashSet<BlockPos>(4);
+        for (BlockPos port : ports(origin, endpoint)) {
+            for (Direction dir : Direction.Plane.HORIZONTAL) {
+                BlockPos adjPos = port.relative(dir).immutable();
+                var peer = lookup.apply(adjPos);
+                if (peer == null) continue;
+                BlockPos peerOrigin = peer.wireOrigin(adjPos).immutable();
+                if (peerOrigin.equals(origin)) continue;
+                var canonical = peerOrigin.equals(adjPos) ? peer : lookup.apply(peerOrigin);
+                if (canonical == null) canonical = peer;
+                if (endpoint.canLinkTo(canonical) && canonical.canLinkTo(endpoint)) {
+                    matches.add(peerOrigin);
+                }
             }
         }
-        return matches.size() == 1 ? matches.getFirst() : null;
+        return matches.size() == 1 ? matches.iterator().next() : null;
     }
 }

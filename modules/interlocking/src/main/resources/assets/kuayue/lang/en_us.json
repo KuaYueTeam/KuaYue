@@ -1,6 +1,12 @@
 {
+  "item.kuayue.signal_wire": "Signal Wire",
+  "item.kuayue.electrician_pliers": "Electrician’s Pliers",
   "block.kuayue.interface_cabinet_6502": "6502 Interface Cabinet",
   "item.kuayue.interface_cabinet_6502": "6502 Interface Cabinet",
   "block.kuayue.cbi_interlocking": "CBI Interlocking Machine",
-  "item.kuayue.cbi_interlocking": "CBI Interlocking Machine"
+  "item.kuayue.cbi_interlocking": "CBI Interlocking Machine",
+  "item.kuayue.signal_wire.hint": "Use on two devices to connect. Sneak-use to cancel.",
+  "item.kuayue.electrician_pliers.hint": "Use to cut the selected wire. Adjacent contacts stay connected.",
+  "item.kuayue.signal_wire.locate": "Scroll to select a peer. Sneak-use to track or release.",
+  "item.kuayue.signal_wire.pending": "Wiring from  %s"
 }

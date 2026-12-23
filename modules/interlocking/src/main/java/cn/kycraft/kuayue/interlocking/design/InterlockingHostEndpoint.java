@@ -29,9 +29,19 @@ public interface InterlockingHostEndpoint {
         }
     }
 
+    /** Identity of the running installation, which may change without replacing the block. */
+    default InterlockingHostEndpoint currentInstallation() {
+        return this;
+    }
+
     UUID hostId();
 
     String hostName();
+
+    /** Local name for messages to a train. A hardware label can include cabinet coordinates. */
+    default String stationName(String area) {
+        return hostName();
+    }
 
     String hostKind();
 
@@ -58,6 +68,11 @@ public interface InterlockingHostEndpoint {
     }
 
     StationTelemetrySnapshot telemetrySnapshot();
+
+    /** Rack-confirmed maintained input for a descriptor returned by availablePorts(). */
+    default boolean latched(PortBindingDescriptor binding) {
+        return false;
+    }
 
     ActionResult pressPort(UUID clientSourceId, StandardPortId port, long now, boolean confirmed);
 

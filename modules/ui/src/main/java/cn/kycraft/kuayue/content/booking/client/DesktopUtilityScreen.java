@@ -1089,10 +1089,17 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             actions.add(item("刷新", () -> mutate(files::reload)));
             if (selectedEntries.size() == 1 && isUsbFile(row)) {
                 String path = row.content();
+                if (path.endsWith(".cbi_screen")) actions.add(item("车务终端选用", () -> os.timetable("usb_board",path)));
+                if (path.endsWith(".ky_timetable")) actions.add(item("导入调度中心", () -> os.timetable("import",path)));
                 actions.add(item("复制到电脑 (C:)", () -> { os.usbCopyIn(path); notice = "正在从 U 盘拷入 " + path; }));
                 actions.add(item("从 U 盘删除", () -> { os.usbDelete(path); notice = "正在从 U 盘删除 " + path; }));
             } else if (selectedEntries.size() == 1 && isPcVfsFile(row)) {
                 String path = row.content();
+                if (path.endsWith(".cbi_screen")) actions.add(item("车务终端选用", () -> os.timetable("board",path)));
+                if (path.equals("运行图/列车运行图.json")) {
+                    actions.add(item("发布到调度中心", () -> os.timetable("publish",path)));
+                    actions.add(item("导出发布包",files.usbPresent() ? () -> os.timetable("package",path) : null));
+                }
                 actions.add(item("发送到 U 盘 (E:)", files.usbPresent()
                         ? () -> { os.usbCopyOut(path); notice = "正在发送到 U 盘 " + path; }
                         : null));

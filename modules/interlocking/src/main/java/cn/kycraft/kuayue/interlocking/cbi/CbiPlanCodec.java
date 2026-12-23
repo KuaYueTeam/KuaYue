@@ -46,16 +46,20 @@ public final class CbiPlanCodec {
     private CbiPlanCodec() {}
 
     public static String pathFor(String name) {
-        if (name == null
-                || name.isBlank()
-                || name.length() > 60
-                || name.contains("/")
-                || name.contains("\\")
-                || name.contains("..")) {
+        if (name == null) {
+            throw new IllegalArgumentException("无效的 CBI 计划文件名: null");
+        }
+        String base =
+                name.endsWith(FILE_EXTENSION)
+                        ? name.substring(0, name.length() - FILE_EXTENSION.length())
+                        : name;
+        if (base.isBlank()
+                || base.length() > 55
+                || !base.matches("[\\p{L}\\p{N}_（）() ·-]+")
+                || !base.equals(base.strip())) {
             throw new IllegalArgumentException("无效的 CBI 计划文件名: " + name);
         }
-        String file = name.endsWith(FILE_EXTENSION) ? name : name + FILE_EXTENSION;
-        return PLANS_DIR + "/" + file;
+        return PLANS_DIR + "/" + base + FILE_EXTENSION;
     }
 
     public static String writeToVolume(WorkVolume volume, String name, CbiPlan plan)

@@ -115,6 +115,26 @@ class DeviceLinksTest {
     }
 
     @Test
+    void signalWireIsIdempotentAndCuttingRestoresAutomaticContact() {
+        var pc = new FakeEndpoint(Role.COMPUTER, BlockPos.ZERO);
+        var printer = new FakeEndpoint(Role.PRINTER, pc.pos.east());
+        var other = new FakeEndpoint(Role.COMPUTER, pc.pos.west(3));
+        var world = java.util.Map.of(pc.pos, pc, printer.pos, printer, other.pos, other);
+        assertEquals(List.of(printer.pos), DeviceLinks.connectedPositions(pc.pos, pc, world::get));
+        assertEquals(Outcome.LINKED, DeviceLinks.connect(pc.pos, pc, printer.pos, printer).outcome());
+        assertEquals(Outcome.LINKED, DeviceLinks.connect(printer.pos, printer, pc.pos, pc).outcome());
+        assertEquals(Outcome.REJECTED, DeviceLinks.connect(other.pos, other, printer.pos, printer).outcome());
+        assertEquals(Set.of(printer.pos), pc.links);
+        assertEquals(Set.of(pc.pos), printer.links);
+        assertTrue(other.links.isEmpty());
+
+        pc.unlink(printer.pos);
+        printer.unlink(pc.pos);
+        assertEquals(List.of(printer.pos), DeviceLinks.connectedPositions(pc.pos, pc, world::get));
+        assertEquals(List.of(pc.pos), DeviceLinks.connectedPositions(printer.pos, printer, world::get));
+    }
+
+    @Test
     void rejectsIllegalRolePairsAndSelfLinks() {
         var pcA = new FakeEndpoint(Role.COMPUTER, new BlockPos(1, 64, 1));
         var pcB = new FakeEndpoint(Role.COMPUTER, new BlockPos(2, 64, 1));
@@ -183,5 +203,123 @@ class DeviceLinksTest {
                 DeviceLinks.connectedPositions(printerAdj.pos, printerAdj, world::get));
         assertTrue(DeviceLinks.connectedPositions(pcB.pos, pcB, world::get).contains(printerAdj.pos));
         assertFalse(DeviceLinks.connectedPositions(pcA.pos, pcA, world::get).contains(printerAdj.pos));
+    }
+
+    @Test
+    void connectChecksCompatibilityBeforeOccupancy() {
+        var pc = new FakeEndpoint(Role.COMPUTER, new BlockPos(0, 64, 0));
+        var printer = new FakeEndpoint(Role.PRINTER, new BlockPos(5, 64, 0));
+        var reader = new FakeEndpoint(Role.CARD_READER, new BlockPos(8, 64, 0));
+        assertEquals(Outcome.LINKED, DeviceLinks.connect(pc.pos, pc, printer.pos, printer).outcome());
+
+        var incompatible = DeviceLinks.connect(printer.pos, printer, reader.pos, reader);
+        assertEquals(Outcome.REJECTED, incompatible.outcome());
+        assertTrue(incompatible.message().startsWith("无法连接 "), incompatible.message());
+    }
+
+    @Test
+    void staleSingleHostLinkIsPrunedWhenLoadedAndPreservedWhenUnloaded() {
+        var world = new java.util.HashMap<BlockPos, DeviceLinkEndpoint>();
+        var oldPc = new FakeEndpoint(Role.COMPUTER, new BlockPos(100, 64, 0));
+        var newPc = new FakeEndpoint(Role.COMPUTER, new BlockPos(0, 64, 0));
+        var printer = new FakeEndpoint(Role.PRINTER, new BlockPos(1, 64, 0));
+        world.put(newPc.pos, newPc);
+        world.put(printer.pos, printer);
+        // Printer still holds a stale link to oldPc, which was removed while printer was unloaded.
+        printer.links.add(oldPc.pos);
+
+        // When oldPc's chunk is unloaded, printer stays occupied and does not auto-connect or rebind.
+        java.util.function.Predicate<BlockPos> oldUnloaded = pos -> !pos.equals(oldPc.pos);
+        assertTrue(
+                DeviceLinks.connectedPositions(printer.pos, printer, oldUnloaded, world::get).isEmpty());
+        assertTrue(DeviceLinks.connectedPositions(newPc.pos, newPc, oldUnloaded, world::get).isEmpty());
+        assertEquals(
+                Outcome.REJECTED,
+                DeviceLinks.connect(newPc.pos, newPc, printer.pos, printer, oldUnloaded, world::get)
+                        .outcome());
+        assertEquals(Set.of(oldPc.pos), printer.links);
+
+        // Once oldPc's chunk is loaded and oldPc is gone, printer recovers adjacent auto-connect
+        // and connect() prunes the stale link cleanly.
+        assertEquals(
+                List.of(newPc.pos),
+                DeviceLinks.connectedPositions(printer.pos, printer, pos -> true, world::get));
+        assertEquals(
+                List.of(printer.pos),
+                DeviceLinks.connectedPositions(newPc.pos, newPc, pos -> true, world::get));
+        var linked =
+                DeviceLinks.connect(newPc.pos, newPc, printer.pos, printer, pos -> true, world::get);
+        assertEquals(Outcome.LINKED, linked.outcome());
+        assertEquals(Set.of(newPc.pos), printer.links);
+        assertEquals(Set.of(printer.pos), newPc.links);
+    }
+
+    @Test
+    void tallDeviceDiscoversAdjacentPeersOnBothHalvesAndNormalizesOrigin() {
+        var base = new BlockPos(10, 64, 10);
+        var upper = base.above();
+        var lowerPc = new FakeEndpoint(Role.COMPUTER, base.east());
+        var upperPc = new FakeEndpoint(Role.COMPUTER, upper.west());
+        var rackLinks = new LinkedHashSet<BlockPos>();
+        DeviceLinkEndpoint tallRack =
+                new DeviceLinkEndpoint() {
+                    @Override
+                    public BlockPos wireOrigin(BlockPos hit) {
+                        return base;
+                    }
+
+                    @Override
+                    public BlockPos wireUpper(BlockPos origin) {
+                        return origin.above();
+                    }
+
+                    @Override
+                    public Role linkRole() {
+                        return Role.SERVER_RACK;
+                    }
+
+                    @Override
+                    public String linkLabel() {
+                        return "机柜";
+                    }
+
+                    @Override
+                    public boolean canLinkTo(DeviceLinkEndpoint other) {
+                        return other != null && other.linkRole() == Role.COMPUTER;
+                    }
+
+                    @Override
+                    public boolean toggleLink(BlockPos otherPos, DeviceLinkEndpoint other) {
+                        if (rackLinks.remove(otherPos)) return false;
+                        rackLinks.add(otherPos.immutable());
+                        return true;
+                    }
+
+                    @Override
+                    public void unlink(BlockPos otherPos) {
+                        rackLinks.remove(otherPos);
+                    }
+
+                    @Override
+                    public Collection<BlockPos> linkedPositions() {
+                        return List.copyOf(rackLinks);
+                    }
+                };
+        var world =
+                java.util.Map.<BlockPos, DeviceLinkEndpoint>of(
+                        base, tallRack,
+                        upper, tallRack,
+                        lowerPc.pos, lowerPc,
+                        upperPc.pos, upperPc);
+
+        assertEquals(
+                List.of(lowerPc.pos, upperPc.pos),
+                DeviceLinks.connectedPositions(base, tallRack, world::get));
+        assertEquals(
+                List.of(base),
+                DeviceLinks.connectedPositions(lowerPc.pos, lowerPc, world::get));
+        assertEquals(
+                List.of(base),
+                DeviceLinks.connectedPositions(upperPc.pos, upperPc, world::get));
     }
 }

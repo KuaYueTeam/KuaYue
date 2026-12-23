@@ -1,8 +1,12 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.radio.FunctionalNumbers;
+import cn.kycraft.kuayue.radio.GsmNetwork;
+import cn.kycraft.kuayue.radio.RadioDispatch;
+
 import java.util.*;
 
-/** CIR menu preview. Settings follow Century Oriental V2.1; no radio or network I/O. */
+/** CIR control and display session. The live radio port is never serialized. */
 public final class CirSession {
     public enum Page {
         MAIN,
@@ -10,6 +14,8 @@ public final class CirSession {
         PASSWORD,
         MAINTENANCE,
         REGISTRATION,
+        TRACTION,
+        DEREGISTRATION,
         BUREAUS,
         LINES,
         DIRECTORY,
@@ -36,7 +42,22 @@ public final class CirSession {
         END_NUMBER
     }
 
-    public record View(Page page, int focus, List<String> values, String message, int flags) {
+    public record Radio(
+            boolean power,
+            String number,
+            boolean online,
+            String registration,
+            String status,
+            String role,
+            String tfn,
+            String efn,
+            List<String> channels,
+            int start,
+            int count,
+            CirInbox.Display inbox) {}
+
+    public record View(
+            Page page, int focus, List<String> values, String message, int flags, Radio radio) {
         public View {
             values = List.copyOf(values);
         }
@@ -46,6 +67,8 @@ public final class CirSession {
         }
     }
 
+    public static final List<String> TRACTION = List.of("本务机", "补机1", "补机2", "补机3", "补机4");
+    public static final List<String> BUREAUS = List.of("自动", "GSM-R");
     public static final List<String> SETTINGS =
             List.of(
                     "车次功能号注册",
@@ -90,19 +113,14 @@ public final class CirSession {
             List.of("调度命令", "行车凭证", "调车作业单", "进路预告", "发送的报警信息", "接收的报警信息", "其他信息");
     public static final List<String> DEPOT =
             List.of("自检", "GPRS数据", "450MHz数据", "450MHz同频通信", "450MHz异频通信", "GSM-R通话", "退出库检状态");
-    // Only two bureaus and this first Beijing page are visible in the cited original figure.
-    public static final List<String> BUREAUS = List.of("自动", "太原铁路局", "北京铁路局");
-    public static final List<String> LINES =
-            List.of(
-                    "GSM-R线路",
-                    "大秦线AC制式",
-                    "北同蒲同频C制式",
-                    "北同蒲异频B2制式",
-                    "京山线B1制式VI频组",
-                    "京秦线B1制式II频组",
-                    "B1制式IV频组 457.825MHz",
-                    "B1制式V频组 457.925MHz",
-                    "B2制式IV频组 457.825MHz");
+    private int channel = GsmNetwork.DEFAULT, role = 1;
+    private boolean latest;
+    private boolean showNew;
+    private transient List<GsmNetwork.Channel> discovered;
+    private boolean power = true, registered;
+    private CirInbox inbox = new CirInbox();
+    private transient GsmNetwork.Port port;
+    private transient boolean conflict, engineConflict;
     private Page page = Page.MAIN;
     private int focus, adjust = -1, speaker = 4, handset = 2, brightness = 3, recordType, bureau;
     private Page maintenanceParent = Page.MAINTENANCE;
@@ -110,7 +128,7 @@ public final class CirSession {
     private int endNumber;
     private int depotType;
     private final String[] address = {"", "", "", ""};
-    private String input = "", message = "", train = "", loco = "", section = "自动";
+    private String input = "", message = "", train = "", loco = "";
 
     public View view() {
         return new View(
@@ -118,9 +136,9 @@ public final class CirSession {
                 focus,
                 List.of(
                         input,
-                        train,
+                        registered ? train : "",
                         loco,
-                        section,
+                        port == null ? "--" : port.channelName(),
                         "" + speaker,
                         "" + handset,
                         "" + brightness,
@@ -134,20 +152,270 @@ public final class CirSession {
                         "" + depotType,
                         "" + endNumber),
                 message,
-                ((adjust + 1) << 1));
+                ((adjust + 1) << 1),
+                radio());
+    }
+
+    boolean powered() {
+        return power;
+    }
+
+    int channel() {
+        return channel;
+    }
+
+    private boolean gsm() {
+        return port != null && port.channelExists();
+    }
+
+    private void discover() {
+        open(Page.LINES);
+        discovered = port == null ? List.of() : port.discover();
+        for (int i = 0; i < discovered.size(); i++)
+            if (discovered.get(i).id() == channel) focus = i;
+    }
+
+    void tune(int index) {
+        if (page != Page.LINES
+                || discovered == null
+                || index < 0
+                || index >= discovered.size()
+                || !message.isEmpty()) return;
+        int selected = discovered.get(index).id();
+        if (port == null || !port.tune(selected)) {
+            discover();
+            message = "频道不可用，请重新选线";
+            return;
+        }
+        if (channel != selected) {
+            channel = selected;
+            train = "";
+            registered = false;
+            conflict = false;
+        }
+        open(Page.MAIN);
+    }
+
+    private void chooseLine(String key) {
+        if (discovered == null || key.equals("switch")) {
+            discover();
+            return;
+        }
+        if (discovered.isEmpty()) return;
+        int delta =
+                switch (key) {
+                    case "left" -> -9;
+                    case "right" -> 9;
+                    case "up" -> -1;
+                    case "down" -> 1;
+                    default -> 0;
+                };
+        focus = Math.clamp(focus + delta, 0, discovered.size() - 1);
+        if (key.matches("[1-9]")) tune(focus / 9 * 9 + Integer.parseInt(key) - 1);
+        if (key.equals("confirm")) tune(focus);
+    }
+
+    void network(GsmNetwork.Port link) {
+        port = link;
+        conflict = false;
+        if (port == null) return;
+        if (page == Page.LINES && discovered == null) discover();
+        engineConflict = false;
+        if (!power || !gsm() || !port.available()) return;
+        if (!loco.isEmpty() && !loco.equals(port.engine()))
+            engineConflict = !port.registerEngine(loco);
+        if (registered && !train.isEmpty() && !train.equals(port.train()) && !engineConflict)
+            conflict = !port.registerTrain(train, role);
+    }
+
+    private Radio radio() {
+        boolean online = power && gsm() && port != null && port.available();
+        String active = online ? port.train() : "";
+        String status =
+                !power
+                        ? "已关机"
+                        : port == null
+                                ? "未入网"
+                                : !gsm()
+                                        ? "频道已删除，请选线"
+                                        : !online
+                                                ? "无覆盖"
+                                                : engineConflict
+                                                        ? "机车功能号冲突"
+                                                        : conflict
+                                                                ? "车次号冲突"
+                                                                : active.isEmpty()
+                                                                        ? "已入网 · 未注册"
+                                                                        : "已注册 " + active;
+        int driver = page == Page.TRACTION ? focus + 1 : role;
+        int start = focus / 9 * 9;
+        var rows =
+                page == Page.LINES && discovered != null
+                        ? discovered
+                        : List.<GsmNetwork.Channel>of();
+        var names =
+                rows.stream()
+                        .skip(start)
+                        .limit(9)
+                        .map(c -> (c.id() == channel ? "● " : "") + c.name())
+                        .toList();
+        return new Radio(
+                power,
+                port == null ? "" : port.number(),
+                online,
+                active,
+                status,
+                driver == 1 ? "本务" : "补机" + (driver - 1),
+                active.isEmpty() ? "--" : FunctionalNumbers.train(active, role),
+                !online || port.engine().isEmpty() ? "--" : FunctionalNumbers.engine(port.engine()),
+                names,
+                start,
+                rows.size(),
+                inbox.display(page, recordType, focus));
+    }
+
+    boolean received(RadioDispatch.Document doc) { return inbox.contains(doc.id()); }
+
+    boolean receive(RadioDispatch.Document doc) {
+        if (!power
+                || !gsm()
+                || !registered
+                || !train.equals(doc.train())
+                || !doc.engine().isBlank() && !doc.engine().equalsIgnoreCase(loco)
+                || !inbox.store(doc)) return false;
+        showNew = true;
+        return true;
+    }
+
+    boolean present() {
+        if (!power || !showNew) return false;
+        // A new arrival supersedes the display only. The previous document can still be
+        // resumed and signed from history. Never cycle back through unread items on a keypress.
+        message = "";
+        return latest(false);
+    }
+
+    private boolean latest(boolean unread) {
+        int type = inbox.latestType(unread);
+        if (type < 0) return false;
+        int index = inbox.latestIndex(type, unread);
+        if (!inbox.open(type, index)) return false;
+        recordType = type;
+        page = Page.DOCUMENT;
+        focus = index;
+        adjust = -1;
+        input = "";
+        latest = true;
+        showNew = false;
+        return true;
+    }
+
+    private void register() {
+        if (input.isBlank()) {
+            message = "请输入车次号";
+            return;
+        }
+        if (FunctionalNumbers.train(input, 1).isEmpty()) {
+            message = "请核对车次字头和 1 至 5 位数字";
+            return;
+        }
+        if (!radio().online()) {
+            message = "未入网，未进行网络注册";
+            return;
+        }
+        if (engineConflict) {
+            message = "请先核对机车功能号";
+            return;
+        }
+        if (page == Page.REGISTRATION) {
+            page = Page.TRACTION;
+            focus = 0;
+            return;
+        }
+        int editRole = focus + 1;
+        if (!port.registerTrain(input, editRole)) {
+            message = "该身份车次功能号已被占用";
+            return;
+        }
+        role = editRole;
+        train = input;
+        registered = true;
+        conflict = false;
+        open(Page.MAIN);
+    }
+
+    private void logout() {
+        if (port != null) port.registerTrain("", 1);
+        train = "";
+        registered = false;
+        conflict = false;
+        open(Page.MAIN);
+    }
+
+    private void document(String key, String signer) {
+        if (key.equals("left") || key.equals("up")) inbox.turn(-1);
+        else if (key.equals("right") || key.equals("down")) inbox.turn(1);
+        else if (key.equals("confirm")) {
+            if (inbox.isSigned()) {
+                back();
+                return;
+            }
+            var doc = inbox.signable();
+            if (doc == null) {
+                message = "请阅读完再签收";
+                return;
+            }
+            if (signer.isBlank() || !RadioDispatch.sign(port, doc, signer)) {
+                message = "签收失败，请核对车次和通信链路";
+                return;
+            }
+            inbox.signed();
+            message = "签收回执已送达";
+        }
+    }
+
+    private void records(String key) {
+        if (key.equals("up") || key.equals("down"))
+            focus = inbox.move(recordType, focus + (key.equals("up") ? -1 : 1));
+        if (key.equals("left") || key.equals("right"))
+            focus = inbox.move(recordType, focus + (key.equals("left") ? -9 : 9));
+        if (key.equals("confirm")) {
+            if (!inbox.open(recordType, focus)) {
+                message = "暂无记录";
+                return;
+            }
+            page = Page.DOCUMENT;
+        }
+    }
+
+    void chooseMenu(int index) {
+        if (!power || !message.isEmpty() || index < 0 || index >= entries(page).size()) return;
+        focus(index);
+        activate();
+    }
+
+    void chooseRecord(int index) {
+        if (power
+                && page == Page.RECORDS
+                && message.isEmpty()
+                && index >= 0
+                && inbox.move(recordType, index) == index) {
+            focus = index;
+            records("confirm");
+        }
     }
 
     public static List<String> entries(Page page) {
         return switch (page) {
             case SETTINGS -> SETTINGS;
+            case TRACTION -> TRACTION;
+            case BUREAUS -> BUREAUS;
             case MAINTENANCE -> MAINTENANCE;
             case MAINTENANCE_2 -> MAINTENANCE_2;
             case MAINTENANCE_3 -> MAINTENANCE_3;
             case FUNCTIONS -> FUNCTIONS;
             case END_NUMBER -> END_NUMBERS;
             case QUERY -> QUERY;
-            case BUREAUS -> BUREAUS;
-            case LINES -> LINES;
             case DEPOT -> DEPOT;
             default -> List.of();
         };
@@ -169,6 +437,8 @@ public final class CirSession {
     }
 
     private void open(Page next) {
+        if (page == Page.DOCUMENT) inbox.close();
+        latest = false;
         page = next;
         focus = 0;
         adjust = -1;
@@ -177,43 +447,85 @@ public final class CirSession {
     }
 
     private void back() {
+        if (page == Page.TRACTION) {
+            page = Page.REGISTRATION;
+            focus = 0;
+            return;
+        }
         Page parent =
                 switch (page) {
                     case MAINTENANCE,
-                                    MAINTENANCE_2,
-                                    MAINTENANCE_3,
-                                    PASSWORD,
-                                    REGISTRATION,
-                                    TAIL_ID,
-                                    BUREAUS,
-                                    DIRECTORY,
-                                    SIGNAL,
-                                    DEPOT ->
+                            MAINTENANCE_2,
+                            MAINTENANCE_3,
+                            PASSWORD,
+                            REGISTRATION,
+                            DEREGISTRATION,
+                            TAIL_ID,
+                            BUREAUS,
+                            DIRECTORY,
+                            SIGNAL,
+                            DEPOT ->
                             Page.SETTINGS;
                     case LINES -> Page.BUREAUS;
                     case LOCOMOTIVE,
-                                    FORWARD_NUMBER,
-                                    NETWORK,
-                                    VBS,
-                                    VGCS,
-                                    SYSTEM_INFO,
-                                    ADJUST,
-                                    VERSION,
-                                    FUNCTIONS,
-                                    END_NUMBER ->
+                            FORWARD_NUMBER,
+                            NETWORK,
+                            VBS,
+                            VGCS,
+                            SYSTEM_INFO,
+                            ADJUST,
+                            VERSION,
+                            FUNCTIONS,
+                            END_NUMBER ->
                             maintenanceParent;
                     case STATUS -> Page.SETTINGS;
                     case RECORDS -> Page.QUERY;
-                    case DOCUMENT -> Page.RECORDS;
+                    case DOCUMENT -> latest ? Page.MAIN : Page.RECORDS;
                     case DEPOT_ADDRESS, DEPOT_RESULT -> Page.DEPOT;
                     default -> Page.MAIN;
                 };
+        int last = focus;
         open(parent);
+        if (parent == Page.RECORDS) focus = inbox.move(recordType, last);
+        if (parent == Page.QUERY) focus = recordType;
     }
 
     public void key(String key) {
+        key(key, "");
+    }
+
+    void key(String key, String signer) {
+        if (key.equals("master")) {
+            power = !power;
+            if (!power) {
+                if (port != null) port.registerTrain("", 1);
+                registered = false;
+                train = "";
+            }
+            open(Page.MAIN);
+            return;
+        }
+        if (!power) return;
         if (!message.isEmpty()) {
             if (key.equals("confirm") || key.equals("cancel")) message = "";
+            return;
+        }
+        if (page == Page.MAIN && key.equals("switch")) {
+            bureau = 1;
+            discover();
+            return;
+        }
+        if (page == Page.MAIN && key.equals("screen")) {
+            latest(false);
+            return;
+        }
+        if (page == Page.DEREGISTRATION && key.equals("confirm")) {
+            logout();
+            return;
+        }
+        if ((page == Page.SIGNAL || page == Page.STATUS)
+                && (key.equals("left") || key.equals("right"))) {
+            open(page == Page.SIGNAL ? Page.STATUS : Page.SIGNAL);
             return;
         }
         if (key.equals("cancel")) {
@@ -232,6 +544,45 @@ public final class CirSession {
         if (key.equals("screen")) {
             open(Page.MAIN);
             return;
+        }
+        if (page == Page.DOCUMENT) {
+            document(key, signer);
+            return;
+        }
+        if (page == Page.RECORDS) {
+            records(key);
+            return;
+        }
+        if (page == Page.LINES) {
+            chooseLine(key);
+            return;
+        }
+        if (page == Page.REGISTRATION) {
+            if (key.equals("right") && input.length() == 1 && Character.isLetter(input.charAt(0))) {
+                input += "G";
+                return;
+            }
+            if (key.equals("confirm")) {
+                register();
+                return;
+            }
+            if (key.equals("star")) {
+                String letters = "GDCZTKYXSLQHPABEFIJMNORUVW";
+                if (input.isEmpty()) input = "G";
+                else if (input.equals("0")) input = "0G";
+                else if (input.length() <= 2
+                        && Character.isLetter(input.charAt(input.length() - 1)))
+                    input =
+                            input.substring(0, input.length() - 1)
+                                    + letters.charAt(
+                                            (letters.indexOf(input.charAt(input.length() - 1)) + 1)
+                                                    % letters.length());
+                return;
+            }
+            if (key.matches("[A-Z]") && input.length() < 16) {
+                input += key;
+                return;
+            }
         }
         if (isMaintenance(page) && (key.equals("left") || key.equals("right"))) {
             int current = maintenanceIndex(page);
@@ -277,15 +628,35 @@ public final class CirSession {
                 input = input.substring(0, input.length() - 1);
             else if (key.equals("confirm")) {
                 if (page == Page.PASSWORD) {
+                    if (port != null && !input.equals("123456")) {
+                        message = "密码输入错误";
+                        input = "";
+                        return;
+                    }
                     open(Page.MAINTENANCE);
-                    message = "界面预览：未执行设备鉴权";
+                    if (port == null) message = "界面预览：未执行设备鉴权";
 
                 } else if (input.isEmpty()) message = "请输入号码";
                 else {
-                    if (page == Page.REGISTRATION) train = input;
-                    if (page == Page.LOCOMOTIVE) loco = input;
+                    if (page == Page.LOCOMOTIVE) {
+                        if (input.length() < 4) {
+                            message = "请输入三位车型编码和机车编号";
+                            return;
+                        }
+                        String engine =
+                                FunctionalNumbers.engineId(
+                                        input.substring(0, 3), input.substring(3));
+                        if (port != null && port.available() && !port.registerEngine(engine)) {
+                            message = "机车功能号注册失败，原号码保留";
+                            return;
+                        }
+                        loco = engine;
+                        open(maintenanceParent);
+                        message = port != null && port.available() ? "机车功能号已注册" : "已保存，入网后注册";
+                        return;
+                    }
                     if (page == Page.TAIL_ID) tailId = input;
-                    message = "号码仅保存在本次界面，未进行网络注册";
+                    message = page == Page.FORWARD_NUMBER ? "未接入呼叫转移" : "列尾 ID 已保存，未进行网络注册";
                 }
             }
             return;
@@ -310,23 +681,18 @@ public final class CirSession {
                     activate();
                 }
             } else if (key.equals("confirm")) activate();
-            else if (page == Page.LINES && (key.equals("left") || key.equals("right")))
-                message = "原始资料仅提供此页线路；未加载游戏线路库";
-            return;
-        }
-        if (page == Page.RECORDS && key.equals("confirm")) {
-            open(Page.DOCUMENT);
+
             return;
         }
         if (page == Page.MAIN || key.equals("print") || key.equals("call") || key.equals("tail"))
-            message = "未接入通信或列尾设备，未发送指令";
+            message = "该功能未接入，未发送指令";
     }
 
     private void activate() {
         switch (page) {
             case SETTINGS -> {
                 switch (focus) {
-                    case 0 -> open(Page.REGISTRATION);
+                    case 0 -> open(registered ? Page.DEREGISTRATION : Page.REGISTRATION);
                     case 1 -> open(Page.BUREAUS);
                     case 2 -> open(Page.DIRECTORY);
                     case 3, 4, 8 -> adjust = focus;
@@ -334,6 +700,19 @@ public final class CirSession {
                     case 6 -> open(Page.PASSWORD);
                     case 7 -> open(Page.SIGNAL);
                     case 9 -> open(Page.DEPOT);
+                }
+            }
+            case TRACTION -> register();
+            case BUREAUS -> {
+                bureau = focus;
+                discover();
+                if (bureau == 0) {
+                    for (int i = 0; i < discovered.size(); i++)
+                        if (discovered.get(i).id() == GsmNetwork.DEFAULT) {
+                            tune(i);
+                            return;
+                        }
+                    message = "未发现全路频道";
                 }
             }
             case MAINTENANCE, MAINTENANCE_2, MAINTENANCE_3 -> {
@@ -350,18 +729,6 @@ public final class CirSession {
             case QUERY -> {
                 recordType = focus;
                 open(Page.RECORDS);
-            }
-            case BUREAUS -> {
-                bureau = focus;
-                if (focus == 0) {
-                    section = "自动";
-                    open(Page.MAIN);
-                } else if (focus == 2) open(Page.LINES);
-                else message = "资料中未展示太原局线路页，未加载游戏线路库";
-            }
-            case LINES -> {
-                section = LINES.get(focus);
-                open(Page.MAIN);
             }
             case DEPOT -> {
                 depotType = focus;

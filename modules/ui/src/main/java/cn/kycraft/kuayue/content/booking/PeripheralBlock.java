@@ -74,7 +74,7 @@ final class PeripheralBlock extends HorizontalDirectionalBlock implements Entity
             } else {
                 var host = device.linkedHost();
                 player.displayClientMessage(Component.literal(host == null
-                        ? "请用数据连接线缆连接至电脑"
+                        ? "请用信号线连接至电脑"
                         : "已连接电脑 " + host.getBlockPos().toShortString() + " · 请插入 LKJ 卡"), true);
             }
         }

@@ -10,6 +10,7 @@ import cn.kycraft.kuayue.interlocking.design.StationTelemetry.SectionSnapshot;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.SignalSnapshot;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.StationTelemetrySnapshot;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.ZoneSnapshot;
+import cn.kycraft.kuayue.interlocking.dispatch.StationMonitor;
 
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 
@@ -40,15 +41,22 @@ public final class CbiOperatorPackets {
         GENERATE_TEMP_SCREEN,
         PRESS,
         LATCH,
-        COMBO
+        COMBO,
+        REPORT_TRAIN;
+
+        StationMonitor.Query query() {
+            return switch (this) {
+                case REPORT_TRAIN -> StationMonitor.Query.REPORT_TRAIN;
+                case REFRESH -> StationMonitor.Query.REFRESH;
+                case SELECT_HOST -> StationMonitor.Query.SELECT_HOST;
+                case LOAD_SCREEN -> StationMonitor.Query.LOAD_SCREEN;
+                case GENERATE_TEMP_SCREEN -> StationMonitor.Query.GENERATE_TEMP_SCREEN;
+                default -> null;
+            };
+        }
     }
 
-    public record Command(
-            int menu,
-            Op op,
-            String arg1,
-            String arg2,
-            boolean flag)
+    public record Command(int menu, Op op, long revision, String arg1, String arg2, boolean flag)
             implements CustomPacketPayload {
         public static final Type<Command> TYPE = new Type<>(COMMAND_ID);
 
@@ -66,6 +74,7 @@ public final class CbiOperatorPackets {
                                 (b, r) -> {
                                     b.writeVarInt(r.menu);
                                     b.writeEnum(r.op);
+                                    b.writeLong(r.revision);
                                     b.writeUtf(r.arg1 == null ? "" : r.arg1, 256);
                                     b.writeUtf(r.arg2 == null ? "" : r.arg2, 256);
                                     b.writeBoolean(r.flag);
@@ -74,6 +83,7 @@ public final class CbiOperatorPackets {
                                         new Command(
                                                 b.readVarInt(),
                                                 b.readEnum(Op.class),
+                                                b.readLong(),
                                                 b.readUtf(256),
                                                 b.readUtf(256),
                                                 b.readBoolean())),
@@ -84,16 +94,34 @@ public final class CbiOperatorPackets {
                                                     && p.containerMenu
                                                             instanceof ModularUIContainerMenu menu
                                                     && menu.containerId == r.menu
-                                                    && menu.uiHolder instanceof CbiOperatorMenu h
-                                                    && h.isStillValid(p)) {
-                                                h.handle(p, r);
+                                                    && menu.stillValid(p)) {
+                                                if (menu.uiHolder instanceof CbiOperatorMenu h) {
+                                                    h.handle(p, r);
+                                                } else if (r.op.query() != null
+                                                        && menu.uiHolder
+                                                                instanceof StationMonitor.Holder h
+                                                        && h.stationMonitor() != null) {
+                                                    h.stationMonitor()
+                                                            .query(
+                                                                    p,
+                                                                    r.menu,
+                                                                    r.op.query(),
+                                                                    r.arg1,
+                                                                    r.revision);
+                                                }
                                             }
                                         }));
     }
 
-    static void send(int menuId, Op op, String arg1, String arg2, boolean flag) {
+    static void send(int menuId, Op op, long revision, String arg1, String arg2, boolean flag) {
         PacketDistributor.sendToServer(
-                new Command(menuId, op, arg1 == null ? "" : arg1, arg2 == null ? "" : arg2, flag));
+                new Command(
+                        menuId,
+                        op,
+                        revision,
+                        arg1 == null ? "" : arg1,
+                        arg2 == null ? "" : arg2,
+                        flag));
     }
 
     static CompoundTag writeTelemetry(StationTelemetrySnapshot snap) {
@@ -145,6 +173,7 @@ public final class CbiOperatorPackets {
             pt.putString("SingleLocked", p.singleLocked().name());
             pt.putString("SectionLocked", p.sectionLocked().name());
             pt.putBoolean("Online", p.online());
+            pt.putBoolean("Inverted", p.inverted());
             pts.add(pt);
         }
         tag.put("Points", pts);
@@ -235,7 +264,7 @@ public final class CbiOperatorPackets {
                             readValue(pt.getString("Valid")),
                             readValue(pt.getString("SingleLocked")),
                             readValue(pt.getString("SectionLocked")),
-                            pt.getBoolean("Online")));
+                            pt.getBoolean("Online"), pt.getBoolean("Inverted")));
         }
 
         var blks = new ArrayList<BlockSnapshot>();

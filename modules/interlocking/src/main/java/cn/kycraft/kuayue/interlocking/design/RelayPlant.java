@@ -208,7 +208,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
 
     boolean link(Unit a, Unit b, boolean disconnect) {
         if (a.id.equals(b.id) || a.kind != Kind.RACK && b.kind != Kind.RACK)
-            throw new IllegalArgumentException("线束一端须接另一台组合架");
+            throw new IllegalArgumentException("信号线的一端须接组合架");
         var l = Link.of(a.id, b.id);
         boolean changed = disconnect ? links.remove(l) : links.add(l);
         if (changed) {
@@ -781,7 +781,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
                                     || b == null
                                     || a == b
                                     || a.kind() != Kind.RACK && b.kind() != Kind.RACK)
-                                throw new IllegalArgumentException("机架线束无效");
+                                throw new IllegalArgumentException("机架信号线无效");
                             plant.links.add(Link.of(a.id(), b.id()));
                         });
         var ports = tag.getCompound("Ports");

@@ -32,8 +32,6 @@ public final class TimetableDesk {
     final DeskPaint p = new DeskPaint();
     private final DiagramView graph = new DiagramView();
     private final DiagramBars bars = new DiagramBars(graph);
-    private static final DateTimeFormatter DATE_TIME =
-            DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Locale.ROOT);
     private final UIElement root = new SupersampledPanel("timetable").setFocusable(true);
     private DiagramFile.Workspace disk;
     private int width, height, ox, oy, selected = -1, first, row;
@@ -704,7 +702,7 @@ public final class TimetableDesk {
                     point,
                     drag != null
                             ? (point.arrival() ? "到 " : "发 ")
-                                    + clock(Math.floorMod(instant, DAY), true)
+                                    + dateTime(instant)
                                     + String.format(Locale.ROOT, "   %.2f km/h", average)
                             : "");
             msg =
@@ -763,7 +761,7 @@ public final class TimetableDesk {
     }
 
     String dateTime(int time) {
-        return DATE_TIME.format(firstDate().atStartOfDay().plusSeconds(time));
+        return RailwayClock.DISPLAY_SECOND.format(firstDate().atStartOfDay().plusSeconds(time));
     }
 
     private static final String[] CALL_HEADERS = {

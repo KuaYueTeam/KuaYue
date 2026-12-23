@@ -122,6 +122,14 @@ public final class ComputerNetwork {
                     player.displayClientMessage(Component.literal(program.title + " 已安装"), true);
                     return;
                 }
+                case "publish", "package", "import", "board", "usb_board" -> {
+                    boolean usb = tag.getString("Op").equals("import");
+                    var host = pc.connect(tag.getString("Op").endsWith("board") ? Software.STPC : usb?Software.DMIS_MAINT:Software.TIMETABLE);
+                    if (host == null || !host.valid(player)) throw new IllegalArgumentException("缺少对应软件");
+                    String result = Workstation.Programs.publish(player, host, tag.getString("Op"),value);
+                    if (!result.isEmpty()) show(player,pc,"update",result);
+                    return;
+                }
                 case "launch" -> {
                     var app = Software.valueOf(value);
                     var host = pc.connect(app);

@@ -4,6 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Op;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.ButtonWidget;
@@ -14,7 +15,6 @@ import cn.kycraft.kuayue.interlocking.design.StandardPorts.Role;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.SectionPort;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.SignalPort;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.ZonePort;
-import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.signal.turnout.PointMachine;
 import cn.kycraft.kuayue.interlocking.survey.Station6502Test;
 import cn.kycraft.kuayue.interlocking.survey.SurveyDocument;
@@ -380,7 +380,9 @@ class CbiScreenAndInterfaceCabinetTest {
 
         // Add a custom permission logic page (@ALLOW_OP, Op.RESULT) driven by a maintained key,
         // AND-ed in front of X LA so neither TD5 nor the interface cabinet can bypass it.
-        String allowBtnKey = cn.kycraft.kuayue.interlocking.plan.Td5Layout.elementId(area, "custom", "ALLOW_OP_BTN");
+        String allowBtnKey =
+                cn.kycraft.kuayue.interlocking.plan.Td5Layout.elementId(
+                        area, "custom", "ALLOW_OP_BTN");
         project.edits.panels
                 .get(area)
                 .elements()
@@ -585,7 +587,8 @@ class CbiScreenAndInterfaceCabinetTest {
                     (lamp, mode) -> {
                         if (!"灭".equals(mode)) commandedLit.add(lamp);
                     });
-            if (commandedLit.size() == 2 && commandedLit.stream().allMatch(l -> l.startsWith("U"))) {
+            if (commandedLit.size() == 2
+                    && commandedLit.stream().allMatch(l -> l.startsWith("U"))) {
                 break;
             }
         }
@@ -733,6 +736,17 @@ class CbiScreenAndInterfaceCabinetTest {
         assertFalse(coilUp(plant, q1, "@SJ"));
         assertTrue(coilUp(plant, q2, "@QJJ"));
         assertFalse(coilUp(plant, q2, "@SJ"));
+        assertEquals(p.name(area), cabinet.stationName(area));
+        var snapshot = cabinet.telemetrySnapshot();
+        for (var id : List.of(t1, t2)) {
+            var held =
+                    snapshot.sections().stream()
+                            .filter(s -> id.equals(s.sectionId()))
+                            .findFirst()
+                            .orElseThrow();
+            assertEquals(ON, held.locked());
+            assertEquals(OFF, held.unlocking(), "QJJ picked up on an established route");
+        }
 
         var t1Sga = new SectionPort(area, t1, Role.SGA);
         String f1Id =
@@ -780,7 +794,9 @@ class CbiScreenAndInterfaceCabinetTest {
         assertFalse(coilUp(plant, q1, "@SJ"));
 
         // 3. Red proof arrives: ZRA + t1 SGA unlocks ONLY t1; t2 remains locked.
-        p.schema(x).signalFeedback(Set.of("H")).forEach((pin, v) -> plant.sim.input(x, pin, Value.of(v)));
+        p.schema(x)
+                .signalFeedback(Set.of("H"))
+                .forEach((pin, v) -> plant.sim.input(x, pin, Value.of(v)));
         for (int t = 0; t < 4; t++) stepOnce.run();
         assertTrue(cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], true).accepted());
         for (int t = 0; t < 14; t++) stepOnce.run();

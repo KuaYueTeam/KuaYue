@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "kuayue:item/device_cable"
+    "layer0": "kuayue:item/dmis_maint_floppy"
   }
 }

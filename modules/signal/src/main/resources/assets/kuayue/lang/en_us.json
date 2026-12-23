@@ -1,4 +1,6 @@
 {
+  "block.kuayue.gsmr_terminal": "GSM-R Access Terminal",
+  "block.kuayue.gsmr_switch": "GSM-R Switch",
   "block.kuayue.terminal_box": "Interstation Terminal Box",
   "item.kuayue.line_module": "Line Module",
   "block.kuayue.signal_boundary_sign": "Signal territory marker",

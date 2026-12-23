@@ -1,4 +1,8 @@
 {
+  "block.kuayue.server_rack": "Server Rack",
+  "item.kuayue.dmis_server_disc": "DMIS Centre Installation Disc",
+  "item.kuayue.dmis_maint_floppy": "DMIS Maintenance Installation Disk",
+  "item.kuayue.stpc_floppy": "STPC Station Workstation Installation Disk",
   "item.kuayue.timetable_floppy": "Train Timetable Editor Installation Disk",
   "block.kuayue.computer": "Computer",
   "block.kuayue.ic_card_reader": "IC Card Reader",
@@ -7,7 +11,7 @@
   "item.kuayue.dmkf_floppy": "DMKF2000 Installation Disk",
   "item.kuayue.thinker_floppy": "KuaYue IC Card Manager Disk",
   "item.kuayue.design_floppy": "6502 Interlocking Design Disk",
+  "item.kuayue.dmis_floppy": "DMIS Train Dispatcher Installation Disk",
   "item.kuayue.cbi_floppy": "CBI Operator Console Disk",
-  "item.kuayue.usb_drive": "USB Flash Drive",
-  "item.kuayue.device_cable": "Device Data Cable"
+  "item.kuayue.usb_drive": "USB Flash Drive"
 }

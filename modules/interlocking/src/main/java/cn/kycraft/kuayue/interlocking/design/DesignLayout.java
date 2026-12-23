@@ -160,6 +160,11 @@ final class DesignLayout {
         attempt(() -> ask(PRINT, currentFile));
     }
 
+    void exportCbiPlan() {
+        String initial = project.sheets.isEmpty() ? "CBI联锁" : project.sheets.getFirst().name();
+        prompt("导出 CBI 联锁计划到 VFS", initial, name -> ask(EXPORT_CBI_PLAN, name));
+    }
+
     void exportCbiScreen() {
         String initial =
                 !currentFile.isBlank()
@@ -386,12 +391,13 @@ final class DesignLayout {
 
     private void ask(DesignApplication.Operation op, String name) {
         if (waiting) throw new IllegalArgumentException("正在读写工程");
-        if ((op == SAVE || op == UPDATE || op == PRINT) && project == null)
+        if ((op == SAVE || op == UPDATE || op == PRINT || op == EXPORT_CBI_PLAN) && project == null)
             throw new IllegalArgumentException("请先导入或打开工程");
         if (update != null && op != APPLY && op != CANCEL)
             throw new IllegalArgumentException("请先核对底图差异");
         if (op == SAVE) DesignFiles.path(name);
         if (op == EXPORT_CBI_SCREEN) CbiScreenCodec.path(name);
+        if (op == EXPORT_CBI_PLAN) cn.kycraft.kuayue.interlocking.cbi.CbiPlanCodec.pathFor(name);
         if (modified() && (op == IMPORT || op == OPEN)) {
             confirm("放弃当前工程未保存的修改？", () -> send(op, name));
             return;
@@ -405,7 +411,11 @@ final class DesignLayout {
 
     private void send(DesignApplication.Operation op, String name) {
         if (flow != null) flow.sync();
-        DesignMenu.request(player, op, name, op == SAVE || op == PRINT ? project.edits : null);
+        boolean sendEdits = switch (op) {
+            case SAVE, PRINT, EXPORT_CBI_PLAN, EXPORT_CBI_SCREEN -> project != null;
+            default -> false;
+        };
+        DesignMenu.request(player, op, name, sendEdits ? project.edits : null);
         waiting = true;
         status("正在读取工作盘…");
     }

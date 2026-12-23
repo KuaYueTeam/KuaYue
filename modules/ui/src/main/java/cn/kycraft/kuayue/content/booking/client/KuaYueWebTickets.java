@@ -153,7 +153,7 @@ final class KuaYueWebTickets {
             TrsSkin.rect(g, 18, y, 444, 32, TrsSkin.WHITE);
             TrsSkin.vline(g, 18, y, 32, TEAL);
             TrsSkin.text(g, font, row.number(), 27, y + 5, TEAL);
-            TrsSkin.text(g, font, row.depart() + " " + row.from() + "  →  " + row.arrive() + " " + row.to(), 82, y + 5, INK);
+            TrsSkin.text(g, font, row.departureOn(query.date()) + " " + row.from() + "  →  " + row.arrivalOn(query.date()) + " " + row.to(), 82, y + 5, INK);
             TrsSkin.text(g, font, row.duration(), 345, y + 5, INK);
             boolean bookable = false;
             for (int seat = 0; seat < SEAT_COLUMNS.size(); seat++) {

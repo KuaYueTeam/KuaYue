@@ -39,6 +39,7 @@ public final class UsbDrives {
         return created;
     }
 
+    /** Borrows the server-cached volume. ComputerDisks closes it when the server stops. */
     public static PathWorkVolume open(MinecraftServer server, ItemStack stack) {
         Objects.requireNonNull(server, "server");
         return ComputerDisks.open(server, identity(stack));

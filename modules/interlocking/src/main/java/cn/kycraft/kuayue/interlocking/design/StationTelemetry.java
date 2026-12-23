@@ -181,7 +181,15 @@ public final class StationTelemetry {
             Value valid,
             Value singleLocked,
             Value sectionLocked,
-            boolean online) {
+            boolean online,
+            boolean inverted) {
+        /** Compatibility for installations whose normal contact denotes physical normal. */
+        public PointSnapshot(String area, String forkId, String name, Set<String> groupForks,
+                PointPosition position, Value valid, Value singleLocked, Value sectionLocked,
+                boolean online) {
+            this(area, forkId, name, groupForks, position, valid, singleLocked, sectionLocked, online, false);
+        }
+
         public PointSnapshot {
             Objects.requireNonNull(area, "area");
             Objects.requireNonNull(forkId, "forkId");

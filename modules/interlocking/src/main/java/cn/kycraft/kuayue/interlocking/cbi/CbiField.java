@@ -6,6 +6,7 @@ import cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.PointPosition;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignal;
+import cn.kycraft.kuayue.interlocking.signal.Filaments;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounter;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitSegment;
@@ -107,15 +108,55 @@ public final class CbiField {
     public void rebind(Map<String, CbiPlan.Site> siteDefs, Index index) {
         rescan = false;
         missing.clear();
+        var stale = new ArrayList<String>();
+        for (var entry : bound.entrySet()) {
+            if (!siteDefs.containsKey(entry.getKey())) {
+                resetDevice(entry.getValue());
+                brightness.remove(entry.getKey());
+                stale.add(entry.getKey());
+            }
+        }
+        stale.forEach(bound::remove);
         for (var entry : siteDefs.entrySet()) {
             String key = entry.getKey();
             Object resolved = resolve(key, entry.getValue(), siteDefs, index);
+            Object previous = bound.get(key);
             if (resolved == null) {
                 missing.add(key);
+                if (previous != null) {
+                    resetDevice(previous);
+                    brightness.remove(key);
+                }
                 bound.remove(key);
             } else {
+                if (previous != null && previous != resolved) {
+                    resetDevice(previous);
+                    brightness.remove(key);
+                }
                 bound.put(key, resolved);
             }
+        }
+    }
+
+    /** Reset all bound field outputs to safe idle and clear engine field inputs on removal/replacement. */
+    public void shutdown(CbiRuntimeEngine engine) {
+        for (Object obj : bound.values()) {
+            resetDevice(obj);
+        }
+        brightness.clear();
+        bound.clear();
+        if (engine != null) {
+            engine.clearFieldInputs();
+        }
+    }
+
+    private static void resetDevice(Object obj) {
+        if (obj instanceof ConfiguredSignal signal) {
+            signal.levels(Map.of());
+        } else if (obj instanceof LogicalTurnout.Drive drive) {
+            drive.motor.command(0);
+        } else if (obj instanceof TrackCircuitSegment seg) {
+            seg.codes(Map.of());
         }
     }
 
@@ -189,6 +230,11 @@ public final class CbiField {
     public void sampleInto(CbiRuntimeEngine engine, boolean frameConnected) {
         if (!frameConnected) {
             engine.clearFieldInputs();
+            for (String id : engine.table().signals().keySet()) {
+                if (bound.get(id) instanceof ConfiguredSignal signal && !signal.levels().isEmpty())
+                    signal.levels(Map.of());
+            }
+            brightness.clear();
             return;
         }
         var table = engine.table();
@@ -238,14 +284,20 @@ public final class CbiField {
                 var levels = brightness.computeIfAbsent(sigId, k -> new LinkedHashMap<>());
                 String aspect = engine.signalAspectCommand(sigId);
                 var lit = new TreeSet<String>();
-                var desired = lampTargets(signal.configuration(), aspect);
+                var entry = table.signals().get(sigId);
+                var desired = lampTargets(entry.lamps(), aspect);
+                if (engine.isSignalCommandedOpen(sigId)
+                        && !canLightAll(signal.configuration(), signal.filaments, desired)) {
+                    engine.failSignalDrive(sigId);
+                    desired = lampTargets(entry.lamps(), CbiRuntimeEngine.stopAspectFor(entry.kind()));
+                }
                 for (var col : signal.configuration().columns()) {
                     for (var lamp : col.lamps()) {
                         if (lamp.color() == SignalConfiguration.Color.K) continue;
                         String id = lamp.id();
-                        boolean req = desired.contains(id) && signal.filaments.get(id).available();
                         int old = levels.getOrDefault(id, 0);
-                        int next = req ? Math.min(100, old + 15) : Math.max(0, old - 15);
+                        int next = desired.contains(id) ? Math.min(100, old + 15) : Math.max(0, old - 15);
+                        if (!signal.filaments.get(id).available()) next = 0;
                         levels.put(id, next);
                         if (next >= LAMP_PROVED_PERCENT) lit.add(id);
                     }
@@ -288,26 +340,36 @@ public final class CbiField {
         }
     }
 
-    private static Set<String> lampTargets(SignalConfiguration cfg, String aspect) {
-        if (cfg == null || aspect == null) return Set.of();
-        var targets = new HashSet<String>();
-        for (var col : cfg.columns()) {
-            for (var lamp : col.lamps()) {
-                String id = lamp.id();
-                boolean hit =
-                        switch (aspect) {
-                            case "H" -> id.startsWith("H");
-                            case "A" -> id.startsWith("A");
-                            case "B" -> id.startsWith("B");
-                            case "U" -> id.equals("U") || (id.startsWith("U") && targets.isEmpty());
-                            case "UU" -> id.startsWith("U");
-                            case "L" -> id.startsWith("L");
-                            case "LU" -> id.startsWith("L") || id.equals("U");
-                            case "HB" -> id.startsWith("H") || id.startsWith("B");
-                            default -> id.equals(aspect);
-                        };
-                if (hit) targets.add(id);
+    static boolean canLightAll(SignalConfiguration layout, Filaments filaments, Set<String> desired) {
+        if (desired.isEmpty()) return false;
+        for (String id : desired) {
+            if (!filaments.get(id).available()) return false;
+            boolean present = false;
+            for (var col : layout.columns()) {
+                for (var lamp : col.lamps()) {
+                    if (lamp.id().equals(id)) present = true;
+                }
             }
+            if (!present) return false;
+        }
+        return true;
+    }
+
+    /** Resolve a complete aspect against the installed, possibly numbered, lenses. */
+    static Set<String> lampTargets(List<String> installed, String aspect) {
+        if (aspect == null) return Set.of();
+        String colors = switch (aspect) {
+            case "H", "A", "B", "L", "U", "UU", "LU", "LL", "HB" -> aspect;
+            default -> "";
+        };
+        var targets = new LinkedHashSet<String>();
+        for (int i = 0; i < colors.length(); i++) {
+            String color = colors.substring(i, i + 1);
+            String lens = installed.stream()
+                    .filter(id -> id.startsWith(color) && !targets.contains(id))
+                    .findFirst().orElse(null);
+            if (lens == null) return Set.of();
+            targets.add(lens);
         }
         return targets;
     }

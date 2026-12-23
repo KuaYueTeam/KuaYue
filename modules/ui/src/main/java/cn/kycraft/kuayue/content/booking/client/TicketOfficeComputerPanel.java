@@ -168,6 +168,14 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     void request(String op, String value) { send(ComputerNetwork.header(pos, disk, op, value)); }
     void choose(String path) { request("select", path); }
 
+    // Publishing or importing can enter the railway software's login window.
+    void fileAction(String op, String path) {
+        if (awaitingMenu || inApp) return;
+        awaitingMenu = true;
+        waitTicks = 0;
+        request(op, path);
+    }
+
     void launch(KuaYueOsSession.Program app) {
         if (awaitingMenu || inApp) return;
         if (app.equals(KuaYueOsSession.SCANNER)) {

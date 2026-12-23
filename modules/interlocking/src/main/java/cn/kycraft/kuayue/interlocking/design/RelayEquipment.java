@@ -40,13 +40,14 @@ public final class RelayEquipment {
     static final Map<Kind, Cabinet> blocks = new EnumMap<>(Kind.class);
     static final Map<RelayPlan.Type, Item> relays = new EnumMap<>(RelayPlan.Type.class);
     static BlockEntityType<RelayTile> tile;
-    static Item indoor, desk, wire;
+    static Item indoor, desk, wire, pliers;
 
     static ResourceLocation id(String key) {
         return ResourceLocation.fromNamespaceAndPath("kuayue", key);
     }
 
     public static void register(IEventBus bus) {
+        bus.addListener(WirePackets::register);
         for (var key :
                 List.of(
                         "relay_rack",
@@ -56,7 +57,7 @@ public final class RelayEquipment {
             cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block", id(key));
             cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", id(key));
         }
-        for (var key : List.of("relay_blueprint", "console_blueprint", "relay_harness")) {
+        for (var key : List.of("relay_blueprint", "console_blueprint", "signal_wire", "electrician_pliers")) {
             cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", id(key));
         }
         for (var type : RelayPlan.Type.values()) {
@@ -102,7 +103,10 @@ public final class RelayEquipment {
                                                 InterfaceCabinet6502.BLOCK, new Item.Properties()));
                                 registry.register(id("relay_blueprint"), indoor = new Paper());
                                 registry.register(id("console_blueprint"), desk = new Paper());
-                                registry.register(id("relay_harness"), wire = new HandTool());
+                                registry.register(id("signal_wire"), wire = new SignalTool(false));
+                                registry.register(id("electrician_pliers"), pliers = new SignalTool(true));
+                                e.getRegistry().addAlias(id("relay_harness"), id("signal_wire"));
+                                e.getRegistry().addAlias(id("device_cable"), id("signal_wire"));
                                 for (var type : RelayPlan.Type.values()) {
                                     var item = new HandTool();
                                     relays.put(type, item);
@@ -138,7 +142,11 @@ public final class RelayEquipment {
                         blocks.values().forEach(e::accept);
                         e.accept(InterfaceCabinet6502.BLOCK);
                         relays.values().forEach(e::accept);
+                    }
+                    if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES
+                            || e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
                         e.accept(wire);
+                        e.accept(pliers);
                     }
                 });
         PlayerUIMenuType.register(RelayMenu.ID, RelayMenu::new);
@@ -288,25 +296,10 @@ public final class RelayEquipment {
         @Override
         public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext ctx) {
             var block = ctx.getLevel().getBlockState(ctx.getClickedPos()).getBlock();
-            if (ctx.getPlayer() != null) {
-                if (block instanceof Cabinet) {
-                    if (ctx.getPlayer() instanceof ServerPlayer server)
-                        RelayWorld.use(server, ctx.getClickedPos(), ctx.getClickLocation(), stack);
-                    return InteractionResult.sidedSuccess(ctx.getLevel().isClientSide);
-                }
-                if (this == wire && block instanceof InterfaceCabinet6502.CabinetBlock) {
-                    if (ctx.getPlayer() instanceof ServerPlayer server)
-                        RelayWorld.useInterfaceCabinet(server, ctx.getClickedPos(), stack);
-                    return InteractionResult.sidedSuccess(ctx.getLevel().isClientSide);
-                }
-                if (this == wire
-                        && block
-                                instanceof cn.kycraft.kuayue.interlocking.cbi.CbiEquipment
-                                        .CbiInterlockingBlock) {
-                    if (ctx.getPlayer() instanceof ServerPlayer server)
-                        RelayWorld.useCbiInterlocking(server, ctx.getClickedPos(), stack);
-                    return InteractionResult.sidedSuccess(ctx.getLevel().isClientSide);
-                }
+            if (ctx.getPlayer() != null && block instanceof Cabinet) {
+                if (ctx.getPlayer() instanceof ServerPlayer server)
+                    RelayWorld.use(server, ctx.getClickedPos(), ctx.getClickLocation(), stack);
+                return InteractionResult.sidedSuccess(ctx.getLevel().isClientSide);
             }
             return InteractionResult.PASS;
         }

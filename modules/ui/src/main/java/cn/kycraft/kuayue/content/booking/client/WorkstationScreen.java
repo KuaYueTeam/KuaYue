@@ -37,7 +37,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     private static final int ROW_Y = 97;
     private static final int ROW_H = 15;
     private static final int VISIBLE = 14;
-    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss");
+    private static final DateTimeFormatter CLOCK = RailwayClock.DISPLAY_SECOND;
     private enum View {
         PERIODS(Directory.PERIODS), CENTERS(Directory.CENTERS), PICKUP(Directory.PICKUP),
         CONTRACTS(Directory.CONTRACTS), STATIONS(Directory.STATIONS), CODES(Directory.CODES),
@@ -515,7 +515,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         for (var train : TicketOfficeModel.timetable()) {
             if (view != View.SEATS && !matches(train.number(), train.from(), train.to(), train.fares().toString())) continue;
             if (view == View.TIMETABLE) {
-                result.add(row(null, train.number(), train.from(), train.to(), train.depart(), train.arrive(), train.duration()));
+                result.add(row(null, train.number(), train.from(), train.to(), train.departureOn(day), train.arrivalOn(day), train.duration()));
                 continue;
             }
             for (var fare : train.fares()) {

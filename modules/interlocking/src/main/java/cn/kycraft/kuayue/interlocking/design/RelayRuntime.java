@@ -1470,8 +1470,12 @@ final class RelayRuntime {
             byte occ = sampleIndPage(k.indSecOccupiedPage[i], islandAllowed, frameIsl);
             byte valid = sampleIndPage(k.indSecValidPage[i], islandAllowed, frameIsl);
             byte sj = sampleIndPage(k.indSecLockedPage[i], islandAllowed, frameIsl);
-            byte unlock = sampleIndPage(k.indSecUnlockingPage[i], islandAllowed, frameIsl);
-            byte locked = sj == VAL_ON ? VAL_OFF : sj == VAL_OFF ? VAL_ON : VAL_UNKNOWN;
+            var unlocking = toValue(sampleIndPage(k.indSecUnlockingPage[i], islandAllowed, frameIsl));
+            var locked = toValue(sj).inverse();
+            // Standard Q combinations (including saved plans) supply QJJ on this pin.
+            // QJJ is held during a proved route. It drops before SJ releases the section.
+            if (decl.unlockingPage() != null && "@QJJ".equals(decl.unlockingPage().member()))
+                unlocking = locked == ON ? unlocking.inverse() : locked;
             boolean online =
                     !faulted
                             && (k.indSecOccupiedPage[i] < 0
@@ -1486,8 +1490,8 @@ final class RelayRuntime {
                             decl.name(),
                             toValue(occ),
                             toValue(valid),
-                            toValue(locked),
-                            toValue(unlock),
+                            locked,
+                            unlocking,
                             online);
         }
 
@@ -1521,7 +1525,8 @@ final class RelayRuntime {
                             toValue(valid),
                             toValue(singleLock),
                             toValue(secLock),
-                            online);
+                            online,
+                            plan.sites.containsKey(decl.forkId()) && plan.sites.get(decl.forkId()).inverted());
         }
 
         for (int i = 0; i < k.indBlkCount; i++) {

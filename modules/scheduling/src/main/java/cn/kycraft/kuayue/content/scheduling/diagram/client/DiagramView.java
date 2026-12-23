@@ -4,11 +4,11 @@ import static cn.kycraft.kuayue.content.scheduling.diagram.TrainDiagram.*;
 import static cn.kycraft.kuayue.content.scheduling.diagram.client.DeskPaint.*;
 
 import cn.kycraft.kuayue.content.scheduling.diagram.TrainDiagram;
+import cn.kycraft.kuayue.time.RailwayClock;
 
 import net.minecraft.client.gui.GuiGraphics;
 
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
@@ -19,8 +19,6 @@ public final class DiagramView {
     private final DeskPaint p = new DeskPaint();
     private final Set<Integer> expanded = new HashSet<>();
     private final List<Caption> captions = new ArrayList<>();
-    private static final DateTimeFormatter MONTH_DAY =
-            DateTimeFormatter.ofPattern("MM-dd", Locale.ROOT);
     private TrainDiagram data;
     private LocalDate firstDay;
     private int[] rows;
@@ -369,7 +367,6 @@ public final class DiagramView {
         if (reading.label().isEmpty()) {
             var window = closureAt(x, y);
             if (window != null) {
-                int day = Math.floorDiv(window.start(), 86400) * 86400;
                 reading =
                         new Reading(
                                 reading.second(),
@@ -379,9 +376,9 @@ public final class DiagramView {
                                         + "—"
                                         + data.rows().get(window.to()).name()
                                         + "  "
-                                        + clock(window.start() - day, true)
+                                        + timestamp(window.start(), true)
                                         + "—"
-                                        + clock(window.end() - day, true)
+                                        + timestamp(window.end(), true)
                                         + "   ");
             }
         }
@@ -431,6 +428,12 @@ public final class DiagramView {
         }
     }
 
+    private String timestamp(int second, boolean seconds) {
+        if (firstDay == null) return clock(second, seconds);
+        return (seconds ? RailwayClock.DISPLAY_SECOND : RailwayClock.DISPLAY_MINUTE)
+                .format(firstDay.atStartOfDay().plusSeconds(second));
+    }
+
     private void grid() {
         // At multi-day zoom use 3/6/12-hour divisions. Hourly lines would be a few pixels apart.
         double pps = axis.pixelsPerSecond();
@@ -463,16 +466,7 @@ public final class DiagramView {
                 for (int y = TOP; y < height; y += 8) p.fill(x, y, 1, 4, GRID);
             } else p.fill(x, TOP, 1, height - TOP, t % 600 == 0 ? GRID : 0xffd6e8da);
             if (t % label == 0 && x >= LEFT + 46 && x <= width - 46) {
-                String text =
-                        firstDay == null
-                                ? clock(t, false)
-                                : (t % 86400 == 0
-                                                ? MONTH_DAY.format(
-                                                                firstDay.plusDays(
-                                                                        Math.floorDiv(t, 86400)))
-                                                        + " "
-                                                : "")
-                                        + clock(Math.floorMod(t, 86400), false);
+                String text = timestamp(t, false);
                 p.center(text, x - 46, 0, 92, TOP, t % 86400 == 0 ? RED : BLACK);
                 p.center(RailwayPace.elapsed(t), x - 40, height, 80, BOTTOM, TEAL);
             }
@@ -618,12 +612,18 @@ public final class DiagramView {
             // Obtuse angles. Through times are written on the departure side only.
             if (i > 0 && (transfer || i == calls.size() - 1 || c.arrival() != c.departure()))
                 p.small(
-                        hhmm(c.arrival()),
+                        timestamp(c.arrival(), false),
                         a + (i == calls.size() - 1 && train.terminal() ? 9 : 4),
                         y + (inDir == 1 ? -12 : 3),
                         color);
-            if (i < calls.size() - 1)
-                p.small(hhmm(c.departure()), b - 32, outY + (dir == 1 ? 3 : -12), color);
+            if (i < calls.size() - 1) {
+                String depart = timestamp(c.departure(), false);
+                p.small(
+                        depart,
+                        b - Math.round(p.width(depart) * .8f) - 4,
+                        outY + (dir == 1 ? 3 : -12),
+                        color);
+            }
             if (active) {
                 p.fill(a - 2, y - 2, 5, 5, BLUE);
                 p.fill(b - 2, outY - 2, 5, 5, BLUE);

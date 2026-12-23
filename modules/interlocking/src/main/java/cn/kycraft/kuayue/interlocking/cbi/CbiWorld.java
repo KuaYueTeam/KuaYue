@@ -79,6 +79,14 @@ public final class CbiWorld extends SavedData {
 
     public CbiPlant install(BlockPos pos, String dimension, CbiPlan plan, Collection<BlockPos> frames) {
         UUID existing = blockToPlant.get(pos);
+        var previous = existing == null ? null : plants.get(existing);
+        if (previous != null && (!previous.engine.activeRoutes().isEmpty()
+                || previous.engine.latchedControls().containsValue(true))) {
+            throw new IllegalStateException("联锁机仍有进路或保持锁闭，无法更换计划");
+        }
+        if (previous != null) {
+            previous.field.shutdown(previous.engine);
+        }
         UUID id = existing != null ? existing : UUID.randomUUID();
         var plant = new CbiPlant(id, dimension, plan);
         plant.setLinkedFrames(frames);
@@ -91,6 +99,10 @@ public final class CbiWorld extends SavedData {
     public void removeAt(BlockPos pos) {
         UUID id = blockToPlant.remove(pos);
         if (id != null && !blockToPlant.containsValue(id)) {
+            var plant = plants.get(id);
+            if (plant != null) {
+                plant.field.shutdown(plant.engine);
+            }
             plants.remove(id);
         }
         setDirty();
@@ -120,12 +132,12 @@ public final class CbiWorld extends SavedData {
         var active = new ArrayList<CbiPlant>(world.plants.size());
         for (var plant : world.plants.values()) {
             BlockPos hostPos = hostByPlant.get(plant.id);
-            if (hostPos != null
-                    && level.hasChunkAt(hostPos)
-                    && level.getBlockEntity(hostPos)
-                            instanceof CbiEquipment.CbiInterlockingBlockEntity be) {
-                plant.setFieldConnected(be.hasActiveFrame(level));
-            }
+            plant.setFieldConnected(
+                    hostPos != null
+                            && level.hasChunkAt(hostPos)
+                            && level.getBlockEntity(hostPos)
+                                    instanceof CbiEquipment.CbiInterlockingBlockEntity be
+                            && be.hasActiveFrame(level));
             if (!plant.plan.fieldSites().isEmpty()
                     && (plant.field.rescan || (!plant.field.missing().isEmpty() && now % 200 == 0))) {
                 if (index == null) index = new CbiField.Index(plant.dimension);

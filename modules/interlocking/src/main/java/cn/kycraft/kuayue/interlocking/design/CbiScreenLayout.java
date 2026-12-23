@@ -15,6 +15,7 @@ import cn.kycraft.kuayue.interlocking.plan.SwitchZones;
 import cn.kycraft.kuayue.interlocking.survey.SurveyDocument;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails;
 import cn.kycraft.kuayue.storage.WorkVolume;
+import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 
 import net.minecraft.world.phys.Vec3;
 
@@ -38,13 +39,27 @@ public final class CbiScreenLayout {
 
     public record Point2D(double x, double y) {}
 
+    /** Surveyed exit requirements in physical blade order, independent of the interlocking's choice of normal. */
+    public record TrackEnd(boolean joint, Map<String, Boolean> reverse) {
+        public TrackEnd {
+            reverse = reverse == null ? Map.of() : Map.copyOf(reverse);
+        }
+    }
+
     public record SectionWidget(
             String widgetId,
             String area,
             String sectionId,
             String label,
             List<Point2D> polyline,
-            boolean visible) {
+            boolean visible,
+            TrackEnd start,
+            TrackEnd end) {
+        public SectionWidget(String widgetId, String area, String sectionId, String label,
+                List<Point2D> polyline, boolean visible) {
+            this(widgetId, area, sectionId, label, polyline, visible, null, null);
+        }
+
         public SectionWidget {
             Objects.requireNonNull(widgetId, "widgetId");
             Objects.requireNonNull(area, "area");
@@ -99,7 +114,12 @@ public final class CbiScreenLayout {
             boolean exit,
             boolean shunting,
             List<Role> roles,
-            boolean visible) {
+            boolean visible, SignalConfiguration installation) {
+        public SignalWidget(String widgetId, String area, String signalId, String label,
+                double x, double y, double dx, double dy, boolean entry, boolean exit,
+                boolean shunting, List<Role> roles, boolean visible) {
+            this(widgetId,area,signalId,label,x,y,dx,dy,entry,exit,shunting,roles,visible,null);
+        }
         public SignalWidget {
             Objects.requireNonNull(widgetId, "widgetId");
             Objects.requireNonNull(area, "area");
@@ -161,7 +181,13 @@ public final class CbiScreenLayout {
             List<PointWidget> points,
             List<SignalWidget> signals,
             List<ButtonWidget> buttons,
-            List<BlockWidget> blocks) {
+            List<BlockWidget> blocks, DmisDiagram diagram) {
+        public ScreenPage(String pageId,String title,int canvasWidth,int canvasHeight,
+                List<SectionWidget> sections,List<PointWidget> points,List<SignalWidget> signals,
+                List<ButtonWidget> buttons,List<BlockWidget> blocks) {
+            this(pageId,title,canvasWidth,canvasHeight,sections,points,signals,buttons,blocks,null);
+        }
+
         public ScreenPage {
             Objects.requireNonNull(pageId, "pageId");
             title = title == null || title.isBlank() ? pageId : title;
@@ -185,7 +211,7 @@ public final class CbiScreenLayout {
         public ScreenPage copy() {
             return new ScreenPage(
                     pageId, title, canvasWidth, canvasHeight, sections, points, signals, buttons,
-                    blocks);
+                    blocks,diagram);
         }
     }
 
@@ -303,7 +329,7 @@ public final class CbiScreenLayout {
                                                             w.exit(),
                                                             w.shunting(),
                                                             w.roles(),
-                                                            w.visible())
+                                                            w.visible(), w.installation())
                                                     : w)
                             .toList();
             var buttons =
@@ -349,7 +375,7 @@ public final class CbiScreenLayout {
                             points,
                             signals,
                             buttons,
-                            blocks));
+                            blocks,p.diagram()));
         }
         return withPages(nextPages);
     }
@@ -377,7 +403,7 @@ public final class CbiScreenLayout {
                                                                     w.sectionId(),
                                                                     w.label(),
                                                                     w.polyline(),
-                                                                    visible)
+                                                                    visible, w.start(), w.end())
                                                             : w)
                                     .toList(),
                             p.points().stream()
@@ -414,7 +440,7 @@ public final class CbiScreenLayout {
                                                                     w.exit(),
                                                                     w.shunting(),
                                                                     w.roles(),
-                                                                    visible)
+                                                                    visible, w.installation())
                                                             : w)
                                     .toList(),
                             p.buttons().stream()
@@ -447,7 +473,7 @@ public final class CbiScreenLayout {
                                                                     w.roles(),
                                                                     visible)
                                                             : w)
-                                    .toList()));
+                                    .toList(),p.diagram()));
         }
         return withPages(nextPages);
     }
@@ -472,7 +498,7 @@ public final class CbiScreenLayout {
                             p.points(),
                             p.signals(),
                             buttons,
-                            p.blocks()));
+                            p.blocks(),p.diagram()));
         }
         return withPages(nextPages);
     }
@@ -504,7 +530,7 @@ public final class CbiScreenLayout {
                                     .toList(),
                             p.blocks().stream()
                                     .filter(w -> !w.widgetId().equals(widgetId))
-                                    .toList()));
+                                    .toList(),p.diagram()));
         }
         return withPages(nextPages);
     }
@@ -556,7 +582,7 @@ public final class CbiScreenLayout {
                             points,
                             p.signals(),
                             p.buttons(),
-                            p.blocks()));
+                            p.blocks(),p.diagram()));
         }
         return withPages(nextPages);
     }
@@ -567,8 +593,31 @@ public final class CbiScreenLayout {
         return Collections.unmodifiableSet(ports);
     }
 
+    // A survey marks station entrances, but cannot tell which block equipment is installed.
+    // Only explicit buttons are mandatory during the screen audit. The block strip offers the
+    // subset of optional local contacts advertised by this particular host.
+    List<StandardPortId> controlPorts() {
+        var result = new LinkedHashSet<>(referencedPorts());
+        for (var page : pages) for (var block : page.blocks()) {
+            if (block.visible()) for (var role : block.roles()) result.add(block.port(role));
+        }
+        return List.copyOf(result);
+    }
+
     public static boolean isPrefixRole(Role role) {
-        return role == Role.ZRA || role == Role.ZDA || role == Role.ZFA;
+        return role == Role.ZRA || role == Role.ZQA || role == Role.ZDA || role == Role.ZFA;
+    }
+
+    /** Accept only same-area function and target combinations recognized by the workstation. */
+    public static boolean validPair(StandardPortId prefix, StandardPortId target) {
+        if (!(prefix instanceof ZonePort zone) || !zone.area().equals(target.area())) return false;
+        return switch (prefix.role()) {
+            case ZDA, ZFA -> target instanceof PointPort point && point.role() == Role.CA
+                    && zone.forkIds().contains(point.forkId());
+            case ZRA -> target instanceof SignalPort || target instanceof SectionPort;
+            case ZQA -> target instanceof SignalPort;
+            default -> false;
+        };
     }
 
     /**
@@ -678,7 +727,7 @@ public final class CbiScreenLayout {
                     double u = xPrimary ? pt.x : pt.z;
                     double v = xPrimary ? pt.z : pt.x;
                     double sx = padX + (u - loU) / spanU * (canvasW - 2 * padX);
-                    double sy = topY + (v - loV) / spanV * (trackBottomY - topY);
+                    double sy = hiV == loV ? (topY + trackBottomY) / 2 : topY + (v - loV) / spanV * (trackBottomY - topY);
                     return new Point2D(round1(sx), round1(sy));
                 };
 
@@ -703,28 +752,18 @@ public final class CbiScreenLayout {
             spansByTrack.computeIfAbsent(span.track(), k -> new ArrayList<>()).add(span);
         }
 
-        // Sections
+        // Keep the insulating joints and switch legs when projecting the survey.
+        var tracks = new CbiTrackDiagram(plan, area);
         var nonStockTrackIds = new ArrayList<String>();
         for (var dev : plan.devices.values()) {
             if (dev.kind() != Kind.TRACK
                     || !area.equals(dev.area())
                     || plan.external.contains(dev.id())) continue;
-            var poly = new ArrayList<Point2D>();
-            var trackSpans = spansByTrack.getOrDefault(dev.id(), List.of());
-            for (var sp : trackSpans) {
-                for (var pt : sp.line()) {
-                    var mapped = project.apply(pt);
-                    if (poly.isEmpty() || !poly.getLast().equals(mapped)) poly.add(mapped);
-                }
+            for (var line : tracks.lines(spansByTrack.getOrDefault(dev.id(), List.of()), project)) {
+                sections.add(new SectionWidget(
+                        pageId + ":sec:" + (widgetSeq++), area, dev.id(), dev.title(), line.path(),
+                        true, line.start(), line.end()));
             }
-            sections.add(
-                    new SectionWidget(
-                            pageId + ":sec:" + (widgetSeq++),
-                            area,
-                            dev.id(),
-                            dev.title(),
-                            poly,
-                            true));
             if (!stockTracks.contains(dev.id())) nonStockTrackIds.add(dev.id());
         }
 
@@ -781,6 +820,7 @@ public final class CbiScreenLayout {
             var dev = plan.devices.get(sigId);
             if (dev == null || !area.equals(dev.area())) continue;
             var gate = entry.getValue();
+            String name = gate.number().isBlank() ? dev.title() : gate.number();
             boolean isEntry = gate.entry();
             boolean isExit = gate.kind() == SurveyRails.SignalKind.EXIT;
             boolean isShunt = gate.kind() == SurveyRails.SignalKind.SHUNT;
@@ -803,7 +843,7 @@ public final class CbiScreenLayout {
                             pageId + ":sig:" + (widgetSeq++),
                             area,
                             sigId,
-                            dev.title(),
+                            name,
                             pos.x(),
                             pos.y(),
                             round1(dx),
@@ -812,13 +852,13 @@ public final class CbiScreenLayout {
                             isExit,
                             isShunt,
                             roles,
-                            true));
+                            true, gate.configuration()));
             for (int ri = 0; ri < roles.size(); ri++) {
                 var role = roles.get(ri);
                 buttons.add(
                         new ButtonWidget(
                                 pageId + ":btn:" + (widgetSeq++),
-                                dev.title() + " " + role.name(),
+                                name + " " + role.name(),
                                 new SignalPort(area, sigId, role),
                                 round1(pos.x() + (ri - (roles.size() - 1) / 2.0) * 26.0),
                                 round1(pos.y() - 18),
@@ -835,7 +875,7 @@ public final class CbiScreenLayout {
                                 pageId + ":blk:" + (widgetSeq++),
                                 area,
                                 sigId,
-                                dev.title() + " 闭塞",
+                                gate.withDirection(name) + " 闭塞",
                                 bx,
                                 blockRowY,
                                 List.of(Role.BSA, Role.FUA, Role.SGA, Role.FLA, Role.YGA),
@@ -919,7 +959,8 @@ public final class CbiScreenLayout {
         }
 
         return new ScreenPage(
-                pageId, doc.name(), canvasW, canvasH, sections, points, signals, buttons, blocks);
+                pageId, doc.name(), canvasW, canvasH, sections, points, signals, buttons, blocks,
+                DmisDiagram.survey(plan,area,project,tracks).forStation(doc.stationId()));
     }
 
     public static void exportToVolume(WorkVolume volume, String fileName, CbiScreenLayout layout)

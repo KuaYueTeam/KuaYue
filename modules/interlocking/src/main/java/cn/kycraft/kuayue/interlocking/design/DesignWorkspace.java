@@ -259,6 +259,7 @@ final class DesignWorkspace extends Editor {
                     if (design.project != null) {
                         m.leaf("保存", () -> design.save(false));
                         m.leaf("另存为", () -> design.save(true));
+                        m.leaf("导出 CBI 联锁计划到 VFS…", design::exportCbiPlan);
                         m.leaf("编译并出图", design::printStation);
                         m.crossLine();
                         m.leaf("对比扫描件与底图…", design::update);

@@ -1,10 +1,21 @@
 package cn.kycraft.kuayue.time;
 
 import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 /** One calendar per save. One uninterrupted Minecraft day per 24,000 simulation ticks. */
 public final class RailwayClock {
     public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
+    /** Compact railway timestamps for screens that have no separate date column. */
+    public static final DateTimeFormatter DISPLAY_MINUTE =
+            DateTimeFormatter.ofPattern("MM/dd HH:mm", Locale.ROOT).withZone(ZONE);
+
+    /** Railway timestamp retaining seconds, including when the seconds are zero. */
+    public static final DateTimeFormatter DISPLAY_SECOND =
+            DateTimeFormatter.ofPattern("MM/dd HH:mm:ss", Locale.ROOT).withZone(ZONE);
+
     static final int DAY_TICKS = 24_000;
     private static final int DAY_MILLIS = 86_400_000;
     private static final int MILLIS_PER_TICK = DAY_MILLIS / DAY_TICKS;
@@ -52,8 +63,21 @@ public final class RailwayClock {
         return value == Long.MIN_VALUE ? System.currentTimeMillis() : value;
     }
 
-    static LocalDateTime dateTime(long millis) {
+    /**
+     * Railway date and time for an epoch millisecond value, independent of the client time zone.
+     */
+    public static LocalDateTime dateTime(long millis) {
         return LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZONE);
+    }
+
+    /** Compact time for a railway event. An unset (zero) event has no display value. */
+    public static String displayMinute(long millis) {
+        return millis == 0 ? "" : DISPLAY_MINUTE.format(Instant.ofEpochMilli(millis));
+    }
+
+    /** As {@link #displayMinute(long)}, retaining the seconds. */
+    public static String displaySecond(long millis) {
+        return millis == 0 ? "" : DISPLAY_SECOND.format(Instant.ofEpochMilli(millis));
     }
 
     public static LocalDateTime now() {

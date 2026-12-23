@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.dispatch.client.StationMonitorClient;
 import cn.kycraft.kuayue.interlocking.signal.SignalFlash;
 
 import com.mojang.blaze3d.vertex.*;
@@ -30,6 +31,8 @@ public final class RelayRenderer implements BlockEntityRenderer<RelayTile> {
                 DesignMenu.class, (menu, player) -> DesignLayout.build(player));
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
                 RelayMenu.class, (menu, player) -> RelayDrawing.build(player));
+        StationMonitorClient.registerView(CbiOperatorScreen::monitor);
+        StationMonitorClient.registerSurface(CbiOperatorScreen::embedded);
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
                 CbiOperatorMenu.class, (menu, player) -> CbiOperatorScreen.build(player));
     }

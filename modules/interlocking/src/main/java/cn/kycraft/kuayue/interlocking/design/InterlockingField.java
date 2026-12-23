@@ -32,7 +32,7 @@ import java.util.function.Function;
  * future pure CBI ({@code CbiPlant}). Deliberately carries no cross-interlocking ownership lock.
  */
 final class InterlockingField {
-    static final String LOST = "线束有些松动，请检查设备是否存在或连接是否紧密";
+    static final String LOST = "信号线有些松动，请检查设备是否存在或连接是否紧密";
 
     final Set<String> changing = new HashSet<>(), flashing = new HashSet<>();
     final Map<String, LampFeed> feeds = new HashMap<>();

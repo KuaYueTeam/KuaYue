@@ -6,6 +6,7 @@ import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.*;
 import net.minecraft.world.item.*;
@@ -34,6 +35,13 @@ final class OfficeDevice extends BlockEntity
 
     final SimpleContainer slots;
     final EnumSet<Software> installed = EnumSet.noneOf(Software.class);
+    private final EnumMap<Software, UUID> selectedRacks = new EnumMap<>(Software.class);
+
+    List<ServerRacks.Rack> connectedRacks() {
+        if (!computer() || !connected() || !(level instanceof ServerLevel world))
+            return List.of();
+        return ServerRacks.get(world).connected(worldPosition, linkedEndpoints);
+    }
     UUID disk = UUID.randomUUID();
     String selected = "";
     private final Set<BlockPos> linkedEndpoints = new LinkedHashSet<>();
@@ -126,7 +134,15 @@ final class OfficeDevice extends BlockEntity
     }
 
     void unlinkAll() {
-        DeviceLinks.unlinkAll(level, worldPosition, linkedPositions());
+        var linked = linkedPositions();
+        DeviceLinks.unlinkAll(level, worldPosition, linked);
+        if (level instanceof ServerLevel world) {
+            var racks = ServerRacks.get(world);
+            for (var other : linked) {
+                var rack = racks.at(other);
+                if (rack != null) rack.wire(worldPosition, false);
+            }
+        }
         if (computer()) {
             linkedEndpoints.clear();
         } else {
@@ -261,7 +277,7 @@ final class OfficeDevice extends BlockEntity
 
     private OfficeDevice printer() {
         var choices = linkedPeripherals(false);
-        if (choices.isEmpty()) throw new IllegalArgumentException("请用数据连接线缆连接一台图纸扫描打印机");
+        if (choices.isEmpty()) throw new IllegalArgumentException("请用信号线连接一台图纸扫描打印机");
         if (choices.size() > 1) throw new IllegalArgumentException("已连接多台图纸扫描打印机，请断开多余连接");
         return choices.getFirst();
     }
@@ -281,6 +297,19 @@ final class OfficeDevice extends BlockEntity
 
         var files = volume().excludingRoots("系统", "测绘图纸");
         return new Workstation() {
+            public UUID diskId() { return pc.disk; }
+            public BlockPos position() { return pc.worldPosition; }
+            public UUID selectedRack() { return pc.selectedRacks.get(app); }
+            public List<ServerRacks.Rack> racks() {
+                return pc.connectedRacks();
+            }
+            public void selectRack(UUID id) {
+                if (racks().stream().noneMatch(r -> r.id().equals(id)))
+                    throw new IllegalArgumentException("机柜连接已断开");
+                if (id.equals(pc.selectedRacks.put(app, id))) return;
+                pc.setChanged();
+            }
+
             public boolean connected() {
                 return pc.connected() && installed.contains(app);
             }
@@ -351,12 +380,22 @@ final class OfficeDevice extends BlockEntity
 
     private void writeDisk(CompoundTag tag) {
         tag.putUUID("Disk", disk);
+        var targets = new CompoundTag();
+        selectedRacks.forEach((app, id) -> targets.putUUID(app.key(), id));
+        if (!targets.isEmpty()) tag.put("ApplicationRacks", targets);
         for (var program : installed) tag.putBoolean(program.key(), true);
         tag.putString("Selected", selected);
     }
 
     private void readDisk(CompoundTag tag) {
         if (tag.hasUUID("Disk")) disk = tag.getUUID("Disk");
+        selectedRacks.clear();
+        var targets = tag.getCompound("ApplicationRacks");
+        for (var program : Software.values()) {
+            if (targets.hasUUID(program.key())) selectedRacks.put(program, targets.getUUID(program.key()));
+        }
+        // Only STPC needs a persistent background connection from older disks.
+        if (tag.hasUUID("ServerRack")) selectedRacks.putIfAbsent(Software.STPC, tag.getUUID("ServerRack"));
         installed.clear();
         for (var program : Software.values()) if (tag.getBoolean(program.key())) installed.add(program);
         selected = tag.getString("Selected");

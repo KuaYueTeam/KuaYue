@@ -30,7 +30,7 @@ final class KynMailScreen extends Screen implements KuaYueOsSession.Window {
     private static final int SPLASH_X = (RESTORED_WIDTH - SPLASH_W) / 2, SPLASH_Y = (RESTORED_HEIGHT - SPLASH_H) / 2;
     private static final int LIST_X = 121, LIST_Y = 83, ROW = 14, LIST_ROWS = 6;
     private static final int PREVIEW_Y = 208;
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MM-dd HH:mm");
+    private static final DateTimeFormatter DATE = RailwayClock.DISPLAY_MINUTE;
     private final KuaYueOsSession os;
     private final KuaYueOsSession.Program program;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();

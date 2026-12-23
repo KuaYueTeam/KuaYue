@@ -8,13 +8,13 @@ import cn.kycraft.kuayue.storage.DeviceLinkEndpoint;
 import cn.kycraft.kuayue.storage.DeviceLinks;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.LongTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
@@ -27,15 +27,14 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.InteractionResult;
 
 import java.util.*;
 import java.util.function.Supplier;
 
 /**
  * {@code kuayue:interface_cabinet_6502}: dual-sided hardware bridge connecting a 6502 relay rack
- * electrical island (via {@code relay_harness}) to one or more workstation computers running CBI
- * operator software (via {@code device_cable} or horizontal adjacency).
+ * electrical island (via {@code signal_wire}) to one or more workstation computers running CBI
+ * operator software (via {@code signal_wire} or horizontal adjacency).
  */
 public final class InterfaceCabinet6502 {
     public static final String ID = "interface_cabinet_6502";
@@ -175,6 +174,18 @@ public final class InterfaceCabinet6502 {
         }
 
         @Override
+        public String stationName(String area) {
+            var plant = activePlant();
+            if (plant == null) return "";
+            for (var sheet : plant.plan.sheets) {
+                if (sheet.id() != null
+                        && area.equals(sheet.id().toString())
+                        && !sheet.name().isBlank()) return sheet.name();
+            }
+            return plant.name;
+        }
+
+        @Override
         public String hostKind() {
             return "6502_INTERFACE";
         }
@@ -218,6 +229,12 @@ public final class InterfaceCabinet6502 {
                 if (descriptorReachable(plant, myIsland, d)) out.add(d);
             }
             return List.copyOf(out);
+        }
+
+        @Override
+        public boolean latched(PortBindingDescriptor binding) {
+            var plant = activePlant();
+            return plant != null && plant.isLatched(binding.elementKey());
         }
 
         @Override
@@ -355,17 +372,39 @@ public final class InterfaceCabinet6502 {
             super.onLoad();
             if (level instanceof ServerLevel) {
                 bridge.ensureAttached();
+                indexRack();
+            }
+        }
+
+        RelayPlant.Unit rack() {
+            var plant = resolvePlant();
+            return bridge.isAttached() && plant != null ? plant.units.get(bridge.rackUnitId()) : null;
+        }
+
+        String wireLabel() {
+            var plant = resolvePlant();
+            return plant == null || !bridge.isAttached()
+                    ? Role.INTERFACE_CABINET.title
+                    : plant.name + " · " + Role.INTERFACE_CABINET.title;
+        }
+
+        private void indexRack() {
+            if (level instanceof ServerLevel server) {
+                var unit = rack();
+                WireIndex.update(server, worldPosition, unit == null ? Set.of() : Set.of(unit.origin()));
             }
         }
 
         String bindToRack(RelayPlant plant, RelayPlant.Unit rackUnit) {
             String msg = bridge.bindToRack(plant, rackUnit);
+            indexRack();
             setChanged();
             return msg;
         }
 
         String unbindRack() {
             bridge.unbind();
+            indexRack();
             setChanged();
             return linkLabel() + " 已与组合架断开";
         }
@@ -434,6 +473,11 @@ public final class InterfaceCabinet6502 {
         }
 
         @Override
+        public String stationName(String area) {
+            return bridge.stationName(area);
+        }
+
+        @Override
         public String hostKind() {
             return bridge.hostKind();
         }
@@ -451,6 +495,11 @@ public final class InterfaceCabinet6502 {
         @Override
         public List<PortBindingDescriptor> availablePorts() {
             return bridge.availablePorts();
+        }
+
+        @Override
+        public boolean latched(PortBindingDescriptor binding) {
+            return bridge.latched(binding);
         }
 
         @Override
@@ -562,6 +611,7 @@ public final class InterfaceCabinet6502 {
             if (!state.is(next.getBlock()) && level instanceof ServerLevel server) {
                 if (server.getBlockEntity(pos) instanceof Tile tile) {
                     tile.detachFromPlant();
+                    WireIndex.update(server, pos, Set.of());
                     DeviceLinks.unlinkAll(server, pos, tile.linkedPositions());
                 }
             }

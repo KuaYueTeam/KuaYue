@@ -75,6 +75,7 @@ public final class TicketOfficeComputer extends HorizontalDirectionalBlock imple
         var facing = context.getHorizontalDirection().getOpposite();
         var tower = pos.relative(facing.getClockWise());
         if (!level.hasChunkAt(tower) || occupiedByTower(level, pos) || occupiedByTower(level, tower)
+                || level.getBlockState(tower).is(ComputerHardware.RACK.get())
                 || level.getBlockEntity(tower) instanceof OfficeDevice) return null;
         return defaultBlockState().setValue(FACING, facing);
     }
@@ -132,8 +133,7 @@ public final class TicketOfficeComputer extends HorizontalDirectionalBlock imple
 
     @Override protected net.minecraft.world.ItemInteractionResult useItemOn(net.minecraft.world.item.ItemStack stack,
             BlockState state, Level level, BlockPos pos, Player player, net.minecraft.world.InteractionHand hand, BlockHitResult hit) {
-        if (stack.getItem() instanceof ComputerHardware.Floppy
-                || stack.getItem() instanceof ComputerHardware.DeviceCableItem) {
+        if (stack.getItem() instanceof ComputerHardware.Floppy) {
             return net.minecraft.world.ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         }
         if (cn.kycraft.kuayue.storage.UsbDrives.isUsb(stack)) {

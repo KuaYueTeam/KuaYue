@@ -624,17 +624,13 @@ public final class CbiInterlockingTable {
     /** Generates standard port binding descriptors identical in contract to 6502 interface cabinets. */
     public List<PortBindingDescriptor> portBindings() {
         var out = new ArrayList<PortBindingDescriptor>();
-        for (var sig : signals.values()) {
-            if (sig.kind() == SignalKind.SHUNT) {
-                addBinding(out, new SignalPort(sig.area(), sig.signalId(), Role.DA), Set.of(), false, false);
-            } else {
-                addBinding(out, new SignalPort(sig.area(), sig.signalId(), Role.LA), Set.of(), false, false);
-                addBinding(out, new SignalPort(sig.area(), sig.signalId(), Role.DA), Set.of(), false, false);
-                if (sig.kind() == SignalKind.ENTRY) {
-                    addBinding(out, new SignalPort(sig.area(), sig.signalId(), Role.YA), Set.of(), false, false);
-                }
-            }
+        // The station table determines which train, shunting and guiding buttons actually exist.
+        var signalButtons = new LinkedHashSet<SignalPort>();
+        for (var route : routes.values()) {
+            signalButtons.add(route.startPort());
+            signalButtons.add(route.terminalPort());
         }
+        for (var port : signalButtons) addBinding(out, port, Set.of(), false, false);
         var seenPointGroups = new HashSet<String>();
         for (var pt : points.values()) {
             String key = pt.area() + "|" + String.join(",", pt.groupForks());
@@ -657,7 +653,7 @@ public final class CbiInterlockingTable {
         }
         for (var zone : zones) {
             for (var role :
-                    List.of(Role.ZRA, Role.ZQA, Role.ZDA, Role.ZFA, Role.YZSA, Role.GDA, Role.ZFDA)) {
+                    List.of(Role.ZRA, Role.ZQA, Role.ZDA, Role.ZFA, Role.YZSA)) {
                 addBinding(
                         out,
                         new ZonePort(zone.area(), zone.forkIds(), role),
@@ -667,6 +663,7 @@ public final class CbiInterlockingTable {
             }
         }
         for (var bg : blockGates.values()) {
+            if (bg.profile().equipment() != StationDesign.BlockEquipment.D64) continue;
             for (var role : List.of(Role.BSA, Role.FUA, Role.SGA)) {
                 addBinding(
                         out,

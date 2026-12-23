@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking;
 
+import cn.kycraft.kuayue.interlocking.dispatch.StationMonitor;
 import cn.kycraft.kuayue.interlocking.cbi.CbiEquipment;
 import cn.kycraft.kuayue.interlocking.design.CbiOperatorMenu;
 import cn.kycraft.kuayue.interlocking.design.CbiOperatorPackets;
@@ -26,6 +27,8 @@ public final class InterlockingModule {
 
     @PostConstruct
     public void init() {
+        StationMonitor.register(CbiOperatorMenu::monitor);
+        cn.kycraft.kuayue.interlocking.dispatch.StationFeed.register(CbiOperatorMenu.stationFeed());
         InterlockingDispatch.registerProvider(RelayDispatch::stations);
         RelayEquipment.register(modEventBus);
         CbiEquipment.register(modEventBus);

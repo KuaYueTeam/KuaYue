@@ -282,13 +282,19 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
     }
 
     @Override
+    public boolean latched(PortBindingDescriptor binding) {
+        return engine.latched(binding);
+    }
+
+    @Override
     public StationTelemetrySnapshot telemetrySnapshot() {
-        return engine.telemetrySnapshot();
+        return engine.telemetrySnapshot(hostOnline());
     }
 
     @Override
     public ActionResult pressPort(
             UUID clientSourceId, StandardPortId port, long now, boolean confirmed) {
+        if (!hostOnline()) return ActionResult.reject("CBI 联锁机离线或未连接分线盘");
         var res = engine.pressPort(clientSourceId, port, now, confirmed);
         if (res.accepted()) saveDirty = true;
         return res;
@@ -296,6 +302,7 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
 
     @Override
     public ActionResult setLatchPort(UUID clientSourceId, StandardPortId port, boolean locked) {
+        if (!hostOnline()) return ActionResult.reject("CBI 联锁机离线或未连接分线盘");
         var res = engine.setLatchPort(clientSourceId, port, locked);
         if (res.accepted()) saveDirty = true;
         return res;
@@ -308,6 +315,7 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
             StandardPortId target,
             long now,
             boolean confirmed) {
+        if (!hostOnline()) return ActionResult.reject("CBI 联锁机离线或未连接分线盘");
         var res = engine.pressComboPorts(clientSourceId, prefix, target, now, confirmed);
         if (res.accepted()) saveDirty = true;
         return res;
