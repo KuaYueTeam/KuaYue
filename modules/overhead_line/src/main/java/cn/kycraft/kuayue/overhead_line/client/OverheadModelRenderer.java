@@ -57,6 +57,9 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
                 entity.getBlockState(), entity.effectiveModelAdjustment()) : List.of(new OverheadModelLayer(supportType.model(),
                 OverheadSupportPose.placement(((ModelledOverheadSupportBlock) entity.getBlockState().getBlock())
                         .modelYaw(entity.getBlockState()), entity.supportAdjustment())));
+        if (!modelLayers.isEmpty() && entity.weight() != null && entity.getLevel() != null)
+            modelLayers = entity.weight().layers(modelLayers.getFirst().transform(),
+                    entity.getLevel().getGameTime() + (double)partialTick);
         if (modelLayers.isEmpty()) {
             release(entity);
             return;
@@ -108,6 +111,13 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
             layer.mounted = mounted;
             layer.handle.markRenderedThisFrame();
         }
+    }
+
+    @Override
+    public net.minecraft.world.phys.AABB getRenderBoundingBox(OverheadModelBlockEntity entity) {
+        if (entity.weight() == null) return BlockEntityRenderer.super.getRenderBoundingBox(entity);
+        double bottom = Math.min(entity.weight().groups[0].bottom, entity.weight().groups[1].bottom);
+        return new net.minecraft.world.phys.AABB(entity.getBlockPos()).inflate(3).expandTowards(0, bottom, 0);
     }
 
     @Override

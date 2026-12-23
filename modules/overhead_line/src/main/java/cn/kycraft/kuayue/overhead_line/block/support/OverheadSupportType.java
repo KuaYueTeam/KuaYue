@@ -52,6 +52,9 @@ public enum OverheadSupportType {
     public float max(int index) { return max[index]; }
     public float step(int index) { return index == 7 ? .5f : .01f; }
     public int chainCount() { return chainCount; }
+    // The B arm target drives IK only. Its position is still required by the editor.
+    public boolean supportsMessenger() { return this != B1 && this != B2; }
+
     public String primaryGoal() { return primaryGoal; }
     public String secondaryGoal() { return secondaryGoal; }
     /** Persisted NBT/network storage key, shared with A1/A2 saves for every type. */

@@ -43,6 +43,16 @@ class OverheadModelBoneOriginsTest {
         assertTrue(OverheadModelBoneOrigins.origin(model, "root").isEmpty());
     }
 
+    @Test
+    void endWeightUsesLowerTerminalForElectricWireAndSeparateUpperTerminalForMessenger() {
+        var model = ResourceLocation.parse("kuayue:models/block/overhead_line/overhead_line_end_counterweight.geo.json");
+        var lower = OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.ELECTRONIC_BONE).orElseThrow();
+        assertVector(new Vec3(-33 / 16d, 1 / 16d, 0), lower);
+        assertEquals(lower, OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.CONTACT_BONE).orElseThrow());
+        assertVector(lower.add(0, 1, 0),
+                OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.MESSENGER_BONE).orElseThrow());
+    }
+
     private static void assertVector(Vec3 expected, Vec3 actual) {
         assertNotNull(actual);
         assertEquals(0, expected.distanceTo(actual), 1.0e-6);

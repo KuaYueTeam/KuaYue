@@ -1,16 +1,16 @@
 {
     "variants": {
         "facing=south": {
-            "model": "minecraft:air"
+            "model": "kuayue:block/overhead_line/end_weight_cell"
         },
         "facing=north": {
-            "model": "minecraft:air"
+            "model": "kuayue:block/overhead_line/end_weight_cell"
         },
         "facing=west": {
-            "model": "minecraft:air"
+            "model": "kuayue:block/overhead_line/end_weight_cell"
         },
         "facing=east": {
-            "model": "minecraft:air"
+            "model": "kuayue:block/overhead_line/end_weight_cell"
         }
     }
 }

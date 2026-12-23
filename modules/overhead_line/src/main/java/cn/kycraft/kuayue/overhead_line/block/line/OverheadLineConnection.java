@@ -43,8 +43,11 @@ public record OverheadLineConnection(OverheadLineEndpoint from, OverheadLineEndp
         if (!installed && wireDia != WireDiameter.DEFAULT) {
             throw new IllegalArgumentException("Invalid legacy wire diameter");
         }
-        if (installed && ((from.contactBone() != null) != railway || (to.contactBone() != null) != railway
-                || (installation.contactLength() > 0) != railway)) {
+        // Railway spans retain both endpoint names for save identity. With no messenger,
+        // primaryLength stores the lone contact cable and contactLength is zero.
+        boolean combined = from.contactBone() != null;
+        if (installed && (combined != (to.contactBone() != null)
+                || (combined && !railway) || (!combined && installation.contactLength() > 0))) {
             throw new IllegalArgumentException("Railway connections require both contact wire anchors and a contact length");
         }
 

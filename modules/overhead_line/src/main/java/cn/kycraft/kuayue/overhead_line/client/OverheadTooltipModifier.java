@@ -1,7 +1,8 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.kuayue.KuaYue;
-import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
+import cn.kycraft.kuayue.overhead_line.block.decorating.OverheadStateModel;
+import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.wire.Allwires;
 import com.simibubi.create.foundation.item.ItemDescription;
 import net.createmod.catnip.lang.FontHelper;
@@ -10,7 +11,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import org.jetbrains.annotations.Nullable;
 
-/** Client-side Create descriptions for overhead wires and modelled supports. */
+/** Client-side Create descriptions for overhead wires and support structures. */
 public final class OverheadTooltipModifier extends ItemDescription.Modifier {
 
     public OverheadTooltipModifier(Item item) {
@@ -25,9 +26,11 @@ public final class OverheadTooltipModifier extends ItemDescription.Modifier {
         }
 
         boolean isWire = item instanceof Allwires;
-        boolean isModelledSupport = item instanceof BlockItem blockItem
-                && blockItem.getBlock() instanceof ModelledOverheadSupportBlock;
-        if (!isWire && !isModelledSupport) {
+        boolean isSupport = item instanceof BlockItem blockItem
+                && (blockItem.getBlock() instanceof NormalOverheadSupportBlock
+                    || blockItem.getBlock() instanceof cn.kycraft.kuayue.overhead_line.block.support.WeightUnitBlock
+                    || blockItem.getBlock() instanceof OverheadStateModel);
+        if (!isWire && !isSupport) {
             return null;
         }
 

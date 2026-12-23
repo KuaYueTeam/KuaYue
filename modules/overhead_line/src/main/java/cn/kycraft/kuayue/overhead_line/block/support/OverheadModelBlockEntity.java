@@ -21,6 +21,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
     private HangerAdjustment hangerAdjustment = HangerAdjustment.IDENTITY;
     private OverheadSupportAdjustment supportAdjustment = OverheadSupportAdjustment.ZERO;
     private long hangerCommitRevision;
+
     private Runnable releaseClientModel;
     private static java.util.function.BiConsumer<Level, BlockPos> hangerCommitListener = (level, pos) -> {};
 
@@ -83,8 +84,15 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
+    final EndWeight weight;
+    public EndWeight weight() { return weight; }
+    long lastWeightAction = Long.MIN_VALUE;
+    java.util.UUID lastWeightPlayer;
+
     public OverheadModelBlockEntity(BlockPos pos, BlockState state) {
         super(OverheadLineFactoies.MODEL_ENTITY.getEntry(), pos, state);
+        weight = state.getBlock() instanceof cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock support
+                && EndWeight.MODEL.equals(support.model().getPath()) ? new EndWeight() : null;
     }
 
     public OverheadModelPose.Adjustment modelAdjustment() {
@@ -115,6 +123,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         var oldEdit = hangerAdjustment;
         long oldCommit = hangerCommitRevision;
         super.loadAdditional(tag, registries);
+        if (weight != null) weight.load(tag);
         supportAdjustment = OverheadSupportAdjustment.load(tag.getCompound("SupportAdjustment"), OverheadSupportType.find(getBlockState()));
         hangerCommitRevision = Math.max(0, tag.getLong("HangerCommitRevision"));
         modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
@@ -131,6 +140,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
                 modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
             }
         }
+        if (weight != null && level != null && level.isClientSide) WeightCell.publish(this, false);
         if (level != null && level.isClientSide
                 && (oldCommit != hangerCommitRevision || !oldRoot.equals(modelAdjustment)
                 || !oldEdit.equals(hangerAdjustment) || !oldSupport.equals(supportAdjustment))) {
@@ -141,6 +151,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        if (weight != null) weight.save(tag, false);
         CompoundTag value = new CompoundTag();
         Vec3 translation = modelAdjustment.translation();
         Vec3 scale = modelAdjustment.scale();
@@ -159,7 +170,9 @@ public final class OverheadModelBlockEntity extends BlockEntity {
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveWithoutMetadata(registries);
+        var tag = saveWithoutMetadata(registries);
+        if (weight != null) weight.save(tag, true);
+        return tag;
     }
 
     @Override
@@ -178,13 +191,24 @@ public final class OverheadModelBlockEntity extends BlockEntity {
     }
 
     @Override
+    public void onLoad() {
+        super.onLoad();
+        if (weight != null) {
+            if (level.isClientSide) WeightCell.publish(this, false);
+            else EndWeight.watch(this);
+        }
+    }
+
+    @Override
     public void setRemoved() {
+        if (weight != null) EndWeight.forget(this);
         super.setRemoved();
         releaseModel();
     }
 
     @Override
     public void onChunkUnloaded() {
+        if (weight != null) EndWeight.forget(this);
         releaseModel();
         super.onChunkUnloaded();
     }

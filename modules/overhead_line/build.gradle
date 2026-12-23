@@ -14,6 +14,8 @@ group = mod_group_id
 
 useGenerator(project)
 useModProject(project(":modules:core"))
+useModProject(project(":modules:train-parts"))
+useModProject(project(":modules:tech-tree"))
 
 repositories {
     maven { url = "https://maven.createmod.net" }
@@ -90,8 +92,15 @@ configurations {
     shadowLibrary
 }
 
+// Lattice already bundles utils. A separate utils jar exports duplicate JPMS packages.
+configurations.matching { it.name.toLowerCase().contains("runtimeclasspath") }.configureEach {
+    exclude group: 'cn.kycraft.lattice', module: 'utils'
+}
+
 dependencies {
     implementation (project(":modules:core"))
+    implementation (project(":modules:train-parts"))
+    implementation (project(":modules:tech-tree"))
     // Core's interlocking classes use this non-mod library in a standalone test distribution.
     shadowLibrary 'org.jgrapht:jgrapht-core:1.5.2'
 

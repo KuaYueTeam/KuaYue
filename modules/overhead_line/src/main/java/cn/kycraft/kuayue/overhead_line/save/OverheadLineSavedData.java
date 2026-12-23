@@ -47,6 +47,19 @@ public final class OverheadLineSavedData extends SavedData {
     // stores the exact single ItemStack each connection was installed with under "refund_stack".
     private static final int REFUND_VERSION = 5;
     private static final int SCHEMA_VERSION = REFUND_VERSION;
+    private long lineRevision;
+
+    /** Invalidates cached pantograph samples after adding, editing or removing spans. */
+    public long lineRevision() {
+        return lineRevision;
+    }
+
+    private void linesChanged() {
+        lineRevision++;
+        cn.kycraft.kuayue.overhead_line.block.support.EndWeight.invalidate();
+        setDirty();
+    }
+
     public static final Saved.Impl<OverheadLineSavedData> STORAGE = new Saved.Impl<>(
             "kuayue_overhead_line", new Factory<>(OverheadLineSavedData::new, OverheadLineSavedData::load));
 
@@ -318,6 +331,7 @@ public final class OverheadLineSavedData extends SavedData {
         int fromCount = 0;
         int toCount = 0;
         for (var existing : connections.keySet()) {
+            if (existing.kind != key.kind) continue;
             if (existing.touches(from)) fromCount++;
             if (existing.touches(to)) toCount++;
         }
@@ -330,7 +344,7 @@ public final class OverheadLineSavedData extends SavedData {
         if (fromFull) return AddResult.FROM_FULL;
         if (toFull) return AddResult.TO_FULL;
         connections.put(key, new StoredConnection(stored, refundStack));
-        setDirty();
+        linesChanged();
         return AddResult.ADDED;
     }
 
@@ -360,7 +374,7 @@ public final class OverheadLineSavedData extends SavedData {
                     connection.material(), connection.straight(), connection.wireDia(), step.getValue());
             connections.put(step.getKey(), new StoredConnection(updated, existing.refundStack()));
         }
-        if (!plan.isEmpty()) setDirty();
+        if (!plan.isEmpty()) linesChanged();
         return true;
     }
 
@@ -415,7 +429,7 @@ public final class OverheadLineSavedData extends SavedData {
                 iterator.remove();
             }
         }
-        if (!removed.isEmpty()) setDirty();
+        if (!removed.isEmpty()) linesChanged();
         return removed;
     }
 
@@ -431,7 +445,7 @@ public final class OverheadLineSavedData extends SavedData {
             if (!entry.getKey().touches(pos)) continue;
             var stored = entry.getValue();
             iterator.remove();
-            setDirty();
+            linesChanged();
             return Optional.of(new RemovedConnection(stored.connection().inDimension(dimension), stored.refundStack()));
         }
         return Optional.empty();

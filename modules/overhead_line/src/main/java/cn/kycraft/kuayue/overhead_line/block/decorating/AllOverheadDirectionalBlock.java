@@ -53,7 +53,9 @@ public final class AllOverheadDirectionalBlock {
                 model == null
                         ? new NormalOverheadSupportBlock(properties, shape, connectionsPoints, connectionMax,
                                 wrenchRemovalEnabled)
-                        : new ModelledOverheadSupportBlock(properties, shape, model, itemModel, yaw, yawStep,
+                        : new ModelledOverheadSupportBlock(
+                                cn.kycraft.kuayue.overhead_line.block.support.EndWeight.MODEL.equals(model.getPath())
+                                        ? properties.dynamicShape() : properties, shape, model, itemModel, yaw, yawStep,
                                 modelOffset, connectionsPoints, connectionMax, wrenchRemovalEnabled, electronicWireSlots,
                                 modelBoxes));
         registration.withBlockItem(id, () -> BlockItem::new);

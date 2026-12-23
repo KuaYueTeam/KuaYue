@@ -34,7 +34,7 @@ class Hxd3dDataDrivenDefinitionTest {
             Map.entry("floor_hxd3d", "height_slab"),
             Map.entry("head_hxd3d", "full_shape_directional"),
             Map.entry("hxd3d_cowcatcher", "hxd3d_cowcatcher"),
-            Map.entry("hxd3d_pantograph", "single_arm_pantograph"),
+            Map.entry("hxd3d_pantograph", "overhead_pantograph"),
             Map.entry("hxd3d_carport", "slab_top"),
             Map.entry("hxd3d_carport_center", "slab_top"),
             Map.entry("hxd3d_underbody_equip", "slab"),

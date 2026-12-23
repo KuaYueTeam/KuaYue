@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.network;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.overhead_line.block.support.EndWeight;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import net.minecraft.core.BlockPos;
@@ -33,7 +34,9 @@ public final class HangerEditNetwork {
 
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("3") // v3 adds the local wire offset.
+        event.registrar("4") // v4 carries counterweight settings.
+                .playToClient(Equipment.TYPE, Equipment.CODEC, (data, context) ->
+                        context.enqueueWork(() -> EndWeight.receive(data.json())))
                 .playToClient(Open.TYPE, Open.CODEC, (data, context) ->
                         context.enqueueWork(() -> openClient.accept(data)))
                 .playToClient(State.TYPE, State.CODEC, (data, context) ->
@@ -41,6 +44,13 @@ public final class HangerEditNetwork {
                 .playToServer(Edit.TYPE, Edit.CODEC, (data, context) -> context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player) HangerEditService.edit(player, data);
                 }));
+    }
+
+    public record Equipment(String json) implements CustomPacketPayload {
+        public static final Type<Equipment> TYPE = new Type<>(id("end_weight_equipment"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Equipment> CODEC =
+                StreamCodec.of((buf, data) -> buf.writeUtf(data.json()), buf -> new Equipment(buf.readUtf()));
+        public Type<Equipment> type() { return TYPE; }
     }
 
     public record Open(BlockPos pos, ResourceLocation variant, HangerAdjustment adjustment,
@@ -96,10 +106,12 @@ public final class HangerEditNetwork {
 
     private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, path); }
     private static HangerAdjustment readEdit(RegistryFriendlyByteBuf b) {
-        return new HangerAdjustment(b.readFloat(), b.readFloat(), b.readFloat(), b.readFloat());
+        return new HangerAdjustment(b.readFloat(), b.readFloat(), b.readFloat(), b.readFloat(),
+                b.readFloat(), b.readFloat(), b.readUnsignedByte());
     }
     private static void writeEdit(RegistryFriendlyByteBuf b, HangerAdjustment value) {
         b.writeFloat(value.lengthScale()); b.writeFloat(value.lift()); b.writeFloat(value.zDegrees()); b.writeFloat(value.offset());
+        b.writeFloat(value.heightC()); b.writeFloat(value.heightM()); b.writeByte(value.flags());
     }
     private static OverheadModelPose.Adjustment readRoot(RegistryFriendlyByteBuf b) {
         return new OverheadModelPose.Adjustment(new Vec3(b.readDouble(), b.readDouble(), b.readDouble()),

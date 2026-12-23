@@ -24,44 +24,48 @@ public final class OverheadCreativeTabEvents {
 
     // 按照这里的先后顺序展示。
     private static final List<String> ITEM_ORDER = List.of(
-            // 线材
+            // 第一行：线材、支架和配重
             "overhead_line_wire",
             "electronic_wire",
-
-            // 接线支架
             "overhead_line_support_a1",
             "overhead_line_support_a2",
             "overhead_line_support_b",
             "overhead_line_support_b2",
+            "overhead_line_end_weight",
+            "weight_unit",
+            "weight_unit_steel",
 
-            // 绝缘子
+            // 第二行：绝缘子、锚具和倒立柱
             "overhead_line_insulator_a",
             "overhead_line_insulator_a_wall",
+            "overhead_line_insulator_bracket",
             "overhead_line_insulator_b",
             "overhead_line_insulator_b_wall",
+            "fixed_anchor",
+            "center_anchor",
+            "truss_hanger_single",
+            "truss_hanger_double",
 
-            // 桁架
+            // 第三行：硬横跨
             "overhead_truss_double",
             "overhead_truss_double_ad",
             "overhead_truss_single_a",
-            "overhead_truss_single_ad",
             "overhead_truss_single_b",
             "overhead_truss_single_c",
-            "overhead_truss_concrete",
+            "overhead_truss_single_ad",
             "overhead_triangle_truss_steel",
             "overhead_triangle_truss_steel_ad",
+            "overhead_truss_concrete",
 
-            // 立柱及立柱桁架
+            // 第四行：支柱及连接架
+            "overhead_pillar_concrete",
             "overhead_pillar_concrete_truss_a",
             "overhead_pillar_concrete_truss_b",
-            "overhead_pillar_concrete",
-            "overhead_pillar_steel",
             "overhead_square_pillar_concrete_punching",
+            "overhead_pillar_steel",
             "overhead_square_pillar_steel",
-
-            // 吊架
-            "truss_hanger_single",
-            "truss_hanger_double"
+            "weathering_resistant_steel_board",
+            "weathering_resistant_steel_pole"
     );
 
     private static final Map<ResourceLocation, Integer> SORT_INDEX =

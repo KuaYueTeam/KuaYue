@@ -1,0 +1,36 @@
+{
+  "parent": "kuayue:block/overhead_line/weight_unit",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        12,
+        0
+      ],
+      "scale": [
+        2,
+        2,
+        2
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        6,
+        0
+      ]
+    },
+    "fixed": {
+      "translation": [
+        0,
+        7,
+        0
+      ]
+    }
+  }
+}

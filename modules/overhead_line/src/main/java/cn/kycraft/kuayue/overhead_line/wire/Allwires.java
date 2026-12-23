@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.overhead_line.wire;
 
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
-import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
 import net.minecraft.ChatFormatting;
@@ -48,6 +47,11 @@ public abstract class Allwires extends Item {
         if (context.getPlayer() == null || !(state.getBlock() instanceof NormalOverheadSupportBlock)) {
             return InteractionResult.PASS;
         }
+        if (!WireCompatibility.accepts(state, kind)) {
+            if (context.getPlayer() instanceof ServerPlayer player)
+                showMessage(player, ChatFormatting.RED, "wrong_type");
+            return InteractionResult.FAIL;
+        }
         ItemStack used = context.getItemInHand();
         if (!canInstall(used)) return InteractionResult.FAIL;
 
@@ -75,6 +79,13 @@ public abstract class Allwires extends Item {
             // This is only a support selection. Resolve its actual free slot on the second click.
             firstSelections.put(player, current);
             showMessage(player, "first_selected", current.blockPos().toString(), String.valueOf(current.bone()));
+            return;
+        }
+        // A selected support can be replaced between clicks. Never load a remote chunk here.
+        if (level.hasChunkAt(first.blockPos())
+                && !WireCompatibility.accepts(level.getBlockState(first.blockPos()), kind)) {
+            firstSelections.remove(player);
+            showMessage(player, ChatFormatting.RED, "wrong_type");
             return;
         }
         if (first.blockPos().equals(current.blockPos())) {
@@ -116,9 +127,7 @@ public abstract class Allwires extends Item {
         var material = kind.primaryMaterial();
         OverheadLineConnection connection;
         try {
-            var pins = new WireSpanSimulation.Endpoints(fromSupport.primary(), toSupport.primary(),
-                    fromSupport.contact(), toSupport.contact());
-            var installation = WireSpanSimulation.install(pins, material);
+            var installation = OverheadLineAnchors.Span.between(fromSupport, toSupport).install(material);
             connection = new OverheadLineConnection(from, to, kind, material, straight, wireDia, installation);
         } catch (IllegalArgumentException error) {
             showMessage(player, "invalid_span");
@@ -162,8 +171,12 @@ public abstract class Allwires extends Item {
     }
 
     private static void showMessage(ServerPlayer player, String key, Object... args) {
+        showMessage(player, ChatFormatting.GREEN, key, args);
+    }
+
+    private static void showMessage(ServerPlayer player, ChatFormatting color, String key, Object... args) {
         player.displayClientMessage(Component.translatable("kuayue.overhead_line.wire." + key, args)
-                .withStyle(ChatFormatting.GREEN), true);
+                .withStyle(color), true);
     }
 
     /**

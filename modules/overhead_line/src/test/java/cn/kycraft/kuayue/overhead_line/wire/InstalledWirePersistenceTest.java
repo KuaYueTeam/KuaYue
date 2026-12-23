@@ -13,6 +13,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +25,32 @@ import static cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class InstalledWirePersistenceTest {
+    @Test
+    void bSpansUseOnlyContactInEitherDirectionAndSurviveReload() {
+        var a = new Resolved(new Vec3(0, 3, 0), Vec3.ZERO, 8);
+        var other = new Resolved(new Vec3(21, 3, 0), new Vec3(21, 0, 0), 8);
+        var b = Resolved.contactOnly(other.contact(), 8);
+        var old = Span.between(a, other).install(OverheadLineMaterial.MESSENGER);
+        assertTrue(old.contactLength() > 0);
+        assertFalse(old.droppers().isEmpty());
+        var single = new Installation(21, 0, List.of());
+        for (var span : List.of(Span.between(a, b), Span.between(b, a),
+                Span.between(Resolved.contactOnly(Vec3.ZERO, 8), b))) {
+            assertTrue(span.contactOnly());
+            assertFalse(span.pins().railway());
+            assertEquals(OverheadLineMaterial.CONTACT, span.material(OverheadLineMaterial.MESSENGER));
+            assertEquals(single, span.install(OverheadLineMaterial.MESSENGER));
+            assertEquals(single, span.restore(old));
+        }
+        var rail = new OverheadLineConnection(endpoint(5, MESSENGER_BONE, CONTACT_BONE),
+                endpoint(26, MESSENGER_BONE, CONTACT_BONE), OVERHEAD_LINE_WIRE,
+                OverheadLineMaterial.MESSENGER, false, single);
+        var data = new OverheadLineSavedData();
+        assertEquals(ADDED, data.add(rail, 8, 8));
+        var loaded = OverheadLineSavedData.load(data.save(new CompoundTag(), null), null);
+        assertEquals(List.of(rail.inDimension(Level.NETHER)), loaded.connections(Level.NETHER).toList());
+    }
+
     @Test
     void namedEndpointsLengthsAndPerWireDiametersSurviveSaveAndClientSnapshot() {
         var a = endpoint(5, MESSENGER_BONE, CONTACT_BONE);

@@ -27,11 +27,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import cn.kycraft.kuayue.overhead_line.wire.WirePairs;
 
 @EventBusSubscriber(modid = KuaYue.MODID, value = Dist.CLIENT)
 public final class OverheadLineRenderEvents {
     private static final Map<OverheadLineConnection, RenderedWire> WIRES = new HashMap<>();
     private static ClientLevel renderedLevel;
+    private static final Map<OverheadLineConnection, Droppers> DROPPERS = new HashMap<>();
     private static final java.util.Set<BlockPos> COMMITTED_HANGERS = new java.util.HashSet<>();
     // Packet handlers may run off the render thread; the next client tick drops these entries
     // before rendering, releasing both the old simulation and its generated mesh cache.
@@ -95,18 +97,31 @@ public final class OverheadLineRenderEvents {
             //     continue;
             // }
             try {
-                var pins = new WireSpanSimulation.Endpoints(from.primary(), to.primary(), from.contact(), to.contact());
-                if (WIRES.get(link) instanceof InstalledWire installed) {
+                var layout = OverheadLineAnchors.Span.between(from, to);
+                var pins = layout.pins();
+                var material = layout.material(link.material());
+                if (WIRES.get(link) instanceof InstalledWire installed && installed.material == material) {
                     installed.span.tick(pins);
                 } else {
-                    var span = new WireSpanSimulation(pins, installation, link.material(), link.straight());
-                    WIRES.put(link, new InstalledWire(span));
+                    installation = layout.restore(installation);
+                    var span = new WireSpanSimulation(pins, installation, material, link.straight());
+                    WIRES.put(link, new InstalledWire(span, material, installation));
                 }
             } catch (IllegalArgumentException invalidPose) {
                 // The installation is retained. Resume drawing when both poses resolve to valid pins.
                 WIRES.remove(link);
             }
         }
+        var pairs = WirePairs.match(connections);
+        DROPPERS.keySet().retainAll(pairs.keySet());
+        pairs.forEach((top, bottom) -> {
+            if (WIRES.get(top) instanceof InstalledWire upper && WIRES.get(bottom) instanceof InstalledWire lower) {
+                var old = DROPPERS.get(top);
+                if (old == null || old.upper != upper || old.lower != lower) {
+                    DROPPERS.put(top, new Droppers(upper, lower, top.wireDia()));
+                }
+            } else DROPPERS.remove(top);
+        });
     }
 
     @SubscribeEvent
@@ -124,6 +139,13 @@ public final class OverheadLineRenderEvents {
         var frustum = event.getFrustum();
         boolean drew = false;
         try {
+            for (var pair : DROPPERS.values()) {
+                for (var curve : pair.meshes(partialTick)) {
+                    if (!frustum.isVisible(curve.bounds())) continue;
+                    drew = true;
+                    CachedCurveRenderer.render(curve, pose, buffers.getBuffer(type), camera, level);
+                }
+            }
             for (var entry : WIRES.entrySet()) {
                 for (var curve : entry.getValue().meshes(entry.getKey(), partialTick)) {
                     if (!frustum.isVisible(curve.bounds())) continue;
@@ -150,9 +172,52 @@ public final class OverheadLineRenderEvents {
 
     private static void clearGeometry() {
         WIRES.clear();
+        DROPPERS.clear();
         COMMITTED_HANGERS.clear();
         REPLACED_WIRES.clear();
         renderedLevel = null;
+    }
+
+    private static final class Droppers {
+        private final InstalledWire upper, lower;
+        private final double diameter;
+        private WireSpanSimulation.Geometry lastUpper, lastLower;
+        private List<RenderCurve> curves;
+
+        Droppers(InstalledWire upper, InstalledWire lower, double diameter) {
+            this.upper = upper;
+            this.lower = lower;
+            this.diameter = diameter;
+        }
+
+        List<RenderCurve> meshes(double partialTick) {
+            var a = upper.span.interpolate(partialTick);
+            var b = lower.span.interpolate(partialTick);
+            if (a == lastUpper && b == lastLower) return curves;
+            var top = a.primary();
+            var bottom = b.primary();
+            var pins = new WireSpanSimulation.Endpoints(top.getFirst(), top.getLast(),
+                    bottom.getFirst(), bottom.getLast());
+            curves = new ArrayList<>();
+            for (double t : WireSpanSimulation.dropperStations(pins)) {
+                var start = sample(top, t);
+                var end = sample(bottom, t);
+                if (start.distanceToSqr(end) > 1e-8) {
+                    curves.add(WireMeshGenerator.generate(List.of(start, end),
+                            OverheadLineMaterial.DROPPER.color(), diameter));
+                }
+            }
+            lastUpper = a;
+            lastLower = b;
+            return curves;
+        }
+
+        // Single cables use uniform material stations, including straight two-point wires.
+        private static Vec3 sample(List<Vec3> points, double t) {
+            double index = t * (points.size() - 1);
+            int left = Math.min((int) index, points.size() - 2);
+            return points.get(left).lerp(points.get(left + 1), index - left);
+        }
     }
 
     private interface RenderedWire {
@@ -171,7 +236,13 @@ public final class OverheadLineRenderEvents {
         private WireSpanSimulation.Geometry meshedGeometry;
         private List<RenderCurve> curves;
 
-        private InstalledWire(WireSpanSimulation span) {
+        private final OverheadLineMaterial material;
+
+        private final WireSpanSimulation.Installation installation;
+
+        private InstalledWire(WireSpanSimulation span, OverheadLineMaterial material, WireSpanSimulation.Installation installation) {
+            this.installation = installation;
+            this.material = material;
             this.span = span;
         }
 
@@ -181,10 +252,10 @@ public final class OverheadLineRenderEvents {
             if (geometry != meshedGeometry) {
                 var meshes = new ArrayList<RenderCurve>(2 + geometry.droppers().size());
                 double wireDia = link.wireDia();
-                meshes.add(WireMeshGenerator.generate(geometry.primary(), link.material().color(), wireDia));
+                meshes.add(WireMeshGenerator.generate(geometry.primary(), material.color(), wireDia));
                 if (!geometry.contact().isEmpty()) {
                     meshes.add(WireMeshGenerator.generate(geometry.contact(), OverheadLineMaterial.CONTACT.color(), wireDia));
-                    var droppers = link.installation().droppers();
+                    var droppers = installation.droppers();
                     for (int i = 0; i < geometry.droppers().size(); i++) {
                         meshes.add(WireMeshGenerator.generate(dropperPath(geometry.droppers().get(i), droppers.get(i)),
                                 OverheadLineMaterial.DROPPER.color(), wireDia));

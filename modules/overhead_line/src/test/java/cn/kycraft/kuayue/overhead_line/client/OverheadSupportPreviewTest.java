@@ -23,6 +23,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OverheadSupportPreviewTest {
     @Test
+    void hSteelWrenchTurnsEverySegmentClockwiseOnEveryFace() {
+        var block = BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation
+                .fromNamespaceAndPath("kuayue", "overhead_square_pillar_steel"));
+        var wrenchable = (com.simibubi.create.content.equipment.wrench.IWrenchable) block;
+        for (var type : OverheadPillarBlock.VerticalType.values()) {
+            for (var face : Direction.values()) {
+                var state = block.defaultBlockState().setValue(OverheadPillarBlock.VERTICAL_TYPE, type)
+                        .setValue(OverheadPillarBlock.FACING, Direction.EAST);
+                for (var expected : new Direction[]{Direction.SOUTH, Direction.WEST, Direction.NORTH, Direction.EAST}) {
+                    state = wrenchable.getRotatedBlockState(state, face);
+                    assertEquals(expected, state.getValue(OverheadPillarBlock.FACING));
+                    assertEquals(type, state.getValue(OverheadPillarBlock.VERTICAL_TYPE));
+                }
+            }
+        }
+    }
+
+    @Test
     void previewXOffsetMatchesAppliedEastFacingModelAxis() {
         assertPreviewOffsetMatchesAppliedModelAxis(4);
     }

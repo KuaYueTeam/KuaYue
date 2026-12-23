@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IAI",
+    " A "
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:chain"
+    },
+    "A": {
+      "item": "kuayue:overhead_line_insulator_a"
+    }
+  },
+  "result": {
+    "id": "kuayue:fixed_anchor",
+    "count": 1
+  },
+  "research": "kuayue:overhead_line_blueprint_group.node_basic_materials"
+}

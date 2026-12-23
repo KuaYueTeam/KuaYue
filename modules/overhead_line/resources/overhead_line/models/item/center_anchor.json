@@ -1,0 +1,25 @@
+{
+  "display": {
+    "gui": {
+      "translation": [
+        -8.39839,
+        14.31364,
+        -2.59204
+      ],
+      "scale": [
+        1.48464,
+        1.48464,
+        1.48464
+      ],
+      "rotation": [
+        25,
+        225,
+        0
+      ]
+    }
+  },
+  "parent": "minecraft:builtin/entity",
+  "textures": {
+    "particle": "kuayue:block/overhead_line/end_weight_atlas"
+  }
+}

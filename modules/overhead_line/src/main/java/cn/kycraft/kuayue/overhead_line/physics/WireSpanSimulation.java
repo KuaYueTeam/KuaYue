@@ -270,7 +270,7 @@ public final class WireSpanSimulation {
         }
     }
 
-    private static List<Double> dropperStations(Endpoints endpoints) {
+    public static List<Double> dropperStations(Endpoints endpoints) {
         double horizontal = horizontalDistance(endpoints.contactFrom, endpoints.contactTo);
         if (horizontal < MIN_INSTALLED_LENGTH) horizontal = horizontalDistance(endpoints.from, endpoints.to);
         if (horizontal < MIN_INSTALLED_LENGTH) return List.of();

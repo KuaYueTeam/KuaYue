@@ -19,6 +19,14 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.server.level.ServerPlayer;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
 import net.minecraft.core.BlockPos;
+import cn.kycraft.kuayue.overhead_line.block.support.EndWeight;
+import cn.kycraft.kuayue.overhead_line.block.support.WeightCell;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
@@ -178,6 +186,11 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
                 && !entity.isRemoved() && entity.getBlockState().is(this)) {
             if (OverheadSupportType.find(state) != null)
                 return resolveEditedAnchor(pos, state, boneName, entity.supportAdjustment());
+            if (entity.weight() != null) {
+                return OverheadModelBoneOrigins.origin(model, boneName)
+                        .map(point -> entity.weight().outletPoint(point))
+                        .map(point -> modelPose(state, entity.effectiveModelAdjustment()).toWorld(pos, point));
+            }
             return resolveEditedAnchor(pos, state, boneName, entity.modelAdjustment(), entity.hangerAdjustment());
         }
         return resolveBoneAnchor(pos, state, boneName);
@@ -207,6 +220,34 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
         return OverheadModelBoneOrigins.origin(model, boneName)
                 .map(point -> rig == null ? point : rig.anchor(boneName, point, edit))
                 .map(point -> modelPose(state, effective).toWorld(pos, point));
+    }
+
+    private static final ResourceLocation BRACKET = ResourceLocation.parse("kuayue:overhead_line_insulator_bracket");
+    private static final ResourceLocation INSULATOR = ResourceLocation.parse("kuayue:overhead_line_insulator_a");
+    private static final ResourceLocation SUSPENSION = ResourceLocation.parse("kuayue:overhead_line_insulator_b");
+
+    static BlockState mountedState(BlockState state, ItemStack stack) {
+        if (!state.is(BuiltInRegistries.BLOCK.get(BRACKET)) || stack.isEmpty()) return state;
+        ResourceLocation part = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (!INSULATOR.equals(part) && !SUSPENSION.equals(part)) return state;
+        Block mounted = BuiltInRegistries.BLOCK.get(part.withSuffix("_wall"));
+        return mounted instanceof ModelledOverheadSupportBlock ? mounted.withPropertiesOf(state) : state;
+    }
+
+    @Override
+    protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
+                                               Player player, InteractionHand hand, BlockHitResult hit) {
+        BlockState mounted = mountedState(state, stack);
+        if (mounted == state) return super.useItemOn(stack, state, level, pos, player, hand, hit);
+        if (!player.mayBuild() || !level.mayInteract(player, pos)) return ItemInteractionResult.FAIL;
+        if (!level.isClientSide) {
+            if (!level.setBlockAndUpdate(pos, mounted)) return ItemInteractionResult.FAIL;
+            stack.consume(1, player);
+            level.playSound(null, pos, net.minecraft.sounds.SoundEvents.CHAIN_PLACE,
+                    net.minecraft.sounds.SoundSource.BLOCKS, 1, 1);
+            level.gameEvent(player, GameEvent.BLOCK_CHANGE, pos);
+        }
+        return ItemInteractionResult.sidedSuccess(level.isClientSide);
     }
 
     @Override
@@ -241,7 +282,12 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
-        if (!eightDirections) return super.getStateForPlacement(context).setValue(DIAGONAL, false);
+        if (!eightDirections) {
+            BlockState state = super.getStateForPlacement(context).setValue(DIAGONAL, false);
+            if (EndWeight.MODEL.equals(model.getPath()) && EndWeight.conflicts(context.getLevel(),
+                    context.getClickedPos(), state, OverheadModelPose.Adjustment.IDENTITY)) return null;
+            return state;
+        }
         return withRotation(defaultBlockState(), OverheadSupportRotation.placementIndex(
                 context.getRotation(), getTrussShape() == TrussShape.FULL_BLOCK));
     }
@@ -275,6 +321,8 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        if (modelShapes != null && EndWeight.MODEL.equals(model.getPath()))
+            return Shapes.or(modelShapes[rotationIndex(state)], WeightCell.shape(level, pos, false));
         if (OverheadSupportType.find(state) != null) return Shapes.block();
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         // Full-block supports retain their unit-cube interaction shape.
@@ -286,6 +334,8 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        if (modelShapes != null && EndWeight.MODEL.equals(model.getPath()))
+            return Shapes.or(modelShapes[rotationIndex(state)], WeightCell.shape(level, pos, true));
         if (OverheadSupportType.find(state) != null) return Shapes.block();
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         if (isDiagonal(state) && getTrussShape() != TrussShape.FULL_BLOCK) {
@@ -295,12 +345,28 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     }
 
     @Override
+    protected void tick(BlockState state, ServerLevel level, BlockPos pos, net.minecraft.util.RandomSource random) {
+        if (level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity && entity.weight() != null)
+            entity.weight().update(level, entity);
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moved) {
+        if (!replacement.is(this) && level instanceof ServerLevel server
+                && level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity && entity.weight() != null)
+            entity.weight().drop(server, pos);
+        super.onRemove(state, level, pos, replacement, moved);
+    }
+
+    @Override
     public OverheadModelBlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new OverheadModelBlockEntity(pos, state);
     }
 
     @Override
     protected RenderShape getRenderShape(BlockState state) {
+        // Keep the dynamic renderer while enabling vanilla particles from the empty baked model.
+        if (EndWeight.MODEL.equals(model.getPath())) return RenderShape.ENTITYBLOCK_ANIMATED;
         return usesNeoForgeObj() ? RenderShape.MODEL : RenderShape.INVISIBLE;
     }
 

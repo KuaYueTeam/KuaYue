@@ -32,7 +32,11 @@ class OverheadSupportAdjustmentTest {
                 var wire = cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors.resolve(getter, state, endpoint,
                         cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind.OVERHEAD_LINE_WIRE);
                 assertNotNull(wire);
-                assertEquals(block.resolveBoneAnchor(getter,pos,state,"overheadlinewirepoint").orElseThrow(), wire.primary());
+                boolean bType = type == OverheadSupportType.B1 || type == OverheadSupportType.B2;
+                assertEquals(bType, wire.contactOnly());
+                var arm = block.resolveBoneAnchor(getter,pos,state,type.primaryGoal()).orElseThrow();
+                assertNotEquals(arm, wire.contact());
+                assertEquals(bType ? wire.contact() : arm, wire.primary());
                 assertEquals(block.resolveBoneAnchor(getter,pos,state,"electronicwire").orElseThrow(), wire.contact());
                 var edit = new OverheadSupportAdjustment(.1f,.1f,.05f,-.05f,.3f,-.2f,.5f,37);
                 assertEquals(OverheadSupportPose.anchor(type,edit,pos,block.modelYaw(state),type.secondaryGoal()),

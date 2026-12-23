@@ -1,0 +1,25 @@
+{
+  "bones": [
+    {
+      "name": "wire_goal_contact",
+      "pivot": [
+        -38.5,
+        12,
+        -6
+      ]
+    },
+    {
+      "name": "wire_goal_messenger",
+      "pivot": [
+        -38.5,
+        24,
+        6
+      ]
+    }
+  ],
+  "aliases": {
+    "contactwirepoint": "wire_goal_contact",
+    "electronicwire": "wire_goal_contact",
+    "overheadlinewirepoint": "wire_goal_messenger"
+  }
+}

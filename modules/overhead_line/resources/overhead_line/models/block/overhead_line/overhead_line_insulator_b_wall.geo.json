@@ -1,5 +1,6 @@
 {
 	"format_version": "1.12.0",
+	"textures": {"root": "kuayue:block/overhead_line/insulator_b"},
 	"minecraft:geometry": [
 		{
 			"description": {
@@ -15,6 +16,7 @@
 					"name": "all_grid",
 					"pivot": [8, -8.75, 0]
 				},
+				{"name": "electronicwire", "parent": "all_grid", "pivot": [8, -8.75, 0]},
 				{
 					"name": "casting",
 					"parent": "all_grid",
@@ -222,6 +224,7 @@
 				},
 				{
 					"name": "casting2",
+					"parent": "all_grid",
 					"pivot": [8, 11, 0],
 					"rotation": [0, -90, 0],
 					"cubes": [

@@ -1095,7 +1095,10 @@
 							}
 						}
 					]
-				}
+				},
+				{"name": "contactwirepoint", "parent": "beneath", "pivot": [33, 1, 0]},
+				{"name": "electronicwire", "parent": "beneath", "pivot": [33, 1, 0]},
+				{"name": "overheadlinewirepoint", "parent": "upper", "pivot": [33, 17, 0]}
 			]
 		}
 	]

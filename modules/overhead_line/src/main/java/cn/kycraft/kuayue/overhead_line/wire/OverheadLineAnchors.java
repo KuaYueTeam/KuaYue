@@ -6,6 +6,8 @@ import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
+import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -28,7 +30,7 @@ public final class OverheadLineAnchors {
 
     public static OverheadLineEndpoint forInstallation(Level level, BlockPos pos, OverheadLineWireKind kind) {
         return switch (kind) {
-            case OVERHEAD_LINE_WIRE -> new OverheadLineEndpoint(level.dimension(), pos, MESSENGER_BONE, CONTACT_BONE);
+            case OVERHEAD_LINE_WIRE -> new OverheadLineEndpoint(level.dimension(), pos, MESSENGER_BONE, null);
             case ELECTRONIC_WIRE -> new OverheadLineEndpoint(level.dimension(), pos, ELECTRONIC_BONE, null);
         };
     }
@@ -39,8 +41,13 @@ public final class OverheadLineAnchors {
         var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
         if (chunk == null) return List.of();
         var state = chunk.getBlockState(pos);
+        if (!WireCompatibility.accepts(state, kind)) return List.of();
         var candidates = new ArrayList<OverheadLineEndpoint>(2);
         var first = forInstallation(level, pos, kind);
+        if (kind == OverheadLineWireKind.ELECTRONIC_WIRE && !exclusiveElectronicSlots(state)) {
+            var contact = new OverheadLineEndpoint(level.dimension(), pos, CONTACT_BONE, null);
+            if (resolve(level, state, contact, kind) != null) return List.of(contact);
+        }
         var firstAnchor = resolve(level, state, first, kind);
         if (firstAnchor != null) candidates.add(first);
         if (kind == OverheadLineWireKind.ELECTRONIC_WIRE && exclusiveElectronicSlots(state)) {
@@ -100,6 +107,10 @@ public final class OverheadLineAnchors {
             return null;
         }
         if (!(support instanceof ModelledOverheadSupportBlock model)) return null;
+        if (contactOnly(state, endpoint)) {
+            return model.resolveBoneAnchor(level, pos, state, endpoint.contactBone())
+                    .map(point -> Resolved.contactOnly(point, support.getConnectionMax())).orElse(null);
+        }
         Vec3 primary = model.resolveBoneAnchor(level, pos, state, endpoint.bone()).orElse(null);
         if (primary == null) return null;
         Vec3 contact = null;
@@ -115,6 +126,10 @@ public final class OverheadLineAnchors {
                                                    BlockState state, OverheadLineEndpoint endpoint,
                                                    OverheadSupportAdjustment adjustment) {
         if (!endpoint.named()) return null;
+        if (contactOnly(state, endpoint)) {
+            return support.resolveEditedAnchor(pos, state, endpoint.contactBone(), adjustment)
+                    .map(point -> Resolved.contactOnly(point, support.getConnectionMax())).orElse(null);
+        }
         var main = support.resolveEditedAnchor(pos, state, endpoint.bone(), adjustment);
         if (main.isEmpty()) return null;
         Vec3 contact = null;
@@ -131,6 +146,10 @@ public final class OverheadLineAnchors {
                                                    BlockState state, OverheadLineEndpoint endpoint,
                                                    OverheadModelPose.Adjustment root, HangerAdjustment edit) {
         if (!endpoint.named()) return null;
+        if (contactOnly(state, endpoint)) {
+            return support.resolveEditedAnchor(pos, state, endpoint.contactBone(), root, edit)
+                    .map(point -> Resolved.contactOnly(point, support.getConnectionMax())).orElse(null);
+        }
         var main = support.resolveEditedAnchor(pos, state, endpoint.bone(), root, edit);
         if (main.isEmpty()) return null;
         Vec3 contact = null;
@@ -159,5 +178,54 @@ public final class OverheadLineAnchors {
         return resolve(level, level.getBlockState(pos), endpoint);
     }
 
-    public record Resolved(Vec3 primary, @Nullable Vec3 contact, int connectionMax) {}
+    private static boolean contactOnly(BlockState state, OverheadLineEndpoint endpoint) {
+        var type = OverheadSupportType.find(state);
+        if (endpoint.contactBone() == null) return false;
+        if (type != null) return !type.supportsMessenger();
+        if (!(state.getBlock() instanceof ModelledOverheadSupportBlock support)) return false;
+        return switch (support.model().getPath()) {
+            case "models/block/overhead_line/fixed_anchor.geo.obj",
+                 "models/block/overhead_line/center_anchor.geo.obj" -> true;
+            default -> false;
+        };
+    }
+
+    public record Resolved(Vec3 primary, @Nullable Vec3 contact, int connectionMax, boolean contactOnly) {
+        public Resolved(Vec3 primary, @Nullable Vec3 contact, int connectionMax) {
+            this(primary, contact, connectionMax, false);
+        }
+
+        static Resolved contactOnly(Vec3 point, int max) {
+            return new Resolved(point, point, max, true);
+        }
+    }
+
+    /** Preserve endpoint IDs for saves and refunds. A lone contact wire uses the single cable solver. */
+    public record Span(WireSpanSimulation.Endpoints pins, boolean contactOnly) {
+        public static Span between(Resolved from, Resolved to) {
+            if (from.contactOnly || to.contactOnly) {
+                if (from.contact == null || to.contact == null) throw new IllegalArgumentException("Missing contact pin");
+                return new Span(new WireSpanSimulation.Endpoints(from.contact, to.contact, null, null), true);
+            }
+            return new Span(new WireSpanSimulation.Endpoints(from.primary, to.primary, from.contact, to.contact), false);
+        }
+
+        public OverheadLineMaterial material(OverheadLineMaterial original) {
+            return contactOnly ? OverheadLineMaterial.CONTACT : original;
+        }
+
+        public WireSpanSimulation.Installation install(OverheadLineMaterial original) {
+            return WireSpanSimulation.install(pins, material(original));
+        }
+
+        public WireSpanSimulation.Installation restore(WireSpanSimulation.Installation saved) {
+            if (contactOnly && saved.contactLength() > 0) {
+                return new WireSpanSimulation.Installation(saved.contactLength(), 0, List.of());
+            }
+            if (pins.railway() && saved.contactLength() == 0) {
+                return WireSpanSimulation.install(pins, OverheadLineMaterial.MESSENGER);
+            }
+            return saved;
+        }
+    }
 }

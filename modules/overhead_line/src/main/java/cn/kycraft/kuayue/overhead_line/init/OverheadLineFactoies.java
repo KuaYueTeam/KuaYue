@@ -19,6 +19,9 @@ import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityReg;
 import cn.kycraft.lattice.registration.minecraft.block_entity.BlockEntityRendererReg;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.BlockItem;
+import cn.kycraft.kuayue.overhead_line.block.support.WeightCell;
+import cn.kycraft.kuayue.overhead_line.block.support.WeightUnitBlock;
 
 import java.util.function.Function;
 
@@ -42,11 +45,15 @@ public class OverheadLineFactoies {
                     .withBlockEntity(MODEL_ENTITY::getEntry)
                     .setParent(OverheadLineModule.REGISTRY_GROUP);
 
+    private static final BlockReg<WeightCell> WEIGHT_CELL =
+            BlockReg.of("end_weight_cell", WeightCell::new).setParent(OverheadLineModule.REGISTRY_GROUP);
+
     private OverheadLineFactoies(){}
 
     private static boolean registered;
     public static synchronized final void register(){
         if (registered){return;}
+        FactoryRegistry.registerItem("overhead_material", (id, params) -> ItemReg.of(id, Item::new));
         FactoryRegistry.registerItem(OVERHEAD_LINE_WIRE, (id, params) -> {
             double wireDia = WireDiameter.fromParams(params);
             return (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
@@ -58,6 +65,12 @@ public class OverheadLineFactoies {
             return (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
                     (Function<Item.Properties, OverheadLineEltricWire>)
                             properties -> new OverheadLineEltricWire(properties, wireDia));
+        });
+
+        FactoryRegistry.register("overhead_weight_unit", (id, params) -> {
+            BlockReg<WeightUnitBlock> unit = BlockReg.of(id, WeightUnitBlock::new);
+            unit.withBlockItem(id, () -> BlockItem::new);
+            return (Reg<BlockReg<?>, Block>) (Reg<?, ?>) unit;
         });
 
         FactoryRegistry.register(SUPPORT, (id,params) -> (Reg<BlockReg<?>, Block>) (Reg<?, ?>) AllOverheadDirectionalBlock.createSupportRegistration(id, params));

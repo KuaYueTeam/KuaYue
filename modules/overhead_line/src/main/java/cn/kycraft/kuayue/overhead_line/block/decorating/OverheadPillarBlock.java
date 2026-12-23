@@ -3,6 +3,10 @@ package cn.kycraft.kuayue.overhead_line.block.decorating;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import com.google.gson.JsonObject;
+import com.simibubi.create.content.equipment.wrench.IWrenchable;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.Rotation;
 import cn.kycraft.lattice.registration.minecraft.block.BlockReg;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -38,7 +42,7 @@ import java.util.Objects;
  * <p>状态：{@code facing} 水平四向 + {@code vertical_type}（top/middle/bottom/single）。纵向连接
  * 判定沿用旧版规则——同一种方块，或 {@code kuayue:overhead_line/overhead_pillar_middle} 标签成员。</p>
  */
-public final class OverheadPillarBlock extends Block implements EntityBlock, OverheadStateModel {
+public class OverheadPillarBlock extends Block implements EntityBlock, OverheadStateModel {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<VerticalType> VERTICAL_TYPE =
             EnumProperty.create("vertical_type", VerticalType.class);
@@ -81,10 +85,10 @@ public final class OverheadPillarBlock extends Block implements EntityBlock, Ove
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         Level level = context.getLevel();
         BlockPos pos = context.getClickedPos();
-        BlockState below = level.getBlockState(pos.below());
-        Direction inherited = connectsVertically(below) && below.hasProperty(FACING)
-                ? below.getValue(FACING)
-                : null;
+        Direction inherited = connectedFacing(level.getBlockState(pos.below()));
+        if (inherited == null && directional) {
+            inherited = connectedFacing(level.getBlockState(pos.above()));
+        }
         Direction facing = facingForPlacement(inherited, directional, context.getHorizontalDirection());
         return defaultBlockState()
                 .setValue(FACING, facing)
@@ -127,9 +131,20 @@ public final class OverheadPillarBlock extends Block implements EntityBlock, Ove
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof OverheadPillarBlock pillar)) return;
         VerticalType updated = pillar.verticalTypeAt(level, pos);
-        if (state.getValue(VERTICAL_TYPE) != updated) {
-            level.setBlock(pos, state.setValue(VERTICAL_TYPE, updated), Block.UPDATE_CLIENTS | Block.UPDATE_NEIGHBORS);
+        BlockState next = state.setValue(VERTICAL_TYPE, updated);
+        // 只向上传递朝向，补齐两段之间的空格时以下段为准，避免上下互相覆盖。
+        if (pillar.directional) {
+            Direction below = pillar.connectedFacing(level.getBlockState(pos.below()));
+            if (below != null) next = next.setValue(FACING, below);
         }
+        if (state != next) {
+            level.setBlock(pos, next, Block.UPDATE_CLIENTS | Block.UPDATE_NEIGHBORS);
+        }
+    }
+
+    @Nullable
+    private Direction connectedFacing(BlockState state) {
+        return connectsVertically(state) && state.hasProperty(FACING) ? state.getValue(FACING) : null;
     }
 
     private VerticalType verticalTypeAt(BlockGetter level, BlockPos pos) {
@@ -234,10 +249,47 @@ public final class OverheadPillarBlock extends Block implements EntityBlock, Ove
         ResourceLocation top = readModel(id, params, "model_top", middle);
         boolean directional = params != null && params.has("directional") && !params.get("directional").isJsonNull()
                 && params.get("directional").getAsBoolean();
-        BlockReg<OverheadPillarBlock> registration = BlockReg.of(id,
-                properties -> new OverheadPillarBlock(properties, middle, bottom, top, bottomBase, directional));
+        boolean hSteel = ResourceLocation.parse(id).getPath().equals("overhead_square_pillar_steel");
+        BlockReg<OverheadPillarBlock> registration = BlockReg.of(id, properties -> hSteel
+                ? new HSteelPillar(properties, middle, bottom, top, bottomBase)
+                : new OverheadPillarBlock(properties, middle, bottom, top, bottomBase, directional));
         registration.withBlockItem(id, () -> BlockItem::new);
         return registration;
+    }
+
+    private static final class HSteelPillar extends OverheadPillarBlock implements IWrenchable {
+        HSteelPillar(Properties properties, ResourceLocation middle, ResourceLocation bottom,
+                     ResourceLocation top, @Nullable ResourceLocation base) {
+            super(properties, middle, bottom, top, base, true);
+        }
+
+        @Override
+        public BlockState rotate(BlockState state, Rotation rotation) {
+            return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+        }
+
+        @Override
+        public BlockState getRotatedBlockState(BlockState state, Direction face) {
+            return rotate(state, Rotation.CLOCKWISE_90);
+        }
+
+        @Override
+        public InteractionResult onWrenched(BlockState state, UseOnContext context) {
+            Level level = context.getLevel();
+            BlockPos clicked = context.getClickedPos();
+            if (level.isClientSide) return InteractionResult.SUCCESS;
+            // 从柱底旋转，沿用邻居更新向整根柱子同步朝向。
+            BlockPos bottom = clicked;
+            while (level.getBlockState(bottom.below()).is(this)) bottom = bottom.below();
+            BlockState rotated = getRotatedBlockState(level.getBlockState(bottom), context.getClickedFace());
+            if (level.setBlockAndUpdate(bottom, rotated)) IWrenchable.playRotateSound(level, clicked);
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        public InteractionResult onSneakWrenched(BlockState state, UseOnContext context) {
+            return InteractionResult.PASS;
+        }
     }
 
     @Nullable

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "minecraft:iron_ingot"
+    },
+    {
+      "item": "minecraft:terracotta"
+    }
+  ],
+  "result": {
+    "id": "kuayue:overhead_line_insulator_a",
+    "count": 1
+  },
+  "research": "kuayue:overhead_line_blueprint_group.node_basic_materials"
+}

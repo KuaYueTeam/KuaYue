@@ -73,9 +73,7 @@ public final class OverheadLineRecalculator {
             var from = atFrom ? local : remote;
             var to = atFrom ? remote : local;
             try {
-                var endpoints = new WireSpanSimulation.Endpoints(from.primary(), to.primary(),
-                        from.contact(), to.contact());
-                var installation = WireSpanSimulation.install(endpoints, link.material());
+                var installation = OverheadLineAnchors.Span.between(from, to).install(link.material());
                 var replacement = new OverheadLineConnection(link.from(), link.to(), link.kind(),
                         link.material(), link.straight(), link.wireDia(), installation);
                 replacements.add(new Replacement(link, replacement));
