@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "kuayue:block/cbi_interlocking",
+    "north": "kuayue:block/cbi_interlocking",
+    "south": "minecraft:block/iron_block",
+    "east": "minecraft:block/light_gray_concrete",
+    "west": "minecraft:block/light_gray_concrete",
+    "up": "minecraft:block/quartz_block_bottom",
+    "down": "minecraft:block/gray_concrete"
+  }
+}

@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.*;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.GraphView;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.mojang.math.Axis;
 
@@ -101,14 +102,13 @@ public final class PaperMapView extends GraphView {
         this.diagram = diagram;
         this.captions = captions;
         setId("railway_map");
-        graphViewStyle(
-                s ->
-                        s.gridTexture(IGuiTexture.EMPTY)
-                                .minScale(.25f)
-                                .maxScale(12f)
-                                .allowPan(true)
-                                .allowZoom(true));
+        graphViewStyle(s -> s.minScale(.25f).maxScale(12f).allowPan(true).allowZoom(true));
         style(s -> s.backgroundTexture(this::drawMap));
+    }
+
+    @Override
+    public void drawBackgroundAdditional(GUIContext context) {
+        // drawMap paints the whole sheet. Skip GraphView's grid across LDLib's texture and line APIs.
     }
 
     static Button windowButton(IGuiTexture icon, String tooltip, Runnable action) {

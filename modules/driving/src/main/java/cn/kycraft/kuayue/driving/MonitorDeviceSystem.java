@@ -230,6 +230,8 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
                 manager.trainManager(), mounted.values(), this::device, level.getGameTime());
         for (var entry : mounted.values()) {
             var runtime = devices.get(entry.id());
+            if (level instanceof net.minecraft.server.level.ServerLevel server
+                    && runtime.runtime() instanceof DeviceRuntime device) device.carrierTick(server);
             if (runtime.runtime().consumePersistenceDirty()) flush(entry.id());
             var binding = bindings.get(entry.id());
             if (binding != null && level.getGameTime() % 20 == 0) {

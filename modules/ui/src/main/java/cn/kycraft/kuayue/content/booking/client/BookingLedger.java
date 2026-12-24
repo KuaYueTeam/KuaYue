@@ -6,7 +6,6 @@ import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Issued;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Seat;
 import cn.kycraft.kuayue.content.booking.client.TicketOfficeModel.Train;
 
-import java.time.LocalTime;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -61,7 +60,7 @@ final class BookingLedger {
         String status() { return cancelled ? "已取消" : appointment ? "已预约" : "已订座"; }
     }
     private record LinkedTicket(String original, String relation) { }
-    record Refund(Issued ticket, String reason, String quota, long fare, long fee, LocalTime time, int shift) {
+    record Refund(Issued ticket, String reason, String quota, long fare, long fee, LocalDateTime time, int shift) {
         long net() {
             return fare - fee;
         }
@@ -333,7 +332,7 @@ final class BookingLedger {
         if (!tickets.remove(ticket.number(), ticket)) return null;
         int ticketShift = issuedThisShift.remove(ticket) ? shift : -1;
         Refund refund = new Refund(ticket, reason, quota, Math.round(ticket.price() * 100), fee,
-                RailwayClock.time(), ticketShift);
+                RailwayClock.now(), ticketShift);
         refunds.put(ticket.number(), refund);
         ticketEvent(EventKind.REFUND, ticket, operator, station, fee);
         return refund;

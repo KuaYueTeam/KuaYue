@@ -21,7 +21,9 @@ public final class DesignApplication {
         EXPORT_TEMPLATE,
         DELETE_TEMPLATE,
         LIBRARY,
-        DIAGNOSE
+        DIAGNOSE,
+        EXPORT_CBI_SCREEN,
+        EXPORT_CBI_PLAN
     }
 
     public record Snapshot(
@@ -128,6 +130,31 @@ public final class DesignApplication {
                         throw new IllegalArgumentException("当前测绘资料中没有该端子");
                     message = host.terminalStatus(id);
                 }
+                case EXPORT_CBI_SCREEN -> {
+                    List<SurveyDocument> sheets;
+                    Set<String> managed = new LinkedHashSet<>();
+                    if (data.length != 0) {
+                        if (current() == null || pending != null)
+                            throw new IllegalArgumentException("请先导入或完成底图更新");
+                        var edits = DesignFiles.decodeEdits(data);
+                        if (edits.draft != null) throw new IllegalArgumentException("请打开站场工程");
+                        var project = new InterlockingProject(current().available, edits);
+                        sheets = project.sheets;
+                        for (var id : edits.station.managedAreas) {
+                            managed.add(id.toString());
+                        }
+                    } else {
+                        sheets = host.survey();
+                    }
+                    String screenName = target == null ? "" : target.strip();
+                    if (screenName.isEmpty()) {
+                        screenName =
+                                sheets.isEmpty() ? "CBI画面" : sheets.getFirst().name() + "_CBI";
+                    }
+                    var layout = CbiScreenLayout.generate(sheets, managed, screenName);
+                    CbiScreenLayout.exportToVolume(host.volume(), screenName, layout);
+                    message = "已导出 CBI 画面 " + CbiScreenCodec.path(screenName);
+                }
                 case LIBRARY -> message = "组合库已刷新";
                 case DELETE_TEMPLATE -> {
                     library.delete(target);
@@ -143,13 +170,20 @@ public final class DesignApplication {
                                     ? "已导出到组合交换/" + pack.root() + ".nbt"
                                     : "已保存模板 " + pack.main().name;
                 }
-                case SAVE, PRINT -> {
+                case SAVE, PRINT, EXPORT_CBI_PLAN -> {
                     if (current() == null || pending != null)
                         throw new IllegalArgumentException("请先导入或完成底图更新");
                     var edits = DesignFiles.decodeEdits(data);
                     if (edits.draft != null) throw new IllegalArgumentException("模板不能覆盖站场工程");
                     var replacement = new InterlockingProject(current().available, edits);
-                    if (operation == Operation.PRINT) message = host.print(name, replacement);
+                    if (operation == Operation.EXPORT_CBI_PLAN) {
+                        var plan = cn.kycraft.kuayue.interlocking.cbi.CbiPlan.compile(replacement, target);
+                        if (plan.table().routes().isEmpty())
+                            throw new IllegalArgumentException("请先在站场页配置进路");
+                        message = "已导出 CBI 联锁计划 " +
+                                cn.kycraft.kuayue.interlocking.cbi.CbiPlanCodec.writeToVolume(
+                                        host.volume(), target, plan);
+                    } else if (operation == Operation.PRINT) message = host.print(name, replacement);
                     else {
                         disk.save(target, replacement);
                         session.open(replacement, false);

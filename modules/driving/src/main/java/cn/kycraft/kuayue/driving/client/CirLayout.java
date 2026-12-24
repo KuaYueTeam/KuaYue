@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.driving.client;
 import static cn.kycraft.kuayue.driving.client.DevicePaint.*;
 
 import cn.kycraft.kuayue.driving.CirSession;
+import cn.kycraft.kuayue.time.RailwayClock;
 
 import net.minecraft.client.gui.GuiGraphics;
 
@@ -93,14 +94,23 @@ public final class CirLayout {
     public static void lcd(GuiGraphics g, CirSession.View v) {
         fill(g, 0, 0, 320, 240, BLACK);
         fill(g, 0, 0, 320, 222, LCD);
+        if (!v.radio().power()) {
+            fill(g, 0, 0, 320, 240, BLACK);
+            return;
+        }
         var entries = CirSession.entries(v.page());
         if (!entries.isEmpty()) {
             list(g, v, v.page(), v.focus());
         } else
             switch (v.page()) {
                 case MAIN -> main(g, v);
-                case PASSWORD, REGISTRATION, TAIL_ID, LOCOMOTIVE, FORWARD_NUMBER -> form(g, v);
-                case SIGNAL, STATUS -> signals(g);
+                case PASSWORD, REGISTRATION, DEREGISTRATION, TAIL_ID, LOCOMOTIVE, FORWARD_NUMBER ->
+                        form(g, v);
+                case SIGNAL -> signals(g, v);
+                case STATUS -> radioStatus(g, v);
+                case LINES -> lines(g, v);
+                case RECORDS -> records(g, v);
+                case DOCUMENT -> document(g, v);
                 case VERSION -> {
                     text(g, "版本信息", 108, 2, MENU_SIZE, MENU_TEXT);
                     text(g, "1/2", 236, 2, MENU_SIZE, MENU_TEXT);
@@ -112,28 +122,6 @@ public final class CirLayout {
                     footer(g, "[←][→]翻页, [退出]返回");
                 }
                 case QUERY -> {} // list above
-                case RECORDS -> {
-                    border(g, 10, 8, 301, 224, BLACK);
-                    // No fabricated dated records: the original list stays empty until data exists.
-                }
-                case DOCUMENT -> {
-                    // V2.1 figs.3.46–3.49: four small metadata lines, then the document body.
-                    fill(g, 0, 0, 320, 65, 0xff0000ff);
-                    fill(g, 0, 65, 320, 175, 0xff884400);
-                    text(g, "第 -- 号", 3, 2, MENU_SIZE, WHITE);
-                    text(
-                            g,
-                            CirSession.QUERY.get(Integer.parseInt(v.values().get(8))),
-                            151,
-                            2,
-                            MENU_SIZE,
-                            WHITE);
-                    text(g, "发令人: --", 3, 18, MENU_SIZE, WHITE);
-                    text(g, "发令处所: --", 138, 18, MENU_SIZE, WHITE);
-                    text(g, "发布时间: --", 3, 34, MENU_SIZE, WHITE);
-                    text(g, "车次: --   机车号: --", 3, 50, MENU_SIZE, WHITE);
-                    text(g, "共--页 第--页", 226, 50, MENU_SIZE, WHITE);
-                }
                 case DEPOT_ADDRESS -> depotAddress(g, v);
                 case DEPOT_RESULT -> {
                     if (v.values().get(14).equals("0")) {
@@ -237,25 +225,41 @@ public final class CirLayout {
                 256,
                 256);
         text(g, "车次号:", 51, 11, body, WHITE);
-        fit(g, show(v.values().get(1)), 90, 11, 50, body, WHITE);
+        var radio = v.radio();
+        fit(
+                g,
+                show(v.values().get(1)),
+                90,
+                11,
+                50,
+                body,
+                radio.registration().isEmpty() ? BLACK : WHITE);
         text(g, "机车号:", 144, 11, body, WHITE);
-        fit(g, show(v.values().get(2)), 182, 11, 110, body, WHITE);
+        fit(
+                g,
+                show(v.values().get(2)),
+                182,
+                11,
+                80,
+                body,
+                radio.efn().equals("--") ? BLACK : WHITE);
+        if (radio.online()) text(g, "G", 275, 6, body, WHITE);
         text(g, "尾部风压: --", 51, 40, body, BLACK);
         text(g, "频率: --", 182, 40, body, BLACK);
 
-        // An outline is intentional: there is no radio/LBJ connection behind this preview.
+        // The LBJ indication is independent of GSM-R registration.
         LkjDisplay.circle(g, 12, 67, 6, 0xffffff00);
         LkjDisplay.circle(g, 12, 67, 5, 0xff333333);
         text(g, "LBJ未连接", 26, 64, body, 0xffffff00);
-        text(g, "--:--:--", 256, 64, body, 0xffffff00);
-        fit(g, v.values().get(3), 13, 144, 282, body, 0xffffff00);
-        for (int row = 0; row < 2; row++) {
-            int y = 168 + row * 16;
-            LkjDisplay.circle(g, 11, y + 4, 4, BLACK);
-            LkjDisplay.circle(g, 11, y + 4, 3, STATUS_BACKGROUND);
-            text(g, row == 0 ? "接 收" : "发 射", 26, y, body, BLACK);
-        }
-        String[] soft = {"", "调度", "", "", "隧道|司机", "隧道|车站", "平原|司机", "平原|车站"};
+        String clock = time();
+        text(g, clock, 314 - textWidth(clock, body), 64, body, MENU_TEXT);
+        if (!radio.online() || radio.status().contains("冲突"))
+            centered(g, radio.status(), 4, 95, 312, body, 0xffff4444);
+        text(g, v.values().get(9).equals("0") ? "自动" : "手动", 3, 144, body, MENU_TEXT);
+        fit(g, v.values().get(3) + "  GSM-R", 34, 144, 272, body, SELECTED);
+        if (radio.inbox().pending() > 0) fit(g, radio.inbox().latest(), 9, 174, 303, 11, BLACK);
+        // V2.1 fig. 3.7(c). Station keys stay blank until the location service supplies them.
+        String[] soft = {"调度", "", "", "车站", "", "车长", "邻站|组呼", "站内|组呼"};
         for (int i = 0; i < 8; i++) {
             border(g, i * 40, 200, 40, 40, STATUS_BACKGROUND);
             String[] parts = soft[i].split("\\|");
@@ -279,6 +283,7 @@ public final class CirLayout {
         boolean settings =
                 v.page() == CirSession.Page.PASSWORD
                         || v.page() == CirSession.Page.REGISTRATION
+                        || v.page() == CirSession.Page.DEREGISTRATION
                         || v.page() == CirSession.Page.TAIL_ID;
         int focus =
                 v.page() == CirSession.Page.PASSWORD
@@ -293,6 +298,11 @@ public final class CirLayout {
         list(g, v, parent, settings ? focus : v.page() == CirSession.Page.FORWARD_NUMBER ? 5 : 0);
         // Inputs in the source sit on the bottom black prompt strip, not in a floating white form.
         fill(g, 0, 202, 320, 38, BLACK);
+        if (v.page() == CirSession.Page.DEREGISTRATION) {
+            fit(g, "当前车次号 " + v.values().get(1) + "，确认注销？", 11, 204, 297, MENU_SIZE, HINT_TEXT);
+            footer(g, "[确认]确认, [退出]返回");
+            return;
+        }
         String prompt =
                 switch (v.page()) {
                     case PASSWORD -> "请输入密码:";
@@ -311,10 +321,110 @@ public final class CirLayout {
                 204,
                 MENU_SIZE,
                 ENTRY_TEXT);
-        footer(g, "[确认]确认, [回格]删除, [退出]返回");
+        footer(
+                g,
+                v.page() == CirSession.Page.LOCOMOTIVE
+                        ? "车型3位 编号1至5位  [确认]保存 [退出]返回"
+                        : "[确认]确认, [回格]删除, [退出]返回");
     }
 
-    private static void signals(GuiGraphics g) {
+    private static String time() {
+        return RailwayClock.displaySecond(RailwayClock.millis());
+    }
+
+    private static void lines(GuiGraphics g, CirSession.View v) {
+        var r = v.radio();
+        text(g, "线路选择:  GSM-R", 11, 2, MENU_SIZE, MENU_TEXT);
+        text(
+                g,
+                (r.start() / 9 + 1) + "/" + Math.max(1, (r.count() + 8) / 9),
+                243,
+                2,
+                MENU_SIZE,
+                MENU_TEXT);
+        if (r.channels().isEmpty()) text(g, "未发现线路", 11, 22, MENU_SIZE, MENU_TEXT);
+        for (int i = 0; i < r.channels().size(); i++) {
+            int y = 18 + i * ROW_HEIGHT;
+            boolean active = v.focus() == r.start() + i;
+            if (active) fill(g, 0, y, 320, ROW_HEIGHT, SELECTED);
+            fit(
+                    g,
+                    (i + 1) + "、 " + r.channels().get(i),
+                    11,
+                    y + 2,
+                    300,
+                    MENU_SIZE,
+                    active ? WHITE : MENU_TEXT);
+        }
+        footer(g, "[↑][↓]选行 [←][→]翻页 [确认]确认 [退出]返回");
+    }
+
+    private static void records(GuiGraphics g, CirSession.View v) {
+        var box = v.radio().inbox();
+        text(
+                g,
+                CirSession.QUERY.get(Integer.parseInt(v.values().get(8)))
+                        + "   共 "
+                        + box.total()
+                        + " 条",
+                9,
+                4,
+                MENU_SIZE,
+                HINT_TEXT);
+        if (box.rows().isEmpty()) centered(g, "暂无记录", 0, 106, 320, MENU_SIZE, WHITE);
+        for (int i = 0; i < box.rows().size(); i++) {
+            int y = 26 + i * 21;
+            boolean active = v.focus() == i + box.start();
+            if (active) fill(g, 4, y - 2, 312, 20, SELECTED);
+            fit(g, box.rows().get(i), 8, y, 302, 11, active ? BLACK : MENU_TEXT);
+        }
+        footer(g, "[↑][↓]选择 [←][→]翻页 [确认]阅读 [退出]返回");
+    }
+
+    // V2.1 figs. 3.46–3.49. Keep the four-line header and the original brown text area.
+    private static void document(GuiGraphics g, CirSession.View v) {
+        var d = v.radio().inbox();
+        fill(g, 0, 0, 320, 65, 0xff0000ff);
+        fill(g, 0, 65, 320, 175, 0xff884400);
+        text(g, "第 " + d.title() + " 号", 3, 2, MENU_SIZE, WHITE);
+        text(
+                g,
+                CirSession.QUERY.get(Integer.parseInt(v.values().get(8))),
+                151,
+                2,
+                MENU_SIZE,
+                WHITE);
+        fit(g, "发令人: " + d.author(), 3, 18, 132, MENU_SIZE, HINT_TEXT);
+        fit(g, "发令处所: " + d.station(), 138, 18, 179, MENU_SIZE, HINT_TEXT);
+        fit(g, "发布时间: " + d.date(), 3, 34, 222, MENU_SIZE, HINT_TEXT);
+        text(
+                g,
+                d.state().equals("已签") ? "(已签收)" : "(未签收)",
+                239,
+                34,
+                11,
+                d.state().equals("已签") ? SELECTED : MENU_TEXT);
+        fit(g, "车次: " + d.train() + "  机车号: " + show(d.engine()), 3, 50, 219, 11, WHITE);
+        fit(g, "共" + d.pages() + "页 第" + d.page() + "页", 226, 50, 91, 11, WHITE);
+        for (int i = 0; i < d.rows().size(); i++)
+            fit(g, d.rows().get(i), 4, 70 + i * 18, 312, MENU_SIZE, WHITE);
+    }
+
+    private static void radioStatus(GuiGraphics g, CirSession.View v) {
+        var r = v.radio();
+        text(g, "状态查询:                  2/2", 11, 2, MENU_SIZE, MENU_TEXT);
+        String[] keys = {"本机G网号", "车次功能号", "机车功能号", "牵引任务", "运行区段", "注册状态"};
+        String[] values = {
+            show(r.number()), r.tfn(), r.efn(), r.role(), v.values().get(3), r.status()
+        };
+        for (int i = 0; i < keys.length; i++) {
+            text(g, (i + 1) + "、 " + keys[i], 11, 22 + i * ROW_HEIGHT, MENU_SIZE, MENU_TEXT);
+            fit(g, values[i], 143, 22 + i * ROW_HEIGHT, 169, MENU_SIZE, MENU_TEXT);
+        }
+        footer(g, "[←][→]翻页, [退出]返回");
+    }
+
+    private static void signals(GuiGraphics g, CirSession.View v) {
         text(g, "状态查询:", 11, 2, MENU_SIZE, MENU_TEXT);
         String[] names = {
             "GSM-R语音接收电平:",
@@ -332,7 +442,12 @@ public final class CirLayout {
             text(g, (i + 1) + "、 " + names[i], 11, 22 + i * ROW_HEIGHT, MENU_SIZE, MENU_TEXT);
             text(
                     g,
-                    i < 2 ? "-- dBm" : "--",
+                    switch (i) {
+                        case 0 -> "-- dBm";
+                        case 1 -> v.radio().online() ? "已入网" : "无覆盖";
+                        case 2, 3 -> time();
+                        default -> "--";
+                    },
                     i < 2 ? 151 : 152,
                     22 + i * ROW_HEIGHT,
                     MENU_SIZE,
@@ -348,7 +463,8 @@ public final class CirLayout {
                     fill(g, x + 18 + bar * 4, y + 16 - bar * 2, 2, 2 + bar * 2, 0xff555555);
             }
         }
-        footer(g, "[退出]返回");
+        text(g, "1/2", 248, 2, MENU_SIZE, MENU_TEXT);
+        footer(g, "[←][→]翻页, [退出]返回");
     }
 
     private static int listTop(CirSession.Page page) {
@@ -383,7 +499,7 @@ public final class CirLayout {
                 switch (page) {
                     case MAINTENANCE, MAINTENANCE_2, MAINTENANCE_3 -> "维护界面:";
                     case BUREAUS -> "线路选择:";
-                    case LINES -> "线路选择:（北京铁路局）";
+                    case TRACTION -> "请选择机车牵引任务状态:";
                     case FUNCTIONS -> "功能状态配置";
                     case END_NUMBER -> "请选择机车端号:";
                     default -> "";
@@ -397,7 +513,10 @@ public final class CirLayout {
             boolean active = i == focus;
             if (active) fill(g, 0, y, 320, ROW_HEIGHT, SELECTED);
             int color = active ? WHITE : MENU_TEXT;
-            text(g, (i + 1) % 10 + "、 " + entries.get(i), 11, y + 2, MENU_SIZE, color);
+            String entry = entries.get(i);
+            if (page == CirSession.Page.SETTINGS && i == 0 && !v.values().get(1).isEmpty())
+                entry = "车次功能号注销";
+            text(g, (i + 1) % 10 + "、 " + entry, 11, y + 2, MENU_SIZE, color);
             if (page == CirSession.Page.MAINTENANCE)
                 text(
                         g,
@@ -504,9 +623,16 @@ public final class CirLayout {
         if (!entries.isEmpty()) {
             int top = listTop(v.page()), index = (int) ((ly - top) / listStep(v.page()));
             if (ly >= top && index >= 0 && index < entries.size()) {
-                send.accept("cir_focus", index);
-                send.accept("cir_confirm", 0);
+                send.accept("cir_choose", index);
             }
-        } else if (v.page() == CirSession.Page.RECORDS) send.accept("cir_confirm", 0);
+        } else if (v.page() == CirSession.Page.LINES && ly >= 18 && ly < 18 + 9 * ROW_HEIGHT) {
+            int row = (int) ((ly - 18) / ROW_HEIGHT);
+            if (row < v.radio().channels().size())
+                send.accept("cir_tune", v.radio().start() + row);
+        } else if (v.page() == CirSession.Page.RECORDS && ly >= 24 && ly < 213) {
+            var box = v.radio().inbox();
+            int index = (int) ((ly - 24) / 21);
+            if (index < box.rows().size()) send.accept("cir_record", box.start() + index);
+        }
     }
 }

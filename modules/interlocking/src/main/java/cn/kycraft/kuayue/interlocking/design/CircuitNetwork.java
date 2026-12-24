@@ -81,21 +81,27 @@ final class CircuitNetwork {
             Function<Source, Value> digital,
             Map<Page, Value> memo,
             java.util.function.Predicate<String> connected) {
-        if (!edges.containsKey(start) || !connected.test(start.owner())) return Value.UNKNOWN;
-        var reach = new HashMap<Page, Boolean>();
-        var queue = new ArrayDeque<Page>();
+        var startEdges = edges.get(start);
+        if (startEdges == null || !connected.test(start.owner())) return Value.UNKNOWN;
+        var reach = new HashMap<Page, Boolean>(16);
+        var queue = new ArrayDeque<Page>(16);
         queue.add(start);
-        reach.put(start, true);
+        reach.put(start, Boolean.TRUE);
         Value result = Value.OFF;
         while (!queue.isEmpty()) {
             var at = queue.removeFirst();
             boolean sure = reach.get(at);
-            for (var source : feeds.getOrDefault(at, List.of())) {
-                var v = digital.apply(source);
-                if (sure && v == Value.ON) result = Value.ON;
-                else if (v != Value.OFF && result == Value.OFF) result = Value.UNKNOWN;
+            var atFeeds = feeds.get(at);
+            if (atFeeds != null) {
+                for (int i = 0, fs = atFeeds.size(); i < fs; i++) {
+                    var v = digital.apply(atFeeds.get(i));
+                    if (sure && v == Value.ON) result = Value.ON;
+                    else if (v != Value.OFF && result == Value.OFF) result = Value.UNKNOWN;
+                }
             }
-            for (var path : edges.get(at)) {
+            var paths = at == start ? startEdges : edges.get(at);
+            for (int i = 0, ps = paths.size(); i < ps; i++) {
+                var path = paths.get(i);
                 if (!connected.test(path.to.owner())) continue;
                 var pos = path.control == null ? Value.ON : digital.apply(path.control);
                 if (path.inverted) pos = pos.inverse();
@@ -103,7 +109,7 @@ final class CircuitNetwork {
                 boolean certain = sure && pos == Value.ON;
                 var old = reach.get(path.to);
                 if (old == null || !old && certain) {
-                    reach.put(path.to, certain);
+                    reach.put(path.to, certain ? Boolean.TRUE : Boolean.FALSE);
                     queue.addLast(path.to);
                 }
             }

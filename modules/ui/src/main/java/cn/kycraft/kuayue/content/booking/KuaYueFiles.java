@@ -23,6 +23,7 @@ public final class KuaYueFiles {
     public static final String ROOT = "root";
     public static final String SYSTEM_DISK = "system_disk";
     public static final String FLOPPY_DRIVE = "floppy_drive";
+    public static final String USB_DRIVE = "usb_drive";
     public static final long SYSTEM_DISK_CAPACITY = 50L * 1024 * 1024 * 1024;
     public static final String DESKTOP = "desktop";
     public static final String DOCUMENTS = "documents";
@@ -52,8 +53,12 @@ public final class KuaYueFiles {
         byte[] desktop();
         List<String> paths();
         void write(byte[] bytes) throws IOException;
+        default boolean usbPresent() { return false; }
+        default String usbId() { return ""; }
+        default List<String> usbPaths() { return List.of(); }
     }
     private static final String VFS = "vfs:";
+    private static final String USB_VFS = "usb:";
     private final Disk disk;
     private final Path file;
     private Map<String, Entry> entries = new LinkedHashMap<>();
@@ -79,6 +84,7 @@ public final class KuaYueFiles {
         system.put(ROOT, new Entry(ROOT, "", "我的电脑", Kind.DIRECTORY, "", ""));
         system.put(SYSTEM_DISK, new Entry(SYSTEM_DISK, ROOT, "C:", Kind.DIRECTORY, "", ""));
         system.put(FLOPPY_DRIVE, new Entry(FLOPPY_DRIVE, ROOT, "A:", Kind.DIRECTORY, "", ""));
+        system.put(USB_DRIVE, new Entry(USB_DRIVE, ROOT, "E:", Kind.DIRECTORY, "", ""));
         system.put(DESKTOP, new Entry(DESKTOP, SYSTEM_DISK, "桌面", Kind.DIRECTORY, "", ""));
         system.put(DOCUMENTS, new Entry(DOCUMENTS, SYSTEM_DISK, "我的文档", Kind.DIRECTORY, "", ""));
         system.put(RECYCLE, new Entry(RECYCLE, "", "回收站", Kind.DIRECTORY, "", ""));
@@ -90,19 +96,31 @@ public final class KuaYueFiles {
     public void reload() throws IOException {
         if (disk == null && !Files.exists(file)) return;
         var next = validateDesktop(disk == null ? Files.readAllBytes(file) : disk.desktop());
-        if (disk != null) for (String path : disk.paths()) {
-            String parent = SYSTEM_DISK;
+        if (disk != null) {
+            mountPaths(next, SYSTEM_DISK, VFS, disk.paths());
+            if (disk.usbPresent()) mountPaths(next, USB_DRIVE, USB_VFS, disk.usbPaths());
+        }
+        entries = next;
+    }
+
+    private static void mountPaths(Map<String, Entry> next, String rootId, String prefix, List<String> paths) {
+        for (String path : paths) {
+            String parent = rootId;
             String id = "";
             String[] parts = path.split("/");
             for (int i = 0; i < parts.length; ++i) {
-                id += (i == 0 ? VFS : "/") + parts[i];
+                id += (i == 0 ? prefix : "/") + parts[i];
                 var kind = i == parts.length - 1 ? Kind.RAIL : Kind.DIRECTORY;
                 next.putIfAbsent(id, new Entry(id, parent, parts[i], kind, path, ""));
                 parent = id;
             }
         }
-        entries = next;
     }
+
+    public boolean usbPresent() { return disk != null && disk.usbPresent(); }
+    public String usbId() { return disk == null ? "" : disk.usbId(); }
+    public static boolean isUsbEntry(String id) { return id != null && id.startsWith(USB_VFS); }
+    public static boolean isVfsEntry(String id) { return id != null && id.startsWith(VFS); }
 
     static Map<String, Entry> validateDesktop(byte[] desktop) throws IOException {
         try {
@@ -113,7 +131,7 @@ public final class KuaYueFiles {
             for (var entry : loaded) {
                 if (entry == null || entry.id() == null || entry.id().isBlank() || entry.kind() == null || entry.parent() == null
                         || entry.name() == null || entry.content() == null || entry.originalParent() == null
-                        || entry.id().startsWith(VFS) || entry.kind() == Kind.RAIL
+                        || entry.id().startsWith(VFS) || entry.id().startsWith(USB_VFS) || entry.kind() == Kind.RAIL
                         || next.putIfAbsent(entry.id(), entry) != null) throw new IOException("文件目录记录无效。");
             }
             for (var entry : loaded) {
@@ -156,7 +174,9 @@ public final class KuaYueFiles {
     public Entry entry(String id) { return entries.get(id); }
 
     public static boolean system(String id) {
-        return (id != null && id.startsWith(VFS)) || ROOT.equals(id) || SYSTEM_DISK.equals(id) || FLOPPY_DRIVE.equals(id) || DESKTOP.equals(id) || DOCUMENTS.equals(id) || RECYCLE.equals(id)
+        return (id != null && (id.startsWith(VFS) || id.startsWith(USB_VFS)))
+                || ROOT.equals(id) || SYSTEM_DISK.equals(id) || FLOPPY_DRIVE.equals(id) || USB_DRIVE.equals(id)
+                || DESKTOP.equals(id) || DOCUMENTS.equals(id) || RECYCLE.equals(id)
                 || REMOVED_SHORTCUTS.equals(id) || PLACED_SHORTCUTS.equals(id);
     }
 
@@ -169,7 +189,7 @@ public final class KuaYueFiles {
     public String location(String id) {
         var parts = new ArrayList<String>();
         for (var entry = entries.get(id); entry != null; entry = entries.get(entry.parent())) {
-            if (SYSTEM_DISK.equals(entry.id()) || FLOPPY_DRIVE.equals(entry.id())) {
+            if (SYSTEM_DISK.equals(entry.id()) || FLOPPY_DRIVE.equals(entry.id()) || USB_DRIVE.equals(entry.id())) {
                 return entry.name() + "\\" + String.join("\\", parts.reversed());
             }
             parts.add(entry.name());
@@ -188,6 +208,7 @@ public final class KuaYueFiles {
         String startingPoint = switch (first.toUpperCase(Locale.ROOT)) {
             case "C:" -> SYSTEM_DISK;
             case "A:" -> FLOPPY_DRIVE;
+            case "E:" -> USB_DRIVE;
             case "我的电脑" -> ROOT;
             case "桌面" -> DESKTOP;
             case "我的文档" -> DOCUMENTS;
@@ -226,7 +247,8 @@ public final class KuaYueFiles {
 
     public boolean writableFolder(String id) {
         var entry = entries.get(id);
-        return entry != null && !id.startsWith(VFS) && entry.kind() == Kind.DIRECTORY && !ROOT.equals(id) && !FLOPPY_DRIVE.equals(id)
+        return entry != null && !id.startsWith(VFS) && !id.startsWith(USB_VFS)
+                && entry.kind() == Kind.DIRECTORY && !ROOT.equals(id) && !FLOPPY_DRIVE.equals(id) && !USB_DRIVE.equals(id)
                 && !REMOVED_SHORTCUTS.equals(id) && !PLACED_SHORTCUTS.equals(id) && !inRecycle(id);
     }
 

@@ -336,7 +336,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
 
     private void paintInventory(GuiGraphics g) {
         TrsSkin.text(g, font, "按录入区的日期、车次和站名查询。", 13, 46, TrsSkin.NAVY);
-        gridHeading(g, 64, "车次       发站          到站          发点          到点          席别 / 余票");
+        gridHeading(g, 64, "车次       发站          到站          发点              到点              席别 / 余票");
         String from = station(Field.FROM);
         String to = station(Field.TO);
         if (!value(Field.FROM).isBlank() && from.isEmpty() || !value(Field.TO).isBlank() && to.isEmpty()) {
@@ -349,11 +349,11 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
             TrsSkin.text(g, font, train.number(), 13, y, TrsSkin.NAVY);
             TrsSkin.text(g, font, train.from(), 64, y, TrsSkin.BLACK);
             TrsSkin.text(g, font, train.to(), 121, y, TrsSkin.BLACK);
-            TrsSkin.text(g, font, train.depart(), 181, y, TrsSkin.BLACK);
-            TrsSkin.text(g, font, train.arrive(), 231, y, TrsSkin.BLACK);
+            TrsSkin.text(g, font, train.departureOn(value(Field.DATE)), 181, y, TrsSkin.BLACK);
+            TrsSkin.text(g, font, train.arrivalOn(value(Field.DATE)), 248, y, TrsSkin.BLACK);
             String remaining = String.join(" ", train.fares().stream()
                     .map(fare -> fare.seatClass() + ledger.remaining(train, value(Field.DATE), fare)).toList());
-            TrsSkin.text(g, font, font.plainSubstrByWidth(remaining, 185), 281, y, TrsSkin.NAVY);
+            TrsSkin.text(g, font, font.plainSubstrByWidth(remaining, 151), 315, y, TrsSkin.NAVY);
             y += 16;
         }
         if (trains.isEmpty()) TrsSkin.text(g, font, "没有符合条件的车次。", 13, 88, TrsSkin.RED);

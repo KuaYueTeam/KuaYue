@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.driving;
 
 import net.minecraft.core.*;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -56,8 +57,36 @@ public final class CabBlockEntity extends BlockEntity implements DeviceContainer
     }
 
     @Override
+    public void onChunkUnloaded() {
+        devices().closeRuntimes();
+        super.onChunkUnloaded();
+    }
+
+    @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveWithoutMetadata(registries);
+        var tag = saveWithoutMetadata(registries);
+        if (tag.contains("Cab", Tag.TAG_COMPOUND)) {
+            var cab = tag.getCompound("Cab");
+            for (var raw : cab.getList(DeviceInventory.KEY, Tag.TAG_COMPOUND)) {
+                var row = (CompoundTag) raw;
+                if (row.contains("Item", Tag.TAG_COMPOUND)) {
+                    stripRadioSession(row.getCompound("Item"));
+                }
+            }
+            for (var raw : cab.getList("Unmounted", Tag.TAG_COMPOUND)) {
+                stripRadioSession((CompoundTag) raw);
+            }
+        }
+        return tag;
+    }
+
+    private static void stripRadioSession(CompoundTag itemTag) {
+        if (!itemTag.contains("components", Tag.TAG_COMPOUND)) return;
+        var components = itemTag.getCompound("components");
+        if (!components.contains("minecraft:custom_data", Tag.TAG_COMPOUND)) return;
+        var customData = components.getCompound("minecraft:custom_data");
+        if (!customData.contains("State", Tag.TAG_COMPOUND)) return;
+        customData.getCompound("State").remove("RadioSession");
     }
 
     @Override

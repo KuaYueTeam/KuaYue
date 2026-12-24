@@ -1,0 +1,1661 @@
+package cn.kycraft.kuayue.interlocking.cbi;
+
+import cn.kycraft.kuayue.interlocking.cbi.CbiConditionHooks.EvaluationContext;
+import cn.kycraft.kuayue.interlocking.cbi.CbiConditionHooks.HookSlot;
+import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.BlockGateEntry;
+import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.RouteEntry;
+import cn.kycraft.kuayue.interlocking.design.InterlockingHostEndpoint;
+import cn.kycraft.kuayue.interlocking.design.LogicGraph;
+import cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.BlockPort;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.PointPort;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.PortBindingDescriptor;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.Role;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.SectionPort;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.SignalPort;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.StandardPortId;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.ZonePort;
+import cn.kycraft.kuayue.interlocking.design.StationDesign;
+import cn.kycraft.kuayue.interlocking.design.StationTelemetry.BlockSnapshot;
+import cn.kycraft.kuayue.interlocking.design.StationTelemetry.PointPosition;
+import cn.kycraft.kuayue.interlocking.design.StationTelemetry.PointSnapshot;
+import cn.kycraft.kuayue.interlocking.design.StationTelemetry.SectionSnapshot;
+import cn.kycraft.kuayue.interlocking.design.StationTelemetry.SignalSnapshot;
+import cn.kycraft.kuayue.interlocking.design.StationTelemetry.StationTelemetrySnapshot;
+import cn.kycraft.kuayue.interlocking.design.StationTelemetry.ZoneSnapshot;
+import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
+
+import net.minecraft.nbt.*;
+
+import java.util.*;
+
+/**
+ * Pure Java deterministic fail-safe CBI interlocking state machine (zero {@link LogicGraph} node
+ * bloat, microsecond per-tick execution, zero Minecraft level dependencies).
+ *
+ * <p>Implements {@link InterlockingHostEndpoint} directly so workstation CBI software interacts with
+ * pure CBI identically to a 6502 interface cabinet.
+ */
+public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
+    public static final int TRAIN_APPROACH_RELEASE_TICKS = 3600; // 180 seconds @ 20 tps
+    public static final int SHUNT_APPROACH_RELEASE_TICKS = 600; // 30 seconds @ 20 tps
+    public static final int BLOCK_DRIVE_PULSE_TICKS = 60; // 3 seconds @ 20 tps
+    public static final int PENDING_START_TIMEOUT_TICKS = 200; // 10 seconds @ 20 tps
+
+    private record PendingStart(SignalPort port, long expiresAtTick, long expiresAtNow) {
+        boolean expired(long currentTick, long currentNow) {
+            return currentTick >= expiresAtTick || currentNow >= expiresAtNow;
+        }
+    }
+
+    public enum RoutePhase {
+        SELECTING,
+        DRIVING_POINTS,
+        LOCKED,
+        SIGNAL_OPEN,
+        RELEASING,
+        CANCELLING,
+        MANUAL_RELEASING
+    }
+
+    public enum SectionReleaseState {
+        CLEAR,
+        OCCUPIED_PREV,
+        OCCUPIED_CURR,
+        CLEARED
+    }
+
+    public enum PointDrive {
+        HOLD,
+        NORMAL,
+        REVERSE
+    }
+
+    public static final class ActiveRoute {
+        public final String routeId;
+        public RoutePhase phase;
+        public final List<String> allSections;
+        public final List<String> lockedSections;
+        public final Map<String, SectionReleaseState> sectionProgress = new LinkedHashMap<>();
+        public final Map<String, Boolean> requiredPoints = new LinkedHashMap<>();
+        public int releaseTimerTicks;
+        public boolean cancelRequested;
+        public boolean signalCommandedOpen;
+        public boolean lampFailure;
+        public boolean approachLocked;
+        public boolean firstSectionReleased;
+        public boolean enteredRoute;
+        public String commandedAspect;
+        public long startedAtTick;
+
+        ActiveRoute(RouteEntry entry, long startedAtTick) {
+            this.routeId = entry.id();
+            this.phase = RoutePhase.SELECTING;
+            this.allSections = List.copyOf(entry.sections());
+            this.lockedSections = new ArrayList<>(entry.sections());
+            for (String sec : entry.sections()) {
+                this.sectionProgress.put(sec, SectionReleaseState.CLEAR);
+            }
+            this.requiredPoints.putAll(entry.allRequiredPoints());
+            this.commandedAspect = stopAspectFor(entry.trainRoute());
+            this.startedAtTick = startedAtTick;
+        }
+    }
+
+    public static final class BlockGateState {
+        public final String gateId;
+        public final boolean axleRequired;
+        // Driven outputs toward standalone 64D_B1
+        public int bsaPulseTicks;
+        public int fuaPulseTicks;
+        public int sgaPulseTicks;
+        public boolean jsbj;
+        public boolean fsbj = true; // Normal ON; drops OFF when departure route is locked
+        // Sampled inputs from standalone 64D_B1 (fail-safe UNKNOWN when unlinked/offline)
+        public Value ktxz = Value.UNKNOWN;
+        public Value fsbjFb = Value.UNKNOWN;
+        public Value ktj = Value.UNKNOWN;
+        public Value xzj = Value.UNKNOWN;
+        public Value jbdR = Value.UNKNOWN;
+        public Value jbdY = Value.UNKNOWN;
+        public Value jbdG = Value.UNKNOWN;
+        public Value fbdR = Value.UNKNOWN;
+        public Value fbdY = Value.UNKNOWN;
+        public Value fbdG = Value.UNKNOWN;
+        public Value bell = Value.UNKNOWN;
+        public Value axleHealthy = Value.UNKNOWN;
+        public Value axleClear = Value.UNKNOWN;
+        public Value axleOccupied = Value.UNKNOWN;
+
+        BlockGateState(BlockGateEntry entry) {
+            this.gateId = entry.gateId();
+            this.axleRequired = entry.profile().axle();
+        }
+
+        public Value bsaDrive() {
+            return Value.of(bsaPulseTicks > 0);
+        }
+
+        public Value fuaDrive() {
+            return Value.of(fuaPulseTicks > 0);
+        }
+
+        public Value sgaDrive() {
+            return Value.of(sgaPulseTicks > 0);
+        }
+
+        public Value jsbjDrive() {
+            return Value.of(jsbj);
+        }
+
+        public Value fsbjDrive() {
+            return Value.of(fsbj);
+        }
+
+        public boolean departurePermitted() {
+            if (ktxz != Value.ON || fsbjFb != Value.ON) return false;
+            if (axleRequired) {
+                return axleHealthy == Value.ON && axleClear == Value.ON && axleOccupied == Value.OFF;
+            }
+            return true;
+        }
+    }
+
+    public record SignalFeedback(Set<String> provedLamps, Value valid) {
+        public static final SignalFeedback UNKNOWN = new SignalFeedback(Set.of(), Value.UNKNOWN);
+
+        public SignalFeedback {
+            provedLamps =
+                    provedLamps == null
+                            ? Set.of()
+                            : Collections.unmodifiableSet(new TreeSet<>(provedLamps));
+            valid = valid == null ? Value.UNKNOWN : valid;
+        }
+
+        public boolean hasRedOrBlueProof() {
+            if (valid != Value.ON || provedLamps.isEmpty()) return false;
+            boolean stop = false;
+            for (String lamp : provedLamps) {
+                if (lamp.startsWith("H") || lamp.startsWith("A")) stop = true;
+                else return false;
+            }
+            return stop;
+        }
+
+        public boolean hasOpenAspectProof() {
+            if (valid != Value.ON || provedLamps.isEmpty()) return false;
+            for (String lamp : provedLamps) {
+                if (lamp.startsWith("H") || lamp.startsWith("A")) return false;
+            }
+            return true;
+        }
+    }
+
+    public record PointFeedback(PointPosition position, Value valid) {
+        public static final PointFeedback UNKNOWN =
+                new PointFeedback(PointPosition.UNKNOWN, Value.UNKNOWN);
+
+        public PointFeedback {
+            position = position == null ? PointPosition.UNKNOWN : position;
+            valid = valid == null ? Value.UNKNOWN : valid;
+        }
+
+        public boolean provedAt(boolean normal) {
+            if (valid != Value.ON) return false;
+            return normal ? position == PointPosition.NORMAL : position == PointPosition.REVERSE;
+        }
+    }
+
+    private final UUID hostId;
+    private final CbiPlan plan;
+    private final CbiInterlockingTable table;
+    private final CbiConditionHooks hooks;
+    private final List<PortBindingDescriptor> descriptors;
+
+    private boolean online = true;
+    private long tickCount;
+    private String lastReason = "";
+
+    // Runtime state (persisted via save/load)
+    private final Map<String, ActiveRoute> activeRoutes = new LinkedHashMap<>();
+    private final Map<String, Boolean> latchedControls = new LinkedHashMap<>();
+    private final Map<String, BlockGateState> blockGates = new LinkedHashMap<>();
+
+    // Transient per-tick request queue & button selection state
+    private final Set<String> pendingRouteRequests = new TreeSet<>();
+    private final Map<UUID, PendingStart> pendingStartByClient = new HashMap<>();
+    private final Map<String, PointDrive> manualPointTargets = new LinkedHashMap<>();
+
+    // Field sensor inputs (fail-safe UNKNOWN defaults)
+    private final Map<String, Value> sectionOccupancy = new HashMap<>();
+    private final Map<String, Value> sectionValid = new HashMap<>();
+    private final Map<String, PointFeedback> pointFeedback = new HashMap<>();
+    private final Map<String, SignalFeedback> signalFeedback = new HashMap<>();
+    // Hooks run after resetSafeOutputs(), so capture proof against the command at sampling time.
+    private final Set<String> provedOpenAtSample = new HashSet<>();
+    private final Map<String, Value> externalInputs = new HashMap<>();
+
+    // Computed outputs (read by CbiField / tests)
+    private final Map<String, PointDrive> pointCommands = new LinkedHashMap<>();
+    private final Map<String, String> signalAspectCommands = new LinkedHashMap<>();
+    private final Map<String, Boolean> signalOpenCommands = new LinkedHashMap<>();
+    private final Map<String, String> trackCodeCommands = new LinkedHashMap<>();
+    private final Map<String, String> sectionLockReason = new LinkedHashMap<>();
+
+    private boolean saveDirty = true;
+
+    public CbiRuntimeEngine(UUID hostId, CbiPlan plan) {
+        this.hostId = Objects.requireNonNull(hostId, "hostId");
+        this.plan = Objects.requireNonNull(plan, "plan");
+        this.table = plan.table();
+        this.hooks = plan.hooks();
+        this.descriptors = plan.portBindings();
+        for (var bg : table.blockGates().values()) {
+            blockGates.put(bg.gateId(), new BlockGateState(bg));
+        }
+        resetSafeOutputs();
+    }
+
+    public CbiRuntimeEngine(CbiPlan plan) {
+        this(UUID.randomUUID(), plan);
+    }
+
+    private void resetSafeOutputs() {
+        pointCommands.clear();
+        for (var forkId : table.points().keySet()) {
+            pointCommands.put(forkId, PointDrive.HOLD);
+        }
+        signalAspectCommands.clear();
+        signalOpenCommands.clear();
+        for (var sig : table.signals().values()) {
+            signalAspectCommands.put(sig.signalId(), stopAspectFor(sig.kind()));
+            signalOpenCommands.put(sig.signalId(), false);
+        }
+        trackCodeCommands.clear();
+        for (var secId : table.sections().keySet()) {
+            trackCodeCommands.put(secId, "");
+        }
+    }
+
+    public static String stopAspectFor(boolean trainRoute) {
+        return trainRoute ? "H" : "A";
+    }
+
+    public static String stopAspectFor(SignalKind kind) {
+        return kind == SignalKind.SHUNT ? "A" : "H";
+    }
+
+    // ---- Field sensor input API ----
+
+    public void setOnline(boolean online) {
+        this.online = online;
+    }
+
+    public void setSectionOccupied(String sectionId, Value occupied) {
+        sectionOccupancy.put(sectionId, occupied == null ? Value.UNKNOWN : occupied);
+        sectionValid.put(sectionId, occupied == null || occupied == Value.UNKNOWN ? Value.UNKNOWN : Value.ON);
+    }
+
+    public void setSectionOccupied(String sectionId, boolean occupied) {
+        setSectionOccupied(sectionId, Value.of(occupied));
+    }
+
+    public void setAllSectionsClear() {
+        for (var secId : table.sections().keySet()) {
+            setSectionOccupied(secId, Value.OFF);
+        }
+    }
+
+    public void setPointFeedback(String forkId, PointPosition position, Value valid) {
+        pointFeedback.put(forkId, new PointFeedback(position, valid));
+    }
+
+    public void setPointFeedback(String forkId, boolean normal) {
+        setPointFeedback(forkId, normal ? PointPosition.NORMAL : PointPosition.REVERSE, Value.ON);
+    }
+
+    public void setAllPointsNormal() {
+        for (var forkId : table.points().keySet()) {
+            setPointFeedback(forkId, true);
+        }
+    }
+
+    /**
+     * An unavailable physical lens is a fault, not the normal delay while a lamp warms up.
+     * Keep the route locked and inhibit reopening for the lifetime of this route.
+     */
+    void failSignalDrive(String signalId) {
+        for (var route : activeRoutes.values()) {
+            if (!route.signalCommandedOpen) continue;
+            var entry = table.route(route.routeId).orElseThrow();
+            if (!entry.startPort().signalId().equals(signalId)) continue;
+            route.lampFailure = true;
+            lastReason = "信号机灯位故障，须重新办理进路 " + entry.name();
+            saveDirty = true;
+        }
+    }
+
+    public void setSignalFeedback(String signalId, Set<String> provedLamps, Value valid) {
+        signalFeedback.put(signalId, new SignalFeedback(provedLamps, valid));
+        if (provesOpen(signalId, signalAspectCommand(signalId))) provedOpenAtSample.add(signalId);
+        else provedOpenAtSample.remove(signalId);
+    }
+
+    public void setSignalRedProved(String signalId) {
+        var entry = table.signals().get(signalId);
+        String stop = entry == null ? "H" : stopAspectFor(entry.kind());
+        setSignalFeedback(signalId, Set.of(stop), Value.ON);
+    }
+
+    public void setSignalOpenProved(String signalId, String aspect) {
+        var entry = table.signals().get(signalId);
+        if (entry == null) return;
+        var lamps = CbiField.lampTargets(entry.lamps(), aspect);
+        setSignalFeedback(signalId, lamps, Value.ON);
+    }
+
+    public void setAllSignalsRedProved() {
+        for (var sig : table.signals().keySet()) {
+            setSignalRedProved(sig);
+        }
+    }
+
+    public void setExternalInput(String key, Value value) {
+        externalInputs.put(key, value == null ? Value.UNKNOWN : value);
+    }
+
+    public void setExternalInput(String target, String port, Value value) {
+        externalInputs.put(target + "/" + port, value == null ? Value.UNKNOWN : value);
+    }
+
+    /** Convenience: mark field inputs offline (fail-safe UNKNOWN). */
+    public void clearFieldInputs() {
+        sectionOccupancy.clear();
+        sectionValid.clear();
+        pointFeedback.clear();
+        signalFeedback.clear();
+        provedOpenAtSample.clear();
+    }
+
+    /** Convenience: simulate instant ideal point movement & lamp echo for unit tests. */
+    public void applyIdealFieldEcho() {
+        pointCommands.forEach(
+                (forkId, drive) -> {
+                    if (drive == PointDrive.NORMAL) setPointFeedback(forkId, true);
+                    else if (drive == PointDrive.REVERSE) setPointFeedback(forkId, false);
+                });
+        signalAspectCommands.forEach(
+                (sigId, aspect) -> {
+                    if (Boolean.TRUE.equals(signalOpenCommands.get(sigId))) {
+                        setSignalOpenProved(sigId, aspect);
+                    } else {
+                        setSignalRedProved(sigId);
+                    }
+                });
+    }
+
+    // ---- Read-only state & output accessors ----
+
+    public CbiPlan plan() {
+        return plan;
+    }
+
+    public CbiInterlockingTable table() {
+        return table;
+    }
+
+    public long tickCount() {
+        return tickCount;
+    }
+
+    public String lastReason() {
+        return lastReason;
+    }
+
+    public boolean isSaveDirty() {
+        return saveDirty;
+    }
+
+    public void clearSaveDirty() {
+        saveDirty = false;
+    }
+
+    public Map<String, ActiveRoute> activeRoutes() {
+        return Collections.unmodifiableMap(activeRoutes);
+    }
+
+    public Optional<ActiveRoute> activeRoute(String routeId) {
+        return Optional.ofNullable(activeRoutes.get(routeId));
+    }
+
+    public Map<String, Boolean> latchedControls() {
+        return Collections.unmodifiableMap(latchedControls);
+    }
+
+    public Map<String, BlockGateState> blockGates() {
+        return Collections.unmodifiableMap(blockGates);
+    }
+
+    public Optional<BlockGateState> blockGate(String gateId) {
+        return Optional.ofNullable(blockGates.get(gateId));
+    }
+
+    public PointDrive pointCommand(String forkId) {
+        return pointCommands.getOrDefault(forkId, PointDrive.HOLD);
+    }
+
+    public String signalAspectCommand(String signalId) {
+        var entry = table.signals().get(signalId);
+        return signalAspectCommands.getOrDefault(
+                signalId, entry == null ? "H" : stopAspectFor(entry.kind()));
+    }
+
+    public boolean isSignalCommandedOpen(String signalId) {
+        return Boolean.TRUE.equals(signalOpenCommands.get(signalId));
+    }
+
+    public String trackCode(String sectionId) {
+        return trackCodeCommands.getOrDefault(sectionId, "");
+    }
+
+    public boolean isSectionLocked(String sectionId) {
+        for (var ar : activeRoutes.values()) {
+            if (ar.lockedSections.contains(sectionId)) return true;
+        }
+        return false;
+    }
+
+    public boolean isPointSingleLocked(String forkId) {
+        var pt = table.points().get(forkId);
+        if (pt == null) return false;
+        for (var member : pt.groupForks()) {
+            var key = new PointPort(pt.area(), member, Role.SINGLE_LOCK).encode();
+            if (Boolean.TRUE.equals(latchedControls.get(key))) return true;
+        }
+        return false;
+    }
+
+    public boolean isPointSectionLocked(String forkId) {
+        for (var ar : activeRoutes.values()) {
+            if (ar.requiredPoints.containsKey(forkId)) return true;
+        }
+        return false;
+    }
+
+    public boolean isZoneGuidingLocked(String area, Set<String> forkIds) {
+        var key = new ZonePort(area, forkIds, Role.YZSA).encode();
+        return Boolean.TRUE.equals(latchedControls.get(key));
+    }
+
+    public boolean isPointGuidingLocked(String forkId) {
+        for (var zone : table.zones()) {
+            if (zone.forkIds().contains(forkId)
+                    && isZoneGuidingLocked(zone.area(), zone.forkIds())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public Value sectionOccupiedValue(String sectionId) {
+        return sectionOccupancy.getOrDefault(sectionId, Value.UNKNOWN);
+    }
+
+    public PointFeedback pointFeedbackValue(String forkId) {
+        return pointFeedback.getOrDefault(forkId, PointFeedback.UNKNOWN);
+    }
+
+    public SignalFeedback signalFeedbackValue(String signalId) {
+        return signalFeedback.getOrDefault(signalId, SignalFeedback.UNKNOWN);
+    }
+
+    // ---- Direct command API (also used by InterlockingHostEndpoint) ----
+
+    public ActionResult requestRoute(String routeId) {
+        if (!table.routes().containsKey(routeId)) {
+            return ActionResult.reject("未找到进路: " + routeId);
+        }
+        pendingRouteRequests.add(routeId);
+        return ActionResult.ok("进路请求已提交: " + routeId);
+    }
+
+    public ActionResult cancelRoute(String routeId) {
+        return cancelRouteInternal(routeId, true, RoutePhase.CANCELLING);
+    }
+
+    public ActionResult cancelRoute(String routeId, boolean manualRelease) {
+        return cancelRouteInternal(
+                routeId,
+                manualRelease,
+                manualRelease ? RoutePhase.MANUAL_RELEASING : RoutePhase.CANCELLING);
+    }
+
+    private ActionResult cancelRouteInternal(
+            String routeId, boolean allowApproachTimer, RoutePhase targetPhase) {
+        var ar = activeRoutes.get(routeId);
+        var entry = table.route(routeId).orElse(null);
+        if (ar == null || entry == null) {
+            return ActionResult.reject("进路未锁闭: " + routeId);
+        }
+        if (ar.phase == RoutePhase.CANCELLING || ar.phase == RoutePhase.MANUAL_RELEASING) {
+            return ActionResult.reject("进路正在延时解锁，严禁中断");
+        }
+        if (ar.enteredRoute) {
+            return ActionResult.reject("列车已进入进路，不能整条取消");
+        }
+        boolean approachOccupied = isApproachOccupiedOrUnknown(entry);
+        if (approachOccupied && !allowApproachTimer) {
+            return ActionResult.reject("接近区段占用或未知，请使用总人解 ZRA 破封延时解锁");
+        }
+        // Immediately command signal closed.
+        ar.signalCommandedOpen = false;
+        ar.commandedAspect = stopAspectFor(entry.trainRoute());
+        signalOpenCommands.put(entry.startPort().signalId(), false);
+        signalAspectCommands.put(entry.startPort().signalId(), ar.commandedAspect);
+        ar.cancelRequested = true;
+        if (approachOccupied) {
+            ar.approachLocked = true;
+            ar.phase = targetPhase;
+            ar.releaseTimerTicks =
+                    entry.trainRoute()
+                            ? TRAIN_APPROACH_RELEASE_TICKS
+                            : SHUNT_APPROACH_RELEASE_TICKS;
+            saveDirty = true;
+            return ActionResult.ok(
+                    "接近区段占用/未知，进入不可中断延时解锁 (" + ar.releaseTimerTicks + " ticks)");
+        }
+        ar.phase = targetPhase;
+        ar.releaseTimerTicks = 0;
+        if (hasRedProof(entry.startPort().signalId()) && allLockedSectionsClear(ar)) {
+            releaseWholeRoute(ar, entry);
+            return ActionResult.ok("无接近占用且红灯证明成立，已立即取消解锁");
+        }
+        saveDirty = true;
+        return ActionResult.ok("正在等待信号关闭证明和进路区段空闲");
+    }
+
+    public ActionResult triggerSectionFaultRelease(String sectionId, boolean confirmed) {
+        if (!table.sections().containsKey(sectionId)) {
+            return ActionResult.reject("未找到区段: " + sectionId);
+        }
+        if (!confirmed) {
+            return ActionResult.confirm("区段故障解锁属于破封操作，请二次确认");
+        }
+        Value occ = sectionOccupiedValue(sectionId);
+        if (occ != Value.OFF) {
+            return ActionResult.reject("目标区段非空闲或采集未知，拒绝故障解锁");
+        }
+        // Verify red proof on every active route locking this section before releasing anything.
+        var affected = new ArrayList<ActiveRoute>();
+        for (var ar : activeRoutes.values()) {
+            if (ar.lockedSections.contains(sectionId)) {
+                var entry = table.route(ar.routeId).orElse(null);
+                if (entry == null || !hasRedProof(entry.startPort().signalId())) {
+                    return ActionResult.reject("始端信号机尚未取得红灯关闭证明，拒绝区段故障解锁");
+                }
+                affected.add(ar);
+            }
+        }
+        if (affected.isEmpty()) {
+            return ActionResult.reject("该区段当前无锁闭");
+        }
+        for (var ar : affected) {
+            var entry = table.route(ar.routeId).orElseThrow();
+            ar.signalCommandedOpen = false;
+            ar.commandedAspect = stopAspectFor(entry.trainRoute());
+            // A partially released route can no longer prove the original path.
+            ar.phase = RoutePhase.RELEASING;
+            ar.enteredRoute = true;
+            ar.lockedSections.remove(sectionId);
+            ar.sectionProgress.put(sectionId, SectionReleaseState.CLEARED);
+            if (ar.lockedSections.isEmpty()) {
+                activeRoutes.remove(ar.routeId);
+                onRouteFullyReleased(entry);
+            }
+        }
+        saveDirty = true;
+        return ActionResult.ok("已破封故障解锁区段: " + sectionId);
+    }
+
+    public ActionResult triggerBlockButton(String gateId, Role role, boolean confirmed) {
+        var state = blockGates.get(gateId);
+        if (state == null) {
+            return ActionResult.reject("未找到站口闭塞门: " + gateId);
+        }
+        if (role == Role.SGA && !confirmed) {
+            return ActionResult.confirm("闭塞事故按钮 SGA 属于破封操作，请二次确认");
+        }
+        switch (role) {
+            case BSA -> state.bsaPulseTicks = BLOCK_DRIVE_PULSE_TICKS;
+            case FUA -> state.fuaPulseTicks = BLOCK_DRIVE_PULSE_TICKS;
+            case SGA -> state.sgaPulseTicks = BLOCK_DRIVE_PULSE_TICKS;
+            default -> {
+                return ActionResult.reject("不支持的闭塞按钮角色: " + role);
+            }
+        }
+        saveDirty = true;
+        return ActionResult.ok("已向 64D 闭塞柜发送 " + role.name() + " 60 tick 驱动脉冲");
+    }
+
+    // ---- Deterministic per-tick kernel ----
+
+    public void tick() {
+        tickCount++;
+        pendingStartByClient.values().removeIf(p -> tickCount >= p.expiresAtTick());
+        resetSafeOutputs();
+        if (!online) {
+            // Fail-safe: keep all locks and latches intact, hold all signals closed.
+            tickBlockPulses();
+            return;
+        }
+
+        // 1. Drain route requests in deterministic order with atomic all-or-nothing allocation.
+        if (!pendingRouteRequests.isEmpty()) {
+            var batch = List.copyOf(pendingRouteRequests);
+            pendingRouteRequests.clear();
+            for (String routeId : batch) {
+                tryAllocateRouteAtomic(routeId);
+            }
+        }
+
+        // 2. Step every active route (iterate snapshot to permit clean removal on release).
+        var currentIds = List.copyOf(activeRoutes.keySet());
+        for (String routeId : currentIds) {
+            var ar = activeRoutes.get(routeId);
+            var entry = table.route(routeId).orElse(null);
+            if (ar == null || entry == null) continue;
+            stepActiveRoute(ar, entry);
+        }
+
+        // 3. Emit safe point drive commands, signal aspect commands, and cab-signal codes.
+        // First apply un-locked manual point moves until feedback proves the requested position.
+        var manualIt = manualPointTargets.entrySet().iterator();
+        while (manualIt.hasNext()) {
+            var e = manualIt.next();
+            String forkId = e.getKey();
+            PointDrive drive = e.getValue();
+            if (drive == PointDrive.HOLD
+                    || isPointSingleLocked(forkId)
+                    || isPointSectionLocked(forkId)
+                    || isPointGuidingLocked(forkId)) {
+                manualIt.remove();
+                continue;
+            }
+            boolean wantNormal = drive == PointDrive.NORMAL;
+            if (pointFeedbackValue(forkId).provedAt(wantNormal)) {
+                manualIt.remove();
+            } else {
+                pointCommands.put(forkId, drive);
+            }
+        }
+        for (var ar : activeRoutes.values()) {
+            var entry = table.route(ar.routeId).orElse(null);
+            if (entry == null) continue;
+            if (ar.phase == RoutePhase.DRIVING_POINTS && allLockedSectionsClear(ar)) {
+                for (var pe : ar.requiredPoints.entrySet()) {
+                    if (isPointSingleLocked(pe.getKey())) continue;
+                    manualPointTargets.remove(pe.getKey());
+                    pointCommands.put(pe.getKey(), pe.getValue() ? PointDrive.NORMAL : PointDrive.REVERSE);
+                }
+            }
+            String startSig = entry.startPort().signalId();
+            if (ar.signalCommandedOpen && ar.phase == RoutePhase.SIGNAL_OPEN) {
+                signalAspectCommands.put(startSig, ar.commandedAspect);
+                signalOpenCommands.put(startSig, true);
+                // Cab-signal coding ONLY when real lamp feedback proves the commanded aspect!
+                String code = deriveTrackCode(entry, ar.commandedAspect);
+                if (!code.isEmpty() && provesCommandedCode(startSig, ar.commandedAspect)) {
+                    for (String sec : ar.lockedSections) {
+                        trackCodeCommands.put(sec, code);
+                    }
+                }
+            } else {
+                signalAspectCommands.put(startSig, stopAspectFor(entry.trainRoute()));
+                signalOpenCommands.put(startSig, false);
+            }
+        }
+
+        // 4. Update 64D block drive pulses & #JSBJ / #FSBJ outputs.
+        updateBlockOutputs();
+        tickBlockPulses();
+    }
+
+    private void tryAllocateRouteAtomic(String routeId) {
+        var entry = table.route(routeId).orElse(null);
+        if (entry == null) return;
+        if (activeRoutes.containsKey(routeId)) {
+            lastReason = "进路已激活: " + routeId;
+            return;
+        }
+        // Check explicit conflicts, overlapping sections, conflicting points, shared endpoints.
+        for (var existing : activeRoutes.values()) {
+            var other = table.route(existing.routeId).orElse(null);
+            if (other == null) continue;
+            if (table.conflicts(entry, other)) {
+                lastReason = "敌对/冲突进路已锁闭: " + other.id();
+                return;
+            }
+        }
+        // Check all sections are strictly clear (OFF, never ON or UNKNOWN).
+        for (String secId : entry.sections()) {
+            if (sectionOccupiedValue(secId) != Value.OFF) {
+                lastReason = "区段占用或采集未知: " + secId;
+                return;
+            }
+        }
+        // Check single-locked points do not block required movement.
+        var reqPts = entry.allRequiredPoints();
+        for (var pe : reqPts.entrySet()) {
+            if (isPointSingleLocked(pe.getKey())
+                    && !pointFeedbackValue(pe.getKey()).provedAt(pe.getValue())) {
+                lastReason = "道岔已单锁且不在要求位置: " + pe.getKey();
+                return;
+            }
+        }
+        // Check throat guiding total lock blocks normal route selection.
+        for (var zone : table.zones()) {
+            if (isZoneGuidingLocked(zone.area(), zone.forkIds())
+                    && !Collections.disjoint(zone.forkIds(), reqPts.keySet())) {
+                lastReason = "咽喉引导总锁已锁闭";
+                return;
+            }
+        }
+        // Evaluate stage LogicGraph hooks strictly ANDed with kernel.
+        var ctx = evaluationContext();
+        var routeHooks = hooks.forRoute(routeId);
+        if (CbiConditionHooks.evaluatePermission(routeHooks.canSelect(), ctx) != Value.ON) {
+            lastReason = "选路 Hook 未许可: " + routeId;
+            return;
+        }
+        if (CbiConditionHooks.evaluatePermission(routeHooks.canLock(), ctx) != Value.ON) {
+            lastReason = "锁闭 Hook 未许可: " + routeId;
+            return;
+        }
+
+        // All checks passed -> commit lock atomically.
+        var ar = new ActiveRoute(entry, tickCount);
+        ar.phase = allPointsProved(ar) ? RoutePhase.LOCKED : RoutePhase.DRIVING_POINTS;
+        if (entry.isDeparture(table.devices())) {
+            var bg = blockGates.get(entry.blockGateId());
+            if (bg != null) bg.fsbj = false; // Drop #FSBJ as soon as departure route is locked!
+        }
+        activeRoutes.put(routeId, ar);
+        saveDirty = true;
+        lastReason = "已锁闭进路: " + routeId;
+    }
+
+    private void stepActiveRoute(ActiveRoute ar, RouteEntry entry) {
+        String startSig = entry.startPort().signalId();
+        String stopAspect = stopAspectFor(entry.trainRoute());
+
+        if (ar.releaseTimerTicks > 0 && hasRedProof(startSig)) {
+            ar.releaseTimerTicks--;
+            saveDirty = true;
+        }
+        if (ar.phase == RoutePhase.CANCELLING || ar.phase == RoutePhase.MANUAL_RELEASING) {
+            ar.signalCommandedOpen = false;
+            ar.commandedAspect = stopAspect;
+            if (!ar.lockedSections.isEmpty()
+                    && sectionOccupiedValue(ar.lockedSections.getFirst()) == Value.ON) {
+                // Keep observing the train even while the cancellation timer is running.
+                ar.enteredRoute = true;
+                ar.phase = RoutePhase.RELEASING;
+                saveDirty = true;
+            } else {
+                // Continuously re-check approach occupancy/unknown before allowing immediate release.
+                if (!ar.approachLocked
+                        && ar.releaseTimerTicks == 0
+                        && isApproachOccupiedOrUnknown(entry)) {
+                    ar.approachLocked = true;
+                    ar.releaseTimerTicks =
+                            entry.trainRoute()
+                                    ? TRAIN_APPROACH_RELEASE_TICKS
+                                    : SHUNT_APPROACH_RELEASE_TICKS;
+                    saveDirty = true;
+                    return;
+                }
+                if (ar.releaseTimerTicks == 0 && hasRedProof(startSig) && allLockedSectionsClear(ar)) {
+                    releaseWholeRoute(ar, entry);
+                }
+                return;
+            }
+        }
+
+        if (ar.phase == RoutePhase.DRIVING_POINTS) {
+            ar.signalCommandedOpen = false;
+            ar.commandedAspect = stopAspect;
+            // Ensure sections remain clear while points are moving.
+            if (!allLockedSectionsClear(ar)) {
+                return;
+            }
+            if (allPointsProved(ar)) {
+                ar.phase = RoutePhase.LOCKED;
+                saveDirty = true;
+            }
+            return;
+        }
+
+        // Check whether a train has entered the route (triggers immediate signal closure & 3-point release).
+        if (!ar.enteredRoute && !ar.lockedSections.isEmpty()) {
+            String first = ar.lockedSections.getFirst();
+            if (sectionOccupiedValue(first) == Value.ON) {
+                ar.enteredRoute = true;
+                ar.signalCommandedOpen = false;
+                ar.commandedAspect = stopAspect;
+                ar.phase = RoutePhase.RELEASING;
+                saveDirty = true;
+            }
+        }
+
+        if (ar.phase == RoutePhase.RELEASING) {
+            ar.signalCommandedOpen = false;
+            ar.commandedAspect = stopAspect;
+            stepThreePointRelease(ar, entry);
+            return;
+        }
+
+        // LOCKED or SIGNAL_OPEN: continuous per-tick re-verification!
+        boolean safe = !ar.lampFailure && allPointsProved(ar) && allLockedSectionsClear(ar);
+        if (safe && entry.isDeparture(table.devices())) {
+            var bgEntry = table.blockGates().get(entry.blockGateId());
+            if (bgEntry == null) {
+                safe = false;
+            } else if (bgEntry.profile().equipment() == StationDesign.BlockEquipment.D64) {
+                var bg = blockGates.get(entry.blockGateId());
+                if (bg == null || !bg.departurePermitted()) {
+                    safe = false;
+                }
+            }
+        }
+        var ctx = evaluationContext();
+        var routeHooks = hooks.forRoute(ar.routeId);
+        if (safe
+                && CbiConditionHooks.evaluatePermission(routeHooks.canOpenAndHoldSignal(), ctx)
+                        != Value.ON) {
+            safe = false;
+        }
+        if (safe) {
+            // Check device-level hook on start signal as well.
+            var sigHooks = hooks.forDevice(startSig);
+            if (CbiConditionHooks.evaluatePermission(sigHooks.canOpenAndHoldSignal(), ctx)
+                    != Value.ON) {
+                safe = false;
+            }
+        }
+
+        if (!safe) {
+            // Safety law: IMMEDIATELY close signal, NEVER release route lock!
+            if (ar.signalCommandedOpen || ar.phase == RoutePhase.SIGNAL_OPEN) {
+                ar.signalCommandedOpen = false;
+                ar.commandedAspect = stopAspect;
+                ar.phase = RoutePhase.LOCKED;
+                saveDirty = true;
+            }
+            return;
+        }
+
+        // Determine display aspect (apply aspectOverride hooks if configured).
+        String aspect = entry.targetAspect();
+        var routeOverride =
+                CbiConditionHooks.evaluateAspectOverride(
+                        routeHooks.aspectOverride(), ctx, stopAspect);
+        if (routeOverride.isPresent()) {
+            aspect = routeOverride.get();
+        }
+        var sigOverride =
+                CbiConditionHooks.evaluateAspectOverride(
+                        hooks.forDevice(startSig).aspectOverride(), ctx, stopAspect);
+        if (sigOverride.isPresent() && !"H".equals(aspect) && !"A".equals(aspect)) {
+            aspect = sigOverride.get();
+        }
+        boolean isStop = "H".equals(aspect) || "A".equals(aspect);
+        var nextPhase = isStop ? RoutePhase.LOCKED : RoutePhase.SIGNAL_OPEN;
+        boolean nextOpen = !isStop;
+        if (!Objects.equals(ar.commandedAspect, aspect)
+                || ar.signalCommandedOpen != nextOpen
+                || ar.phase != nextPhase) {
+            ar.commandedAspect = aspect;
+            ar.signalCommandedOpen = nextOpen;
+            ar.phase = nextPhase;
+            saveDirty = true;
+        }
+    }
+
+    private void stepThreePointRelease(ActiveRoute ar, RouteEntry entry) {
+        if (ar.lockedSections.isEmpty()) {
+            activeRoutes.remove(ar.routeId);
+            onRouteFullyReleased(entry);
+            saveDirty = true;
+            return;
+        }
+        var ctx = evaluationContext();
+        var routeHooks = hooks.forRoute(ar.routeId);
+
+        // Record occupancy observations across all still-locked sections first.
+        for (int i = 0; i < ar.allSections.size(); i++) {
+            String sec = ar.allSections.get(i);
+            if (!ar.lockedSections.contains(sec)) continue;
+            Value occ = sectionOccupiedValue(sec);
+            var st = ar.sectionProgress.getOrDefault(sec, SectionReleaseState.CLEAR);
+            boolean isLast = (i == ar.allSections.size() - 1);
+            if (isLast) {
+                if (occ == Value.ON && st == SectionReleaseState.CLEAR) {
+                    ar.sectionProgress.put(sec, SectionReleaseState.OCCUPIED_CURR);
+                    saveDirty = true;
+                }
+            } else {
+                String nextSec = ar.allSections.get(i + 1);
+                Value nextOcc = sectionOccupiedValue(nextSec);
+                if (occ == Value.ON && st == SectionReleaseState.CLEAR) {
+                    ar.sectionProgress.put(sec, SectionReleaseState.OCCUPIED_PREV);
+                    saveDirty = true;
+                }
+                if (nextOcc == Value.ON
+                        && (st == SectionReleaseState.OCCUPIED_PREV
+                                || occ == Value.ON)) {
+                    ar.sectionProgress.put(sec, SectionReleaseState.OCCUPIED_CURR);
+                    saveDirty = true;
+                }
+            }
+        }
+
+        // Retain observations while waiting for proof. Never release on a close command alone.
+        if (ar.releaseTimerTicks > 0 || !hasRedProof(entry.startPort().signalId())) return;
+        // Release strictly from the front of the locked queue when three-point check is complete.
+        while (!ar.lockedSections.isEmpty()) {
+            String front = ar.lockedSections.getFirst();
+            var st = ar.sectionProgress.getOrDefault(front, SectionReleaseState.CLEAR);
+            Value occ = sectionOccupiedValue(front);
+            if (st != SectionReleaseState.OCCUPIED_CURR || occ != Value.OFF) break;
+            if (CbiConditionHooks.evaluatePermission(routeHooks.canReleaseSection(), ctx)
+                    != Value.ON) break;
+
+            ar.lockedSections.removeFirst();
+            ar.sectionProgress.put(front, SectionReleaseState.CLEARED);
+            if (!ar.firstSectionReleased) {
+                ar.firstSectionReleased = true;
+                if (entry.isArrival(table.devices())) {
+                    var bg = blockGates.get(entry.blockGateId());
+                    if (bg != null) bg.jsbj = false; // Drop #JSBJ after first arrival section releases!
+                }
+            }
+            saveDirty = true;
+        }
+
+        if (ar.lockedSections.isEmpty()) {
+            activeRoutes.remove(ar.routeId);
+            onRouteFullyReleased(entry);
+            saveDirty = true;
+        }
+    }
+
+    private void releaseWholeRoute(ActiveRoute ar, RouteEntry entry) {
+        ar.signalCommandedOpen = false;
+        ar.commandedAspect = stopAspectFor(entry.trainRoute());
+        ar.lockedSections.clear();
+        activeRoutes.remove(ar.routeId);
+        onRouteFullyReleased(entry);
+        saveDirty = true;
+    }
+
+    private void onRouteFullyReleased(RouteEntry entry) {
+        if (entry.isDeparture(table.devices())) {
+            boolean otherDepLocked = false;
+            for (var other : activeRoutes.values()) {
+                var oe = table.route(other.routeId).orElse(null);
+                if (oe != null
+                        && oe.isDeparture(table.devices())
+                        && entry.blockGateId().equals(oe.blockGateId())) {
+                    otherDepLocked = true;
+                    break;
+                }
+            }
+            if (!otherDepLocked) {
+                var bg = blockGates.get(entry.blockGateId());
+                if (bg != null) bg.fsbj = true;
+            }
+        }
+        if (entry.isArrival(table.devices())) {
+            var bg = blockGates.get(entry.blockGateId());
+            if (bg != null) bg.jsbj = false;
+        }
+    }
+
+    private void updateBlockOutputs() {
+        for (var bg : blockGates.values()) {
+            var entry = table.blockGates().get(bg.gateId);
+            boolean depLocked = false;
+            boolean arrActive = false;
+            boolean arrFirstReleased = false;
+            boolean approachOcc = false;
+            if (entry != null) {
+                for (String sec : entry.approachSections()) {
+                    if (sectionOccupiedValue(sec) == Value.ON) {
+                        approachOcc = true;
+                        break;
+                    }
+                }
+            }
+            for (var ar : activeRoutes.values()) {
+                var re = table.route(ar.routeId).orElse(null);
+                if (re == null || !bg.gateId.equals(re.blockGateId())) continue;
+                if (re.isDeparture(table.devices())) {
+                    depLocked = true;
+                }
+                if (re.isArrival(table.devices())) {
+                    if (ar.firstSectionReleased) {
+                        arrFirstReleased = true;
+                    } else if (ar.signalCommandedOpen && ar.phase == RoutePhase.SIGNAL_OPEN) {
+                        arrActive = true;
+                    }
+                }
+            }
+            bg.fsbj = !depLocked;
+            if (arrFirstReleased) {
+                bg.jsbj = false;
+            } else if (arrActive && approachOcc) {
+                bg.jsbj = true;
+            }
+        }
+    }
+
+    private void tickBlockPulses() {
+        for (var bg : blockGates.values()) {
+            if (bg.bsaPulseTicks > 0) bg.bsaPulseTicks--;
+            if (bg.fuaPulseTicks > 0) bg.fuaPulseTicks--;
+            if (bg.sgaPulseTicks > 0) bg.sgaPulseTicks--;
+        }
+    }
+
+    private boolean allPointsProved(ActiveRoute ar) {
+        for (var pe : ar.requiredPoints.entrySet()) {
+            if (!pointFeedbackValue(pe.getKey()).provedAt(pe.getValue())) return false;
+        }
+        return true;
+    }
+
+    private boolean allLockedSectionsClear(ActiveRoute ar) {
+        for (String sec : ar.lockedSections) {
+            if (sectionOccupiedValue(sec) != Value.OFF) return false;
+        }
+        return true;
+    }
+
+    private boolean isApproachOccupiedOrUnknown(RouteEntry entry) {
+        for (String sec : entry.approachSections()) {
+            if (sectionOccupiedValue(sec) != Value.OFF) return true;
+        }
+        return false;
+    }
+
+    private boolean hasRedProof(String signalId) {
+        return signalFeedbackValue(signalId).hasRedOrBlueProof();
+    }
+
+    // ---- Evaluation context for LogicGraph hooks ----
+
+    public EvaluationContext evaluationContext() {
+        return EvaluationContext.of(
+                (target, port) -> {
+                    if (target == null || port == null) return Value.UNKNOWN;
+                    Value direct = externalInputs.get(target + "/" + port);
+                    if (direct != null) return direct;
+                    Value exact = externalInputs.get(target);
+                    if (exact != null && port.isEmpty()) return exact;
+
+                    String id = target;
+                    if (target.startsWith("section/")) id = target.substring(8);
+                    else if (target.startsWith("point/")) id = target.substring(6);
+                    else if (target.startsWith("signal/")) id = target.substring(7);
+                    else if (target.startsWith("block/")) id = target.substring(6);
+
+                    if (table.sections().containsKey(id)) {
+                        return switch (port) {
+                            case "occupied", "占用" -> sectionOccupiedValue(id);
+                            case "clear", "空闲" -> sectionOccupiedValue(id).inverse();
+                            case "locked", "锁闭" -> Value.of(isSectionLocked(id));
+                            case "valid", "有效" ->
+                                    sectionValid.getOrDefault(id, Value.UNKNOWN);
+                            default -> Value.UNKNOWN;
+                        };
+                    }
+                    if (table.points().containsKey(id)) {
+                        var fb = pointFeedbackValue(id);
+                        return switch (port) {
+                            case "normal", "定位", "定位表示" ->
+                                    fb.valid() == Value.ON
+                                            ? Value.of(fb.position() == PointPosition.NORMAL)
+                                            : Value.UNKNOWN;
+                            case "reverse", "反位", "反位表示" ->
+                                    fb.valid() == Value.ON
+                                            ? Value.of(fb.position() == PointPosition.REVERSE)
+                                            : Value.UNKNOWN;
+                            case "lost", "失表示" ->
+                                    Value.of(fb.valid() != Value.ON || fb.position() == PointPosition.LOST);
+                            case "singleLocked", "单锁" -> Value.of(isPointSingleLocked(id));
+                            case "sectionLocked", "区段锁闭" -> Value.of(isPointSectionLocked(id));
+                            case "valid", "反馈有效" -> fb.valid();
+                            default -> Value.UNKNOWN;
+                        };
+                    }
+                    if (table.signals().containsKey(id)) {
+                        var fb = signalFeedbackValue(id);
+                        return switch (port) {
+                            case "open", "开放" ->
+                                    fb.valid() == Value.ON
+                                            ? Value.of(provedOpenAtSample.contains(id))
+                                            : Value.UNKNOWN;
+                            case "red", "红灯", "显示 H" ->
+                                    fb.valid() == Value.ON
+                                            ? Value.of(fb.hasRedOrBlueProof())
+                                            : Value.UNKNOWN;
+                            case "valid", "有效" -> fb.valid();
+                            default -> Value.UNKNOWN;
+                        };
+                    }
+                    var bg = blockGates.get(id);
+                    if (bg != null) {
+                        return switch (port) {
+                            case "KTXZ", "@KTXZ" -> bg.ktxz;
+                            case "FSBJ_FB", "@FSBJ_FB" -> bg.fsbjFb;
+                            case "KTJ", "@KTJ" -> bg.ktj;
+                            case "XZJ", "@XZJ" -> bg.xzj;
+                            case "JBD_R", "@JBD_R" -> bg.jbdR;
+                            case "JBD_Y", "@JBD_Y" -> bg.jbdY;
+                            case "JBD_G", "@JBD_G" -> bg.jbdG;
+                            case "FBD_R", "@FBD_R" -> bg.fbdR;
+                            case "FBD_Y", "@FBD_Y" -> bg.fbdY;
+                            case "FBD_G", "@FBD_G" -> bg.fbdG;
+                            case "bell", "@bell" -> bg.bell;
+                            case "axleHealthy", "#axleHealthy" -> bg.axleHealthy;
+                            case "axleClear", "#axleClear" -> bg.axleClear;
+                            case "axleOccupied", "#axleOccupied" -> bg.axleOccupied;
+                            default -> Value.UNKNOWN;
+                        };
+                    }
+                    return externalInputs.getOrDefault(port, Value.UNKNOWN);
+                });
+    }
+
+    // ---- InterlockingHostEndpoint implementation ----
+
+    @Override
+    public UUID hostId() {
+        return hostId;
+    }
+
+    @Override
+    public String hostName() {
+        return plan.stationName();
+    }
+
+    @Override
+    public String hostKind() {
+        return "CBI";
+    }
+
+    @Override
+    public boolean hostOnline() {
+        return online;
+    }
+
+    @Override
+    public Set<String> managedAreas() {
+        return plan.managedAreas();
+    }
+
+    @Override
+    public List<PortBindingDescriptor> availablePorts() {
+        return descriptors;
+    }
+
+    @Override
+    public boolean latched(PortBindingDescriptor binding) {
+        return Boolean.TRUE.equals(latchedControls.get(binding.primaryPort().encode()));
+    }
+
+    @Override
+    public StationTelemetrySnapshot telemetrySnapshot() {
+        return telemetrySnapshot(online);
+    }
+
+    public StationTelemetrySnapshot telemetrySnapshot(boolean effectiveOnline) {
+        var sigs = new ArrayList<SignalSnapshot>(table.signals().size());
+        for (var s : table.signals().values()) {
+            var fb = effectiveOnline ? signalFeedbackValue(s.signalId()) : SignalFeedback.UNKNOWN;
+            var aspects = new TreeSet<String>();
+            String requested = signalAspectCommand(s.signalId());
+            boolean open = effectiveOnline && provesOpen(s.signalId(), requested);
+            if (fb.hasRedOrBlueProof()) {
+                aspects.add(fb.provedLamps().iterator().next().substring(0, 1));
+            } else if (open || (fb.valid() == Value.ON && "HB".equals(requested)
+                    && !fb.provedLamps().isEmpty()
+                    && fb.provedLamps().equals(CbiField.lampTargets(s.lamps(), requested)))) {
+                aspects.add(requested);
+            }
+            sigs.add(
+                    new SignalSnapshot(
+                            s.area(),
+                            s.signalId(),
+                            s.name(),
+                            fb.provedLamps(),
+                            aspects,
+                            fb.valid(),
+                            fb.valid() == Value.ON ? Value.of(open) : Value.UNKNOWN,
+                            effectiveOnline));
+        }
+
+        var secs = new ArrayList<SectionSnapshot>(table.sections().size());
+        for (var s : table.sections().values()) {
+            boolean locked = isSectionLocked(s.sectionId());
+            boolean unlocking =
+                    activeRoutes.values().stream()
+                            .anyMatch(
+                                    ar ->
+                                            ar.lockedSections.contains(s.sectionId())
+                                                    && (ar.phase == RoutePhase.RELEASING
+                                                            || ar.phase == RoutePhase.CANCELLING
+                                                            || ar.phase
+                                                                    == RoutePhase.MANUAL_RELEASING));
+            secs.add(
+                    new SectionSnapshot(
+                            s.area(),
+                            s.sectionId(),
+                            s.name(),
+                            effectiveOnline ? sectionOccupiedValue(s.sectionId()) : Value.UNKNOWN,
+                            effectiveOnline
+                                    ? sectionValid.getOrDefault(s.sectionId(), Value.UNKNOWN)
+                                    : Value.UNKNOWN,
+                            Value.of(locked),
+                            Value.of(unlocking),
+                            effectiveOnline));
+        }
+
+        var pts = new ArrayList<PointSnapshot>(table.points().size());
+        for (var p : table.points().values()) {
+            var fb = effectiveOnline ? pointFeedbackValue(p.forkId()) : PointFeedback.UNKNOWN;
+            pts.add(
+                    new PointSnapshot(
+                            p.area(),
+                            p.forkId(),
+                            p.name(),
+                            p.groupForks(),
+                            fb.position(),
+                            fb.valid(),
+                            Value.of(isPointSingleLocked(p.forkId())),
+                            Value.of(isPointSectionLocked(p.forkId())),
+                            effectiveOnline, p.inverted()));
+        }
+
+        var blks = new ArrayList<BlockSnapshot>(table.blockGates().size());
+        for (var b : table.blockGates().values()) {
+            var st = blockGates.get(b.gateId());
+            var lamps = new LinkedHashMap<String, Value>();
+            if (st != null && effectiveOnline) {
+                lamps.put("JBD_R", st.jbdR);
+                lamps.put("JBD_Y", st.jbdY);
+                lamps.put("JBD_G", st.jbdG);
+                lamps.put("FBD_R", st.fbdR);
+                lamps.put("FBD_Y", st.fbdY);
+                lamps.put("FBD_G", st.fbdG);
+                lamps.put("KTXZ", st.ktxz);
+                lamps.put("FSBJ_FB", st.fsbjFb);
+            }
+            blks.add(
+                    new BlockSnapshot(
+                            b.area(),
+                            b.gateId(),
+                            b.name(),
+                            lamps,
+                            st == null || !effectiveOnline ? Value.UNKNOWN : st.bell,
+                            st == null || !effectiveOnline ? Value.UNKNOWN : st.axleHealthy,
+                            st == null || !effectiveOnline ? Value.UNKNOWN : st.axleClear,
+                            st == null || !effectiveOnline ? Value.UNKNOWN : st.axleOccupied,
+                            effectiveOnline));
+        }
+
+        var zones = new ArrayList<ZoneSnapshot>(table.zones().size());
+        for (var z : table.zones()) {
+            boolean timer3m = false;
+            boolean timer30s = false;
+            boolean alarm = false;
+            for (var ar : activeRoutes.values()) {
+                if (!ar.lampFailure && ar.releaseTimerTicks <= 0) continue;
+                var entry = table.route(ar.routeId).orElse(null);
+                if (entry == null || !z.area().equals(entry.area())) continue;
+                if (!ar.requiredPoints.isEmpty()
+                        && Collections.disjoint(z.forkIds(), ar.requiredPoints.keySet())) continue;
+                alarm |= ar.lampFailure;
+                if (ar.releaseTimerTicks <= 0) continue;
+                if (entry.trainRoute()) timer3m = true;
+                else timer30s = true;
+            }
+            zones.add(
+                    new ZoneSnapshot(
+                            z.area(),
+                            z.forkIds(),
+                            z.name(),
+                            Value.of(isZoneGuidingLocked(z.area(), z.forkIds())),
+                            Value.of(alarm),
+                            Value.of(timer3m),
+                            Value.of(timer30s),
+                            effectiveOnline));
+        }
+
+        return new StationTelemetrySnapshot(
+                sigs,
+                secs,
+                pts,
+                blks,
+                zones,
+                effectiveOnline,
+                effectiveOnline ? Set.of() : plan.managedAreas());
+    }
+
+    @Override
+    public ActionResult pressPort(
+            UUID clientSourceId, StandardPortId port, long now, boolean confirmed) {
+        if (port == null) return ActionResult.reject("端口为空");
+        if (!online) return ActionResult.reject("CBI 联锁机离线");
+        if (PortBindingDescriptor.isMaintainedRole(port.role())) {
+            boolean next = !Boolean.TRUE.equals(latchedControls.get(port.encode()));
+            return setLatchPort(clientSourceId, port, next);
+        }
+        return switch (port) {
+            case SignalPort sp -> {
+                var prev = pendingStartByClient.remove(clientSourceId);
+                if (prev != null && prev.expired(tickCount, now)) {
+                    prev = null;
+                }
+                if (prev == null) {
+                    pendingStartByClient.put(
+                            clientSourceId,
+                            new PendingStart(
+                                    sp,
+                                    tickCount + PENDING_START_TIMEOUT_TICKS,
+                                    now + PENDING_START_TIMEOUT_TICKS));
+                    yield ActionResult.ok("已选始端: " + sp.signalId());
+                }
+                var match = findRouteByButtons(prev.port(), sp);
+                if (match.isEmpty()) {
+                    pendingStartByClient.put(
+                            clientSourceId,
+                            new PendingStart(
+                                    sp,
+                                    tickCount + PENDING_START_TIMEOUT_TICKS,
+                                    now + PENDING_START_TIMEOUT_TICKS));
+                    yield ActionResult.reject("未找到匹配进路，已切换始端至: " + sp.signalId());
+                }
+                yield requestRoute(match.get().id());
+            }
+            case PointPort pp -> {
+                pendingStartByClient.remove(clientSourceId);
+                var fb = pointFeedbackValue(pp.forkId());
+                boolean nextNormal = fb.position() != PointPosition.NORMAL;
+                yield commandManualPoint(pp.forkId(), nextNormal);
+            }
+            case BlockPort bp -> {
+                pendingStartByClient.remove(clientSourceId);
+                yield triggerBlockButton(bp.gateId(), bp.role(), confirmed);
+            }
+            case SectionPort sp -> {
+                pendingStartByClient.remove(clientSourceId);
+                yield triggerSectionFaultRelease(sp.sectionId(), confirmed);
+            }
+            case ZonePort zp -> {
+                pendingStartByClient.remove(clientSourceId);
+                yield ActionResult.reject("咽喉功能按钮请使用组合操作");
+            }
+        };
+    }
+
+    @Override
+    public ActionResult setLatchPort(UUID clientSourceId, StandardPortId port, boolean locked) {
+        if (port == null || !PortBindingDescriptor.isMaintainedRole(port.role())) {
+            return ActionResult.reject("该端口不支持保持态");
+        }
+        if (!online) return ActionResult.reject("CBI 联锁机离线");
+        pendingStartByClient.remove(clientSourceId);
+        if (port instanceof PointPort pp && pp.role() == Role.SINGLE_LOCK) {
+            var pt = table.points().get(pp.forkId());
+            if (pt != null) {
+                for (var member : pt.groupForks()) {
+                    latchedControls.put(
+                            new PointPort(pt.area(), member, Role.SINGLE_LOCK).encode(), locked);
+                }
+            } else {
+                latchedControls.put(port.encode(), locked);
+            }
+        } else {
+            latchedControls.put(port.encode(), locked);
+        }
+        saveDirty = true;
+        return ActionResult.ok((locked ? "已置位保持态: " : "已解除保持态: ") + port.role().name());
+    }
+
+    @Override
+    public ActionResult pressComboPorts(
+            UUID clientSourceId,
+            StandardPortId prefix,
+            StandardPortId target,
+            long now,
+            boolean confirmed) {
+        if (prefix == null || target == null) return ActionResult.reject("组合键参数不完整");
+        if (!online) return ActionResult.reject("CBI 联锁机离线");
+        pendingStartByClient.remove(clientSourceId);
+        if (prefix instanceof ZonePort zp
+                && (zp.role() == Role.ZDA || zp.role() == Role.ZFA)
+                && target instanceof PointPort pp
+                && pp.role() == Role.CA) {
+            var point = table.points().get(pp.forkId());
+            if (point == null || !point.area().equals(pp.area()) || !zp.area().equals(pp.area())
+                    || !zp.forkIds().contains(pp.forkId())) return ActionResult.reject("道岔不属于所选岔区");
+            return commandManualPoint(pp.forkId(), zp.role() == Role.ZDA);
+        }
+        if (prefix instanceof ZonePort zp && target instanceof SectionPort sp
+                && (zp.role() == Role.ZRA || zp.role() == Role.GDA)
+                && sp.role() == Role.SGA) {
+            if (!zp.area().equals(sp.area())) {
+                return ActionResult.reject("区段不属于所选图幅");
+            }
+            var sec = table.sections().get(sp.sectionId());
+            if (sec != null && !sec.area().equals(sp.area())) {
+                return ActionResult.reject("区段不属于所选图幅");
+            }
+            return triggerSectionFaultRelease(sp.sectionId(), confirmed);
+        }
+        if (prefix instanceof ZonePort zp
+                && (zp.role() == Role.ZRA || zp.role() == Role.ZQA)
+                && target instanceof SignalPort sig) {
+            if (!zp.area().equals(sig.area())) {
+                return ActionResult.reject("信号机不属于所选图幅");
+            }
+            for (var ar : activeRoutes.values()) {
+                var entry = table.route(ar.routeId).orElse(null);
+                if (entry != null && entry.startPort().equals(sig)) {
+                    if (zp.role() == Role.ZRA) {
+                        if (!confirmed) {
+                            return ActionResult.confirm("总人解属于破封操作，请二次确认");
+                        }
+                        return cancelRoute(ar.routeId, true);
+                    }
+                    return cancelRoute(ar.routeId, false);
+                }
+            }
+            return ActionResult.reject("未找到由该信号机始端的活跃进路");
+        }
+        if (prefix instanceof SignalPort start && target instanceof SignalPort end) {
+            var match = findRouteByButtons(start, end);
+            return match.isPresent()
+                    ? requestRoute(match.get().id())
+                    : ActionResult.reject("未找到匹配进路");
+        }
+        return ActionResult.reject("不支持的组合操作");
+    }
+
+    @Override
+    public void clientDisconnected(UUID clientSourceId) {
+        pendingStartByClient.remove(clientSourceId);
+        // Safety law: client disconnect NEVER releases latchedControls (single-lock, YZSA, etc.)!
+    }
+
+    private ActionResult commandManualPoint(String forkId, boolean normal) {
+        var pt = table.points().get(forkId);
+        var group = pt != null ? pt.groupForks() : Set.of(forkId);
+        for (String member : group) {
+            if (isPointGuidingLocked(member)) {
+                return ActionResult.reject("咽喉引导总锁已锁闭，拒绝单操道岔");
+            }
+            if (isPointSingleLocked(member) || isPointSectionLocked(member)) {
+                return ActionResult.reject("道岔已锁闭，拒绝单操");
+            }
+        }
+        PointDrive drive = normal ? PointDrive.NORMAL : PointDrive.REVERSE;
+        for (String member : group) {
+            manualPointTargets.put(member, drive);
+            pointCommands.put(member, drive);
+        }
+        return ActionResult.ok((normal ? "单操定位  " : "单操反位  ") + (pt == null ? forkId : pt.name()));
+    }
+
+    private Optional<RouteEntry> findRouteByButtons(SignalPort start, SignalPort end) {
+        for (var r : table.routes().values()) {
+            if (r.startPort().equals(start) && r.terminalPort().equals(end)) {
+                return Optional.of(r);
+            }
+        }
+        return Optional.empty();
+    }
+
+    // ---- Full NBT persistence ----
+
+    public CompoundTag save() {
+        var root = new CompoundTag();
+        root.putLong("TickCount", tickCount);
+
+        var latched = new CompoundTag();
+        latchedControls.forEach(latched::putBoolean);
+        root.put("Latched", latched);
+
+        var routes = new ListTag();
+        for (var ar : activeRoutes.values()) {
+            var rt = new CompoundTag();
+            rt.putString("Id", ar.routeId);
+            rt.putString("Phase", ar.phase.name());
+            var locked = new ListTag();
+            for (var s : ar.lockedSections) locked.add(StringTag.valueOf(s));
+            rt.put("Locked", locked);
+            var prog = new CompoundTag();
+            ar.sectionProgress.forEach((k, v) -> prog.putString(k, v.name()));
+            rt.put("Progress", prog);
+            rt.putInt("Timer", ar.releaseTimerTicks);
+            rt.putBoolean("Cancel", ar.cancelRequested);
+            rt.putBoolean("Open", ar.signalCommandedOpen);
+            rt.putBoolean("LampFailure", ar.lampFailure);
+            rt.putBoolean("ApproachLocked", ar.approachLocked);
+            rt.putBoolean("FirstReleased", ar.firstSectionReleased);
+            rt.putBoolean("Entered", ar.enteredRoute);
+            rt.putString("Aspect", ar.commandedAspect == null ? "H" : ar.commandedAspect);
+            rt.putLong("Started", ar.startedAtTick);
+            routes.add(rt);
+        }
+        root.put("ActiveRoutes", routes);
+
+        var gates = new ListTag();
+        for (var bg : blockGates.values()) {
+            var gt = new CompoundTag();
+            gt.putString("Id", bg.gateId);
+            gt.putInt("Bsa", bg.bsaPulseTicks);
+            gt.putInt("Fua", bg.fuaPulseTicks);
+            gt.putInt("Sga", bg.sgaPulseTicks);
+            gt.putBoolean("Jsbj", bg.jsbj);
+            gt.putBoolean("Fsbj", bg.fsbj);
+            gates.add(gt);
+        }
+        root.put("BlockGates", gates);
+        saveDirty = false;
+        return root;
+    }
+
+    public void load(CompoundTag root) {
+        if (root == null) return;
+        tickCount = root.getLong("TickCount");
+        latchedControls.clear();
+        var latched = root.getCompound("Latched");
+        for (String k : latched.getAllKeys()) latchedControls.put(k, latched.getBoolean(k));
+
+        activeRoutes.clear();
+        for (var el : root.getList("ActiveRoutes", Tag.TAG_COMPOUND)) {
+            var rt = (CompoundTag) el;
+            var entry = table.route(rt.getString("Id")).orElse(null);
+            if (entry == null) continue;
+            var ar = new ActiveRoute(entry, rt.getLong("Started"));
+            ar.phase = RoutePhase.valueOf(rt.getString("Phase"));
+            ar.lockedSections.clear();
+            for (var s : rt.getList("Locked", Tag.TAG_STRING)) ar.lockedSections.add(s.getAsString());
+            var prog = rt.getCompound("Progress");
+            for (String k : prog.getAllKeys()) {
+                ar.sectionProgress.put(k, SectionReleaseState.valueOf(prog.getString(k)));
+            }
+            ar.releaseTimerTicks = rt.getInt("Timer");
+            ar.cancelRequested = rt.getBoolean("Cancel");
+            ar.signalCommandedOpen = rt.getBoolean("Open");
+            ar.lampFailure = rt.getBoolean("LampFailure");
+            ar.approachLocked = rt.getBoolean("ApproachLocked");
+            ar.firstSectionReleased = rt.getBoolean("FirstReleased");
+            ar.enteredRoute = rt.getBoolean("Entered");
+            ar.commandedAspect = rt.getString("Aspect");
+            activeRoutes.put(ar.routeId, ar);
+        }
+
+        for (var el : root.getList("BlockGates", Tag.TAG_COMPOUND)) {
+            var gt = (CompoundTag) el;
+            var bg = blockGates.get(gt.getString("Id"));
+            if (bg == null) continue;
+            bg.bsaPulseTicks = gt.getInt("Bsa");
+            bg.fuaPulseTicks = gt.getInt("Fua");
+            bg.sgaPulseTicks = gt.getInt("Sga");
+            bg.jsbj = gt.getBoolean("Jsbj");
+            bg.fsbj = gt.getBoolean("Fsbj");
+        }
+        saveDirty = false;
+    }
+
+    static String deriveTrackCode(RouteEntry entry, String commandedAspect) {
+        if (!entry.trainRoute() || entry.trackCode().isEmpty() || commandedAspect == null) {
+            return "";
+        }
+        if (commandedAspect.equals(entry.targetAspect())) {
+            return entry.trackCode();
+        }
+        return switch (commandedAspect) {
+            case "L", "LL" -> "L";
+            case "LU" -> "LU";
+            case "U" -> "U";
+            case "UU" -> "UU";
+            case "HB" -> "HB";
+            case "H", "A", "B" -> "";
+            default -> "";
+        };
+    }
+
+    private boolean provesCommandedCode(String id, String requested) {
+        if ("HB".equals(requested)) {
+            var feedback = signalFeedbackValue(id);
+            var signal = table.signals().get(id);
+            if (signal == null || feedback.valid() != Value.ON || feedback.provedLamps().isEmpty()) {
+                return false;
+            }
+            var expected = CbiField.lampTargets(signal.lamps(), requested);
+            return !expected.isEmpty() && feedback.provedLamps().equals(expected);
+        }
+        return provesOpen(id, requested);
+    }
+
+    private boolean provesOpen(String id, String requested) {
+        var feedback = signalFeedbackValue(id);
+        var signal = table.signals().get(id);
+        if (signal == null || !feedback.hasOpenAspectProof()) return false;
+        return feedback.provedLamps().equals(CbiField.lampTargets(signal.lamps(), requested));
+    }
+}

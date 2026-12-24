@@ -20,7 +20,7 @@ final class LkjMaintenanceLayout {
             DARK = 0xff575757;
     private static final int[] BUTTON_Y = {72, 97, 172, 197, 222, 247, 272, 430};
     private static final DateTimeFormatter DATE =
-            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(RailwayClock.ZONE);
+            RailwayClock.DISPLAY_MINUTE;
 
     static void draw(GuiGraphics g, LkjMaintenance.View v) {
         g.pose().pushPose();

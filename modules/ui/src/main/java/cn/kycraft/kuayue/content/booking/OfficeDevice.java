@@ -5,6 +5,8 @@ import cn.kycraft.kuayue.storage.Workstation.Software;
 import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.*;
 import net.minecraft.world.item.*;
@@ -16,20 +18,39 @@ import java.io.IOException;
 import java.util.*;
 import java.util.function.Supplier;
 
-/** Persistent hardware. The four printer slots are original, stock, output A and output B. */
-final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Workstation.Reader {
+/**
+ * Persistent office hardware.
+ * <ul>
+ *   <li>Computer: 1 USB drive slot and a set of cable-linked endpoint positions ({@code "Links"}).</li>
+ *   <li>IC card reader: 1 card slot and a cable-linked host computer ({@code "Host"}).</li>
+ *   <li>Drawing printer: 4 slots (original, stock, output A, output B) and a cable-linked host computer ({@code "Host"}).</li>
+ * </ul>
+ */
+final class OfficeDevice extends BlockEntity
+        implements Workstation.Terminal, Workstation.Reader, DeviceLinkEndpoint {
     static final String SCANS = "测绘图纸/";
     static final String SHELL = "系统/desktop.json";
+    private static final String LINKS_KEY = "Links";
+    private static final String HOST_KEY = "Host";
+
     final SimpleContainer slots;
     final EnumSet<Software> installed = EnumSet.noneOf(Software.class);
+    private final EnumMap<Software, UUID> selectedRacks = new EnumMap<>(Software.class);
+
+    List<ServerRacks.Rack> connectedRacks() {
+        if (!computer() || !connected() || !(level instanceof ServerLevel world))
+            return List.of();
+        return ServerRacks.get(world).connected(worldPosition, linkedEndpoints);
+    }
     UUID disk = UUID.randomUUID();
     String selected = "";
-    private BlockPos link;
+    private final Set<BlockPos> linkedEndpoints = new LinkedHashSet<>();
+    private BlockPos linkedHost;
     private long revision;
 
     OfficeDevice(BlockPos pos, BlockState state) {
         super(ComputerHardware.DEVICE.get(), pos, state);
-        slots = new SimpleContainer(computer() ? 0 : reader() ? 1 : 4);
+        slots = new SimpleContainer(computer() ? 1 : reader() ? 1 : 4);
         slots.addListener(c -> { revision++; setChanged(); });
     }
 
@@ -43,38 +64,183 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
         return level != null && !isRemoved() && level.hasChunkAt(worldPosition)
                 && level.getBlockEntity(worldPosition) == this;
     }
-    @Override public ItemStack card() { return slots.getItem(0); }
+    @Override public ItemStack card() { return reader() ? slots.getItem(0) : ItemStack.EMPTY; }
     @Override public long revision() { return revision; }
 
-    private List<OfficeDevice> adjacent(boolean computers) {
-        var devices = new ArrayList<OfficeDevice>();
-        for (var direction : Direction.Plane.HORIZONTAL) {
-            var pos = worldPosition.relative(direction);
-            if (level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof OfficeDevice device
-                    && device.computer() == computers) devices.add(device);
+    @Override public Role linkRole() {
+        return computer() ? Role.COMPUTER : reader() ? Role.CARD_READER : Role.PRINTER;
+    }
+
+    @Override public String linkLabel() {
+        return linkRole().title + "（" + worldPosition.toShortString() + "）";
+    }
+
+    @Override public boolean canLinkTo(DeviceLinkEndpoint other) {
+        if (other == null) return false;
+        return computer() ? other.linkRole() != Role.COMPUTER : other.linkRole() == Role.COMPUTER;
+    }
+
+    @Override public boolean toggleLink(BlockPos otherPos, DeviceLinkEndpoint other) {
+        BlockPos immutable = otherPos.immutable();
+        if (computer()) {
+            boolean added;
+            if (linkedEndpoints.remove(immutable)) {
+                added = false;
+            } else {
+                linkedEndpoints.add(immutable);
+                added = true;
+            }
+            revision++;
+            setChanged();
+            return added;
         }
-        return devices;
-    }
-
-    OfficeDevice host() {
-        var nearby = adjacent(true);
-        if (link != null) return nearby.stream().filter(pc -> link.equals(pc.worldPosition)).findFirst().orElse(null);
-        return nearby.size() == 1 ? nearby.getFirst() : null;
-    }
-
-    String switchHost() {
-        var choices = adjacent(true);
-        if (choices.isEmpty()) return "请将设备放在电脑旁";
-        int current = choices.indexOf(host());
-        link = choices.get((current + 1) % choices.size()).worldPosition;
+        if (immutable.equals(linkedHost)) {
+            linkedHost = null;
+            revision++;
+            setChanged();
+            return false;
+        }
+        // Detach previous host symmetrically before rebinding to the new host.
+        if (linkedHost != null
+                && level != null
+                && !level.isClientSide
+                && level.hasChunkAt(linkedHost)
+                && level.getBlockEntity(linkedHost) instanceof DeviceLinkEndpoint previous) {
+            previous.unlink(worldPosition);
+        }
+        linkedHost = immutable;
         revision++;
         setChanged();
-        return "连接电脑 " + link.toShortString();
+        return true;
     }
 
-    OfficeDevice peripheral(boolean reader) {
-        var choices = adjacent(false).stream().filter(d -> d.reader() == reader && d.host() == this).toList();
+    @Override public void unlink(BlockPos otherPos) {
+        if (otherPos == null) return;
+        if (computer()) {
+            if (linkedEndpoints.remove(otherPos)) {
+                revision++;
+                setChanged();
+            }
+        } else if (otherPos.equals(linkedHost)) {
+            linkedHost = null;
+            revision++;
+            setChanged();
+        }
+    }
+
+    @Override public Collection<BlockPos> linkedPositions() {
+        if (computer()) return List.copyOf(linkedEndpoints);
+        return linkedHost == null ? List.of() : List.of(linkedHost);
+    }
+
+    void unlinkAll() {
+        var linked = linkedPositions();
+        DeviceLinks.unlinkAll(level, worldPosition, linked);
+        if (level instanceof ServerLevel world) {
+            var racks = ServerRacks.get(world);
+            for (var other : linked) {
+                var rack = racks.at(other);
+                if (rack != null) rack.wire(worldPosition, false);
+            }
+        }
+        if (computer()) {
+            linkedEndpoints.clear();
+        } else {
+            linkedHost = null;
+        }
+        revision++;
+        setChanged();
+    }
+
+    OfficeDevice linkedHost() {
+        if (computer() || level == null) return null;
+        for (var pos : DeviceLinks.connectedPositions(level, worldPosition, this)) {
+            if (level.hasChunkAt(pos)
+                    && level.getBlockEntity(pos) instanceof OfficeDevice pc
+                    && pc.computer()) {
+                return pc;
+            }
+        }
+        return null;
+    }
+
+    private List<OfficeDevice> linkedPeripherals(boolean wantReader) {
+        if (!computer() || level == null) return List.of();
+        var choices = new ArrayList<OfficeDevice>();
+        for (var pos : DeviceLinks.connectedPositions(level, worldPosition, this)) {
+            if (!level.hasChunkAt(pos)) continue;
+            if (level.getBlockEntity(pos) instanceof OfficeDevice device
+                    && !device.computer()
+                    && device.reader() == wantReader) {
+                choices.add(device);
+            }
+        }
+        return choices;
+    }
+
+    OfficeDevice peripheral(boolean wantReader) {
+        var choices = linkedPeripherals(wantReader);
         return choices.size() == 1 ? choices.getFirst() : null;
+    }
+
+    boolean hasUsb() {
+        return computer() && UsbDrives.isUsb(slots.getItem(0));
+    }
+
+    UUID usbId() {
+        return hasUsb() ? UsbDrives.existingIdentity(slots.getItem(0)) : null;
+    }
+
+    PathWorkVolume usbVolume() {
+        return hasUsb() && level != null && level.getServer() != null
+                ? UsbDrives.open(level.getServer(), slots.getItem(0))
+                : null;
+    }
+
+    boolean insertUsb(ServerPlayer player, ItemStack stack) {
+        if (!computer() || !UsbDrives.isUsb(stack)) return false;
+        if (hasUsb()) {
+            player.displayClientMessage(Component.literal("电脑已插有 U 盘，请先弹出"), true);
+            return false;
+        }
+        UUID id = UsbDrives.identity(stack);
+        slots.setItem(0, stack.split(1));
+        player.displayClientMessage(Component.literal("已插入 U 盘（" + UsbDrives.shortId(id) + "）"), true);
+        return true;
+    }
+
+    boolean ejectUsb(ServerPlayer player) {
+        if (!hasUsb()) return false;
+        ItemStack removed = slots.removeItem(0, 1);
+        UUID id = UsbDrives.existingIdentity(removed);
+        if (!player.addItem(removed)) player.drop(removed, false);
+        player.displayClientMessage(
+                Component.literal("已弹出 U 盘" + (id == null ? "" : "（" + UsbDrives.shortId(id) + "）")),
+                true);
+        return true;
+    }
+
+    private PathWorkVolume requireUsb() {
+        var usb = usbVolume();
+        if (usb == null) throw new IllegalArgumentException("请先插入 U 盘");
+        return usb;
+    }
+
+    void copyFromUsb(String path) throws IOException {
+        var usb = requireUsb();
+        UsbDrives.copyFile(usb, volume().excludingRoots("系统"), path);
+        setChanged();
+    }
+
+    void copyToUsb(String path) throws IOException {
+        var usb = requireUsb();
+        UsbDrives.copyFile(volume().excludingRoots("系统"), usb, path);
+        setChanged();
+    }
+
+    void deleteFromUsb(String path) throws IOException {
+        requireUsb().delete(path);
+        setChanged();
     }
 
     PathWorkVolume volume() { return ComputerDisks.open(level.getServer(), disk); }
@@ -110,9 +276,10 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
     }
 
     private OfficeDevice printer() {
-        var printer = peripheral(false);
-        if (printer == null) throw new IllegalArgumentException("请连接一台图纸扫描打印机");
-        return printer;
+        var choices = linkedPeripherals(false);
+        if (choices.isEmpty()) throw new IllegalArgumentException("请用信号线连接一台图纸扫描打印机");
+        if (choices.size() > 1) throw new IllegalArgumentException("已连接多台图纸扫描打印机，请断开多余连接");
+        return choices.getFirst();
     }
 
     void printScan() throws IOException {
@@ -130,6 +297,23 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
 
         var files = volume().excludingRoots("系统", "测绘图纸");
         return new Workstation() {
+            public UUID diskId() { return pc.disk; }
+            public BlockPos position() { return pc.worldPosition; }
+            public UUID selectedRack() { return pc.selectedRacks.get(app); }
+            public List<ServerRacks.Rack> racks() {
+                return pc.connectedRacks();
+            }
+            public void selectRack(UUID id) {
+                if (racks().stream().noneMatch(r -> r.id().equals(id)))
+                    throw new IllegalArgumentException("机柜连接已断开");
+                if (id.equals(pc.selectedRacks.put(app, id))) return;
+                pc.setChanged();
+            }
+
+            public void clearSelectedRack() {
+                if (pc.selectedRacks.remove(app) != null) pc.setChanged();
+            }
+
             public boolean connected() {
                 return pc.connected() && installed.contains(app);
             }
@@ -168,6 +352,15 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
                 return peripheral(true);
             }
 
+            public WorkVolume usb() {
+                var usb = pc.usbVolume();
+                return usb == null ? null : usb.excludingRoots();
+            }
+
+            public List<BlockPos> linkedEndpoints() {
+                return DeviceLinks.connectedPositions(pc.level, pc.worldPosition, pc);
+            }
+
             public void printSheets(int count, Supplier<List<ItemStack>> job) {
                 var tray = printer().slots;
                 if (!tray.getItem(1).is(Items.PAPER) || tray.getItem(1).isEmpty())
@@ -191,12 +384,22 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
 
     private void writeDisk(CompoundTag tag) {
         tag.putUUID("Disk", disk);
+        var targets = new CompoundTag();
+        selectedRacks.forEach((app, id) -> targets.putUUID(app.key(), id));
+        if (!targets.isEmpty()) tag.put("ApplicationRacks", targets);
         for (var program : installed) tag.putBoolean(program.key(), true);
         tag.putString("Selected", selected);
     }
 
     private void readDisk(CompoundTag tag) {
         if (tag.hasUUID("Disk")) disk = tag.getUUID("Disk");
+        selectedRacks.clear();
+        var targets = tag.getCompound("ApplicationRacks");
+        for (var program : Software.values()) {
+            if (targets.hasUUID(program.key())) selectedRacks.put(program, targets.getUUID(program.key()));
+        }
+        // Only STPC needs a persistent background connection from older disks.
+        if (tag.hasUUID("ServerRack")) selectedRacks.putIfAbsent(Software.STPC, tag.getUUID("ServerRack"));
         installed.clear();
         for (var program : Software.values()) if (tag.getBoolean(program.key())) installed.add(program);
         selected = tag.getString("Selected");
@@ -207,23 +410,30 @@ final class OfficeDevice extends BlockEntity implements Workstation.Terminal, Wo
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
-        if (computer()) writeDisk(tag);
-        else {
-            if (link != null) tag.putLong("Link", link.asLong());
-            var items = NonNullList.withSize(slots.getContainerSize(), ItemStack.EMPTY);
-            for (int i = 0; i < items.size(); i++) items.set(i, slots.getItem(i));
-            ContainerHelper.saveAllItems(tag, items, registries);
+        if (computer()) {
+            writeDisk(tag);
+            tag.putLongArray(LINKS_KEY, linkedEndpoints.stream().mapToLong(BlockPos::asLong).toArray());
+        } else {
+            if (linkedHost != null) tag.putLong(HOST_KEY, linkedHost.asLong());
         }
+        var items = NonNullList.withSize(slots.getContainerSize(), ItemStack.EMPTY);
+        for (int i = 0; i < items.size(); i++) items.set(i, slots.getItem(i));
+        ContainerHelper.saveAllItems(tag, items, registries);
     }
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        if (computer()) readDisk(tag);
-        else {
-            link = tag.contains("Link") ? BlockPos.of(tag.getLong("Link")) : null;
-            var items = NonNullList.withSize(slots.getContainerSize(), ItemStack.EMPTY);
-            ContainerHelper.loadAllItems(tag, items, registries);
-            for (int i = 0; i < items.size(); i++) slots.setItem(i, items.get(i));
+        if (computer()) {
+            readDisk(tag);
+            linkedEndpoints.clear();
+            for (long raw : tag.getLongArray(LINKS_KEY)) {
+                linkedEndpoints.add(BlockPos.of(raw));
+            }
+        } else {
+            linkedHost = tag.contains(HOST_KEY) ? BlockPos.of(tag.getLong(HOST_KEY)) : null;
         }
+        var items = NonNullList.withSize(slots.getContainerSize(), ItemStack.EMPTY);
+        ContainerHelper.loadAllItems(tag, items, registries);
+        for (int i = 0; i < items.size(); i++) slots.setItem(i, items.get(i));
     }
 }

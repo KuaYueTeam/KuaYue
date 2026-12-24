@@ -12,6 +12,9 @@ public interface DeviceRuntime extends cn.kycraft.lattice.content.equipment.Inst
 
     default void updateInputs(long tick) {}
 
+    /** Server-level services for mounted instruments, including when the cab menu is closed. */
+    default void carrierTick(net.minecraft.server.level.ServerLevel level) {}
+
     default void updateMonitors(long tick) {}
 
     default void detach() {

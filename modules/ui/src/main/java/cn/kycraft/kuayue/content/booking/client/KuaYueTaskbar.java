@@ -6,7 +6,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
-import java.time.format.DateTimeFormatter;
 
 final class KuaYueTaskbar {
     private static final int BUTTON_Y = 3, BUTTON_HEIGHT = 18;
@@ -18,15 +17,14 @@ final class KuaYueTaskbar {
     private static final int WEB_X = DESKTOP_X + LAUNCH_WIDTH + 1;
     private static final int TASK_DIVIDER_X = WEB_X + LAUNCH_WIDTH + 3;
     private static final int TASK_X = TASK_DIVIDER_X + 5, TASK_GAP = 2;
-    private static final int TRAY_X = KuaYueDesktop.WIDTH - 119, TRAY_WIDTH = 116;
+    private static final int TRAY_X = KuaYueDesktop.WIDTH - 153, TRAY_WIDTH = 150;
     private static final int SOUND_X = TRAY_X + 3, SOUND_WIDTH = 19;
-    private static final int CLOCK_X = TRAY_X + TRAY_WIDTH - 37, CLOCK_WIDTH = 34;
+    private static final int CLOCK_X = TRAY_X + TRAY_WIDTH - 71, CLOCK_WIDTH = 68;
     private static final ResourceLocation START_ICON =
             ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/taskbar_start.png");
     private static final int START_TEXTURE_SIZE = 16;
     private static final ResourceLocation DESKTOP_ICON =
             ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/taskbar_desktop.png");
-    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
 
     private KuaYueTaskbar() {}
 
@@ -122,7 +120,7 @@ final class KuaYueTaskbar {
                 userX, BUTTON_Y, BUTTON_HEIGHT, TrsSkin.BLACK);
         boolean clockHover = contains(hoverX, CLOCK_X, CLOCK_WIDTH);
         paintTile(g, CLOCK_X, CLOCK_WIDTH, clockHover, clockHover && mouseDown);
-        TrsSkin.textInCentered(g, font, RailwayClock.time().format(CLOCK), CLOCK_X + CLOCK_WIDTH / 2f,
+        TrsSkin.textInCentered(g, font, RailwayClock.now().format(RailwayClock.DISPLAY_MINUTE), CLOCK_X + CLOCK_WIDTH / 2f,
                 BUTTON_Y, BUTTON_HEIGHT, TrsSkin.BLACK);
 
         if (desktopHover) paintHint(g, font, DESKTOP_X, desktopActive ? "恢复窗口" : "返回桌面");

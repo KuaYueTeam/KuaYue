@@ -56,6 +56,9 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     private UUID disk;
     private byte[] desktop = new byte[0];
     private List<String> paths = List.of();
+    private boolean usbPresent;
+    private String usbId = "";
+    private List<String> usbPaths = List.of();
     private final EnumSet<Software> installed = EnumSet.noneOf(Software.class);
     String selected = "";
     boolean printer;
@@ -107,6 +110,11 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         panel.desktop = buffer == null ? new byte[0] : buffer.toByteArray();
         if (panel.desktop.length != tag.getInt("Bytes")) return;
         panel.paths = tag.getList("Files", Tag.TAG_STRING).stream().map(Tag::getAsString).toList();
+        panel.usbPresent = tag.getBoolean("UsbPresent");
+        panel.usbId = panel.usbPresent ? tag.getString("UsbId") : "";
+        panel.usbPaths = panel.usbPresent
+                ? tag.getList("UsbFiles", Tag.TAG_STRING).stream().map(Tag::getAsString).toList()
+                : List.of();
         panel.selected = tag.getString("Selected");
         panel.printer = tag.getBoolean("Printer");
         var previous = panel.installed.clone();
@@ -133,6 +141,9 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
 
     public byte[] desktop() { return desktop; }
     public List<String> paths() { return paths; }
+    @Override public boolean usbPresent() { return usbPresent; }
+    @Override public String usbId() { return usbId; }
+    @Override public List<String> usbPaths() { return usbPaths; }
 
     public void write(byte[] bytes) throws IOException {
         if (bytes.length > ComputerNetwork.MAX_DESKTOP) throw new IOException("桌面文件太大");
@@ -156,6 +167,14 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     boolean installed(Software software) { return installed.contains(software); }
     void request(String op, String value) { send(ComputerNetwork.header(pos, disk, op, value)); }
     void choose(String path) { request("select", path); }
+
+    // Publishing or importing can enter the railway software's login window.
+    void fileAction(String op, String path) {
+        if (awaitingMenu || inApp) return;
+        awaitingMenu = true;
+        waitTicks = 0;
+        request(op, path);
+    }
 
     void launch(KuaYueOsSession.Program app) {
         if (awaitingMenu || inApp) return;

@@ -383,6 +383,7 @@ final class StationDesk {
                         ui.edit(diff::apply);
                         reset();
                         ui.status("站场变更已应用");
+                        ui.awaitTrial();
                         ui.trial.reset(p());
                         if (!p().objects.containsKey(ui.selected)) ui.select(ui.primary());
                     }

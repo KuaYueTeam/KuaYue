@@ -103,16 +103,17 @@ final class NodeInspector {
     }
 
     private void switchInput(String id, String port) {
+        var snap = context.trial().snapshot();
         if (!p.inputs(id).contains(port) || p.derivedInput(id, port)) {
             var value =
                     p.readable(context.page().owner(), id, port)
-                            ? context.trial().current(p, new InterlockingProject.Page(id, port))
+                            ? snap.current(p, new InterlockingProject.Page(id, port))
                             : Value.UNKNOWN;
             view.label(p.portName(id, port) + " " + value.label);
             return;
         }
         view.button(
-                "试验 " + context.trial().get(id, port).label + "  " + p.name(id) + " · " + port,
+                "试验 " + snap.get(id, port).label + "  " + p.name(id) + " · " + port,
                 () -> context.test().accept(id, port));
     }
 }

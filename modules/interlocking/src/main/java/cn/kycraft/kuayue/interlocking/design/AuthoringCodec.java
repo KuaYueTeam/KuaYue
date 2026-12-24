@@ -347,6 +347,7 @@ final class AuthoringCodec {
     record EditsData(
             TemplateData draft,
             Map<String, Td5Layout> panels,
+            Map<String, CbiScreenCodec.ScreenData> cbiScreens,
             Map<String, BusData> buses,
             Map<String, BoardData> boards,
             Map<String, String> paired,
@@ -375,6 +376,7 @@ final class AuthoringCodec {
             return new EditsData(
                     g.draft == null ? null : TemplateData.from(g.draft),
                     g.panels,
+                    map(g.cbiScreens, CbiScreenCodec.ScreenData::from),
                     map(g.buses, BusData::from),
                     map(g.boards, BoardData::from),
                     g.paired,
@@ -405,6 +407,9 @@ final class AuthoringCodec {
             var g = new InterlockingProject.Edits();
             g.draft = draft == null ? null : draft.toModel();
             g.panels.putAll(panels);
+            if (cbiScreens != null) {
+                g.cbiScreens.putAll(map(cbiScreens, CbiScreenCodec.ScreenData::toModel));
+            }
             g.buses.putAll(map(buses, BusData::toModel));
             g.boards.putAll(map(boards, BoardData::toModel));
             g.paired.putAll(paired);

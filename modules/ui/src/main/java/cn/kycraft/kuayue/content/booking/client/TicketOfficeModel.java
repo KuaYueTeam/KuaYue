@@ -2,6 +2,8 @@ package cn.kycraft.kuayue.content.booking.client;
 
 import cn.kycraft.kuayue.time.RailwayClock;
 
+import java.time.DateTimeException;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -118,6 +120,24 @@ final class TicketOfficeModel {
 
     record Train(String number, String from, String to, String depart, String arrive, String duration,
                  List<Fare> fares) {
+        String departureOn(String date) {
+            return dated(date, depart, 0);
+        }
+
+        String arrivalOn(String date) {
+            return dated(date, arrive, arrive.compareTo(depart) < 0 ? 1 : 0);
+        }
+
+        private static String dated(String date, String time, int days) {
+            if (date == null || date.length() != 8) return "--/-- " + time;
+            try {
+                var day = WorkstationData.parseDate(date).plusDays(days);
+                return day.atTime(LocalTime.parse(time)).format(RailwayClock.DISPLAY_MINUTE);
+            } catch (DateTimeException invalidDate) {
+                // The date field may still be under edit.
+                return "--/-- " + time;
+            }
+        }
     }
 
     /** One sellable seat as listed by the grid after a query. */

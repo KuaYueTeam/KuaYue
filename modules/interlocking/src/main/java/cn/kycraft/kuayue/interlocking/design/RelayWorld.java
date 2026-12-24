@@ -4,11 +4,9 @@ import static cn.kycraft.kuayue.interlocking.design.RelayEquipment.*;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlant.*;
 
 import net.minecraft.core.*;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.*;
 import net.minecraft.world.item.*;
-import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -25,12 +23,15 @@ final class RelayWorld extends SavedData {
     private final Map<UUID, CompoundTag> archived = new LinkedHashMap<>();
     private final List<CompoundTag> rejected = new ArrayList<>();
 
+    final WireIndex wires = new WireIndex();
+
     private final OutsideLines outsideLines = new OutsideLines();
 
     static void markRescan(ServerLevel level) {
         if (level == null) return;
         cn.kycraft.kuayue.interlocking.signal.line.TerminalLines.get(level).invalidatePaths();
         for (var plant : get(level).plants.values()) plant.field.rescan = true;
+        cn.kycraft.kuayue.interlocking.cbi.CbiWorld.markRescan(level);
     }
 
     RelayPlant resolve(UUID id) {
@@ -91,6 +92,7 @@ final class RelayWorld extends SavedData {
                                 failure);
             }
         }
+        world.wires.load(tag);
         world.archiveUnplaced();
         return world;
     }
@@ -102,6 +104,7 @@ final class RelayWorld extends SavedData {
         archived.values().forEach(record -> records.add(record.copy()));
         rejected.forEach(record -> records.add(record.copy()));
         tag.put("Plants", records);
+        wires.save(tag);
         return tag;
     }
 
@@ -122,12 +125,16 @@ final class RelayWorld extends SavedData {
                 p.prepare(now);
                 active.add(p);
             }
-            // Phase 1 & 2: collect all online writes and publish aggregated values before stepping.
-            world.outsideLines.transfer(level, active, now);
+            var activeCbi =
+                    cn.kycraft.kuayue.interlocking.cbi.CbiWorld.prepareLevel(level, now);
+            // Phase 1 & 2: collect all online writes (6502 + CBI) and publish aggregated values.
+            world.outsideLines.transfer(level, active, activeCbi, now);
             // Phase 3: step every active plant against the same cross-project snapshot.
+            cn.kycraft.kuayue.interlocking.cbi.CbiWorld.finishLevel(level, activeCbi, now);
             for (var p : active) {
+                boolean wasDirty = p.isSaveDirty();
                 if (p.finishTick(now)) {
-                    world.setDirty();
+                    if (p.isSaveDirty() || !wasDirty && p.field.lightChanged) world.setDirty();
                     for (var e : p.tiles.entrySet())
                         if (p.redraw(e.getValue())
                                 && level.hasChunkAt(e.getKey())
@@ -156,6 +163,7 @@ final class RelayWorld extends SavedData {
                     }
                 }
             }
+            DmisStations.get(level).tick(level);
         }
     }
 
@@ -165,9 +173,20 @@ final class RelayWorld extends SavedData {
     }
 
     void breakAt(ServerLevel level, BlockPos pos) {
+        for (var host : Set.copyOf(wires.hostsAt(pos))) {
+            if (level.hasChunkAt(host) && level.getBlockEntity(host) instanceof
+                    cn.kycraft.kuayue.interlocking.cbi.CbiEquipment.CbiInterlockingBlockEntity cbi)
+                cbi.forgetFrame(pos);
+        }
         var p = at(pos);
         if (p == null) return;
         var u = p.tiles.get(pos);
+        if (u.kind() == Kind.RACK) {
+            for (var host : Set.copyOf(wires.hostsAt(u.origin()))) {
+                if (level.hasChunkAt(host) && level.getBlockEntity(host) instanceof InterfaceCabinet6502.Tile cabinet
+                        && u.equals(cabinet.rack())) cabinet.unbindRack();
+            }
+        }
         for (var s : p.remove(u))
             Block.popResource(level, pos, new ItemStack(relays.get(s.type())));
         for (int x = 0; x < u.width(); x++)
@@ -233,24 +252,6 @@ final class RelayWorld extends SavedData {
             throw new IllegalArgumentException(
                     block.kind == Kind.DESK ? "请先安装控制盘图纸" : "请先安装室内继电设备图纸");
         var unit = p.tiles.get(pos);
-        if (stack.is(wire)) {
-            var first = read(stack, "First");
-            if (first == null) {
-                CustomData.update(
-                        DataComponents.CUSTOM_DATA, stack, t -> t.putUUID("First", unit.id()));
-                return "线束已接 " + unit.label();
-            }
-            CustomData.update(DataComponents.CUSTOM_DATA, stack, t -> t.remove("First"));
-            if (first.equals(unit.id())) return "已取消";
-            var start = p.units.get(first);
-            if (start == null) throw new IllegalArgumentException("请连接同一份图纸的设备");
-            boolean cut = sp.isShiftKeyDown();
-            boolean changed = p.link(start, unit, cut);
-            return start.label()
-                    + " ↔ "
-                    + unit.label()
-                    + (cut ? (changed ? " 已拆除" : " 没有连接") : (changed ? " 已连接" : " 已有连接"));
-        }
         if (unit.kind() == Kind.RACK) {
             if (sp.isShiftKeyDown()) {
                 var s = p.take(unit, hit);

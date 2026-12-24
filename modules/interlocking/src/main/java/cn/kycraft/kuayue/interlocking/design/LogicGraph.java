@@ -329,6 +329,8 @@ public final class LogicGraph {
 
     public final List<Node> nodes = new ArrayList<>();
     private int last;
+    private transient Node cachedOutput;
+    private transient int cachedOutputIndex = -1;
 
     public LogicGraph copy() {
         var g = new LogicGraph();
@@ -345,7 +347,22 @@ public final class LogicGraph {
     }
 
     public Node output() {
-        return nodes.stream().filter(n -> n.op.sink()).findFirst().orElseThrow();
+        if (cachedOutputIndex >= 0
+                && cachedOutputIndex < nodes.size()
+                && nodes.get(cachedOutputIndex) == cachedOutput
+                && cachedOutput.op != null
+                && cachedOutput.op.sink()) {
+            return cachedOutput;
+        }
+        for (int i = 0, size = nodes.size(); i < size; i++) {
+            var n = nodes.get(i);
+            if (n.op.sink()) {
+                cachedOutput = n;
+                cachedOutputIndex = i;
+                return n;
+            }
+        }
+        throw new NoSuchElementException("No sink node");
     }
 
     public boolean validOutput(Op expected, String owner, String key) {
@@ -368,15 +385,24 @@ public final class LogicGraph {
     }
 
     public Node add(Op op, String target, String port, int x, int y) {
-        if (op.sink() && nodes.stream().anyMatch(n -> n.op.sink()))
-            throw new IllegalArgumentException("已有输出");
+        if (op.sink()) {
+            for (int i = 0, size = nodes.size(); i < size; i++)
+                if (nodes.get(i).op.sink()) throw new IllegalArgumentException("已有输出");
+        }
         Node n = new Node(++last, op, target, port, x, y);
         nodes.add(n);
+        if (op.sink()) {
+            cachedOutput = n;
+            cachedOutputIndex = nodes.size() - 1;
+        }
         return n;
     }
 
     public Node get(int id) {
-        for (var n : nodes) if (n.owns(id)) return n;
+        for (int i = 0, size = nodes.size(); i < size; i++) {
+            var n = nodes.get(i);
+            if (n.owns(id)) return n;
+        }
         return null;
     }
 
@@ -387,9 +413,14 @@ public final class LogicGraph {
     }
 
     public Set<Integer> connections() {
-        var used = new HashSet<Integer>();
-        for (var n : nodes) used.addAll(n.sources);
-        used.remove(0);
+        var used = new HashSet<Integer>(nodes.size() * 2 + 1);
+        for (int i = 0, ns = nodes.size(); i < ns; i++) {
+            var sources = nodes.get(i).sources;
+            for (int j = 0, ss = sources.size(); j < ss; j++) {
+                int s = sources.get(j);
+                if (s != 0) used.add(s);
+            }
+        }
         return used;
     }
 
@@ -412,6 +443,8 @@ public final class LogicGraph {
     public void remove(Node node) {
         if (node.op.sink()) return;
         nodes.remove(node);
+        cachedOutputIndex = -1;
+        cachedOutput = null;
         for (var n : nodes) n.sources.replaceAll(i -> node.owns(i) ? 0 : i);
     }
 
@@ -515,16 +548,19 @@ public final class LogicGraph {
 
     /** No writes are executed. Unknown or disconnected evidence never inverts to permission. */
     public Preview preview(BiFunction<Node, String, Value> reads) {
-        Map<Integer, Value> values = new HashMap<>();
+        int size = nodes.size();
+        Map<Integer, Value> values = new HashMap<>(size * 2 + 1);
         Map<Integer, String> results = new LinkedHashMap<>();
         var carrierCodes = new LinkedHashMap<String, String>();
         var outputFields = new LinkedHashMap<String, String>();
         var connected = connections();
-        for (var node : nodes) {
+        for (int idx = 0; idx < size; idx++) {
+            var node = nodes.get(idx);
             if (node.op == Op.READ) {
                 if (connected.contains(node.id)) value(node.id, reads, values);
-                for (int pin : node.extra.keySet())
-                    if (connected.contains(pin)) value(pin, reads, values);
+                if (!node.extra.isEmpty())
+                    for (int pin : node.extra.keySet())
+                        if (connected.contains(pin)) value(pin, reads, values);
                 continue;
             }
             Value v = value(node.id, reads, values);
@@ -533,7 +569,7 @@ public final class LogicGraph {
                         OutputTypes.select(
                                 node, i -> values.getOrDefault(node.sources.get(i), Value.UNKNOWN));
                 if (node.op == Op.OUTPUT) outputFields.putAll(selected);
-                var lines = new ArrayList<String>();
+                var lines = new ArrayList<String>(selected.size());
                 selected.forEach(
                         (band, code) -> {
                             if (node.op == Op.CODE) carrierCodes.put(band, code);
@@ -541,14 +577,14 @@ public final class LogicGraph {
                         });
                 results.put(node.id, String.join(" · ", lines));
             } else if (node.op == Op.POINTS || node.op == Op.STATE) {
-                var active = new ArrayList<String>();
-                for (int i = 0; i < node.sources.size(); i++)
+                var active = new ArrayList<String>(node.sources.size());
+                for (int i = 0, sc = node.sources.size(); i < sc; i++)
                     if (values.get(node.sources.get(i)) == Value.ON) active.add(node.label(i));
                 results.put(node.id, active.isEmpty() ? "无请求" : String.join(" · ", active));
             } else if (node.op == Op.RESULT) results.put(node.id, v.label);
         }
         return new Preview(
-                Map.copyOf(values),
+                Collections.unmodifiableMap(values),
                 results,
                 Collections.unmodifiableMap(carrierCodes),
                 Map.of(),
@@ -560,23 +596,62 @@ public final class LogicGraph {
         return value(source, reads, new HashMap<>());
     }
 
+    /** Fast sink-only evaluation for trial runtime (skips building UI preview maps). */
+    Value evalNode(int id, BiFunction<Node, String, Value> reads, Map<Integer, Value> memo) {
+        return value(id, reads, memo);
+    }
+
     private Value value(int id, BiFunction<Node, String, Value> reads, Map<Integer, Value> memo) {
         if (id == 0) return Value.UNKNOWN;
-        if (memo.containsKey(id)) return memo.get(id);
+        Value cached = memo.get(id);
+        if (cached != null) return cached;
         Node n = get(id);
         if (n == null) return Value.UNKNOWN;
         memo.put(id, Value.UNKNOWN);
-        var in = n.sources.stream().map(s -> value(s, reads, memo)).toList();
-        Value result =
-                n.op == Op.READ
-                        ? reads.apply(n, n.state(id))
-                        : LogicExecution.evaluate(
-                                switch (n.op) {
-                                    case CODE, LAMP, OUTPUT, POINTS, STATE, BIND -> Op.OR;
-                                    default -> n.op;
-                                },
-                                in.size(),
-                                in::get);
+        Value result;
+        if (n.op == Op.READ) {
+            result = reads.apply(n, n.state(id));
+        } else {
+            int count = n.sources.size();
+            Op eff =
+                    switch (n.op) {
+                        case CODE, LAMP, OUTPUT, POINTS, STATE, BIND -> Op.OR;
+                        default -> n.op;
+                    };
+            result =
+                    switch (eff) {
+                        case TRUE -> Value.ON;
+                        case FALSE -> Value.OFF;
+                        case NOT ->
+                                count == 0
+                                        ? Value.UNKNOWN
+                                        : value(n.sources.get(0), reads, memo).inverse();
+                        case AND, OR, XOR -> {
+                            if (count == 0) yield Value.UNKNOWN;
+                            boolean unknown = false, parity = false;
+                            Value decisive = null;
+                            for (int i = 0; i < count; i++) {
+                                var v = value(n.sources.get(i), reads, memo);
+                                if (decisive == null
+                                        && (eff == Op.AND && v == Value.OFF
+                                                || eff == Op.OR && v == Value.ON)) {
+                                    decisive = v;
+                                }
+                                unknown |= v == Value.UNKNOWN;
+                                if (v == Value.ON) parity = !parity;
+                            }
+                            yield decisive != null
+                                    ? decisive
+                                    : unknown
+                                            ? Value.UNKNOWN
+                                            : eff == Op.XOR ? Value.of(parity) : Value.of(eff == Op.AND);
+                        }
+                        default ->
+                                count == 0
+                                        ? Value.UNKNOWN
+                                        : value(n.sources.get(0), reads, memo);
+                    };
+        }
         memo.put(id, result);
         return result;
     }

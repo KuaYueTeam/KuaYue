@@ -285,15 +285,21 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
 
     private void paintReport(GuiGraphics g) {
         TrsSkin.sunken(g, 10, 43, W - 20, 249);
-        TrsSkin.text(g, font, "退票时间        票号           理由        车次         原票价      手续费      净退款", 17, 51, TrsSkin.NAVY);
+        TrsSkin.text(g, font, "退票时间", 17, 51, TrsSkin.NAVY);
+        TrsSkin.text(g, font, "票号", 105, 51, TrsSkin.NAVY);
+        TrsSkin.text(g, font, "理由", 169, 51, TrsSkin.NAVY);
+        TrsSkin.text(g, font, "车次", 220, 51, TrsSkin.NAVY);
+        TrsSkin.textRight(g, font, "原票价", 318, 51, TrsSkin.NAVY);
+        TrsSkin.textRight(g, font, "手续费", 380, 51, TrsSkin.NAVY);
+        TrsSkin.textRight(g, font, "净退款", 453, 51, TrsSkin.NAVY);
         List<Refund> records = ledger.refunds();
         for (int index = scroll; index < Math.min(records.size(), scroll + 12); index++) {
             Refund row = records.get(index);
             int y = 69 + (index - scroll) * ROW_H;
-            TrsSkin.text(g, font, row.time().format(DateTimeFormatter.ofPattern("HH:mm:ss")), 17, y, TrsSkin.BLACK);
-            TrsSkin.text(g, font, row.ticket().number(), 92, y, TrsSkin.BLACK);
-            TrsSkin.text(g, font, row.reason(), 158, y, TrsSkin.BLACK);
-            TrsSkin.text(g, font, row.ticket().train(), 216, y, TrsSkin.BLACK);
+            TrsSkin.text(g, font, row.time().format(RailwayClock.DISPLAY_SECOND), 17, y, TrsSkin.BLACK);
+            TrsSkin.text(g, font, row.ticket().number(), 105, y, TrsSkin.BLACK);
+            TrsSkin.text(g, font, row.reason(), 169, y, TrsSkin.BLACK);
+            TrsSkin.text(g, font, row.ticket().train(), 220, y, TrsSkin.BLACK);
             TrsSkin.textRight(g, font, money(row.fare()), 318, y, TrsSkin.BLACK);
             TrsSkin.textRight(g, font, money(row.fee()), 380, y, TrsSkin.BLACK);
             TrsSkin.textRight(g, font, money(row.net()), 453, y, TrsSkin.BLACK);

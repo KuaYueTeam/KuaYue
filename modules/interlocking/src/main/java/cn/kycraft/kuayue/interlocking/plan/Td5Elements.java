@@ -28,6 +28,7 @@ final class Td5Elements {
             int slot,
             int count,
             List<List<Fork>> groups,
+            List<String> qTracks,
             boolean la,
             boolean da,
             boolean entry,
@@ -65,6 +66,10 @@ final class Td5Elements {
             groups.add(order.compare(f, g) <= 0 ? List.of(f, g) : List.of(g, f));
         }
         groups.sort(Comparator.comparing(g -> g.getFirst(), order));
+        var stockTracks = new HashSet<String>();
+        for (var d : p.plan.devices.values())
+            if (d.kind() == InterlockingPlan.Kind.STOCK && p.area.equals(d.area()))
+                stockTracks.addAll(p.plan.members.getOrDefault(d.id(), List.of()));
         var zones = SwitchZones.decompose(p.plan, p.area, "", p::u);
         int max = 0;
         var active = new ArrayList<Rack>();
@@ -76,8 +81,26 @@ final class Td5Elements {
                                             gs.stream()
                                                     .anyMatch(g -> zone.points().contains(g.id())))
                             .toList();
+            var qTracks =
+                    zone.tracks().stream()
+                            .filter(
+                                    t -> {
+                                        var d = p.plan.devices.get(t);
+                                        return d != null
+                                                && d.kind() == InterlockingPlan.Kind.TRACK
+                                                && p.area.equals(d.area())
+                                                && !stockTracks.contains(t);
+                                    })
+                            .sorted(
+                                    Comparator.comparing(
+                                                    (String t) ->
+                                                            p.names.getOrDefault(
+                                                                    t,
+                                                                    p.plan.devices.get(t).title()))
+                                            .thenComparing(t -> t))
+                            .toList();
             var sig = p.signals.stream().filter(g -> zone.signals().contains(g.id())).toList();
-            if (here.isEmpty() && sig.isEmpty()) continue;
+            if (here.isEmpty() && sig.isEmpty() && qTracks.isEmpty()) continue;
             boolean la = sig.stream().anyMatch(Head::la),
                     da = sig.stream().anyMatch(Head::da),
                     entry = sig.stream().anyMatch(Head::entry);
@@ -95,9 +118,13 @@ final class Td5Elements {
             int top = here.isEmpty() ? 0 : here.size() + 4;
             if (la || da) top += top == 0 ? 2 : 3;
             int bottom =
-                    (la || da ? 5 : 0) + 3 + (here.isEmpty() ? 0 : 1) + (entry ? 1 + guides.size() : 0);
+                    (la || da ? 4 : 0)
+                            + qTracks.size()
+                            + 3
+                            + (here.isEmpty() ? 0 : 1)
+                            + (entry ? 1 + guides.size() : 0);
             max = Math.max(max, Math.max(top, bottom));
-            active.add(new Rack(zone, 0, 0, here, la, da, entry, guides, top, bottom));
+            active.add(new Rack(zone, 0, 0, here, qTracks, la, da, entry, guides, top, bottom));
         }
         int count = active.size();
         for (int i = 0; i < count; i++) {
@@ -108,6 +135,7 @@ final class Td5Elements {
                             i,
                             count,
                             r.groups,
+                            r.qTracks,
                             r.la,
                             r.da,
                             r.entry,
@@ -250,7 +278,13 @@ final class Td5Elements {
             auxLamp(r, i++, false, "3'", "3'", YELLOW);
             aux(r, i++, false, "ZRA", "总人解", RED);
             auxLamp(r, i++, false, "30\"", "30\"", YELLOW);
-            aux(r, i++, false, "SGA", "故障解锁", RED);
+        }
+        for (var trackId : r.qTracks) {
+            var dev = p.plan.devices.get(trackId);
+            String shortName = p.names.getOrDefault(trackId, dev == null ? trackId : dev.title());
+            var q = new XY(x(r, i++, r.bottom), p.height - p.blockRows - 1.5);
+            labels.add(new Label(shortName + "解", q.shift(0, -.78), 6));
+            button(trackId, "SGA", shortName + " SGA 故障解锁", q, RED, 6.1);
         }
         aux(r, i++, false, "TGA", "接通光带", WHITE);
         if (!r.groups.isEmpty()) {

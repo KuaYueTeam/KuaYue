@@ -43,7 +43,12 @@ public final class DeviceType extends DeviceReg<DeviceRuntime> {
             Role role,
             int units,
             BiFunction<UUID, CompoundTag, DeviceRuntime> factory) {
-        super(id, title, role, units, factory, false);
+        this(id, title, role, units, factory, false);
+    }
+
+    DeviceType(ResourceLocation id, String title, Role role, int units,
+               BiFunction<UUID, CompoundTag, DeviceRuntime> factory, boolean worldTick) {
+        super(id, title, role, units, factory, worldTick);
     }
 
     public TrainDeviceReg<DeviceRuntime> train() {

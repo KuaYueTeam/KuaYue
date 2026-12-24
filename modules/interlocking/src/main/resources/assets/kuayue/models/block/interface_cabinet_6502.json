@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#body",
+    "body": "kuayue:block/interface_cabinet_6502",
+    "front": "kuayue:block/interface_cabinet_6502",
+    "edge": "minecraft:block/iron_block"
+  },
+  "elements": [
+    {
+      "from": [1, 0, 1],
+      "to": [15, 16, 15],
+      "faces": {
+        "north": { "texture": "#body" },
+        "south": { "texture": "#front" },
+        "east": { "texture": "#body" },
+        "west": { "texture": "#body" },
+        "up": { "texture": "#edge" },
+        "down": { "texture": "#edge" }
+      }
+    }
+  ]
+}

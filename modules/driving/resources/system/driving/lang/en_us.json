@@ -7,7 +7,6 @@
   "item.kuayue.relay_normal": "Relay",
   "item.kuayue.relay_delay": "Time-delay relay",
   "item.kuayue.relay_hold": "Latching relay",
-  "item.kuayue.relay_harness": "Wiring harness",
   "item.kuayue.relay_blueprint": "6502 indoor relay equipment drawing",
   "item.kuayue.console_blueprint": "6502 control console drawing",
   "block.kuayue.internal_combustion_drive_controller": "Diesel Driving Console",

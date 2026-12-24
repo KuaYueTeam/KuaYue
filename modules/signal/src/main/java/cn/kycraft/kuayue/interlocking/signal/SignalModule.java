@@ -125,6 +125,7 @@ public class SignalModule {
     IEventBus forgeEventBus;
     @PostConstruct
     public void init() {
+        cn.kycraft.kuayue.radio.GsmEquipment.register(eventBus);
         cn.kycraft.kuayue.storage.Workstation.Programs.drawings(new cn.kycraft.kuayue.interlocking.survey.SurveyScan());
         eventBus.addListener(RegisterPayloadHandlersEvent.class, SurveyInput::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, BoundaryEditor::register);

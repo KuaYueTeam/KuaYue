@@ -608,15 +608,32 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     private static final String[] EXPLORER_MENU = {"文件(F)", "编辑(E)", "查看(V)", "工具(T)", "帮助(H)"};
 
     private void paintBrowser(GuiGraphics g, boolean active) {
+        if (files.entry(folder) == null
+                || ((KuaYueFiles.USB_DRIVE.equals(folder) || KuaYueFiles.isUsbEntry(folder))
+                        && !files.usbPresent())) {
+            navigate(KuaYueFiles.ROOT);
+        }
         boolean trash = folder.equals(KuaYueFiles.RECYCLE);
+        var sel = selected();
+        boolean usbFile = isUsbFile(sel);
+        boolean pcVfsFile = isPcVfsFile(sel);
+        boolean canEject = canEjectUsb();
         paintMenuBar(g, EXPLORER_MENU);
         toolButton(g, 8, TOOL_Y, 58, "up", "向上", !folder.equals(KuaYueFiles.ROOT));
         toolButton(g, 70, TOOL_Y, 58, "refresh", "刷新", true);
-        toolButton(g, 132, TOOL_Y, 58, "folder", trash ? "还原" : "新建",
-                trash ? selected() != null : files.writableFolder(folder));
-        toolButton(g, 194, TOOL_Y, 58, "text", trash ? "清空" : "复制",
-                trash ? !contents().isEmpty() : editableSelection());
-        toolButton(g, 256, TOOL_Y, 58, "folder", "粘贴", files.canPaste(folder));
+        if (usbFile) {
+            toolButton(g, 132, TOOL_Y, 58, "harddisk", "拷入", true);
+            toolButton(g, 194, TOOL_Y, 58, "text", "删除", true);
+        } else {
+            toolButton(g, 132, TOOL_Y, 58, "folder", trash ? "还原" : "新建",
+                    trash ? sel != null : files.writableFolder(folder));
+            toolButton(g, 194, TOOL_Y, 58, pcVfsFile ? "cdrom" : "text",
+                    pcVfsFile ? "拷出" : trash ? "清空" : "复制",
+                    pcVfsFile ? files.usbPresent() : trash ? !contents().isEmpty() : editableSelection());
+        }
+        toolButton(g, 256, TOOL_Y, 58, canEject ? "cdrom" : "folder",
+                canEject ? "弹出" : "粘贴",
+                canEject || files.canPaste(folder));
         toolButton(g, 318, TOOL_Y, 58, "computer", "属性", true);
         toolButton(g, 380, TOOL_Y, 76, "computer", "磁盘管理", true);
         TrsSkin.textIn(g, font, "地址", 10, ADDRESS_Y, 19, TrsSkin.BLACK);
@@ -650,7 +667,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             int rowY = LIST_TOP + (index - topRow) * LIST_ROW;
             boolean selected = selectedEntries.contains(item.id());
             if (selected) TrsSkin.rect(g, 113, rowY, 358, LIST_ROW, TrsSkin.NAVY);
-            if (isDrive(item.id())) paintDriveIcon(g, 118, rowY, item.id().equals(KuaYueFiles.FLOPPY_DRIVE));
+            if (isDrive(item.id())) paintDriveIcon(g, 118, rowY, item.id());
             else KuaYueDesktop.paintIcon(g, 118, rowY, 16, item.kind().icon);
             int color = selected ? TrsSkin.WHITE : TrsSkin.BLACK;
             if (inlineRename != null && item.id().equals(inlineRename.id())) {
@@ -668,43 +685,93 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     }
 
     private static boolean isDrive(String id) {
-        return KuaYueFiles.SYSTEM_DISK.equals(id) || KuaYueFiles.FLOPPY_DRIVE.equals(id);
+        return KuaYueFiles.SYSTEM_DISK.equals(id)
+                || KuaYueFiles.FLOPPY_DRIVE.equals(id)
+                || KuaYueFiles.USB_DRIVE.equals(id);
+    }
+
+    private boolean isUsbFile(KuaYueFiles.Entry entry) {
+        return os.usesMonitor() && entry != null
+                && entry.kind() == KuaYueFiles.Kind.RAIL
+                && KuaYueFiles.isUsbEntry(entry.id());
+    }
+
+    private boolean isPcVfsFile(KuaYueFiles.Entry entry) {
+        return os.usesMonitor() && entry != null
+                && entry.kind() == KuaYueFiles.Kind.RAIL
+                && KuaYueFiles.isVfsEntry(entry.id());
+    }
+
+    private boolean canEjectUsb() {
+        var sel = selected();
+        return os.usesMonitor() && files.usbPresent()
+                && (KuaYueFiles.USB_DRIVE.equals(folder)
+                || KuaYueFiles.isUsbEntry(folder)
+                || (sel != null && KuaYueFiles.USB_DRIVE.equals(sel.id())));
+    }
+
+    private void ejectUsb() {
+        os.usbEject();
+        if (KuaYueFiles.USB_DRIVE.equals(folder) || KuaYueFiles.isUsbEntry(folder)) {
+            navigate(KuaYueFiles.ROOT);
+        }
+        notice = "正在弹出 U 盘…";
     }
 
     private static String driveLabel(KuaYueFiles.Entry item) {
         return switch (item.id()) {
             case KuaYueFiles.SYSTEM_DISK -> "本地磁盘 (C:)";
             case KuaYueFiles.FLOPPY_DRIVE -> "软盘驱动器 (A:)";
+            case KuaYueFiles.USB_DRIVE -> "可移动磁盘 (E:)";
             default -> item.name();
         };
     }
 
-    private static String driveStatus(KuaYueFiles.Entry item) {
+    private String driveStatus(KuaYueFiles.Entry item) {
         return switch (item.id()) {
             case KuaYueFiles.SYSTEM_DISK -> "就绪";
             case KuaYueFiles.FLOPPY_DRIVE -> "未插入软盘";
+            case KuaYueFiles.USB_DRIVE -> files.usbPresent()
+                    ? (files.usbId().isEmpty() ? "就绪" : "就绪 (" + files.usbId() + ")")
+                    : "未插入 U 盘";
             default -> item.kind().label;
         };
     }
 
-    private static void paintDriveIcon(GuiGraphics g, int x, int y, boolean floppy) {
-        KuaYueDesktop.paintIcon(g, x, y, 16, floppy ? "floppy" : "harddisk");
+    private static void paintDriveIcon(GuiGraphics g, int x, int y, String driveId) {
+        String icon = switch (driveId) {
+            case KuaYueFiles.FLOPPY_DRIVE -> "floppy";
+            case KuaYueFiles.USB_DRIVE -> "cdrom";
+            default -> "harddisk";
+        };
+        KuaYueDesktop.paintIcon(g, x, y, 16, icon);
     }
 
     private void paintDisks(GuiGraphics g) {
         long used = files.systemDiskUsedBytes();
         long free = Math.max(0, KuaYueFiles.SYSTEM_DISK_CAPACITY - used);
-        TrsSkin.rect(g, 121, 106, 342, 66, 0xFFE6EDF2);
-        paintDriveIcon(g, 129, 119, false);
-        TrsSkin.text(g, font, "本地磁盘 (C:)   就绪", 149, 118, TrsSkin.BLACK);
-        TrsSkin.text(g, font, "容量 %d GB   可用 %,d KB".formatted(KuaYueFiles.SYSTEM_DISK_CAPACITY / (1024L * 1024 * 1024), free / 1024), 149, 135, TrsSkin.BLACK);
-        TrsSkin.text(g, font, "文件占用 %,d B".formatted(used), 149, 151, TrsSkin.NAVY);
-        button(g, "打开", 399, 143, 55, 19, true);
+        TrsSkin.rect(g, 121, 106, 342, 58, 0xFFE6EDF2);
+        paintDriveIcon(g, 129, 118, KuaYueFiles.SYSTEM_DISK);
+        TrsSkin.text(g, font, "本地磁盘 (C:)   就绪", 149, 115, TrsSkin.BLACK);
+        TrsSkin.text(g, font, "容量 %d GB   可用 %,d KB".formatted(KuaYueFiles.SYSTEM_DISK_CAPACITY / (1024L * 1024 * 1024), free / 1024), 149, 130, TrsSkin.BLACK);
+        TrsSkin.text(g, font, "文件占用 %,d B".formatted(used), 149, 145, TrsSkin.NAVY);
+        button(g, "打开", 399, 136, 55, 19, true);
 
-        TrsSkin.rect(g, 121, 180, 342, 54, 0xFFE6EDF2);
-        paintDriveIcon(g, 129, 193, true);
-        TrsSkin.text(g, font, "软盘驱动器 (A:)", 149, 192, TrsSkin.BLACK);
-        TrsSkin.text(g, font, "未插入软盘", 149, 210, TrsSkin.SILVER_DARKER);
+        TrsSkin.rect(g, 121, 170, 342, 48, 0xFFE6EDF2);
+        paintDriveIcon(g, 129, 182, KuaYueFiles.FLOPPY_DRIVE);
+        TrsSkin.text(g, font, "软盘驱动器 (A:)", 149, 179, TrsSkin.BLACK);
+        TrsSkin.text(g, font, "未插入软盘", 149, 196, TrsSkin.SILVER_DARKER);
+
+        TrsSkin.rect(g, 121, 224, 342, 58, 0xFFE6EDF2);
+        paintDriveIcon(g, 129, 236, KuaYueFiles.USB_DRIVE);
+        TrsSkin.text(g, font, "可移动磁盘 (E:)   " + (files.usbPresent() ? "就绪" : "未插入"), 149, 233, TrsSkin.BLACK);
+        TrsSkin.text(g, font, files.usbPresent()
+                ? ("卷 ID: " + (files.usbId().isEmpty() ? "已挂载" : files.usbId()))
+                : "请手持 U 盘右击电脑插入", 149, 250, files.usbPresent() ? TrsSkin.NAVY : TrsSkin.SILVER_DARKER);
+        if (files.usbPresent()) {
+            button(g, "弹出", 338, 254, 55, 19, true);
+            button(g, "打开", 399, 254, 55, 19, true);
+        }
         button(g, "返回", 399, 297, 55, 19, true);
     }
 
@@ -868,6 +935,10 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             notice = "A: 未插入软盘。";
             return;
         }
+        if (KuaYueFiles.USB_DRIVE.equals(id) && !files.usbPresent()) {
+            notice = "E: 未插入 U 盘。";
+            return;
+        }
         folder = id;
         diskManagement = false;
         addressFocused = false;
@@ -1013,15 +1084,37 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
                     item("清空回收站", contents().isEmpty() ? null : this::confirmEmptyRecycle),
                     item("属性", this::properties)));
         } else {
-            showMenu(List.of(item("打开", selectedEntries.size() == 1 ? this::openSelected : null),
-                    item("刷新", () -> mutate(files::reload)),
-                    item("新建  ►", files.writableFolder(folder) ? this::showNewMenu : null),
-                    item("剪切", editableSelection() ? () -> mutate(() -> files.copy(List.copyOf(selectedEntries), true)) : null),
-                    item("复制", editableSelection() ? () -> mutate(() -> files.copy(List.copyOf(selectedEntries), false)) : null),
-                    item("粘贴", files.canPaste(folder) ? () -> mutate(() -> selectRows(files.paste(folder))) : null),
-                    item("重命名", canRename() ? this::chooseRename : null),
-                    item("删除", editableSelection() ? this::recycleSelection : null),
-                    item("属性", this::properties)));
+            var actions = new ArrayList<KuaYueContextMenu.Item>();
+            actions.add(item("打开", selectedEntries.size() == 1 ? this::openSelected : null));
+            actions.add(item("刷新", () -> mutate(files::reload)));
+            if (selectedEntries.size() == 1 && isUsbFile(row)) {
+                String path = row.content();
+                if (path.endsWith(".cbi_screen")) actions.add(item("车务终端选用", () -> os.timetable("usb_board",path)));
+                if (path.endsWith(".ky_timetable")) actions.add(item("导入调度中心", () -> os.timetable("import",path)));
+                actions.add(item("复制到电脑 (C:)", () -> { os.usbCopyIn(path); notice = "正在从 U 盘拷入 " + path; }));
+                actions.add(item("从 U 盘删除", () -> { os.usbDelete(path); notice = "正在从 U 盘删除 " + path; }));
+            } else if (selectedEntries.size() == 1 && isPcVfsFile(row)) {
+                String path = row.content();
+                if (path.endsWith(".cbi_screen")) actions.add(item("车务终端选用", () -> os.timetable("board",path)));
+                if (path.equals("运行图/列车运行图.json")) {
+                    actions.add(item("发布到调度中心", () -> os.timetable("publish",path)));
+                    actions.add(item("导出发布包",files.usbPresent() ? () -> os.timetable("package",path) : null));
+                }
+                actions.add(item("发送到 U 盘 (E:)", files.usbPresent()
+                        ? () -> { os.usbCopyOut(path); notice = "正在发送到 U 盘 " + path; }
+                        : null));
+            }
+            if (canEjectUsb()) {
+                actions.add(item("弹出 U 盘", this::ejectUsb));
+            }
+            actions.add(item("新建  ►", files.writableFolder(folder) ? this::showNewMenu : null));
+            actions.add(item("剪切", editableSelection() ? () -> mutate(() -> files.copy(List.copyOf(selectedEntries), true)) : null));
+            actions.add(item("复制", editableSelection() ? () -> mutate(() -> files.copy(List.copyOf(selectedEntries), false)) : null));
+            actions.add(item("粘贴", files.canPaste(folder) ? () -> mutate(() -> selectRows(files.paste(folder))) : null));
+            actions.add(item("重命名", canRename() ? this::chooseRename : null));
+            actions.add(item("删除", editableSelection() ? this::recycleSelection : null));
+            actions.add(item("属性", this::properties));
+            showMenu(actions);
         }
     }
 
@@ -1305,7 +1398,9 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             notice = "";
         })) return;
         if (diskManagement && x >= 112 && y >= LIST_TOP) {
-            if (!pressButton(x, y, 399, 143, 55, 19, () -> navigate(KuaYueFiles.SYSTEM_DISK))) {
+            if (!pressButton(x, y, 399, 136, 55, 19, () -> navigate(KuaYueFiles.SYSTEM_DISK))
+                    && !(files.usbPresent() && pressButton(x, y, 399, 254, 55, 19, () -> navigate(KuaYueFiles.USB_DRIVE)))
+                    && !(files.usbPresent() && pressButton(x, y, 338, 254, 55, 19, this::ejectUsb))) {
                 pressButton(x, y, 399, 297, 55, 19, () -> diskManagement = false);
             }
             return;
@@ -1338,21 +1433,38 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
 
     private boolean pressBrowserToolbar(float x, float y) {
         boolean trash = KuaYueFiles.RECYCLE.equals(folder);
-        Runnable newOrRestore = null;
-        if (trash && selected() != null) newOrRestore = this::restoreSelection;
-        else if (files.writableFolder(folder)) newOrRestore = () -> {
-            menuX = x;
-            menuY = y + 16;
-            showNewMenu();
-        };
-        Runnable copyOrEmpty = null;
-        if (trash && !contents().isEmpty()) copyOrEmpty = this::confirmEmptyRecycle;
-        else if (editableSelection()) copyOrEmpty = () -> mutate(() -> files.copy(List.copyOf(selectedEntries), false));
+        var sel = selected();
+        boolean usbFile = isUsbFile(sel);
+        boolean pcVfsFile = isPcVfsFile(sel);
+        boolean canEject = canEjectUsb();
+        Runnable slot3;
+        Runnable slot4;
+        if (usbFile) {
+            String path = sel.content();
+            slot3 = () -> { os.usbCopyIn(path); notice = "正在从 U 盘拷入 " + path; };
+            slot4 = () -> { os.usbDelete(path); notice = "正在从 U 盘删除 " + path; };
+        } else {
+            slot3 = null;
+            if (trash && sel != null) slot3 = this::restoreSelection;
+            else if (files.writableFolder(folder)) slot3 = () -> {
+                menuX = x;
+                menuY = y + 16;
+                showNewMenu();
+            };
+            slot4 = null;
+            if (pcVfsFile && files.usbPresent()) {
+                String path = sel.content();
+                slot4 = () -> { os.usbCopyOut(path); notice = "正在发送到 U 盘 " + path; };
+            } else if (trash && !contents().isEmpty()) slot4 = this::confirmEmptyRecycle;
+            else if (editableSelection()) slot4 = () -> mutate(() -> files.copy(List.copyOf(selectedEntries), false));
+        }
+        Runnable slot5 = canEject ? this::ejectUsb
+                : files.canPaste(folder) ? () -> mutate(() -> selectRows(files.paste(folder))) : null;
         return pressButton(x, y, 8, TOOL_Y, 58, TOOL_H, folder.equals(KuaYueFiles.ROOT) ? null : this::up)
                 || pressButton(x, y, 70, TOOL_Y, 58, TOOL_H, () -> mutate(files::reload))
-                || pressButton(x, y, 132, TOOL_Y, 58, TOOL_H, newOrRestore)
-                || pressButton(x, y, 194, TOOL_Y, 58, TOOL_H, copyOrEmpty)
-                || pressButton(x, y, 256, TOOL_Y, 58, TOOL_H, files.canPaste(folder) ? () -> mutate(() -> selectRows(files.paste(folder))) : null)
+                || pressButton(x, y, 132, TOOL_Y, 58, TOOL_H, slot3)
+                || pressButton(x, y, 194, TOOL_Y, 58, TOOL_H, slot4)
+                || pressButton(x, y, 256, TOOL_Y, 58, TOOL_H, slot5)
                 || pressButton(x, y, 318, TOOL_Y, 58, TOOL_H, () -> {
                     menuX = x;
                     menuY = y + 16;

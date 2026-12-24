@@ -9,7 +9,8 @@ public final class BuiltinDevices {
     public static final DeviceType LKJ_DISPLAY =
             type("lkj_display", "LKJ2000 显示器", DeviceType.Role.INSTRUMENT, 1, LkjInstrument::new);
     public static final DeviceType CIR =
-            type("cir_radio", "CIR", DeviceType.Role.INSTRUMENT, 1, CirInstrument::new);
+            DeviceType.register(new DeviceType(ResourceLocation.parse("kuayue:cir_radio"), "CIR",
+                    DeviceType.Role.INSTRUMENT, 1, CirInstrument::new, true));
     public static final DeviceType HOST =
             type("lkj_host_board", "LKJ2000 监控主机", DeviceType.Role.EQUIPMENT, 2, HostDevice::new);
     public static final DeviceType CREATE =

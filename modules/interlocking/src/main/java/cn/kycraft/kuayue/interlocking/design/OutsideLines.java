@@ -88,11 +88,22 @@ final class OutsideLines {
     }
 
     void transfer(ServerLevel level, List<RelayPlant> active, long now) {
+        transfer(level, active, List.of(), now);
+    }
+
+    void transfer(
+            ServerLevel level,
+            List<RelayPlant> active,
+            List<? extends RelayExchange.Endpoint> extraEndpoints,
+            long now) {
         var next = new HashMap<UUID, Connection>();
         var lines = TerminalLines.get(level);
         var exchange = new RelayExchange();
         var ends = new LinkedHashMap<UUID, List<End>>();
         var results = new HashMap<End, AxleState>();
+        if (extraEndpoints != null) {
+            for (var extra : extraEndpoints) exchange.register(extra);
+        }
         for (var p : active) {
             exchange.register(p);
             for (var site : p.plan.outsidePorts) {
