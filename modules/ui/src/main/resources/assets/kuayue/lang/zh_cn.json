@@ -1,4 +1,8 @@
 {
+  "block.kuayue.server_rack": "通用服务器机柜",
+  "item.kuayue.dmis_server_disc": "DMIS 中心系统安装盘",
+  "item.kuayue.dmis_maint_floppy": "DMIS 系统维护软件软盘",
+  "item.kuayue.stpc_floppy": "STPC 车务终端软件软盘",
   "item.kuayue.timetable_floppy": "列车运行图编制软件软盘",
   "block.kuayue.computer": "电脑",
   "block.kuayue.ic_card_reader": "IC 卡读写器",
@@ -6,5 +10,8 @@
   "item.kuayue.trs_floppy": "TRS5.0 售票软件软盘",
   "item.kuayue.dmkf_floppy": "DMKF2000 软件软盘",
   "item.kuayue.thinker_floppy": "跨越 IC 卡管理软件软盘",
-  "item.kuayue.design_floppy": "6502 联锁设计台软件软盘"
+  "item.kuayue.design_floppy": "6502 联锁设计台软件软盘",
+  "item.kuayue.dmis_floppy": "DMIS 行调台软件软盘",
+  "item.kuayue.cbi_floppy": "计算机联锁操表软件软盘",
+  "item.kuayue.usb_drive": "U 盘"
 }

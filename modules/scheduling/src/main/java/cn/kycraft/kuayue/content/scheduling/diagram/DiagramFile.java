@@ -17,9 +17,9 @@ import java.util.*;
 
 /** The client submits a timetable job. Geometry, computed times and the disk are server-owned. */
 public final class DiagramFile {
-    static final String PATH = "运行图/列车运行图.json";
+    public static final String PATH = "运行图/列车运行图.json";
     static final String STOCK_PATH = "运行图/车型库.json";
-    static final int MAX = 768 * 1024;
+    public static final int MAX = 768 * 1024;
     // A numeric interval in an existing diagram was expressed in real seconds.
     // Keep that conversion at the file boundary. New intervals name their unit explicitly.
     private static final JsonDeserializer<Interval> INTERVAL =
@@ -71,12 +71,10 @@ public final class DiagramFile {
         return pc.volume().paths().contains(path) ? pc.volume().read(path) : null;
     }
 
-    byte[] load() throws IOException {
-        previous = fetch(PATH);
-        Result saved = null;
-        if (previous != null) {
-            try {
-                var file = JsonParser.parseString(new String(previous, UTF_8)).getAsJsonObject();
+    /** Recompute both local and published schedules from the same saved survey and job. */
+    public static Result readSaved(byte[] data) {
+        if (data.length == 0 || data.length > MAX) throw new IllegalArgumentException("运行图文件大小异常");
+                var file = JsonParser.parseString(new String(data, UTF_8)).getAsJsonObject();
                 // Single-route worksheets have no route fields on services or windows (index 0).
                 var routes =
                         file.has("routes")
@@ -85,7 +83,15 @@ public final class DiagramFile {
                                         new Route(
                                                 file.get("source").getAsString(),
                                                 JSON.fromJson(file.get("line"), Line.class)));
-                saved = TrainPlanner.plan(routes, readJob(routes, file.getAsJsonObject("job")));
+                return TrainPlanner.plan(routes, readJob(routes, file.getAsJsonObject("job")));
+    }
+
+    byte[] load() throws IOException {
+        previous = fetch(PATH);
+        Result saved = null;
+        if (previous != null) {
+            try {
+                saved = readSaved(previous);
             } catch (RuntimeException e) {
                 throw new IOException("本机运行图文件无效", e);
             }

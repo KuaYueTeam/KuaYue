@@ -198,7 +198,7 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
             if (r.op != uploadOp) upload = null;
             byte[] data = new byte[0];
             if (switch (r.op) {
-                case SAVE, PRINT, STORE_TEMPLATE, EXPORT_TEMPLATE -> true;
+                case SAVE, PRINT, EXPORT_CBI_PLAN, EXPORT_CBI_SCREEN, STORE_TEMPLATE, EXPORT_TEMPLATE -> true;
                 default -> false;
             }) {
                 if (r.first) {

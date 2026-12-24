@@ -13,6 +13,7 @@ public record TerminalPrinter(Workstation computer, SimpleContainer tray) {
         level.setBlockAndUpdate(pos.east(), ComputerHardware.PRINTER.get().defaultBlockState());
         var computer = (OfficeDevice) level.getBlockEntity(pos);
         var printer = (OfficeDevice) level.getBlockEntity(pos.east());
+        cn.kycraft.kuayue.storage.DeviceLinks.applyPair(pos, computer, pos.east(), printer);
         computer.installed.add(Workstation.Software.DESIGN);
         return new TerminalPrinter(computer.connect(Workstation.Software.DESIGN), printer.slots);
     }

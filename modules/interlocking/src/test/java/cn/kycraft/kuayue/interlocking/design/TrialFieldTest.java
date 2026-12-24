@@ -189,4 +189,74 @@ class TrialFieldTest {
         step(10);
         assertEquals(ON, trial.get(track, "占用"));
     }
+
+    @Test
+    void concurrentAdvanceAndProjectCacheOrSnapshotReadsStayConsistent() throws Exception {
+        // Fresh project copy so lazy caches (schemas, departures, defaults) start completely cold.
+        var fresh = new InterlockingProject(p.sheets, p.edits.copy());
+        var concurrentTrial = new DesignTrial(fresh);
+        var worker = new DesignTrialWorker();
+        var pages = fresh.pages();
+        assertFalse(pages.isEmpty());
+        var signalPage = new InterlockingProject.Page(x, "output");
+        var signalGraph = fresh.graph(signalPage);
+        assertNotNull(signalGraph);
+
+        var errors = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
+        var stop = new java.util.concurrent.atomic.AtomicBoolean();
+        var readerPool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        var futures = new ArrayList<java.util.concurrent.Future<?>>();
+        for (int t = 0; t < 4; t++) {
+            final int seed = t;
+            futures.add(
+                    readerPool.submit(
+                            () -> {
+                                try {
+                                    int idx = seed;
+                                    while (!stop.get()) {
+                                        var page = pages.get(idx % pages.size());
+                                        var g = fresh.graph(page);
+                                        assertNotNull(g);
+                                        assertNotNull(fresh.schema(page.owner()));
+                                        assertNotNull(fresh.departure(x));
+                                        var snap = concurrentTrial.snapshot();
+                                        assertNotNull(snap);
+                                        var preview =
+                                                snap.preview(fresh, signalPage.id(), signalGraph);
+                                        assertNotNull(preview);
+                                        assertNotNull(snap.current(fresh, page));
+                                        idx += 7;
+                                    }
+                                } catch (Throwable ex) {
+                                    errors.add(ex);
+                                }
+                            }));
+        }
+
+        try {
+            long lastStep = 0;
+            for (int tick = 0; tick < 40; tick++) {
+                assertTrue(
+                        worker.submit(concurrentTrial, fresh, signalPage.id(), signalGraph.copy()));
+                worker.awaitIdle();
+                var done = worker.poll();
+                assertNotNull(done);
+                assertNull(done.error(), () -> String.valueOf(done.error()));
+                assertNotNull(done.step());
+                assertNotNull(done.snapshot());
+                assertNotNull(done.preview());
+                assertTrue(done.snapshot().step() > lastStep);
+                lastStep = done.snapshot().step();
+            }
+        } finally {
+            stop.set(true);
+            for (var f : futures) f.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            readerPool.shutdownNow();
+        }
+        assertTrue(errors.isEmpty(), () -> "Concurrent errors: " + errors);
+        for (var page : pages) {
+            assertNotNull(fresh.graph(page));
+            assertNotNull(fresh.schema(page.owner()));
+        }
+    }
 }

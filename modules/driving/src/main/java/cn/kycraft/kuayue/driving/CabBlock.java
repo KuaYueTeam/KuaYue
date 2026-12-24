@@ -53,6 +53,17 @@ public final class CabBlock extends Block implements EntityBlock, IWrenchable, D
     }
 
     @Override
+    public <T extends BlockEntity> net.minecraft.world.level.block.entity.BlockEntityTicker<T> getTicker(
+            Level level, BlockState state, net.minecraft.world.level.block.entity.BlockEntityType<T> type) {
+        if (!(level instanceof net.minecraft.server.level.ServerLevel server)) return null;
+        return (world, pos, block, entity) -> {
+            if (entity instanceof CabBlockEntity cab && cab.devices().needsWorldTick()
+                    && cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(entity) == null
+                    && cab.devices().worldTick(server, pos)) cab.setChanged();
+        };
+    }
+
+    @Override
     public InteractionResult onWrenched(BlockState s, UseOnContext c) {
         if (c.getClickedFace() == Direction.UP) return IWrenchable.super.onWrenched(s, c);
         c.getLevel().setBlock(c.getClickedPos(), s.cycle(OFFSET), 3);

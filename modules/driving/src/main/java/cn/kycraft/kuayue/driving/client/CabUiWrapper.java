@@ -66,6 +66,12 @@ public final class CabUiWrapper extends UIElement {
         public static void key(net.neoforged.neoforge.client.event.ScreenEvent.KeyPressed.Pre e) {
             var cab = current(e.getScreen());
             if (cab == null) return;
+            if (!cab.bagOpen && cab.focused != null && cab.focused.view.enteringLetters()
+                    && e.getKeyCode() >= 65 && e.getKeyCode() <= 90) {
+                cab.focused.view.key(e.getKeyCode());
+                e.setCanceled(true);
+                return;
+            }
             var inventory = net.minecraft.client.Minecraft.getInstance().options.keyInventory;
             if (inventory.matches(e.getKeyCode(), e.getScanCode()) || cab.bagOpen && e.getKeyCode() == 256) {
                 cab.toggleBag();

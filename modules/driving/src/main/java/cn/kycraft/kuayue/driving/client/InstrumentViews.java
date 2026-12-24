@@ -26,6 +26,8 @@ public final class InstrumentViews {
         void click(float x, float y);
 
         void key(int key);
+
+        default boolean enteringLetters(){return false;}
     }
 
     private static final Map<ResourceLocation, Function<BiConsumer<String, Integer>, View>> TYPES =
@@ -189,8 +191,13 @@ public final class InstrumentViews {
                                     value));
         }
 
+        public boolean enteringLetters(){return view.page()==CirSession.Page.REGISTRATION;}
+
         public void key(int code) {
             var name = keyName(code);
+            if (view.page()==CirSession.Page.REGISTRATION && code>=65 && code<=90)
+                name=Character.toString((char)code);
+            if (code>=320 && code<=329) name=Integer.toString(code-320);
             if (!name.isEmpty()) send.accept(name, 0);
         }
     }

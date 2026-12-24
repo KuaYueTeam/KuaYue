@@ -20,6 +20,8 @@ final class RelayCompiler {
     final Map<Page, ExternalRead> externalReads = new LinkedHashMap<>();
     final List<ExternalWrite> externalWrites = new ArrayList<>();
     final List<AxleBinding> axleBindings = new ArrayList<>();
+    final List<StandardPorts.PortBindingDescriptor> portBindings = new ArrayList<>();
+    StationTelemetry.StandardIndications indications = StationTelemetry.StandardIndications.EMPTY;
     final Map<Page, Integer> counts = new LinkedHashMap<>();
     final Map<Page, Set<Page>> uses = new LinkedHashMap<>();
     final Map<Page, List<Socket>> sockets = new LinkedHashMap<>();
@@ -75,6 +77,7 @@ final class RelayCompiler {
                 compile(k);
         }
         compileIndicators();
+        compileStandardIndications();
         // Bus contacts and supplies are part of the same plant as the vertical logic.
         p.bus.network
                 .sources()
@@ -107,7 +110,10 @@ final class RelayCompiler {
             if (p.panelElements.containsKey(k.owner())) link(k);
         for (var display : departures.values())
             for (var page : display.exits().keySet()) if (expressions.containsKey(page)) link(page);
+        for (var page : indicationPages(indications))
+            if (expressions.containsKey(page)) link(page);
         arrange();
+        compilePortBindings();
         expressions.clear();
         reads.clear();
     }
@@ -594,5 +600,481 @@ final class RelayCompiler {
 
     static int bank(int group, int banks) {
         return Math.min(banks - 1, Math.max(0, group - 1) / (CONTACTS - 1));
+    }
+
+    private String childTarget(String owner, String roleId) {
+        var inst = project.combinations.instances.get(owner);
+        if (inst == null) return null;
+        var tpl = project.edits.templates.get(inst.template());
+        if (tpl == null) return null;
+        for (var e : tpl.roles.entrySet()) {
+            if (roleId.equals(e.getValue().id())) {
+                var link = inst.children().get(e.getKey());
+                return link != null && link.bound() ? link.target() : null;
+            }
+        }
+        return null;
+    }
+
+    private Page definedPage(String owner, String member) {
+        if (owner == null || member == null) return null;
+        var page = new Page(owner, member);
+        return project.definition(page) != null ? page : null;
+    }
+
+    private Set<String> pairedForkGroup(String forkId) {
+        var group = new TreeSet<String>();
+        group.add(forkId);
+        String peer = project.edits.paired.get(forkId);
+        if (peer != null && !peer.isEmpty()) group.add(peer);
+        for (var e : project.edits.paired.entrySet()) {
+            if (forkId.equals(e.getValue())) group.add(e.getKey());
+        }
+        return StandardPorts.sortedSet(group);
+    }
+
+    private List<SwitchZones.SwitchZone> allManagedZones() {
+        var result = new ArrayList<SwitchZones.SwitchZone>();
+        var areaOrder = new LinkedHashSet<String>();
+        for (var id : project.station.data.managedAreas) areaOrder.add(id.toString());
+        for (var s : project.sheets) if (s.id() != null) areaOrder.add(s.id().toString());
+        boolean multiStation = project.station.managedStationAreas().size() > 1;
+        for (String areaId : areaOrder) {
+            if (project.plan.areaKinds.get(areaId) != AreaKind.STATION) continue;
+            String prefix =
+                    multiStation && project.plan.devices.containsKey(areaId)
+                            ? project.name(areaId)
+                            : "";
+            result.addAll(SwitchZones.decompose(project.plan, areaId, prefix, null));
+        }
+        return result;
+    }
+
+    static List<Page> indicationPages(StationTelemetry.StandardIndications ind) {
+        if (ind == null || ind.isEmpty()) return List.of();
+        var pages = new LinkedHashSet<Page>();
+        for (var s : ind.signals()) {
+            pages.addAll(s.lampFeedbackPages().values());
+            if (s.validPage() != null) pages.add(s.validPage());
+            if (s.openPage() != null) pages.add(s.openPage());
+        }
+        for (var sec : ind.sections()) {
+            if (sec.occupiedPage() != null) pages.add(sec.occupiedPage());
+            if (sec.validPage() != null) pages.add(sec.validPage());
+            if (sec.lockedPage() != null) pages.add(sec.lockedPage());
+            if (sec.unlockingPage() != null) pages.add(sec.unlockingPage());
+        }
+        for (var pt : ind.points()) {
+            if (pt.normalPage() != null) pages.add(pt.normalPage());
+            if (pt.reversePage() != null) pages.add(pt.reversePage());
+            if (pt.validPage() != null) pages.add(pt.validPage());
+            if (pt.singleLockedPage() != null) pages.add(pt.singleLockedPage());
+            if (pt.sectionLockedPage() != null) pages.add(pt.sectionLockedPage());
+        }
+        for (var b : ind.blocks()) {
+            pages.addAll(b.lampPages().values());
+            if (b.bellPage() != null) pages.add(b.bellPage());
+            if (b.axleHealthyPage() != null) pages.add(b.axleHealthyPage());
+            if (b.axleClearPage() != null) pages.add(b.axleClearPage());
+            if (b.axleOccupiedPage() != null) pages.add(b.axleOccupiedPage());
+        }
+        for (var z : ind.zones()) {
+            if (z.yzsjPage() != null) pages.add(z.yzsjPage());
+            if (z.alarmPage() != null) pages.add(z.alarmPage());
+            if (z.timer3mPage() != null) pages.add(z.timer3mPage());
+            if (z.timer30sPage() != null) pages.add(z.timer30sPage());
+        }
+        return List.copyOf(pages);
+    }
+
+    /**
+     * Exports standard telemetry declarations directly from compiled combination instances and
+     * object schemas, completely independent of whether any TD5 drawing exists.
+     */
+    private void compileStandardIndications() {
+        var p = project;
+        var qByTrack = new LinkedHashMap<String, String>();
+        var driveByFork = new LinkedHashMap<String, String>();
+        var fByName = new LinkedHashMap<String, String>();
+        var fByHost = new LinkedHashMap<String, String>();
+        var blockPrimaryByGate = new LinkedHashMap<String, String>();
+        var axleUnitByGate = new LinkedHashMap<String, String>();
+
+        for (var owner : p.combinations.instances.keySet()) {
+            String tpl = p.combinations.templateCode(owner);
+            switch (tpl) {
+                case "Q" -> {
+                    String host = childTarget(owner, "host");
+                    if (host != null) qByTrack.putIfAbsent(host, owner);
+                }
+                case "DD", "SDF" -> {
+                    String host = childTarget(owner, "host");
+                    if (host != null) driveByFork.putIfAbsent(host, owner);
+                }
+                case "F" -> {
+                    fByName.putIfAbsent(p.name(owner), owner);
+                    String h = host(owner);
+                    if (h != null) fByHost.putIfAbsent(h, owner);
+                }
+                default -> {}
+            }
+        }
+        for (var entry : p.edits.externalBindings.entrySet()) {
+            var ch = entry.getValue().channel();
+            if (ch.local() == null) continue;
+            String gateId = ch.local().terminalId().toString();
+            if (!p.plan.signals.containsKey(gateId)) continue;
+            String owner = Page.parse(entry.getKey()).owner();
+            String tpl = p.combinations.templateCode(owner);
+            if (tpl.equals("JZ")) axleUnitByGate.putIfAbsent(gateId, owner);
+            else if (tpl.startsWith("64D_B1") || tpl.startsWith("64F_"))
+                blockPrimaryByGate.putIfAbsent(gateId, owner);
+        }
+
+        // Signals
+        var signals = new ArrayList<StationTelemetry.SignalIndication>();
+        for (var e : p.plan.signals.entrySet()) {
+            String sigId = e.getKey();
+            if (p.plan.external.contains(sigId)) continue;
+            var dev = p.plan.devices.get(sigId);
+            if (dev == null) continue;
+            var schema = p.schema(sigId);
+            var lampPages = new LinkedHashMap<String, Page>();
+            for (String lens : schema.lamps()) lampPages.put(lens, new Page(sigId, lens));
+            for (String aspect : ObjectSchema.ASPECTS)
+                if (schema.members().containsKey(aspect))
+                    lampPages.put(aspect, new Page(sigId, aspect));
+            if (schema.members().containsKey("关闭"))
+                lampPages.put("关闭", new Page(sigId, "关闭"));
+            Page validPage = schema.members().containsKey("有效") ? new Page(sigId, "有效") : null;
+            Page openPage = schema.members().containsKey("开放") ? new Page(sigId, "开放") : null;
+            signals.add(
+                    new StationTelemetry.SignalIndication(
+                            dev.area(), sigId, p.name(sigId), lampPages, validPage, openPage));
+        }
+
+        // Sections (TRACK)
+        var sections = new ArrayList<StationTelemetry.SectionIndication>();
+        for (var dev : p.plan.devices.values()) {
+            if (dev.kind() != Kind.TRACK || p.plan.external.contains(dev.id())) continue;
+            String trackId = dev.id();
+            var schema = p.schema(trackId);
+            Page occupiedPage =
+                    schema.members().containsKey("占用") ? new Page(trackId, "占用") : null;
+            Page validPage =
+                    schema.members().containsKey("接收有效")
+                            ? new Page(trackId, "接收有效")
+                            : schema.members().containsKey("有效") ? new Page(trackId, "有效") : null;
+            String q = qByTrack.get(trackId);
+            Page lockedPage = definedPage(q, "@SJ");
+            Page unlockingPage = definedPage(q, "@QJJ");
+            sections.add(
+                    new StationTelemetry.SectionIndication(
+                            dev.area(),
+                            trackId,
+                            p.name(trackId),
+                            occupiedPage,
+                            validPage,
+                            lockedPage,
+                            unlockingPage));
+        }
+
+        // Points (per single fork, preserving groupForks)
+        var points = new ArrayList<StationTelemetry.PointIndication>();
+        for (var dev : p.plan.devices.values()) {
+            if (dev.kind() != Kind.POINTS || p.plan.external.contains(dev.id())) continue;
+            String forkId = dev.id();
+            var schema = p.schema(forkId);
+            var groupForks = pairedForkGroup(forkId);
+            Page normalPage =
+                    schema.members().containsKey("定位表示") ? new Page(forkId, "定位表示") : null;
+            Page reversePage =
+                    schema.members().containsKey("反位表示") ? new Page(forkId, "反位表示") : null;
+            Page validPage =
+                    schema.members().containsKey("反馈有效") ? new Page(forkId, "反馈有效") : null;
+            String drive = driveByFork.get(forkId);
+            Page singleLockedPage =
+                    schema.members().containsKey("单锁")
+                            ? new Page(forkId, "单锁")
+                            : definedPage(drive, "@lock");
+            Page sectionLockedPage = definedPage(drive, "@SJ");
+            points.add(
+                    new StationTelemetry.PointIndication(
+                            dev.area(),
+                            forkId,
+                            p.name(forkId),
+                            groupForks,
+                            normalPage,
+                            reversePage,
+                            validPage,
+                            singleLockedPage,
+                            sectionLockedPage));
+        }
+
+        // Blocks (station entry gates)
+        var blocks = new ArrayList<StationTelemetry.BlockIndication>();
+        var gateIds = new LinkedHashSet<String>();
+        for (var end : p.station.ends.values())
+            if (p.station.manages(end.area())) gateIds.add(end.gate());
+        gateIds.addAll(blockPrimaryByGate.keySet());
+        gateIds.addAll(axleUnitByGate.keySet());
+        for (String gateId : gateIds) {
+            var dev = p.plan.devices.get(gateId);
+            if (dev == null) continue;
+            String primary = blockPrimaryByGate.get(gateId);
+            String axle = axleUnitByGate.get(gateId);
+            var lampPages = new LinkedHashMap<String, Page>();
+            if (primary != null) {
+                for (String key :
+                        List.of(
+                                "JBD_R",
+                                "JBD_Y",
+                                "JBD_G",
+                                "FBD_R",
+                                "FBD_Y",
+                                "FBD_G",
+                                "JGD",
+                                "KTXZ",
+                                "FSBJ_FB")) {
+                    Page pg = definedPage(primary, "@" + key);
+                    if (pg != null) lampPages.put(key, pg);
+                }
+                Page ready = definedPage(primary, "@ready");
+                if (ready != null) lampPages.put("OPEN", ready);
+                Page occ = definedPage(primary, "@occupied");
+                if (occ != null) lampPages.put("LOCKED", occ);
+            }
+            Page bellPage = definedPage(primary, "@bell");
+            Page axleHealthy = null, axleClear = null, axleOccupied = null;
+            if (axle != null) {
+                var h = new Page(axle, "#axleHealthy");
+                var c = new Page(axle, "#axleClear");
+                var o = new Page(axle, "#axleOccupied");
+                if (p.combinations.inputs.containsKey(h.id())) axleHealthy = h;
+                if (p.combinations.inputs.containsKey(c.id())) axleClear = c;
+                if (p.combinations.inputs.containsKey(o.id())) axleOccupied = o;
+            }
+            if (!lampPages.isEmpty()
+                    || bellPage != null
+                    || axleHealthy != null
+                    || axleClear != null
+                    || axleOccupied != null) {
+                blocks.add(
+                        new StationTelemetry.BlockIndication(
+                                dev.area(),
+                                gateId,
+                                p.name(gateId),
+                                lampPages,
+                                bellPage,
+                                axleHealthy,
+                                axleClear,
+                                axleOccupied));
+            }
+        }
+
+        // Zones / throats
+        var zones = new ArrayList<StationTelemetry.ZoneIndication>();
+        for (var zone : allManagedZones()) {
+            String f = fByName.get(zone.name());
+            if (f == null)
+                for (String pt : zone.points()) {
+                    f = fByHost.get(pt);
+                    if (f != null) break;
+                }
+            String dy = f != null ? childTarget(f, "power") : null;
+            Page yzsjPage = definedPage(f, "@YZSJ");
+            Page alarmPage = definedPage(f, "@conflict");
+            if (alarmPage == null) alarmPage = definedPage(dy, "@powerBell");
+            Page timer3mPage = definedPage(dy, "@1RJJ");
+            if (timer3mPage == null) timer3mPage = definedPage(dy, "@1XCJ");
+            Page timer30sPage = definedPage(dy, "@2RJJ");
+            if (timer30sPage == null) timer30sPage = definedPage(dy, "@2XCJ");
+            zones.add(
+                    new StationTelemetry.ZoneIndication(
+                            zone.area(),
+                            zone.points(),
+                            zone.name(),
+                            yzsjPage,
+                            alarmPage,
+                            timer3mPage,
+                            timer30sPage));
+        }
+
+        indications =
+                new StationTelemetry.StandardIndications(
+                        signals, sections, points, blocks, zones);
+        for (var page : indicationPages(indications)) {
+            if (p.definition(page) != null) compile(page);
+        }
+    }
+
+    private void collectButtonRacks(
+            String owner, Expr expr, Map<String, Set<Integer>> buttonRacks) {
+        if (expr == null) return;
+        if (expr.ref() != null
+                && "按下".equals(expr.ref().member())
+                && project.panelElements.containsKey(expr.ref().owner())) {
+            Integer rack = rackOf.get(owner);
+            if (rack != null)
+                buttonRacks
+                        .computeIfAbsent(expr.ref().owner(), k -> new TreeSet<>())
+                        .add(rack);
+        }
+        for (var part : expr.parts()) collectButtonRacks(owner, part, buttonRacks);
+    }
+
+    private void compilePortBindings() {
+        var p = project;
+        if (p.panelElements.isEmpty()) return;
+        var buttonRacks = new HashMap<String, Set<Integer>>();
+        coils.forEach(
+                (k, w) -> {
+                    for (var row : w.rows()) collectButtonRacks(k.owner(), row, buttonRacks);
+                });
+        outputs.forEach(
+                (k, w) -> {
+                    for (var row : w.rows()) collectButtonRacks(k.owner(), row, buttonRacks);
+                });
+        logic.forEach((k, e) -> collectButtonRacks(k.owner(), e, buttonRacks));
+        supply.forEach((s, e) -> collectButtonRacks(s.owner(), e, buttonRacks));
+
+        var seenKeys = new HashSet<String>();
+        var zonesByArea = new LinkedHashMap<String, List<SwitchZones.SwitchZone>>();
+        for (var z : allManagedZones())
+            zonesByArea.computeIfAbsent(z.area(), k -> new ArrayList<>()).add(z);
+
+        for (var panel : panels) {
+            String area = panel.area();
+            // Signals
+            for (var sigId : p.plan.signals.keySet()) {
+                if (p.plan.external.contains(sigId)) continue;
+                var dev = p.plan.devices.get(sigId);
+                if (dev == null || !area.equals(dev.area())) continue;
+                for (var role :
+                        List.of(
+                                StandardPorts.Role.LA,
+                                StandardPorts.Role.DA,
+                                StandardPorts.Role.YA)) {
+                    String key = Td5Layout.elementId(area, sigId, role.name());
+                    var el = p.panelElements.get(key);
+                    if (el != null && el.role() == Td5Layout.Role.BUTTON && seenKeys.add(key)) {
+                        var port = new StandardPorts.SignalPort(area, sigId, role);
+                        portBindings.add(
+                                new StandardPorts.PortBindingDescriptor(
+                                        key,
+                                        port,
+                                        Set.of(),
+                                        el.maintained(),
+                                        false,
+                                        List.copyOf(buttonRacks.getOrDefault(key, Set.of()))));
+                    }
+                }
+            }
+            // Points
+            for (var dev : p.plan.devices.values()) {
+                if (dev.kind() != Kind.POINTS
+                        || p.plan.external.contains(dev.id())
+                        || !area.equals(dev.area())) continue;
+                String forkId = dev.id();
+                var groupForks = pairedForkGroup(forkId);
+                for (var entry :
+                        List.of(
+                                Map.entry("CA", StandardPorts.Role.CA),
+                                Map.entry("lock", StandardPorts.Role.SINGLE_LOCK))) {
+                    String key = Td5Layout.elementId(area, forkId, entry.getKey());
+                    var el = p.panelElements.get(key);
+                    if (el != null && el.role() == Td5Layout.Role.BUTTON && seenKeys.add(key)) {
+                        var role = entry.getValue();
+                        var port = new StandardPorts.PointPort(area, forkId, role);
+                        portBindings.add(
+                                new StandardPorts.PortBindingDescriptor(
+                                        key,
+                                        port,
+                                        groupForks,
+                                        el.maintained() || role.maintained(),
+                                        false,
+                                        List.copyOf(buttonRacks.getOrDefault(key, Set.of()))));
+                    }
+                }
+            }
+            // Track sections (SGA)
+            for (var dev : p.plan.devices.values()) {
+                if (dev.kind() != Kind.TRACK
+                        || p.plan.external.contains(dev.id())
+                        || !area.equals(dev.area())) continue;
+                String trackId = dev.id();
+                String key = Td5Layout.elementId(area, trackId, "SGA");
+                var el = p.panelElements.get(key);
+                if (el != null && el.role() == Td5Layout.Role.BUTTON && seenKeys.add(key)) {
+                    var port = new StandardPorts.SectionPort(area, trackId, StandardPorts.Role.SGA);
+                    portBindings.add(
+                            new StandardPorts.PortBindingDescriptor(
+                                    key,
+                                    port,
+                                    Set.of(),
+                                    el.maintained(),
+                                    true,
+                                    List.copyOf(buttonRacks.getOrDefault(key, Set.of()))));
+                }
+            }
+            // Station entry blocks
+            for (var end : p.station.ends.values()) {
+                if (!area.equals(end.area()) || !p.station.manages(end.area())) continue;
+                String gateId = end.gate();
+                String source = "block/" + gateId;
+                for (var role :
+                        List.of(
+                                StandardPorts.Role.BSA,
+                                StandardPorts.Role.FUA,
+                                StandardPorts.Role.SGA,
+                                StandardPorts.Role.FLA,
+                                StandardPorts.Role.YGA)) {
+                    String key = Td5Layout.elementId(area, source, role.name());
+                    var el = p.panelElements.get(key);
+                    if (el != null && el.role() == Td5Layout.Role.BUTTON && seenKeys.add(key)) {
+                        var port = new StandardPorts.BlockPort(area, gateId, role);
+                        portBindings.add(
+                                new StandardPorts.PortBindingDescriptor(
+                                        key,
+                                        port,
+                                        Set.of(),
+                                        el.maintained(),
+                                        StandardPorts.PortBindingDescriptor.isSealConfirmPort(port),
+                                        List.copyOf(buttonRacks.getOrDefault(key, Set.of()))));
+                    }
+                }
+            }
+            // Zones / throats
+            for (var zone : zonesByArea.getOrDefault(area, List.of())) {
+                String zPrefix = zone.id() + " ";
+                for (var role :
+                        List.of(
+                                StandardPorts.Role.ZRA,
+                                StandardPorts.Role.ZQA,
+                                StandardPorts.Role.ZDA,
+                                StandardPorts.Role.ZFA,
+                                StandardPorts.Role.YZSA,
+                                StandardPorts.Role.GDA,
+                                StandardPorts.Role.ZFDA,
+                                StandardPorts.Role.JCA,
+                                StandardPorts.Role.DSA,
+                                StandardPorts.Role.TCA,
+                                StandardPorts.Role.TGA)) {
+                    String key = Td5Layout.elementId(area, area, zPrefix + role.name());
+                    var el = p.panelElements.get(key);
+                    if (el != null && el.role() == Td5Layout.Role.BUTTON && seenKeys.add(key)) {
+                        var port = new StandardPorts.ZonePort(area, zone.points(), role);
+                        portBindings.add(
+                                new StandardPorts.PortBindingDescriptor(
+                                        key,
+                                        port,
+                                        zone.points(),
+                                        el.maintained() || role.maintained(),
+                                        false,
+                                        List.copyOf(buttonRacks.getOrDefault(key, Set.of()))));
+                    }
+                }
+            }
+        }
     }
 }

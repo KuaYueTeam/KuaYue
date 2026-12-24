@@ -9,6 +9,7 @@ import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Paper snapshot and derived objects are replaced together. Only author edits are overlaid. */
 public final class InterlockingProject {
@@ -74,7 +75,7 @@ public final class InterlockingProject {
     }
 
     private final Map<String, Map<String, Member>> definitions = new LinkedHashMap<>();
-    private final Map<Page, LogicGraph> defaults = new HashMap<>();
+    private final Map<Page, LogicGraph> defaults = new ConcurrentHashMap<>();
 
     public record ExternalBinding(
             ChannelKey channel,
@@ -103,6 +104,7 @@ public final class InterlockingProject {
     public static final class Edits {
         public CombinationTemplate draft;
         public final Map<String, Td5Layout> panels = new LinkedHashMap<>();
+        public final Map<String, CbiScreenLayout> cbiScreens = new LinkedHashMap<>();
         public final Map<String, StationBus> buses = new LinkedHashMap<>();
         public final Map<String, CircuitBoard> boards = new LinkedHashMap<>();
         public final Map<String, String> paired = new LinkedHashMap<>();
@@ -133,6 +135,7 @@ public final class InterlockingProject {
             var e = new Edits();
             e.draft = draft == null ? null : draft.copy();
             panels.forEach((k, v) -> e.panels.put(k, v.copy()));
+            cbiScreens.forEach((k, v) -> e.cbiScreens.put(k, v.copy()));
             buses.forEach((k, v) -> e.buses.put(k, v.copy()));
             boards.forEach((k, v) -> e.boards.put(k, v.copy()));
             e.paired.putAll(paired);
@@ -226,13 +229,17 @@ public final class InterlockingProject {
         }
     }
 
-    private final Map<String, DepartureDisplay> departures = new HashMap<>();
+    private final Map<String, DepartureDisplay> departures = new ConcurrentHashMap<>();
 
     DepartureDisplay departure(String id) {
-        return departures.computeIfAbsent(id, s -> DepartureDisplay.resolve(this, s));
+        var cached = departures.get(id);
+        if (cached != null) return cached;
+        var computed = DepartureDisplay.resolve(this, id);
+        var existing = departures.putIfAbsent(id, computed);
+        return existing != null ? existing : computed;
     }
 
-    private final Map<String, ObjectSchema> schemas = new HashMap<>();
+    private final Map<String, ObjectSchema> schemas = new ConcurrentHashMap<>();
 
     /** Explicit source normalization at document creation and transaction commit. */
     public void normalize() {
@@ -1023,7 +1030,11 @@ public final class InterlockingProject {
     }
 
     public ObjectSchema schema(String id) {
-        return schemas.computeIfAbsent(id, key -> RailwayPorts.describe(this, key));
+        var cached = schemas.get(id);
+        if (cached != null) return cached;
+        var computed = RailwayPorts.describe(this, id);
+        var existing = schemas.putIfAbsent(id, computed);
+        return existing != null ? existing : computed;
     }
 
     void refreshSchema(String id) {
@@ -1041,9 +1052,12 @@ public final class InterlockingProject {
 
     public LogicGraph graph(Page page) {
         var manual = combinations.graph(page);
-        return manual != null
-                ? manual
-                : defaults.computeIfAbsent(page, k -> DesignTemplates.make(this, k));
+        if (manual != null) return manual;
+        var cached = defaults.get(page);
+        if (cached != null) return cached;
+        var computed = DesignTemplates.make(this, page);
+        var existing = defaults.putIfAbsent(page, computed);
+        return existing != null ? existing : computed;
     }
 
     public record Reference(Page page, int node, String title) {}

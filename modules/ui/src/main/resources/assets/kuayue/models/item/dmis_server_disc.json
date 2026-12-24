@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "kuayue:item/relay_harness"
+    "layer0": "kuayue:item/dmis_server_disc"
   }
 }

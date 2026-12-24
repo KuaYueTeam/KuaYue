@@ -1,0 +1,12 @@
+{
+  "item.kuayue.signal_wire": "信号线",
+  "item.kuayue.electrician_pliers": "电工钳",
+  "block.kuayue.interface_cabinet_6502": "6502 接口柜",
+  "item.kuayue.interface_cabinet_6502": "6502 接口柜",
+  "block.kuayue.cbi_interlocking": "CBI 计算机联锁机",
+  "item.kuayue.cbi_interlocking": "CBI 计算机联锁机",
+  "item.kuayue.signal_wire.hint": "依次右击两台设备接线，潜行右击取消接线",
+  "item.kuayue.electrician_pliers.hint": "右击剪断选中的信号线，相邻自动连接始终保留",
+  "item.kuayue.signal_wire.locate": "对准设备后滚轮选对端，潜行右击锁定或取消定位",
+  "item.kuayue.signal_wire.pending": "接线起点  %s"
+}

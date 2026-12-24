@@ -56,22 +56,43 @@ public final class CombinationModel {
         return !edits.graphs.containsKey(page.id()) && !inherited.containsKey(page);
     }
 
+    private final Object graphLock = new Object();
     private final Map<LogicGraph, LogicGraph> derivedGraphs = new IdentityHashMap<>();
 
     void refreshReaders(boolean normalize) {
-        derivedGraphs.clear();
-        edits.graphs.forEach(
-                (id, original) -> {
-                    var graph = normalize ? original : original.copy();
-                    boolean changed = refresh(graph);
-                    var choices = bindingPins.get(Page.parse(id));
-                    if (choices != null) {
-                        changed |= graph.output().bindingChanges(choices);
+        synchronized (graphLock) {
+            derivedGraphs.clear();
+            edits.graphs.forEach(
+                    (id, original) -> {
+                        var graph = normalize ? original : original.copy();
+                        boolean changed = refresh(graph);
+                        var choices = bindingPins.get(Page.parse(id));
+                        if (choices != null) {
+                            changed |= graph.output().bindingChanges(choices);
+                            graph.output().bind(choices);
+                        }
+                        if (!normalize && changed) derivedGraphs.put(original, graph);
+                    });
+            for (var g : inherited.values()) refresh(g);
+            bindingPins.forEach(
+                    (page, choices) -> {
+                        var manual = edits.graphs.get(page.id());
+                        var graph =
+                                manual != null && canEdit(page)
+                                        ? derivedGraphs.getOrDefault(manual, manual)
+                                        : inherited.get(page);
+                        if (graph == null) {
+                            graph = new LogicGraph();
+                            graph.add(Op.BIND, page.owner(), page.member(), 240, 40);
+                            inherited.put(page, graph);
+                        }
+                        if (graph == manual && graph.output().bindingChanges(choices)) {
+                            graph = graph.copy();
+                            derivedGraphs.put(manual, graph);
+                        }
                         graph.output().bind(choices);
-                    }
-                    if (!normalize && changed) derivedGraphs.put(original, graph);
-                });
-        for (var g : inherited.values()) refresh(g);
+                    });
+        }
     }
 
     boolean refresh(LogicGraph g) {
@@ -466,25 +487,29 @@ public final class CombinationModel {
     }
 
     public LogicGraph graph(Page page) {
-        var manual = edits.graphs.get(page.id());
-        var graph =
-                manual != null && canEdit(page)
-                        ? derivedGraphs.getOrDefault(manual, manual)
-                        : inherited.get(page);
-        var choices = bindingPins.get(page);
-        if (choices != null) {
-            if (graph == null) {
-                graph = new LogicGraph();
-                graph.add(Op.BIND, page.owner(), page.member(), 240, 40);
-                inherited.put(page, graph);
+        synchronized (graphLock) {
+            var manual = edits.graphs.get(page.id());
+            var graph =
+                    manual != null && canEdit(page)
+                            ? derivedGraphs.getOrDefault(manual, manual)
+                            : inherited.get(page);
+            var choices = bindingPins.get(page);
+            if (choices != null) {
+                if (graph == null) {
+                    graph = new LogicGraph();
+                    graph.add(Op.BIND, page.owner(), page.member(), 240, 40);
+                    graph.output().bind(choices);
+                    inherited.put(page, graph);
+                } else if (graph == manual && graph.output().bindingChanges(choices)) {
+                    graph = graph.copy();
+                    graph.output().bind(choices);
+                    derivedGraphs.put(manual, graph);
+                } else if (graph.output().bindingChanges(choices)) {
+                    graph.output().bind(choices);
+                }
             }
-            if (graph == manual && graph.output().bindingChanges(choices)) {
-                graph = graph.copy();
-                derivedGraphs.put(manual, graph);
-            }
-            graph.output().bind(choices);
+            return graph;
         }
-        return graph;
     }
 
     public void detach(String child) {

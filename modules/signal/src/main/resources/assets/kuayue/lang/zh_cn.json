@@ -1,4 +1,6 @@
 {
+  "block.kuayue.gsmr_terminal": "GSM-R 接入终端",
+  "block.kuayue.gsmr_switch": "GSM-R 交换机",
   "block.kuayue.terminal_box": "站间外线端子箱",
   "item.kuayue.line_module": "站间通信模块",
   "block.kuayue.signal_boundary_sign": "信号管界标",

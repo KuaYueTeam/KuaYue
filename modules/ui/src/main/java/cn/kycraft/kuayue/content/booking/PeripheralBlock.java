@@ -67,20 +67,25 @@ final class PeripheralBlock extends HorizontalDirectionalBlock implements Entity
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
             Player player, BlockHitResult hit) {
         if (player instanceof ServerPlayer p && level.getBlockEntity(pos) instanceof OfficeDevice device) {
-            if (player.isShiftKeyDown()) player.displayClientMessage(Component.literal(device.switchHost()), true);
-            else if (!reader) PrinterMenu.open(p, device);
+            if (!reader) PrinterMenu.open(p, device);
             else if (!device.card().isEmpty() && player.getMainHandItem().isEmpty()) {
                 player.setItemInHand(InteractionHand.MAIN_HAND, device.slots.removeItem(0, 1));
                 level.setBlockAndUpdate(pos, state.setValue(INSERTED, false));
-            } else player.displayClientMessage(Component.literal(device.host() == null
-                    ? "请靠近电脑放置，潜行右击选择电脑" : "已连接电脑 · 请插入 LKJ 卡"), true);
+            } else {
+                var host = device.linkedHost();
+                player.displayClientMessage(Component.literal(host == null
+                        ? "请用信号线连接至电脑"
+                        : "已连接电脑 " + host.getBlockPos().toShortString() + " · 请插入 LKJ 卡"), true);
+            }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
-        if (!next.is(this) && level.getBlockEntity(pos) instanceof OfficeDevice device && !level.isClientSide)
+        if (!next.is(this) && level.getBlockEntity(pos) instanceof OfficeDevice device && !level.isClientSide) {
             Containers.dropContents(level, pos, device.slots);
+            device.unlinkAll();
+        }
         super.onRemove(state, level, pos, next, moving);
     }
 }

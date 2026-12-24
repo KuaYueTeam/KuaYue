@@ -9,6 +9,7 @@ import cn.kycraft.kuayue.content.scheduling.diagram.Conflict;
 import cn.kycraft.kuayue.content.scheduling.diagram.SectionEdit;
 import cn.kycraft.kuayue.content.scheduling.diagram.TrainDiagram;
 import cn.kycraft.kuayue.content.scheduling.diagram.WorkWindow;
+import cn.kycraft.kuayue.time.RailwayClock;
 
 import java.time.*;
 import java.util.*;
@@ -281,7 +282,11 @@ final class PlanForm {
                                 29,
                                 c);
                         p.center(
-                                TrainDiagram.clock(boarding.time() % DAY, true),
+                                RailwayClock.DISPLAY_SECOND.format(
+                                        f.lookup
+                                                .startDate()
+                                                .atStartOfDay()
+                                                .plusSeconds(boarding.time())),
                                 326,
                                 y,
                                 130,

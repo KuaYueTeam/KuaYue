@@ -130,7 +130,7 @@ final class Td5View extends UIElement {
                     }
                     if (previous != ui.project || layout != ui.project.edits.panels.get(area))
                         refresh(false);
-                    if (layout != null && !testingLights)
+                    if (layout != null && !testingLights && !ui.trialWorker.isRunning())
                         levels = ui.trial.lights(ui.project, layout);
                 });
     }
@@ -266,6 +266,7 @@ final class Td5View extends UIElement {
         try {
             var result = Station6502.generate(ui.project, ui.library.builtins());
             ui.replace(result.project());
+            ui.awaitTrial();
             ui.trial.reset(ui.project);
             refresh(false);
             ui.root.modes.go(DesignModes.Mode.DESIGN);
@@ -322,6 +323,7 @@ final class Td5View extends UIElement {
         if (!panels.isEmpty()) {
             try {
                 ui.edit(() -> project.edits.panels.putAll(panels));
+                ui.awaitTrial();
                 ui.trial.retain(project);
                 if (!project.objects.containsKey(ui.selected)) ui.select(ui.primary());
                 if (!panels.containsKey(area))
@@ -530,6 +532,7 @@ final class Td5View extends UIElement {
         else ui.select(id);
         if (element.role() == Role.BUTTON) {
             if (element.maintained() && ui.testing && !testingLights) {
+                ui.awaitTrial();
                 ui.trial.set(
                         id,
                         "按下",

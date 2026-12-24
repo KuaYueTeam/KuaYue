@@ -7,7 +7,6 @@
   "item.kuayue.relay_normal": "普通继电器",
   "item.kuayue.relay_delay": "缓吸缓放继电器",
   "item.kuayue.relay_hold": "保持型继电器",
-  "item.kuayue.relay_harness": "线束",
   "item.kuayue.relay_blueprint": "6502 电气集中联锁室内继电设备图纸",
   "item.kuayue.console_blueprint": "6502 电气集中联锁控制盘图纸",
   "block.kuayue.double_driver_seat": "双驾驶座",

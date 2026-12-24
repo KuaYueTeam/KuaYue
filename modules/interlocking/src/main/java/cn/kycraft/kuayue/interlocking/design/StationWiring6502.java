@@ -808,11 +808,36 @@ public final class StationWiring6502 {
             }
             if (has(board.area(), side + "JCJ"))
                 wire(element(board.area(), side + "JCJ"), "点亮", read(power, "@JCJ2"));
-            if (has(board.area(), side + "SGA")) {
-                var sga = element(board.area(), side + "SGA");
-                for (var qId : qByTrack.values())
-                    if (child(qId, "F").equals(f)) key(qId, "#SGA", sga);
+            for (var qEntry : qByTrack.entrySet()) {
+                String trackId = qEntry.getKey();
+                String qId = qEntry.getValue();
+                if (!child(qId, "F").equals(f)) continue;
+                var sga = element(trackId, "SGA");
+                key(qId, "#SGA", sga);
                 wire(sga, "点亮", all(read(f, "@ZRJ"), read(sga, "按下")));
+                var routeStarts = new LinkedHashSet<String>();
+                for (var w : p.plan.ways.values()) {
+                    if (w.block() || !area.equals(w.area()) || !p.enabledRoutes.contains(w.id()))
+                        continue;
+                    if (!w.tracks().contains(trackId)) continue;
+                    if (main.containsKey(w.from())) routeStarts.add(w.from());
+                }
+                if (routeStarts.isEmpty()) {
+                    bind(qId, "#signalClosed", true);
+                } else {
+                    for (String sig : routeStarts) {
+                        var sigHead = main.get(sig);
+                        var sigAux = auxiliary.get(sig);
+                        var parts = new ArrayList<Object>();
+                        parts.add(not(read(sigHead, "@LXJ")));
+                        parts.add(not(read(sigHead, "@DXJ")));
+                        parts.add(not(read(sig, "开放")));
+                        parts.add(read(sigHead, "@redProof"));
+                        if (p.plan.signals.get(sig).kind() == SignalKind.ENTRY && sigAux != null)
+                            parts.add(not(read(sigAux, "@YXJ")));
+                        bind(qId, "#signalClosed", all(parts.toArray()));
+                    }
+                }
             }
             if (has(board.area(), side + "3'"))
                 wire(

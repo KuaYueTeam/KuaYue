@@ -1,5 +1,9 @@
 package cn.kycraft.kuayue.interlocking;
 
+import cn.kycraft.kuayue.interlocking.dispatch.StationMonitor;
+import cn.kycraft.kuayue.interlocking.cbi.CbiEquipment;
+import cn.kycraft.kuayue.interlocking.design.CbiOperatorMenu;
+import cn.kycraft.kuayue.interlocking.design.CbiOperatorPackets;
 import cn.kycraft.kuayue.interlocking.design.DesignMenu;
 import cn.kycraft.kuayue.interlocking.design.RelayDispatch;
 import cn.kycraft.kuayue.interlocking.design.RelayEquipment;
@@ -23,11 +27,18 @@ public final class InterlockingModule {
 
     @PostConstruct
     public void init() {
+        StationMonitor.register(CbiOperatorMenu::monitor);
+        cn.kycraft.kuayue.interlocking.dispatch.StationFeed.register(CbiOperatorMenu.stationFeed());
         InterlockingDispatch.registerProvider(RelayDispatch::stations);
         RelayEquipment.register(modEventBus);
+        CbiEquipment.register(modEventBus);
         modEventBus.addListener(RegisterPayloadHandlersEvent.class, DesignMenu::register);
+        modEventBus.addListener(RegisterPayloadHandlersEvent.class, CbiOperatorPackets::register);
         PlayerUIMenuType.register(DesignMenu.ID, DesignMenu::new);
+        PlayerUIMenuType.register(CbiOperatorMenu.ID, CbiOperatorMenu::new);
         Workstation.Programs.register(Workstation.Software.DESIGN, DesignMenu::open);
+        Workstation.Programs.register(Workstation.Software.CBI, CbiOperatorMenu::open);
         forgeEventBus.addListener(DesignMenu::commands);
+        forgeEventBus.addListener(CbiOperatorMenu::onContainerClosed);
     }
 }

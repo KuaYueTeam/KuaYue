@@ -424,7 +424,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
             var runtime = instrument(item);
             if (runtime == null) continue;
             present.add(item.id());
-            observe(item.id(), runtime);
+            if (!observer) observe(item.id(), runtime);
             items.add(
                     new CabPackets.Instrument(
                             item.id(),

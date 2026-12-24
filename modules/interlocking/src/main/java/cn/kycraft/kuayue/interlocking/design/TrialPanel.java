@@ -99,6 +99,7 @@ final class TrialPanel {
     private void reset(boolean all) {
         if (!ready()) return;
         ui.library.running = false;
+        ui.awaitTrial();
         if (all) ui.trial.reset(ui.project);
         else ui.trial.resetMemory();
         ui.root.current.trialLog.clear();
@@ -144,6 +145,7 @@ final class TrialPanel {
 
     private void edit(Runnable action) {
         if (!ready()) return;
+        ui.awaitTrial();
         action.run();
         ui.evaluate();
         ui.dirtyInspector = true;
@@ -180,15 +182,15 @@ final class TrialPanel {
         ui.row(ui.inspector, label, 15);
     }
 
-    private boolean on(String id, String port) {
-        return ui.trial.get(id, port) == Value.ON;
+    private boolean on(DesignTrial.Snapshot snap, String id, String port) {
+        return snap.get(id, port) == Value.ON;
     }
 
-    private void signal(String id, String request) {
+    private void signal(DesignTrial.Snapshot snap, String id, String request) {
         var p = ui.project;
         var lamps = p.lamps(id);
         var lit = new LinkedHashSet<String>();
-        for (String lamp : lamps) if (on(id, lamp)) lit.add(lamp);
+        for (String lamp : lamps) if (on(snap, id, lamp)) lit.add(lamp);
         var row = line();
         for (int i = 0; i < lamps.size(); i++) {
             String lamp = lamps.get(i);
@@ -219,7 +221,7 @@ final class TrialPanel {
                     lit.equals(Set.of(stop.get())),
                     () -> ui.trial.signal(p, id, List.of(stop.get())));
         option(row, "全灭", GRAY, lit.isEmpty(), () -> ui.trial.signal(p, id, List.of()));
-        boolean loss = on(id, "主灯丝断丝");
+        boolean loss = on(snap, id, "主灯丝断丝");
         option(row, "主丝断", RED, loss, () -> ui.trial.set(id, "主灯丝断丝", LogicGraph.Value.of(!loss)));
         var requested = schema.resolveLamps(request);
         if (requested.isPresent()) {
@@ -229,11 +231,11 @@ final class TrialPanel {
         }
         add(row);
         caption(
-                on(id, "关闭") ? "关闭" : on(id, "开放") ? "开放" : "无灯光",
-                on(id, "关闭") ? RED : on(id, "开放") ? GREEN : GRAY);
+                on(snap, id, "关闭") ? "关闭" : on(snap, id, "开放") ? "开放" : "无灯光",
+                on(snap, id, "关闭") ? RED : on(snap, id, "开放") ? GREEN : GRAY);
         var display = p.departure(id);
         if (!display.exits().isEmpty()) {
-            var pick = ui.trial.departure(p, id);
+            var pick = snap.departure(p, id);
             String name =
                     pick.conflict()
                             ? "出口冲突"
@@ -251,7 +253,7 @@ final class TrialPanel {
         }
     }
 
-    private void points(String id) {
+    private void points(DesignTrial.Snapshot snap, String id) {
         var row = line();
         var names = List.of("定位", "反位", "转换", "失表示");
         var keys = List.of("定位表示", "反位表示", "转换中", "失表示");
@@ -262,26 +264,26 @@ final class TrialPanel {
                     row,
                     names.get(i),
                     colors[i],
-                    on(id, keys.get(i)),
+                    on(snap, id, keys.get(i)),
                     () -> ui.trial.position(id, state));
         }
         add(row);
         row = line();
-        option(row, "解锁", GREEN, on(id, "解锁表示"), () -> ui.trial.lock(id, Value.OFF));
-        option(row, "锁闭", AMBER, on(id, "锁闭表示"), () -> ui.trial.lock(id, Value.ON));
-        option(row, "未知", GRAY, on(id, "锁闭未知"), () -> ui.trial.lock(id, Value.UNKNOWN));
+        option(row, "解锁", GREEN, on(snap, id, "解锁表示"), () -> ui.trial.lock(id, Value.OFF));
+        option(row, "锁闭", AMBER, on(snap, id, "锁闭表示"), () -> ui.trial.lock(id, Value.ON));
+        option(row, "未知", GRAY, on(snap, id, "锁闭未知"), () -> ui.trial.lock(id, Value.UNKNOWN));
         add(row);
     }
 
-    private void section(String id) {
+    private void section(DesignTrial.Snapshot snap, String id) {
         var row = line();
-        option(row, "空闲", GREEN, on(id, "空闲"), () -> ui.trial.occupation(id, Value.OFF));
-        option(row, "占用", RED, on(id, "占用"), () -> ui.trial.occupation(id, Value.ON));
+        option(row, "空闲", GREEN, on(snap, id, "空闲"), () -> ui.trial.occupation(id, Value.OFF));
+        option(row, "占用", RED, on(snap, id, "占用"), () -> ui.trial.occupation(id, Value.ON));
         option(
                 row,
                 "未知",
                 GRAY,
-                ui.trial.get(id, "占用") == Value.UNKNOWN,
+                snap.get(id, "占用") == Value.UNKNOWN,
                 () -> ui.trial.occupation(id, Value.UNKNOWN));
         add(row);
     }
@@ -295,9 +297,9 @@ final class TrialPanel {
         return false;
     }
 
-    private void pin(String id, String key, String title) {
+    private void pin(DesignTrial.Snapshot snap, String id, String key, String title) {
         var page = new Page(id, key);
-        var value = ui.trial.current(ui.project, page);
+        var value = snap.current(ui.project, page);
         if (driven(page)) {
             caption(title + "   " + value.label + "  ·  绑定", GRAY);
             return;
@@ -312,10 +314,10 @@ final class TrialPanel {
         add(row);
     }
 
-    private void trialLeads(UUID id) {
+    private void trialLeads(DesignTrial.Snapshot snap, UUID id) {
         var p = ui.project;
         var trial = ui.trial;
-        var peer = trial.virtualPeer(id);
+        var peer = snap.virtualPeer(id);
         if (peer != null) {
             var row = line();
             option(
@@ -342,7 +344,7 @@ final class TrialPanel {
             if (end.area().equals(local.area())) continue;
             var candidate = station.terminal(end.gate());
             if (candidate == null
-                    || trial.virtualPeer(candidate.id()) != null
+                    || snap.virtualPeer(candidate.id()) != null
                     || !OutsideLines.compatible(
                             station.profile(local.gate()), station.profile(end.gate()))) continue;
             var row = line();
@@ -359,7 +361,7 @@ final class TrialPanel {
         }
     }
 
-    private void outside(String id) {
+    private void outside(DesignTrial.Snapshot snap, String id) {
         var p = ui.project;
         var trial = ui.trial;
         var shown = new HashSet<UUID>();
@@ -369,7 +371,7 @@ final class TrialPanel {
             var ch = binding.channel();
             var port = ch.local();
             if (!page.owner().equals(id) && !id.equals(binding.terminalDevice())) continue;
-            if (port != null && shown.add(port.terminalId())) trialLeads(port.terminalId());
+            if (port != null && shown.add(port.terminalId())) trialLeads(snap, port.terminalId());
             if (port != null && port.port() == ChannelKey.Port.AXLE) {
                 if (!page.member().equals("#axleHealthy")) continue;
                 var counters = trial.counters(ch);
@@ -397,23 +399,23 @@ final class TrialPanel {
                         row,
                         "确认无车后按 FLA",
                         GREEN,
-                        counters.confirmed(trial.step()),
+                        counters.confirmed(snap.step()),
                         () -> counters.confirm(trial.step()));
                 option(row, "模拟故障", RED, false, counters::fault);
                 add(row);
                 continue;
             }
             var name = port == null ? ch.slot() : port.direction() + " " + port.port();
-            caption(name + " · " + trial.current(p, page).label, BLUE);
+            caption(name + " · " + snap.current(p, page).label, BLUE);
             if (!binding.subscribe()
-                    || port != null && trial.virtualPeer(port.terminalId()) != null) continue;
+                    || port != null && snap.virtualPeer(port.terminalId()) != null) continue;
             var row = line();
             for (var value : Value.values())
                 option(
                         row,
                         value.label,
                         GRAY,
-                        trial.externalMocks().getOrDefault(ch, Value.UNKNOWN) == value,
+                        snap.externalMocks().getOrDefault(ch, Value.UNKNOWN) == value,
                         () -> trial.mockExternal(ch, value));
             add(row);
         }
@@ -421,14 +423,17 @@ final class TrialPanel {
 
     void inspect() {
         var p = ui.project;
+        var snap = ui.trial.snapshot();
         String id = ui.selected;
-        if (session != ui.trial || ui.trial.step() == 0) refreshLog();
-        step.setText(Component.literal("第 " + ui.trial.step() + " 拍"));
+        if (session != ui.trial || snap.step() == 0) refreshLog();
+        step.setText(Component.literal("第 " + snap.step() + " 拍"));
         run.setText(ui.library.running ? "暂停" : "连续运行", false);
-        var status = ui.trial.waiting();
-        focus = status == null ? "" : status.device();
-        waiting.setDisplay(status != null);
-        if (status != null) waiting.setText(Component.literal(status.text()).withColor(AMBER));
+        if (!ui.trialWorker.isRunning()) {
+            var status = ui.trial.waiting();
+            focus = status == null ? "" : status.device();
+            waiting.setDisplay(status != null);
+            if (status != null) waiting.setText(Component.literal(status.text()).withColor(AMBER));
+        }
         String queue = ui.trial.queued();
         pending.setText(
                 Component.literal(queue.isEmpty() ? (ui.library.running ? "" : "已暂停") : queue)
@@ -441,7 +446,7 @@ final class TrialPanel {
         var device = p.objects.get(id);
         if (device == null) return;
         var kind = device.kind();
-        outside(id);
+        outside(snap, id);
         boolean physical =
                 kind == Kind.POINTS
                         || kind == Kind.SIGNAL
@@ -449,7 +454,7 @@ final class TrialPanel {
         if (p.panelElements.containsKey(id)
                 && p.panelElements.get(id).role()
                         == cn.kycraft.kuayue.interlocking.plan.Td5Layout.Role.BUTTON
-                && ui.trial.step() == 0
+                && snap.step() == 0
                 && p.edits.graphs.isEmpty()
                 && p.edits.instances.isEmpty()) caption("尚未编制 · 可从盘面生成组合图", AMBER);
         if (kind == Kind.BUS) {
@@ -463,7 +468,7 @@ final class TrialPanel {
             String request = "—";
             if (p.definition(page) != null) {
                 var graph = p.graph(page);
-                var command = ui.trial.preview(p, page.id(), graph);
+                var command = snap.preview(p, page.id(), graph);
                 request = command.results().getOrDefault(graph.output().id, "—");
                 caption("请求    " + request, BLUE);
             }
@@ -472,9 +477,9 @@ final class TrialPanel {
                 ui.button("手动接管中 · 恢复跟随", () -> edit(() -> ui.trial.follow(id)));
             else caption("设备跟随 · 点选反馈接管", GREEN);
             switch (kind) {
-                case SIGNAL -> signal(id, request);
-                case POINTS -> points(id);
-                case TRACK -> section(id);
+                case SIGNAL -> signal(snap, id, request);
+                case POINTS -> points(snap, id);
+                case TRACK -> section(snap, id);
                 default -> {}
             }
             var row = line();
@@ -506,14 +511,14 @@ final class TrialPanel {
             new NodeInspector(context).build();
         }
         for (var entry : p.combinations.pins(id).entrySet())
-            pin(id, entry.getKey(), entry.getValue().name());
+            pin(snap, id, entry.getKey(), entry.getValue().name());
         if (!physical || raw) {
             for (String input : p.inputs(id))
                 if (p.derivedInput(id, input))
-                    ui.label(input + "   " + ui.trial.current(p, new Page(id, input)).label);
+                    ui.label(input + "   " + snap.current(p, new Page(id, input)).label);
                 else
                     ui.button(
-                            input + "   " + ui.trial.get(id, input).label,
+                            input + "   " + snap.get(id, input).label,
                             () -> ui.test(id, input));
         }
         if (physical) {
@@ -526,13 +531,13 @@ final class TrialPanel {
             var page = new Page(id, m.key());
             if (p.combinations.placeholder(page))
                 ui.button(
-                        m.name() + "   " + ui.trial.get(id, m.key()).label,
+                        m.name() + "   " + snap.get(id, m.key()).label,
                         () -> ui.test(id, m.key()));
             else if (m.state() || kind != Kind.COMBINATION || !p.bus.parents.containsKey(id)) {
-                var result = ui.trial.current(p, page);
+                var result = snap.current(p, page);
                 String title =
                         m.state() && !m.id().equals(m.name()) ? m.id() + "  " + m.name() : m.name();
-                long remaining = ui.trial.remainingTicks(page);
+                long remaining = snap.remainingTicks(page);
                 String countdown =
                         remaining == 0 ? "" : "   " + DesignTrial.seconds(remaining) + " 秒";
                 caption(

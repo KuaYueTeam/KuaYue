@@ -37,6 +37,7 @@ final class DesignLayout {
     private final TextField search = new TextField();
     boolean testing;
     DesignTrial trial = new DesignTrial();
+    final DesignTrialWorker trialWorker = new DesignTrialWorker();
     boolean dirtyTree, dirtyInspector, started, waiting, showFiles = true;
     String filter = "", start = "", currentFile = "";
 
@@ -159,6 +160,21 @@ final class DesignLayout {
         attempt(() -> ask(PRINT, currentFile));
     }
 
+    void exportCbiPlan() {
+        String initial = project.sheets.isEmpty() ? "CBI联锁" : project.sheets.getFirst().name();
+        prompt("导出 CBI 联锁计划到 VFS", initial, name -> ask(EXPORT_CBI_PLAN, name));
+    }
+
+    void exportCbiScreen() {
+        String initial =
+                !currentFile.isBlank()
+                        ? currentFile
+                        : project != null && !project.sheets.isEmpty()
+                                ? project.sheets.getFirst().name() + "_CBI"
+                                : "CBI画面";
+        prompt("导出 CBI 操表画面到 VFS", initial, name -> ask(EXPORT_CBI_SCREEN, name));
+    }
+
     void save(boolean as) {
         if (!as && !currentFile.isBlank()) attempt(() -> ask(SAVE, currentFile));
         else
@@ -211,12 +227,35 @@ final class DesignLayout {
         root.modes.toggleTest();
     }
 
+    void awaitTrial() {
+        trialWorker.awaitIdle();
+        drainTrialResult();
+    }
+
+    private void drainTrialResult() {
+        var done = trialWorker.poll();
+        if (done == null) return;
+        if (done.trial() != trial || done.project() != project) return;
+        if (done.error() != null) {
+            library.running = false;
+            status("试算失败: " + done.error().getMessage());
+            dirtyInspector = true;
+            return;
+        }
+        status(trialPanel.record(done.step()));
+        if (done.preview() != null && page != null && page.id().equals(done.pageId())) {
+            preview = done.preview();
+        } else {
+            evaluate();
+        }
+        dirtyInspector = true;
+    }
+
     void advance() {
         if (project == null) return;
-        var step = trial.advance(project, page == null ? "" : page.id(), graph);
-        status(trialPanel.record(step));
-        evaluate();
-        dirtyInspector = true;
+        String pageId = page == null ? "" : page.id();
+        LogicGraph graphCopy = graph == null ? null : graph.copy();
+        trialWorker.submit(trial, project, pageId, graphCopy);
     }
 
     void restore() {
@@ -237,7 +276,9 @@ final class DesignLayout {
             root.activateSelected();
             root.modes.follow();
         }
-        if (testing && library.running && !busy() && project != null) advance();
+        drainTrialResult();
+        if (testing && library.running && !busy() && !trialWorker.isRunning() && project != null)
+            advance();
         var snapshot = DesignMenu.VIEW.get(DesignMenu.VIEW_ID);
         if (snapshot != null && snapshot != last) {
             waiting = false;
@@ -268,6 +309,7 @@ final class DesignLayout {
                     browser.reset();
                     canvas.reset();
 
+                    awaitTrial();
                     trial.reset(project);
                     root.current.trialLog.clear();
                     root.modes.reset();
@@ -283,6 +325,7 @@ final class DesignLayout {
                 update = null;
                 desk.reset();
                 session().open(project, true);
+                awaitTrial();
                 trial.reset(project);
                 root.current.trialLog.clear();
                 modified(true);
@@ -352,11 +395,13 @@ final class DesignLayout {
 
     private void ask(DesignApplication.Operation op, String name) {
         if (waiting) throw new IllegalArgumentException("正在读写工程");
-        if ((op == SAVE || op == UPDATE || op == PRINT) && project == null)
+        if ((op == SAVE || op == UPDATE || op == PRINT || op == EXPORT_CBI_PLAN) && project == null)
             throw new IllegalArgumentException("请先导入或打开工程");
         if (update != null && op != APPLY && op != CANCEL)
             throw new IllegalArgumentException("请先核对底图差异");
         if (op == SAVE) DesignFiles.path(name);
+        if (op == EXPORT_CBI_SCREEN) CbiScreenCodec.path(name);
+        if (op == EXPORT_CBI_PLAN) cn.kycraft.kuayue.interlocking.cbi.CbiPlanCodec.pathFor(name);
         if (modified() && (op == IMPORT || op == OPEN)) {
             confirm("放弃当前工程未保存的修改？", () -> send(op, name));
             return;
@@ -370,7 +415,11 @@ final class DesignLayout {
 
     private void send(DesignApplication.Operation op, String name) {
         if (flow != null) flow.sync();
-        DesignMenu.request(player, op, name, op == SAVE || op == PRINT ? project.edits : null);
+        boolean sendEdits = switch (op) {
+            case SAVE, PRINT, EXPORT_CBI_PLAN, EXPORT_CBI_SCREEN -> project != null;
+            default -> false;
+        };
+        DesignMenu.request(player, op, name, sendEdits ? project.edits : null);
         waiting = true;
         status("正在读取工作盘…");
     }
@@ -533,6 +582,7 @@ final class DesignLayout {
     }
 
     void edit(Runnable action) {
+        awaitTrial();
         writable();
         try {
             session().edit(p -> action.run());
@@ -548,6 +598,7 @@ final class DesignLayout {
     }
 
     void replace(InterlockingProject next) {
+        awaitTrial();
         writable();
         session().replace(next);
         project = session().project();
@@ -565,6 +616,7 @@ final class DesignLayout {
 
     private void restoreSnapshot(boolean forward) {
         if (waiting || update != null || readOnly()) return;
+        awaitTrial();
         if (!(forward ? session().redo() : session().undo())) return;
         project = session().project();
         desk.reset();
@@ -584,6 +636,7 @@ final class DesignLayout {
     }
 
     void mutateGraph(Runnable action) {
+        awaitTrial();
         writable();
         try {
             session()
@@ -629,6 +682,7 @@ final class DesignLayout {
     }
 
     void test(String id, String port) {
+        awaitTrial();
         trial.set(
                 id,
                 port,
@@ -642,7 +696,7 @@ final class DesignLayout {
     }
 
     void evaluate() {
-        if (graph != null) preview = trial.preview(project, page.id(), graph);
+        if (graph != null) preview = trial.snapshot().preview(project, page.id(), graph);
     }
 
     void select(String id) {

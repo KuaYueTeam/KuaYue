@@ -685,7 +685,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
 
         LocalDateTime now = RailwayClock.now();
         String date = now.format(DateTimeFormatter.ofPattern("yyyy/MM/dd"));
-        String time = now.format(DateTimeFormatter.ofPattern("HH:mm:ss"));
+        String time = now.format(RailwayClock.DISPLAY_SECOND);
         TrsSkin.textInRight(graphics, font, "记账日期", x + 166, y + 30, 16, TrsSkin.BLACK);
         TrsSkin.textInRight(graphics, font, "上班日期", x + 166, y + 52, 16, TrsSkin.BLACK);
         TrsSkin.textInRight(graphics, font, "当前时间", x + 166, y + 74, 16, TrsSkin.BLACK);
@@ -1097,7 +1097,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 row.from,
                 row.train.depart(),
                 row.to,
-                row.train.arrive(),
+                row.train.arrivalOn(row.date),
                 row.seat.coach(),
                 row.seat.number(),
                 row.fareKind == FareKind.FREE ? "-" : row.seat.seatClass(),
@@ -1112,7 +1112,9 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
             float x2 = columnRight(column);
             String cell = cells[column];
             if (!cell.isEmpty()) {
-                if (column == COLUMNS.length - 1) {
+                if (column == 6) {
+                    paintTimeCell(graphics, cell, x1, x2, y, color);
+                } else if (column == COLUMNS.length - 1) {
                     TrsSkin.textInCentered(graphics, font, cell, (x1 + x2) / 2f, y, ROW_H,
                             highlight ? TrsSkin.WHITE : TrsSkin.RED);
                 } else if (COLUMN_NUMERIC[column]) {
@@ -1286,6 +1288,22 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     // ---------------------------------------------------------------- popups
+    private void paintTimeCell(GuiGraphics graphics, String value, float left, float right, float y, int color) {
+        float center = (left + right) / 2;
+        int split = value.indexOf(' ');
+        if (split < 0 || font.width(value) <= right - left - 3) {
+            TrsSkin.textInCentered(graphics, font, value, center, y, ROW_H, color);
+            return;
+        }
+        // The sTRS grid has fixed, five-character time columns.
+        graphics.pose().pushPose();
+        graphics.pose().translate(center, y + 1, 0);
+        graphics.pose().scale(.8f, .8f, 1);
+        TrsSkin.textCentered(graphics, font, value.substring(0, split), 0, 0, color);
+        TrsSkin.textCentered(graphics, font, value.substring(split + 1), 0, 9, color);
+        graphics.pose().popPose();
+    }
+
     private void paintAvailabilityGrid(GuiGraphics graphics) {
         float left = CELL_L - 1;
         float right = routeTrainChoices.size() > visibleRows() ? SCROLL_X : GRID_R - 1;
@@ -1307,12 +1325,16 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
             int color = selected ? TrsSkin.WHITE : TrsSkin.BLACK;
             if (selected) TrsSkin.rect(graphics, left, y, right - left, ROW_H, TrsSkin.NAVY);
             String[] cells = {String.format(Locale.ROOT, "%03d", index + 1), train.number(), train.from(),
-                    train.depart(), train.to(), train.arrive()};
+                    train.departureOn(values.get(Entry.DATE)), train.to(), train.arrivalOn(values.get(Entry.DATE))};
             for (int column = 0; column < AVAILABILITY_COLUMNS.length; column++) {
                 float x = edges[column];
                 float cellWidth = edges[column + 1] - x;
                 String value = column < cells.length ? cells[column] : availability(train, AVAILABILITY_COLUMNS[column]);
-                TrsSkin.textInCentered(graphics, font, fit(value, cellWidth - 4), x + cellWidth / 2, y, ROW_H, color);
+                if (column == 3 || column == 5) {
+                    paintTimeCell(graphics, value, x, edges[column + 1], y, color);
+                } else {
+                    TrsSkin.textInCentered(graphics, font, fit(value, cellWidth - 4), x + cellWidth / 2, y, ROW_H, color);
+                }
                 if (column > 0 && !selected) TrsSkin.vline(graphics, x, y + 1, ROW_H - 1, TrsSkin.GRID);
             }
             if (!selected) TrsSkin.hline(graphics, left, y + ROW_H - 1, right - left, TrsSkin.GRID);
@@ -1430,7 +1452,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     private void paintBalanceChild(GuiGraphics graphics, float x, float y, float width, float height) {
         TrsSkin.rect(graphics, x + 1, y, width - 2, height, TrsSkin.SILVER);
         String[] columns = {"车次", "发站", "发点", "到站", "席别", "总数"};
-        float[] left = {x + 6, x + 46, x + 92, x + 150, x + 206, x + 254};
+        float[] left = {x + 6, x + 46, x + 92, x + 161, x + 206, x + 254};
         TrsSkin.sunken(graphics, x + 4, y + 3, width - 8, 15);
         TrsSkin.rect(graphics, x + 5, y + 4, width - 10, 13, TrsSkin.SILVER);
         for (int column = 0; column < columns.length; column++) {
@@ -1445,7 +1467,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 }
                 TrsSkin.text(graphics, font, train.number(), left[0], rowY, TrsSkin.BLACK);
                 TrsSkin.text(graphics, font, train.from(), left[1], rowY, TrsSkin.BLACK);
-                TrsSkin.text(graphics, font, train.depart(), left[2], rowY, TrsSkin.BLACK);
+                TrsSkin.text(graphics, font, train.departureOn(values.get(Entry.DATE)), left[2], rowY, TrsSkin.BLACK);
                 TrsSkin.text(graphics, font, train.to(), left[3], rowY, TrsSkin.BLACK);
                 TrsSkin.text(graphics, font, fare.seatClass(), left[4], rowY, TrsSkin.BLACK);
                 TrsSkin.textRight(graphics, font, Integer.toString(fare.remaining()), x + width - 12, rowY,

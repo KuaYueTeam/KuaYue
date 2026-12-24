@@ -60,18 +60,7 @@ public final class StationFlanks {
             var toe = toes.getFirst();
             var exits = all.stream().filter(l -> l != toe).toList();
             if (initialize && measured == null && !p.edits.normal.containsKey(id)) {
-                var incoming = toe.at().subtract(toe.toward()).normalize();
-                var straight =
-                        exits.stream()
-                                .max(
-                                        Comparator.comparingDouble(
-                                                l ->
-                                                        incoming.dot(
-                                                                l.toward()
-                                                                        .subtract(l.at())
-                                                                        .normalize())))
-                                .orElseThrow();
-                p.edits.normal.put(id, arm(toe, straight, sharedRail));
+                p.edits.normal.put(id, arm(toe, straight(toe, exits), sharedRail));
             }
             var a = exits.getFirst();
             var b = exits.getLast();
@@ -97,7 +86,14 @@ public final class StationFlanks {
         }
     }
 
-    private static String arm(Leg a, Leg b, boolean sharedRail) {
+    // Only for old surveys which did not capture the physical outlet indexes.
+    static Leg straight(Leg toe, List<Leg> exits) {
+        var incoming = toe.at().subtract(toe.toward()).normalize();
+        return exits.stream().max(Comparator.comparingDouble(l ->
+                incoming.dot(l.toward().subtract(l.at()).normalize()))).orElseThrow();
+    }
+
+    static String arm(Leg a, Leg b, boolean sharedRail) {
         return InterlockingPlan.key(
                 new TreeSet<>(
                                 sharedRail

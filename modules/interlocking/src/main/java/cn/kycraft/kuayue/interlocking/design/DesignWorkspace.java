@@ -179,6 +179,7 @@ final class DesignWorkspace extends Editor {
         current.project = design.project;
         current.selected = design.selected;
 
+        design.awaitTrial();
         current = next;
         tabs = next.sheets;
         design.project = next.session.project() != null ? next.session.project() : next.project;
@@ -233,6 +234,7 @@ final class DesignWorkspace extends Editor {
 
     DesignWorkspace(DesignLayout design) {
         this.design = design;
+        design.awaitTrial();
         design.trial = home.trial;
         bottomWindow.getParentWindow().splitStyle(s -> s.percentage(77));
         bottomWindow.getLeftBottom().addViews(resources, nodes).selectView(resources);
@@ -253,9 +255,11 @@ final class DesignWorkspace extends Editor {
                     }
                     m.leaf("从所选扫描件新建", design::importAtlas);
                     m.leaf("打开工程", design::browse);
+                    m.leaf("导出 CBI 画面到 VFS…", design::exportCbiScreen);
                     if (design.project != null) {
                         m.leaf("保存", () -> design.save(false));
                         m.leaf("另存为", () -> design.save(true));
+                        m.leaf("导出 CBI 联锁计划到 VFS…", design::exportCbiPlan);
                         m.leaf("编译并出图", design::printStation);
                         m.crossLine();
                         m.leaf("对比扫描件与底图…", design::update);

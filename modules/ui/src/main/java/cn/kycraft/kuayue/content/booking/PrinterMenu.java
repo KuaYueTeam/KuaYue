@@ -32,7 +32,7 @@ final class PrinterMenu implements PlayerUIMenuType.PlayerUIHolder {
         p.openMenu(new SimpleMenuProvider((id, inv, player) ->
                 new ModularUIContainerMenu(LDMenuTypes.PLAYER_UI.get(), id, inv, holder),
                 Component.literal("图纸扫描打印机")), buf -> buf.writeResourceLocation(ID));
-        if (device.host() == null) p.sendSystemMessage(Component.literal("请在电脑旁放置打印机，多台电脑时潜行右击选择"));
+        if (device.linkedHost() == null) p.sendSystemMessage(Component.literal("请用信号线将打印机连接至电脑"));
     }
 
     @Override public boolean isStillValid(Player p) {
