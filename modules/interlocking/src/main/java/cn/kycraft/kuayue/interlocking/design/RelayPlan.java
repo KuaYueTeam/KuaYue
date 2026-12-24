@@ -186,7 +186,7 @@ public final class RelayPlan {
             SurveyRails.Point joint,
             int machineSlot,
             boolean inverted,
-            StationDesign.Profile profile) {
+            StationDesign.Profile profile) implements FieldIndex.Site {
         Site {
             ends = List.copyOf(ends);
         }

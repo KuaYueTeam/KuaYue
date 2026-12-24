@@ -5,6 +5,8 @@ import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitSegment;
+import cn.kycraft.kuayue.interlocking.signal.line.InterstationTerminal;
 import cn.kycraft.kuayue.interlocking.survey.SurveyFixtures;
 
 import com.google.gson.JsonParser;
@@ -188,6 +190,32 @@ class RelayExchangeTest {
         for (int i = 1; i < racks.size(); i++) plant.link(racks.getFirst(), racks.get(i), false);
         for (var socket : plan.list) plant.sim.insert(socket, true);
         return plant;
+    }
+
+    /** Restore live terminal contacts in a shared dimension before the first exchange. */
+    static void restoreField(RelayPlant... plants) {
+        var network = new FieldControl();
+        var proposals = new ArrayList<FieldControl.Proposal>();
+        for (var plant : plants) {
+            var devices = new HashMap<String, Object>();
+            for (var key : plant.bindings.keySet()) {
+                var site = plant.plan.sites.get(key);
+                if (site.device().kind() == InterlockingPlan.Kind.TERMINAL) {
+                    var terminal = new InterstationTerminal();
+                    terminal.setId(UUID.fromString(key));
+                    devices.put(key, terminal);
+                } else {
+                    assertEquals(InterlockingPlan.Kind.TRACK, site.device().kind());
+                    devices.put(key, new TrackCircuitSegment(UUID.randomUUID()));
+                }
+            }
+            proposals.add(plant.field.proposal(devices, plant.bindings.keySet()));
+        }
+        network.reconcile(proposals);
+        for (var plant : plants) {
+            assertTrue(plant.field.control.granted(), () -> plant.field.control.conflict().toString());
+            assertTrue(plant.field.missing.isEmpty());
+        }
     }
 
     private static void stepPlants(long tick, List<RelayPlant> plants) {

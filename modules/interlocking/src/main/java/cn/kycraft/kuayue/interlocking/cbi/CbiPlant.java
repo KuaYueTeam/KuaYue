@@ -12,7 +12,6 @@ import cn.kycraft.kuayue.interlocking.design.StandardPorts.PortBindingDescriptor
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.StandardPortId;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.StationTelemetrySnapshot;
 
-import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
 
 import java.util.*;
@@ -57,8 +56,8 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
     public final String dimension;
     public final CbiPlan plan;
     public final CbiRuntimeEngine engine;
-    public final CbiField field = new CbiField();
-    private final Set<BlockPos> linkedFrames = new LinkedHashSet<>();
+    public final CbiField field;
+    boolean commissioned;
     private final Map<String, ChannelKey> readChannels = new LinkedHashMap<>();
     private boolean fieldConnected;
     private boolean saveDirty = true;
@@ -68,6 +67,7 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
         this.dimension = Objects.requireNonNull(dimension, "dimension");
         this.plan = Objects.requireNonNull(plan, "plan");
         this.engine = new CbiRuntimeEngine(id, plan);
+        this.field = new CbiField(id, engine);
         rebuildExchangeSlots();
     }
 
@@ -108,38 +108,13 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
         return ChannelKey.device(dimension, busKey, pin);
     }
 
-    public void setLinkedFrames(Collection<BlockPos> frames) {
-        linkedFrames.clear();
-        if (frames != null) {
-            for (var p : frames) if (p != null) linkedFrames.add(p.immutable());
-        }
-        fieldConnected = !linkedFrames.isEmpty();
-        saveDirty = true;
-    }
-
-    public void addLinkedFrame(BlockPos pos) {
-        if (pos != null && linkedFrames.add(pos.immutable())) {
-            fieldConnected = true;
-            saveDirty = true;
-        }
-    }
-
-    public void removeLinkedFrame(BlockPos pos) {
-        if (pos != null && linkedFrames.remove(pos)) {
-            fieldConnected = !linkedFrames.isEmpty();
-            saveDirty = true;
-        }
-    }
-
-    public Set<BlockPos> linkedFrames() {
-        return Collections.unmodifiableSet(linkedFrames);
-    }
-
     public boolean fieldConnected() {
-        return fieldConnected;
+        return fieldConnected && field.control.granted() && field.conflict().isEmpty();
     }
 
+    /** Contact continuity is live state. A restored cable alone never grants output authority. */
     public void setFieldConnected(boolean connected) {
+        if (fieldConnected && !connected) engine.clearFieldInputs();
         this.fieldConnected = connected;
     }
 
@@ -150,12 +125,12 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
     // ---- Three-phase tick lifecycle ----
 
     public void prepare(long now) {
-        field.sampleInto(engine, fieldConnected);
+        field.sampleInto(engine, hostOnline());
     }
 
     public void finishTick(long now) {
         engine.tick();
-        field.publishFrom(engine, fieldConnected);
+        field.publishFrom(engine, hostOnline());
     }
 
     // ---- RelayExchange.Endpoint (coupling to standalone 64D B1 cabinet) ----
@@ -170,8 +145,10 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
 
     @Override
     public List<WriteContribution> collectExternalWrites() {
+        if (!hostOnline()) return List.of();
         var writes = new ArrayList<WriteContribution>();
         for (var bg : plan.table().blockGates().values()) {
+            if (!field.control.hasContact(CbiField.busContact(bg.gateId()))) continue;
             var st = engine.blockGate(bg.gateId()).orElse(null);
             if (st == null) continue;
             String key = blockBusKey(bg.gateId(), bg.terminalId());
@@ -268,7 +245,7 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
 
     @Override
     public boolean hostOnline() {
-        return engine.hostOnline() && fieldConnected;
+        return engine.hostOnline() && fieldConnected();
     }
 
     @Override
@@ -334,8 +311,8 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
         root.putString("Dimension", dimension);
         root.put("Plan", CbiPlanCodec.encodeTag(plan));
         root.put("Engine", engine.save());
-        var frames = new LongArrayTag(linkedFrames.stream().mapToLong(BlockPos::asLong).toArray());
-        root.put("Frames", frames);
+        root.putBoolean("Commissioned", commissioned);
+        if (!commissioned) field.conflict().ifPresent(key -> root.putString("Rejected", key));
         saveDirty = false;
         return root;
     }
@@ -348,11 +325,9 @@ public final class CbiPlant implements RelayExchange.Endpoint, InterlockingHostE
         if (root.contains("Engine", Tag.TAG_COMPOUND)) {
             plant.engine.load(root.getCompound("Engine"));
         }
-        var frames = new ArrayList<BlockPos>();
-        for (long raw : root.getLongArray("Frames")) {
-            frames.add(BlockPos.of(raw));
-        }
-        plant.setLinkedFrames(frames);
+        plant.commissioned = root.getBoolean("Commissioned");
+        if (!plant.commissioned && root.contains("Rejected", Tag.TAG_STRING))
+            plant.field.reject(root.getString("Rejected"));
         plant.saveDirty = false;
         return plant;
     }

@@ -28,7 +28,6 @@ final class DmisTracker {
         int count;
         Path advised;
         String lastBody = "";
-        boolean advisedThrough;
         String stockId = "", address = "";
         transient boolean watching;
         transient Path closing;
@@ -224,6 +223,28 @@ final class DmisTracker {
                                                                 && s.unlocking() == Value.OFF));
     }
 
+    /** OFF means still locked. UNKNOWN includes loss of detection and actual train movement. */
+    private Value unusedAndReleased(StationTelemetrySnapshot snap, Path path) {
+        boolean released = true;
+        for (String id : path.throat()) {
+            var sec = snap.sections().stream()
+                    .filter(s -> diagram.area().equals(s.area()) && id.equals(s.sectionId()))
+                    .findFirst().orElse(null);
+            if (sec == null || !sec.online() || sec.valid() != Value.ON
+                    || sec.occupied() != Value.OFF || sec.locked() == Value.UNKNOWN
+                    || sec.unlocking() == Value.UNKNOWN) return Value.UNKNOWN;
+            if (sec.locked() != Value.OFF || sec.unlocking() != Value.OFF) released = false;
+        }
+        return Value.of(released);
+    }
+
+    private boolean exitCancelled(StationTelemetrySnapshot snap, Path exit) {
+        return snap.signals().stream().anyMatch(s -> diagram.area().equals(s.area())
+                        && exit.signal().equals(s.signalId()) && s.online()
+                        && s.valid() == Value.ON && s.open() == Value.OFF && s.aspects().contains("H"))
+                && unusedAndReleased(snap, exit) == Value.ON;
+    }
+
     boolean advise(
             StationTelemetrySnapshot snap,
             long tick,
@@ -256,30 +277,11 @@ final class DmisTracker {
             }
             if (row.closing != null) {
                 var route = row.closing;
-                boolean released = true;
-                for (var id : route.throat()) {
-                    var sec =
-                            snap.sections().stream()
-                                    .filter(
-                                            s ->
-                                                    diagram.area().equals(s.area())
-                                                            && id.equals(s.sectionId()))
-                                    .findFirst()
-                                    .orElse(null);
-                    if (sec == null
-                            || !sec.online()
-                            || sec.valid() != Value.ON
-                            || sec.occupied() != Value.OFF
-                            || sec.locked() == Value.UNKNOWN
-                            || sec.unlocking() == Value.UNKNOWN) {
-                        row.closing = null;
-                        break;
-                    }
-                    if (sec.locked() != Value.OFF || sec.unlocking() != Value.OFF) released = false;
-                }
-                if (row.moving != null || !row.window.equals(route.from()) || row.candidate != null)
+                var released = unusedAndReleased(snap, route);
+                if (released == Value.UNKNOWN || row.moving != null
+                        || !row.window.equals(route.from()) || row.candidate != null)
                     row.closing = null;
-                if (row.closing != null && released) {
+                if (row.closing != null && released == Value.ON) {
                     var address = target.apply(row.number);
                     if (!address.isEmpty() && address.equals(row.address)) {
                         boolean entry = diagram.window(route.from()).gate();
@@ -371,16 +373,19 @@ final class DmisTracker {
                                     + "  "
                                     + String.join("/", signal.aspects())
                                     + "\n请以地面信号为准";
-            if (body.isBlank()
-                    || path.equals(row.advised)
-                            && (body.equals(row.lastBody) || row.advisedThrough && !through))
-                continue;
+            if (body.isBlank() || path.equals(row.advised) && body.equals(row.lastBody)) continue;
+            if (path.equals(row.advised) && row.throughExit != null && !through) {
+                // Loss of an exit indication alone is not proof of cancellation. Correct a
+                // through notice only while the original entry is still proved, to the same cab.
+                if (!exitCancelled(snap, row.throughExit)
+                        || row.address.isEmpty() || !row.address.equals(target.apply(row.number)))
+                    continue;
+            }
             if (send.test(row.number, body)) {
                 row.address = target.apply(row.number);
                 row.watching = true;
-                if (through && body.contains("通过")) row.throughExit = exits.getFirst();
+                row.throughExit = through && body.contains("通过") ? exits.getFirst() : null;
                 row.lastBody = body;
-                row.advisedThrough = through;
                 row.advised = path;
                 row.nextAttempt = 0;
                 dirty = true;

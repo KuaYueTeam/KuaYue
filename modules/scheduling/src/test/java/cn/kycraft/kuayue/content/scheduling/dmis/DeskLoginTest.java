@@ -17,12 +17,17 @@ import java.util.function.Supplier;
 
 class DeskLoginTest {
     static final class MutableComputer implements Workstation {
-        final UUID disk = UUID.randomUUID();
+        final UUID disk;
         final BlockPos pos;
         List<ServerRacks.Rack> racks;
         UUID selected;
 
         MutableComputer(BlockPos pos, List<ServerRacks.Rack> racks, UUID selected) {
+            this(pos, racks, selected, UUID.randomUUID());
+        }
+
+        MutableComputer(BlockPos pos, List<ServerRacks.Rack> racks, UUID selected, UUID disk) {
+            this.disk = disk;
             this.pos = pos;
             this.racks = racks;
             this.selected = selected;
@@ -352,8 +357,10 @@ class DeskLoginTest {
             assertTrue(WiredStations.needsChoice(pendingPc));
             assertSame(rackB, WiredStations.resolveRack(pendingTerminal, pendingPc, rackB.id(), racks));
             var migrated = stations.open(racks, rackB, pendingPc, List.of(pendingBoard), 2000L);
+            assertSame(pendingTerminal, migrated);
             assertEquals(rackB.id(), migrated.cabinet);
-            assertTrue(migrated.waiting.isEmpty());
+            assertEquals(1, migrated.waiting.size());
+            assertSame(pending, migrated.waiting.get("ev-2"));
 
             // Also verify manual removal of an orphaned terminal from DMIS Maint on another rack.
             var orphanPc = new MutableComputer(new BlockPos(8, 64, 2), List.of(rackB), rackB.id());

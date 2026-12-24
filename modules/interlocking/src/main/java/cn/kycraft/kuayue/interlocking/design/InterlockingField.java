@@ -1,35 +1,19 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
-import static cn.kycraft.kuayue.interlocking.signal.SignalModule.*;
 
-import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.signal.*;
-import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounter;
 import cn.kycraft.kuayue.interlocking.signal.circuit.*;
-import cn.kycraft.kuayue.interlocking.signal.line.InterstationTerminal;
 import cn.kycraft.kuayue.interlocking.signal.turnout.*;
-import cn.kycraft.kuayue.interlocking.survey.*;
-
-import cn.kycraft.lattice.Lattice;
-import cn.kycraft.lattice.create.content.train.graph.RailwayManager;
-
-import com.simibubi.create.Create;
-import com.simibubi.create.content.trains.graph.EdgePointType;
-import com.simibubi.create.content.trains.signal.TrackEdgePoint;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.phys.Vec3;
-
-import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.function.BiConsumer;
-import java.util.function.Function;
 
 /**
- * Shared physical field layer reused by both 6502 ({@link RelayPlant} via {@link RelayField}) and
- * future pure CBI ({@code CbiPlant}). Deliberately carries no cross-interlocking ownership lock.
+ * Physical 6502 device I/O. Both field adapters share the same physical identity rules and
+ * register their outputs with {@link FieldControl} before driving them.
  */
 final class InterlockingField {
     static final String LOST = "信号线有些松动，请检查设备是否存在或连接是否紧密";
@@ -39,7 +23,7 @@ final class InterlockingField {
     final Map<String, Object> bound = new HashMap<>();
     final Map<String, Map<String, Integer>> brightness = new HashMap<>();
     final Set<String> missing = new HashSet<>();
-    boolean rescan = true, lightChanged;
+    boolean lightChanged;
 
     static boolean ok(int percent) {
         return percent >= 30;
@@ -47,160 +31,6 @@ final class InterlockingField {
 
     static int level(int old, boolean lit) {
         return lit ? Math.min(100, old + 15) : Math.max(0, old - 15);
-    }
-
-    record Site(
-            TrackEdgePoint point, SurveyRails.Point position, boolean forward, Vec3 a, Vec3 b) {}
-
-    static class Index {
-        final List<Site> sites = new ArrayList<>();
-        final Map<UUID, TrackCircuitSegment> segments = new HashMap<>();
-        final Map<UUID, Site> insulators = new HashMap<>();
-        final Map<UUID, Set<UUID>> joints = new HashMap<>();
-
-        Index(String dimension) {
-            var data = Lattice.getBean(RailwayManager.class).getData();
-            if (data != null)
-                for (var segment : data.getSegments(INSULATOR_SEGMENT_ID))
-                    if (segment instanceof TrackCircuitSegment s) segments.put(s.id(), s);
-            for (var graph : Create.RAILWAYS.trackNetworks.values()) {
-                for (EdgePointType<? extends TrackEdgePoint> type :
-                        List.of(
-                                STATION_ENTRY.getEdgePoint().getEntry(),
-                                STATION_EXIT.getEdgePoint().getEntry(),
-                                SHUNT_SIGNAL.getEdgePoint().getEntry(),
-                                PASSING_SIGNAL.getEdgePoint().getEntry(),
-                                INSULATOR.getEdgePoint().getEntry(),
-                                TERMINAL.getEntry(),
-                                LOGICAL_TURNOUT.getEdgePoint().getEntry())) {
-                    for (var point : graph.getPoints(type)) {
-                        if (point instanceof LogicalTurnout t && !t.linked(graph)) continue;
-                        var nodes = point.edgeLocation.map(graph::locateNode);
-                        if (nodes.getFirst() == null || nodes.getSecond() == null) continue;
-                        var edge = graph.getConnection(nodes);
-                        if (edge == null
-                                || edge.isInterDimensional()
-                                || !edge.node1
-                                        .getLocation()
-                                        .dimension
-                                        .location()
-                                        .toString()
-                                        .equals(dimension)) continue;
-                        sites.add(
-                                new Site(
-                                        point,
-                                        CreateSurveyRails.point(edge, point.getLocationOn(edge)),
-                                        point.isPrimary(edge.node2)
-                                                == CreateSurveyRails.positive(edge),
-                                        edge.node1.getLocation().getLocation(),
-                                        edge.node2.getLocation().getLocation()));
-                        if (point instanceof TrackInsulator)
-                            insulators.put(point.id, sites.getLast());
-                        if (point instanceof TrackInsulator joint)
-                            for (boolean side : List.of(true, false)) {
-                                var id = joint.getGroupId(side);
-                                if (id != null)
-                                    joints.computeIfAbsent(id, x -> new HashSet<>()).add(point.id);
-                            }
-                    }
-                }
-            }
-        }
-    }
-
-    static Object resolve(
-            String key,
-            RelayPlan.Site siteDefinition,
-            Function<String, RelayPlan.Site> lookup,
-            Index index) {
-        if (siteDefinition == null) return null;
-        var d = siteDefinition.device();
-        if (d.kind() == InterlockingPlan.Kind.TRACK) {
-            var ids = new HashSet<UUID>();
-            UUID segment = null;
-            for (var end : siteDefinition.ends()) {
-                var joint = resolve(end.joint(), lookup.apply(end.joint()), lookup, index);
-                if (!(joint instanceof TrackInsulator t)) return null;
-                var site = index.insulators.get(t.id);
-                UUID group = t.getGroupId(end.increasing() == site.forward());
-                if (group == null || segment != null && !segment.equals(group)) return null;
-                segment = group;
-                ids.add(t.id);
-            }
-            if (segment == null || !ids.equals(index.joints.get(segment))) return null;
-            return index.segments.get(segment);
-        }
-        var gate = siteDefinition.gate();
-        var pos = d.point();
-        if (pos == null) return null;
-        Object found = null;
-        for (var site : index.sites) {
-            var tep = site.point();
-            boolean exact = site.position.xyz().distanceToSqr(pos) < 1e-6;
-            if (gate != null) {
-                if (!(tep instanceof ConfiguredSignal signal)
-                        || !exact
-                        || gate.forward() != site.forward) continue;
-                var expected =
-                        switch (gate.kind()) {
-                            case ENTRY -> STATION_ENTRY.getEdgePoint().getEntry();
-                            case EXIT -> STATION_EXIT.getEdgePoint().getEntry();
-                            case SHUNT -> SHUNT_SIGNAL.getEdgePoint().getEntry();
-                            default -> PASSING_SIGNAL.getEdgePoint().getEntry();
-                        };
-                if (tep.getType() != expected
-                        || !gate.point().address().isEmpty()
-                                && !gate.point().address().equals(site.position.address()))
-                    continue;
-                if (gate.configuration() != null
-                        && !gate.configuration().equals(signal.configuration())) continue;
-            } else if (d.kind() == InterlockingPlan.Kind.POINTS) {
-                if (!(tep instanceof LogicalTurnout t)
-                        || !t.active()
-                        || t.site.getLocation().distanceToSqr(pos) > 1e-6) continue;
-                var drive = t.drive(siteDefinition.machineSlot());
-                if (drive == null) continue;
-                if (found != null) return null;
-                found = drive;
-                continue;
-            } else if (d.kind() == InterlockingPlan.Kind.TERMINAL) {
-                if (!exact
-                        || !(tep instanceof InterstationTerminal)
-                        || !tep.id.toString().equals(key)) continue;
-            } else if (d.kind() == InterlockingPlan.Kind.AXLE_COUNTER) {
-                if (!(tep instanceof AxleCounter) || !exact) continue;
-                var mark = siteDefinition.joint();
-                if (mark != null
-                        && !mark.address().isEmpty()
-                        && !mark.address().equals(site.position.address())) continue;
-            } else {
-                if (!(tep instanceof TrackInsulator) || !exact) continue;
-                var mark = siteDefinition.joint();
-                if (mark != null
-                        && !mark.address().isEmpty()
-                        && !mark.address().equals(site.position.address())) continue;
-            }
-            if (found != null) return null;
-            found = tep;
-        }
-        return found;
-    }
-
-    @Nullable
-    static UUID physicalId(Object obj) {
-        if (obj instanceof TrackEdgePoint p) return p.id;
-        if (obj instanceof LogicalTurnout.Drive d) return d.group().id;
-        if (obj instanceof TrackCircuitSegment s) return s.id();
-        return null;
-    }
-
-    Set<UUID> boundPhysicalIds() {
-        var ids = new HashSet<UUID>();
-        for (var obj : bound.values()) {
-            UUID pid = physicalId(obj);
-            if (pid != null) ids.add(pid);
-        }
-        return ids;
     }
 
     boolean rebindKey(String key, Object value) {
@@ -228,10 +58,8 @@ final class InterlockingField {
         changing.remove(key);
         flashing.remove(key);
         feeds.remove(key);
-        Object old = bound.remove(key);
-        if (old instanceof ConfiguredSignal s) s.levels(Map.of());
-        if (old instanceof LogicalTurnout.Drive t) t.motor.command(0);
-        if (old instanceof TrackCircuitSegment t) t.codes(Map.of());
+        // Only the field control connection may reset an output during transfer.
+        bound.remove(key);
     }
 
     void restoreSignalSnapshot(

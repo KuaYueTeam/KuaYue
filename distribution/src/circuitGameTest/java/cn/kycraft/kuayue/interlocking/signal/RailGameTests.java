@@ -24,7 +24,9 @@ public class RailGameTests {
             event.register(cn.kycraft.kuayue.driving.WorkspaceMenuGameTest.class);
             return;
         }
-        if ("1".equals(System.getenv("KUAYUE_TURNOUT_TESTS"))) {
+        boolean interlocking = "1".equals(System.getenv("KUAYUE_INTERLOCKING_TESTS"));
+        if (interlocking || "1".equals(System.getenv("KUAYUE_TURNOUT_TESTS"))) {
+            if (interlocking) event.register(TerminalGameTest.class);
             event.register(cn.kycraft.kuayue.interlocking.design.QingheTurnoutGameTest.class);
             event.register(
                     cn.kycraft.kuayue.interlocking.signal.turnout.TurnoutGroupGameTest.class);

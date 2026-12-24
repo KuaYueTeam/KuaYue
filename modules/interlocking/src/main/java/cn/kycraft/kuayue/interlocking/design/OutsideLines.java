@@ -109,6 +109,8 @@ final class OutsideLines {
             for (var site : p.plan.outsidePorts) {
                 var profile = site.profile();
                 var wiring = site.gate().terminal();
+                // A drawing or an unwired spare cannot occupy the operating cabinet's line.
+                if (!p.bindings.containsKey(wiring.id().toString())) continue;
                 var axle =
                         p.plan.axleBindings.stream()
                                 .filter(x -> x.deviceId().equals(wiring.id().toString()))

@@ -353,8 +353,27 @@ public final class DispatchPlan {
             String dispatcher,
             String train,
             String engine,
-            boolean work) {
-        /** Editable plans cannot carry acknowledgements across changes of recipient or content. */
+            boolean work,
+            UUID id) {
+        /** Create a separately issued order, even when its number and text repeat on another day. */
+        public Order(
+                int number,
+                String type,
+                String text,
+                List<String> receivers,
+                String dispatcher,
+                String train,
+                String engine,
+                boolean work) {
+            this(number, type, text, receivers, dispatcher, train, engine, work, UUID.randomUUID());
+        }
+
+        /** Keep the issuance identity while editing; a changed payload still needs fresh receipts. */
+        public Order withId(UUID id) {
+            return new Order(number, type, text, receivers, dispatcher, train, engine, work, id);
+        }
+
+        /** Identity and contents together identify a delivery and its acknowledgement. */
         public java.util.UUID revision() {
             return java.util.UUID.nameUUIDFromBytes(
                     ORDER_JSON.toJson(this).getBytes(java.nio.charset.StandardCharsets.UTF_8));

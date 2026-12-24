@@ -15,10 +15,14 @@ import net.minecraft.sounds.SoundSource;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Radio actions, configuration and synchronization belong to this item. */
 public final class CirInstrument implements InstrumentRuntime {
     private static final Gson JSON = new Gson();
+    // A menu may outlive an inventory reload. Never reuse an epoch from a prior runtime,
+    // even if the same item snapshot is loaded twice during one server session.
+    private static final AtomicLong EPOCHS = new AtomicLong();
     private final CirSession session;
     private final UUID id;
     private final Set<ServerPlayer> observers = new HashSet<>();
@@ -26,7 +30,7 @@ public final class CirInstrument implements InstrumentRuntime {
     private ServerLevel level;
     private BlockPos position;
     private long lastTick;
-    private long epoch;
+    private long epoch = EPOCHS.incrementAndGet();
     private boolean persistenceDirty;
 
     public CirInstrument(UUID id, CompoundTag data) {
@@ -83,7 +87,7 @@ public final class CirInstrument implements InstrumentRuntime {
                                                     && (position == null
                                                             || server.hasChunkAt(position)),
                                     session.channel());
-            if (port != null) RadioDispatch.receive(port, this::receive);
+            if (port != null) RadioDispatch.receive(port, this::receive, session::retains);
         }
         session.network(port);
     }
@@ -93,7 +97,7 @@ public final class CirInstrument implements InstrumentRuntime {
         if (!session.receive(doc)) return false;
         if (!observers.isEmpty()) session.present();
         persistenceDirty = true;
-        epoch++;
+        epoch = EPOCHS.incrementAndGet();
         for (var player : observers) {
             player.displayClientMessage(
                     Component.literal(
@@ -116,7 +120,7 @@ public final class CirInstrument implements InstrumentRuntime {
         observers.add(player);
         if (session.present()) {
             persistenceDirty = true;
-            epoch++;
+            epoch = EPOCHS.incrementAndGet();
         }
     }
 
@@ -162,7 +166,8 @@ public final class CirInstrument implements InstrumentRuntime {
         if (level != null) update(level, position);
         if (!observers.isEmpty()) session.present();
         persistenceDirty = true;
-        if (!before.equals(interactionContext()) || action.equals("confirm")) epoch++;
+        if (!before.equals(interactionContext()) || action.equals("confirm"))
+            epoch = EPOCHS.incrementAndGet();
     }
 
     @Override

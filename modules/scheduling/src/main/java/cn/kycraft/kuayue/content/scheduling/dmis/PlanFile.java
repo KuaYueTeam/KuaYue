@@ -57,6 +57,7 @@ public final class PlanFile {
             if (data.length > MAX) throw new IllegalArgumentException();
             var d = Objects.requireNonNull(JSON.fromJson(new String(data, UTF_8), DispatchPlan.class));
             Objects.requireNonNull(d.date);
+            normalizeOrders(d);
             Objects.requireNonNull(d.section);
             Objects.requireNonNull(d.sites);
             for (var site : d.sites) {
@@ -166,6 +167,7 @@ public final class PlanFile {
                 if (a.count() < 1 || a.count() > 9999) throw new IllegalArgumentException();
             }
             for (var order : d.orders) {
+                Objects.requireNonNull(order.id());
                 Objects.requireNonNull(order.text());
                 Objects.requireNonNull(order.type());
                 List.copyOf(order.receivers());
@@ -183,6 +185,17 @@ public final class PlanFile {
             return d;
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("阶段计划数据无效", e);
+        }
+    }
+
+    /** Give pre-ID orders stable, day-scoped identities without changing their other fields. */
+    static void normalizeOrders(DispatchPlan plan) {
+        for (int i = 0; i < plan.orders.size(); i++) {
+            var order = plan.orders.get(i);
+            if (order != null && order.id() == null) {
+                var source = plan.date + "/" + i + "/" + JSON.toJson(order);
+                plan.orders.set(i, order.withId(UUID.nameUUIDFromBytes(source.getBytes(UTF_8))));
+            }
         }
     }
 }

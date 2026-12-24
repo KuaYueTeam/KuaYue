@@ -23,6 +23,7 @@ final class RelayWorld extends SavedData {
     private final Map<UUID, CompoundTag> archived = new LinkedHashMap<>();
     private final List<CompoundTag> rejected = new ArrayList<>();
 
+    final FieldControl control = new FieldControl();
     final WireIndex wires = new WireIndex();
 
     private final OutsideLines outsideLines = new OutsideLines();
@@ -113,15 +114,10 @@ final class RelayWorld extends SavedData {
             var world = get(level);
             long now = level.getGameTime();
             if (now % 200 == 0) world.archiveUnplaced();
-            RelayField.Index index = null;
+            FieldControl.refresh(level, now);
             var active = new ArrayList<RelayPlant>();
             for (var p : world.plants.values()) {
                 if (p.units.isEmpty()) continue;
-                if (!p.bindings.isEmpty()
-                        && (p.field.rescan || (!p.field.missing.isEmpty() && now % 200 == 0))) {
-                    if (index == null) index = new RelayField.Index(p.dimension);
-                    p.field.rebind(index);
-                }
                 p.prepare(now);
                 active.add(p);
             }

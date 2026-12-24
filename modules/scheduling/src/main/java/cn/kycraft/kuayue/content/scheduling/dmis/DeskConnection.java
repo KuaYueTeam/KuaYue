@@ -52,6 +52,7 @@ public final class DeskConnection {
         public List<Batch> mail = List.of();
         public List<Visit> visits = List.of();
         public List<Event> events = List.of();
+        public int journalPage, journalPages = 1;
         public List<String> messages = List.of();
         public List<TerminalEntry> terminals = List.of();
         public Map<String, Neighbour> adjacent = Map.of();
@@ -72,6 +73,7 @@ public final class DeskConnection {
     private final LocalDate date;
     private long generation;
     private boolean duty;
+    private int journalPage;
     long revision = -1;
     private DispatchPlan plan;
 
@@ -217,6 +219,7 @@ public final class DeskConnection {
 
     boolean wired() {
         return (station == null || station == stations.local(pc))
+                && (station == null || station.pos.equals(pc.position()))
                 && pc.connected()
                 && rack.id().equals(pc.selectedRack())
                 && pc.racks().contains(rack)
@@ -230,6 +233,7 @@ public final class DeskConnection {
                 || station != null
                         && pc.connected()
                         && station == stations.local(pc)
+                        && station.pos.equals(pc.position())
                         && rack.id().equals(pc.selectedRack())
                         && ServerRacks.get(level).find(rack.id()) != null
                         && rack.permits(player.getUUID(), role);
@@ -362,36 +366,48 @@ public final class DeskConnection {
             office.events.forEach((k, ev) -> mergedEvents.put(ev.key.isEmpty() ? k : ev.key, ev));
             for (var ev : station.local) mergedEvents.put(ev.key, ev);
             for (var ev : station.waiting.values()) mergedEvents.put(ev.key, ev);
-            v.events =
-                    mergedEvents.values().stream()
-                            .sorted(
-                                    Comparator.comparingLong(
-                                                    (Event e) ->
-                                                            Math.max(
-                                                                    e.changed,
-                                                                    Math.max(
-                                                                            e.arrived, e.departed)))
-                                            .reversed())
-                            .limit(VIEW_LIMIT)
-                            .toList();
-
-            var eventKeys = new HashSet<String>();
-            for (var ev : v.events) eventKeys.add(ev.key);
+            var active = office.signed.values().stream()
+                    .filter(visit -> {
+                        var event = mergedEvents.get(visit.key());
+                        return event == null || event.left == 0;
+                    })
+                    .sorted(Comparator.comparingLong(
+                            (Visit visit) -> Math.max(visit.arr(), visit.dep())).reversed())
+                    .toList();
+            var activeKeys = new HashSet<String>();
+            active.forEach(visit -> activeKeys.add(visit.key()));
+            var historical = mergedEvents.values().stream()
+                    .filter(event -> !activeKeys.contains(event.key))
+                    .sorted(Comparator.comparingLong(
+                            (Event event) -> Math.max(event.changed,
+                                    Math.max(event.arrived, event.departed))).reversed())
+                    .toList();
+            v.journalPages = Math.max(1,
+                    (active.size() + historical.size() + VIEW_LIMIT - 1) / VIEW_LIMIT);
+            journalPage = Math.clamp(journalPage, 0, v.journalPages - 1);
+            v.journalPage = journalPage;
+            int first = journalPage * VIEW_LIMIT;
+            var activePage = active.stream().skip(first).limit(VIEW_LIMIT).toList();
+            int historyStart = Math.max(0, first - active.size());
+            var pageEvents = historical.stream().skip(historyStart)
+                    .limit(VIEW_LIMIT - activePage.size()).toList();
             var visits = new ArrayList<Visit>();
-            for (var visit : office.signed.values())
-                if (eventKeys.contains(visit.key()) && visits.size() < VIEW_LIMIT)
-                    visits.add(visit);
-            office.signed.values().stream()
-                    .filter(visit -> !eventKeys.contains(visit.key()))
-                    .sorted(
-                            Comparator.comparingLong(
-                                            (Visit visit) -> Math.max(visit.arr(), visit.dep()))
-                                    .reversed())
-                    .limit(Math.max(0, VIEW_LIMIT - visits.size()))
-                    .forEach(visits::add);
+            var events = new ArrayList<Event>();
+            visits.addAll(activePage);
+            for (var visit : activePage) {
+                var event = mergedEvents.get(visit.key());
+                if (event != null) events.add(event);
+            }
+            for (var event : pageEvents) {
+                events.add(event);
+                var visit = office.signed.get(event.key);
+                if (visit != null) visits.add(visit);
+            }
             v.visits = List.copyOf(visits);
+            v.events = List.copyOf(events);
 
-            var visibleKeys = new HashSet<>(eventKeys);
+            var visibleKeys = new HashSet<String>();
+            for (var ev : v.events) visibleKeys.add(ev.key);
             for (var visit : v.visits) visibleKeys.add(visit.key());
             var adj = new LinkedHashMap<String, Neighbour>();
             station.neighbours.forEach(
@@ -507,6 +523,20 @@ public final class DeskConnection {
 
     String command(String op, List<String> args, long expected) {
         var now = RailwayClock.millis();
+        if (app == STPC && op.equals("journal_page") && station != null
+                && station == stations.local(pc) && station.pos.equals(pc.position())
+                && pc.connected()) {
+            requireArgs(args, 1);
+            try {
+                int page = Integer.parseInt(args.getFirst());
+                if (page < 0 || page > 100000)
+                    throw new IllegalArgumentException("请核对历史页码");
+                journalPage = page;
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("请核对历史页码");
+            }
+            return "";
+        }
         if (app == STPC && op.equals("unbind") && valid()) {
             if (player.isSpectator()) throw new IllegalArgumentException("旁观者不能解绑终端");
             requireArgs(args, 0);
@@ -740,6 +770,27 @@ public final class DeskConnection {
                 throw new IllegalArgumentException("本站没有该车次");
         }
         e.key = key;
+        // The report form edits arrival/departure fields only. Keep telemetry that is
+        // not represented in the form, including the completion marker and stock ID.
+        Event previous = station.waiting.get(key);
+        if (previous == null)
+            for (var waiting : station.waiting.values())
+                if (waiting.key.equals(key)) {
+                    previous = waiting;
+                    break;
+                }
+        if (previous == null)
+            for (var local : station.local)
+                if (local.key.equals(key)) {
+                    previous = local;
+                    break;
+                }
+        if (previous == null) previous = office.events.get(key);
+        if (previous != null) {
+            e.entered = previous.entered;
+            e.left = previous.left;
+            e.stock = previous.stock;
+        }
         e.operator = user;
         e.changed = now;
         e.in = args.get(1).isBlank() ? "" : DispatchPlan.trainNumber(args.get(1));
@@ -748,8 +799,14 @@ public final class DeskConnection {
         if (args.get(3).length() > 32 || args.get(6).length() > 256)
             throw new IllegalArgumentException("股道或记事内容过长");
         e.track = args.get(3);
-        e.arrived = DispatchTime.report(args.get(4), now);
-        e.departed = DispatchTime.departure(args.get(5), now, e.arrived);
+        e.arrived = previous != null
+                        && args.get(4).equals(RailwayClock.displaySecond(previous.arrived))
+                ? previous.arrived
+                : DispatchTime.report(args.get(4), now);
+        e.departed = previous != null
+                        && args.get(5).equals(RailwayClock.displaySecond(previous.departed))
+                ? previous.departed
+                : DispatchTime.departure(args.get(5), now, e.arrived);
         e.through = e.arrived != 0 && e.arrived == e.departed;
         e.note = args.get(6);
         boolean send = Boolean.parseBoolean(args.get(7));

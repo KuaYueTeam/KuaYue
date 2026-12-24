@@ -3,6 +3,10 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlant.Kind;
 import static cn.kycraft.kuayue.interlocking.signal.SignalModule.*;
 
+import cn.kycraft.kuayue.interlocking.cbi.CbiEquipment;
+import cn.kycraft.kuayue.interlocking.cbi.CbiPlan;
+import cn.kycraft.kuayue.interlocking.cbi.CbiPlanCodec;
+import cn.kycraft.kuayue.interlocking.cbi.CbiWorld;
 import cn.kycraft.kuayue.interlocking.signal.*;
 import cn.kycraft.kuayue.interlocking.signal.circuit.*;
 import cn.kycraft.kuayue.interlocking.signal.turnout.*;
@@ -19,6 +23,7 @@ import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
@@ -37,8 +42,10 @@ public final class QingheTurnoutGameTest {
     private final List<String> log = new ArrayList<>();
     private RelayPlant plant;
     private RelayPlant.Unit desk;
+    private List<SwitchZones.SwitchZone> zones;
     private ConfiguredSignal x;
     private ServerLevel level;
+    private BlockPos contenderHost;
     private final Vec3 east = new Vec3(1, 0, 0), up = new Vec3(0, 1, 0);
 
     @PrefixGameTestTemplate(false)
@@ -56,6 +63,7 @@ public final class QingheTurnoutGameTest {
     private static void exercise(GameTestHelper helper, boolean disconnected) {
         var t = new QingheTurnoutGameTest();
         t.level = helper.getLevel();
+        t.contenderHost = helper.absolutePos(new BlockPos(6, 1, 1));
         try {
             t.run(disconnected);
             if (!disconnected) {
@@ -72,6 +80,10 @@ public final class QingheTurnoutGameTest {
                         Path.of(disconnected ? "qinghe-disconnected.tsv" : "qinghe-turnout.tsv"),
                         t.log);
             } catch (Exception ignored) {
+            }
+            if (t.plant != null) {
+                t.plant.field.control.close();
+                RelayWorld.get(t.level).plants.remove(t.plant.id);
             }
             Create.RAILWAYS.removeGraphAndGroup(t.graph);
         }
@@ -172,15 +184,15 @@ public final class QingheTurnoutGameTest {
 
     private void alarm() {
         var b = plant.plan.panels.getFirst();
-        String west = Td5Layout.elementId(b.area(), b.area(), "西咽喉 DSD");
-        String east = Td5Layout.elementId(b.area(), b.area(), "东咽喉 DSD");
-        String key = Td5Layout.elementId(b.area(), b.area(), "西咽喉 DSA");
+        String west = Td5Layout.elementId(b.area(), b.area(), zones.getFirst().id() + " DSD");
+        String east = Td5Layout.elementId(b.area(), b.area(), zones.getLast().id() + " DSD");
+        String key = Td5Layout.elementId(b.area(), b.area(), zones.getFirst().id() + " DSA");
         var chimes = new ArrayList<Integer>();
         for (int t = 1200; t < 1380; t++) {
             switch (t) {
                 case 1200, 1260 -> x.filaments.set("H", Filaments.Fault.MAIN);
                 case 1258, 1360 -> x.filaments.set("H", Filaments.Fault.NORMAL);
-                case 1334, 1370 -> press("西咽喉 DSA 切断断丝报警", t);
+                case 1334, 1370 -> press(b.elements().get(key).name(), t);
             }
             plant.tick(t);
             check(plant.sim.fault.isEmpty(), plant.sim.fault);
@@ -223,25 +235,7 @@ public final class QingheTurnoutGameTest {
         System.out.println("QINGHE trailing run-through, crank and facing derailment passed");
     }
 
-    private void run(boolean disconnected) throws Exception {
-        var file =
-                Path.of(
-                        "../../../modules/interlocking/src/test/resources/fixtures/qinghe/清河列车进路.nbt");
-        var source =
-                HistoricalDesignFixture.read(
-                        NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
-        var board =
-                Td5Layout.generate(
-                        source.sheets.getFirst(),
-                        source.plan,
-                        source.edits.names,
-                        source.edits.paired,
-                        null,
-                        java.util.Map.of());
-        source.edits.panels.put(board.area(), board);
-        var wired = new InterlockingProject(source.sheets, source.edits);
-        Td5Wiring.connect(wired, board);
-        var p = DesignFiles.decode(DesignFiles.encode(wired));
+    private void buildTrack(InterlockingProject p) {
         var sheet = p.sheets.getFirst().map();
         Create.RAILWAYS.putGraphWithDefaultGroup(graph);
         sheet.rails.forEach(this::track);
@@ -252,6 +246,12 @@ public final class QingheTurnoutGameTest {
                                     STATION_ENTRY.getEdgePoint().getEntry(), g.point(), g.forward())
                             : attach(
                                     STATION_EXIT.getEdgePoint().getEntry(), g.point(), g.forward());
+            if (g.terminal() != null) {
+                var terminal = TERMINAL.getEntry().create();
+                terminal.setId(g.terminal().id());
+                terminal.setLocation(signal.edgeLocation, signal.position);
+                graph.addPoint(TERMINAL.getEntry(), terminal);
+            }
             if (g.configuration() != null) signal.configuration(g.configuration());
             if (g.number().equals("X")) x = signal;
         }
@@ -267,8 +267,174 @@ public final class QingheTurnoutGameTest {
         }
         graph.tickPoints(true);
         graph.tickPoints(false);
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 600)
+    public static void qingheCbiReceive(GameTestHelper helper) throws Exception {
+        var t = new QingheTurnoutGameTest();
+        t.level = helper.getLevel();
+        t.contenderHost = helper.absolutePos(new BlockPos(6, 1, 1));
+        var host = helper.absolutePos(new BlockPos(1, 1, 1));
+        var frame = host.east();
+        try {
+            t.level.setBlockAndUpdate(host, CbiEquipment.BLOCK.defaultBlockState());
+            t.level.setBlockAndUpdate(frame, BuiltInRegistries.BLOCK
+                    .get(CbiEquipment.DISTRIBUTION_FRAME_ID).defaultBlockState());
+            t.runCbi(host, frame);
+            helper.succeed();
+        } finally {
+            CbiWorld.get(t.level).removeAt(host);
+            t.level.removeBlock(host, false);
+            t.level.removeBlock(frame, false);
+            Create.RAILWAYS.removeGraphAndGroup(t.graph);
+        }
+    }
+
+    private void exerciseContender(CbiPlan plan, int tick, Runnable firstStillSafe) {
+        var world = CbiWorld.get(level);
+        var other = contenderHost;
+        var frame = other.east();
+        check(world.plantAt(other) == null, "测试位置已有联锁机");
+        check(!CbiEquipment.CbiInterlockingBlockEntity.isDistributionFrame(level, frame),
+                "第二台测试分线盘位置已占用");
+        level.setBlockAndUpdate(other, CbiEquipment.BLOCK.defaultBlockState());
+        try {
+            var be = level.getBlockEntity(other);
+            check(be instanceof CbiEquipment.CbiInterlockingBlockEntity,
+                    "第二台不是联锁机实体");
+            var host = (CbiEquipment.CbiInterlockingBlockEntity) be;
+            check(host.activeFrames().isEmpty(), "第二台初始仍与分线盘邻接");
+            var second = world.install(level, other, plan);
+            check(world.plantAt(other) == second, "离线装机未保留第二台计划");
+            CbiWorld.tickLevel(level, tick);
+            check(!second.hostOnline(), "未接分线盘的第二台取得了输出");
+            firstStillSafe.run();
+
+            level.setBlockAndUpdate(frame, BuiltInRegistries.BLOCK
+                    .get(CbiEquipment.DISTRIBUTION_FRAME_ID).defaultBlockState());
+            check(host.activeFrames().contains(frame), "第二台未自动发现邻接分线盘");
+            CbiWorld.tickLevel(level, tick + 1);
+            check(!second.hostOnline() && second.field.conflict().isPresent(),
+                    "第二台接线冲突后仍在线 " + second.field.conflict());
+            firstStillSafe.run();
+
+            try {
+                world.install(level, other, plan);
+                throw new AssertionError("已有分线盘时重复装载接管了现场");
+            } catch (IllegalStateException expected) {
+                check(expected.getMessage().contains("现场"), expected.getMessage());
+            }
+            check(world.plantAt(other) == second, "拒绝装载后第二台计划被替换");
+            firstStillSafe.run();
+        } finally {
+            level.removeBlock(other, false);
+            level.removeBlock(frame, false);
+            world.removeAt(other);
+            CbiWorld.tickLevel(level, tick + 2);
+            firstStillSafe.run();
+        }
+    }
+
+    private void runCbi(BlockPos host, BlockPos frame) throws Exception {
+        var p = station();
+        buildTrack(p);
+        var plan = CbiPlanCodec.decodeBytes(CbiPlanCodec.encodeBytes(CbiPlan.compile(p, "清河")));
+        var route = plan.table().routes().values().stream()
+                .filter(r -> r.name().equals("接车 X → S3")).findFirst().orElseThrow();
+        var cbi = CbiWorld.get(level).install(level, host, plan);
+        var console = UUID.randomUUID();
+        var car = carriage(graph, rails.get("WS_9"), 44);
+        var bogey = new BogeyCircuitConnectorDevice(TrainDeviceManager.getManager(car.train));
+        var index = new FieldIndex(plan.dimension());
+        var motor = drives.get("17").rootDrive().motor;
+        var start = route.startPort().signalId();
+        int opened = -1;
+        boolean moved = false, entered = false, stopped = false;
+        for (int tick = 0; tick < 500; tick++) {
+            graph.tickPoints(true);
+            index.segments.values().forEach(TrackCircuitSegment::onEarlyGlobalTick);
+            bogey.earlyTick(level);
+            if (opened >= 0 && tick > opened + 20 && !entered) {
+                car.travel(level, graph, 1, null, null, 3);
+                LogicalTurnout.finishTravel();
+                check(!car.blocked && !car.train.derailed, "CBI 接车轮对受阻");
+            }
+            bogey.tick(level);
+            if (tick == 70 || tick == 105) {
+                var port = tick == 70 ? route.startPort() : route.terminalPort();
+                check(cbi.pressPort(console, port, tick, false).accepted(), "CBI 操表拒绝 " + port);
+            }
+            CbiWorld.tickLevel(level, tick);
+            graph.tickPoints(false);
+            check(cbi.hostOnline() && cbi.field.missing().isEmpty(), "CBI 失联 " + cbi.field.missing());
+            if (motor.moving()) moved = true;
+            var proof = cbi.engine.signalFeedbackValue(start);
+            if (opened < 0 && proof.hasOpenAspectProof()) {
+                check(x.levels().getOrDefault("U1", 0) >= 30 && x.levels().getOrDefault("U2", 0) >= 30,
+                        "CBI X 缺双黄实际灯位");
+                check(moved && motor.locked() && motor.proof() == TurnoutLogic.Position.REVERSE,
+                        "CBI 未锁闭 17 号岔");
+                exerciseContender(plan, tick, () -> {
+                    check(cbi.hostOnline(), "第一台因冲突离线");
+                    check(cbi.engine.isSectionLocked(route.sections().getFirst()),
+                            "第二台改变第一台区段锁闭");
+                    check(motor.locked() && x.levels().getOrDefault("U1", 0) >= 30
+                                    && x.levels().getOrDefault("U2", 0) >= 30,
+                            "第二台清掉第一台开灯或道岔锁闭");
+                });
+                opened = tick;
+            }
+            if (opened >= 0 && cbi.engine.sectionOccupiedValue(route.sections().getFirst())
+                    == LogicGraph.Value.ON) {
+                check(!TrainSignalCollector.collectOccupiedSegments(car.train).isEmpty(),
+                        "CBI 缺少轮对占用");
+                entered = true;
+                if (proof.hasRedOrBlueProof() && x.levels().getOrDefault("H", 0) >= 30) {
+                    stopped = true;
+                    break;
+                }
+            }
+        }
+        check(opened >= 0, "CBI 未开放 " + cbi.engine.lastReason() + " " + x.levels());
+        check(entered && stopped, "CBI 压入未关闭 " + x.levels());
+        check(cbi.engine.isSectionLocked(route.sections().getFirst()), "CBI 车下解锁");
+        System.out.println("QINGHE CBI X -> S3, 17 locked, UU at " + opened + ", wheel shunt -> H");
+    }
+
+    private static InterlockingProject station() throws Exception {
+        var file =
+                Path.of(
+                        "../../../modules/interlocking/src/test/resources/fixtures/qinghe/清河列车进路.nbt");
+        var source =
+                HistoricalDesignFixture.read(
+                        NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
+        HistoricalSurveyFixture.wireEntries(source.sheets.getFirst());
+        // Retain the survey and the numbered machines, then generate current wiring.
+        var p = new InterlockingProject(source.sheets, new InterlockingProject.Edits());
+        for (var id : p.plan.of(InterlockingPlan.Kind.POINTS))
+            p.edits.names.put(id, source.name(id));
+        for (var end : p.station.ends.values()) {
+            p.station.configure(end.gate(), new StationDesign.Profile(
+                    StationDesign.LineLayout.DOUBLE,
+                    end.use() == StationDesign.Use.UNKNOWN ? StationDesign.Use.BOTH : end.use(),
+                    StationDesign.BlockEquipment.AUTO_FOUR, StationDesign.Detection.TRACK_CIRCUIT,
+                    StationDesign.BlockMode.AUTOMATIC, true, false));
+        }
+        p.rebuild();
+        return p;
+    }
+
+    private void run(boolean disconnected) throws Exception {
+        var wired = Station6502.generate(station(),
+                TemplateLibrary.builtin(level.getServer().getResourceManager()).values()).project();
+        var p = DesignFiles.decode(DesignFiles.encode(wired));
+        var board = p.edits.panels.values().iterator().next();
+        zones = SwitchZones.decompose(p.plan, board.area());
+        buildTrack(p);
         var plan = new RelayPlan(p);
         plant = new RelayPlant(UUID.randomUUID(), "清河", "minecraft:overworld", plan);
+        RelayWorld.get(level).plants.put(plant.id, plant);
         desk =
                 plant.install(
                         Kind.DESK,
@@ -286,13 +452,11 @@ public final class QingheTurnoutGameTest {
         plant.link(prev, frame, false);
         plant.sim.installed.set(0, plan.list.size());
         for (var key : plan.terminals) plant.bind(frame, key);
-        var index = new RelayField.Index(plant.dimension);
-        plant.field.rebind(index);
+        var index = new FieldIndex(plant.dimension);
+        plant.field.rebind(index, FieldControl.get(level));
         System.out.println(
                 "QINGHE drives "
                         + drives.keySet()
-                        + " field "
-                        + index.sites.size()
                         + " sections "
                         + index.segments.size()
                         + " relays "
@@ -322,17 +486,19 @@ public final class QingheTurnoutGameTest {
             if (disconnected && t == 50)
                 graph.removePoint(LogicalTurnout.type(), drives.get("11").id);
             if (plant.field.rescan || t % 20 == 0)
-                plant.field.rebind(index = new RelayField.Index(plant.dimension));
+                plant.field.rebind(
+                        index = new FieldIndex(plant.dimension), FieldControl.get(level));
             graph.tickPoints(true);
             String button = t == 70 ? "X LA" : t == 105 ? "S3 LA" : "";
             if (!button.isEmpty()) press(button, t);
+            index.segments.values().forEach(TrackCircuitSegment::onEarlyGlobalTick);
+            collector.earlyTick(level);
             if (green >= 0 && t > green + 20 && a.getPosition(graph).x < 660) {
                 car.travel(level, graph, 1, null, null, 3);
                 LogicalTurnout.finishTravel();
                 check(!car.blocked && !train.derailed, "轮对受阻 " + a.getPosition(graph));
             }
-            index.segments.values().forEach(TrackCircuitSegment::onEarlyGlobalTick);
-            collector.earlyTick(level);
+            collector.tick(level);
             plant.tick(t);
             graph.tickPoints(false);
             check(plant.sim.fault.isEmpty(), plant.sim.fault);
@@ -353,6 +519,13 @@ public final class QingheTurnoutGameTest {
                 green = t;
                 locked = locks.containsAll(List.of("9", "11", "13", "15", "17"));
                 check(moved && locked && m.proof() == TurnoutLogic.Position.REVERSE, "越过锁闭检查");
+                if (!disconnected) {
+                    exerciseContender(CbiPlan.compile(p, "清河"), t, () ->
+                            check(m.locked()
+                                            && x.levels().getOrDefault("U1", 0) >= 30
+                                            && x.levels().getOrDefault("U2", 0) >= 30,
+                                    "第二台清掉 6502 开灯或道岔锁闭"));
+                }
             }
             var occupied = TrainSignalCollector.collectOccupiedSegments(train);
             trackHistory.addAll(occupied);

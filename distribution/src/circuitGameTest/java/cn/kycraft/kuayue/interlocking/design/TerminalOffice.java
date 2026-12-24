@@ -106,7 +106,7 @@ public final class TerminalOffice {
         }
         plant.bind(frame, id.toString());
         for (var slot : plant.plan.list) plant.sim.insert(slot, true);
-        plant.field.rebind(new RelayField.Index(plant.dimension));
+        plant.field.rebind(new FieldIndex(plant.dimension), FieldControl.get(level));
         test.assertTrue(plant.wired(id.toString()), "installed frame resolves measured row");
     }
 
@@ -181,7 +181,7 @@ public final class TerminalOffice {
             test.assertTrue(
                     plant.field.rescan,
                     "removing terminal box must trigger RelayWorld.markRescan immediately");
-            plant.field.rebind(new RelayField.Index(plant.dimension));
+            plant.field.rebind(new FieldIndex(plant.dimension), FieldControl.get(level));
             new OutsideLines().transfer(level, List.of(plant), level.getGameTime() + 1);
             test.assertTrue(
                     !plant.wired(socket.toString()),
@@ -191,6 +191,7 @@ public final class TerminalOffice {
                             && plant.sim.inputs.get(cabinet.clearPage()) != ON,
                     "line-side inputs must go offline after terminal box removal");
         } finally {
+            plant.field.control.close();
             world.plants.remove(plant.id);
         }
     }

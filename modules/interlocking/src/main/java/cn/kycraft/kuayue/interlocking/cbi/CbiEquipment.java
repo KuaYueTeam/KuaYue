@@ -162,7 +162,10 @@ public final class CbiEquipment {
                                             + " 条 | 分线盘 "
                                             + be.activeFrames().size()
                                             + " 面 | "
-                                            + (plant.hostOnline() ? "在线" : "离线")),
+                                            + plant.field.conflict()
+                                                    .map(key -> "现场输出冲突 " + CbiField.label(plant.plan, key)
+                                                            + (plant.commissioned ? "，请检查接线" : "，检查接线后重新装载计划"))
+                                                    .orElse(plant.hostOnline() ? "在线" : "离线")),
                             true);
                 }
             }
@@ -185,7 +188,6 @@ public final class CbiEquipment {
 
     public static final class CbiInterlockingBlockEntity extends BlockEntity
             implements DeviceLinkEndpoint, InterlockingHostEndpoint {
-        private UUID plantId;
         private final Set<BlockPos> linkedDevices = new LinkedHashSet<>();
         private final Set<BlockPos> linkedFrames = new LinkedHashSet<>();
         private int usbPlanIndex;
@@ -196,12 +198,7 @@ public final class CbiEquipment {
 
         public CbiPlant plant() {
             if (!(level instanceof ServerLevel server)) return null;
-            var world = CbiWorld.get(server);
-            if (plantId != null) {
-                var p = world.plant(plantId);
-                if (p != null) return p;
-            }
-            return world.plantAt(worldPosition);
+            return CbiWorld.get(server).plantAt(worldPosition);
         }
 
         /** Loads (or cycles through) {@code cbi_plans/*.cbi_plan} files from a USB drive VFS. */
@@ -219,15 +216,8 @@ public final class CbiEquipment {
                 int idx = Math.floorMod(usbPlanIndex, files.size());
                 String selected = files.get(idx);
                 CbiPlan plan = CbiPlanCodec.readFromVolume(volume, selected);
-                var plant =
-                        CbiWorld.get(serverLevel)
-                                .install(
-                                        worldPosition,
-                                        serverLevel.dimension().location().toString(),
-                                        plan,
-                                        activeFrames());
+                CbiWorld.get(serverLevel).install(serverLevel, worldPosition, plan);
                 usbPlanIndex = (idx + 1) % files.size();
-                plantId = plant.id;
                 // Automatic neighbours are live contacts, not manually installed wires.
                 setChanged();
                 String prefix = files.size() > 1 ? "[" + (idx + 1) + "/" + files.size() + "] " : "";
@@ -274,10 +264,7 @@ public final class CbiEquipment {
 
         private void updateFrames(ServerLevel server) {
             var plant = plant();
-            if (plant != null) {
-                plant.setLinkedFrames(activeFrames());
-                CbiWorld.get(server).setDirty();
-            }
+            if (plant != null && !hasActiveFrame(server)) plant.setFieldConnected(false);
             WireIndex.update(server, worldPosition, linkedFrames);
             setChanged();
         }
@@ -447,7 +434,6 @@ public final class CbiEquipment {
         @Override
         protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registry) {
             super.saveAdditional(tag, registry);
-            if (plantId != null) tag.putUUID("PlantId", plantId);
             tag.putInt("UsbIndex", usbPlanIndex);
             tag.putLongArray(
                     "LinkedDevices", linkedDevices.stream().mapToLong(BlockPos::asLong).toArray());
@@ -458,7 +444,6 @@ public final class CbiEquipment {
         @Override
         protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registry) {
             super.loadAdditional(tag, registry);
-            plantId = tag.hasUUID("PlantId") ? tag.getUUID("PlantId") : null;
             usbPlanIndex = tag.getInt("UsbIndex");
             linkedDevices.clear();
             for (long raw : tag.getLongArray("LinkedDevices")) linkedDevices.add(BlockPos.of(raw));

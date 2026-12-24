@@ -244,12 +244,15 @@ public final class DeviceItemsGameTest {
                 CirInstrument.view(b.view.instruments().getFirst().data()).page()
                         == CirSession.Page.MAIN,
                 "Closing one observer leaves the shared instrument available");
+        var seen = b.view.instruments().getFirst();
         var persisted = be.saveWithoutMetadata(h.getLevel().registryAccess());
         be.loadWithComponents(persisted, h.getLevel().registryAccess());
+        var reloaded = (InstrumentRuntime) be.devices().stationaryRuntime(initial.id());
+        h.assertTrue(reloaded.epoch() > seen.epoch(), "Reload must invalidate old menu actions");
+        b.action(seen.id(), "settings", 0, seen.epoch(), 3);
         h.assertTrue(
-                ((InstrumentRuntime) be.devices().stationaryRuntime(initial.id())).epoch()
-                        > initial.epoch(),
-                "Reloading the same item preserves its live shared runtime");
+                CirInstrument.view(reloaded.snapshot(second)).page() == CirSession.Page.MAIN,
+                "A pre-reload menu action cannot change the restored CIR");
         second.closeContainer();
         System.out.println(
                 "DEVICE_ITEMS PASS shared stationary runtime, stale multi-player action, observer"

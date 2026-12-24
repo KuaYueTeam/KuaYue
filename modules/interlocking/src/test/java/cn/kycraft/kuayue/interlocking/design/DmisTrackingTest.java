@@ -414,6 +414,46 @@ class DmisTrackingTest {
     }
 
     @Test
+    void throughCorrectionRequiresConfirmedExitCancellationAndOriginalRadio() {
+        book.report(0, "x", "G123", "甲");
+        var sent = new ArrayList<String>();
+        var address = new String[] {"A"};
+        var time = new long[] {0};
+        java.util.function.Consumer<StationTelemetrySnapshot> observe = snap -> {
+            book.tick(snap, ++time[0]);
+            book.advise(snap, time[0],
+                    (n, w, entry, through, direction) -> through ? "通过" : "注意出站",
+                    n -> address[0], (n, body) -> sent.add(body));
+        };
+        var x = observation("x");
+        var both = new StationTelemetrySnapshot(
+                List.of(x.signals().getFirst(), observation("exit").signals().getLast()),
+                x.sections(), x.points(), List.of(), List.of(), true, Set.of());
+        var releasedExit = new StationTelemetrySnapshot(
+                x.signals(), x.sections().stream()
+                        .map(sec -> OUT.throat().contains(sec.sectionId())
+                                ? new SectionSnapshot("A", sec.sectionId(), sec.name(), OFF, ON, OFF, OFF, true)
+                                : sec)
+                        .toList(),
+                x.points(), List.of(), List.of(), true, Set.of());
+        observe.accept(both);
+        observe.accept(null);
+        observe.accept(new StationTelemetrySnapshot(
+                List.of(x.signals().getFirst()), releasedExit.sections(), x.points(),
+                List.of(), List.of(), true, Set.of()));
+        observe.accept(x);
+        address[0] = "B";
+        observe.accept(releasedExit);
+        assertEquals(List.of("通过"), sent);
+        address[0] = "A";
+        observe.accept(releasedExit);
+        observe.accept(releasedExit);
+        assertEquals(List.of("通过", "注意出站"), sent);
+        observe.accept(both);
+        assertEquals(List.of("通过", "注意出站", "通过"), sent);
+    }
+
+    @Test
     void interlockingTrackingContinuesWhenStpcRadioNotCollectingAndSuppressesAdvice() {
         var store = new DmisStations();
         var tracker = new DmisTracker(DIAGRAM);

@@ -204,8 +204,28 @@ public final class CbiConditionHooks {
     public static final Set<String> VALID_ASPECT_CODES =
             Set.of("H", "A", "B", "L", "U", "UU", "LU", "LL", "HB");
 
+    private static final List<String> TRAIN_ASPECTS = List.of("L", "LU", "U", "UU");
+
     public static boolean isValidAspectCode(String code) {
         return code != null && VALID_ASPECT_CODES.contains(code);
+    }
+
+    /**
+     * Applies a display hook only when its aspect is no more permissive than the already
+     * authorized aspect. Unrelated lamp meanings are incomparable and therefore force stop.
+     */
+    public static String restrictAspect(String authorized, String candidate, boolean trainRoute) {
+        String stop = trainRoute ? "H" : "A";
+        if (!isValidAspectCode(candidate) || !isValidAspectCode(authorized)) return stop;
+        if (authorized.equals(candidate)) return authorized;
+        if (candidate.equals(stop)) return stop;
+        if (authorized.equals(stop)) return stop;
+        if (!trainRoute) return stop;
+        // The listed train indications have a clear decreasing speed authority. Other
+        // indications (LL and HB) have different route meanings; only equality is safe.
+        int current = TRAIN_ASPECTS.indexOf(authorized);
+        int proposed = TRAIN_ASPECTS.indexOf(candidate);
+        return current >= 0 && proposed >= current ? candidate : stop;
     }
 
     /**

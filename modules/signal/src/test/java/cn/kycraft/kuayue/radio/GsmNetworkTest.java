@@ -163,6 +163,10 @@ class GsmNetworkTest {
         radio.registerTrain("", 1);
         wrong.registerTrain("G123", 1);
         assertFalse(RadioDispatch.sign(wrong, doc, "其他司机"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> app.issue(desk, disk, revision, "G123", 123, "限速", "甲", "乙", "", "正文"));
+        assertEquals(radio.number(), app.history(disk).iterator().next().radio());
         wrong.close();
         radio.registerTrain("G123", 1);
         assertTrue(RadioDispatch.sign(radio, doc, "司机"));
@@ -182,6 +186,64 @@ class GsmNetworkTest {
         assertTrue(desk.resolve("G123", null).isEmpty());
         assertEquals("", FunctionalNumbers.engineId(null, "31"));
         assertEquals("", FunctionalNumbers.engineId("302", null));
+    }
+
+    @Test
+    void receiptCapacityIsCheckedBeforeDeliveryAndEvictsOnlyAfterAcceptance() {
+        net.exchange("test", true);
+        var deskId = UUID.randomUUID();
+        var desk = net.attach(deskId, null, () -> BlockPos.ZERO, () -> true);
+        var radio = attach();
+        var disk = UUID.randomUUID();
+        var app = new RadioDispatch();
+        app.listen(desk, disk::equals);
+        var docs = new ArrayList<RadioDispatch.Document>();
+        var accept = new AtomicBoolean(true);
+        RadioDispatch.receive(radio, doc -> accept.get() && docs.add(doc));
+        assertTrue(radio.registerTrain("G123", 1));
+        for (int n = 1; n <= RadioDispatch.MAX_PER_DESK; n++)
+            app.issue(desk, disk, UUID.randomUUID(), "G123", n, "调度命令", "甲", "乙", "", "正文");
+        assertFalse(app.advise(desk, disk, "G123", "清河", "注意出站信号"));
+        assertThrows(IllegalArgumentException.class,
+                () -> app.issue(desk, disk, UUID.randomUUID(), "G123", 998, "限速", "甲", "乙", "", "正文"));
+        assertEquals(RadioDispatch.MAX_PER_DESK, docs.size());
+
+        for (var doc : docs) assertTrue(RadioDispatch.sign(radio, doc, "司机"));
+        var previous = List.copyOf(app.history(disk));
+        accept.set(false);
+        assertFalse(app.advise(desk, disk, "G123", "清河", "注意出站信号"));
+        assertEquals(previous, List.copyOf(app.history(disk)));
+        accept.set(true);
+        assertTrue(app.advise(desk, disk, "G123", "清河", "注意出站信号"));
+        assertTrue(docs.getLast().advice());
+        var reloaded = RadioDispatch.load(app.save(new CompoundTag(), null), null);
+        desk.close();
+        reloaded.listen(net.attach(deskId, null, () -> BlockPos.ZERO, () -> true), disk::equals);
+        assertTrue(RadioDispatch.sign(radio, docs.getLast(), "司机"));
+        assertEquals(RadioDispatch.MAX_PER_DESK, reloaded.history(disk).size());
+        assertTrue(reloaded.history(disk).stream().allMatch(RadioDispatch.Delivery::confirmed));
+    }
+
+    @Test
+    void pendingAdviceStillOnTheCabScreenSurvivesAFullDeskJournal() {
+        net.exchange("test", true);
+        var desk = attach();
+        var radio = attach();
+        var disk = UUID.randomUUID();
+        var app = new RadioDispatch();
+        app.listen(desk, disk::equals);
+        assertTrue(radio.registerTrain("G123", 1));
+        var inbox = new LinkedHashMap<UUID, RadioDispatch.Document>();
+        RadioDispatch.receive(radio, doc -> inbox.put(doc.id(), doc) == null, inbox::containsKey);
+        assertTrue(app.advise(desk, disk, "G123", "清河", "注意出站信号"));
+        var first = inbox.firstEntry().getValue();
+        for (int i = 1; i < RadioDispatch.MAX_PER_DESK; i++) {
+            app.issue(desk, disk, UUID.randomUUID(), "G123", i, "限速", "甲", "乙", "", "正文");
+        }
+        assertFalse(app.advise(desk, disk, "G123", "清河", "通过"));
+        assertTrue(RadioDispatch.sign(radio, first, "司机"));
+        assertTrue(app.advise(desk, disk, "G123", "清河", "通过"));
+        assertTrue(RadioDispatch.sign(radio, inbox.lastEntry().getValue(), "司机"));
     }
 
     @Test

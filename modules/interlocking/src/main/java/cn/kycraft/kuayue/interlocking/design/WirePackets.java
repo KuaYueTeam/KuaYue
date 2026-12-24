@@ -126,11 +126,12 @@ final class WirePackets {
                 boolean canInteract,
                 Inspect request,
                 java.util.function.Supplier<SourceView> sourceLookup) {
-            if (!holdingTool || spectator) return null;
+            // A hotbar change can arrive before the client clears its own pinned selection.
             if (!request.pinned && UNLOCK.equals(request.source) && UNLOCK.equals(request.target)) {
                 focuses.remove(player);
                 return null;
             }
+            if (!holdingTool || spectator) return null;
             var previous = focuses.get(player);
             if (previous != null && !Objects.equals(previous.dimension(), dimension)) {
                 focuses.remove(player);
