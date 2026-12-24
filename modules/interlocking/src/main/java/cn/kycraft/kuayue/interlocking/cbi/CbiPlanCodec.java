@@ -38,7 +38,8 @@ import java.util.*;
  * WorkVolume} under {@code cbi_plans/<name>.cbi_plan}. Enforces strict integrity checks on decode.
  */
 public final class CbiPlanCodec {
-    public static final int VERSION = 1;
+    /** V2 requires measured approach, point protection and route direction semantics. */
+    public static final int VERSION = 2;
     public static final String PLANS_DIR = "cbi_plans";
     public static final String FILE_EXTENSION = ".cbi_plan";
     private static final int MAX_BYTES = 32 << 20;
@@ -202,6 +203,7 @@ public final class CbiPlanCodec {
             t.putString("Name", p.name());
             t.put("Group", encodeStringList(p.groupForks()));
             t.putBoolean("Inverted", p.inverted());
+            t.put("ProtectedSections", encodeStringList(p.protectedSections()));
             pts.add(t);
         }
         tag.put("Points", pts);
@@ -262,6 +264,7 @@ public final class CbiPlanCodec {
             t.putString("Aspect", r.targetAspect());
             if (!r.blockGateId().isEmpty()) t.putString("BlockGate", r.blockGateId());
             if (!r.trackCode().isEmpty()) t.putString("TrackCode", r.trackCode());
+            if (!r.direction().isEmpty()) t.putString("Direction", r.direction());
             routes.add(t);
         }
         tag.put("Routes", routes);
@@ -298,7 +301,8 @@ public final class CbiPlanCodec {
                             t.getString("Id"),
                             t.getString("Name"),
                             new LinkedHashSet<>(decodeStringList(t.getList("Group", Tag.TAG_STRING))),
-                            t.getBoolean("Inverted"));
+                            t.getBoolean("Inverted"),
+                            new LinkedHashSet<>(decodeStringList(t.getList("ProtectedSections", Tag.TAG_STRING))));
             if (points.putIfAbsent(p.forkId(), p) != null) {
                 throw new IllegalArgumentException("重复道岔 ID: " + p.forkId());
             }
@@ -372,7 +376,8 @@ public final class CbiPlanCodec {
                             decodeStringList(t.getList("Approaches", Tag.TAG_STRING)),
                             t.getString("Aspect"),
                             t.getString("BlockGate"),
-                            t.getString("TrackCode")));
+                            t.getString("TrackCode"),
+                            t.getString("Direction")));
         }
 
         return CbiInterlockingTable.of(

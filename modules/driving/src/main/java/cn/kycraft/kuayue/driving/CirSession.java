@@ -274,7 +274,9 @@ public final class CirSession {
                 inbox.display(page, recordType, focus));
     }
 
-    boolean received(RadioDispatch.Document doc) { return inbox.contains(doc.id()); }
+    boolean received(RadioDispatch.Document doc) { return retains(doc.id()); }
+
+    boolean retains(UUID id) { return inbox.contains(id); }
 
     boolean receive(RadioDispatch.Document doc) {
         if (!power

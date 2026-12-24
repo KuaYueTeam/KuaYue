@@ -293,8 +293,6 @@ class LocalPortTest {
         String local = p.station.terminal(gate).id().toString();
         var original = RelayExchangeTest.installedPlant("unit", new RelayPlan(p), local);
         var plant = RelayPlant.load(original.save());
-        plant.field.bound.put(local, new Object());
-        plant.field.missing.clear();
         for (var k : plant.plan.terminals) {
             plant.sim.endpoints.put(k, 0);
             p.schema(k)
@@ -313,6 +311,7 @@ class LocalPortTest {
         var r = buildPair(StationDesign.BlockEquipment.D64, false);
         var a = restore(r.a(), r.gateA());
         var b = restore(r.b(), r.gateB());
+        RelayExchangeTest.restoreField(a, b);
         var exchange = exchange(r);
         exchange.register(b);
         exchange.register(a);

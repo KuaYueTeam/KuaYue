@@ -846,10 +846,7 @@ class Interlocking6502BugFixesTest {
                 RelayExchangeTest.installedPlant("A", rawPlanA, tIdA.toString()).save());
         var plantI = RelayPlant.load(
                 RelayExchangeTest.installedPlant("I", ivPlan, abDown).save());
-        plantA.field.bound.put(tIdA.toString(), new Object());
-        plantA.field.missing.clear();
-        plantI.field.bound.put(abDown, new Object());
-        plantI.field.missing.clear();
+        RelayExchangeTest.restoreField(plantA, plantI);
         for (var k : rawPlanA.terminals) {
             plantA.sim.endpoints.put(k, 0);
             stA.schema(k).initialFeedback().forEach((port, v) -> plantA.sim.input(k, port, Value.of(v)));
@@ -1021,8 +1018,6 @@ class Interlocking6502BugFixesTest {
         for (String dev : boundDevices) plant.bind(frame, dev);
         for (var s : plan.list) plant.sim.insert(s, true);
         var loaded = RelayPlant.load(plant.save());
-        for (String dev : boundDevices) loaded.field.bound.put(dev, new Object());
-        loaded.field.missing.clear();
         for (var k : plan.terminals) loaded.sim.endpoints.put(k, 0);
         return loaded;
     }
@@ -1093,6 +1088,7 @@ class Interlocking6502BugFixesTest {
         var plantA = loadBoundPlant("A", planA, List.of(tSfa.toString(), tSa.toString()));
         var plantB = loadBoundPlant("B", planB, List.of(tXb.toString(), tXfb.toString()));
         var plantI = loadBoundPlant("AB", planI, List.of(abDown, abUp));
+        RelayExchangeTest.restoreField(plantA, plantB, plantI);
         for (var k : planA.terminals)
             stA.schema(k).initialFeedback().forEach((port, v) -> plantA.sim.input(k, port, Value.of(v)));
         for (var k : planB.terminals)
@@ -1256,6 +1252,7 @@ class Interlocking6502BugFixesTest {
                         .orElseThrow();
         var plantJoint = loadBoundPlant("A+AB", planJointA, List.of(tSfa.toString(), tSa.toString(), abDown));
         var plantB = loadBoundPlant("B", planB, List.of(tXb.toString(), tXfb.toString()));
+        RelayExchangeTest.restoreField(plantJoint, plantB);
         for (var k : planJointA.terminals)
             jointA.schema(k).initialFeedback().forEach((port, v) -> plantJoint.sim.input(k, port, Value.of(v)));
         for (var k : planB.terminals)

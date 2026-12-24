@@ -67,6 +67,7 @@ final class StationDesk {
 
     private List<Row> rows = List.of();
     private DeskConnection.View last;
+    private int shownJournalPage = -1;
 
     StationDesk(DispatchDesk desk) {
         d = desk;
@@ -105,6 +106,11 @@ final class StationDesk {
 
     private void refresh() {
         if (v() == last) return;
+        boolean pageChanged = shownJournalPage != v().journalPage;
+        if (pageChanged) {
+            scroll = 0;
+            shownJournalPage = v().journalPage;
+        }
         last = v();
         Map<String, Row> list = new LinkedHashMap<>();
         for (var plan : v().visits) list.put(plan.key(), new Row(plan.key(), plan, null));
@@ -125,6 +131,11 @@ final class StationDesk {
                                 })
                         .sorted(Comparator.comparingLong(Row::time))
                         .toList();
+        if (!selected.isEmpty() && rows.stream().noneMatch(row -> row.key.equals(selected))) {
+            selected = "";
+            input = "";
+        }
+        if (pageChanged && v().journalPage == 0) scroll = Math.max(0, rows.size() - 1);
     }
 
     private Row current() {
@@ -693,6 +704,12 @@ final class StationDesk {
         p.bevel(w + 1, 283, 16, foot - 283, true);
         p.button("▲", w + 1, 283, 16, 18, () -> wheel(-1));
         p.button("▼", w + 1, foot - 18, 16, 18, () -> wheel(1));
+        if (v().journalPage > 0)
+            p.button("<", w + 1, 305, 16, 18,
+                    () -> d.menu.command("journal_page", "" + (v().journalPage - 1)));
+        if (v().journalPage + 1 < v().journalPages)
+            p.button(">", w + 1, 327, 16, 18,
+                    () -> d.menu.command("journal_page", "" + (v().journalPage + 1)));
         p.edge(4, foot, d.w - 8, 6, GRAY, WHITE);
         int pane = (d.w - 38) / 3;
         List<String> received =
@@ -712,7 +729,8 @@ final class StationDesk {
         messages(15, foot + 10, pane, "与调度台的信息", received);
         messages(29 + pane * 2, foot + 10, pane, "与邻站的信息", v().messages.reversed());
         int x0 = 22 + pane;
-        p.group("键盘输入区", x0, foot + 10, pane, 135);
+        p.group("键盘输入区 · 历史 " + (v().journalPage + 1) + "/" + v().journalPages,
+                x0, foot + 10, pane, 135);
         p.text("[HOME]复位  [ESC]撤销", x0 + 8, foot + 31);
         p.text("类型 0 股道 1 预告 2 同意邻站发车 3 到达 4 出发", x0 + 8, foot + 49, BLACK, pane - 12);
         int cur = x0 + 7;

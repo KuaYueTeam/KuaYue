@@ -48,12 +48,19 @@ public final class CbiInterlockingTable {
         }
     }
 
+    /** A switch and the surveyed track sections adjoining its blades. Empty means unmeasured. */
     public record PointEntry(
             String area,
             String forkId,
             String name,
             Set<String> groupForks,
-            boolean inverted) {
+            boolean inverted,
+            Set<String> protectedSections) {
+        public PointEntry(String area, String forkId, String name, Set<String> groupForks,
+                          boolean inverted) {
+            this(area, forkId, name, groupForks, inverted, Set.of());
+        }
+
         public PointEntry {
             Objects.requireNonNull(area, "area");
             Objects.requireNonNull(forkId, "forkId");
@@ -64,6 +71,7 @@ public final class CbiInterlockingTable {
             }
             sorted.add(forkId);
             groupForks = Collections.unmodifiableSet(new LinkedHashSet<>(sorted));
+            protectedSections = protectedSections == null ? Set.of() : Set.copyOf(protectedSections);
         }
     }
 
@@ -137,6 +145,10 @@ public final class CbiInterlockingTable {
         }
     }
 
+    /**
+     * A route's {@code direction} is the measured mainline carrier direction, either 上行, 下行,
+     * or empty when the survey cannot establish one. Point requirements use true for normal.
+     */
     public record RouteEntry(
             String id,
             String area,
@@ -154,7 +166,19 @@ public final class CbiInterlockingTable {
             List<String> approachSections,
             String targetAspect,
             String blockGateId,
-            String trackCode) {
+            String trackCode,
+            String direction) {
+        public RouteEntry(String id, String area, String name, boolean trainRoute,
+                          SignalPort startPort, SignalPort terminalPort, String actualEndSignalId,
+                          List<String> viaButtons, List<String> sections, Map<String, Boolean> points,
+                          Map<String, Boolean> flankPoints, Map<String, Boolean> followerPoints,
+                          Set<String> explicitConflicts, List<String> approachSections,
+                          String targetAspect, String blockGateId, String trackCode) {
+            this(id, area, name, trainRoute, startPort, terminalPort, actualEndSignalId,
+                    viaButtons, sections, points, flankPoints, followerPoints, explicitConflicts,
+                    approachSections, targetAspect, blockGateId, trackCode, "");
+        }
+
         public RouteEntry {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(area, "area");
@@ -199,6 +223,7 @@ public final class CbiInterlockingTable {
                             : targetAspect;
             blockGateId = blockGateId == null ? "" : blockGateId;
             trackCode = trackCode == null ? "" : trackCode;
+            direction = direction == null ? "" : direction;
         }
 
         /** All point requirements enforced during locking and continuous re-verification. */
@@ -345,7 +370,8 @@ public final class CbiInterlockingTable {
                             forkId,
                             project.name(forkId),
                             group,
-                            project.inverted(forkId)));
+                            project.inverted(forkId),
+                            adjacentTracks(project, plan.sites.get(forkId))));
         }
 
         // 4. Populate track sections.
@@ -380,12 +406,22 @@ public final class CbiInterlockingTable {
         var wayIds = new ArrayList<String>();
         for (var w : plan.ways.values()) {
             if (w.block() || !plan.managedAreas.contains(w.area())) continue;
-            if (enabled.isEmpty() || enabled.contains(w.id())) wayIds.add(w.id());
+            if (enabled.contains(w.id())) wayIds.add(w.id());
         }
         Collections.sort(wayIds);
 
         for (String wayId : wayIds) {
             var w = plan.ways.get(wayId);
+            if (plan.incompleteWays.contains(wayId)) {
+                throw new IllegalArgumentException(project.name(wayId) + " 经由的转辙机未装齐");
+            }
+            if (!project.station.allowed(w)) {
+                throw new IllegalArgumentException(project.name(wayId) + " 未允许反方向运行");
+            }
+            String pairConflict = project.station.pairConflict(w);
+            if (!pairConflict.isEmpty()) {
+                throw new IllegalArgumentException(project.name(wayId) + " " + pairConflict);
+            }
             var startSig = table.signals.get(w.from());
             var actualEndSig = table.signals.get(w.to());
             String terminalSigId = plan.terminal(w);
@@ -393,7 +429,8 @@ public final class CbiInterlockingTable {
             if (startSig == null || actualEndSig == null) continue;
             if (terminalSig == null) terminalSig = actualEndSig;
 
-            boolean train = startSig.kind() != SignalKind.SHUNT;
+            boolean train = actualEndSig.kind() != SignalKind.SHUNT
+                    && startSig.kind() != SignalKind.SHUNT;
             Role startRole = train ? Role.LA : Role.DA;
             Role endRole =
                     (terminalSig.kind() == SignalKind.SHUNT || !train) ? Role.DA : Role.LA;
@@ -404,7 +441,8 @@ public final class CbiInterlockingTable {
 
             var pts = new LinkedHashMap<String, Boolean>();
             for (var pe : w.points().entrySet()) {
-                if (!table.points.containsKey(pe.getKey())) continue;
+                if (!table.points.containsKey(pe.getKey()))
+                    throw new IllegalArgumentException(project.name(wayId) + " 道岔缺失: " + project.name(pe.getKey()));
                 String normalArm = project.normal(pe.getKey());
                 pts.put(pe.getKey(), normalArm.equals(pe.getValue()));
             }
@@ -419,12 +457,14 @@ public final class CbiInterlockingTable {
                 authored.guards()
                         .forEach(
                                 (k, v) -> {
-                                    if (table.points.containsKey(k)) flankPts.put(k, v);
+                                    if (table.points.containsKey(k)) flankPts.put(k, !v);
+                                    else throw new IllegalArgumentException(project.name(wayId) + " 防护道岔缺失: " + project.name(k));
                                 });
                 authored.followers()
                         .forEach(
                                 (k, v) -> {
-                                    if (table.points.containsKey(k)) followerPts.put(k, v);
+                                    if (table.points.containsKey(k)) followerPts.put(k, !v);
+                                    else throw new IllegalArgumentException(project.name(wayId) + " 带动道岔缺失: " + project.name(k));
                                 });
             } else if (project.station != null && project.station.flanks != null) {
                 var suggested = project.station.flanks.suggest(w);
@@ -432,8 +472,23 @@ public final class CbiInterlockingTable {
                         .guards()
                         .forEach(
                                 (k, v) -> {
-                                    if (table.points.containsKey(k)) flankPts.put(k, v);
+                                    if (table.points.containsKey(k)) flankPts.put(k, !v);
                                 });
+            }
+            expandPairs(project, table.points, pts);
+            expandPairs(project, table.points, flankPts);
+            expandPairs(project, table.points, followerPts);
+            // StationDesign is the authority for route, flank, follower and paired-switch
+            // positions. Its boolean denotes reverse; CBI's boolean denotes normal.
+            var compiledPoints = new LinkedHashMap<String, Boolean>(pts);
+            flankPts.forEach(compiledPoints::putIfAbsent);
+            followerPts.forEach(compiledPoints::putIfAbsent);
+            for (var requirement : project.station.required(w).entrySet()) {
+                if (!Boolean.valueOf(!requirement.getValue())
+                        .equals(compiledPoints.get(requirement.getKey()))) {
+                    throw new IllegalArgumentException(project.name(wayId)
+                            + " 道岔要求与站场设计不一致: " + project.name(requirement.getKey()));
+                }
             }
 
             var conflicts = new TreeSet<String>();
@@ -444,10 +499,11 @@ public final class CbiInterlockingTable {
                 }
             }
 
-            var approachSections = findApproachTracks(plan, w.from());
+            var approachSections = findApproachTracks(plan, w.from(), w.spans().isEmpty() ? "" : w.spans().getFirst());
             var routeSections = new ArrayList<String>();
             for (String tid : w.tracks()) {
                 if (table.sections.containsKey(tid)) routeSections.add(tid);
+                else throw new IllegalArgumentException(project.name(wayId) + " 区段缺失: " + project.name(tid));
             }
 
             String blockGateId = "";
@@ -489,12 +545,18 @@ public final class CbiInterlockingTable {
                             approachSections,
                             targetAspect,
                             blockGateId,
-                            trackCode));
+                            trackCode,
+                            routeDirection(project, w)));
         }
         return table;
     }
 
     private static List<String> findApproachTracks(InterlockingPlan plan, String signalId) {
+        return findApproachTracks(plan, signalId, "");
+    }
+
+    private static List<String> findApproachTracks(InterlockingPlan plan, String signalId,
+                                                   String routeFirstSpan) {
         String site = plan.sites.get(signalId);
         if (site == null) return List.of();
         var result = new LinkedHashSet<String>();
@@ -502,18 +564,85 @@ public final class CbiInterlockingTable {
         for (var entry : plan.ends.entrySet()) {
             var ends = entry.getValue();
             if (!site.equals(ends.a()) && !site.equals(ends.b())) continue;
+            if (entry.getKey().equals(routeFirstSpan)) continue;
             var span = plan.spans.get(entry.getKey());
             if (span == null || span.track() == null || span.track().isEmpty()) continue;
             if (!plan.managedAreas.contains(span.area())) continue;
             var dev = plan.devices.get(span.track());
             if (dev != null && dev.kind() == Kind.TRACK && !plan.external.contains(span.track())) {
-                if (signalPos == null || !span.area().equals(signalPos.area())
+                if (!routeFirstSpan.isEmpty() || signalPos == null
+                        || !span.area().equals(signalPos.area())
                         || plan.areaKinds.get(span.area()) == AreaKind.INTERVAL) {
                     result.add(span.track());
                 }
             }
         }
         return List.copyOf(result);
+    }
+
+    private static Set<String> adjacentTracks(InterlockingProject project, String site) {
+        if (site == null) return Set.of();
+        var plan = project.plan;
+        var tracks = new LinkedHashSet<String>();
+        for (var entry : plan.ends.entrySet()) {
+            var ends = entry.getValue();
+            if (!site.equals(ends.a()) && !site.equals(ends.b())) continue;
+            var span = plan.spans.get(entry.getKey());
+            if (span == null || project.partWays.containsKey(span.track())) continue;
+            var dev = plan.devices.get(span.track());
+            if (dev != null && dev.kind() == Kind.TRACK
+                    && plan.managedAreas.contains(dev.area()) && !plan.external.contains(dev.id())) {
+                tracks.add(span.track());
+            }
+        }
+        return tracks;
+    }
+
+    private static void expandPairs(InterlockingProject project,
+                                    Map<String, PointEntry> available,
+                                    Map<String, Boolean> required) {
+        for (var entry : List.copyOf(required.entrySet())) {
+            String mate = project.edits.paired.get(entry.getKey());
+            if (mate == null) continue;
+            if (!available.containsKey(mate)) {
+                throw new IllegalArgumentException(project.name(entry.getKey()) + " 双动道岔缺少另一台");
+            }
+            Boolean prior = required.putIfAbsent(mate, entry.getValue());
+            if (prior != null && !prior.equals(entry.getValue())) {
+                throw new IllegalArgumentException(project.name(entry.getKey()) + " 双动道岔要求相反");
+            }
+        }
+    }
+
+    /** Return only a direction established by surveyed station mainline and connected block data. */
+    private static String routeDirection(InterlockingProject project, InterlockingPlan.Way route) {
+        String arriving = project.station.ends.containsKey(route.from())
+                ? boundaryDirection(project, route.from(), true) : "";
+        String departing = project.station.ends.containsKey(route.to())
+                ? boundaryDirection(project, route.to(), false) : "";
+        if (project.station.ends.containsKey(route.from())
+                && project.station.ends.containsKey(route.to())) {
+            return !arriving.isEmpty() && arriving.equals(departing) ? arriving : "";
+        }
+        return !arriving.isEmpty() ? arriving : departing;
+    }
+
+    private static String boundaryDirection(InterlockingProject project, String gateId,
+                                            boolean arrival) {
+        var end = project.station.ends.get(gateId);
+        if (!end.issue().isEmpty()) return "";
+        String stationBand = arrival ? end.receivingBand() : end.departingBand();
+        if (stationBand.isEmpty()) return "";
+        var blockBands = new LinkedHashSet<String>();
+        for (var block : project.plan.ways.values()) {
+            if (!block.block() || !project.plan.managedAreas.contains(block.area())) continue;
+            if (arrival ? !gateId.equals(block.to()) : !gateId.equals(block.from())) continue;
+            String direction = project.station.blockDirection(block);
+            if (!direction.isEmpty()) blockBands.add(direction);
+        }
+        if (!blockBands.isEmpty() && (blockBands.size() != 1
+                || !blockBands.contains(stationBand))) return "";
+        return stationBand;
     }
 
     private static List<String> defaultLampsFor(SignalKind kind) {
@@ -693,6 +822,19 @@ public final class CbiInterlockingTable {
         if (managedAreas.isEmpty()) errors.add("联锁表缺少管辖图幅");
         for (var r : routes.values()) {
             if (r.id().isBlank()) errors.add("进路 ID 不能为空");
+            if (!r.direction().isEmpty() && !r.direction().equals("上行")
+                    && !r.direction().equals("下行")) {
+                errors.add("进路 " + r.id() + " 行别无效: " + r.direction());
+            }
+            boolean guiding = r.startPort().role() == Role.YA
+                    && "HB".equals(r.targetAspect());
+            if ((r.trainRoute() && r.startPort().role() != Role.LA && !guiding)
+                    || (!r.trainRoute() && (r.startPort().role() != Role.DA
+                    || r.terminalPort().role() != Role.DA
+                    || !"B".equals(r.targetAspect())
+                    || !r.trackCode().isEmpty()))) {
+                errors.add("进路 " + r.id() + " 始端按钮与进路性质不符");
+            }
             if (!signals.containsKey(r.startPort().signalId()))
                 errors.add("进路 " + r.id() + " 始端信号机不存在: " + r.startPort().signalId());
             if (!signals.containsKey(r.terminalPort().signalId()))
@@ -715,6 +857,27 @@ public final class CbiInterlockingTable {
                 if (!points.containsKey(p))
                     errors.add("进路 " + r.id() + " 引用不存在的带动道岔: " + p);
             }
+            for (var p : r.flankPoints().entrySet()) {
+                if (r.points().containsKey(p.getKey())
+                        && !r.points().get(p.getKey()).equals(p.getValue()))
+                    errors.add("进路 " + r.id() + " 道岔与防护要求相反: " + p.getKey());
+            }
+            for (var p : r.followerPoints().entrySet()) {
+                Boolean prior = r.points().get(p.getKey());
+                if (prior == null) prior = r.flankPoints().get(p.getKey());
+                if (prior != null && !prior.equals(p.getValue()))
+                    errors.add("进路 " + r.id() + " 道岔与带动要求相反: " + p.getKey());
+            }
+            var required = r.allRequiredPoints();
+            for (var requirement : required.entrySet()) {
+                var point = points.get(requirement.getKey());
+                if (point == null) continue;
+                for (var mate : point.groupForks()) {
+                    if (mate.equals(requirement.getKey())) continue;
+                    if (!requirement.getValue().equals(required.get(mate)))
+                        errors.add("进路 " + r.id() + " 双动成员未同位锁闭: " + mate);
+                }
+            }
             for (var c : r.explicitConflicts()) {
                 if (!routes.containsKey(c))
                     errors.add("进路 " + r.id() + " 引用不存在的敌对进路: " + c);
@@ -726,8 +889,39 @@ public final class CbiInterlockingTable {
             if (!r.blockGateId().isEmpty() && !blockGates.containsKey(r.blockGateId())) {
                 errors.add("进路 " + r.id() + " 引用不存在的站口闭塞门: " + r.blockGateId());
             }
+            // Check the actual boundaries again on installation, including hand-authored tables.
+            if (r.trainRoute()) {
+                var from = blockGates.get(r.startPort().signalId());
+                var to = blockGates.get(r.actualEndSignalId());
+                var end = signals.get(r.actualEndSignalId());
+                if ((end != null && end.entryGate() && to == null)
+                        || (to != null && !to.gateId().equals(r.blockGateId()))) {
+                    errors.add("进路 " + r.id() + " 未按实际发车站口检查闭塞");
+                }
+                if (prohibits(from, StationDesign.Use.OUT) || prohibits(to, StationDesign.Use.IN)) {
+                    errors.add("进路 " + r.id() + " 未允许反方向运行");
+                }
+            }
+        }
+        for (var point : points.values()) {
+            for (var section : point.protectedSections()) {
+                if (!sections.containsKey(section))
+                    errors.add("道岔 " + point.forkId() + " 防护区段不存在: " + section);
+            }
+            for (var mate : point.groupForks()) {
+                var other = points.get(mate);
+                if (other == null)
+                    errors.add("道岔 " + point.forkId() + " 双动成员不存在: " + mate);
+                else if (!point.groupForks().equals(other.groupForks()))
+                    errors.add("道岔 " + point.forkId() + " 双动成员分组不一致: " + mate);
+            }
         }
         return errors;
+    }
+
+    private static boolean prohibits(BlockGateEntry gate, StationDesign.Use opposing) {
+        return gate != null && !gate.profile().reverse() && gate.profile().use() == opposing
+                && gate.profile().equipment() != StationDesign.BlockEquipment.UNKNOWN;
     }
 
     /** Convenience helper: checks whether two routes use overlapping physical elements or conflict. */

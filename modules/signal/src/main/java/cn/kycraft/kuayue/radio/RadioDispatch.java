@@ -21,6 +21,7 @@ import java.util.function.Predicate;
 public final class RadioDispatch extends SavedData {
     private static final ResourceLocation DOCUMENT = ResourceLocation.parse("kuayue:cir/document");
     private static final ResourceLocation RECEIPT = ResourceLocation.parse("kuayue:cir/receipt");
+    private static final ResourceLocation RETIRED = ResourceLocation.parse("kuayue:cir/retired");
     private static final Gson JSON = new Gson();
 
     /** A document is identified independently of its human-readable command number. */
@@ -84,27 +85,45 @@ public final class RadioDispatch extends SavedData {
             journal.remove(previous.id());
         }
         journal.put(delivery.id(), delivery);
-        trimDesk(deskMap);
     }
 
-    private void trimDesk(Map<UUID, Delivery> deskMap) {
-        if (deskMap.size() <= MAX_PER_DESK) return;
-        evictMatching(deskMap, d -> d.advice() != null && !d.advice().isEmpty());
-        if (deskMap.size() <= MAX_PER_DESK) return;
-        evictMatching(deskMap, Delivery::confirmed);
-        if (deskMap.size() <= MAX_PER_DESK) return;
-        evictMatching(deskMap, d -> true);
-    }
-
-    private void evictMatching(Map<UUID, Delivery> deskMap, Predicate<Delivery> filter) {
-        var it = deskMap.entrySet().iterator();
-        while (deskMap.size() > MAX_PER_DESK && it.hasNext()) {
-            var entry = it.next().getValue();
-            if (filter.test(entry)) {
-                it.remove();
-                journal.remove(entry.id());
+    // Choose an existing record before sending. A failed transmission must not evict a receipt,
+    // and the newly received document must never have to compete for its own journal slot.
+    private boolean deliver(GsmNetwork.Port port, UUID disk, UUID revision, String target, Document doc) {
+        var previous = byDesk.getOrDefault(disk, Map.of());
+        Delivery expired = null;
+        if (previous.size() >= MAX_PER_DESK) {
+            for (var old : previous.values()) {
+                boolean advice = old.advice() != null && !old.advice().isEmpty();
+                // A new notice only replaces the displayed page. A pending notice that the
+                // driver can still open from CIR history must remain signable.
+                if (advice && (old.confirmed() || doc.advice()
+                        && old.channel() == doc.channel()
+                        && target.equals(old.radio())
+                        && doc.origin().equals(old.origin())
+                        && doc.train().equals(old.train())
+                        && port.send(target, RETIRED, encode(old.id())))) {
+                    expired = old;
+                    break;
+                }
+                if (expired == null && old.confirmed()) expired = old;
+            }
+            if (expired == null) {
+                if (doc.advice()) return false;
+                throw new IllegalArgumentException("调度回执已满，请先完成签收");
             }
         }
+        if (!port.send(target, DOCUMENT, encode(doc))) return false;
+        if (expired != null) {
+            previous.remove(expired.revision());
+            journal.remove(expired.id());
+        }
+        var text = doc.body();
+        store(new Delivery(
+                disk, revision, doc.id(), doc.origin(), target, doc.issued(), "", 0, doc.train(),
+                doc.advice() ? text.substring(0, Math.min(192, text.length())) : "", doc.channel()));
+        setDirty();
+        return true;
     }
 
     public Collection<Delivery> history(UUID disk) {
@@ -140,15 +159,17 @@ public final class RadioDispatch extends SavedData {
             throw new IllegalArgumentException("请填写 8 位机车号或留空");
         if (port == null) throw new IllegalArgumentException("未连接 GSM-R 接入终端");
         if (!port.available()) throw new IllegalArgumentException("GSM-R 无覆盖");
+        String target =
+                port.resolve(train, engine)
+                        .orElseThrow(() -> new IllegalArgumentException(train + " 本频道未注册或机车号不符"));
         var existing = byDesk.getOrDefault(desk, Map.of()).get(revision);
         if (existing != null) {
             if (existing.channel() != port.channel() || !existing.origin().equals(port.number()))
                 throw new IllegalArgumentException("原命令已由其他频道或终端发送，请另编命令号");
+            if (!target.equals(existing.radio()) || !train.equals(existing.train()))
+                throw new IllegalArgumentException("原命令的接收机车已变更，请重新签发");
             return existing;
         }
-        String target =
-                port.resolve(train, engine)
-                        .orElseThrow(() -> new IllegalArgumentException(train + " 本频道未注册或机车号不符"));
         var doc =
                 new Document(
                         UUID.randomUUID(),
@@ -162,24 +183,9 @@ public final class RadioDispatch extends SavedData {
                         engine,
                         RailwayClock.millis(),
                         body);
-        if (!port.send(target, DOCUMENT, encode(doc)))
+        if (!deliver(port, desk, revision, target, doc))
             throw new IllegalArgumentException("CIR 未收存，请核对机车号和记录容量");
-        var delivery =
-                new Delivery(
-                        desk,
-                        revision,
-                        doc.id(),
-                        port.number(),
-                        target,
-                        doc.issued(),
-                        "",
-                        0,
-                        train,
-                        "",
-                        port.channel());
-        store(delivery);
-        setDirty();
-        return delivery;
+        return journal.get(doc.id());
     }
 
     /** Log a route receipt independently of the editable command list. */
@@ -207,26 +213,25 @@ public final class RadioDispatch extends SavedData {
                         "",
                         RailwayClock.millis(),
                         body);
-        if (!port.send(target.get(), DOCUMENT, encode(doc))) return false;
-        store(
-                new Delivery(
-                        disk,
-                        doc.id(),
-                        doc.id(),
-                        port.number(),
-                        target.get(),
-                        doc.issued(),
-                        "",
-                        0,
-                        train,
-                        body.substring(0, Math.min(192, body.length())),
-                        port.channel()));
-        setDirty();
-        return true;
+        return deliver(port, disk, doc.id(), target.get(), doc);
     }
 
-    /** The receiving CIR must confirm that it actually stored the document. */
+    /** A receiver without a local document history. */
     public static void receive(GsmNetwork.Port radio, Predicate<Document> accept) {
+        receive(radio, accept, id -> false);
+    }
+
+    /** Check the receiver's retained history before reclaiming a pending advice receipt. */
+    public static void receive(GsmNetwork.Port radio, Predicate<Document> accept,
+                               Predicate<UUID> retained) {
+        radio.listen(RETIRED, (source, data) -> {
+            try {
+                var id = JSON.fromJson(new String(data, UTF_8), UUID.class);
+                return id != null && !retained.test(id);
+            } catch (com.google.gson.JsonParseException malformed) {
+                return false;
+            }
+        });
         radio.listen(
                 DOCUMENT,
                 (source, data) -> {

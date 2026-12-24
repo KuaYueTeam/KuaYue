@@ -16,6 +16,7 @@
 ./gradlew :distribution:runClient
 ./gradlew :distribution:runServer
 KUAYUE_DEVICE_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestServer
+KUAYUE_INTERLOCKING_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestServer
 ```
 
 发行 JAR 位于 `distribution/build/libs/`，名称为 `kuayue-<版本>.jar`。库项目的普通 JAR 用于模块依赖，安装游戏时使用 distribution 产物。Maven 的正式模组 publication 位于 `distribution`。`modules:build` 保留上游的聚合任务入口，委托 `distribution` 装配和发布。

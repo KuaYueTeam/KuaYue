@@ -28,7 +28,7 @@ final class WiredStations extends SavedData {
     }
 
     static final class Terminal {
-        UUID cabinet, disk;
+        UUID cabinet, disk, owner;
         BlockPos pos;
         Board board;
         long revision = -1;
@@ -160,7 +160,12 @@ final class WiredStations extends SavedData {
         while (it.hasNext()) {
             var desk = it.next();
             if (!rackId.equals(desk.cabinet)) continue;
-            if (desk.waiting.isEmpty() && desk.local.isEmpty()) it.remove();
+            if (desk.waiting.isEmpty()
+                    && desk.local.isEmpty()
+                    && desk.matches.isEmpty()
+                    && desk.received.mail.isEmpty()
+                    && desk.received.events.isEmpty()
+                    && desk.received.signed.isEmpty()) it.remove();
             else {
                 desk.cached = null;
                 desk.current = null;
@@ -172,6 +177,9 @@ final class WiredStations extends SavedData {
     }
 
     String unbind(Workstation pc) {
+        var bound = desks.get(pc.diskId());
+        if (bound != null && !bound.pos.equals(pc.position()))
+            throw new IllegalArgumentException("请从原车务终端解除绑定");
         var removed = desks.remove(pc.diskId());
         if (removed == null) throw new IllegalArgumentException("本站尚未绑定机柜");
         pc.clearSelectedRack();
@@ -202,19 +210,36 @@ final class WiredStations extends SavedData {
         var old = local(pc);
         if (boards.size() != 1) throw new IllegalArgumentException("请在文件管理中选用单站画面");
         var board = boards.getFirst();
+        if (old != null && old.owner == null) {
+            var originalRack = racks.find(old.cabinet);
+            if (originalRack != null) old.owner = originalRack.owner();
+        }
+        if (old != null && !old.pos.equals(pc.position()))
+            throw new IllegalArgumentException("请从原车务终端操作");
+        if (old != null && !old.cabinet.equals(rack.id()) && !pc.racks().contains(rack))
+            throw new IllegalArgumentException("请用原车务终端接入新机柜后迁移");
         if (old != null
                 && (!old.cabinet.equals(rack.id()) || !old.board.site().equals(board.site()))
                 && !old.waiting.isEmpty()
-                && racks.find(old.cabinet) != null)
+                && (racks.find(old.cabinet) != null || !old.board.site().equals(board.site())))
             throw new IllegalArgumentException("原站有报点待补传，请先接回原机柜");
-        var d =
-                old != null
-                                && old.board.site().equals(board.site())
-                                && old.cabinet.equals(rack.id())
-                        ? old
-                        : new Terminal();
+        if (old != null && !old.board.site().equals(board.site())
+                && (!old.local.isEmpty() || !old.matches.isEmpty()
+                        || !old.received.mail.isEmpty() || !old.received.events.isEmpty()
+                        || !old.received.signed.isEmpty()))
+            throw new IllegalArgumentException("原站记录尚在，请先从原终端解除绑定");
+        var d = old != null && old.board.site().equals(board.site()) ? old : new Terminal();
+        if (d == old && !old.cabinet.equals(rack.id())) {
+            // Matches refer to the old centre's visit keys. Re-evaluate provisional
+            // automatic reports against the selected new centre before backfill.
+            d.matches.clear();
+            for (var entry : d.waiting.entrySet())
+                if (entry.getKey().startsWith(d.board.host() + "/"))
+                    entry.getValue().key = entry.getKey();
+        }
         d.disk = pc.diskId();
         d.cabinet = rack.id();
+        d.owner = rack.owner();
         d.pos = pc.position();
         d.board = board;
         d.cached = pc;
@@ -241,7 +266,9 @@ final class WiredStations extends SavedData {
         var result = new ArrayList<TerminalInfo>();
         for (var desk : desks.values()) {
             boolean orphaned = racks.find(desk.cabinet) == null;
-            if (!rack.id().equals(desk.cabinet) && !orphaned) continue;
+            if (!rack.id().equals(desk.cabinet)
+                    && (!orphaned || desk.owner == null || !desk.owner.equals(rack.owner())))
+                continue;
             var local = orphaned || world == null ? null : desk.online(world, rack);
             var b = desk.board;
             String detail =
@@ -275,7 +302,8 @@ final class WiredStations extends SavedData {
         var desk = desks.get(disk);
         if (desk == null) throw new IllegalArgumentException("未找到该车站终端");
         boolean orphaned = racks.find(desk.cabinet) == null;
-        if (!rack.id().equals(desk.cabinet) && !orphaned)
+        if (!rack.id().equals(desk.cabinet)
+                && (!orphaned || desk.owner == null || !desk.owner.equals(rack.owner())))
             throw new IllegalArgumentException("未找到该车站终端");
         if (!orphaned && world != null && desk.online(world, rack) != null)
             throw new IllegalArgumentException("在线终端不可移除");
@@ -511,6 +539,7 @@ final class WiredStations extends SavedData {
             var n = new CompoundTag();
             n.putUUID("Disk", t.disk);
             n.putUUID("Rack", t.cabinet);
+            if (t.owner != null) n.putUUID("Owner", t.owner);
             n.putLong("Pos", t.pos.asLong());
             n.putString("Name", t.board.name());
             n.putString("Area", t.board.area());
@@ -542,6 +571,7 @@ final class WiredStations extends SavedData {
             var t = new Terminal();
             t.disk = n.getUUID("Disk");
             t.cabinet = n.getUUID("Rack");
+            if (n.hasUUID("Owner")) t.owner = n.getUUID("Owner");
             t.pos = BlockPos.of(n.getLong("Pos"));
             t.board =
                     new Board(

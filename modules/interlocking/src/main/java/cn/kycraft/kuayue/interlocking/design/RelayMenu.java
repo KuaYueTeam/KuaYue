@@ -104,6 +104,7 @@ final class RelayMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     void handle(ServerPlayer p, Action a) {
         var reply = new CompoundTag();
+
         if (a.key.isEmpty()) {
             reply.put("Design", plant.plan.source());
             reply.put("Definition", RelayPlanCodec.encode(plant.plan));
@@ -115,32 +116,23 @@ final class RelayMenu implements PlayerUIMenuType.PlayerUIHolder {
             var world = RelayWorld.get(p.serverLevel());
             if (a.key.startsWith("-") && frame.equals(plant.bindings.get(key))) plant.unbind(key);
             else if (a.key.startsWith("+") && !plant.bindings.containsKey(key)) {
-                boolean used =
-                        world.plants.values().stream()
-                                .anyMatch(other -> other.bindings.containsKey(key));
-                if (!used) {
-                    var index = new RelayField.Index(plant.dimension);
-                    UUID physical = plant.field.resolvePhysicalId(key, index);
-                    if (physical != null) {
-                        for (var other : world.plants.values()) {
-                            if (other == plant) continue;
-                            for (var otherKey : other.bindings.keySet()) {
-                                if (physical.equals(other.field.resolvePhysicalId(otherKey, index))) {
-                                    used = true;
-                                    break;
-                                }
-                            }
-                            if (used) break;
-                        }
-                    }
+                var level = p.serverLevel();
+                var snapshot = FieldControl.refresh(level, level.getGameTime());
+                var proposed = new LinkedHashSet<>(plant.bindings.keySet());
+                proposed.add(key);
+                var next = plant.field.proposal(snapshot.index(), proposed);
+                var conflict = world.control.check(next);
+                if (conflict.isPresent()) {
+                    reply.putString("Error", "现场输出冲突 " + plant.plan.name(conflict.get()));
+                } else {
+                    plant.bind(plant.units.get(frame), key);
+                    world.control.reconcile(List.of(next));
                 }
-                if (!used) plant.bind(plant.units.get(frame), key);
-                else reply.putString("Error", "该室外设备已绑定其他分线盘");
             }
             world.setDirty();
         }
         if (plant.field.rescan && !plant.bindings.isEmpty())
-            plant.field.rebind(new RelayField.Index(plant.dimension));
+            FieldControl.refresh(p.serverLevel(), p.serverLevel().getGameTime());
         var status = new CompoundTag();
         plant.bindings.forEach(
                 (k, v) ->
@@ -151,6 +143,8 @@ final class RelayMenu implements PlayerUIMenuType.PlayerUIHolder {
         reply.put("Status", status);
         reply.putLongArray("Installed", plant.sim.installed.toLongArray());
         reply.putLongArray("Up", plant.sim.up.toLongArray());
+        plant.field.control.conflict().ifPresent(key ->
+                reply.putString("Error", "现场输出冲突 " + plant.plan.name(key)));
         if (!plant.sim.fault.isEmpty()) reply.putString("Error", plant.sim.fault);
         VIEW.send(p, a.menu, KEY, reply);
     }

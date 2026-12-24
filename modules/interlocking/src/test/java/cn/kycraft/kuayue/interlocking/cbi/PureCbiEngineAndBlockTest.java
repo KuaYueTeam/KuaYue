@@ -12,6 +12,8 @@ import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.SignalEntry;
 import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.ZoneEntry;
 import cn.kycraft.kuayue.interlocking.cbi.CbiRuntimeEngine.RoutePhase;
 import cn.kycraft.kuayue.interlocking.design.CombinationTemplate;
+import cn.kycraft.kuayue.interlocking.design.FieldControl;
+import cn.kycraft.kuayue.interlocking.design.FieldIndex;
 import cn.kycraft.kuayue.interlocking.design.LogicGraph;
 import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignal;
 import cn.kycraft.kuayue.interlocking.signal.Filaments;
@@ -278,12 +280,13 @@ public class PureCbiEngineAndBlockTest {
         var world = new CbiWorld();
         var location = net.minecraft.core.BlockPos.ZERO;
         String dimension = "minecraft:overworld";
-        var plant = world.install(location, dimension, plan, List.of());
+        var network = new FieldControl();
+        var plant = world.install(location, dimension, plan, network, null);
         plant.engine.setAllSectionsClear();
         plant.engine.setAllSignalsRedProved();
         plant.engine.requestRoute("ARR");
         plant.engine.tick();
-        assertThrows(IllegalStateException.class, () -> world.install(location, dimension, plan, List.of()));
+        assertThrows(IllegalStateException.class, () -> world.install(location, dimension, plan, network, null));
         assertSame(plant, world.plantAt(location));
         assertTrue(plant.engine.isSectionLocked("S1"));
         assertTrue(plant.engine.availablePorts().stream()
@@ -550,7 +553,10 @@ public class PureCbiEngineAndBlockTest {
         wireDirectCbiToB1(blockProjA, b1A, cbiFsbj, cbiJsbj);
 
         var plantA = new CbiPlant(UUID.randomUUID(), "minecraft:overworld", planA);
-        plantA.addLinkedFrame(new BlockPos(0, 64, 0));
+        var wiring = plantA.field.proposal(planA, Map.of());
+        new FieldControl().connect(List.of(wiring));
+        plantA.setFieldConnected(true);
+        assertTrue(plantA.hostOnline());
         plantA.engine.setAllSectionsClear();
         plantA.engine.setAllPointsNormal();
         plantA.engine.setAllSignalsRedProved();
@@ -773,15 +779,19 @@ public class PureCbiEngineAndBlockTest {
         // Locked section becomes occupied mid-drive -> motor MUST stop (HOLD)!
         engine.setSectionOccupied("SEC1", true);
         engine.tick();
-        assertEquals(RoutePhase.DRIVING_POINTS, engine.activeRoute("R1").orElseThrow().phase);
+        assertEquals(RoutePhase.RELEASING, engine.activeRoute("R1").orElseThrow().phase);
+        assertTrue(engine.activeRoute("R1").orElseThrow().enteredRoute);
+        assertTrue(engine.isSectionLocked("SEC1"));
         assertEquals(CbiRuntimeEngine.PointDrive.HOLD, engine.pointCommand("P1"));
 
-        // Locked section becomes UNKNOWN mid-drive -> motor MUST stay HOLD!
+        // Sampling becomes UNKNOWN after the entry observation -> motor MUST stay HOLD!
         engine.setSectionOccupied("SEC1", UNKNOWN);
         engine.tick();
         assertEquals(CbiRuntimeEngine.PointDrive.HOLD, engine.pointCommand("P1"));
+        assertTrue(engine.activeRoute("R1").isPresent());
+        assertFalse(engine.isSignalCommandedOpen("S1"));
 
-        // Section clears, but P1 is single-locked -> motor MUST stay HOLD!
+        // Section clears later; entry cannot be forgotten or the motor restarted.
         engine.setSectionOccupied("SEC1", false);
         assertTrue(
                 engine.setLatchPort(
@@ -789,6 +799,8 @@ public class PureCbiEngineAndBlockTest {
                         .accepted());
         engine.tick();
         assertEquals(CbiRuntimeEngine.PointDrive.HOLD, engine.pointCommand("P1"));
+        assertTrue(engine.activeRoute("R1").isPresent());
+        assertFalse(engine.isSignalCommandedOpen("S1"));
     }
 
     @Test
@@ -796,11 +808,13 @@ public class PureCbiEngineAndBlockTest {
         String area = "yz";
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"));
         var engine =
                 new CbiRuntimeEngine(
                         CbiPlan.compile(
                                 "引导总锁测试", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY));
+        engine.setAllSectionsClear();
         engine.setAllPointsNormal();
 
         UUID client = UUID.randomUUID();
@@ -1300,14 +1314,14 @@ public class PureCbiEngineAndBlockTest {
         var insB = (TrackInsulator) unsafe.allocateInstance(TrackInsulator.class);
 
         var index =
-                new CbiField.Index(
+                new FieldIndex(
                         List.of(
-                                new CbiField.SiteRecord(sigA, ptA, true),
-                                new CbiField.SiteRecord(sigB, ptB, true),
-                                new CbiField.SiteRecord(axleA, ptA, true),
-                                new CbiField.SiteRecord(axleB, ptB, true),
-                                new CbiField.SiteRecord(insA, ptA, true),
-                                new CbiField.SiteRecord(insB, ptB, true)),
+                                new FieldIndex.SiteRecord(sigA, ptA, true),
+                                new FieldIndex.SiteRecord(sigB, ptB, true),
+                                new FieldIndex.SiteRecord(axleA, ptA, true),
+                                new FieldIndex.SiteRecord(axleB, ptB, true),
+                                new FieldIndex.SiteRecord(insA, ptA, true),
+                                new FieldIndex.SiteRecord(insB, ptB, true)),
                         Map.of(),
                         Map.of(),
                         Map.of());
@@ -1340,9 +1354,9 @@ public class PureCbiEngineAndBlockTest {
                         false,
                         StationDesign.Profile.EMPTY);
 
-        assertSame(sigA, CbiField.resolve("sigA", sigSiteA, Map.of(), index, k -> null));
-        assertSame(sigB, CbiField.resolve("sigB", sigSiteB, Map.of(), index, k -> null));
-        assertNull(CbiField.resolve("sigAmb", sigSiteAmbig, Map.of(), index, k -> null));
+        assertSame(sigA, FieldIndex.resolve("sigA", sigSiteA, key -> null, index, k -> null));
+        assertSame(sigB, FieldIndex.resolve("sigB", sigSiteB, key -> null, index, k -> null));
+        assertNull(FieldIndex.resolve("sigAmb", sigSiteAmbig, key -> null, index, k -> null));
 
         // 2. Co-located AxleCounters with distinct survey addresses.
         var axleSiteA =
@@ -1373,9 +1387,9 @@ public class PureCbiEngineAndBlockTest {
                         false,
                         StationDesign.Profile.EMPTY);
 
-        assertSame(axleA, CbiField.resolve("axA", axleSiteA, Map.of(), index, k -> null));
-        assertSame(axleB, CbiField.resolve("axB", axleSiteB, Map.of(), index, k -> null));
-        assertNull(CbiField.resolve("axAmb", axleSiteAmbig, Map.of(), index, k -> null));
+        assertSame(axleA, FieldIndex.resolve("axA", axleSiteA, key -> null, index, k -> null));
+        assertSame(axleB, FieldIndex.resolve("axB", axleSiteB, key -> null, index, k -> null));
+        assertNull(FieldIndex.resolve("axAmb", axleSiteAmbig, key -> null, index, k -> null));
 
         // 3. Co-located TrackInsulators with distinct survey addresses.
         var insSiteA =
@@ -1406,9 +1420,9 @@ public class PureCbiEngineAndBlockTest {
                         false,
                         StationDesign.Profile.EMPTY);
 
-        assertSame(insA, CbiField.resolve("inA", insSiteA, Map.of(), index, k -> null));
-        assertSame(insB, CbiField.resolve("inB", insSiteB, Map.of(), index, k -> null));
-        assertNull(CbiField.resolve("inAmb", insSiteAmbig, Map.of(), index, k -> null));
+        assertSame(insA, FieldIndex.resolve("inA", insSiteA, key -> null, index, k -> null));
+        assertSame(insB, FieldIndex.resolve("inB", insSiteB, key -> null, index, k -> null));
+        assertNull(FieldIndex.resolve("inAmb", insSiteAmbig, key -> null, index, k -> null));
     }
 
     @Test
@@ -1535,12 +1549,12 @@ public class PureCbiEngineAndBlockTest {
         assertFalse(engine.isSignalCommandedOpen("X"));
         assertEquals("", engine.trackCode("1DG"));
 
-        // Override to U, UU, LU, HB, L -> assert commanded aspect AND derived trackCode match!
+        // Restrictive train indications may lower authority; unrelated guiding HB fails closed.
         Map<String, String> cases = new LinkedHashMap<>();
         cases.put("wantU", "U");
         cases.put("wantUU", "UU");
         cases.put("wantLU", "LU");
-        cases.put("wantHB", "HB");
+        cases.put("wantHB", "H");
         cases.put("wantL", "L");
         for (var e : cases.entrySet()) {
             for (String port : cases.keySet()) {
@@ -1548,11 +1562,11 @@ public class PureCbiEngineAndBlockTest {
             }
             engine.tick();
             assertEquals(e.getValue(), engine.signalAspectCommand("X"));
-            assertTrue(engine.isSignalCommandedOpen("X"));
+            assertEquals(!"H".equals(e.getValue()), engine.isSignalCommandedOpen("X"));
             engine.applyIdealFieldEcho();
             engine.tick();
             assertEquals(
-                    e.getValue(),
+                    "H".equals(e.getValue()) ? "" : e.getValue(),
                     engine.trackCode("1DG"),
                     "trackCode must match overridden aspect " + e.getValue());
         }

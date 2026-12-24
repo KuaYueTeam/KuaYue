@@ -17,6 +17,7 @@ repositories {
 }
 dependencies {
     circuitGameTestImplementation(testFixtures(project(':modules:interlocking')))
+    circuitGameTestImplementation(testFixtures(project(':modules:signal')))
     circuitGameTestCompileOnly('dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0') { transitive = false }
     circuitGameTestImplementation('curse.maven:create-simurail-1583981:9854929') { transitive = false }
     circuitGameTestImplementation('curse.maven:createloconautics-1793084:9821427') { transitive = false }
@@ -26,6 +27,9 @@ dependencies {
 def gameTestMod = neoForge.mods.create('kuayueCircuitGameTest') {
     sourceSet(sourceSets.main)
     releaseModules.each { sourceSet(it.sourceSets.main) }
+    // NeoForge resolves these split packages through the game test mod's class loader.
+    sourceSet(project(':modules:signal').sourceSets.testFixtures)
+    sourceSet(project(':modules:interlocking').sourceSets.testFixtures)
     sourceSet(fixtures)
 }
 neoForge.runs.configureEach {

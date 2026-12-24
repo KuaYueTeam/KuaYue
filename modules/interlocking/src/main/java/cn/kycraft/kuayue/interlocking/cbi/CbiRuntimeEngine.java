@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.interlocking.cbi.CbiConditionHooks.EvaluationContext;
 import cn.kycraft.kuayue.interlocking.cbi.CbiConditionHooks.HookSlot;
 import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.BlockGateEntry;
 import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.RouteEntry;
+import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.ZoneEntry;
 import cn.kycraft.kuayue.interlocking.design.InterlockingHostEndpoint;
 import cn.kycraft.kuayue.interlocking.design.LogicGraph;
 import cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
@@ -85,6 +86,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         public boolean approachLocked;
         public boolean firstSectionReleased;
         public boolean enteredRoute;
+        public boolean passageInvalid;
         public String commandedAspect;
         public long startedAtTick;
 
@@ -288,6 +290,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
     // ---- Field sensor input API ----
 
     public void setOnline(boolean online) {
+        if (!online) clearFieldInputs();
         this.online = online;
     }
 
@@ -370,11 +373,37 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
 
     /** Convenience: mark field inputs offline (fail-safe UNKNOWN). */
     public void clearFieldInputs() {
+        invalidatePassageEvidence();
+        resetSafeOutputs();
+        pendingRouteRequests.clear();
+        pendingStartByClient.clear();
+        manualPointTargets.clear();
         sectionOccupancy.clear();
         sectionValid.clear();
         pointFeedback.clear();
         signalFeedback.clear();
         provedOpenAtSample.clear();
+        externalInputs.clear();
+        for (var gate : blockGates.values()) {
+            // A momentary button cannot remain pressed across a broken field connection.
+            if (gate.bsaPulseTicks != 0 || gate.fuaPulseTicks != 0 || gate.sgaPulseTicks != 0)
+                saveDirty = true;
+            gate.bsaPulseTicks = gate.fuaPulseTicks = gate.sgaPulseTicks = 0;
+            gate.ktxz = Value.UNKNOWN;
+            gate.fsbjFb = Value.UNKNOWN;
+            gate.ktj = Value.UNKNOWN;
+            gate.xzj = Value.UNKNOWN;
+            gate.jbdR = Value.UNKNOWN;
+            gate.jbdY = Value.UNKNOWN;
+            gate.jbdG = Value.UNKNOWN;
+            gate.fbdR = Value.UNKNOWN;
+            gate.fbdY = Value.UNKNOWN;
+            gate.fbdG = Value.UNKNOWN;
+            gate.bell = Value.UNKNOWN;
+            gate.axleHealthy = Value.UNKNOWN;
+            gate.axleClear = Value.UNKNOWN;
+            gate.axleOccupied = Value.UNKNOWN;
+        }
     }
 
     /** Convenience: simulate instant ideal point movement & lamp echo for unit tests. */
@@ -458,6 +487,24 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         return trackCodeCommands.getOrDefault(sectionId, "");
     }
 
+    /**
+     * Returns proved cab code by surveyed running direction for one section. Unknown direction
+     * never produces a physical output. Call after {@link #tick()} for the current output frame.
+     */
+    public Map<String, String> trackCodes(String sectionId) {
+        String code = trackCode(sectionId);
+        if (code.isEmpty()) return Map.of();
+        for (var ar : activeRoutes.values()) {
+            if (!ar.lockedSections.contains(sectionId) || !ar.signalCommandedOpen) continue;
+            var entry = table.route(ar.routeId).orElse(null);
+            if (entry == null || !code.equals(deriveTrackCode(entry, ar.commandedAspect))) continue;
+            if ("上行".equals(entry.direction()) || "下行".equals(entry.direction())) {
+                return Map.of(entry.direction(), code);
+            }
+        }
+        return Map.of();
+    }
+
     public boolean isSectionLocked(String sectionId) {
         for (var ar : activeRoutes.values()) {
             if (ar.lockedSections.contains(sectionId)) return true;
@@ -477,9 +524,14 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
 
     public boolean isPointSectionLocked(String forkId) {
         for (var ar : activeRoutes.values()) {
-            if (ar.requiredPoints.containsKey(forkId)) return true;
+            if (routeStillLocksPoint(ar, forkId)) return true;
         }
         return false;
+    }
+
+    /** Whether the physical point motor should hold a route lock this tick. */
+    public boolean isPointRouteLockRequested(String forkId) {
+        return isPointSectionLocked(forkId) && pointCommand(forkId) == PointDrive.HOLD;
     }
 
     public boolean isZoneGuidingLocked(String area, Set<String> forkIds) {
@@ -674,10 +726,9 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             var e = manualIt.next();
             String forkId = e.getKey();
             PointDrive drive = e.getValue();
-            if (drive == PointDrive.HOLD
-                    || isPointSingleLocked(forkId)
-                    || isPointSectionLocked(forkId)
-                    || isPointGuidingLocked(forkId)) {
+            // A double switch is one command. Loss of clearance on either member cancels
+            // both targets, so clearing the track cannot restart an abandoned manual move.
+            if (drive == PointDrive.HOLD || !manualPointProblem(forkId).isEmpty()) {
                 manualIt.remove();
                 continue;
             }
@@ -691,9 +742,13 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         for (var ar : activeRoutes.values()) {
             var entry = table.route(ar.routeId).orElse(null);
             if (entry == null) continue;
-            if (ar.phase == RoutePhase.DRIVING_POINTS && allLockedSectionsClear(ar)) {
+            if (ar.phase == RoutePhase.DRIVING_POINTS && !ar.lampFailure
+                    && allLockedSectionsClear(ar)
+                    && allPointSectionsClear(ar)
+                    && !routeGuidingLocked(ar)) {
                 for (var pe : ar.requiredPoints.entrySet()) {
-                    if (isPointSingleLocked(pe.getKey())) continue;
+                    if (isPointSingleLocked(pe.getKey())
+                            || pointLockedByAnotherRoute(ar, pe.getKey())) continue;
                     manualPointTargets.remove(pe.getKey());
                     pointCommands.put(pe.getKey(), pe.getValue() ? PointDrive.NORMAL : PointDrive.REVERSE);
                 }
@@ -727,11 +782,16 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             lastReason = "进路已激活: " + routeId;
             return;
         }
+        var reqPts = expandedRequiredPoints(entry);
+        if (reqPts == null) {
+            lastReason = "双动道岔要求位置矛盾: " + routeId;
+            return;
+        }
         // Check explicit conflicts, overlapping sections, conflicting points, shared endpoints.
         for (var existing : activeRoutes.values()) {
             var other = table.route(existing.routeId).orElse(null);
             if (other == null) continue;
-            if (table.conflicts(entry, other)) {
+            if (conflictsWithActiveRoute(entry, other, existing)) {
                 lastReason = "敌对/冲突进路已锁闭: " + other.id();
                 return;
             }
@@ -744,8 +804,11 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             }
         }
         // Check single-locked points do not block required movement.
-        var reqPts = entry.allRequiredPoints();
         for (var pe : reqPts.entrySet()) {
+            if (!pointSectionsClear(pe.getKey())) {
+                lastReason = "道岔所属区段占用或采集未知: " + pe.getKey();
+                return;
+            }
             if (isPointSingleLocked(pe.getKey())
                     && !pointFeedbackValue(pe.getKey()).provedAt(pe.getValue())) {
                 lastReason = "道岔已单锁且不在要求位置: " + pe.getKey();
@@ -755,7 +818,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         // Check throat guiding total lock blocks normal route selection.
         for (var zone : table.zones()) {
             if (isZoneGuidingLocked(zone.area(), zone.forkIds())
-                    && !Collections.disjoint(zone.forkIds(), reqPts.keySet())) {
+                    && routeTouchesZone(entry.area(), entry.sections(), reqPts.keySet(), zone)) {
                 lastReason = "咽喉引导总锁已锁闭";
                 return;
             }
@@ -774,6 +837,8 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
 
         // All checks passed -> commit lock atomically.
         var ar = new ActiveRoute(entry, tickCount);
+        ar.requiredPoints.clear();
+        ar.requiredPoints.putAll(reqPts);
         ar.phase = allPointsProved(ar) ? RoutePhase.LOCKED : RoutePhase.DRIVING_POINTS;
         if (entry.isDeparture(table.devices())) {
             var bg = blockGates.get(entry.blockGateId());
@@ -787,6 +852,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
     private void stepActiveRoute(ActiveRoute ar, RouteEntry entry) {
         String startSig = entry.startPort().signalId();
         String stopAspect = stopAspectFor(entry.trainRoute());
+        observeUnenteredOrder(ar);
 
         if (ar.releaseTimerTicks > 0 && hasRedProof(startSig)) {
             ar.releaseTimerTicks--;
@@ -821,21 +887,8 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             }
         }
 
-        if (ar.phase == RoutePhase.DRIVING_POINTS) {
-            ar.signalCommandedOpen = false;
-            ar.commandedAspect = stopAspect;
-            // Ensure sections remain clear while points are moving.
-            if (!allLockedSectionsClear(ar)) {
-                return;
-            }
-            if (allPointsProved(ar)) {
-                ar.phase = RoutePhase.LOCKED;
-                saveDirty = true;
-            }
-            return;
-        }
-
-        // Check whether a train has entered the route (triggers immediate signal closure & 3-point release).
+        // Occupancy of the first section is an irreversible entry observation even while
+        // points are still moving. It must never be treated as a temporary motor pause.
         if (!ar.enteredRoute && !ar.lockedSections.isEmpty()) {
             String first = ar.lockedSections.getFirst();
             if (sectionOccupiedValue(first) == Value.ON) {
@@ -847,6 +900,20 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             }
         }
 
+        if (ar.phase == RoutePhase.DRIVING_POINTS) {
+            ar.signalCommandedOpen = false;
+            ar.commandedAspect = stopAspect;
+            // Ensure sections remain clear while points are moving.
+            if (ar.lampFailure || !allLockedSectionsClear(ar)) {
+                return;
+            }
+            if (!routeGuidingLocked(ar) && allPointSectionsClear(ar) && allPointsProved(ar)) {
+                ar.phase = RoutePhase.LOCKED;
+                saveDirty = true;
+            }
+            return;
+        }
+
         if (ar.phase == RoutePhase.RELEASING) {
             ar.signalCommandedOpen = false;
             ar.commandedAspect = stopAspect;
@@ -855,16 +922,26 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         }
 
         // LOCKED or SIGNAL_OPEN: continuous per-tick re-verification!
-        boolean safe = !ar.lampFailure && allPointsProved(ar) && allLockedSectionsClear(ar);
+        boolean safe = !ar.lampFailure && !routeGuidingLocked(ar)
+                && allPointsProved(ar) && allPointSectionsClear(ar) && allLockedSectionsClear(ar);
         if (safe && entry.isDeparture(table.devices())) {
             var bgEntry = table.blockGates().get(entry.blockGateId());
             if (bgEntry == null) {
                 safe = false;
-            } else if (bgEntry.profile().equipment() == StationDesign.BlockEquipment.D64) {
+            } else {
+                var profile = bgEntry.profile();
                 var bg = blockGates.get(entry.blockGateId());
-                if (bg == null || !bg.departurePermitted()) {
-                    safe = false;
-                }
+                safe = profile.problem().isEmpty()
+                        && (profile.use() != StationDesign.Use.IN || profile.reverse());
+                safe &= switch (profile.equipment()) {
+                    case D64 -> bg != null && bg.departurePermitted();
+                    // 64F permission is not currently sampled from a cabinet. Fail closed.
+                    case F64, UNKNOWN -> false;
+                    // Automatic block authority is the continuously proved clear route and
+                    // configured track-circuit mode, not the 64D neighbour consent pins.
+                    case AUTO_THREE, AUTO_FOUR -> profile.mode() == StationDesign.BlockMode.AUTOMATIC
+                            && profile.detection() == StationDesign.Detection.TRACK_CIRCUIT;
+                };
             }
         }
         var ctx = evaluationContext();
@@ -900,13 +977,13 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
                 CbiConditionHooks.evaluateAspectOverride(
                         routeHooks.aspectOverride(), ctx, stopAspect);
         if (routeOverride.isPresent()) {
-            aspect = routeOverride.get();
+            aspect = CbiConditionHooks.restrictAspect(aspect, routeOverride.get(), entry.trainRoute());
         }
         var sigOverride =
                 CbiConditionHooks.evaluateAspectOverride(
                         hooks.forDevice(startSig).aspectOverride(), ctx, stopAspect);
-        if (sigOverride.isPresent() && !"H".equals(aspect) && !"A".equals(aspect)) {
-            aspect = sigOverride.get();
+        if (sigOverride.isPresent()) {
+            aspect = CbiConditionHooks.restrictAspect(aspect, sigOverride.get(), entry.trainRoute());
         }
         boolean isStop = "H".equals(aspect) || "A".equals(aspect);
         var nextPhase = isStop ? RoutePhase.LOCKED : RoutePhase.SIGNAL_OPEN;
@@ -931,6 +1008,36 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         var ctx = evaluationContext();
         var routeHooks = hooks.forRoute(ar.routeId);
 
+        // A later section cannot become occupied before its still-locked predecessor. Such an
+        // observation cannot establish the identity or direction of the train; require sealed
+        // fault release rather than treating a later overlap as fresh three-point evidence.
+        for (int i = 1; i < ar.lockedSections.size(); i++) {
+            String previous = ar.lockedSections.get(i - 1);
+            String current = ar.lockedSections.get(i);
+            if (sectionOccupiedValue(current) == Value.ON
+                    && sectionOccupiedValue(previous) == Value.OFF
+                    && ar.sectionProgress.getOrDefault(previous, SectionReleaseState.CLEAR)
+                            != SectionReleaseState.OCCUPIED_CURR) {
+                ar.passageInvalid = true;
+                saveDirty = true;
+            }
+        }
+        if (ar.passageInvalid) return;
+
+        // A missing sample breaks the continuity of the three-point proof. Likewise a train
+        // leaving a section before reaching the next one cannot later resume the old proof.
+        boolean sampleMissing = ar.lockedSections.stream()
+                .anyMatch(sec -> sectionOccupiedValue(sec) == Value.UNKNOWN);
+        if (sampleMissing) {
+            for (String sec : ar.lockedSections) {
+                if (ar.sectionProgress.get(sec) != SectionReleaseState.CLEAR) {
+                    ar.sectionProgress.put(sec, SectionReleaseState.CLEAR);
+                    saveDirty = true;
+                }
+            }
+            return;
+        }
+
         // Record occupancy observations across all still-locked sections first.
         for (int i = 0; i < ar.allSections.size(); i++) {
             String sec = ar.allSections.get(i);
@@ -946,13 +1053,19 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             } else {
                 String nextSec = ar.allSections.get(i + 1);
                 Value nextOcc = sectionOccupiedValue(nextSec);
+                if (occ == Value.OFF && nextOcc == Value.OFF
+                        && st != SectionReleaseState.CLEAR) {
+                    ar.sectionProgress.put(sec, SectionReleaseState.CLEAR);
+                    saveDirty = true;
+                    continue;
+                }
                 if (occ == Value.ON && st == SectionReleaseState.CLEAR) {
                     ar.sectionProgress.put(sec, SectionReleaseState.OCCUPIED_PREV);
                     saveDirty = true;
                 }
                 if (nextOcc == Value.ON
-                        && (st == SectionReleaseState.OCCUPIED_PREV
-                                || occ == Value.ON)) {
+                        && occ == Value.ON
+                        && (st == SectionReleaseState.OCCUPIED_PREV || st == SectionReleaseState.CLEAR)) {
                     ar.sectionProgress.put(sec, SectionReleaseState.OCCUPIED_CURR);
                     saveDirty = true;
                 }
@@ -986,6 +1099,43 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             activeRoutes.remove(ar.routeId);
             onRouteFullyReleased(entry);
             saveDirty = true;
+        }
+    }
+
+    private void invalidatePassageEvidence() {
+        for (var ar : activeRoutes.values()) {
+            if (!ar.enteredRoute && !ar.passageInvalid) {
+                ar.passageInvalid = true;
+                saveDirty = true;
+            }
+            if (ar.phase != RoutePhase.RELEASING) continue;
+            for (String sec : ar.lockedSections) {
+                if (ar.sectionProgress.get(sec) != SectionReleaseState.CLEAR) {
+                    ar.sectionProgress.put(sec, SectionReleaseState.CLEAR);
+                    saveDirty = true;
+                }
+            }
+        }
+    }
+
+    private void observeUnenteredOrder(ActiveRoute ar) {
+        if (ar.enteredRoute || ar.lockedSections.isEmpty()) return;
+        if (allLockedSectionsClear(ar)) {
+            if (ar.passageInvalid) {
+                ar.passageInvalid = false;
+                saveDirty = true;
+            }
+            return;
+        }
+        if (sectionOccupiedValue(ar.lockedSections.getFirst()) == Value.ON) return;
+        for (int i = 1; i < ar.lockedSections.size(); i++) {
+            if (sectionOccupiedValue(ar.lockedSections.get(i)) != Value.OFF) {
+                if (!ar.passageInvalid) {
+                    ar.passageInvalid = true;
+                    saveDirty = true;
+                }
+                return;
+            }
         }
     }
 
@@ -1072,6 +1222,117 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             if (!pointFeedbackValue(pe.getKey()).provedAt(pe.getValue())) return false;
         }
         return true;
+    }
+
+    private boolean routeStillLocksPoint(ActiveRoute ar, String forkId) {
+        if (!ar.requiredPoints.containsKey(forkId)) return false;
+        var pt = table.points().get(forkId);
+        if (pt == null || pt.protectedSections().isEmpty()) return !ar.lockedSections.isEmpty();
+        // Flank protection outside the route remains until the route has fully released.
+        if (Collections.disjoint(pt.protectedSections(), ar.allSections)) return !ar.lockedSections.isEmpty();
+        return !Collections.disjoint(pt.protectedSections(), ar.lockedSections);
+    }
+
+    private boolean pointSectionsClear(String forkId) {
+        var pt = table.points().get(forkId);
+        if (pt == null) return false;
+        var protectedSections = new LinkedHashSet<>(pt.protectedSections());
+        if (protectedSections.isEmpty()) {
+            for (var route : table.routes().values()) {
+                if (route.allRequiredPoints().containsKey(forkId)) protectedSections.addAll(route.sections());
+            }
+        }
+        if (protectedSections.isEmpty()) {
+            for (var section : table.sections().values()) {
+                if (section.area().equals(pt.area())) protectedSections.add(section.sectionId());
+            }
+        }
+        if (protectedSections.isEmpty()) return false;
+        for (String sec : protectedSections) {
+            if (sectionOccupiedValue(sec) != Value.OFF) return false;
+        }
+        return true;
+    }
+
+    private boolean allPointSectionsClear(ActiveRoute ar) {
+        for (String forkId : ar.requiredPoints.keySet()) {
+            if (!pointSectionsClear(forkId)) return false;
+        }
+        return true;
+    }
+
+    private boolean routeGuidingLocked(ActiveRoute ar) {
+        var entry = table.route(ar.routeId).orElse(null);
+        if (entry == null) return true;
+        for (var zone : table.zones()) {
+            if (isZoneGuidingLocked(zone.area(), zone.forkIds())
+                    && routeTouchesZone(entry.area(), ar.lockedSections,
+                            ar.requiredPoints.keySet(), zone)) return true;
+        }
+        return false;
+    }
+
+    private boolean routeTouchesZone(String area, Collection<String> sections,
+                                     Collection<String> requiredPoints, ZoneEntry zone) {
+        if (!zone.area().equals(area)) return false;
+        if (!Collections.disjoint(zone.forkIds(), requiredPoints)) return true;
+        for (String forkId : zone.forkIds()) {
+            var point = table.points().get(forkId);
+            if (point != null && !sections.isEmpty()
+                    && (point.protectedSections().isEmpty()
+                    || !Collections.disjoint(point.protectedSections(), sections))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean pointLockedByAnotherRoute(ActiveRoute owner, String forkId) {
+        for (var other : activeRoutes.values()) {
+            if (other != owner && routeStillLocksPoint(other, forkId)) return true;
+        }
+        return false;
+    }
+
+    private boolean conflictsWithActiveRoute(RouteEntry requested, RouteEntry current, ActiveRoute ar) {
+        if (ar.lockedSections.size() == ar.allSections.size() || !ar.enteredRoute) {
+            if (table.conflicts(requested, current)) return true;
+            var points = expandedRequiredPoints(requested);
+            if (points == null) return true;
+            for (var point : points.entrySet()) {
+                Boolean held = ar.requiredPoints.get(point.getKey());
+                if (held != null && !held.equals(point.getValue())) return true;
+            }
+            return false;
+        }
+        if (!Collections.disjoint(requested.sections(), ar.lockedSections)) return true;
+        if (requested.startPort().signalId().equals(current.startPort().signalId())) return true;
+        if (requested.actualEndSignalId().equals(current.actualEndSignalId())) return true;
+        var points = expandedRequiredPoints(requested);
+        if (points == null) return true;
+        for (var point : points.entrySet()) {
+            if (routeStillLocksPoint(ar, point.getKey())
+                    && !Objects.equals(point.getValue(), ar.requiredPoints.get(point.getKey()))) {
+                return true;
+            }
+        }
+        // Authored enemy relationships can represent hazards absent from the resource table.
+        return requested.explicitConflicts().contains(current.id())
+                || current.explicitConflicts().contains(requested.id());
+    }
+
+    private Map<String, Boolean> expandedRequiredPoints(RouteEntry entry) {
+        var expanded = new LinkedHashMap<String, Boolean>(entry.allRequiredPoints());
+        for (var requirement : entry.allRequiredPoints().entrySet()) {
+            var point = table.points().get(requirement.getKey());
+            if (point == null) return null;
+            for (String member : point.groupForks()) {
+                if (!table.points().containsKey(member)) return null;
+                Boolean prior = expanded.putIfAbsent(member, requirement.getValue());
+                if (prior != null && !prior.equals(requirement.getValue())) return null;
+            }
+        }
+        return expanded;
     }
 
     private boolean allLockedSectionsClear(ActiveRoute ar) {
@@ -1416,6 +1677,19 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         }
         if (!online) return ActionResult.reject("CBI 联锁机离线");
         pendingStartByClient.remove(clientSourceId);
+        if (port instanceof ZonePort zp && zp.role() == Role.YZSA && locked) {
+            var zone = table.zones().stream()
+                    .filter(z -> z.area().equals(zp.area()) && z.forkIds().equals(zp.forkIds()))
+                    .findFirst().orElse(null);
+            if (zone == null) return ActionResult.reject("未找到咽喉岔区");
+            for (var ar : activeRoutes.values()) {
+                var route = table.route(ar.routeId).orElse(null);
+                if (route != null && routeTouchesZone(route.area(), ar.lockedSections,
+                        ar.requiredPoints.keySet(), zone)) {
+                    return ActionResult.reject("进路仍锁闭该咽喉道岔，拒绝引导总锁");
+                }
+            }
+        }
         if (port instanceof PointPort pp && pp.role() == Role.SINGLE_LOCK) {
             var pt = table.points().get(pp.forkId());
             if (pt != null) {
@@ -1499,23 +1773,27 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         // Safety law: client disconnect NEVER releases latchedControls (single-lock, YZSA, etc.)!
     }
 
-    private ActionResult commandManualPoint(String forkId, boolean normal) {
-        var pt = table.points().get(forkId);
-        var group = pt != null ? pt.groupForks() : Set.of(forkId);
-        for (String member : group) {
-            if (isPointGuidingLocked(member)) {
-                return ActionResult.reject("咽喉引导总锁已锁闭，拒绝单操道岔");
-            }
-            if (isPointSingleLocked(member) || isPointSectionLocked(member)) {
-                return ActionResult.reject("道岔已锁闭，拒绝单操");
-            }
+    private String manualPointProblem(String forkId) {
+        var point = table.points().get(forkId);
+        if (point == null) return "未找到道岔: " + forkId;
+        for (String member : point.groupForks()) {
+            if (isPointGuidingLocked(member)) return "咽喉引导总锁已锁闭，拒绝单操道岔";
+            if (isPointSingleLocked(member) || isPointSectionLocked(member)) return "道岔已锁闭，拒绝单操";
+            if (!pointSectionsClear(member)) return "道岔所属区段占用或采集未知，拒绝单操";
         }
+        return "";
+    }
+
+    private ActionResult commandManualPoint(String forkId, boolean normal) {
+        String problem = manualPointProblem(forkId);
+        if (!problem.isEmpty()) return ActionResult.reject(problem);
+        var point = table.points().get(forkId);
         PointDrive drive = normal ? PointDrive.NORMAL : PointDrive.REVERSE;
-        for (String member : group) {
+        for (String member : point.groupForks()) {
             manualPointTargets.put(member, drive);
             pointCommands.put(member, drive);
         }
-        return ActionResult.ok((normal ? "单操定位  " : "单操反位  ") + (pt == null ? forkId : pt.name()));
+        return ActionResult.ok((normal ? "单操定位  " : "单操反位  ") + point.name());
     }
 
     private Optional<RouteEntry> findRouteByButtons(SignalPort start, SignalPort end) {
@@ -1555,6 +1833,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             rt.putBoolean("ApproachLocked", ar.approachLocked);
             rt.putBoolean("FirstReleased", ar.firstSectionReleased);
             rt.putBoolean("Entered", ar.enteredRoute);
+            rt.putBoolean("PassageInvalid", ar.passageInvalid);
             rt.putString("Aspect", ar.commandedAspect == null ? "H" : ar.commandedAspect);
             rt.putLong("Started", ar.startedAtTick);
             routes.add(rt);
@@ -1565,9 +1844,6 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         for (var bg : blockGates.values()) {
             var gt = new CompoundTag();
             gt.putString("Id", bg.gateId);
-            gt.putInt("Bsa", bg.bsaPulseTicks);
-            gt.putInt("Fua", bg.fuaPulseTicks);
-            gt.putInt("Sga", bg.sgaPulseTicks);
             gt.putBoolean("Jsbj", bg.jsbj);
             gt.putBoolean("Fsbj", bg.fsbj);
             gates.add(gt);
@@ -1579,6 +1855,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
 
     public void load(CompoundTag root) {
         if (root == null) return;
+        boolean invalidLoadedRoute = false;
         tickCount = root.getLong("TickCount");
         latchedControls.clear();
         var latched = root.getCompound("Latched");
@@ -1589,7 +1866,12 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             var rt = (CompoundTag) el;
             var entry = table.route(rt.getString("Id")).orElse(null);
             if (entry == null) continue;
+            var requirements = expandedRequiredPoints(entry);
             var ar = new ActiveRoute(entry, rt.getLong("Started"));
+            if (requirements != null) {
+                ar.requiredPoints.clear();
+                ar.requiredPoints.putAll(requirements);
+            }
             ar.phase = RoutePhase.valueOf(rt.getString("Phase"));
             ar.lockedSections.clear();
             for (var s : rt.getList("Locked", Tag.TAG_STRING)) ar.lockedSections.add(s.getAsString());
@@ -1601,9 +1883,14 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             ar.cancelRequested = rt.getBoolean("Cancel");
             ar.signalCommandedOpen = rt.getBoolean("Open");
             ar.lampFailure = rt.getBoolean("LampFailure");
+            if (requirements == null) {
+                ar.lampFailure = true;
+                invalidLoadedRoute = true;
+            }
             ar.approachLocked = rt.getBoolean("ApproachLocked");
             ar.firstSectionReleased = rt.getBoolean("FirstReleased");
             ar.enteredRoute = rt.getBoolean("Entered");
+            ar.passageInvalid = rt.getBoolean("PassageInvalid");
             ar.commandedAspect = rt.getString("Aspect");
             activeRoutes.put(ar.routeId, ar);
         }
@@ -1612,31 +1899,27 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             var gt = (CompoundTag) el;
             var bg = blockGates.get(gt.getString("Id"));
             if (bg == null) continue;
-            bg.bsaPulseTicks = gt.getInt("Bsa");
-            bg.fuaPulseTicks = gt.getInt("Fua");
-            bg.sgaPulseTicks = gt.getInt("Sga");
+            bg.bsaPulseTicks = bg.fuaPulseTicks = bg.sgaPulseTicks = 0;
             bg.jsbj = gt.getBoolean("Jsbj");
             bg.fsbj = gt.getBoolean("Fsbj");
         }
-        saveDirty = false;
+        saveDirty = invalidLoadedRoute;
     }
 
     static String deriveTrackCode(RouteEntry entry, String commandedAspect) {
         if (!entry.trainRoute() || entry.trackCode().isEmpty() || commandedAspect == null) {
             return "";
         }
-        if (commandedAspect.equals(entry.targetAspect())) {
-            return entry.trackCode();
-        }
-        return switch (commandedAspect) {
-            case "L", "LL" -> "L";
-            case "LU" -> "LU";
-            case "U" -> "U";
-            case "UU" -> "UU";
-            case "HB" -> "HB";
-            case "H", "A", "B" -> "";
-            default -> "";
-        };
+        String baseline = "LL".equals(entry.targetAspect()) ? "L" : entry.targetAspect();
+        String displayed = "LL".equals(commandedAspect) ? "L" : commandedAspect;
+        // Both the table's cab code and the actual display are upper limits. A restrictive
+        // display hook must never raise an already more restrictive design code.
+        String limit = CbiConditionHooks.restrictAspect(baseline, entry.trackCode(), true);
+        if ("H".equals(limit) || !displayed.equals(
+                CbiConditionHooks.restrictAspect(baseline, displayed, true))) return "";
+        if (limit.equals(CbiConditionHooks.restrictAspect(displayed, limit, true))) return limit;
+        return displayed.equals(CbiConditionHooks.restrictAspect(limit, displayed, true))
+                && !"H".equals(displayed) ? displayed : "";
     }
 
     private boolean provesCommandedCode(String id, String requested) {

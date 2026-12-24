@@ -265,6 +265,10 @@ class Phase4RegressionTest {
         plant.sim.endpoints.put(key, 0);
         plant.sim.lamps.put(key, Map.of("L", "亮", "U2", "亮"));
         plant.sim.input(key, "开放", Value.ON);
+        signal.id = java.util.UUID.randomUUID();
+        var wiring = plant.field.control.propose(Map.of(key, signal));
+        wiring.drive(key);
+        new FieldControl().connect(List.of(wiring));
         plant.field.bound.put(key, signal);
         plant.field.rescan = false;
         plant.field.missing.clear();

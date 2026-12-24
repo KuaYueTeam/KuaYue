@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.cbi;
 
 import cn.kycraft.kuayue.interlocking.design.ChannelKey;
+import cn.kycraft.kuayue.interlocking.design.FieldIndex;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.PortBindingDescriptor;
 import cn.kycraft.kuayue.interlocking.design.StationDesign;
@@ -35,7 +36,7 @@ public record CbiPlan(
             SurveyRails.Point joint,
             int machineSlot,
             boolean inverted,
-            StationDesign.Profile profile) {
+            StationDesign.Profile profile) implements FieldIndex.Site {
         public Site {
             Objects.requireNonNull(device, "device");
             ends = ends == null ? List.of() : List.copyOf(ends);

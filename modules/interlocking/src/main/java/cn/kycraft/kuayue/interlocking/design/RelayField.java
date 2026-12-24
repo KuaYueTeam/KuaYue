@@ -10,7 +10,7 @@ import net.minecraft.nbt.CompoundTag;
 
 import java.util.*;
 
-/** Thin 6502 adapter delegating physical world resolution and field I/O to {@link InterlockingField}. */
+/** Thin 6502 adapter delegating physical resolution and output control to the field circuit. */
 final class RelayField {
     static final String LOST = InterlockingField.LOST;
     private final RelayPlant plant;
@@ -19,12 +19,30 @@ final class RelayField {
     final InterlockingField core = new InterlockingField();
     final Map<String, Object> bound = core.bound;
     final Set<String> missing = core.missing;
+    final FieldControl.Connection control;
+    private final Set<String> lampOutputs, pointOutputs = new HashSet<>(), codeOutputs = new HashSet<>();
+    private final Set<String> protectedSections = new HashSet<>();
     boolean rescan = true, lightChanged;
 
     RelayField(RelayPlant plant) {
         this.plant = plant;
         sim = plant.sim;
         p = plant.plan;
+        control = new FieldControl.Connection(FieldControl.Kind.RELAY, plant.id, this::apply);
+        lampOutputs = new HashSet<>(p.indicators.keySet());
+        for (var winding : p.outputs.values()) {
+            String owner = winding.page().owner();
+            switch (winding.out().op()) {
+                case LAMP -> lampOutputs.add(owner);
+                case POINTS -> pointOutputs.add(owner);
+                case CODE -> codeOutputs.addAll(p.recipients.getOrDefault(owner, List.of()));
+                default -> {}
+            }
+        }
+        for (var section : p.indications.sections()) {
+            if (section.lockedPage() != null || section.unlockingPage() != null)
+                protectedSections.add(section.sectionId());
+        }
     }
 
     static boolean ok(int percent) {
@@ -35,44 +53,116 @@ final class RelayField {
         return InterlockingField.level(old, lit);
     }
 
-    static final class Index extends InterlockingField.Index {
-        Index(String dimension) {
-            super(dimension);
+    FieldControl.Proposal proposal(FieldIndex index, Collection<String> keys) {
+        var resolved = new LinkedHashMap<String, Object>();
+        for (String key : keys) {
+            Object value = FieldIndex.resolve(key, p.sites.get(key), p.sites::get, index);
+            if (value != null) resolved.put(key, value);
         }
+        return proposal(resolved, keys);
     }
 
-    @org.jetbrains.annotations.Nullable
-    UUID resolvePhysicalId(String key, Index index) {
-        return physicalId(InterlockingField.resolve(key, p.sites.get(key), p.sites::get, index));
+    FieldControl.Proposal proposal(Map<String, Object> resolved, Collection<String> keys) {
+        var next = control.propose(resolved);
+
+        for (var entry : resolved.entrySet()) {
+            String key = entry.getKey();
+            Object value = entry.getValue();
+            if (value instanceof ConfiguredSignal && lampOutputs.contains(key)
+                    || value instanceof LogicalTurnout.Drive && pointOutputs.contains(key)
+                    || value instanceof TrackCircuitSegment && codeOutputs.contains(key)) {
+                next.drive(key);
+            }
+        }
+
+        // The interval sends JG/LQ, the station sends ASP/DIR. They can use the same terminal.
+        var contacts = new LinkedHashSet<String>();
+        for (var write : p.externalWrites) {
+            if (!write.terminalDevice().isEmpty() && !keys.contains(write.terminalDevice())) continue;
+            var contact = outputContact(write);
+            if (contact == null || !contacts.add(contact)) continue;
+            var local = write.channel().local();
+            if (local != null && contact.equals(write.terminalDevice()))
+                next.terminal(contact, local.terminalId());
+            else next.blockBus(contact, contact);
+        }
+        protectedSections.forEach(next::protect);
+        return next;
     }
 
-    @org.jetbrains.annotations.Nullable
-    static UUID physicalId(Object obj) {
-        return InterlockingField.physicalId(obj);
+    static String outputContact(RelayPlan.ExternalWrite write) {
+        var channel = write.channel();
+        var local = channel.local();
+        if (local == null) return FieldControl.blockDrive(channel);
+        if (local.terminalId().toString().equals(write.terminalDevice())) return write.terminalDevice();
+        if (LinePorts.JG_PORTS.contains(local.port()) || LinePorts.LQ_PORTS.contains(local.port()))
+            return local.terminalId() + "/" + local.port();
+        return null;
     }
 
-    Set<UUID> boundPhysicalIds() {
-        return core.boundPhysicalIds();
-    }
-
-    void rebind(Index index) {
+    private void apply(FieldControl.Proposal next) {
         rescan = false;
-        core.rescan = false;
+        if (control.conflict().isPresent()) {
+            plant.dropFieldCommands();
+            core.brightness.clear();
+            for (String key : List.copyOf(bound.keySet())) core.reset(key);
+            for (String key : plant.bindings.keySet()) {
+                missing.add(key);
+                sim.clearOwnerInputs(key);
+            }
+            sim.lamps.clear();
+            sim.codes.clear();
+            sim.points.clear();
+            sim.outputs.clear();
+            sim.selections.clear();
+            sim.departures.clear();
+            sim.panel.clear();
+            sim.ringing.clear();
+            sim.up.clear();
+            sim.wake();
+            plant.refresh = true;
+            return;
+        }
+        var resolved = next.resolved();
+        for (String key : List.copyOf(bound.keySet())) {
+            if (!plant.bindings.containsKey(key)) {
+                core.reset(key);
+                sim.clearOwnerInputs(key);
+            }
+        }
         for (String key : plant.bindings.keySet()) {
-            Object value = InterlockingField.resolve(key, p.sites.get(key), p.sites::get, index);
-            if (core.rebindKey(key, value)) {
+            if (core.rebindKey(key, resolved.get(key))) {
                 sim.clearOwnerInputs(key);
                 sim.wake();
             }
         }
+        plant.refresh = true;
+    }
+
+    void rebind(FieldIndex index, FieldControl network) {
+        var next = proposal(index, plant.bindings.keySet());
+        network.reconcile(List.of(next));
     }
 
     void clear(String key) {
+        for (var write : p.externalWrites) {
+            if (key.equals(write.terminalDevice())) {
+                var contact = outputContact(write);
+                if (contact != null) control.disconnect(contact);
+            }
+        }
+        control.disconnect(key);
         core.clear(key);
     }
 
     private void sampleSignal(
             String key, ConfiguredSignal signal, long now, boolean wired, boolean updateLamps) {
+        if (!control.canWrite(key, signal)) {
+            // A feedback-only signal has no lamp authority. Unknown input is safer than
+            // presenting another machine's display as proof of this machine's route.
+            sim.clearOwnerInputs(key);
+            return;
+        }
         if (!updateLamps) {
             if (wired) {
                 core.restoreSignalSnapshot(
@@ -149,7 +239,7 @@ final class RelayField {
             Object endpoint = entry.getValue();
             boolean wired = sim.endpoints.containsKey(key);
             if (endpoint instanceof LogicalTurnout.Drive t && !t.active()) {
-                t.motor.command(0);
+                if (control.canWrite(key, t)) t.motor.command(0);
                 sim.clearOwnerInputs(key);
                 sim.wake();
                 missing.add(key);
@@ -165,7 +255,8 @@ final class RelayField {
                 sampleSignal(key, s, now, wired, updateLamps);
             }
             if (!wired) {
-                if (endpoint instanceof LogicalTurnout.Drive t) t.motor.command(0);
+                if (endpoint instanceof LogicalTurnout.Drive t && control.canWrite(key, t))
+                    t.motor.command(0);
                 continue;
             }
             if (endpoint instanceof TrackCircuitSegment t) {
@@ -183,6 +274,7 @@ final class RelayField {
         }
         if (mismatchedSignals != null) {
             for (String key : mismatchedSignals) {
+                control.disconnect(key);
                 core.reset(key);
                 core.brightness.remove(key);
                 sim.clearOwnerInputs(key);
@@ -205,14 +297,15 @@ final class RelayField {
     void publish() {
         bound.forEach(
                 (key, endpoint) -> {
-                    if (endpoint instanceof ConfiguredSignal) core.changing.add(key);
-                    if (endpoint instanceof TrackCircuitSegment t)
+                    if (endpoint instanceof ConfiguredSignal && control.canWrite(key, endpoint))
+                        core.changing.add(key);
+                    if (endpoint instanceof TrackCircuitSegment t && control.canWrite(key, t))
                         InterlockingField.writeTrackCodes(
                                 t,
                                 sim.endpoints.containsKey(key)
                                         ? sim.codes.getOrDefault(key, Map.of())
                                         : Map.of());
-                    if (endpoint instanceof LogicalTurnout.Drive t) {
+                    if (endpoint instanceof LogicalTurnout.Drive t && control.canWrite(key, t)) {
                         InterlockingField.writePointCommand(
                                 t,
                                 p.sites.get(key).inverted(),

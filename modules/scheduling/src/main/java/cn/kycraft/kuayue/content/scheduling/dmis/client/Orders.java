@@ -103,7 +103,8 @@ final class Orders {
                                     f.val("name"),
                                     f.val("train"),
                                     f.val("engine"),
-                                    f.val("mode").equals("施工命令"));
+                                    f.val("mode").equals("施工命令"),
+                                    editing[0] == null ? java.util.UUID.randomUUID() : editing[0].id());
                     if (mode < 0) {
                         if (!d.book.online()) {
                             offline.run();

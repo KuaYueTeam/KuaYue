@@ -74,6 +74,26 @@ class SignalWiringTest {
     }
 
     @Test
+    void unlockingAfterToolSwapNeedsNoDeviceLookup() {
+        var store = new WirePackets.FocusStore<String>(new java.util.HashMap<>());
+        var world = net.minecraft.world.level.Level.OVERWORLD;
+        var pos = BlockPos.ZERO;
+        var source = new WirePoint(UUID.randomUUID(), pos, pos, "机柜", false, true);
+        var dest = new WirePoint(UUID.randomUUID(), pos.east(), pos.east(), "道岔", true, true);
+        var peer = new WirePackets.SourceView(source.id(), source, java.util.List.of(dest));
+        var select = new WirePackets.Inspect(pos, source.id(), dest.id(), false);
+        var pin = new WirePackets.Inspect(pos, source.id(), dest.id(), true);
+        var unlock = new WirePackets.Inspect(pos, WirePackets.UNLOCK, WirePackets.UNLOCK, false);
+        assertNotNull(store.inspect("A", world, 1, true, false, true, select, () -> peer));
+        assertNotNull(store.inspect("A", world, 2, true, false, true, pin, () -> peer));
+        assertTrue(store.canLock("A", world, 9000));
+        assertNull(store.inspect("A", world, 9001, false, false, false, unlock, () -> fail()));
+        assertNull(store.get("A"));
+        assertNull(store.inspect("A", world, 9002, false, false, true, select, () -> fail()));
+        assertFalse(store.canLock("A", world, 9003));
+    }
+
+    @Test
     void pinnedWireFocusPersistsAcrossCanLockAndRefreshesUntilExplicitlyUnlocked() {
         var store = new WirePackets.FocusStore<String>(new java.util.HashMap<>());
         var overworld = net.minecraft.world.level.Level.OVERWORLD;

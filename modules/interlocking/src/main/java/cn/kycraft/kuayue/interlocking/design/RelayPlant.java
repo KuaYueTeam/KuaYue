@@ -184,6 +184,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
         units.remove(u.id);
         tiles.values().removeIf(v -> v.equals(u));
         links.removeIf(l -> l.a.equals(u.id) || l.b.equals(u.id));
+        if (units.isEmpty()) field.control.close();
         markSaveDirty();
         rebuild();
         return dropped;
@@ -201,6 +202,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
     void unbind(String key) {
         bindings.remove(key);
         field.clear(key);
+        if (bindings.isEmpty()) field.control.close();
         sim.disconnect(key);
         markSaveDirty();
         rebuild();
@@ -311,6 +313,17 @@ final class RelayPlant implements RelayExchange.Endpoint {
         long max = Long.MIN_VALUE;
         for (long until : map.values()) if (until > max) max = until;
         pressed.put(key, max);
+    }
+
+    /** Drop momentary commands when field authority is lost; maintained safety latches remain. */
+    void dropFieldCommands() {
+        for (String key : List.copyOf(activePresses.keySet())) {
+            activePresses.remove(key);
+            syncPressedMirror(key);
+            if (!Boolean.TRUE.equals(latchedControls.get(key)) && sim.hasOwnerIsland(key))
+                sim.input(key, "按下", Value.OFF);
+        }
+        refresh = true;
     }
 
     private static int[] toIntArray(BitSet bits) {
@@ -440,6 +453,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
     }
 
     String press(Unit u, Vec3 hit, long now, boolean confirmed) {
+        if (field.control.conflict().isPresent()) return "现场设备控制权冲突，联锁机已停用";
         var board = plan.panels.get(u.number);
         var button = PanelSurface.of(u, board).button(board, u.x(hit), u.y(hit));
         if (button == null) return "";
@@ -458,6 +472,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
 
     String pressTransient(
             UUID sourceUnit, String elementKey, long now, int durationTicks, boolean confirmed) {
+        if (field.control.conflict().isPresent()) return "现场设备控制权冲突，联锁机已停用";
         var el = plan.panelElements.get(elementKey);
         if (el == null || el.role() != Td5Layout.Role.BUTTON) return "";
         if (el.maintained()) return setLatch(sourceUnit, elementKey, !Boolean.TRUE.equals(latchedControls.get(elementKey)));
@@ -473,6 +488,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
     }
 
     String setLatch(UUID sourceUnit, String elementKey, boolean locked) {
+        if (field.control.conflict().isPresent()) return "现场设备控制权冲突，联锁机已停用";
         var el = plan.panelElements.get(elementKey);
         if (el == null || !el.maintained()) return "";
         boolean changed;
@@ -493,6 +509,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
             long now,
             int overlapTicks,
             boolean confirmed) {
+        if (field.control.conflict().isPresent()) return false;
         var prefix = plan.panelElements.get(prefixKey);
         var target = plan.panelElements.get(targetKey);
         if (prefix == null
@@ -513,6 +530,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
     }
 
     void actuate(String key, Td5Layout.Element button, long now) {
+        if (field.control.conflict().isPresent()) return;
         if (button.maintained()) {
             setLatch(LEGACY_SOURCE, key, !Boolean.TRUE.equals(latchedControls.get(key)));
         } else {
@@ -523,6 +541,10 @@ final class RelayPlant implements RelayExchange.Endpoint {
     private long nextBell;
 
     boolean bellDue(long now) {
+        if (field.control.conflict().isPresent()) {
+            nextBell = 0;
+            return false;
+        }
         if (sim.ringing.isEmpty()) {
             nextBell = 0;
             return false;
@@ -533,7 +555,7 @@ final class RelayPlant implements RelayExchange.Endpoint {
     }
 
     boolean active() {
-        return !units.isEmpty() && sim.fault.isEmpty();
+        return !units.isEmpty() && sim.fault.isEmpty() && field.control.conflict().isEmpty();
     }
 
     @Override
@@ -559,6 +581,8 @@ final class RelayPlant implements RelayExchange.Endpoint {
     }
 
     private boolean writeOnline(RelayPlan.ExternalWrite w) {
+        String contact = RelayField.outputContact(w);
+        if (contact != null && !field.control.hasContact(contact)) return false;
         if (!w.terminalDevice().isEmpty()) {
             if (!bindings.containsKey(w.terminalDevice())
                     || field.missing.contains(w.terminalDevice())
@@ -632,7 +656,10 @@ final class RelayPlant implements RelayExchange.Endpoint {
 
     boolean finishTick(long now) {
         boolean changed;
-        if (reloading) {
+        if (field.control.conflict().isPresent()) {
+            // Keep the failed machine de-energized until a field scan grants its whole proposal.
+            changed = false;
+        } else if (reloading) {
             sim.wake();
             changed = sim.tick(now);
             reloading = false;

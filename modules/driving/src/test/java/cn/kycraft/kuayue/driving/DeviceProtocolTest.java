@@ -88,8 +88,11 @@ class DeviceProtocolTest {
         radio.action(null, "settings", 0);
         radio.action(null, "4", 0);
         radio.action(null, "right", 0);
-        var restored = new CirInstrument(id, radio.save());
+        var snapshot = radio.save();
+        var restored = new CirInstrument(id, snapshot);
         assertEquals(radio.snapshot(null), restored.snapshot(null));
+        assertTrue(restored.epoch() > radio.epoch());
+        assertTrue(new CirInstrument(id, snapshot).epoch() > restored.epoch());
         assertEquals(
                 CirSession.Page.MAIN,
                 CirInstrument.view(

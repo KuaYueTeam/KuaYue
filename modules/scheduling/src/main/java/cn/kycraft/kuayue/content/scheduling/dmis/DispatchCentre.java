@@ -52,7 +52,10 @@ public final class DispatchCentre implements ServerRacks.Database {
                         DispatchCentre.class);
         if (db == null || !db.editions.keySet().containsAll(db.dates.values()))
             throw new IllegalArgumentException("基本图版本缺失");
-        for (var day : db.days.values()) PlanFile.decode(PlanFile.encode(day));
+        for (var day : db.days.values()) {
+            PlanFile.normalizeOrders(day);
+            PlanFile.decode(PlanFile.encode(day));
+        }
         db.trimAudit();
         for (var office : db.offices.values()) office.trimMessages();
         return db;
@@ -191,8 +194,24 @@ public final class DispatchCentre implements ServerRacks.Database {
     }
 
     private void carry(DispatchPlan previous, DispatchPlan next) {
+        // A removed run may still be present in tomorrow's basic diagram. Its run key,
+        // unlike its display number, identifies the same physical service across midnight.
+        var oldBase = original.get(previous.date);
+        if (oldBase != null) {
+            var retained = new HashSet<String>();
+            for (var t : previous.trains) retained.add(t.runKey);
+            var withdrawn = new HashSet<String>();
+            for (var t : oldBase.trains)
+                if (t.end().dep >= 1440 && t.start().arr >= 0 && !retained.contains(t.runKey))
+                    withdrawn.add(t.runKey);
+            next.trains.removeIf(t -> withdrawn.contains(t.runKey));
+        }
         for (var t : previous.trains) {
             if (t.end().dep < 1440 || t.start().arr < 0) continue;
+            if (previous.suspended(t.number)) {
+                next.trains.removeIf(it -> it.runKey.equals(t.runKey));
+                continue;
+            }
             boolean replaces = next.trains.stream().anyMatch(it -> it.runKey.equals(t.runKey));
             if (!replaces && next.trains.size() >= 500) continue;
             var copy = PlanFile.copy(t);
@@ -348,6 +367,15 @@ public final class DispatchCentre implements ServerRacks.Database {
             throw new IllegalArgumentException("运行图已有变更，请重新读取");
         submitted.platformSeconds = old.platformSeconds;
         submitted.section = old.section;
+        PlanFile.normalizeOrders(submitted);
+        Set<UUID> issuedElsewhere = new HashSet<>();
+        for (var entry : days.entrySet())
+            if (!entry.getKey().equals(submitted.date))
+                for (var order : entry.getValue().orders) issuedElsewhere.add(order.id());
+        Set<UUID> submittedOrders = new HashSet<>();
+        for (var order : submitted.orders)
+            if (!submittedOrders.add(order.id()) || issuedElsewhere.contains(order.id()))
+                throw new IllegalArgumentException("调度命令签发标识重复，请新建命令");
         Map<String, Call> before = new HashMap<>();
         for (var t : old.trains) for (var c : t.calls) before.put(c.key, c);
         Set<String> seen = new HashSet<>();
