@@ -1,0 +1,191 @@
+package cn.kycraft.kuayue.parts.interior.client;
+
+import cn.kycraft.kuayue.parts.interior.CarriageInterior;
+import cn.kycraft.lattice.create.client.model.CreateSceneHosts;
+import cn.kycraft.lattice.create.client.model.SableSceneHosts;
+import cn.kycraft.lattice.rendering.effect.EffectHandle;
+import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLight;
+import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLights;
+import cn.kycraft.lattice.rendering.lighting.LightFrame;
+import cn.kycraft.lattice.scene.SceneHost;
+import cn.kycraft.lattice.scene.ScenePose;
+import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+
+import org.joml.Matrix4d;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static cn.kycraft.kuayue.parts.core.panel.TrainPanelProperties.EXTERNAL_HINGE;
+import static net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING;
+
+/** Client-only, bounded lighting for the baked rack models. */
+@EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
+public final class CarriageLights {
+    private static final int RADIUS = 10;
+    private static final int LIMIT = 6;
+    private static final Map<Mount, EffectHandle<WorldLight>> active = new HashMap<>();
+    private static final Map<AbstractContraptionEntity, SceneHost> hosts = new HashMap<>();
+    private static final Map<AbstractContraptionEntity, Matrix4d> transforms = new HashMap<>();
+    private static ClientLevel level;
+    private static int countdown;
+
+    private record Mount(AbstractContraptionEntity owner, Vec3 local) {
+    }
+
+    // Keep only the nearest mounts, comparing in each owner's local space.
+    private static final class Nearby {
+        final List<Mount> mounts = new ArrayList<>(LIMIT);
+        private final double[] distances = new double[LIMIT];
+
+        void offer(AbstractContraptionEntity owner, Vec3 eye, Vec3 point) {
+            double distance = eye.distanceToSqr(point);
+            if (distance > RADIUS * RADIUS) return;
+            int index = 0;
+            while (index < mounts.size() && distances[index] <= distance) index++;
+            if (index == LIMIT) return;
+            if (mounts.size() == LIMIT) mounts.removeLast();
+            System.arraycopy(distances, index, distances, index + 1, mounts.size() - index);
+            distances[index] = distance;
+            mounts.add(index, new Mount(owner, point));
+        }
+    }
+
+    /** Release only this feature’s handles when leaving a server. */
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        reset();
+    }
+
+    private static void reset() {
+        for (EffectHandle<WorldLight> handle : active.values()) handle.remove();
+        active.clear();
+        hosts.clear();
+        transforms.clear();
+        level = null;
+        countdown = 0;
+    }
+
+    /** Refresh nearby lamps every five ticks; disabling bypasses discovery immediately. */
+    @SubscribeEvent
+    public static void tick(ClientTickEvent.Post event) {
+        Minecraft client = Minecraft.getInstance();
+        if (level != null && level != client.level) reset();
+        if (client.level == null || !CarriageInterior.lightsEnabled()
+                || !WorldLights.ready()) {
+            if (level != null) reset();
+            return;
+        }
+        if (countdown-- > 0) return;
+        countdown = 4;
+        level = client.level;
+        Vec3 camera = client.gameRenderer.getMainCamera().getPosition();
+        Nearby nearby = new Nearby();
+        collectBlocks(camera, nearby);
+        hosts.clear();
+        transforms.clear();
+        for (AbstractContraptionEntity entity : level.getEntitiesOfClass(AbstractContraptionEntity.class,
+                new AABB(camera, camera).inflate(RADIUS + 2))) {
+            if (!entity.isReadyForRender() || entity.getContraption() == null) continue;
+            RackLayout layout = new RackLayout();
+            SceneHost host = SableSceneHosts.contraption(entity).orElseGet(() -> CreateSceneHosts.contraption(entity));
+            ScenePose pose = host.pose(1);
+            if (pose == null) continue;
+            hosts.put(entity, host);
+            Vec3 eye = pose.toLocal(camera);
+            for (StructureBlockInfo info : entity.getContraption().getBlocks().values()) {
+                if (CarriageInterior.isRack(info.state()) && info.pos().closerToCenterThan(eye, RADIUS + 2)) {
+                    layout.add(info.pos(), info.state().getValue(FACING), info.state().getValue(EXTERNAL_HINGE));
+                }
+            }
+            layout.emit(point -> nearby.offer(entity, eye, point));
+        }
+        active.entrySet().removeIf(entry -> {
+            if (entry.getValue().isActive() && nearby.mounts.contains(entry.getKey())) return false;
+            entry.getValue().remove();
+            return true;
+        });
+        for (Mount mount : nearby.mounts) active.computeIfAbsent(mount, CarriageLights::spawn);
+    }
+
+    private static EffectHandle<WorldLight> spawn(Mount mount) {
+        EffectHandle<WorldLight> handle = WorldLights.spawn(level, RackLayout.light(mount.local));
+        handle.effect().setShadowMapRequired(true);
+        if (mount.owner != null) update(mount, handle, 1);
+        return handle;
+    }
+
+    private static void collectBlocks(Vec3 camera, Nearby nearby) {
+        BlockPos eye = BlockPos.containing(camera);
+        RackLayout layout = new RackLayout();
+        int radius = RADIUS + 2;
+        for (int x = (eye.getX() - radius) >> 4; x <= (eye.getX() + radius) >> 4; x++) {
+            for (int z = (eye.getZ() - radius) >> 4; z <= (eye.getZ() + radius) >> 4; z++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk == null) continue;
+                int first = Math.max(0, level.getSectionIndex(eye.getY() - radius));
+                int last = Math.min(chunk.getSections().length - 1, level.getSectionIndex(eye.getY() + radius));
+                for (int i = first; i <= last; i++) {
+                    LevelChunkSection section = chunk.getSection(i);
+                    if (!section.maybeHas(CarriageInterior::isRack)) continue;
+                    int y = level.getSectionYFromSectionIndex(i);
+                    BlockPos min = new BlockPos(x << 4, y << 4, z << 4);
+                    for (BlockPos pos : BlockPos.betweenClosed(min, min.offset(15, 15, 15))) {
+                        BlockState state = section.getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
+                        if (CarriageInterior.isRack(state) && pos.closerToCenterThan(camera, radius)) {
+                            layout.add(pos, state.getValue(FACING), state.getValue(EXTERNAL_HINGE));
+                        }
+                    }
+                }
+            }
+        }
+        layout.emit(point -> nearby.offer(null, camera, point));
+    }
+
+    /** Interpolate moving lamps with their contraption before rendering. */
+    @SubscribeEvent
+    public static void frame(RenderFrameEvent.Pre event) {
+        if (active.isEmpty()) return;
+        transforms.clear();
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        for (Map.Entry<Mount, EffectHandle<WorldLight>> entry : active.entrySet()) {
+            if (entry.getKey().owner != null) update(entry.getKey(), entry.getValue(), partial);
+        }
+    }
+
+    private static void update(Mount mount, EffectHandle<WorldLight> handle, float partial) {
+        AbstractContraptionEntity owner = mount.owner;
+        Matrix4d transform = transforms.get(owner);
+        if (transform == null) {
+            SceneHost host = hosts.get(owner);
+            ScenePose pose = host == null || !owner.isReadyForRender() ? null : host.pose(partial);
+            if (pose == null) {
+                handle.remove();
+                return;
+            }
+            // Match the exact interpolated pose used by Lattice's Create shadow provider.
+            Vec3 origin = pose.origin();
+            transform = new Matrix4d(pose.transform()).setTranslation(origin.x, origin.y, origin.z);
+            transforms.put(owner, transform);
+        }
+        WorldLight light = handle.effect();
+        light.frame(new LightFrame(light.source(), transform));
+    }
+}
