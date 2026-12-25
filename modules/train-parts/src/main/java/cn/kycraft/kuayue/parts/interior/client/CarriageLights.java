@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.parts.interior.client;
 import cn.kycraft.kuayue.parts.interior.CarriageInterior;
 import cn.kycraft.lattice.create.client.model.CreateSceneHosts;
 import cn.kycraft.lattice.create.client.model.SableSceneHosts;
+import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
 import cn.kycraft.lattice.rendering.effect.EffectHandle;
 import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLight;
 import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLights;
@@ -53,9 +54,11 @@ public final class CarriageLights {
     // Older supported Lattice builds cannot guarantee occlusion. Keep the baked rack only.
     private static Method findShadowMapSetter() {
         try {
-            return WorldLight.class.getMethod("setShadowMapRequired", boolean.class);
+            Method setter = WorldLight.class.getMethod("setShadowMapRequired", boolean.class);
+            BlockShapeBindings.class.getMethod("authoredOcclusion", BlockState.class);
+            return setter;
         } catch (NoSuchMethodException unavailable) {
-            LogUtils.getLogger().info("Carriage lights disabled: Lattice lacks required shadow maps");
+            LogUtils.getLogger().info("Carriage lights disabled: Lattice lacks required shadow maps or panel occlusion");
             return null;
         }
     }
