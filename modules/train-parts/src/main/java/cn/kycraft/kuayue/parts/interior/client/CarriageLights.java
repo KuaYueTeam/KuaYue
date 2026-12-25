@@ -9,6 +9,7 @@ import cn.kycraft.lattice.rendering.effect.builtin.light.WorldLights;
 import cn.kycraft.lattice.rendering.lighting.LightFrame;
 import cn.kycraft.lattice.scene.SceneHost;
 import cn.kycraft.lattice.scene.ScenePose;
+import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -28,6 +29,7 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 
 import org.joml.Matrix4d;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -44,8 +46,19 @@ public final class CarriageLights {
     private static final Map<Mount, EffectHandle<WorldLight>> active = new HashMap<>();
     private static final Map<AbstractContraptionEntity, SceneHost> hosts = new HashMap<>();
     private static final Map<AbstractContraptionEntity, Matrix4d> transforms = new HashMap<>();
+    private static Method shadowMapSetter = findShadowMapSetter();
     private static ClientLevel level;
     private static int countdown;
+
+    // Older supported Lattice builds cannot guarantee occlusion. Keep the baked rack only.
+    private static Method findShadowMapSetter() {
+        try {
+            return WorldLight.class.getMethod("setShadowMapRequired", boolean.class);
+        } catch (NoSuchMethodException unavailable) {
+            LogUtils.getLogger().info("Carriage lights disabled: Lattice lacks required shadow maps");
+            return null;
+        }
+    }
 
     private record Mount(AbstractContraptionEntity owner, Vec3 local) {
     }
@@ -86,6 +99,7 @@ public final class CarriageLights {
     /** Refresh nearby lamps every five ticks; disabling bypasses discovery immediately. */
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
+        if (shadowMapSetter == null) return;
         Minecraft client = Minecraft.getInstance();
         if (level != null && level != client.level) reset();
         if (client.level == null || !CarriageInterior.lightsEnabled()
@@ -122,14 +136,20 @@ public final class CarriageLights {
             entry.getValue().remove();
             return true;
         });
-        for (Mount mount : nearby.mounts) active.computeIfAbsent(mount, CarriageLights::spawn);
-    }
-
-    private static EffectHandle<WorldLight> spawn(Mount mount) {
-        EffectHandle<WorldLight> handle = WorldLights.spawn(level, RackLayout.light(mount.local));
-        handle.effect().setShadowMapRequired(true);
-        if (mount.owner != null) update(mount, handle, 1);
-        return handle;
+        for (Mount mount : nearby.mounts) {
+            if (active.containsKey(mount)) continue;
+            EffectHandle<WorldLight> handle = WorldLights.spawn(level, RackLayout.light(mount.local));
+            active.put(mount, handle);
+            try {
+                shadowMapSetter.invoke(handle.effect(), true);
+            } catch (ReflectiveOperationException failure) {
+                reset();
+                shadowMapSetter = null;
+                LogUtils.getLogger().error("Carriage lights disabled: cannot require shadow maps", failure);
+                return;
+            }
+            if (mount.owner != null) update(mount, handle, 1);
+        }
     }
 
     private static void collectBlocks(Vec3 camera, Nearby nearby) {
