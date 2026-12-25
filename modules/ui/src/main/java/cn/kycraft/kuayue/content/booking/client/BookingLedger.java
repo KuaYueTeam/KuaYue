@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /** Client-side ticket records shared by the two preview windows. */
 final class BookingLedger {
@@ -104,13 +105,19 @@ final class BookingLedger {
 
     private static final long HOLD_NANOS = 900_000_000_000L;
     private final LongSupplier nanoTime;
+    private final Supplier<LocalDateTime> railwayNow;
 
     BookingLedger() {
-        this(System::nanoTime);
+        this(System::nanoTime, RailwayClock::now);
     }
 
     BookingLedger(LongSupplier nanoTime) {
+        this(nanoTime, RailwayClock::now);
+    }
+
+    BookingLedger(LongSupplier nanoTime, Supplier<LocalDateTime> railwayNow) {
         this.nanoTime = nanoTime;
+        this.railwayNow = railwayNow;
     }
 
     long remainingSeconds(OnlineOrder order) {
@@ -125,7 +132,8 @@ final class BookingLedger {
 
     OnlineOrder onlineOrder(String user) {
         var order = onlineOrders.get(user);
-        if (order != null && remainingSeconds(order) == 0) {
+        if (order != null && (remainingSeconds(order) == 0
+                || !order.leg().train().canSell(order.leg().date(), railwayNow.get()))) {
             onlineOrders.remove(user);
             return null;
         }
@@ -134,6 +142,7 @@ final class BookingLedger {
 
     OnlineOrder holdOnline(String user, Train train, String date, String seatClass) {
         if (onlineOrder(user) != null) throw new IllegalArgumentException("请先处理已有待支付订单。");
+        if (!train.canSell(date, railwayNow.get())) return null;
         var seats = availableSeats(train, date, seatClass, 1);
         if (seats.isEmpty()) return null;
         var order = new OnlineOrder(nextOrderNumber(), new ReservedLeg(train, date, seatClass, seats),
@@ -150,6 +159,7 @@ final class BookingLedger {
         if (!cancelOnline(user, expected)) return null;
         var leg = expected.leg();
         var train = leg.train();
+        if (!train.canSell(leg.date(), railwayNow.get())) return null;
         var seat = expected.seat();
         var ticket = new Issued("W" + expected.number(), leg.date(), train.number(), train.from(), train.to(),
                 train.depart(), seat.coach(), seat.number(), seat.seatClass(), seat.price(), "普通票", "全",
@@ -165,6 +175,8 @@ final class BookingLedger {
 
     Reservation reserve(String contract, String pickup, String customer, String operator,
                         List<ReservedLeg> legs, String fareKind, int quantity, double total, boolean appointment) {
+        LocalDateTime now = railwayNow.get();
+        if (legs.stream().anyMatch(leg -> !leg.train().canSell(leg.date(), now))) return null;
         var reservation = new Reservation(nextReservationNumber(), contract, pickup, customer, operator, legs,
                 fareKind, quantity, total, appointment, false);
         reservations.put(reservation.number(), reservation);
@@ -260,6 +272,8 @@ final class BookingLedger {
 
     boolean fulfillReservation(Reservation order, List<ReservedLeg> legs) {
         if (!order.appointment() || order.cancelled()) return false;
+        LocalDateTime now = railwayNow.get();
+        if (legs.stream().anyMatch(leg -> !leg.train().canSell(leg.date(), now))) return false;
         boolean applied = reservations.replace(order.number(), order, new Reservation(order.number(), order.contract(),
                 order.pickup(), order.customer(), order.operator(), legs, order.fareKind(), order.quantity(),
                 order.total(), false, false));
@@ -419,7 +433,9 @@ final class BookingLedger {
         long now = nanoTime.getAsLong();
         var reserved = reservations.values().stream().filter(order -> !order.cancelled() && !order.appointment())
                 .flatMap(order -> order.legs().stream());
-        var online = onlineOrders.values().stream().filter(order -> order.expiresAtNanos() - now > 0).map(OnlineOrder::leg);
+        LocalDateTime railwayTime = railwayNow.get();
+        var online = onlineOrders.values().stream().filter(order -> order.expiresAtNanos() - now > 0)
+                .filter(order -> order.leg().train().canSell(order.leg().date(), railwayTime)).map(OnlineOrder::leg);
         return java.util.stream.Stream.concat(reserved, online)
                 .filter(leg -> leg.matches(date, train, from, to, seatClass));
     }

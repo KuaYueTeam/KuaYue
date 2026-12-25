@@ -284,7 +284,6 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     private final boolean refundLogin;
     private final KuaYueOsSession.Program workstation;
     private final List<Issued> issued;
-    private final List<String> sellingDays = TicketOfficeModel.sellingDays();
     private final Font font = Minecraft.getInstance().font;
 
     private TicketOfficeModel.Mode mode = TicketOfficeModel.Mode.NORMAL;
@@ -1965,6 +1964,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
             case DATE -> {
                 // The original list numbers the selling days ("0. 20060211", "4. 20060215").
                 List<String> numbered = new ArrayList<>();
+                List<String> sellingDays = TicketOfficeModel.sellingDays();
                 for (int index = 0; index < sellingDays.size(); index++) {
                     numbered.add(index + ". " + sellingDays.get(index));
                 }
@@ -2296,11 +2296,13 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
             focusEntry(from.isBlank() ? Entry.FROM : Entry.TO);
             return;
         }
+        LocalDateTime now = RailwayClock.now();
         List<Train> matches = TicketOfficeModel.lookup("", from, to).stream()
+                .filter(train -> train.canSell(values.get(Entry.DATE), now))
                 .sorted(java.util.Comparator.comparing(Train::depart)).toList();
         if (matches.isEmpty()) {
             message("余票查询", List.of(values.get(Entry.DATE) + " " + from + " → " + to,
-                    "没有找到该区间的车次。"));
+                    "没有找到该区间尚未发车的车次。"));
             return;
         }
         focusEntry(Entry.TRAIN);
@@ -2346,7 +2348,12 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
 
     private boolean hasValidTravelDate() {
         try {
-            LocalDate.parse(values.get(Entry.DATE), DateTimeFormatter.BASIC_ISO_DATE);
+            LocalDate day = LocalDate.parse(values.get(Entry.DATE), DateTimeFormatter.BASIC_ISO_DATE);
+            if (day.isBefore(RailwayClock.date())) {
+                focusEntry(Entry.DATE);
+                message("提示", List.of("乘车日期已过，请选择今天或将来。"));
+                return false;
+            }
             return true;
         } catch (DateTimeParseException invalidDate) {
             focusEntry(Entry.DATE);
@@ -2374,6 +2381,10 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 .stream().filter(candidate -> candidate.number().equals(train.number())).findFirst().orElse(null);
         if (route == null) {
             message("提示", List.of("该车次没有此区间的示例数据。"));
+            return;
+        }
+        if (!route.canSell(date, RailwayClock.now())) {
+            message("停售", List.of("该车次在乘车站的发车时刻已到，不能售票。"));
             return;
         }
         if (!prepareTickets) {
@@ -2418,6 +2429,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     private List<GridRow> prepareSale(Train route, String date, List<FareKind> requested) {
+        if (!route.canSell(date, RailwayClock.now())) return saleError("该车次的发车时刻已到，不能售票。");
         if (emergency() && !route.from().equals("郑州")) return saleError("应急窗口只能发售本站无座票。");
         if (emergency()) seatFilter = "无座";
         if (mode == TicketOfficeModel.Mode.GROUP && requested.size() < 20) {
@@ -2657,6 +2669,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
             message("提示", List.of("请先在席位列表中选取要制票的席位。"));
             return;
         }
+        if (!checkPendingDeparture()) return;
         if (pending.stream().anyMatch(row -> !row.seat.number().equals("-") && row.mode != TicketOfficeModel.Mode.CHILD
                 && !allocatableSeats(row.train, row.date, row.seat.seatClass(), Integer.MAX_VALUE).contains(row.seat))) {
             message("票额变更", List.of("部分席位已不可用，请重新取票。"));
@@ -2799,7 +2812,20 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         message("提示", List.of("没有可作废的车票。"));
     }
 
+    /** Recheck the whole prepared batch against one railway-clock snapshot before any payment or issue. */
+    private boolean checkPendingDeparture() {
+        LocalDateTime now = RailwayClock.now();
+        boolean expired = rows.stream().filter(row -> row.selected && !row.issued)
+                .anyMatch(row -> !row.train.canSell(row.date, now)
+                        || row.connection != null && !row.connection.train().canSell(row.connection.date(), now));
+        if (!expired) return true;
+        clearForm();
+        message("停售", List.of("本批次有车次已到发车时刻，待制票已取消，请重新查询。"));
+        return false;
+    }
+
     private void cardSwipe() {
+        if (!checkPendingDeparture()) return;
         if (emergency()) {
             message("提示", List.of("当前为应急售票，请使用现金。"));
             return;
@@ -2820,6 +2846,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     private void debitCard() {
+        if (!checkPendingDeparture()) return;
         cardPaid = true;
         values.put(Entry.MONEY, TicketOfficeModel.formatMoney(dialogAmount));
         carets.put(Entry.MONEY, values.get(Entry.MONEY).length());
@@ -2837,6 +2864,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     private void settle() {
+        if (!checkPendingDeparture()) return;
         double due = pendingMoney();
         if (due <= 0) {
             message("收款", List.of("当前没有待收款的票。"));
