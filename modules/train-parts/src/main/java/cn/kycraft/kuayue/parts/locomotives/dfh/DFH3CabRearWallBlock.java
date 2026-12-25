@@ -111,8 +111,9 @@ public final class DFH3CabRearWallBlock extends TrainPanelProxyBlock implements 
             case WEST -> 0.5 - rz;
             default -> 0.5 + rx;
         };
-        // Left door ("左门") spans X in [21/16..31/16] (companion cell [+1, *, 0]).
-        // Right door ("右门") spans X in [-15/16..-5/16] (companion cell [-1, *, 0]).
+        // Left door ("左门") spans X in [21/16..31/16] (upper companion cell [+1, 1, 0]).
+        // Right door ("右门") spans X in [-15/16..-5/16] (upper companion cell [-1, 1, 0]).
+        // Lower side cells [±1, 0, 0] are left free for the exterior cab doors (dfh3_cab_door).
         // Clicking the center partition between them does not toggle either door.
         if (lx >= (20.5 / 16.0)) {
             return OPEN;

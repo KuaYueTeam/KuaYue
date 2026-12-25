@@ -26,7 +26,7 @@
     {
       "id": "kuayue:dfh3/shapes/cowcatcher_north",
       "nodes": {
-        "deck_floor": [-17.0,8.0,0.0,33.0,16.0,35.0],
+        "deck_floor": [-17.0,8.0,0.0,33.0,16.0,32.0],
         "plow_skirt": [-17.0,-8.0,-5.8,33.0,8.0,16.0],
         "cowcatcher_body": {
           "op": "union",
@@ -41,14 +41,14 @@
     {
       "id": "kuayue:dfh3/shapes/fuel_tank_north",
       "nodes": {
-        "fuel_tank_body": [-18.0,-8.5,-20.5,34.0,16.0,37.5]
+        "fuel_tank_body": [0.0,0.0,0.0,16.0,16.0,16.0]
       },
       "output": "fuel_tank_body"
     },
     {
       "id": "kuayue:dfh3/shapes/gearbox_air_reservoir_north",
       "nodes": {
-        "gearbox_body": [-15.4,-4.0,-10.9,31.4,16.0,31.0]
+        "gearbox_body": [0.0,0.0,0.0,16.0,16.0,16.0]
       },
       "output": "gearbox_body"
     },
@@ -91,13 +91,13 @@
     {
       "id": "kuayue:dfh3/shapes/roof_radiator_louver_north",
       "nodes": {
-        "roof_base": [0.0,7.875,0.0,16.0,13.875,16.0],
-        "louver_housing": [-2.0,13.875,-9.0,18.0,17.8,14.0],
+        "louver_hood": [-11.5,7.875,-16.0,27.5,16.0,21.0],
+        "louver_blades": [-5.0,16.0,-12.0,21.0,17.75,17.0],
         "roof_radiator_louver": {
           "op": "union",
           "args": [
-            "roof_base",
-            "louver_housing"
+            "louver_hood",
+            "louver_blades"
           ]
         }
       },
