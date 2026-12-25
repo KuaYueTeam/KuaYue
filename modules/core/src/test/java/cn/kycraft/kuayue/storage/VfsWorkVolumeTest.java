@@ -1,4 +1,5 @@
 package cn.kycraft.kuayue.storage;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,12 +59,44 @@ class VfsWorkVolumeTest {
         var outside = Files.createDirectory(root.resolve("outside"));
         Files.write(outside.resolve("secret"), new byte[]{5});
         var mount = Files.createDirectory(root.resolve("disk"));
+        var link = mount.resolve("link");
         try (var files = new DirectoryVfs("test:directory", mount)) {
-            Files.createSymbolicLink(mount.resolve("link"), outside);
+            createDirectoryLinkOrSkip(link, outside);
             var volume = new VfsWorkVolume(UUID.randomUUID(), files);
             assertThrows(IOException.class, () -> volume.read("link/secret"));
             assertThrows(IOException.class, () -> volume.write("link/secret", new byte[]{1}));
             assertArrayEquals(new byte[]{5}, Files.readAllBytes(outside.resolve("secret")));
+        } finally {
+            Files.deleteIfExists(link);
+        }
+    }
+
+    private static void createDirectoryLinkOrSkip(Path link, Path target) throws InterruptedException {
+        try {
+            Files.createSymbolicLink(link, target);
+            return;
+        } catch (UnsupportedOperationException | IOException symlinkFailure) {
+            if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+                Assumptions.assumeTrue(false, "Symbolic links are unavailable: " + symlinkFailure);
+                return;
+            }
+            // Standard Windows users cannot create symlinks without Developer Mode / SeCreateSymbolicLinkPrivilege,
+            // but NTFS directory junctions require no elevation and still exercise DirectoryVfs's real-path escape check.
+            try {
+                Process process = new ProcessBuilder(
+                        "cmd.exe", "/c", "mklink", "/J",
+                        link.toAbsolutePath().toString(),
+                        target.toAbsolutePath().toString()
+                ).redirectErrorStream(true).start();
+                String output = new String(process.getInputStream().readAllBytes());
+                int exit = process.waitFor();
+                if (exit != 0 || !Files.exists(link, LinkOption.NOFOLLOW_LINKS)) {
+                    Assumptions.assumeTrue(false, "Neither symlinks nor NTFS junctions are available: " + symlinkFailure
+                            + " / mklink exit=" + exit + " (" + output.trim() + ")");
+                }
+            } catch (IOException junctionFailure) {
+                Assumptions.assumeTrue(false, "Neither symlinks nor NTFS junctions are available: " + junctionFailure);
+            }
         }
     }
 
