@@ -1,0 +1,15 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "kuayue:22_panel_bottom", "required": false },
+    { "id": "kuayue:22_panel_middle", "required": false },
+    { "id": "kuayue:22_carport_panel_top", "required": false },
+    { "id": "kuayue:22_floor", "required": false },
+    { "id": "kuayue:22_floor_center", "required": false },
+    { "id": "kuayue:panel_bottom_25k", "required": false },
+    { "id": "kuayue:panel_bottom_line_25k", "required": false },
+    { "id": "kuayue:panel_middle_25k", "required": false },
+    { "id": "kuayue:panel_top_25k", "required": false },
+    { "id": "kuayue:floor_25k", "required": false }
+  ]
+}
