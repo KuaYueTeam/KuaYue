@@ -1,0 +1,26 @@
+{
+  "replace": false,
+  "values": [
+    "kuayue:dfh3_head",
+    "kuayue:dfh3_cowcatcher",
+    "kuayue:dfh3_cab_rear_wall",
+    "kuayue:dfh3_cab_door",
+    "kuayue:dfh3_side_floor",
+    "kuayue:dfh3_fuel_tank",
+    "kuayue:dfh3_gearbox_air_reservoir",
+    "kuayue:dfh3_center_roof",
+    "kuayue:dfh3_side_roof",
+    "kuayue:dfh3_chimney",
+    "kuayue:dfh3_roof_radiator_louver",
+    "kuayue:dfh3_lower_wall_standard",
+    "kuayue:dfh3_lower_wall_emblem",
+    "kuayue:dfh3_lower_wall_transition",
+    "kuayue:dfh3_upper_wall_standard",
+    "kuayue:dfh3_side_window_standard",
+    "kuayue:dfh3_side_window_transition",
+    "kuayue:dfh3_engine_intake_grille",
+    "kuayue:dfh3_engine_upper_air_filter",
+    "kuayue:dfh3_engine_lower_air_filter",
+    "kuayue:dfh3_radiator_grille_group"
+  ]
+}

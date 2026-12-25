@@ -21,6 +21,7 @@
     }
   },
   "parcels": [
-    "parcels/dfh2/parcel.json"
+    "parcels/dfh2/parcel.json",
+    "parcels/dfh3/parcel.json"
   ]
 }
