@@ -437,6 +437,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
         var first = TicketOfficeModel.lookup(number, from, transfer).stream()
                 .filter(train -> train.number().equals(number)).findFirst().orElse(null);
         if (first == null) return fail("没有符合区间的指定车次。");
+        if (!first.canSell(value(Field.DATE), RailwayClock.now())) return fail("首程车次已到发车时刻，不能预约或订座。");
         String seatClass = value(Field.SEAT);
         FareKind fare = Arrays.stream(FARES).filter(kind -> kind.caption.equals(value(Field.FARE))).findFirst().orElse(null);
         if (fare == null || seatClass.isBlank()) return fail("请确认席别和票种。");
@@ -527,6 +528,11 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
         }
         var order = ledger.reserve(value(Field.CONTRACT), value(Field.PICKUP), value(Field.NAME), operator,
                 draft.legs(), draft.fare().caption, draft.count(), draft.total(), draft.appointment());
+        if (order == null) {
+            fail("车次已到发车时刻，请重新查询。");
+            page = Page.ENTRY;
+            return;
+        }
         draft = null;
         page = Page.ENTRY;
         for (var input : List.of(Field.TRAIN, Field.TRANSFER, Field.TO, Field.SEAT)) values.put(input, "");

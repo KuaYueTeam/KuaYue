@@ -22,7 +22,7 @@ final class KuaYueWebTickets {
     private static final int RESULT_TOP = 188;
     private static final int RESULT_HEIGHT = 34;
     private static final List<String> SEAT_COLUMNS = List.of("硬座", "软座", "硬卧", "软卧", "无座");
-    private static List<String> quickDates() { return sellingDays().subList(2, 8); }
+    private static List<String> quickDates() { return sellingDays().subList(0, 6); }
 
     private enum View { FORM, RESULTS, CONFIRM, PAYMENT, COMPLETE, ORDERS }
 
@@ -155,17 +155,18 @@ final class KuaYueWebTickets {
             TrsSkin.text(g, font, row.number(), 27, y + 5, TEAL);
             TrsSkin.text(g, font, row.departureOn(query.date()) + " " + row.from() + "  →  " + row.arrivalOn(query.date()) + " " + row.to(), 82, y + 5, INK);
             TrsSkin.text(g, font, row.duration(), 345, y + 5, INK);
+            boolean open = row.canSell(query.date(), cn.kycraft.kuayue.time.RailwayClock.now());
             boolean bookable = false;
             for (int seat = 0; seat < SEAT_COLUMNS.size(); seat++) {
                 String kind = SEAT_COLUMNS.get(seat);
                 var fare = row.fares().stream().filter(item -> item.seatClass().equals(kind)).findFirst();
                 int left = fare.map(item -> os.ledger.remaining(row, query.date(), item)).orElse(0);
-                bookable |= left > 0;
+                bookable |= open && left > 0;
                 TrsSkin.text(g, font, kind + " " + (fare.isEmpty() ? "—" : left == 0 ? "无" : left),
                         27 + seat * 74, y + 20, left > 0 ? TEAL : TrsSkin.SILVER_DARKER);
             }
             if (bookable) action(g, font, "选席", 403, y + 7, 55, true);
-            else TrsSkin.textInCentered(g, font, "售罄", 431, y, 32, TrsSkin.SILVER_DARKER);
+            else TrsSkin.textInCentered(g, font, open ? "售罄" : "停售", 431, y, 32, TrsSkin.SILVER_DARKER);
         }
         if (!results.isEmpty()) {
             TrsSkin.text(g, font, "共 " + results.size() + " 趟   第 " + (page + 1) + " 页", 22, 299, INK);
@@ -314,6 +315,10 @@ final class KuaYueWebTickets {
             int index = page * ROWS + (int) (y - RESULT_TOP) / RESULT_HEIGHT;
             if (index >= results.size()) return;
             Train candidate = results.get(index);
+            if (!candidate.canSell(query.date(), cn.kycraft.kuayue.time.RailwayClock.now())) {
+                notice = "该车次已到发车时刻，不能购票。";
+                return;
+            }
             for (int i = 0; i < candidate.fares().size(); i++) {
                 if (os.ledger.remaining(candidate, query.date(), candidate.fares().get(i)) > 0) {
                     train = candidate;
@@ -336,8 +341,12 @@ final class KuaYueWebTickets {
                 notice = "请到「我的订单」处理待支付订单。";
                 return;
             }
+            if (!train.canSell(query.date(), cn.kycraft.kuayue.time.RailwayClock.now())) {
+                notice = "该车次已到发车时刻，不能购票。";
+                return;
+            }
             payment = os.ledger.holdOnline(os.user, train, query.date(), train.fares().get(seatIndex).seatClass());
-            if (payment == null) notice = "该席别已无余票，请选择其他席别。";
+            if (payment == null) notice = "该车次已停售或席别无余票，请重新查询。";
             else {
                 view = View.PAYMENT;
                 notice = "";
@@ -367,7 +376,7 @@ final class KuaYueWebTickets {
             payment = null;
             view = issued == null ? View.ORDERS : View.COMPLETE;
             page = 0;
-            notice = issued == null ? "订单已超时，请重新预订。" : "";
+            notice = issued == null ? "订单已超时或车次已停售，请重新预订。" : "";
             if (issued != null) KuaYueOsSound.NOTIFY.play();
         }
     }
