@@ -2,6 +2,8 @@ package cn.kycraft.kuayue.parts.bogeys.data;
 
 import com.google.gson.JsonObject;
 import cn.kycraft.lattice.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
+import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -189,6 +191,17 @@ class BogeyModelDataDrivenSchemaTest {
         assertFalse(frame.stream().anyMatch(operation -> operation.rotate() != null
                 && operation.rotate().get(1) == 180f
                 && operation != frame.get(0)));
+    }
+
+    @Test
+    void df5BogeyBbmodelsLoadWithGeometry() throws IOException {
+        Path dir = Path.of("resources/packs/kuayue-preset-df/parcels/df5/models/block/bogey/df5");
+        for (String name : List.of("df5_frame.bbmodel", "df5_wheel.bbmodel")) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+                    "kuayue", "models/block/bogey/df5/" + name);
+            var model = KsgBbModelLoader.loadGeometry(id, Files.readString(dir.resolve(name)));
+            assertTrue(model.getMeshes().length > 0, () -> id + " has no meshes");
+        }
     }
 
     private static JsonObject readJson(Path path) throws IOException {

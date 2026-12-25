@@ -38,19 +38,12 @@
       "parts": [
         {
           "id": "part_00",
-          "model": "kuayue:models/block/bogey/df5/df5_frame.obj",
+          "model": "kuayue:models/block/bogey/df5/df5_frame.bbmodel",
           "local": [
-            {
-              "rotate": [
-                0,
-                180,
-                0
-              ]
-            },
             {
               "translate": [
                 0,
-                1,
+                1.0035,
                 0
               ]
             }
@@ -58,20 +51,13 @@
         },
         {
           "id": "part_01",
-          "model": "kuayue:models/block/bogey/df5/df5_wheel.obj",
+          "model": "kuayue:models/block/bogey/df5/df5_wheel.bbmodel",
           "local": [
-            {
-              "rotate": [
-                0,
-                180,
-                0
-              ]
-            },
             {
               "translate": [
                 0,
                 0.878,
-                0
+                0.0
               ]
             }
           ],
@@ -79,20 +65,13 @@
         },
         {
           "id": "part_02",
-          "model": "kuayue:models/block/bogey/df5/df5_wheel.obj",
+          "model": "kuayue:models/block/bogey/df5/df5_wheel.bbmodel",
           "local": [
-            {
-              "rotate": [
-                0,
-                180,
-                0
-              ]
-            },
             {
               "translate": [
                 0,
                 0.878,
-                -1.995
+                -1.79415
               ]
             }
           ],
@@ -100,20 +79,13 @@
         },
         {
           "id": "part_03",
-          "model": "kuayue:models/block/bogey/df5/df5_wheel.obj",
+          "model": "kuayue:models/block/bogey/df5/df5_wheel.bbmodel",
           "local": [
-            {
-              "rotate": [
-                0,
-                180,
-                0
-              ]
-            },
             {
               "translate": [
                 0,
                 0.878,
-                1.995
+                1.7996
               ]
             }
           ],
@@ -127,12 +99,19 @@
       "parts": [
         {
           "id": "part_00",
-          "model": "kuayue:models/block/bogey/df5/df5_frame.obj",
+          "model": "kuayue:models/block/bogey/df5/df5_frame.bbmodel",
           "local": [
+            {
+              "rotate": [
+                0,
+                180,
+                0
+              ]
+            },
             {
               "translate": [
                 0,
-                1,
+                1.0035,
                 0
               ]
             }
@@ -140,45 +119,66 @@
         },
         {
           "id": "part_01",
-          "model": "kuayue:models/block/bogey/df5/df5_wheel.obj",
+          "model": "kuayue:models/block/bogey/df5/df5_wheel.bbmodel",
           "local": [
+            {
+              "rotate": [
+                0,
+                180,
+                0
+              ]
+            },
             {
               "translate": [
                 0,
                 0.878,
-                0
+                0.0
               ]
             }
           ],
-          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_-1"
         },
         {
           "id": "part_02",
-          "model": "kuayue:models/block/bogey/df5/df5_wheel.obj",
+          "model": "kuayue:models/block/bogey/df5/df5_wheel.bbmodel",
           "local": [
+            {
+              "rotate": [
+                0,
+                180,
+                0
+              ]
+            },
             {
               "translate": [
                 0,
                 0.878,
-                -1.995
+                -1.79415
               ]
             }
           ],
-          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_-1"
         },
         {
           "id": "part_03",
-          "model": "kuayue:models/block/bogey/df5/df5_wheel.obj",
+          "model": "kuayue:models/block/bogey/df5/df5_wheel.bbmodel",
           "local": [
+            {
+              "rotate": [
+                0,
+                180,
+                0
+              ]
+            },
             {
               "translate": [
                 0,
                 0.878,
-                1.995
+                1.7996
               ]
             }
           ],
-          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_1"
+          "motion": "kuayue:motion/wheel_spin/scale_1.0_sign_-1"
         }
       ]
     }
