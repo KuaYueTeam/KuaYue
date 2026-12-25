@@ -1,11 +1,16 @@
 package cn.kycraft.kuayue.parts.bogeys.core;
 
+import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.lattice.create.proxy.BogeyModels;
+import cn.kycraft.lattice.rendering.models.mc.api.ModelLightingDefaults;
+import cn.kycraft.lattice.rendering.models.mc.proxies.ModelPart;
+import cn.kycraft.lattice.rendering.models.uml.backend.ModelLightingMode;
 import com.simibubi.create.content.trains.bogey.BogeySizes;
 import com.simibubi.create.content.trains.bogey.BogeyStyle;
-import cn.kycraft.lattice.create.proxy.BogeyModels;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,6 +33,7 @@ public final class KuaYueBogeyModels {
 
     /**
      * Registers one style/size placement and retains its compiled motion plan.
+     * KuaYue's diffuse OBJ bogey parts use the same block lightmap as the carriage panels.
      *
      * @param style committed Create style
      * @param size  registered Create size
@@ -37,9 +43,21 @@ public final class KuaYueBogeyModels {
         Objects.requireNonNull(style, "style");
         Objects.requireNonNull(size, "size");
         Objects.requireNonNull(plan, "plan");
+        List<ModelPart> parts = plan.staticParts();
+        registerLightingDefaults(parts);
         BogeyModels.register(style.id, size,
-                new BogeyModels.Placement(plan.staticParts(), plan.yOffset(), BogeyHostAlignment.PLACED_YAW));
+                new BogeyModels.Placement(parts, plan.yOffset(), BogeyHostAlignment.PLACED_YAW));
         PLANS.put(new Key(style.id, size.id()), plan);
+    }
+
+    static void registerLightingDefaults(List<ModelPart> parts) {
+        for (ModelPart part : parts) {
+            ResourceLocation model = part.model();
+            if (KuaYue.MODID.equals(model.getNamespace()) && model.getPath().startsWith("models/block/bogey/")
+                    && model.getPath().endsWith(".obj")) {
+                ModelLightingDefaults.register(model, ModelLightingMode.BLOCK);
+            }
+        }
     }
 
     /**
