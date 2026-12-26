@@ -174,12 +174,6 @@ final class KuaYueDesktop {
         if (session.settings.enabled(KuaYueOsSettings.Feature.WALLPAPER)) {
             var wallpapers = KuaYueWallpapers.INSTANCE;
             wallpapers.paint(graphics, left, top, right - left, bottom - top - TASKBAR_HEIGHT);
-            var background = wallpapers.selected();
-            if (background.solid()) {
-                int color = background.color();
-                int brightness = (color >> 16 & 255) * 299 + (color >> 8 & 255) * 587 + (color & 255) * 114;
-                if (brightness >= 128_000) desktopText = TrsSkin.BLACK;
-            }
         } else TrsSkin.rect(graphics, left, top, right - left, bottom - top - TASKBAR_HEIGHT, TrsSkin.DESKTOP);
         var drag = session.shortcutDrag();
         for (int slot = 0; slot < SHORTCUT_SLOTS; slot++) {

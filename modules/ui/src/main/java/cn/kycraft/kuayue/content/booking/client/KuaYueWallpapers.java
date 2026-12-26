@@ -22,37 +22,16 @@ final class KuaYueWallpapers {
             ResourceLocation.fromNamespaceAndPath("kuayue", "desktop_wallpaper");
     private static final ResourceLocation PREVIEW_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("kuayue", "desktop_wallpaper_preview");
-    private static final List<String> BUILTIN_NAMES = List.of("机车列阵", "机务段", "桥上列车", "东风机车",
-            "夕阳客列", "红色列车", "桐枫客技所", "集装箱列车", "列阵俯瞰", "站场晨光");
-    private static final Entry SOLID = solid("", "纯蓝桌面", TrsSkin.DESKTOP);
-    static final List<Entry> SOLID_COLORS = List.of(
-            SOLID,
-            solid("solid:teal", "青绿", 0xFF008080),
-            solid("solid:navy", "深蓝", 0xFF223A62),
-            solid("solid:charcoal", "炭黑", 0xFF25282C),
-            solid("solid:gray", "灰色", 0xFF737982),
-            solid("solid:silver", "银灰", 0xFFC0C0C0),
-            solid("solid:ivory", "米白", 0xFFDCD3BE),
-            solid("solid:sand", "沙褐", 0xFF897263),
-            solid("solid:green", "墨绿", 0xFF365649),
-            solid("solid:olive", "橄榄绿", 0xFF66704D),
-            solid("solid:wine", "酒红", 0xFF663E4B),
-            solid("solid:purple", "灰紫", 0xFF585172));
+    static final Entry SOLID = new Entry("", "纯蓝桌面", null);
     static final KuaYueWallpapers INSTANCE = new KuaYueWallpapers();
 
-    record Entry(String id, String name, int builtin, Path file, Integer color) {
-        boolean solid() { return color != null; }
-    }
+    record Entry(String id, String name, Path file) {}
     record Picture(ResourceLocation texture, int width, int height) {}
 
     private Entry selected = SOLID;
     private Picture picture;
     private boolean initialized;
     private boolean previewLoaded;
-
-    private static Entry solid(String id, String name, int color) {
-        return new Entry(id, name, 0, null, color);
-    }
 
     Path directory() {
         return Minecraft.getInstance().gameDirectory.toPath().resolve("config/kuayueos2000/wallpapers");
@@ -62,16 +41,9 @@ final class KuaYueWallpapers {
         return directory().resolveSibling("wallpaper.txt");
     }
 
-    static List<Entry> builtins() {
-        var entries = new ArrayList<Entry>(BUILTIN_NAMES.size());
-        for (int i = 1; i <= BUILTIN_NAMES.size(); i++) {
-            entries.add(new Entry("builtin:" + i, BUILTIN_NAMES.get(i - 1), i, null, null));
-        }
-        return entries;
-    }
-
     List<Entry> entries() throws IOException {
-        var entries = builtins();
+        var entries = new ArrayList<Entry>();
+        entries.add(SOLID);
         Files.createDirectories(directory());
         try (var paths = Files.list(directory())) {
             paths.filter(path -> Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS))
@@ -82,7 +54,7 @@ final class KuaYueWallpapers {
                     .sorted(Comparator.comparing(path -> path.getFileName().toString(), String.CASE_INSENSITIVE_ORDER))
                     .forEach(path -> {
                         String name = path.getFileName().toString();
-                        entries.add(new Entry("custom:" + name, name, 0, path, null));
+                        entries.add(new Entry("custom:" + name, name, path));
                     });
         }
         return entries;
@@ -106,7 +78,8 @@ final class KuaYueWallpapers {
             }
         } else {
             storePreference(entry.id());
-            setBuiltin(entry);
+            if (picture != null) Minecraft.getInstance().getTextureManager().release(CUSTOM_TEXTURE);
+            picture = null;
         }
         selected = entry;
     }
@@ -133,17 +106,12 @@ final class KuaYueWallpapers {
         try {
             if (!Files.isRegularFile(preference())) return;
             String id = Files.readString(preference());
-            for (Entry entry : SOLID_COLORS) {
-                if (entry.id().equals(id)) {
-                    selected = entry;
-                    return;
-                }
-            }
-            var candidates = id.startsWith("custom:") ? entries() : builtins();
-            for (Entry entry : candidates) {
+            if (!id.startsWith("custom:")) return;
+            for (Entry entry : entries()) {
                 if (!entry.id().equals(id)) continue;
-                if (entry.file() == null) setBuiltin(entry);
-                else try (NativeImage image = readCustom(entry.file(), 1920)) { picture = upload(image, CUSTOM_TEXTURE); }
+                try (NativeImage image = readCustom(entry.file(), 1920)) {
+                    picture = upload(image, CUSTOM_TEXTURE);
+                }
                 selected = entry;
                 break;
             }
@@ -152,24 +120,10 @@ final class KuaYueWallpapers {
         }
     }
 
-    private void setBuiltin(Entry entry) {
-        if (picture != null && CUSTOM_TEXTURE.equals(picture.texture())) {
-            Minecraft.getInstance().getTextureManager().release(CUSTOM_TEXTURE);
-        }
-        picture = builtinPicture(entry);
-    }
-
-    private static Picture builtinPicture(Entry entry) {
-        int index = entry.builtin();
-        return index == 0 ? null : new Picture(ResourceLocation.fromNamespaceAndPath(
-                "kuayue", "textures/gui/booking/wallpapers/" + index + ".png"),
-                index == 2 ? 1280 : index == 4 ? 1850 : 1728, index == 2 ? 800 : 1080);
-    }
-
     Picture preview(Entry entry) throws IOException {
         if (entry.file() == null) {
             releasePreview();
-            return builtinPicture(entry);
+            return null;
         }
         try (NativeImage image = readCustom(entry.file(), 384)) {
             var result = upload(image, PREVIEW_TEXTURE);
@@ -223,11 +177,11 @@ final class KuaYueWallpapers {
 
     void paint(GuiGraphics graphics, int x, int y, int width, int height) {
         initialize();
-        paint(graphics, selected, picture, x, y, width, height);
+        paint(graphics, picture, x, y, width, height);
     }
 
-    static void paint(GuiGraphics graphics, Entry entry, Picture picture, int x, int y, int width, int height) {
-        TrsSkin.rect(graphics, x, y, width, height, entry.solid() ? entry.color() : TrsSkin.DESKTOP);
+    static void paint(GuiGraphics graphics, Picture picture, int x, int y, int width, int height) {
+        TrsSkin.rect(graphics, x, y, width, height, TrsSkin.DESKTOP);
         if (picture == null || width <= 0 || height <= 0) return;
         int cropWidth = Math.max(1, Math.min(picture.width(), picture.height() * width / height));
         int cropHeight = Math.max(1, Math.min(picture.height(), picture.width() * height / width));
