@@ -31,7 +31,6 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 
 import org.joml.Matrix4d;
-import org.joml.Vector3d;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -62,6 +61,10 @@ public final class CarriageLights {
         try {
             Method setter = WorldLight.class.getMethod("setShadowMapRequired", boolean.class);
             BlockShapeBindings.class.getMethod("authoredOcclusion", BlockState.class);
+            if (!RackLayout.supportsEmission()) {
+                LogUtils.getLogger().info("Carriage lights disabled: Lattice lacks area light emission");
+                return null;
+            }
             return setter;
         } catch (NoSuchMethodException unavailable) {
             LogUtils.getLogger().info("Carriage lights disabled: Lattice lacks required shadow maps or panel occlusion");
@@ -88,7 +91,7 @@ public final class CarriageLights {
 
         void offer(AbstractContraptionEntity owner, Vec3 eye, LightSource source) {
             if (budget == 0) return;
-            double distance = distanceToSurface(eye, source);
+            double distance = RackLayout.distanceToStripSqr(eye, source);
             if (distance > RADIUS * RADIUS) return;
             Candidate candidate = new Candidate(new Mount(owner, source), distance);
             if (candidates.size() < budget) {
@@ -106,20 +109,6 @@ public final class CarriageLights {
             List<Mount> mounts = new ArrayList<>(ordered.size());
             for (Candidate candidate : ordered) mounts.add(candidate.mount());
             return mounts;
-        }
-
-        private static double distanceToSurface(Vec3 eye, LightSource source) {
-            LightFrame frame = LightFrame.world(source);
-            Vector3d offset = new Vector3d(eye.x, eye.y, eye.z).sub(frame.position());
-            if (source.type() != LightSource.Type.AREA) return offset.lengthSquared();
-
-            Vector3d u = frame.axisU().mul(source.width());
-            Vector3d v = frame.axisV().mul(source.height());
-            double uLengthSquared = u.lengthSquared();
-            double vLengthSquared = v.lengthSquared();
-            double x = uLengthSquared == 0 ? 0 : Math.clamp(offset.dot(u) / uLengthSquared, -0.5, 0.5);
-            double y = vLengthSquared == 0 ? 0 : Math.clamp(offset.dot(v) / vLengthSquared, -0.5, 0.5);
-            return offset.fma(-x, u).fma(-y, v).lengthSquared();
         }
     }
 

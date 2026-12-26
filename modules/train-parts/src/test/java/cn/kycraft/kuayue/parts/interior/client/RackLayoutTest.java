@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.parts.core.panel.TrainPanelProperties.ExternalHinge;
 import cn.kycraft.lattice.rendering.lighting.LightSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -59,6 +60,30 @@ class RackLayoutTest {
             assertEquals(8, across, 1e-5);
             assertEquals(0, Math.cos(Math.toRadians(light.yaw())) * facing.getStepX()
                     - Math.sin(Math.toRadians(light.yaw())) * facing.getStepZ(), 1e-5);
+        }
+    }
+
+    @Test
+    void measuresDistanceFromBothEndsOfALongStripForEveryFacing() {
+        for (Direction facing : List.of(Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST)) {
+            RackLayout oriented = new RackLayout();
+            List<LightSource> strips = new ArrayList<>();
+            Direction axis = facing.getClockWise();
+            for (int i = 0; i < 24; i++) {
+                oriented.add(BlockPos.ZERO.relative(axis, i), facing, ExternalHinge.SINGLE);
+            }
+            oriented.emit(strips::add);
+
+            assertEquals(1, strips.size());
+            LightSource strip = strips.getFirst();
+            Vec3 center = new Vec3(strip.x(), strip.y(), strip.z());
+            for (int sign : List.of(-1, 1)) {
+                Vec3 end = center.relative(axis, sign * 12).add(0, -2, 0);
+                assertTrue(end.distanceToSqr(center) > 100);
+                assertEquals(4, RackLayout.distanceToStripSqr(end, strip), 1e-6);
+                Vec3 outside = end.relative(axis, sign * 3).relative(facing, 1 + strip.height() / 2);
+                assertEquals(14, RackLayout.distanceToStripSqr(outside, strip), 1e-6);
+            }
         }
     }
 

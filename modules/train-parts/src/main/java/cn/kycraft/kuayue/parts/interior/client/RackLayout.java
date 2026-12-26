@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.parts.core.panel.TrainPanelProperties.ExternalHinge;
 import cn.kycraft.lattice.rendering.lighting.LightSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.InvocationTargetException;
@@ -65,6 +66,19 @@ final class RackLayout {
         for (Segment segment : ordered) {
             if (visited.add(segment)) output.accept(strip(List.of(segment)));
         }
+    }
+
+    // Strips are horizontal and cardinal in the owner's coordinates, even on a rotated train.
+    static double distanceToStripSqr(Vec3 eye, LightSource strip) {
+        boolean alongX = strip.yaw() % 180f == 0;
+        double widthX = alongX ? strip.width() : strip.height();
+        double widthZ = alongX ? strip.height() : strip.width();
+        Vec3 center = new Vec3(strip.x(), strip.y(), strip.z());
+        return AABB.ofSize(center, widthX, 0, widthZ).distanceToSqr(eye);
+    }
+
+    static boolean supportsEmission() {
+        return EMISSION != null;
     }
 
     private static Method findEmission() {
