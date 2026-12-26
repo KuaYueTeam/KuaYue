@@ -98,7 +98,8 @@ neoForge {
 def metadata = tasks.register('generateModMetadata', ProcessResources) {
     def keys = ['minecraft_version', 'minecraft_version_range', 'neo_version', 'neo_version_range',
                 'create_version_range', 'latticeVersion', 'loader_version_range',
-                'mod_id', 'mod_name', 'mod_license', 'mod_version', 'ldlib2_version', 'mod_authors', 'mod_description']
+                'mod_id', 'mod_name', 'mod_license', 'mod_version', 'ldlib2_version',
+                'ldlib2_min_version', 'mod_authors', 'mod_description']
     def values = keys.collectEntries { [(it): project.property(it)] }
     values.mod_version = project.version.toString()
     inputs.properties values
@@ -140,7 +141,7 @@ if (providers.gradleProperty('kuayueCircuitGameTests').isPresent()) {
 def checkDistribution = tasks.register('checkDistribution') {
     dependsOn tasks.named('shadowJar')
     def archiveFile = tasks.named('shadowJar').flatMap { it.archiveFile }
-    def ldlibRange = "[${ldlib2_version},)".toString()
+    def ldlibRange = "[${ldlib2_min_version},)".toString()
     inputs.property('ldlibRange', ldlibRange)
     def libraries = releaseModules.collect { module ->
         def resources = module.sourceSets.main.output.resourcesDir
@@ -201,7 +202,7 @@ def checkDistribution = tasks.register('checkDistribution') {
             if (ldlib == null || !(ldlib =~ /type\s*=\s*"required"/) || !(ldlib =~ /side\s*=\s*"BOTH"/))
                 throw new GradleException('LDLib must be required on both client and server')
             if (!(ldlib =~ /versionRange\s*=\s*"${java.util.regex.Pattern.quote(ldlibRange)}"/))
-                throw new GradleException("LDLib2 dependency must match the build baseline: $ldlibRange")
+                throw new GradleException("LDLib2 dependency must match the minimum runtime range: $ldlibRange")
             (modMetadata =~ /config\s*=\s*"([^"]+\.json)"/).each { match ->
                 if (!names.contains(match[1])) throw new GradleException("Missing declared Mixin config ${match[1]}")
             }

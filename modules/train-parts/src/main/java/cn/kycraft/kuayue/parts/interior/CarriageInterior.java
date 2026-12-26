@@ -25,6 +25,9 @@ public class CarriageInterior {
     static final ModConfigSpec.BooleanValue LIGHTS = CONFIG
             .comment("Light nearby luggage racks with Lattice. Disable for baked models only.")
             .define("enableCarriageLights", true);
+    static final ModConfigSpec.IntValue LIGHT_BUDGET = CONFIG
+            .comment("Maximum nearby carriage light strips. Lower this to reduce world-light and shadow work.")
+            .defineInRange("maxCarriageLightStrips", 12, 0, Integer.MAX_VALUE);
     static final ModConfigSpec SPEC = CONFIG.build();
 
     public CarriageInterior(ModContainer container, @Named("modEventBus") IEventBus bus) {
@@ -35,6 +38,11 @@ public class CarriageInterior {
     /** Whether the client should track and render rack lights. */
     public static boolean lightsEnabled() {
         return SPEC.isLoaded() && LIGHTS.get();
+    }
+
+    /** Maximum nearby light strips admitted by the client-side discovery pass. */
+    public static int lightBudget() {
+        return LIGHT_BUDGET.get();
     }
 
     /** Identifies the shared rack without resolving a registry entry on the render thread. */
