@@ -8,8 +8,7 @@ apply from: rootProject.file('gradle/minecraft-library.gradle')
 apply from: rootProject.file('gradle/publication-channel.gradle')
 base { archivesName = mod_id }
 // The release composition is deliberately explicit. Previews join development runs only.
-def modulePaths = ['core', 'signal', 'interlocking', 'driving', 'train-parts', 'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions']
-ext.releaseModules = modulePaths.collect { project(":modules:$it") }
+ext.releaseModules = rootProject.releaseModuleNames.collect { project(":modules:$it") }
 releaseModules.each { evaluationDependsOn(it.path) }
 configurations {
     bundled
