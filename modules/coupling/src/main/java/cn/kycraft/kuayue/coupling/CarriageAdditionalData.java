@@ -13,6 +13,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.UUID;
 
 public class CarriageAdditionalData {
 
@@ -27,6 +28,8 @@ public class CarriageAdditionalData {
     public boolean extremitiesInitialized = false;
     public float heightOffset = 0.0f;
     public boolean shouldRemap = false;
+    public boolean ownerRecorded = false;
+    public @Nullable UUID ownerId = null;
     public @NotNull Pair<@Nullable Conductable, @Nullable Conductable> conductors;
     public boolean valid = true;
 
@@ -79,6 +82,8 @@ public class CarriageAdditionalData {
         ports.read(nbt);
         this.heightOffset = nbt.getFloat("heightOffset");
         this.shouldRemap = nbt.getBoolean("shouldRemap");
+        this.ownerRecorded = nbt.getBoolean("ownerRecorded");
+        this.ownerId = this.ownerRecorded && nbt.hasUUID("ownerId") ? nbt.getUUID("ownerId") : null;
     }
 
     private static @Nullable Conductable readConductor(
@@ -115,6 +120,37 @@ public class CarriageAdditionalData {
 
     public boolean hasSecondConductor() {
         return conductors.getSecond() != null;
+    }
+
+    /**
+     * Returns whether this carriage explicitly recorded its original owner (including unowned {@code null}).
+     */
+    public boolean hasRecordedOwner() {
+        return ownerRecorded;
+    }
+
+    /**
+     * Returns the recorded original owner UUID for this carriage, or {@code null} if unowned or unrecorded.
+     */
+    public @Nullable UUID getOwnerId() {
+        return ownerId;
+    }
+
+    /**
+     * Records the original owner UUID (may be {@code null} for an explicitly unowned carriage).
+     */
+    public void recordOwner(@Nullable UUID owner) {
+        this.ownerRecorded = true;
+        this.ownerId = owner;
+    }
+
+    /**
+     * Records {@code fallbackOwner} only if this carriage has not yet recorded an original owner.
+     */
+    public void recordOwnerIfUnset(@Nullable UUID fallbackOwner) {
+        if (!this.ownerRecorded) {
+            recordOwner(fallbackOwner);
+        }
     }
 
     public void reverse() {
@@ -177,5 +213,11 @@ public class CarriageAdditionalData {
             nbt.put("conductor2", conductorTag);
         }
         nbt.putBoolean("shouldRemap", shouldRemap);
+        if (ownerRecorded) {
+            nbt.putBoolean("ownerRecorded", true);
+            if (ownerId != null) {
+                nbt.putUUID("ownerId", ownerId);
+            }
+        }
     }
 }

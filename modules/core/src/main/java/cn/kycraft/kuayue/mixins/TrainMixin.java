@@ -100,7 +100,7 @@ public abstract class TrainMixin implements ScheduleTracker {
     ) {
         CompoundTag tag = cir.getReturnValue();
         if (tag != null) {
-            TrainCouplingHook.get().onTrainWrite((Train) (Object) this, tag);
+            TrainCouplingHook.get().onTrainWrite((Train) (Object) this, tag, registries);
         }
     }
 
@@ -114,7 +114,7 @@ public abstract class TrainMixin implements ScheduleTracker {
     ) {
         Train train = cir.getReturnValue();
         if (train != null) {
-            TrainCouplingHook.get().onTrainRead(train, tag);
+            TrainCouplingHook.get().onTrainRead(train, tag, registries);
         }
     }
 

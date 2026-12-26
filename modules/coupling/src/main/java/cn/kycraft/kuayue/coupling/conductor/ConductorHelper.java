@@ -162,6 +162,10 @@ public final class ConductorHelper {
         return TrainConsistOperations.canDivideTrain(train, carriageIndex, isLeading);
     }
 
+    public static boolean haveCompatibleOwners(@Nullable Train trainA, @Nullable Train trainB) {
+        return TrainConsistOperations.haveCompatibleOwners(trainA, trainB);
+    }
+
     public static TrainSortResult sortTrains(
             Train trainA,
             Conductable conductorA,
@@ -210,6 +214,19 @@ public final class ConductorHelper {
             float spacing
     ) {
         return TrainConsistOperations.mergeCreateTrains(loco, attached, isLocoHead, shouldReverseCarriages, spacing);
+    }
+
+    public static boolean mergeCreateTrains(
+            Train loco,
+            Train attached,
+            boolean isLocoHead,
+            boolean shouldReverseCarriages,
+            float spacing,
+            boolean allowCrossOwner
+    ) {
+        return TrainConsistOperations.mergeCreateTrains(
+                loco, attached, isLocoHead, shouldReverseCarriages, spacing, allowCrossOwner
+        );
     }
 
     public static boolean mergeCreateTrainsInManager(

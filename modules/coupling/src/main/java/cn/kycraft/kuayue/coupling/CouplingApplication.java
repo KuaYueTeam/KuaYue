@@ -10,6 +10,7 @@ import cn.kycraft.kuayue.coupling.event.TrainCrashEvent;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
 import cn.kycraft.kuayue.coupling.schedule.ScheduleHandler;
 import cn.kycraft.kuayue.spi.coupling.TrainCouplingHook;
+import cn.kycraft.kuayue.spi.coupling.TrainDisassembleHook;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.Train;
 import io.micronaut.context.annotation.Context;
@@ -17,6 +18,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import net.createmod.catnip.data.Pair;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.loading.FMLEnvironment;
@@ -87,10 +89,26 @@ public class CouplingApplication {
             }
 
             @Override
+            public void onTrainWrite(Train train, CompoundTag tag, HolderLookup.Provider registries) {
+                ScheduleHandler.get().saveScheduleHolder(train, tag, registries);
+            }
+
+            @Override
             public void onTrainRead(Train train, CompoundTag tag) {
                 ScheduleHandler.get().readScheduleHolder(train, tag);
             }
+
+            @Override
+            public void onTrainRead(Train train, CompoundTag tag, HolderLookup.Provider registries) {
+                ScheduleHandler.get().readScheduleHolder(train, tag, registries);
+            }
+
+            @Override
+            public void onScheduleAssigned(Train train, int carriageIndex) {
+                ScheduleHandler.get().onScheduleAssigned(train, carriageIndex);
+            }
         });
+        TrainDisassembleHook.register(train -> ScheduleHandler.get().clearTrain(train));
         LOGGER.info("KuaYue coupling module initialized.");
     }
 }

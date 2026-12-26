@@ -7,6 +7,7 @@ import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
+import cn.kycraft.kuayue.coupling.schedule.ScheduleHandler;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.Train;
@@ -39,6 +40,7 @@ public final class CouplingServerEvents {
     public void onServerStopped(ServerStoppedEvent event) {
         pendingMerges.clear();
         cn.kycraft.kuayue.coupling.attachment.PortInteraction.clear();
+        ScheduleHandler.get().clearRuntimeState();
         TrainExtensionSystem.getInstance().clearRuntimeState();
     }
 
@@ -229,14 +231,21 @@ public final class CouplingServerEvents {
                     || req.carriages().derailed) {
                 continue;
             }
+            boolean ownersCompatible = ConductorHelper.haveCompatibleOwners(req.loco(), req.carriages());
             TrainCouplerPreMergeEvent preEvent = new TrainCouplerPreMergeEvent(
                     req.loco().id,
                     req.carriages().id,
                     req.isLocoHead(),
                     req.shouldReverseCarriages(),
-                    req.spacing()
+                    req.spacing(),
+                    req.loco().owner,
+                    req.carriages().owner,
+                    ownersCompatible
             );
             if (NeoForge.EVENT_BUS.post(preEvent).isCanceled()) {
+                continue;
+            }
+            if (!ownersCompatible && !preEvent.isCrossOwnerApproved()) {
                 continue;
             }
 
@@ -245,7 +254,8 @@ public final class CouplingServerEvents {
                     req.carriages(),
                     req.isLocoHead(),
                     req.shouldReverseCarriages(),
-                    req.spacing()
+                    req.spacing(),
+                    preEvent.isCrossOwnerApproved()
             )) {
                 continue;
             }

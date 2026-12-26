@@ -89,12 +89,21 @@ public final class TrainConductorScanner {
         List<CarriageAdditionalData> carriageDataList = new ArrayList<>(train.carriages.size());
         var cars = TrainDeviceManager.getManager(train).carriages();
         if (cars.size() != train.carriages.size()) return device;
-        for (var car : cars) {
+        List<CarriageAdditionalData> previousCarriages = device.getCarriages();
+        boolean preserveOwnersByIndex = previousCarriages.size() == cars.size();
+        for (int i = 0; i < cars.size(); i++) {
+            var car = cars.get(i);
             var carriage = car.carriage();
             CarriageContraptionEntity entity = carriage.anyAvailableEntity();
             if (entity == null || !(entity.getContraption() instanceof CarriageContraption cc)) return device;
-            carriageDataList.add(scan(train, carriage, cc.getBlocks(), cc.getAssemblyDirection(),
-                    car.getSystem(CarriagePorts.TYPE)));
+            CarriageAdditionalData scanned = scan(train, carriage, cc.getBlocks(), cc.getAssemblyDirection(),
+                    car.getSystem(CarriagePorts.TYPE));
+            if (preserveOwnersByIndex && previousCarriages.get(i).hasRecordedOwner()) {
+                scanned.recordOwner(previousCarriages.get(i).getOwnerId());
+            } else {
+                scanned.recordOwner(train.owner);
+            }
+            carriageDataList.add(scanned);
         }
 
         // Never infer a hose connection from train membership. A captured half whose mate
