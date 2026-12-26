@@ -1,0 +1,208 @@
+package cn.kycraft.kuayue.overhead_line.wire;
+
+import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
+import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
+import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult;
+import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.Map;
+import java.util.WeakHashMap;
+
+/** Shared two-click installation flow for railway and ordinary wires. */
+public abstract class Allwires extends Item {
+    private final OverheadLineWireKind kind;
+    private final double wireDia;
+    private final Map<ServerPlayer, OverheadLineEndpoint> firstSelections = new WeakHashMap<>();
+
+    protected Allwires(Properties properties, OverheadLineWireKind kind, double wireDia) {
+        super(properties);
+        this.kind = kind;
+        this.wireDia = WireDiameter.requireValid(wireDia);
+    }
+
+    protected boolean canInstall(ItemStack stack) {
+        return true;
+    }
+
+    protected boolean straight(ItemStack stack) {
+        return false;
+    }
+
+    @Override
+    public final InteractionResult useOn(UseOnContext context) {
+        Level level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        BlockState state = level.getBlockState(pos);
+        if (context.getPlayer() == null || !(state.getBlock() instanceof NormalOverheadSupportBlock)) {
+            return InteractionResult.PASS;
+        }
+        if (!WireCompatibility.accepts(state, kind)) {
+            if (context.getPlayer() instanceof ServerPlayer player)
+                showMessage(player, ChatFormatting.RED, "wrong_type");
+            return InteractionResult.FAIL;
+        }
+        ItemStack used = context.getItemInHand();
+        if (!canInstall(used)) return InteractionResult.FAIL;
+
+        if (level instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player) {
+            var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind);
+            if (candidates.isEmpty()) {
+                showMessage(player, "missing_anchor");
+                return InteractionResult.FAIL;
+            }
+            selectEndpoint(serverLevel, player, candidates.getFirst(), straight(used), used);
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide());
+    }
+
+    private void selectEndpoint(ServerLevel level, ServerPlayer player, OverheadLineEndpoint current,
+                                boolean straight, ItemStack used) {
+        var data = OverheadLineSavedData.STORAGE.get(level.dimension());
+        if (!data.isReadable()) {
+            firstSelections.remove(player);
+            showMessage(player, "storage_unavailable");
+            return;
+        }
+        OverheadLineEndpoint first = firstSelections.get(player);
+        if (first == null || !first.dimension().equals(current.dimension())) {
+            // This is only a support selection. Resolve its actual free slot on the second click.
+            firstSelections.put(player, current);
+            showMessage(player, "first_selected", current.blockPos().toString(), String.valueOf(current.bone()));
+            return;
+        }
+        // A selected support can be replaced between clicks. Never load a remote chunk here.
+        if (level.hasChunkAt(first.blockPos())
+                && !WireCompatibility.accepts(level.getBlockState(first.blockPos()), kind)) {
+            firstSelections.remove(player);
+            showMessage(player, ChatFormatting.RED, "wrong_type");
+            return;
+        }
+        if (first.blockPos().equals(current.blockPos())) {
+            showMessage(player, "same_support");
+            return;
+        }
+
+        var firstCandidates = OverheadLineAnchors.installationCandidates(level, first.blockPos(), kind);
+        if (firstCandidates.isEmpty()) {
+            firstSelections.remove(player);
+            showMessage(player, "first_invalid");
+            return;
+        }
+        var currentCandidates = OverheadLineAnchors.installationCandidates(level, current.blockPos(), kind);
+        if (currentCandidates.isEmpty()) {
+            showMessage(player, "missing_anchor");
+            return;
+        }
+        boolean electronic = kind == OverheadLineWireKind.ELECTRONIC_WIRE;
+        var availableFirst = OverheadLineAnchors.firstAvailable(firstCandidates, kind, data,
+                electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, first.blockPos()));
+        var availableCurrent = OverheadLineAnchors.firstAvailable(currentCandidates, kind, data,
+                electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos()));
+        // When all slots are occupied, let the authoritative add below return the normal
+        // duplicate/capacity outcome; do not consume items or change existing connections.
+        first = availableFirst != null ? availableFirst : firstCandidates.getFirst();
+        current = availableCurrent != null ? availableCurrent : currentCandidates.getFirst();
+        var firstSupport = OverheadLineAnchors.resolveLoaded(level, first, kind);
+        var currentSupport = OverheadLineAnchors.resolveLoaded(level, current, kind);
+        if (firstSupport == null || currentSupport == null) return;
+
+        // Sample the current support poses only when the line is actually installed.
+        // Canonicalize before computing stations so choosing the supports in reverse installs the same span.
+        boolean firstIsFrom = Long.compare(first.blockPos().asLong(), current.blockPos().asLong()) < 0;
+        var from = firstIsFrom ? first : current;
+        var to = firstIsFrom ? current : first;
+        var fromSupport = firstIsFrom ? firstSupport : currentSupport;
+        var toSupport = firstIsFrom ? currentSupport : firstSupport;
+        var material = kind.primaryMaterial();
+        OverheadLineConnection connection;
+        try {
+            var installation = OverheadLineAnchors.Span.between(fromSupport, toSupport).install(material);
+            connection = new OverheadLineConnection(from, to, kind, material, straight, wireDia, installation);
+        } catch (IllegalArgumentException error) {
+            showMessage(player, "invalid_span");
+            return;
+        }
+
+        // Snapshot what this installation actually uses before the connection is stored. Creative
+        // installs consume nothing, so they store an empty refund instead of an item.
+        boolean infiniteMaterials = player.hasInfiniteMaterials();
+        var refund = installRefund(used, infiniteMaterials);
+        var result = OverheadLineSync.add(level, connection, refund,
+                fromSupport.connectionMax(), toSupport.connectionMax());
+        settleInstall(result, used, infiniteMaterials);
+        switch (result) {
+            case STORAGE_UNAVAILABLE -> {
+                firstSelections.remove(player);
+                showMessage(player, "storage_unavailable");
+            }
+            case ADDED -> {
+                // Only a connection that was actually stored costs an item; every failure above
+                // leaves the held stack untouched.
+                firstSelections.remove(player);
+                showMessage(player, "connected", first.blockPos().toString(), current.blockPos().toString());
+            }
+            case DUPLICATE -> {
+                firstSelections.remove(player);
+                showMessage(player, "duplicate");
+            }
+            case SAME_SUPPORT -> showMessage(player, "same_support");
+            case BOTH_FULL -> {
+                firstSelections.remove(player);
+                showMessage(player, "both_full");
+            }
+            case FROM_FULL, TO_FULL -> {
+                boolean firstIsFull = (result == AddResult.FROM_FULL) == firstIsFrom;
+                if (firstIsFull) firstSelections.remove(player);
+                int max = firstIsFull ? firstSupport.connectionMax() : currentSupport.connectionMax();
+                showMessage(player, firstIsFull ? "first_full" : "second_full", max);
+            }
+        }
+    }
+
+    private static void showMessage(ServerPlayer player, String key, Object... args) {
+        showMessage(player, ChatFormatting.GREEN, key, args);
+    }
+
+    private static void showMessage(ServerPlayer player, ChatFormatting color, String key, Object... args) {
+        player.displayClientMessage(Component.translatable("kuayue.overhead_line.wire." + key, args)
+                .withStyle(color), true);
+    }
+
+    /**
+     * Snapshot of the stack an installation actually uses. The count is fixed to one so a stored
+     * span always returns a single wire item, and the data components are preserved. Creative
+     * installs consume nothing, so they store {@link ItemStack#EMPTY} instead.
+     */
+    static ItemStack installRefund(ItemStack used, boolean infiniteMaterials) {
+        return infiniteMaterials || used.isEmpty() ? ItemStack.EMPTY : used.copyWithCount(1);
+    }
+
+    /**
+     * Charges one item from the stack that was actually used, but only when the connection was
+     * actually added. Every other outcome (duplicate, capacity, invalid support, unreadable storage)
+     * leaves the held stack untouched, and creative mode never pays.
+     */
+    static void settleInstall(AddResult result, ItemStack used, boolean infiniteMaterials) {
+        if (result == AddResult.ADDED) chargeInstall(used, infiniteMaterials);
+    }
+
+    /**
+     * Charges one item from the stack that was actually used. Passing a {@code null} entity to
+     * {@link ItemStack#consume(int, net.minecraft.world.entity.LivingEntity)} shrinks the stack,
+     * which is the same creative-safe behaviour used by the player overload.
+     */
+    private static void chargeInstall(ItemStack used, boolean infiniteMaterials) {
+        if (!infiniteMaterials) used.consume(1, null);
+    }
+}

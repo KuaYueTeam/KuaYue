@@ -1,0 +1,177 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "kuayue:block/overhead_line/overhead_line_grid_c"
+  },
+  "rig": {
+    "code": "D2",
+    "z": 0.046875,
+
+    "controls": [
+      {
+        "id": "offset",
+        "label": "拉出值 / 格",
+        "min": -0.375,
+        "max": 0.375,
+        "step": 0.0625,
+        "reset": 0
+      },
+
+      {
+        "id": "length",
+        "label": "长度 ×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.01,
+        "reset": 1
+      },
+
+      {
+        "id": "lift",
+        "label": "升降 / 格",
+        "min": -1.5,
+        "max": 1.5,
+        "step": 0.01,
+        "reset": 0
+      },
+
+      {
+        "id": "angle",
+        "label": "局部 Z / °",
+        "min": -45,
+        "max": 45,
+        "step": 1,
+        "reset": 0
+      }
+    ],
+
+    "anchors": {
+      "electronicwire": "hanger_wire"
+    },
+
+    "frames": {
+      "mount": {
+        "type": "rotate",
+        "pivot": [0.446875, 0.078125],
+        "control": "angle"
+      },
+
+      "beam": {
+        "type": "scale",
+        "parent": "mount",
+        "pivot": [0, 0],
+        "control": "length"
+      },
+
+      "joint": {
+        "type": "rigid_follow",
+        "parent": "beam",
+        "pivot": [-2.34375, 0]
+      },
+
+      "diagonal": {
+        "type": "linkage",
+        "parent": "joint",
+        "pivot": [0.446875, 1.1875],
+        "root": [-0.08214723149622578, 1.002498708358839],
+        "tip": [-2.328599903062538, 0.1848568032209123]
+      },
+
+      "diagonalMount": {
+        "type": "rigid_follow",
+        "parent": "diagonal",
+        "pivot": [-0.08214723149622578, 1.002498708358839]
+      },
+
+      "register": {
+        "type": "rigid_follow",
+        "parent": "beam",
+        "pivot": [-0.915625, 0]
+      }
+    },
+
+    "bones": {
+      "hanger_outer_clip": {
+        "type": "rigid_follow",
+        "parent": "beam",
+        "pivot": [-2.34375, 0]
+      },
+
+      "hanger_diagonal_clip": {
+        "type": "follow",
+        "parent": "diagonalMount"
+      },
+
+      "hanger_main_arm": {
+        "type": "follow",
+        "parent": "beam"
+      },
+
+      "hanger_diagonal_arm": {
+        "type": "follow",
+        "parent": "diagonal"
+      },
+
+      "hanger_register_link": {
+        "type": "segment",
+        "parent": "beam",
+        "target": "hanger_wire",
+        "root": [-2.2500579602419206, 0.06624603065868148],
+        "tip": [-1.757506011839521, -0.2181289693413185]
+      },
+
+      "hanger_register_arm": {
+        "type": "segment",
+        "parent": "register",
+        "target": "hanger_wire",
+        "root": [-0.929409893, -0.028193659],
+        "tip": [-1.817229074, -0.225018433]
+      },
+
+      "hanger_register_clip": {
+        "type": "follow",
+        "parent": "register"
+      },
+
+      "hanger_register_joint": {
+        "type": "follow",
+        "parent": "register"
+      },
+
+      "hanger_lower_insulator": {
+        "type": "follow",
+        "parent": "mount"
+      },
+
+      "hanger_fixed_lower": {
+        "type": "fixed"
+      },
+
+      "hanger_lower_root_cap": {
+        "type": "follow",
+        "parent": "mount"
+      },
+
+      "hanger_upper_insulator": {
+        "type": "follow",
+        "parent": "diagonalMount"
+      },
+
+      "hanger_fixed_upper": {
+        "type": "fixed"
+      },
+
+      "hanger_upper_root_cap": {
+        "type": "follow",
+        "parent": "diagonalMount"
+      },
+
+      "hanger_wire": {
+        "type": "translate",
+        "control": "offset",
+        "axis": [1, 0],
+        "parent": "register"
+      }
+    }
+  }
+}

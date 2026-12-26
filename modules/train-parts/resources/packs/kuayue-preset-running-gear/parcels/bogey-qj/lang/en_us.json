@@ -1,4 +1,9 @@
 {
+    "msg.bogey.style.changed.block.kuayue.qj_guide_bogey_a": "current bogey: Type Qianjin(Guide)",
+    "block.kuayue.qj_bogey": "QJ Bogey (Driving Wheels)",
+    "block.kuayue.qj_guide_bogey": "QJ Bogey (Guide Wheels)",
+    "block.kuayue.qj_bogey_a": "QJ Bogey (Driving Wheels, Andesite)",
+    "block.kuayue.qj_guide_bogey_a": "QJ Bogey (Guide Wheels, Andesite)",
     "msg.bogey.style.changed.block.kuayue.qj_bogey": "current bogey: Type Qianjin(Driving)",
     "msg.bogey.style.changed.block.kuayue.qj_bogey_a": "current bogey: Type Qianjin(Driving)",
     "msg.bogey.style.changed.block.kuayue.qj_guide_bogey": "current bogey: Type Qianjin(Guide)"

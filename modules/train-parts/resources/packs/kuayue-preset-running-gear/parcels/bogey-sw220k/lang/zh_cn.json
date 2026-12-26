@@ -1,4 +1,8 @@
 {
+    "block.kuayue.sw220k_bogey": "SW220K转向架",
+    "block.kuayue.sw220k_backward_bogey": "SW220K转向架（反向）",
+    "block.kuayue.sw220k_bogey_a": "SW220K转向架（安山岩）",
+    "block.kuayue.sw220k_backward_bogey_a": "SW220K转向架（反向，安山岩）",
     "msg.bogey.style.changed.block.kuayue.sw220k_backward_bogey": "当前转向架: SW220K(反向)",
     "msg.bogey.style.changed.block.kuayue.sw220k_backward_bogey_a": "当前转向架: SW220K(反向)",
     "msg.bogey.style.changed.block.kuayue.sw220k_bogey": "当前转向架: SW220K",

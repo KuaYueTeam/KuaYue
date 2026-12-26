@@ -1,0 +1,14 @@
+{
+    "block.kuayue.dfh21_bogey_s": "DFH21 Bogey (Standard Gauge)",
+    "block.kuayue.dfh21_backward_bogey_s": "DFH21 Bogey (Reversed, Standard Gauge)",
+    "block.kuayue.dfh21_bogey": "DFH21 Bogey (Meter Gauge)",
+    "block.kuayue.dfh21_backward_bogey": "DFH21 Bogey (Reversed, Meter Gauge)",
+    "block.kuayue.dfh21_bogey_a": "DFH21 Bogey (Andesite, Standard Gauge)",
+    "block.kuayue.dfh21_backward_bogey_a": "DFH21 Bogey (Reversed, Andesite, Standard Gauge)",
+    "msg.bogey.style.changed.block.kuayue.dfh21_backward_bogey": "current bogey: DFH21(Backward)",
+    "msg.bogey.style.changed.block.kuayue.dfh21_backward_bogey_a": "current bogey: DFH21(Backward)",
+    "msg.bogey.style.changed.block.kuayue.dfh21_backward_bogey_s": "current bogey: DFH21(Backward)",
+    "msg.bogey.style.changed.block.kuayue.dfh21_bogey": "current bogey: DFH21",
+    "msg.bogey.style.changed.block.kuayue.dfh21_bogey_a": "current bogey: DFH21",
+    "msg.bogey.style.changed.block.kuayue.dfh21_bogey_s": "current bogey: DFH21"
+}

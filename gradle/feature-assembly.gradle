@@ -1,7 +1,7 @@
 def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
     def releaseModuleNames = [
         'core', 'signal', 'interlocking', 'driving', 'train-parts',
-        'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions'
+        'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions', 'overhead_line'
     ]
     def rules = [
         core: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking', 'cn.kycraft.kuayue.signal'],
@@ -106,7 +106,7 @@ def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
                     || outer in ['StationMap', 'ObjectTree', 'DesignModes', 'TreeIcons', 'TrialPanel',
                                  'SurveyLessonView', 'SurveyPreviewText', 'SlabBlockItem',
                                  'CustomRenderedRegistry', 'TrainPanelSignageRegistries',
-                                 'BlueprintTableBlockEntity', 'SignageRegistries', 'CarModelUi']
+                                 'BlueprintTableBlockEntity', 'SignageRegistries', 'CarModelUi', 'OverheadLineFactoies']
         }
 
         def strictDistModules = ['core', 'signal', 'interlocking', 'driving', 'scheduling'] as Set
@@ -145,7 +145,7 @@ tasks.named('check') { dependsOn(checkFeatureBoundaries) }
 
 gradle.projectsEvaluated {
     // FML-backed library tests load the same mod composition as the published distribution.
-    ['train-parts', 'signage'].each { name ->
+    ['train-parts', 'signage', 'overhead_line'].each { name ->
         def module = project(":modules:$name")
         module.neoForge.mods.named(module.mod_id) {
             def distribution = project(':distribution')

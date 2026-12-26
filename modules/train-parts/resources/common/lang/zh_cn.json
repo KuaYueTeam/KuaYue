@@ -1,4 +1,10 @@
 {
+    "train_panel_tab": "跨越·列车部件",
+    "block.kuayue.company_panel_block": "车厢附属厢板",
+    "block.kuayue.company_panel_door": "车厢附属车门",
+    "block.kuayue.company_panel_sliding_door": "车厢附属滑动门",
+    "block.kuayue.company_panel_floor": "车厢附属地板",
+    "block.kuayue.company_panel_carport": "车厢附属车顶",
     "block.kuayue.auxiliary_reservoir": "客车副风缸",
     "block.kuayue.auxiliary_reservoir_longitudinal": "客车副风缸(纵向）",
     "block.kuayue.blueprint_table": "蓝图桌",

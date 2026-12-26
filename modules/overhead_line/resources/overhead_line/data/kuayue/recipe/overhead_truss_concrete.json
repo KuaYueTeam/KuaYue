@@ -1,0 +1,11 @@
+{
+    "type": "minecraft:stonecutting",
+    "research": "kuayue:overhead_line_blueprint_group.node_basic_pillars",
+    "ingredient": {
+        "item": "kuayue:overhead_pillar_concrete"
+    },
+    "result": {
+        "count": 1,
+        "id": "kuayue:overhead_truss_concrete"
+    }
+}

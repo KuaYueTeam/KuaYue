@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "III",
+    " A "
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "A": {
+      "item": "kuayue:overhead_line_insulator_a"
+    }
+  },
+  "result": {
+    "id": "kuayue:center_anchor",
+    "count": 1
+  },
+  "research": "kuayue:overhead_line_blueprint_group.node_basic_materials"
+}

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ISI",
+    "A A",
+    "A A"
+  ],
+  "key": {
+    "S": {
+      "item": "minecraft:iron_block"
+    },
+    "A": {
+      "item": "minecraft:iron_ingot"
+    },
+    "I": {
+      "item": "kuayue:overhead_line_insulator_a"
+    }
+  },
+  "result": {
+    "id": "kuayue:overhead_line_end_weight",
+    "count": 1
+  },
+  "research": "kuayue:overhead_line_blueprint_group.node_basic_materials"
+}

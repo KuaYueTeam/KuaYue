@@ -1,0 +1,6 @@
+{
+    "ambientocclusion": false,
+    "textures": {
+        "particle": "kuayue:block/overhead_line/insulator_a"
+    }
+}

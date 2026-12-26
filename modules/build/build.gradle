@@ -2,7 +2,7 @@ plugins { id 'base' }
 
 // Keep the existing aggregate task paths while the distribution owns the mod archive.
 def modules = ['core', 'signal', 'interlocking', 'driving', 'coupling', 'train-parts',
-               'ui', 'scheduling', 'tech-tree', 'signage', 'provisions', 'update']
+               'ui', 'scheduling', 'tech-tree', 'signage', 'provisions', 'update', 'overhead_line']
 tasks.named('check') {
     dependsOn ':distribution:check'
     modules.each { dependsOn(":modules:$it:check") }

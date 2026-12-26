@@ -1,0 +1,7 @@
+{
+  "parent": "kuayue:block/overhead_line/weight_unit",
+  "textures": {
+    "particle": "minecraft:block/iron_block",
+    "unit": "minecraft:block/iron_block"
+  }
+}

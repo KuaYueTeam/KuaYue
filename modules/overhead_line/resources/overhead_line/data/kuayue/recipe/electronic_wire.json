@@ -1,0 +1,15 @@
+{
+    "type": "create:compacting",
+    "research": "kuayue:overhead_line_blueprint_group.node_overhead_line_wire",
+    "ingredients": [
+        {
+            "item": "create:brass_sheet"
+        }
+    ],
+    "results": [
+        {
+            "id": "kuayue:electronic_wire",
+            "count": 2
+        }
+    ]
+}

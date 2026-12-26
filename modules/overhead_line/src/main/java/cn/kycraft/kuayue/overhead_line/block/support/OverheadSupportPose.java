@@ -1,0 +1,142 @@
+package cn.kycraft.kuayue.overhead_line.block.support;
+
+import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
+import cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance;
+import cn.kycraft.lattice.rendering.models.uml.math.Transform;
+import cn.kycraft.lattice.rendering.models.uml.structure.Model;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+
+/** GPU-free local IK and placement shared by preview, world rendering and both sides' wire lookup. */
+public final class OverheadSupportPose {
+    private static final Map<OverheadSupportType, Model> GEOMETRY = new EnumMap<>(OverheadSupportType.class);
+    private record Key(OverheadSupportType type, OverheadSupportAdjustment adjustment) {}
+    private record Goals(Vec3 messenger, Vec3 contact) {}
+    private static final Map<Key, Goals> GOALS = new LinkedHashMap<>(32, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Key, Goals> eldest) { return size() > 256; }
+    };
+    /** Shared authored model scale from the 1.0 overhead-line supports (base feet included). */
+    public static final float MODEL_SCALE = 1.3f;
+    /** Blockbench root group {@code group} origin [7, 0, 0] px; scaling stays on the base footprint. */
+    public static final float MODEL_PIVOT_X = 7f / 16f;
+    public static final float MODEL_PIVOT_Y = 0f;
+    public static final float MODEL_PIVOT_Z = 0f;
+    /** Shared model-local +X alignment of the overhead-line supports, in blocks; rotates with facing. */
+    public static final float MODEL_BASE_X_OFFSET = 0.23f;
+    private OverheadSupportPose() {}
+
+    /** Uniform model scaling around the root-group pivot, before placement translation and heading. */
+    public static Matrix4f modelScale() {
+        return new Matrix4f()
+                .translation(MODEL_PIVOT_X, MODEL_PIVOT_Y, MODEL_PIVOT_Z)
+                .scale(MODEL_SCALE)
+                .translate(-MODEL_PIVOT_X, -MODEL_PIVOT_Y, -MODEL_PIVOT_Z);
+    }
+
+    /** Loads shipped geometry only: no texture atlas, Minecraft client or GPU allocation. */
+    public static synchronized Model geometry(OverheadSupportType type) {
+        return GEOMETRY.computeIfAbsent(type, key -> {
+            String path = "assets/" + key.model().getNamespace() + "/" + key.model().getPath();
+            try (var stream = OverheadSupportPose.class.getClassLoader().getResourceAsStream(path)) {
+                if (stream == null) throw new IllegalStateException("Missing support geometry: " + path);
+                return KsgBbModelLoader.loadGeometry(key.model(), new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            } catch (IOException e) { throw new IllegalStateException("Cannot load support geometry", e); }
+        });
+    }
+
+    /** Standalone canonical SOUTH-facing placement at the block origin, without the block center. */
+    public static Matrix4f placement(OverheadSupportAdjustment value) {
+        return OverheadModelLayer.rotateY(new Matrix4f(), value.rotationY() - 90)
+                .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ())
+                .mul(modelScale());
+    }
+
+    /** Block heading is the legacy state yaw; offsets and the preset base X offset are applied in the
+     * model's local frame, so they follow both the block facing and the overall rotation instead of
+     * fixed world axes. */
+    public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value) {
+        return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f, 0, .5f),
+                -stateYaw + value.rotationY())
+                .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ())
+                .mul(modelScale());
+    }
+
+    /** Solve at the origin, then place once; the second target inherits the solved upstream frame. */
+    public static void pose(ModelInstance instance, OverheadSupportType type, OverheadSupportAdjustment value) {
+        var skeleton = instance.getSkeletonInstance();
+        var rig = instance.getModel().getSkeleton().getIkRig();
+        if (rig == null || rig.chains().size() != type.chainCount())
+            throw new IllegalStateException("Incomplete support IK rig for " + type);
+        skeleton.resetAll();
+        skeleton.resetRoot();
+        for (var chain : rig.chains()) {
+            if (!skeleton.setIkEnabled(chain.id(), true)) throw new IllegalStateException("Missing chain: " + chain.id());
+        }
+        // Replace KEEP_LAST_VALID history with the same satisfied default on every edit.
+        // A cached server solve and a reused preview/world instance must not depend on edit order.
+        instance.updateImmediate();
+        String primary = type.primaryGoal(), secondary = type.secondaryGoal();
+        skeleton.transform(primary, new Transform().translate(new Vector3f(value.messengerX(), value.messengerY(), 0)));
+        skeleton.transform(secondary, new Transform());
+        instance.updateImmediate();
+        var goal = instance.getModel().getSkeleton().getBoneMap().get(secondary);
+        var absolute = goal == null ? null : skeleton.getAbsoluteTransforms().get(goal);
+        if (absolute == null) throw new IllegalStateException("Missing " + secondary);
+        var delta = new Matrix4f(absolute.transform()).invert()
+                .transformDirection(new Vector3f(value.contactX(), value.contactY(), 0));
+        skeleton.transform(goal, new Transform().translate(delta));
+        instance.updateImmediate();
+        if (skeleton.ikResults().size() != type.chainCount()) throw new IllegalStateException("IK was not evaluated");
+    }
+
+    public static Vector3f goalPosition(ModelInstance instance, String name) {
+        var bone = instance.getModel().getSkeleton().getBoneMap().get(name);
+        var absolute = instance.getSkeletonInstance().getAbsoluteTransforms().get(bone);
+        if (absolute == null) throw new IllegalStateException("Missing goal: " + name);
+        return new Vector3f(absolute.getPosition());
+    }
+
+    /** Bake the solved local corrections before scheduling a static model. Automatic render ticks
+     * must not keep iterating the IK solver and move the goal targets away from the authoritative one-shot pose. */
+    public static void freeze(ModelInstance instance) {
+        var skeleton = instance.getSkeletonInstance();
+        var local = new java.util.IdentityHashMap<cn.kycraft.lattice.rendering.models.uml.structure.skeleton.Bone, Transform>();
+        skeleton.getEvaluatedTransforms().forEach((bone, transform) -> local.put(bone, transform.copy()));
+        for (var chain : instance.getModel().getSkeleton().getIkRig().chains()) skeleton.setIkEnabled(chain.id(), false);
+        skeleton.resetAll();
+        local.forEach(skeleton::transform);
+        instance.updateImmediate();
+    }
+
+    public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustment value,
+                                        BlockPos pos, int stateYaw, String bone) {
+        if (bone == null) return Optional.empty();
+        boolean primary = bone.equals("overheadlinewirepoint") || type.isPrimaryGoalBone(bone);
+        boolean contact = !primary && (bone.equals("contactwirepoint") || bone.equals("electronicwire")
+                || bone.equals("electronicwire1") || bone.equals(type.secondaryGoal()));
+        if (!primary && !contact) return Optional.empty();
+        Goals goals;
+        synchronized (GOALS) {
+            goals = GOALS.computeIfAbsent(new Key(type, value), key -> {
+                try (var instance = ModelInstance.forSimulation(geometry(type), new Transform())) {
+                    pose(instance, type, value);
+                    return new Goals(vec(goalPosition(instance, type.primaryGoal())),
+                            vec(goalPosition(instance, type.secondaryGoal())));
+                }
+            });
+        }
+        Vec3 local = primary ? goals.messenger : goals.contact;
+        var point = placement(stateYaw, value).transformPosition((float) local.x, (float) local.y, (float) local.z, new Vector3f());
+        return Optional.of(Vec3.atLowerCornerOf(pos).add(point.x, point.y, point.z));
+    }
+    private static Vec3 vec(Vector3f point) { return new Vec3(point.x, point.y, point.z); }
+}

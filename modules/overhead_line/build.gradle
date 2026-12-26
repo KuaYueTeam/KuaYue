@@ -1,0 +1,82 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+    id 'builder.lattice.generator'
+    id 'builder.lattice.resource-compiler'
+}
+apply from: rootProject.file('gradle/feature-module.gradle')
+useGenerator(project)
+
+base {
+    archivesName = "${mod_id}-${project.name}"
+}
+
+sourceSets {
+    main {
+        resources {
+            srcDir "src/compiled/resources"
+        }
+    }
+}
+
+neoForge {
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+    unitTest {
+        enable()
+        testedMod = mods.named(mod_id)
+    }
+}
+
+// Compile model-local rigs into a classpath resource shared by dedicated servers and clients.
+def modelDir = file('resources/overhead_line/models/block/overhead_line')
+def rigDir = layout.buildDirectory.dir('generated/hangerRigs')
+def generateHangerRigs = tasks.register('generateHangerRigs') {
+    inputs.files(fileTree(modelDir) { include '*.json', '*.geo.obj' })
+    outputs.dir(rigDir)
+    doLast {
+        def rigs = new TreeMap()
+        modelDir.eachFileMatch(~/.*[.]json/) { file ->
+            if (file.name.endsWith('.anchors.json') || file.name.endsWith('.geo.json')) return
+            def rig = new groovy.json.JsonSlurper().parse(file, 'UTF-8').rig
+            if (rig == null) return
+            def obj = new File(modelDir, file.name.replaceFirst(/[.]json$/, '.geo.obj'))
+            def bounds = [:]
+            def group
+            obj.eachLine('UTF-8') { line ->
+                def tokens = line.tokenize()
+                if (tokens && tokens[0] == 'g') group = tokens[1]
+                if (tokens && tokens[0] == 'v') {
+                    if (!group) throw new GradleException("$obj: vertex outside a group")
+                    def xyz = tokens[1..3].collect { Double.parseDouble(it) }
+                    def box = bounds.computeIfAbsent(group) { xyz + xyz }
+                    for (int i = 0; i < 3; i++) {
+                        box[i] = Math.min(box[i], xyz[i])
+                        box[i+3] = Math.max(box[i+3], xyz[i])
+                    }
+                }
+            }
+            if (bounds.keySet() != rig.bones.keySet()) {
+                throw new GradleException("$obj: missing rules ${bounds.keySet() - rig.bones.keySet()}, unknown groups ${rig.bones.keySet() - bounds.keySet()}")
+            }
+            rig.bounds = bounds
+            rigs["kuayue:models/block/overhead_line/${obj.name}".toString()] = rig
+        }
+        def out = rigDir.get().file('kuayue/hanger_rigs.json').asFile
+        out.parentFile.mkdirs()
+        out.setText(groovy.json.JsonOutput.toJson(rigs), 'UTF-8')
+    }
+}
+sourceSets.main.resources.srcDir generateHangerRigs
+neoForge.ideSyncTask generateHangerRigs
+
+dependencies {
+    implementation project(':modules:train-parts')
+    implementation project(':modules:tech-tree')
+    testRuntimeOnly('io.micronaut:micronaut-aop:4.9.10') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+}

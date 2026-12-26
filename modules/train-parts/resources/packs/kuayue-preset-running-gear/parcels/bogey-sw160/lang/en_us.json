@@ -1,4 +1,6 @@
 {
+    "block.kuayue.sw160_bogey": "SW160 Bogey",
+    "block.kuayue.sw160_bogey_a": "SW160 Bogey (Andesite)",
     "msg.bogey.style.changed.block.kuayue.sw160_bogey": "current bogey: SW160",
     "msg.bogey.style.changed.block.kuayue.sw160_bogey_a": "current bogey: SW160"
 }

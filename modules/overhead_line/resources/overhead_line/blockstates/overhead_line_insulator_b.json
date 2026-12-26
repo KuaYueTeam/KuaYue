@@ -1,0 +1,19 @@
+{
+    "variants": {
+        "facing=east": {
+            "model": "kuayue:block/overhead_line/overhead_line_insulator_b"
+        },
+        "facing=south": {
+            "model": "kuayue:block/overhead_line/overhead_line_insulator_b",
+            "y": 90
+        },
+        "facing=west": {
+            "model": "kuayue:block/overhead_line/overhead_line_insulator_b",
+            "y": 180
+        },
+        "facing=north": {
+            "model": "kuayue:block/overhead_line/overhead_line_insulator_b",
+            "y": 270
+        }
+    }
+}
