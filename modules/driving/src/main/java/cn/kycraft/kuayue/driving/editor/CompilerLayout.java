@@ -2120,7 +2120,7 @@ final class CompilerLayout {
                     String chosen = CompilerBranches.nextSelection(signal[0], resolved, implicit);
                     if (!chosen.equals(signal[0])) {
                         signal[0] = chosen;
-                        signalField.select(chosen);
+                        signalField.selectReference(chosen);
                     }
                 });
         label(

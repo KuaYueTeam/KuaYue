@@ -131,7 +131,7 @@ final class CompilerReferencePicker extends UIElement implements Supplier<String
         return state.selected();
     }
 
-    void select(String id) {
+    void selectReference(String id) {
         state.select(id == null ? "" : id);
     }
 }

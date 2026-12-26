@@ -46,7 +46,7 @@ KuaYue 2.0 uses a brand-new train pack system: train packs and vehicle parts are
 | NeoForge | 21.1.181+ (build baseline 21.1.268) |
 | Create | 6.0.10+ (build baseline 6.0.10-280) |
 | Lattice | 1.0.0+ |
-| LDLib2 | 2.2.1+ |
+| LDLib2 | 2.2.52+ |
 | Ponder / Flywheel / Registrate | 1.0.82 / 1.0.6 / MC1.21-1.3.0+67 |
 | Java | 21 |
 

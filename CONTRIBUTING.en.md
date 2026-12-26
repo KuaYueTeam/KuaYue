@@ -91,7 +91,7 @@ The values below are governed by files in the repository; when updating them, ch
 | Create build baseline | `6.0.10-280` | `create_version` in `gradle.properties` |
 | Create minimum compatible range | `[6.0.10,)` | `create_version_range` in `gradle.properties` |
 | Lattice | `1.0.0` | `latticeVersion` in `gradle.properties` |
-| LDLib2 | `2.2.1` | `ldlib2_version` in `gradle.properties` |
+| LDLib2 build and minimum runtime version | `2.2.52` | `ldlib2_version` in `gradle.properties` |
 | Ponder / Flywheel / Registrate | `1.0.82` / `1.0.6` / `MC1.21-1.3.0+67` | `gradle.properties` |
 
 Notes:

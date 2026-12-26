@@ -18,8 +18,8 @@ README may lag behind the documents above. If they conflict, trust `gradle.prope
 
 The values below are governed by repository files. **Do not upgrade/downgrade versions or change ranges without an explicit task requirement and version evidence**:
 
-- **Build baselines** (`gradle.properties`): Minecraft `1.21.1`, NeoForge `21.1.268` (`neo_version`), Create `6.0.10-280` (`create_version`), Lattice `1.0.0` (`latticeVersion`), LDLib2 `2.2.1`, Ponder `1.0.82`, Flywheel `1.0.6`, Registrate `MC1.21-1.3.0+67`; JDK 21 is required.
-- **Mod metadata declared ranges**: `neo_version_range=[21.1.181,)`, `create_version_range=[6.0.10,)`, lattice `[1.0.0,)`, ldlib2 `[2.2.1,)`. These are lower bounds derived from the APIs and loader behavior actually used, not the build versions.
+- **Build baselines** (`gradle.properties`): Minecraft `1.21.1`, NeoForge `21.1.268` (`neo_version`), Create `6.0.10-280` (`create_version`), Lattice `1.0.0` (`latticeVersion`), LDLib2 `2.2.52`, Ponder `1.0.82`, Flywheel `1.0.6`, Registrate `MC1.21-1.3.0+67`; JDK 21 is required.
+- **Mod metadata declared ranges**: `neo_version_range=[21.1.181,)`, `create_version_range=[6.0.10,)`, lattice `[1.0.0,)`, ldlib2 `[2.2.52,)`. LDLib2 uses its build version as the minimum runtime version. Other lower bounds follow the APIs and loader behavior actually used.
 - **Train pack host baselines**: `neoforge >=21.1.219`, `create >=6.0.10` (built-in preset pack sources live in `modules/train-parts/resources/packs/`).
 - **Lattice dependency setup**: `latticeDependencyMode=auto` prefers sibling `../Lattice` (then `../KasugaLibNext`) sources via a Gradle composite build; for Maven mode use `-PlatticeDependencyMode=off -PlatticeVersion=<version> -PlatticeMavenUrl=<repository-url>`. The CI baseline is pinned in `.github/ci/lattice.lock.json` — **do not edit the lock file to bypass checks**; nightly uses the default-branch HEAD of `LatticeTeam/Lattice`.
 - When changing dependency ranges, build baselines, or train pack baselines, include evidence for the earliest API version or behavior change, and update docs and tests accordingly.

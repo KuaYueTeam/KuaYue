@@ -91,7 +91,7 @@ KuaYue（跨越）是一个基于 Minecraft 1.21.1 与 NeoForge 的中国铁路�
 | Create 构建基线 | `6.0.10-280` | `gradle.properties` 的 `create_version` |
 | Create 最低兼容范围 | `[6.0.10,)` | `gradle.properties` 的 `create_version_range` |
 | Lattice | `1.0.0` | `gradle.properties` 的 `latticeVersion` |
-| LDLib2 | `2.2.1` | `gradle.properties` 的 `ldlib2_version` |
+| LDLib2 构建与最低运行版本 | `2.2.52` | `gradle.properties` 的 `ldlib2_version` |
 | Ponder / Flywheel / Registrate | `1.0.82` / `1.0.6` / `MC1.21-1.3.0+67` | `gradle.properties` |
 
 说明：
