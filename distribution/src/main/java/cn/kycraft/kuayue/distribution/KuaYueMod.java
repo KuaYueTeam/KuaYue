@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.distribution;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
 import cn.kycraft.kuayue.notice.NightlyNoticeNetwork;
 import cn.kycraft.kuayue.notice.NightlyNoticeServerEvents;
 import cn.kycraft.kuayue.packs.bootstrap.KuaYueContentRegistrationProvider;
@@ -32,6 +33,8 @@ public final class KuaYueMod {
         NeoForge.EVENT_BUS.addListener(
                 PlayerEvent.PlayerLoggedInEvent.class,
                 NightlyNoticeServerEvents::onPlayerLoggedIn);
+        modEventBus.addListener(RegisterPayloadHandlersEvent.class, SharedPanel::register);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post.class, SharedPanel::tick);
         KuaYuePackBootstrap.initialize(FMLPaths.GAMEDIR.get(), modContainer, modEventBus);
         DataDrivenRegistrationProviders.install(
                 KuaYue.MODID, KuaYueContentRegistrationProvider::build);

@@ -34,6 +34,16 @@ final class PlanChoices {
         first = Math.clamp(selected - rows / 2, 0, entries.size() - rows);
     }
 
+    int[] position(int left, int top) {
+        return new int[]{left, top, first, active};
+    }
+
+    void restore(int[] position) {
+        if (position.length != 4 || rows == 0) return;
+        first = Math.clamp(position[2], 0, entries.size() - rows);
+        active = Math.clamp(position[3], first, first + rows - 1);
+    }
+
     void scroll(int step) {
         first = Math.clamp(first + step, 0, entries.size() - rows);
         active = Math.clamp(active, first, first + rows - 1);

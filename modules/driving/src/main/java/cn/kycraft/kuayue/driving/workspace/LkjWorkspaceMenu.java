@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.driving.workspace;
 
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
 import cn.kycraft.kuayue.spi.ModuleService;
 
 import cn.kycraft.kuayue.KuaYue;
@@ -21,14 +22,23 @@ import net.minecraft.world.entity.player.Player;
 
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import cn.kycraft.lattice.core.ui.SharedAttachment;
+import cn.kycraft.lattice.core.ui.SharedFrames;
+import net.minecraft.server.MinecraftServer;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+
 import java.util.HashMap;
-import java.util.UUID;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.BiFunction;
 
-/** LDLib owns transport, menu identity, synchronization and menu lifetime. */
-public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
+/** LDLib owns the menu. Each connected view mirrors one machine-owned workspace in server order. */
+public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder, SharedPanel.Holder {
+    private final SharedPanel panel;
+    @Override public SharedPanel panel() { return panel; }
+
     private static final ResourceLocation EDITOR = ResourceLocation.parse("kuayue:lkj_editor");
     private static final ResourceLocation CARD = ResourceLocation.parse("kuayue:lkj_card");
     private static final ModuleService<BiFunction<LkjWorkspaceClient, Boolean, UI>> clientViewFactory =
@@ -40,28 +50,38 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
     private final Player owner;
     private final boolean card;
     private final LkjWorkspace workspace;
-    private SyncValue<CompoundTag> state;
+    private final SharedAttachment attachment = new SharedAttachment();
+    private final SharedFrames.Receiver frames = new SharedFrames.Receiver();
+    private UUID view;
+    private LkjWorkspaceClient client;
+    private Runnable sync;
+    private int failures;
+
+    /** Register the bounded server-to-client transport for both applications. */
+    public static void packets(RegisterPayloadHandlersEvent event) { WorkspaceFrame.register(event); }
 
     private final ComputerLkjWorkspaceHost host;
 
     // A queued transfer belongs to the reader and disk. Closing a window only detaches its view.
-    private static final Map<UUID, LkjWorkspaceMenu> transfers =
+    private record Transfer(MinecraftServer server, LkjWorkspace workspace) {}
+    private static final Map<UUID, Transfer> transfers =
             new HashMap<>();
 
     public static void tick(ServerTickEvent.Post event) {
         transfers.values().removeIf(menu -> {
-            if (menu.owner.getServer() != event.getServer()) return false;
+            if (menu.server != event.getServer()) return false;
             menu.workspace.step();
-            menu.publish();
+            publish(menu.server, menu.workspace);
             return !menu.workspace.busy();
         });
     }
 
     public static void stopped(ServerStoppedEvent event) {
-        transfers.values().removeIf(menu -> menu.owner.getServer() == event.getServer());
+        transfers.values().removeIf(menu -> menu.server == event.getServer());
     }
 
     private LkjWorkspaceMenu(Player owner, boolean card, Workstation computer) {
+        panel = new SharedPanel(computer);
         this.owner = owner;
         this.card = card;
         host = computer == null ? null : computer.shared(ComputerLkjWorkspaceHost.class,
@@ -106,9 +126,14 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
                     public void serverTick() {
                         super.serverTick();
                         if (workspace == null || !host.valid((ServerPlayer) owner)) return;
+                        if (frames.expire()) {
+                            owner.displayClientMessage(net.minecraft.network.chat.Component.literal("工作区操作传输超时"), true);
+                            owner.closeContainer();
+                            return;
+                        }
                         if (card && !workspace.busy() && host.refresh()) {
                             workspace.mediaChanged();
-                            publish();
+                            publish(owner.getServer(), workspace);
                         }
                     }
                 };
@@ -121,7 +146,20 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
                                     || !isStillValid(owner)
                                     || !(owner.containerMenu instanceof ModularUIContainerMenu menu)
                                     || menu.uiHolder != this) return;
+                            if (!tag.hasUUID("View") || !tag.getUUID("View").equals(attachment.id())) return;
+                            if (tag.getBoolean("Sync")) {
+                                try { deliver(snapshot(workspace)); }
+                                catch (IllegalArgumentException | java.io.UncheckedIOException e) { tooLarge(); }
+                                return;
+                            }
+                            if (owner.isSpectator()) return;
+                            if (tag.contains("Dismiss")) {
+                                if (workspace.dismiss(tag.getLong("Dismiss"))) publish(owner.getServer(), workspace);
+                                return;
+                            }
                             try {
+                                var input = frames.accept(tag.getCompound("Command"));
+                                if (input == null || !input.contains("request", net.minecraft.nbt.Tag.TAG_LONG)) return;
                                 var disk = host.volume().id();
                                 var active = transfers.get(disk);
                                 if (card && active != null && active.workspace != workspace) {
@@ -129,19 +167,40 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
                                             "workspace.kuayue.error.transfer_busy"), true);
                                     return;
                                 }
-                                workspace.execute(LkjWorkspaceCodec.readRequest(tag));
-                                if (workspace.busy()) transfers.put(disk, this);
+                                workspace.execute(LkjWorkspaceCodec.readRequest(input));
+                                if (workspace.busy()) transfers.put(disk, new Transfer(owner.getServer(), workspace));
                                 else if (active != null && active.workspace == workspace) transfers.remove(disk);
-                            } catch (IllegalArgumentException invalid) {
+                            } catch (IllegalArgumentException | java.io.IOException invalid) {
+                                owner.displayClientMessage(net.minecraft.network.chat.Component.literal("工作区操作传输失败，请重新打开"), true);
+                                owner.closeContainer();
                                 return;
                             }
-                            publish();
+                            publish(owner.getServer(), workspace);
                         });
         // This emitter belongs to LDLib's existing UI event system.
         var emitter = root.addRPCEvent(action);
-        var client =
-                new LkjWorkspaceClient(
-                        request -> emitter.send(LkjWorkspaceCodec.writeRequest(request)));
+        client = new LkjWorkspaceClient(request -> {
+            if (view == null) return;
+            SharedFrames.encode(LkjWorkspaceCodec.writeRequest(request)).send(part -> {
+                var command = new CompoundTag();
+                command.putUUID("View", view);
+                command.put("Command", part);
+                emitter.send(command);
+            });
+        });
+        client.onDismiss(number -> {
+            if (view == null) return;
+            var command = new CompoundTag();
+            command.putUUID("View", view);
+            command.putLong("Dismiss", number);
+            emitter.send(command);
+        });
+        sync = () -> {
+            var command = new CompoundTag();
+            command.putUUID("View", view);
+            command.putBoolean("Sync", true);
+            emitter.send(command);
+        };
         UI content = workspace == null ? clientView(client, card) : UI.empty();
         root.addChild(content.rootElement);
         var ui =
@@ -159,27 +218,80 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
         root.addEventListener(
                 com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.TICK,
                 event -> {
+                    if (workspace == null && frames.expire()) recover();
                     if (ui.getFocusedElement() == null) content.rootElement.focus();
                 });
-        state = new SyncValue<>("workspace", CompoundTag.class, new CompoundTag());
+        var state = new SyncValue<>("workspace", CompoundTag.class, new CompoundTag());
         state.setAcceptSync(workspace == null);
         state.setToSync(workspace != null);
-        if (workspace == null)
-            state.addListener(
-                    tag -> {
-                        if (!tag.isEmpty()) client.accept(LkjWorkspaceCodec.readSnapshot(tag));
-                    });
-        else state.setValue(LkjWorkspaceCodec.writeSnapshot(workspace.snapshot()));
+        if (workspace == null) {
+            state.addListener(tag -> {
+                if (!tag.hasUUID("View") || tag.getUUID("View").equals(view)) return;
+                view = tag.getUUID("View");
+                frames.reset();
+                sync.run();
+            });
+        } else {
+            var identity = new CompoundTag();
+            identity.putUUID("View", attachment.id());
+            state.setValue(identity);
+        }
         ui.syncManager.registerSyncValue(state);
         return ui;
     }
 
-    private void publish() {
-        var value = LkjWorkspaceCodec.writeSnapshot(workspace.snapshot());
-        for (var player : ((ServerPlayer) owner).server.getPlayerList().getPlayers()) {
+    void receive(WorkspaceFrame packet) {
+        if (workspace != null || !packet.view().equals(view)) return;
+        try {
+            var tag = frames.accept(packet.part());
+            if (tag == null) return;
+            client.accept(LkjWorkspaceCodec.readSnapshot(tag), tag.getLong("Completed"), tag.getBoolean("Dismissed"));
+            failures = 0;
+        } catch (java.io.IOException invalid) {
+            recover();
+        }
+    }
+
+    private void recover() {
+        if (++failures <= 2) sync.run();
+        else {
+            owner.displayClientMessage(net.minecraft.network.chat.Component.literal("工作区同步失败，请重新打开"), true);
+            owner.closeContainer();
+        }
+    }
+
+    private static SharedFrames.Frame snapshot(LkjWorkspace workspace) {
+        var data = LkjWorkspaceCodec.writeSnapshot(workspace.snapshot());
+        data.putLong("Completed", workspace.lastRequest());
+        data.putBoolean("Dismissed", workspace.dismissed());
+        return SharedFrames.encode(data);
+    }
+
+    private void tooLarge() {
+        owner.displayClientMessage(net.minecraft.network.chat.Component.literal("工作区数据过大，无法同步"), true);
+        owner.closeContainer();
+    }
+
+    private void deliver(SharedFrames.Frame frame) {
+        var player = (ServerPlayer) owner;
+        int menu = player.containerMenu.containerId;
+        frame.send(part -> PacketDistributor.sendToPlayer(player,
+                new WorkspaceFrame(menu, attachment.id(), part)));
+    }
+
+    private static void publish(MinecraftServer server, LkjWorkspace workspace) {
+        SharedFrames.Frame frame = null;
+        for (var player : server.getPlayerList().getPlayers()) {
             if (player.containerMenu instanceof ModularUIContainerMenu open
                     && open.uiHolder instanceof LkjWorkspaceMenu viewer && viewer.workspace == workspace
-                    && viewer.state != null && viewer.isStillValid(player)) viewer.state.setValue(value.copy());
+                    && viewer.isStillValid(player)) {
+                try {
+                    if (frame == null) frame = snapshot(workspace);
+                    viewer.deliver(frame);
+                } catch (IllegalArgumentException | java.io.UncheckedIOException e) {
+                    viewer.tooLarge();
+                }
+            }
         }
     }
 

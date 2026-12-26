@@ -27,7 +27,8 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
     private int entity = -1;
     public EquipmentPackets.State view = EquipmentPackets.State.empty();
     private String result = "";
-    private long lastRequest = -1;
+    private final cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests requests =
+            new cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests();
 
     private EquipmentMenu(Player player) {
         owner = player;
@@ -124,10 +125,9 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     public void action(String action, int slot, UUID expected, long request) {
-        if (request <= lastRequest
+        if (!requests.add(request)
                 || !(owner instanceof ServerPlayer player)
                 || !isStillValid(player)) return;
-        lastRequest = request;
         if (!player.mayBuild()) {
             result = "无操作权限";
             return;

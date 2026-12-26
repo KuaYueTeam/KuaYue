@@ -214,6 +214,26 @@ final class DutyForm {
         return v.isEmpty() ? "" : new BigDecimal(v).movePointLeft(1).toPlainString();
     }
 
+    void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        var fields = List.of(driver, assistant, prefix, number, section, station, length, weight, cars);
+        for (int i = 0; i < fields.size(); i++) {
+            var field = fields.get(i);
+            String key = "duty." + i;
+            if (!restore) view.putString(key, field.getRawText());
+            else if (view.contains(key) && !field.getRawText().equals(view.getString(key)))
+                field.setValue(view.getString(key), false);
+        }
+        if (!restore) {
+            view.putBoolean("freight", freight);
+            view.putBoolean("helper", helper);
+            view.putBoolean("up", direction == LineDirection.UP);
+        } else if (view.contains("freight")) {
+            freight = view.getBoolean("freight");
+            helper = view.getBoolean("helper");
+            direction = view.getBoolean("up") ? LineDirection.UP : LineDirection.DOWN;
+        }
+    }
+
     void remember() {
         try {
             capture();

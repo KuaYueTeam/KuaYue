@@ -90,9 +90,10 @@ class LkjWorkspaceCodecTest {
         var first = new LkjWorkspaceClient(sent::add);
         var second = new LkjWorkspaceClient(request -> fail("Second menu must remain untouched"));
         first.accept(snapshot(7));
-        assertEquals(8, first.action(LkjWorkspace.Operation.SAVE, null));
+        long key = first.action(LkjWorkspace.Operation.SAVE, null);
+        assertTrue(key >= 0);
         assertNull(second.view);
-        assertEquals(8, sent.getFirst().sequence());
+        assertEquals(key, sent.getFirst().requestId());
         assertEquals(-1, second.action(LkjWorkspace.Operation.SAVE, null));
     }
 

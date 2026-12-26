@@ -217,4 +217,33 @@ class TrainPathTest {
         assertEquals(0, path.at(0).track);
         assertEquals(1, path.at(0).row);
     }
+
+    @Test
+    void sharedDraftKeepsBranchTrackAndUnfinishedInputAndRejectsDisconnectedLegs() {
+        var b = station("乙");
+        var routes = List.of(route("甲乙丙", station("甲"), b, station("丙")),
+                route("支线", station("丁"), b));
+        var first = new TrainPath(routes, 0, null);
+        first.onward(1, new TrainPath.Exit(1, 1, true));
+        first.at(1).track = 1;
+        first.at(1).number = "K27";
+        first.at(1).dwell.derive(45);
+        first.speedInput(2, "12.");
+        var tag = new net.minecraft.nbt.CompoundTag();
+        first.capture(tag);
+        var second = new TrainPath(routes, 0, null);
+        assertTrue(second.restore(tag));
+        assertEquals(first.at(1).exit, second.at(1).exit);
+        assertEquals("丁", second.at(2).station.name());
+        assertEquals("K27", second.at(1).number);
+        assertEquals(1, second.at(1).track);
+        assertEquals(45, second.at(1).dwell.seconds());
+        assertEquals("12.", second.speedText(2));
+        int[] damaged = tag.getIntArray("form.visits");
+        damaged[10] = 0;
+        damaged[11] = 0;
+        tag.putIntArray("form.visits", damaged);
+        assertFalse(second.restore(tag));
+        assertEquals("丁", second.at(2).station.name());
+    }
 }

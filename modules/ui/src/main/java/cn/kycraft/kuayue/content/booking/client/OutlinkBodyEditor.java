@@ -41,6 +41,22 @@ final class OutlinkBodyEditor extends AbstractScrollWidget {
     String getValue() { return text.value(); }
     void setValue(String value) { text.setValue(value); }
 
+    void selection(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        if (!restore) {
+            var selection = text.selection();
+            view.putInt("cursor", text.cursor());
+            view.putInt("anchor", selection.beginIndex() == text.cursor() ? selection.endIndex() : selection.beginIndex());
+            view.putDouble("offset", scrollAmount());
+            return;
+        }
+        text.setSelecting(false);
+        text.seekCursor(net.minecraft.client.gui.components.Whence.ABSOLUTE, Math.clamp(view.getInt("anchor"), 0, getValue().length()));
+        text.setSelecting(true);
+        text.seekCursor(net.minecraft.client.gui.components.Whence.ABSOLUTE, Math.clamp(view.getInt("cursor"), 0, getValue().length()));
+        text.setSelecting(false);
+        setScrollAmount(view.getDouble("offset"));
+    }
+
     @Override protected void renderBackground(GuiGraphics g) {
         TrsSkin.rect(g, getX(), getY(), getWidth(), getHeight(), background);
         TrsSkin.sunken(g, getX(), getY(), getWidth(), getHeight());

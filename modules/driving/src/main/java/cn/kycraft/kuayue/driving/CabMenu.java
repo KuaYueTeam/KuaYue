@@ -35,10 +35,9 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     private int entity = -1;
     private DriverSeatAccess.Seat seat;
     private final Player owner;
-    public long nextRequest;
-    private long lastRequest = -1;
+    private final cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests requests =
+            new cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests();
     private boolean observer;
-    private UUID selectedBandHost;
     private boolean instrumentsOnly;
     public CabPackets.View view = CabPackets.View.empty();
     private Runnable refreshInstruments = () -> {};
@@ -308,6 +307,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private SignalHostSelection signalHostSelection(CarriageDeviceManager manager) {
+        var selectedBandHost = state() == null ? null : state().desk.bandHost;
         return selectSignalHost(bandHosts(manager),
                 selectedBandHost == null ? boundHostIds() : List.of(selectedBandHost));
     }
@@ -317,7 +317,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         if (manager == null) return;
         if (action.startsWith("tcs_band_host:")) {
             for (var option : bandHosts(manager))
-                if (action.equals("tcs_band_host:" + option.id())) selectedBandHost = option.id();
+                if (action.equals("tcs_band_host:" + option.id()) && state() != null) state().desk.bandHost = option.id();
             return;
         }
         if (action.startsWith("tcs_signal_band:")) {
@@ -388,9 +388,14 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     void action(UUID device, String action, int value, long epoch, long request) {
-        if (request <= lastRequest || !(owner instanceof ServerPlayer player) || !isStillValid(player)) return;
-        lastRequest = request;
+        if (!requests.add(request) || !(owner instanceof ServerPlayer player) || !isStillValid(player)) return;
         if (observer) return;
+        if (action.startsWith("window_")) {
+            var cab = state();
+            if (cab != null && (device == null || installed().stream().anyMatch(e -> e.id().equals(device))))
+                cab.desk.apply(device, action, value);
+            return;
+        }
         if (device == null) {
             if (instrumentsOnly) return;
             if (action.startsWith("tcs_")) circuitAction(action, value);
@@ -411,7 +416,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         if (item == null) return;
         var runtime = instrument(item);
         if (runtime == null) return;
-        if (epoch != runtime.epoch()) {
+        if (!runtime.acceptsEpoch(action, epoch)) {
             last = null;
             return;
         }
@@ -455,10 +460,11 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
             if (!present.contains(id)) {
                 release(observed.remove(id));
             }
+        var cab = state();
+        var circuit = circuitView();
         return new CabPackets.View(
-                state() == null ? CabPackets.Controls.empty() : CabPackets.Controls.of(state()),
-                circuitView(),
-                items);
+                cab == null ? CabPackets.Controls.empty() : CabPackets.Controls.of(cab), circuit,
+                items, cab == null ? CabPresentation.EMPTY : cab.desk.view(present, circuit.devices().size()));
     }
 
     /** Disconnect may precede the container close event. Releasing an empty roster is safe. */

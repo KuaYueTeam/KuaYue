@@ -280,6 +280,10 @@ public final class CirSession {
                 inbox.display(page, recordType, focus));
     }
 
+    Page navigationTarget() {
+        return entries(page).isEmpty() && page != Page.LINES && page != Page.RECORDS ? null : page;
+    }
+
     String interactionContext() {
         return page + "/" + focus + "/" + inbox.context();
     }

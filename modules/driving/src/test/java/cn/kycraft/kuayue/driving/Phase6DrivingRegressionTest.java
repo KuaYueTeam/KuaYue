@@ -431,15 +431,20 @@ class Phase6DrivingRegressionTest {
                 IllegalArgumentException.class,
                 () -> client.action(LkjWorkspace.Operation.NEW, null, overLimit, "p.lkj"));
         assertTrue(sent.isEmpty());
-        // Rejected request does not consume the sequence number.
-        assertEquals(1L, client.action(LkjWorkspace.Operation.NEW, null, maxValid, "p.lkj"));
+        // Rejected requests never leave the client. Only the server advances the device number.
+        long create = client.action(LkjWorkspace.Operation.NEW, null, maxValid, "p.lkj");
+        assertEquals(create, sent.getFirst().requestId());
+        assertEquals(0, client.view.sequence());
         assertEquals(1, sent.size());
 
         var target = new LkjWorkspaceClient.Target(null, LkjProjectEdits.Kind.STATION, "id", 1L);
         assertThrows(
                 IllegalArgumentException.class,
                 () -> client.change(LkjWorkspace.Operation.EDIT, target, Map.of("name", overLimit)));
-        assertEquals(2L, client.change(LkjWorkspace.Operation.EDIT, target, Map.of("name", maxValid)));
+        long edit = client.change(LkjWorkspace.Operation.EDIT, target, Map.of("name", maxValid));
+        assertEquals(2, sent.size());
+        assertEquals(edit, sent.getLast().requestId());
+        assertNotEquals(create, edit);
 
         UUID trackA = UUID.randomUUID();
         UUID trackB = UUID.randomUUID();

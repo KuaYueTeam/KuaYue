@@ -20,6 +20,12 @@ public final class StationMonitorClient {
 
     /** Station canvas for a station workstation with its own title, menu and keyboard. */
     public interface Surface {
+        /** Whether the station diagram is ready to receive its saved viewport. */
+        default boolean ready() { return false; }
+
+        /** Capture or restore the visible station canvas without submitting a report. */
+        default void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {}
+
         void tick();
 
         boolean draw(int width, int height, int top, int bottom);
@@ -51,7 +57,10 @@ public final class StationMonitorClient {
 
     private static final ModuleService<BiFunction<Player, DeskPaint, Surface>> surfaces =
             new ModuleService<>("站场调监嵌入画面");
-    private static final ModuleService<BiFunction<Player, Runnable, UIElement>> views =
+    /** Standalone monitor navigation. Its caption identifies where closing this view leads. */
+    public record Back(String caption, Runnable action) {}
+
+    private static final ModuleService<BiFunction<Player, Back, UIElement>> views =
             new ModuleService<>("站场调监窗口");
 
     /** Registers a client-only embedded surface factory during client setup. */
@@ -65,12 +74,12 @@ public final class StationMonitorClient {
     }
 
     /** Registers a client-only standalone view factory during client setup. */
-    public static void registerView(BiFunction<Player, Runnable, UIElement> factory) {
+    public static void registerView(BiFunction<Player, Back, UIElement> factory) {
         views.bind(factory);
     }
 
-    /** Builds a client panel. The callback restores the original dispatch desktop. */
-    public static UIElement view(Player player, Runnable back) {
+    /** Builds a client panel with the calling desk’s return action. */
+    public static UIElement view(Player player, Back back) {
         return views.require().apply(player, back);
     }
 }

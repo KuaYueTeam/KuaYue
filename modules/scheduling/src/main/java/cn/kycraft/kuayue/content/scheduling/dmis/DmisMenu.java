@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.scheduling.dmis;
 
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.storage.SoftwareReg;
 import cn.kycraft.kuayue.storage.RailwayNbt;
@@ -43,10 +44,16 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import java.io.*;
 import java.util.*;
 
-public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationMonitor.Holder {
+public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationMonitor.Holder, SharedPanel.Holder {
+    private final SharedPanel panel;
+    @Override public SharedPanel panel() { return panel; }
+
     private static final ResourceLocation ID = ResourceLocation.parse("kuayue:dmis");
     private static final int PART = 24000;
-    private static final class Display {}
+    private static final class Display {
+        int box = 2, page;
+        String keyword = "", from = "", to = "";
+    }
     private final Incoming viewData = new Incoming(PlanFile.MAX);
     private static final int STATE_MAX = PlanFile.MAX + 1800000;
     private final Incoming stateData = new Incoming(STATE_MAX);
@@ -105,8 +112,6 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
     public long clock;
     public Map<UUID, Receipt> receipts = Map.of();
     public DispatchOrders.Page orders = DispatchOrders.Page.EMPTY;
-    private int box = 2, page;
-    private String keyword = "", from = "", to = "";
     private record Query(DispatchCentre centre, long receipts, long radio, long issued,
                          List<DispatchPlan.Order> drafts, int box, int page, String keyword, String from, String to) {}
     private Query lastQuery;
@@ -158,7 +163,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         var db = remote.centre();
         DispatchPlan current = remote.currentPlan();
         var query = new Query(db, db == null ? 0 : db.orderChanges(), radio.changes(desk()), book.changes(),
-                current == null ? List.of() : List.copyOf(current.orders), box, page, keyword, from, to);
+                current == null ? List.of() : List.copyOf(current.orders), display.box, display.page, display.keyword, display.from, display.to);
         if (message.isEmpty() && status.equals(terminal) && query.equals(lastQuery)) return;
         lastQuery = query;
         var entries = new LinkedHashMap<UUID, Receipt>();
@@ -178,7 +183,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                             item.advice()));
         }
         var next = current == null ? DispatchOrders.Page.EMPTY :
-                book.page(desk(), current, db, radio, box, page, keyword, from, to);
+                book.page(desk(), current, db, radio, display.box, display.page, display.keyword, display.from, display.to);
         if (message.isEmpty() && terminal.equals(status) && receipts.equals(entries) && orders.equals(next)) return;
         orders = next;
         terminal = status;
@@ -196,6 +201,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
     static DmisMenu client() { return new DmisMenu(null, null, null); }
 
     private DmisMenu(Workstation pc, DeskConnection remote, Login login) {
+        panel = new SharedPanel(pc);
         this.login = login;
         this.pc = pc;
         display = pc == null ? null : pc.shared(Display.class, Display::new);
@@ -535,12 +541,12 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                                             && (h.remote != null && h.remote.hasPlan() && h.remote.wired())) {
                                         if (r.args.size() != 5) return;
                                         try {
-                                            h.box = Math.clamp(Integer.parseInt(r.args.get(0)), 0, 5);
-                                            h.page = Math.clamp(Integer.parseInt(r.args.get(1)), 0, 100000);
+                                            h.display.box = Math.clamp(Integer.parseInt(r.args.get(0)), 0, 5);
+                                            h.display.page = Math.clamp(Integer.parseInt(r.args.get(1)), 0, 100000);
                                         } catch (NumberFormatException invalid) { return; }
-                                        h.keyword = r.args.get(2);
-                                        h.from = r.args.get(3);
-                                        h.to = r.args.get(4);
+                                        h.display.keyword = r.args.get(2);
+                                        h.display.from = r.args.get(3);
+                                        h.display.to = r.args.get(4);
                                         h.radio(p, "");
                                         return;
                                     }

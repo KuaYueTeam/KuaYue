@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
 import cn.kycraft.kuayue.storage.SoftwareReg;
 import cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation;
 import cn.kycraft.kuayue.interlocking.design.DesignApplication.Snapshot;
@@ -26,7 +27,10 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import java.io.*;
 import java.util.*;
 
-public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
+public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder, SharedPanel.Holder {
+    private final SharedPanel panel;
+    @Override public SharedPanel panel() { return panel; }
+
     public static final ResourceLocation ID = ResourceLocation.parse("kuayue:interlocking");
     static final UUID VIEW_ID = new UUID(0, 1);
     static final UUID MIRROR = new UUID(0, 2);
@@ -71,6 +75,7 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private DesignMenu(Player p, Workstation computer) {
+        panel = new SharedPanel(computer);
         this.computer = computer;
         this.screen = computer == null ? null : computer.shared(ScreenState.class, ScreenState::new);
         if (p.level().isClientSide) VIEW.clear();

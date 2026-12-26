@@ -176,6 +176,36 @@ class DispatchRevisionTest {
     }
 
     @Test
+    void opposingRunsAreReviewedBeforeDispatchAndDoNotPreventConfirmedDelivery() throws Exception {
+        var line = cn.kycraft.kuayue.content.scheduling.diagram.SurveyLines.read(
+                cn.kycraft.kuayue.interlocking.survey.DiagramAtlas.singleTrack()).getFirst();
+        var stops = List.of(new Stop(0, 0, 0), new Stop(1, 0, 0));
+        var fast = new Stock("客", 72, 1, 1);
+        var trains = List.of(new Request("K1", true, fast, 1200, stops),
+                new Request("K2", true, fast, 1200, stops.reversed()));
+        var db = load(data(List.of(new Route("单线", line)), trains, List.of()));
+        var plan = db.day(DATE);
+        var sites = Set.of(line.stations().getFirst().id(), line.stations().get(1).id());
+        var release = db.requestRelease(plan, sites, T, T + DAY_MILLIS, "行调", T);
+        assertEquals(0, release.count());
+        assertTrue(sites.stream().allMatch(id -> db.station(id).mail.isEmpty()));
+        var pending = release.pending();
+        assertNotNull(pending);
+        assertEquals(1, pending.page().rows().size());
+        var warning = pending.page().rows().getFirst();
+        assertTrue(warning.contains("区间相向") && warning.contains("K1") && warning.contains("K2")
+                && warning.contains("重叠") && !warning.contains("要求"), warning);
+        assertEquals(2, db.confirm(pending, pending.id().toString(), "行调", T));
+        assertTrue(sites.stream().allMatch(id -> db.station(id).mail.size() == 1));
+
+        var adjusted = copy(plan);
+        var second = adjusted.trains.stream().filter(t -> t.number.equals("K2")).findFirst().orElseThrow();
+        for (var call : second.calls) call.move(500);
+        db.commit(adjusted, plan.revision, "行调", T);
+        assertTrue(db.review(adjusted, sites, T, T + DAY_MILLIS, 0).rows().isEmpty());
+    }
+
+    @Test
     void reviewRequiresAnotherActionAndBecomesStaleAfterEdit() {
         var db = centre(train("G123", 100, 120, 0, 0, 0), train("G125", 730, 120, 0, 0, 1));
         var plan = copy(db.day(DATE));

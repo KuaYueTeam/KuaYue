@@ -17,6 +17,12 @@ import java.util.function.Supplier;
 
 class DeskLoginTest {
     static final class MutableComputer implements Workstation {
+        private final Workstation.Session session = new Workstation.Session();
+
+        public <T> T shared(Class<T> type, Supplier<T> create) {
+            return session.get(type, create);
+        }
+
         final UUID disk;
         final BlockPos pos;
         List<ServerRacks.Rack> racks;
@@ -130,6 +136,24 @@ class DeskLoginTest {
         public void printSheets(int count, Supplier<List<ItemStack>> job) {
             throw new UnsupportedOperationException();
         }
+    }
+
+    @Test
+    void journalAndInboxPagesBelongToTheComputerEvenOnTheSameCentre() {
+        var rack = new ServerRacks().place(new BlockPos(0, 64, 0), UUID.randomUUID(), null);
+        var a = new MutableComputer(new BlockPos(2, 64, 0), List.of(rack), rack.id());
+        var b = new MutableComputer(new BlockPos(4, 64, 0), List.of(rack), rack.id());
+        var first = DeskConnection.Pages.on(a);
+        first.category = "阶段计划";
+        first.mailPage = 2;
+        first.journalPage = 3;
+        assertSame(first, DeskConnection.Pages.on(a));
+        var other = DeskConnection.Pages.on(b);
+        assertEquals("", other.category);
+        assertEquals(0, other.mailPage);
+        assertEquals(0, other.journalPage);
+        other.journalPage = 8;
+        assertEquals(3, DeskConnection.Pages.on(a).journalPage);
     }
 
     @Test

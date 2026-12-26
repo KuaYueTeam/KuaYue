@@ -43,18 +43,7 @@ final class DeskMenus {
         p.fill(4, 22, d.w - 8, 20, FACE);
         p.fill(6, 23, 19, 18, WHITE);
         p.icon(7, 24, 16);
-        p.hit(
-                4,
-                22,
-                21,
-                20,
-                () ->
-                        open(
-                                -2,
-                                5,
-                                42,
-                                161,
-                                "还原(R)|移动(M)|大小(S)|最小化(N)|最大化(X)||关闭(C)~Ctrl+F4||下一个(N)~Ctrl+F6"));
+        p.hit(4, 22, 21, 20, this::systemMenu);
         for (int i = 0; i < BAR.length; i++) item(i, BAR[i], POS[i], 22, POS[i + 1] - POS[i]);
         p.captionButton(d.w - 56, 25, 0, () -> d.minimized = true);
         p.captionButton(d.w - 40, 25, 3, d::restore);
@@ -68,6 +57,39 @@ final class DeskMenus {
         p.hit(x, y, w, 20, () -> barOpen(i));
     }
 
+    private static final int SYSTEM_MENU = -2, TRAIN_MENU = -4, MARK_MENU = -5;
+
+    private void systemMenu() {
+        open(SYSTEM_MENU, 5, 42, 161,
+                "还原(R)|移动(M)|大小(S)|最小化(N)|最大化(X)||关闭(C)~Ctrl+F4||下一个(N)~Ctrl+F6");
+    }
+
+    int openBranch() {
+        return 256 * current + (sub == null ? -1 : sub.parentRow);
+    }
+
+    // Only the position and branch travel. Labels and handlers are local to the selected object.
+    void chartMenu(net.minecraft.nbt.CompoundTag v, boolean restore) {
+        if (!restore) {
+            boolean context = current == TRAIN_MENU || current == MARK_MENU;
+            v.putInt("bar", current == -3 ? -1 : current);
+            v.putInt("menu.x", context ? main.x : 0);
+            v.putInt("menu.y", context ? main.y : 0);
+            v.putInt("menu.branch", sub == null ? -1 : sub.parentRow);
+            return;
+        }
+        close();
+        int id = v.getInt("bar");
+        int x = v.getInt("menu.x"), y = v.getInt("menu.y");
+        if (id >= 0 && id < BODY.length) barOpen(id);
+        else if (id == SYSTEM_MENU) systemMenu();
+        else if (id == TRAIN_MENU && d.chart.selected != null) {
+            var point = d.chart.point();
+            train(point.arr == point.dep, x, y);
+        } else if (id == MARK_MENU && d.chart.mark != null) mark(d.chart.mark, x, y);
+        if (main != null) main.expand(v.getInt("menu.branch"));
+    }
+
     private void barOpen(int i) {
         open(i, POS[i], 42, WIDTH[i], BODY[i]);
     }
@@ -78,22 +100,56 @@ final class DeskMenus {
         sub = null;
     }
 
-    private void open(int i, int x, int y, int width, List<String> items) {
-        current = i;
-        main = new Pop(x, y, width, items, d::action);
-        sub = null;
+    void train(boolean through, int x, int y) {
+        open(TRAIN_MENU, x, y, 189, through ? TRAIN.replace("到开变通过", "通过变到开") : TRAIN);
     }
 
-    void train(boolean through) {
-        open(-2, p.mx, p.my, 189, through ? TRAIN.replace("到开变通过", "通过变到开") : TRAIN);
+    void mark(Mark mark, int x, int y) {
+        String type = switch (mark.type) {
+            case "站内封锁" -> "站内股道封锁";
+            case "区间慢行" -> "区间缓行";
+            default -> mark.type;
+        };
+        String cancel = type.endsWith("封锁") ? type.replace("封锁", "开通") : type + "取消";
+        open(MARK_MENU, x, y, 213, mark.annotation() ? "删除|属性"
+                : "删除|属性|延长画线||下发" + type + "命令|下发" + cancel + "命令");
     }
 
-    void context(String s, int w) {
-        open(-2, p.mx, p.my, w, s);
+    int[] stationMenu() {
+        return current == -3 && main != null && combo.isEmpty()
+                ? new int[]{main.x, main.y, main.offset} : new int[0];
+    }
+
+    private String combo = "";
+    private int pendingOffset;
+
+    void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        if (!restore) {
+            view.putString("dialog.combo", combo);
+            view.putInt("dialog.comboOffset", combo.isEmpty() || main == null ? pendingOffset : main.offset);
+            return;
+        }
+        String next = view.getString("dialog.combo");
+        if (!next.equals(combo)) close();
+        combo = next;
+        if (combo.isEmpty()) return;
+        pendingOffset = Math.clamp(view.getInt("dialog.comboOffset"), 0, 100000);
+        if (main != null) main.offset = Math.min(pendingOffset, Math.max(0, main.rows.length - main.limit));
+    }
+
+    // Resolve the row list, position and handler from the receiving form on its next paint.
+    void combo(String key, int x, int y, int width, List<String> values, Consumer<String> pick, boolean clicked) {
+        if (!clicked && (main != null || !key.equals(combo))) return;
+        if (values.isEmpty()) return;
+        int offset = clicked ? 0 : pendingOffset;
+        choose(x, y, width, values, pick);
+        combo = key;
+        wheel(offset);
     }
 
     void choose(int x, int y, int width, List<String> values, Consumer<String> pick) {
         if (values.isEmpty()) return;
+        combo = "";
         current = -3;
         // Keep complete names and positions visible when connected cabinets share a name.
         int fit = width;
@@ -103,6 +159,8 @@ final class DeskMenus {
     }
 
     void close() {
+        combo = "";
+        pendingOffset = 0;
         current = -1;
         main = sub = null;
     }
@@ -159,7 +217,7 @@ final class DeskMenus {
 
     private final class Pop {
         final int x, y, w, h, limit;
-        int offset;
+        int offset, parentRow = -1;
         final String[] rows;
         final Consumer<String> pick;
 
@@ -175,7 +233,7 @@ final class DeskMenus {
             int height = 5;
             for (int i = 0; i < limit; i++) height += current != -3 && rows[i].isEmpty() ? 8 : 17;
             h = height;
-            x = Math.clamp(left, 0, d.w - w);
+            x = Math.clamp(left, 0, Math.max(0, d.w - w));
             y = Math.clamp(top, 0, Math.max(0, d.h - h));
         }
 
@@ -189,6 +247,30 @@ final class DeskMenus {
             return true;
         }
 
+        void expand(int i) {
+            if (i < 0 || i >= rows.length || !rows[i].endsWith(">")) return;
+            if (sub != null && sub.parentRow == i) return;
+            int at = y + 2;
+            for (int j = 0; j < i; j++) at += rows[j].isEmpty() ? 8 : 17;
+            String name = clean(rows[i]);
+            String items =
+                    switch (name) {
+                        case "停运" -> "后继停运|后继交出|中间始发|中间接入|中间分割|临时停运";
+                        case "早晚点统计" -> "统计早晚点|取消统计";
+                        case "区间/机外停车" -> "区间停车|机外停车|取消区间/机外停车";
+                        case "机车号位置" -> "上方|中间|下方|不显示";
+                        default -> SECTION;
+                    };
+            sub =
+                    new Pop(
+                            x + w + 175 > d.w ? x - 172 : x + w - 3,
+                            at,
+                            175,
+                            items,
+                            d::action);
+            sub.parentRow = i;
+        }
+
         void hit(boolean clicked) {
             int at = y + 2;
             for (int i = offset; i < offset + limit; i++) {
@@ -200,21 +282,7 @@ final class DeskMenus {
                 if (p.hover(x + 1, at, w - 2, 17)) {
                     String name = current == -3 ? s : clean(s);
                     if (current != -3 && s.endsWith(">")) {
-                        String items =
-                                switch (name) {
-                                    case "停运" -> "后继停运|后继交出|中间始发|中间接入|中间分割|临时停运";
-                                    case "早晚点统计" -> "统计早晚点|取消统计";
-                                    case "区间/机外停车" -> "区间停车|机外停车|取消区间/机外停车";
-                                    case "机车号位置" -> "上方|中间|下方|不显示";
-                                    default -> SECTION;
-                                };
-                        sub =
-                                new Pop(
-                                        x + w + 175 > d.w ? x - 172 : x + w - 3,
-                                        at,
-                                        175,
-                                        items,
-                                        d::action);
+                        expand(i);
                     } else if (clicked) {
                         close();
                         pick.accept(name);

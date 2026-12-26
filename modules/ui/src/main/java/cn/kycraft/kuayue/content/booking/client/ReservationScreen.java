@@ -80,6 +80,7 @@ final class ReservationScreen extends ModularUIScreen implements KuaYueOsSession
     private Draft draft;
     private Reservation selected;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private int layoutWidth = -1;
     private int layoutHeight = -1;
     private boolean dragging;

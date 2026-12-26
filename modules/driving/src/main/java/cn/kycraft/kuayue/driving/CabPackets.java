@@ -45,7 +45,12 @@ public final class CabPackets {
         }
     }
 
-    public record View(Controls controls, CircuitPanelState circuit, List<Instrument> instruments) {
+    public record View(Controls controls, CircuitPanelState circuit, List<Instrument> instruments,
+            CabPresentation desk) {
+        /** Initial view with automatic window placement. */
+        public View(Controls controls, CircuitPanelState circuit, List<Instrument> instruments) {
+            this(controls, circuit, instruments, CabPresentation.EMPTY);
+        }
         public View {
             instruments = List.copyOf(instruments);
         }
@@ -109,7 +114,7 @@ public final class CabPackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("15");
+        var registrar = event.registrar("16");
         registrar.playToClient(
                 Screen.TYPE,
                 StreamCodec.of(CabPackets::writeScreen, CabPackets::readScreen),
@@ -161,6 +166,7 @@ public final class CabPackets {
         b.writeVarInt(c.brakeI);
         b.writeVarInt(c.brakeD);
         v.circuit.write(b);
+        v.desk.write(b);
         if (v.instruments.size() > 64) throw new IllegalArgumentException("Too many instruments");
         b.writeVarInt(v.instruments.size());
         for (var item : v.instruments) writeInstrument(b, item);
@@ -208,6 +214,7 @@ public final class CabPackets {
         int menu = b.readVarInt();
         var controls = new Controls(b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt());
         var circuit = CircuitPanelState.read(b);
+        var desk = CabPresentation.read(b);
         int count = b.readVarInt();
         if (count < 0 || count > 64) throw new IllegalArgumentException("Too many instruments");
         var items = new ArrayList<Instrument>();
@@ -219,6 +226,6 @@ public final class CabPackets {
                 throw new IllegalArgumentException("Invalid instrument identity");
             items.add(item);
         }
-        return new Snapshot(menu, new View(controls, circuit, items));
+        return new Snapshot(menu, new View(controls, circuit, items, desk));
     }
 }

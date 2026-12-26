@@ -352,8 +352,8 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     private int layoutWidth = -1;
     private int layoutHeight = -1;
     private boolean maximized;
-    private float restoreX;
-    private float restoreY;
+    private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private double dragOffsetX;
     private double dragOffsetY;
     private float pointerX;
@@ -448,14 +448,8 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         originY = Math.round((height - H * scale) / 2f);
         if (os != null) {
             var viewport = KuaYueDesktop.viewport(width, height);
-            scale = viewport.appScale();
-            originX = viewport.appX();
-            originY = viewport.appY();
-            if (refundLogin) originX += 18 * viewport.scale();
-            if (maximized) {
-                maximized = false;
-                toggleMaximized();
-            }
+            bounds.layout(viewport, refundLogin ? 18 : 0, 0);
+            geometryChanged();
         }
     }
 
@@ -723,6 +717,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 var viewport = KuaYueDesktop.viewport(width, height);
                 originX = viewport.clampAppX(originX, 3, W - 6);
                 originY = viewport.clampAppY(originY, 3);
+                if (!maximized) bounds.remember(originX, originY);
             }
             return;
         }
@@ -744,6 +739,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
                 var viewport = KuaYueDesktop.viewport(width, height);
                 originX = viewport.clampAppX(originX, 3, W - 6);
                 originY = viewport.clampAppY(originY, 3);
+                if (!maximized) bounds.remember(originX, originY);
             } else if (workstation.equals(KuaYueOsSession.RESERVATION)) os.finishReservationLogin(operatorId);
             else os.finishWorkstationLogin(workstation, operatorId);
             return;
@@ -3126,21 +3122,18 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
     }
 
     // ---------------------------------------------------------------- input: mouse
+    @Override public void geometryChanged() {
+        if (!bounds.ready()) return;
+        maximized = bounds.maximized();
+        originX = bounds.x();
+        originY = bounds.y();
+        scale = bounds.scaleY();
+        maximizedScaleX = bounds.scaleX();
+    }
+
     private void toggleMaximized() {
-        var viewport = KuaYueDesktop.viewport(width, height);
-        if (maximized) {
-            scale = viewport.appScale();
-            originX = viewport.clampAppX(restoreX, 3, W - 6);
-            originY = viewport.clampAppY(restoreY, 3);
-        } else {
-            restoreX = originX;
-            restoreY = originY;
-            scale = viewport.maximizedScale();
-            maximizedScaleX = viewport.scale();
-            originX = viewport.x();
-            originY = viewport.y();
-        }
-        maximized = !maximized;
+        bounds.toggleMaximized();
+        geometryChanged();
     }
 
     private boolean beginWindowDrag(double mouseX, double mouseY) {
@@ -3162,6 +3155,7 @@ public final class TicketOfficeScreen extends ModularUIScreen implements KuaYueO
         originX = viewport.clampAppX(mouseX - dragOffsetX, loginWindow ? ACCESS_X : 3,
                 loginWindow ? ACCESS_W : W - 6);
         originY = viewport.clampAppY(mouseY - dragOffsetY, loginWindow ? ACCESS_Y - 16 : 3);
+        bounds.remember(originX, originY);
         return true;
     }
 

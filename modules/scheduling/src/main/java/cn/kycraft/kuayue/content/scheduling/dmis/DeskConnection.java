@@ -125,15 +125,21 @@ public final class DeskConnection {
     private final boolean readOnly;
     private final LocalDate date;
     private long generation;
-    private String category = "";
-    private int mailPage;
+    static final class Pages {
+        String category = "";
+        int mailPage, journalPage;
+
+        static Pages on(Workstation pc) {
+            return pc.shared(Pages.class, Pages::new);
+        }
+    }
+    private final Pages pages;
 
     private String duty() {
         if (station != null) return station.operator;
         return DMIS.equals(app) && wired() ? db().duty(pc.diskId(), date) : "";
     }
     private ReleaseCheck.Pending review;
-    private int journalPage;
     long revision = -1;
     private DispatchPlan plan;
 
@@ -218,6 +224,7 @@ public final class DeskConnection {
 
     DeskConnection(ServerPlayer player, Workstation pc, ResourceLocation app, UUID requested) {
         this.pc = pc;
+        pages = Pages.on(pc);
         this.player = player;
         this.app = app;
         level = player.serverLevel();
@@ -440,11 +447,11 @@ public final class DeskConnection {
             v.waiting = station.waiting.size();
             if (v.running && station.damaged == null && station.sync(db())) stations.setDirty();
             var office = station.received;
-            if (category != null && !category.isEmpty()) {
-                var history = office.mail.reversed().stream().filter(b -> b.category.equals(category)).toList();
-                v.category = category;
+            if (pages.category != null && !pages.category.isEmpty()) {
+                var history = office.mail.reversed().stream().filter(b -> b.category.equals(pages.category)).toList();
+                v.category = pages.category;
                 v.mailPages = Math.max(1, (history.size() + 15) / 16);
-                v.mailPage = Math.min(mailPage, v.mailPages - 1);
+                v.mailPage = Math.min(pages.mailPage, v.mailPages - 1);
                 v.history = history.subList(16 * v.mailPage, Math.min(history.size(), 16 * (v.mailPage + 1)));
             }
             var recentMail =
@@ -480,9 +487,9 @@ public final class DeskConnection {
                     .toList();
             v.journalPages = Math.max(1,
                     (active.size() + historical.size() + VIEW_LIMIT - 1) / VIEW_LIMIT);
-            journalPage = Math.clamp(journalPage, 0, v.journalPages - 1);
-            v.journalPage = journalPage;
-            int first = journalPage * VIEW_LIMIT;
+            pages.journalPage = Math.clamp(pages.journalPage, 0, v.journalPages - 1);
+            v.journalPage = pages.journalPage;
+            int first = pages.journalPage * VIEW_LIMIT;
             var activePage = active.stream().skip(first).limit(VIEW_LIMIT).toList();
             int historyStart = Math.max(0, first - active.size());
             var pageEvents = historical.stream().skip(historyStart)
@@ -632,7 +639,7 @@ public final class DeskConnection {
                 int page = Integer.parseInt(args.getFirst());
                 if (page < 0 || page > 100000)
                     throw new IllegalArgumentException("请核对历史页码");
-                journalPage = page;
+                pages.journalPage = page;
             } catch (NumberFormatException ex) {
                 throw new IllegalArgumentException("请核对历史页码");
             }
@@ -642,8 +649,8 @@ public final class DeskConnection {
             requireArgs(args, 2);
             if (!Set.of("调度命令", "阶段计划", "阶段记事").contains(args.getFirst()))
                 throw new IllegalArgumentException("未知收件类别");
-            category = args.getFirst();
-            mailPage = Math.clamp(Integer.parseInt(args.get(1)), 0, 100000);
+            pages.category = args.getFirst();
+            pages.mailPage = Math.clamp(Integer.parseInt(args.get(1)), 0, 100000);
             return "";
         }
         if (STPC.equals(app) && op.equals("unbind") && valid()) {

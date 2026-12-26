@@ -6,6 +6,7 @@ import cn.kycraft.kuayue.train.TrainNumber;
 
 import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchPlan.*;
 
+import cn.kycraft.kuayue.content.scheduling.diagram.Conflict;
 import cn.kycraft.kuayue.content.scheduling.diagram.DiagramFile;
 import cn.kycraft.kuayue.content.scheduling.diagram.Timetable;
 import cn.kycraft.kuayue.storage.ServerRacks;
@@ -204,7 +205,7 @@ public final class DispatchCentre implements ServerRacks.Database {
     String publish(byte[] file, String author, long now) {
         var result = DiagramFile.readPublished(file);
         validateNumbers(result);
-        var problem = cn.kycraft.kuayue.content.scheduling.diagram.Conflict.first(result);
+        var problem = Conflict.firstPublicationBlocker(result);
         PlanFile.decode(PlanFile.encode(project(result, result.startDate())));
         if (problem != null)
             throw new IllegalArgumentException("运行图存在冲突 · " + problem.kind().label);
@@ -251,7 +252,7 @@ public final class DispatchCentre implements ServerRacks.Database {
         var candidate = timetable(id).forDate(from);
         validateNumbers(candidate);
         PlanFile.decode(PlanFile.encode(project(candidate, from)));
-        if (cn.kycraft.kuayue.content.scheduling.diagram.Conflict.first(candidate) != null) throw new IllegalArgumentException("启用日期内存在冲突");
+        if (Conflict.firstPublicationBlocker(candidate) != null) throw new IllegalArgumentException("启用日期内存在冲突");
         var until = dates.higherKey(from.toEpochDay());
         if (days.keySet().stream().map(LocalDate::parse).anyMatch(date ->
                 !date.isBefore(from) && (until == null || date.toEpochDay() < until)))

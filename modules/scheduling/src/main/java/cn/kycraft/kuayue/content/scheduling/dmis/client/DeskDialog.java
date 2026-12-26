@@ -9,6 +9,7 @@ import static cn.kycraft.kuayue.client.ui.DeskPaint.*;
 import static org.lwjgl.glfw.GLFW.*;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.client.gui.screens.Screen;
 
 import java.util.*;
@@ -19,6 +20,147 @@ final class DeskDialog {
     final DispatchDesk d;
     final DeskPaint p;
     final String title;
+    String shared = "", subject = "", sourceRevision = "";
+    int tab, selectedRow;
+    DeskDialog parent;
+    IntConsumer openChild;
+    int childRow = -2;
+
+    void child(int index) {
+        if (openChild == null || index < -1) return;
+        openChild.accept(index);
+        if (d.forms.dialog != this) {
+            d.forms.dialog.parent = this;
+            d.forms.dialog.childRow = index;
+        }
+    }
+
+    void saveStack(CompoundTag v, DeskDialog top) {
+        presentation(v, false);
+        v.putInt("dialog.child", top.childRow);
+        if (top != this) {
+            var child = new CompoundTag();
+            top.presentation(child, false);
+            for (String key : child.getAllKeys()) v.put("sub." + key, child.get(key));
+        }
+        d.menus.presentation(v, false);
+    }
+
+    void restoreStack(CompoundTag v) {
+        presentation(v, true);
+        int row = v.getInt("dialog.child");
+        if (row != -2) {
+            child(row);
+            if (d.forms.dialog != this) {
+                var child = new CompoundTag();
+                for (String key : v.getAllKeys()) if (key.startsWith("sub.")) child.put(key.substring(4), v.get(key));
+                d.forms.dialog.presentation(child, true);
+            }
+        }
+        d.menus.presentation(v, true);
+    }
+    BiConsumer<CompoundTag, Boolean> extra = (view, restore) -> {};
+
+    // A table owns its pending edits until the operator confirms the dialog.
+    <T> void table(List<T> rows, int[] selection, int columns,
+                   Function<T, List<String>> encode, Function<List<String>, T> decode) {
+        extra = (v, restore) -> {
+            if (!restore) {
+                var cells = new net.minecraft.nbt.ListTag();
+                for (T row : rows) for (String cell : encode.apply(row))
+                    cells.add(net.minecraft.nbt.StringTag.valueOf(cell));
+                v.put("dialog.cells", cells);
+                v.putInt("dialog.selection", selection[0]);
+                return;
+            }
+            var cells = v.getList("dialog.cells", net.minecraft.nbt.Tag.TAG_STRING);
+            if (cells.size() % columns != 0) return;
+            var pending = new ArrayList<T>();
+            try {
+                for (int i = 0; i < cells.size(); i += columns) {
+                    var row = new ArrayList<String>(columns);
+                    for (int j = 0; j < columns; j++) row.add(cells.getString(i + j));
+                    T item = decode.apply(row);
+                    if (item == null) return;
+                    pending.add(item);
+                }
+            } catch (IllegalArgumentException invalidRow) {
+                return;
+            }
+            rows.clear();
+            rows.addAll(pending);
+            int i = v.getInt("dialog.selection");
+            selection[0] = i < 0 || i >= rows.size() ? -1 : i;
+        };
+    }
+
+    void selection(List<String> keys, int[] selection) {
+        extra = (v, restore) -> {
+            if (restore) selection[0] = keys.indexOf(v.getString("dialog.selectionKey"));
+            else v.putString("dialog.selectionKey", selection[0] < 0 ? "" : keys.get(selection[0]));
+        };
+    }
+
+    boolean matches(net.minecraft.nbt.CompoundTag view) {
+        return shared.equals(view.getString("dialog")) && subject.equals(view.getString("dialog.subject"))
+                && sourceRevision.equals(view.getString("dialog.revision"));
+    }
+
+    void presentation(net.minecraft.nbt.CompoundTag v, boolean restore) {
+        if (!restore) {
+            v.putString("dialog.subject", subject);
+            v.putString("dialog.revision", sourceRevision);
+            v.putInt("dialog.tab", tab);
+            v.putInt("dialog.row", selectedRow);
+            for (int i = 0; i < 4; i++) {
+                var grid = grids.get(i);
+                v.putInt("dialog.grid" + i, grid == null ? 0 : grid.start);
+            }
+            v.putInt("dialog.x", x);
+            v.putInt("dialog.y", y);
+            v.putInt("dialog.scroll", scroll);
+            v.putString("dialog.focus", focus);
+            v.putInt("dialog.caret", caret);
+            v.putInt("dialog.anchor", anchor);
+            // A fresh dialog must not inherit an earlier editor's optional fields.
+            var keys = new net.minecraft.nbt.ListTag();
+            values.forEach((key, value) -> {
+                keys.add(net.minecraft.nbt.StringTag.valueOf(key));
+                v.putString("dialog.v." + key, value);
+            });
+            v.put("dialog.keys", keys);
+            var selected = new net.minecraft.nbt.ListTag();
+            for (var key : flags) selected.add(net.minecraft.nbt.StringTag.valueOf(key));
+            v.put("dialog.flags", selected);
+        } else {
+            x = Math.clamp(v.getInt("dialog.x"), 0, Math.max(0, d.w - w));
+            y = Math.clamp(v.getInt("dialog.y"), 0, Math.max(0, d.h - h));
+            // The receiving dialog has not necessarily painted its first row yet.
+            scroll = Math.clamp(v.getInt("dialog.scroll"), 0, 100000);
+            tab = Math.clamp(v.getInt("dialog.tab"), 0, 5);
+            selectedRow = Math.clamp(v.getInt("dialog.row"), 0, 100000);
+            for (int i = 0; i < 4; i++) {
+                int start = Math.clamp(v.getInt("dialog.grid" + i), 0, 100000);
+                if (start > 0 || grids.containsKey(i)) grids.computeIfAbsent(i, k -> new GridCursor()).start = start;
+            }
+            for (var key : v.getList("dialog.keys", net.minecraft.nbt.Tag.TAG_STRING)) {
+                String name = key.getAsString();
+                if (name.length() <= 60 && v.contains("dialog.v." + name))
+                    values.put(name, v.getString("dialog.v." + name));
+            }
+            String field = v.getString("dialog.focus");
+            if (field.isEmpty() || values.containsKey(field) || fields.contains(field)) focus = field;
+            caret = Math.clamp(v.getInt("dialog.caret"), 0, val(focus).length());
+            anchor = Math.clamp(v.getInt("dialog.anchor"), 0, val(focus).length());
+            if (v.contains("dialog.flags")) {
+                flags.clear();
+                for (var entry : v.getList("dialog.flags", net.minecraft.nbt.Tag.TAG_STRING))
+                    flags.add(entry.getAsString());
+            }
+        }
+        extra.accept(v, restore);
+    }
+
     final int w, h;
     int x, y, scroll, maxScroll;
     private final Map<Integer, GridCursor> grids = new HashMap<>();
@@ -351,7 +493,8 @@ final class DeskDialog {
         p.text(val(key), a + 4, b + 5, BLACK, width - 27);
         p.bevel(a + width - 19, b + 2, 17, 17, false);
         p.arrow(a + width - 11, b + 10, 1, BLACK);
-        p.hit(a, b, width, 21, () -> d.menus.choose(x + a, y + b + 21, width, choices, setter));
+        d.menus.combo(key, x + a, y + b + 21, width, choices, setter, false);
+        p.hit(a, b, width, 21, () -> d.menus.combo(key, x + a, y + b + 21, width, choices, setter, true));
     }
 
     void check(String key, String label, int x, int y, int width) {

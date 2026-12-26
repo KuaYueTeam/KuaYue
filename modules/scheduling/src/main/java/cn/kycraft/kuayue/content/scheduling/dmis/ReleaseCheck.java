@@ -27,13 +27,14 @@ final class ReleaseCheck {
     private record Point(String number, String place) {}
 
     private final Map<Section, Resource> sections = new HashMap<>();
-    private final Conflict.Usage usage = new Conflict.Usage();
+    private final Conflict.Usage usage;
     private final List<Point> points = new ArrayList<>();
     private final Timetable.Job job;
     private final int base;
     private final long midnight;
 
     ReleaseCheck(Timetable.Result data, DispatchPlan sheet, Set<UUID> selected, long start, long end) {
+        usage = new Conflict.Usage(data.routes());
         job = data.job();
         base = Math.toIntExact(LocalDate.parse(sheet.date).toEpochDay() - LocalDate.parse(job.date()).toEpochDay());
         midnight = midnight(sheet.date);
@@ -88,7 +89,8 @@ final class ReleaseCheck {
         var first = points.get(c.first().entry().requestIndex());
         String trains = first.number;
         if (c.second() != null) trains += " / " + points.get(c.second().entry().requestIndex()).number;
-        String gap = c.kind() == Conflict.Kind.WORK ? "重叠 " + c.actual() + " 秒"
+        String gap = c.kind() == Conflict.Kind.WORK || c.kind() == Conflict.Kind.OPPOSING
+                ? "重叠 " + c.actual() + " 秒"
                 : "间隔 " + c.actual() + " 秒，要求 " + c.required() + " 秒";
         return RailwayClock.displaySecond(midnight + c.time() * 1000L) + "  " + c.kind().label + "  "
                 + first.place + "  " + trains + "  " + gap;

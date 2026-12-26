@@ -43,6 +43,7 @@ public final class TimetableDesk {
     private Result result;
     private PlanForm form;
     private Runnable afterStockSave;
+    private Runnable formChanged;
     private TrainDiagram.Endpoint handle;
     private SectionEdit drag;
     private int anchor;
@@ -256,6 +257,28 @@ public final class TimetableDesk {
                 e -> {
                     if (!root.isFocused()) root.focus();
                 });
+        // LDLib prepends listeners. Observe input before the handlers above consume it.
+        // The stock library can be opened before selecting a survey. It only needs the disk.
+        formChanged = cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, root, () -> disk != null, () -> {
+            var v = new net.minecraft.nbt.CompoundTag();
+            v.putString("form", form == null ? "" : form.shared);
+            if (form != null && !form.shared.isEmpty()) form.capture(v);
+            return v;
+        }, this::restoreForm);
+        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, root, () -> result != null && graph.ready() && !menu.pending, () -> {
+            var v = new net.minecraft.nbt.CompoundTag();
+            v.putInt("selected", selected);
+            v.putInt("first", first);
+            v.putInt("row", row);
+            graph.presentation(v, false);
+            return v;
+        }, v -> {
+            int i = v.getInt("selected");
+            if (i != selected && i >= -1 && i < runCount()) select(i);
+            first = Math.clamp(v.getInt("first"), 0, Math.max(0, runCount() - 8));
+            row = Math.clamp(v.getInt("row"), 0, Math.max(0, count() - 8));
+            graph.presentation(v, true);
+        });
         root.style(
                 style ->
                         style.backgroundTexture(
@@ -298,6 +321,34 @@ public final class TimetableDesk {
                         .shouldCloseOnKeyInventory(false);
         ui.setAllowDebugMode(false);
         return ui;
+    }
+
+    private void restoreForm(net.minecraft.nbt.CompoundTag v) {
+        if (afterStockSave != null || form != null && form.shared.isEmpty()) return;
+        String name = v.getString("form");
+        if (name.isEmpty()) {
+            form = null;
+            return;
+        }
+        if (name.equals("stocks") || name.equals("stock.add") || name.equals("stock.edit")) {
+            form = PlanForm.restoreStocks(this, v);
+            return;
+        }
+        if (job == null || result == null) return;
+        int target = v.getInt("form.target");
+        if (form == null || !name.equals(form.shared) || form.target() != target)
+            form = switch (name) {
+                case "train" -> target >= -1 && target < job.trains().size() && !routes.isEmpty()
+                        ? PlanForm.train(this, target) : null;
+                case "work" -> target >= -1 && target < job.works().size() && !routes.isEmpty()
+                        ? PlanForm.work(this, target) : null;
+                case "works" -> job.works().isEmpty() ? null : PlanForm.works(this);
+                case "plans" -> job.trains().isEmpty() ? null : PlanForm.plans(this);
+                case "rules" -> routes.isEmpty() ? null : PlanForm.rules(this);
+                case "conflicts" -> conflicts.isEmpty() ? null : PlanForm.conflicts(this, conflicts);
+                default -> null;
+            };
+        if (form != null) form.presentation(v, true);
     }
 
     private void close() {
@@ -402,6 +453,7 @@ public final class TimetableDesk {
         }
         disk = menu.workspace;
         done.run();
+        formChanged.run();
         status = "车型库已保存";
     }
 

@@ -85,6 +85,39 @@ public final class DmisStationPanel {
         scroll = 0;
     }
 
+    /** Copy the current monitor page or restore it without submitting a train-number report. */
+    public void presentation(CompoundTag view, boolean restore) {
+        if (diagram == null || !online) return;
+        if (!restore) {
+            view.putInt("monitor.mode", mode.ordinal());
+            view.putInt("monitor.scroll", scroll);
+            view.putString("monitor.window", editing == null ? "" : editing.id());
+            if (editing != null) {
+                view.putString("monitor.area", diagram.area());
+                view.putLong("monitor.revision", editingRevision);
+                view.putString("monitor.number", number);
+                view.putBoolean("monitor.replace", replace);
+                view.putBoolean("monitor.removing", removing);
+            }
+            return;
+        }
+        int index = view.getInt("monitor.mode");
+        if (index >= 0 && index < Mode.values().length) mode = Mode.values()[index];
+        scroll = Math.clamp(view.getInt("monitor.scroll"), 0, 100000);
+        String window = view.getString("monitor.window");
+        if (window.isEmpty()) { editing = null; return; }
+        if (readOnly || mode != Mode.STATION || !diagram.area().equals(view.getString("monitor.area"))
+                || revision != view.getLong("monitor.revision")) return;
+        var match = diagram.windows().stream().filter(w -> window.equals(w.id())).findFirst();
+        if (match.isEmpty()) return;
+        String draft = view.getString("monitor.number");
+        if (draft.length() > 10 || !draft.chars().allMatch(cn.kycraft.kuayue.train.TrainNumber::accepts)) return;
+        edit(match.get());
+        number = draft;
+        replace = view.getBoolean("monitor.replace");
+        removing = view.getBoolean("monitor.removing");
+    }
+
     /** Whether this panel is handling input instead of the underlying station view. */
     public boolean modal() {
         return editing != null || mode != Mode.STATION;

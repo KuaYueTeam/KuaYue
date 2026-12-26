@@ -2,6 +2,9 @@ package cn.kycraft.kuayue.content.booking.client;
 
 import net.minecraft.resources.ResourceLocation;
 import cn.kycraft.kuayue.content.booking.ComputerNetwork;
+import cn.kycraft.kuayue.content.booking.DesktopCommands;
+import cn.kycraft.kuayue.content.booking.DesktopFiles;
+import cn.kycraft.lattice.core.ui.SharedFrames;
 import cn.kycraft.kuayue.content.booking.ComputerSettings;
 import cn.kycraft.kuayue.content.booking.KuaYueFiles;
 import cn.kycraft.kuayue.content.booking.TicketOfficeComputer;
@@ -71,22 +74,71 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     private boolean refreshing;
     private long revision;
     private CompoundTag shown;
-    private boolean submitting;
     private int waitTicks;
-    private static final class Transfer {
-        final ByteArrayOutputStream desktop = new ByteArrayOutputStream();
-        final List<String> local = new ArrayList<>(), usb = new ArrayList<>();
-    }
-    private static final Map<UUID, Transfer> chunks = new HashMap<>();
+    private UUID attachment;
+    private long application;
+    private long latestWrite;
+    private boolean recovering;
+    private CompoundTag confirmed = new CompoundTag();
+    private final Map<Long, ListTag> pending = new LinkedHashMap<>();
+    private static CompoundTag opening;
+    private static int retries;
+    private static final SharedFrames.Receiver frames = new SharedFrames.Receiver();
+    private record Pointer(int x, int y, long until) {}
+    private final Map<String, Pointer> pointers = new HashMap<>();
+    private int mouseX = -1, mouseY = -1, nextPointer;
 
-    public static void receive(CompoundTag tag) {
+    /** Accept a part on the client thread. Only a complete frame can change an open desktop. */
+    public static void receive(CompoundTag part) {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
         if (mc.level != currentLevel) updatePlacement();
+        if (part.hasUUID("Opening") && part.hasUUID("Disk")) {
+            opening = ComputerNetwork.header(BlockPos.of(part.getLong("Pos")), part.getUUID("Disk"), "retryOpen", "");
+            opening.putUUID("View", part.getUUID("Opening"));
+        }
+        try {
+            var tag = frames.accept(part);
+            if (tag == null) return;
+            opening = null;
+            retries = 0;
+            apply(mc, tag);
+        } catch (IOException | IllegalArgumentException failure) {
+            retryTransfer();
+        }
+    }
+
+    private static void retryTransfer() {
+        if (++retries > 2) {
+            opening = null;
+            Minecraft.getInstance().player.displayClientMessage(Component.literal("电脑同步失败，请重新打开"), true);
+        } else if (opening != null) PacketDistributor.sendToServer(new ComputerNetwork.Action(opening));
+        else if (focused != null) focused.refresh();
+    }
+
+    private static void apply(Minecraft mc, CompoundTag tag) {
         var pos = BlockPos.of(tag.getLong("Pos"));
         var disk = tag.getUUID("Disk");
         String op = tag.getString("Op"), value = tag.getString("Value");
-        if (op.equals("scene") || op.equals("ack") || op.equals("foreground")) {
+        if (!op.equals("open") && !op.equals("install")) {
+            var target = computers.get(pos);
+            if (target == null || focused != target || !disk.equals(target.disk)
+                    || !tag.hasUUID("View") || !tag.getUUID("View").equals(target.attachment)) return;
+        }
+        if (op.equals("boards")) {
+            if (focused.session != null && focused.application == tag.getLong("Application")) focused.session.boards(tag);
+            return;
+        }
+        if (op.equals("scanner")) {
+            if (focused.application == tag.getLong("Application") && mc.screen instanceof DrawingScreen scanner)
+                scanner.follow(tag);
+            return;
+        }
+        if (op.equals("pointer")) {
+            focused.pointers.put(value, new Pointer(tag.getInt("X"), tag.getInt("Y"), net.minecraft.Util.getMillis() + 1700));
+            return;
+        }
+        if (op.equals("patch") || op.equals("restore") || op.equals("foreground")) {
             var panel = computers.get(pos);
             if (panel == null || focused != panel || !disk.equals(panel.disk) || panel.session == null) return;
             panel.follow(tag);
@@ -94,7 +146,9 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
                 if (tag.getString("Foreground").equals("SCANNER")) {
                     panel.inApp = true;
                     panel.awaitingMenu = false;
-                    mc.setScreen(new DrawingScreen(panel));
+                    var scanner = new DrawingScreen(panel);
+                    mc.setScreen(scanner);
+                    scanner.follow(tag);
                 } else {
                     panel.awaitingMenu = true;
                     panel.waitTicks = 0;
@@ -102,32 +156,17 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             }
             return;
         }
-        if (op.equals("begin")) {
-            chunks.put(disk, new Transfer());
-            return;
-        }
-        if (op.equals("index") || op.equals("chunk")) {
-            var transfer = chunks.get(disk);
-            if (transfer == null) return;
-            if (op.equals("chunk")) transfer.desktop.writeBytes(tag.getByteArray("Data"));
-            else {
-                var paths = tag.getBoolean("Usb") ? transfer.usb : transfer.local;
-                for (var path : tag.getList("Files", Tag.TAG_STRING)) paths.add(path.getAsString());
-            }
-            return;
-        }
-        var buffer = chunks.remove(disk);
         var state = mc.level.getBlockState(pos);
         if (!state.is(TicketOfficeComputer.BLOCK.get()) || mc.player.distanceToSqr(pos.getCenter()) > MAX_DISTANCE_SQUARED) return;
         if (op.equals("install")) {
             var app = SoftwareReg.parse(value);
             mc.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(ok -> {
                 mc.setScreen(null);
-                if (ok) send(ComputerNetwork.header(pos, disk, "install", value));
+                if (ok) PacketDistributor.sendToServer(new ComputerNetwork.Action(ComputerNetwork.header(pos, disk, "install", value)));
             }, Component.literal("安装软件"), Component.literal("将 " + app.title() + " 安装到此电脑？")));
             return;
         }
-        if (buffer == null || buffer.desktop.size() != tag.getInt("Bytes")) return;
+
         updatePlacement();
         var panel = computers.get(pos);
         if (panel != null && !disk.equals(panel.disk)) {
@@ -142,12 +181,21 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             panel.init(mc, WIDTH, HEIGHT);
             computers.put(pos, panel);
         }
-        panel.desktop = buffer.desktop.toByteArray();
+        if (op.equals("open")) {
+            panel.attachment = tag.getUUID("View");
+            panel.pending.clear();
+            panel.pointers.clear();
+            panel.latestWrite = 0;
+            panel.shown = null;
+            panel.recovering = false;
+        }
+        if (tag.getLong("Completed") == panel.latestWrite || panel.recovering) panel.latestWrite = 0;
+        if (panel.latestWrite == 0) panel.desktop = tag.getByteArray("Shell");
         panel.used = tag.getLong("Used");
-        panel.paths = List.copyOf(buffer.local);
+        panel.paths = tag.getList("Files", Tag.TAG_STRING).stream().map(Tag::getAsString).toList();
         panel.usbPresent = tag.getBoolean("UsbPresent");
         panel.usbDisk = UsbDrives.readIdentity(tag);
-        panel.usbPaths = List.copyOf(buffer.usb);
+        panel.usbPaths = tag.getList("UsbFiles", Tag.TAG_STRING).stream().map(Tag::getAsString).toList();
         panel.selected = tag.getString("Selected");
         panel.printer = tag.getBoolean("Printer");
         var previous = Set.copyOf(panel.installed);
@@ -164,38 +212,68 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             if (op.equals("resume") && focused == panel && mc.screen instanceof DrawingScreen) mc.setScreen(null);
             if (mc.screen == null) panel.enter();
             if (focused == panel) panel.follow(tag);
-        } else if (mc.screen instanceof DrawingScreen scanner) scanner.refresh(value);
-        else if (!op.equals("sync")) {
+        } else if (mc.screen instanceof DrawingScreen scanner) {
+            if (panel.application == tag.getLong("Application")) scanner.refresh(value, tag);
+        }
+        else {
+            panel.follow(tag);
+            if (op.equals("sync")) return;
             panel.awaitingMenu = false;
-            if (op.equals("error")) panel.submitting = false;
             mc.player.displayClientMessage(Component.literal(value), true);
         }
     }
 
+    private void refresh() {
+        if (attachment == null) return;
+        recovering = true;
+        frames.reset();
+        request("refresh", "");
+    }
+
     private void follow(CompoundTag tag) {
-        if (tag.getLong("Revision") < revision && !tag.getString("Op").equals("open")) return;
-        revision = tag.getLong("Revision");
-        submitting = false;
-        if (tag.getString("Op").equals("ack")) return;
+        if (session == null) return;
+        boolean patch = tag.getString("Op").equals("patch");
+        long next = tag.getLong("Revision");
+        if (patch && (recovering || next <= revision)) return;
+        if (patch && next != revision + 1) {
+            refresh();
+            return;
+        }
+        // Preserve local gestures that were made between client ticks.
+        if (shown != null && interactive() && !recovering && patch) publish();
         try {
-            session.follow(tag.getCompound("Desktop"));
+            confirmed = patch
+                    ? DesktopCommands.apply(confirmed, tag.getList("Commands", Tag.TAG_COMPOUND))
+                    : tag.getCompound("Desktop");
+            revision = next;
+            application = tag.getLong("Application");
+            if (recovering) pending.clear();
+            recovering = false;
+            pending.remove(tag.getLong("Completed"));
+            CompoundTag visible = confirmed;
+            for (var commands : pending.values()) {
+                try { visible = DesktopCommands.apply(visible, commands); }
+                catch (IllegalArgumentException conflict) { break; }
+            }
+            if (!visible.equals(shown)) session.follow(visible);
+            session.boards(tag);
             shown = session.capture();
-        } catch (IOException failure) {
-            minecraft.player.displayClientMessage(Component.literal("读取桌面失败 " + failure.getMessage()), true);
+        } catch (IOException | IllegalArgumentException failure) {
+            if (patch) refresh();
+            else minecraft.player.displayClientMessage(Component.literal("读取桌面失败 " + failure.getMessage()), true);
         }
     }
 
     private void publish() {
-        if (submitting || session == null || !interactive()) return;
+        if (session == null || shown == null || recovering || !interactive()) return;
         var next = session.capture();
         if (next.equals(shown)) return;
+        var commands = DesktopCommands.between(shown, next);
         shown = next;
-        try {
-            ComputerNetwork.sendScene(pos, disk, revision, next, TicketOfficeComputerPanel::send);
-            submitting = true;
-        } catch (IOException error) {
-            minecraft.player.displayClientMessage(Component.literal(error.getMessage()), true);
-        }
+        if (commands.isEmpty()) return;
+        var tag = action("operate", "");
+        tag.put("Commands", commands);
+        pending.put(send(tag), commands);
     }
 
     public boolean interactive() {
@@ -209,30 +287,33 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     @Override public long usedBytes() { return used; }
     @Override public List<String> usbPaths() { return usbPaths; }
 
-    public void write(byte[] bytes) throws IOException {
+    @Override public void write(byte[] bytes) throws IOException {
         if (bytes.length > ComputerNetwork.MAX_DESKTOP) throw new IOException("桌面文件太大");
-        var version = UUID.nameUUIDFromBytes(desktop);
-        for (int i = 0; i < bytes.length; i += ComputerNetwork.CHUNK) {
-            var t = ComputerNetwork.header(pos, disk, "desktop", "");
-            t.putUUID("Version", version);
-            t.putBoolean("First", i == 0);
-            int end = Math.min(bytes.length, i + ComputerNetwork.CHUNK);
-            t.putBoolean("Last", end == bytes.length);
-            t.putByteArray("Data", Arrays.copyOfRange(bytes, i, end));
-            send(t);
-        }
+        var changes = DesktopFiles.changes(desktop, bytes);
+        if (changes.isEmpty()) return;
+        var tag = action("files", "");
+        tag.put("Changes", changes);
+        latestWrite = send(tag);
         used += bytes.length - desktop.length;
         desktop = bytes;
     }
 
-    private static void send(CompoundTag tag) {
-        PacketDistributor.sendToServer(new ComputerNetwork.Action(tag));
+    private long send(CompoundTag command) {
+        long key = cn.kycraft.lattice.core.ui.SharedAttachment.requestKey();
+        SharedFrames.encode(command).send(part -> {
+            var tag = ComputerNetwork.header(pos, disk, "input", "");
+            tag.putUUID("View", attachment);
+            tag.putLong("Request", key);
+            tag.put("Input", part);
+            PacketDistributor.sendToServer(new ComputerNetwork.Action(tag));
+        });
+        return key;
     }
 
     boolean installed(ResourceLocation software) { return installed.contains(software); }
     private CompoundTag action(String op, String value) {
         var tag = ComputerNetwork.header(pos, disk, op, value);
-        tag.putLong("Revision", revision);
+        tag.putLong("Application", application);
         if (usbDisk != null) tag.putUUID(UsbDrives.DISK_KEY, usbDisk);
         return tag;
     }
@@ -248,6 +329,25 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         tag.putBoolean("Replace", true);
         return () -> send(tag);
     }
+    void gameInput(Screen window, String key, int[] values) {
+        if (!interactive() || minecraft.player.isSpectator()) return;
+        publish();
+        String id = session.mountOf(window);
+        if (id.isEmpty()) return;
+        var tag = action("game", key);
+        tag.putUUID("Window", java.util.UUID.fromString(id));
+        tag.putIntArray("Args", values);
+        send(tag);
+    }
+
+    long scanName(String name) { return send(action("scan_name", name)); }
+
+    void scanPage(int page) {
+        var command = action("scan_page", "");
+        command.putInt("Page", page);
+        send(command);
+    }
+
     void choose(String path) { request("select", path); }
 
     // Publishing or importing can enter the railway software's login window.
@@ -271,7 +371,7 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         var mc = Minecraft.getInstance();
         boolean wasWorld = world;
         world = ComputerSettings.world() && Constants.UI_BACKEND != null;
-        if (!world) detach();
+        if (!world) removeDisplay();
         if (session == null) session = new KuaYueOsSession(null, this);
         focused = this;
         view = new TicketOfficeComputerView();
@@ -282,9 +382,12 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             catch (RuntimeException e) { KuaYueOsRecovery.failedLaunch(session, null, session::restartAfterStop, e); }
         }
         if (world) {
-            if (current != null && (!wasWorld || current.width != WIDTH || current.height != HEIGHT)) current.resize(mc, WIDTH, HEIGHT);
             width = WIDTH;
             height = HEIGHT;
+            if (!wasWorld || current != null && (current.width != WIDTH || current.height != HEIGHT)) {
+                session.resizeWindows(current);
+                if (current != null) initializeWindow(current);
+            }
             var backend = Constants.UI_BACKEND;
             if (!backend.containsRenderable(this)) backend.addRenderable(this, placement());
             updateLight(mc.level);
@@ -293,7 +396,9 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     }
 
     @Override protected void init() {
-        if (!world && current != null) current.resize(minecraft, width, height);
+        if (world || session == null) return;
+        session.resizeWindows(current);
+        if (current != null) current.resize(minecraft, width, height);
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -313,11 +418,14 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         if (mc.level != currentLevel) {
             for (var panel : computers.values()) panel.dispose();
             computers.clear();
-            chunks.clear();
+            frames.reset();
+            opening = null;
+            retries = 0;
             focused = null;
             currentLevel = mc.level;
         }
         if (mc.level == null || mc.player == null) return;
+        if (frames.expire()) retryTransfer();
         var iterator = computers.values().iterator();
         while (iterator.hasNext()) {
             var panel = iterator.next();
@@ -339,6 +447,10 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
                 } else if (++panel.waitTicks > 200) panel.awaitingMenu = false;
             }
             if (panel.inApp && mc.screen == null && !panel.refreshing && mc.player.isAlive()) {
+                if (mc.player.isSpectator()) {
+                    panel.detach();
+                    continue;
+                }
                 panel.refreshing = true;
                 panel.request("resume", "");
             }
@@ -350,6 +462,13 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             if (panel.interactive()) {
                 panel.dispatchTick();
                 panel.publish();
+                if (++panel.nextPointer >= 3 && !mc.player.isSpectator()) {
+                    panel.nextPointer = 0;
+                    var point = panel.action("pointer", "");
+                    point.putInt("X", panel.mouseX);
+                    point.putInt("Y", panel.mouseY);
+                    panel.send(point);
+                }
                 if (panel.world) panel.updateLight(mc.level);
             }
         }
@@ -400,10 +519,25 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         screenLight = null;
     }
 
-    private void detach() {
+    private void removeDisplay() {
         removeLight();
         var backend = Constants.UI_BACKEND;
         if (backend != null && backend.containsRenderable(this)) backend.removeRenderable(this);
+    }
+
+    // Leaving the viewer never requests application shutdown. A normal in-program exit does.
+    static void leaveViewer(net.neoforged.neoforge.client.event.ScreenEvent.KeyPressed.Pre event) {
+        var panel = focused;
+        if (panel == null || event.getKeyCode() != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE
+                || panel.minecraft.player == null || !panel.inApp
+                || (!Screen.hasShiftDown() && !panel.minecraft.player.isSpectator())) return;
+        event.setCanceled(true);
+        panel.detach();
+        if (panel.minecraft.screen == event.getScreen()) event.getScreen().onClose();
+    }
+
+    private void detach() {
+        removeDisplay();
         if (focused == this) {
             if (currentLevel == minecraft.level && minecraft.player != null && disk != null) request("leave", "");
             focused = null;
@@ -414,6 +548,12 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     }
 
     Screen currentScreen() { return current; }
+
+    void initializeWindow(Screen screen) {
+        if (world) physicalFrameDepth++;
+        try { screen.init(minecraft, width, height); }
+        finally { if (world) physicalFrameDepth--; }
+    }
 
     void showScreen(Screen next) {
         if (current == next) return;
@@ -480,6 +620,21 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         }
         dispatch("Drawing the workstation", screen -> {
             screen.renderWithTooltip(graphics, mouseX, mouseY, partialTick);
+            var viewport = KuaYueDesktop.viewport(width, height);
+            this.mouseX = (int) ((mouseX - viewport.x()) / viewport.scale());
+            this.mouseY = (int) ((mouseY - viewport.y()) / viewport.scale());
+            pointers.values().removeIf(p -> p.until() < net.minecraft.Util.getMillis());
+            pointers.forEach((name, p) -> {
+                if (p.x() < 0 || p.y() < 0) return;
+                int x = Math.round(viewport.x() + p.x() * viewport.scale());
+                int y = Math.round(viewport.y() + p.y() * viewport.scale());
+                graphics.pose().pushPose();
+                graphics.pose().translate(0, 0, 900);
+                graphics.fill(x, y, x + 5, y + 2, 0xff55ffff);
+                graphics.fill(x, y, x + 2, y + 5, 0xff55ffff);
+                graphics.drawString(font, name, x + 5, y + 4, 0xff55ffff);
+                graphics.pose().popPose();
+            });
             return true;
         });
     }
@@ -511,7 +666,9 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        if (!world && key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+        if (!world && key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE
+                && !(current instanceof KuaYueOsScreen shell && shell.hasOverlay())
+                && !(current instanceof DesktopUtilityScreen utility && utility.hasOverlay())) {
             minecraft.setScreen(null);
             return true;
         }

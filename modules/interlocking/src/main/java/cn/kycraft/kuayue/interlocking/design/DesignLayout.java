@@ -96,6 +96,39 @@ final class DesignLayout {
                                                     drawRim)
                                             .draw(g);
                                 }));
+        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, monitor, () -> project != null && !busy(), () -> {
+            var v = new net.minecraft.nbt.CompoundTag();
+            v.putInt("mode", root.modes.active().ordinal());
+            v.putString("filter", filter);
+            v.putBoolean("files", showFiles);
+            var map = canvas.viewport();
+            v.putFloat("stationZoom", map.zoom());
+            v.putFloat("dx", map.dx() / Math.max(1, map.width()));
+            v.putFloat("dy", map.dy() / Math.max(1, map.height()));
+            panel.presentation(v, false);
+            return v;
+        }, v -> {
+            var modes = DesignModes.Mode.values();
+            int index = v.getInt("mode");
+            if (index >= 0 && index < modes.length && root.modes.active() != modes[index]) root.modes.go(modes[index]);
+            if (!filter.equals(v.getString("filter"))) restoreFilter(v.getString("filter"));
+            if (showFiles != v.getBoolean("files")) {
+                showFiles = !showFiles;
+                dirtyTree = true;
+            }
+            var map = canvas.viewport();
+            canvas.restore(new StationMap.Viewport(Math.clamp(v.getFloat("stationZoom"), .16f, 18f),
+                    Math.clamp(v.getFloat("dx"), -100f, 100f) * map.width(),
+                    Math.clamp(v.getFloat("dy"), -100f, 100f) * map.height(), map.width(), map.height()));
+            panel.presentation(v, true);
+        });
+        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, monitor,
+                () -> page != null && flow != null && !busy() && flow.viewportReady(),
+                () -> {
+                    var view = new net.minecraft.nbt.CompoundTag();
+                    flow.viewport(view, false);
+                    return view;
+                }, view -> flow.viewport(view, true));
         monitor.addChild(window);
         root.modes.shortcuts(window);
         library.install();

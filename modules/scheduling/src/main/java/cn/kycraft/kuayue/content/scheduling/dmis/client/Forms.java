@@ -57,6 +57,57 @@ final class Forms {
         return dialog = new DeskDialog(d, title, w, h);
     }
 
+    // Only reconstruct passive editors. A restore must never press buttons, save or dispatch.
+    private static final Set<String> SHARED_EDITORS = Set.of(
+            "查找列车", "查询列车", "参数设置", "人工报点", "开始画线", "结束画线", "计划线", "图定计划", "生成图定计划",
+            "间隔参数", "车站间隔时分", "区间运行时分", "车站运行时分", "列车优先级", "删除多条计划", "发邻台", "收计划",
+            "区间运行分析", "交接车数统计", "查询车务终端状态", "调阅历史图", "打印", "列车编组", "列车编组单",
+            "调度命令模板管理", "超级模板管理", "行车事故概况表", "记事栏", "常用词汇维护", "现存车",
+            "甩挂车", "甩挂作业", "甩挂车管理", "甩挂作业管理", "长期增开列车", "长期停运列车", "车次场次管理", "径路管理");
+
+    private static final Set<String> TRAIN_EDITORS = Set.of("改股道", "改车次", "改戴帽车次", "变换折返车次",
+            "输入戴帽列车", "运输信息", "分界口/区段站晚点时分", "列车属性", "修改计划参数", "列车详细数据", "列车速报",
+            "合并车次", "救援列车", "变换列车径路", "牵引/附挂机车", "另存为长期增开列车");
+
+    private String trainSubject() {
+        return g.selected == null ? "" : g.selected.runKey + "/" + g.point().key;
+    }
+
+    void presentation(net.minecraft.nbt.CompoundTag v, boolean restore) {
+        DeskDialog main = dialog != null && dialog.parent != null ? dialog.parent : dialog;
+        if (!restore) {
+            v.putString("dialog", main == null ? "" : main.shared);
+            if (main != null && !main.shared.isEmpty()) main.saveStack(v, dialog);
+            return;
+        }
+        if (main != null && main.shared.isEmpty()) return;
+        dialog = main;
+        String next = v.getString("dialog");
+        if (next.isEmpty()) {
+            if (dialog != null) dialog.close();
+            return;
+        }
+        if (dialog == null || !dialog.matches(v)) {
+            d.menus.close();
+            dialog = null;
+            if (d.stationDesk != null) d.stationDesk.restoreDialog(v);
+            else if (next.equals("order")) orders.restore(v);
+            else if (next.equals("orderHistory")) orders.manage(false);
+            else if (next.equals("issue")) plans.send(false);
+            else if (next.equals("mark") && g.mark != null) mark(g.mark);
+            else if (next.equals("历史图预览")) {
+                plans.preview(true);
+                dialog.shared = next;
+            } else if (SHARED_EDITORS.contains(next)) {
+                if (next.equals("结束画线") && g.draft == null) return;
+                if (!d.book.online()) return;
+                show(next);
+            } else if (TRAIN_EDITORS.contains(next) && g.selected != null
+                    && trainSubject().equals(v.getString("dialog.subject"))) show(next);
+        }
+        if (dialog != null && dialog.matches(v)) dialog.restoreStack(v);
+    }
+
     void show(String op) {
         switch (op) {
             case "甩挂车", "甩挂作业", "甩挂车管理", "甩挂作业管理" -> new TrainWindows(d).shunt();
@@ -78,10 +129,15 @@ final class Forms {
             case "接班登录" -> shift();
             case "参数设置" -> settings();
             case "调度命令", "下发站内股道封锁命令", "下发站内股道开通命令" -> orders.create(op, null);
-            case "管理调度命令", "调度命令管理" -> orders.manage();
+            case "管理调度命令", "调度命令管理" -> orders.manage(true);
             case "调度命令模板管理", "超级模板管理", "常用词汇维护", "行车事故概况表", "记事栏" -> orders.records(op);
             case "关于 DMIS" -> message("DMIS 行调台", BRAND + " DMIS 运行图     " + d.book.section, null);
             default -> plans.show(op);
+        }
+        if (dialog != null && SHARED_EDITORS.contains(op)) dialog.shared = op;
+        if (dialog != null && TRAIN_EDITORS.contains(op)) {
+            dialog.shared = op;
+            dialog.subject = trainSubject();
         }
     }
 
@@ -356,10 +412,32 @@ final class Forms {
                 };
     }
 
+    private record PlanLine(Train train, List<String> fields) {}
+
+    // Rebuild the pending list using the local timetable, never a train supplied by a viewer.
+    private PlanLine planLine(String number, int row, int time, String route, boolean origin,
+                              boolean terminal, boolean arrival) {
+        String n = trainNumber(number);
+        if (row < 0 || row >= d.names().size()) throw new IllegalArgumentException("请选择车站");
+        var routes = d.book.routes;
+        var assigned = routes.assigned.get(n);
+        Train tr;
+        if (!route.equals("自动选径路"))
+            tr = DeskRoutes.draw(d.book, routes.byName(route), n, time, origin, terminal);
+        else if (assigned != null)
+            tr = DeskRoutes.draw(d.book, routes.byId(assigned.route()), n, time, assigned.origin(), assigned.terminal());
+        else tr = d.book.generate(n, row, time, even(n), origin, terminal);
+        if (arrival && !tr.origin) tr.change(0, time, time + 2, true);
+        return new PlanLine(tr, List.of(n, d.names().get(row), "" + time, route, "" + origin, "" + terminal, "" + arrival));
+    }
+
     void generate() {
         var f = window("生成计划线窗口", 479, 422);
-        var queued = new ArrayList<Train>();
-        int[] selected = {-1}, station = {d.firstStation()};
+        var queued = new ArrayList<PlanLine>();
+        int[] selected = {-1};
+        f.table(queued, selected, 7, PlanLine::fields, r -> planLine(r.get(0), d.names().indexOf(r.get(1)),
+                integer(r.get(2), 0, LIMIT), r.get(3), Boolean.parseBoolean(r.get(4)),
+                Boolean.parseBoolean(r.get(5)), Boolean.parseBoolean(r.get(6))));
         f.put("station", d.rows().get(d.firstStation()));
         f.put("route", "自动选径路");
         f.put("time", d.book.moment(d.currentMinute()));
@@ -369,36 +447,9 @@ final class Forms {
         f.focus("train");
         Runnable add =
                 () -> {
-                    String n = trainNumber(f.val("train"));
-                    int i = station[0];
-                    boolean up = even(n);
-                    int t = d.book.parseMoment(f.val("time"), d.currentMinute());
-                    var routes = d.book.routes;
-                    var assigned = routes.assigned.get(n);
-                    boolean origin = f.val("from").equals("始发"),
-                            terminal = f.val("to").equals("终到");
-                    Train tr;
-                    if (!f.val("route").equals("自动选径路"))
-                        tr =
-                                DeskRoutes.draw(
-                                        d.book,
-                                        routes.byName(f.val("route")),
-                                        n,
-                                        t,
-                                        origin,
-                                        terminal);
-                    else if (assigned != null)
-                        tr =
-                                DeskRoutes.draw(
-                                        d.book,
-                                        routes.byId(assigned.route()),
-                                        n,
-                                        t,
-                                        assigned.origin(),
-                                        assigned.terminal());
-                    else tr = d.book.generate(n, i, t, up, origin, terminal);
-                    if (f.val("type").equals("报到点") && !tr.origin) tr.change(0, t, t + 2, true);
-                    queued.add(tr);
+                    queued.add(planLine(f.val("train"), d.names().indexOf(f.val("station")),
+                            d.book.parseMoment(f.val("time"), d.currentMinute()), f.val("route"),
+                            f.val("from").equals("始发"), f.val("to").equals("终到"), f.val("type").equals("报到点")));
                     selected[0] = queued.size() - 1;
                     f.put("train", "");
                     f.focus("train");
@@ -408,9 +459,9 @@ final class Forms {
                     if (!f.val("train").isBlank()) add.run();
                     if (queued.isEmpty()) throw new IllegalArgumentException("请先增加计划线");
                     d.checkpoint();
-                    d.book.trains.addAll(queued);
+                    for (var line : queued) d.book.trains.add(line.train());
                     g.direction = g.kind = 2;
-                    g.locate(queued.getLast());
+                    g.locate(queued.getLast().train());
                     f.done();
                 };
         f.paint =
@@ -426,7 +477,6 @@ final class Forms {
                             122,
                             d.names(),
                             v -> {
-                                station[0] = d.names().indexOf(v);
                                 f.put("station", v);
                             });
                     f.field("train", 100, 96, 122);
@@ -450,7 +500,7 @@ final class Forms {
                     p.well(15, 225, 371, 137, WHITE);
                     for (int j = 0; j < Math.min(8, queued.size()); j++) {
                         int k = j + Math.max(0, queued.size() - 8);
-                        var tr = queued.get(k);
+                        var tr = queued.get(k).train();
                         int y = 228 + j * 16;
                         if (k == selected[0]) p.fill(18, y - 1, 365, 15, NAVY);
                         p.text(
@@ -814,6 +864,8 @@ final class Forms {
                         text ? m.type : range ? "区间缓行" : m.type.equals("区间封锁") ? "区间禁用" : m.type,
                         range ? 507 : 452,
                         range ? 249 : 223);
+        f.shared = "mark";
+        f.subject = m.type + "/" + m.row + "/" + m.from + "/" + m.to;
         f.put("text", text && m.text.equals(m.type) ? "" : m.text);
         f.put("dir", m.direction);
         f.put("pos", m.position);

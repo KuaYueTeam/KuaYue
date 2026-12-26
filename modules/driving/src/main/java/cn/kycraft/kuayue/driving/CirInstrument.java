@@ -24,6 +24,13 @@ public final class CirInstrument implements InstrumentRuntime {
     // even if the same item snapshot is loaded twice during one server session.
     private static final AtomicLong EPOCHS = new AtomicLong();
     private final CirSession session;
+    private final InstrumentNavigation navigation = new InstrumentNavigation();
+
+    @Override
+    public boolean acceptsEpoch(String key, long input) {
+        return navigation.permits(key, input, epoch());
+    }
+
     private final UUID id;
     private final Set<ServerPlayer> observers = new HashSet<>();
     private GsmNetwork.Port port;
@@ -165,6 +172,8 @@ public final class CirInstrument implements InstrumentRuntime {
 
     public void action(ServerPlayer player, String action, int value) {
         if (!acceptsAction(action, value)) return;
+        long source = epoch();
+        var menu = session.navigationTarget();
         var before = interactionContext();
         if (action.equals("focus")) session.focus(value);
         else if (action.equals("choose")) session.chooseMenu(value);
@@ -176,6 +185,7 @@ public final class CirInstrument implements InstrumentRuntime {
         persistenceDirty = true;
         if (!before.equals(interactionContext()) || action.equals("confirm"))
             epoch = EPOCHS.incrementAndGet();
+        navigation.advance(action, source, epoch(), menu != null && menu.equals(session.navigationTarget()));
     }
 
     @Override

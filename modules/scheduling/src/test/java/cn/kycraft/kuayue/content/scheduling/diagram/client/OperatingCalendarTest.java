@@ -129,4 +129,24 @@ class OperatingCalendarTest {
         assertFalse(calendar.active(4));
         assertTrue(calendar.active(8));
     }
+
+    @Test
+    void fixedScheduleExceptionsAndUnfinishedPeriodFollowTheDesktop() {
+        var start = LocalDate.of(2026, 12, 26);
+        var a = new OperatingCalendar(start, List.of(1, 4));
+        a.permanent();
+        a.fill(3);
+        a.toggle(34);
+        a.toggle(35);
+        a.editInterval("");
+        var tag = new net.minecraft.nbt.CompoundTag();
+        a.presentation(tag, false);
+        var b = new OperatingCalendar(start, List.of(0));
+        b.presentation(tag, true);
+        assertEquals(a.fixed(), b.fixed());
+        assertEquals("", b.intervalText());
+        for (int i = 0; i < 62; i++) assertEquals(a.active(i), b.active(i));
+        b.fill(2);
+        assertNotEquals(a.fixed(), b.fixed());
+    }
 }

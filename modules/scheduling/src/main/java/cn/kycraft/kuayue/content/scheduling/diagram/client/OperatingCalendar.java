@@ -53,6 +53,45 @@ final class OperatingCalendar {
         }
     }
 
+    void presentation(net.minecraft.nbt.CompoundTag tag, boolean restore) {
+        if (!restore) {
+            tag.putIntArray("calendar", new int[] {spanIndex(), anchor, page, lastInterval,
+                    weekdaySelection, chooseStart ? 1 : 0, fixed == null ? 0 : fixed.period(),
+                    fixed == null ? 0 : fixed.weekdays()});
+            tag.putString("calendar.interval", intervalText);
+            tag.putIntArray("calendar.days", selected.stream().mapToInt(i -> i).toArray());
+            tag.putIntArray("calendar.suspended", suspended.stream().mapToInt(i -> i).sorted().toArray());
+            tag.putIntArray("calendar.exceptions", fixed == null ? new int[0] : fixed.exceptions().entrySet()
+                    .stream().mapToInt(e -> e.getValue() ? e.getKey() : ~e.getKey()).sorted().toArray());
+            return;
+        }
+        var state = tag.getIntArray("calendar");
+        if (state.length != 8 || state[0] < 0 || state[0] >= SPANS.size() || state[1] < 0
+                || state[1] >= CALENDAR_DAYS || state[2] < 0 || state[2] > Integer.MAX_VALUE - CALENDAR_DAYS
+                || state[3] <= 0 || state[4] < 0 || state[4] >= 128 || state[6] < 0
+                || state[7] != 0 && (state[6] != 7 || state[7] < 0 || state[7] >= 128)) return;
+        var days = tag.getIntArray("calendar.days");
+        var skipped = tag.getIntArray("calendar.suspended");
+        for (int day : days) if (day < 0 || day >= CALENDAR_DAYS) return;
+        for (int day : skipped) if (day < 0 || day >= CALENDAR_DAYS) return;
+        if (days.length == 0 && skipped.length > 0) return;
+        var exceptions = new HashMap<Integer, Boolean>();
+        for (int key : tag.getIntArray("calendar.exceptions"))
+            exceptions.put(key < 0 ? ~key : key, key >= 0);
+        fixed = state[6] == 0 ? null : new Fixed(state[6], state[7], exceptions);
+        span = SPANS.get(state[0]);
+        anchor = state[1];
+        page = state[2];
+        lastInterval = state[3];
+        weekdaySelection = state[4];
+        chooseStart = state[5] != 0;
+        intervalText = tag.getString("calendar.interval");
+        selected.clear();
+        suspended.clear();
+        for (int day : days) selected.add(day);
+        for (int day : skipped) suspended.add(day);
+    }
+
     Set<Integer> suspendedDays() {
         return Set.copyOf(suspended);
     }

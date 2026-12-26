@@ -82,6 +82,7 @@ public final class CabModule {
         ENTITIES.register(bus);
         RIDERS.register(bus);
         bus.addListener(CabPackets::register);
+        bus.addListener(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu::packets);
         bus.addListener(EquipmentPackets::register);
         bus.addListener(
                 (BuildCreativeModeTabContentsEvent e) -> {

@@ -63,6 +63,29 @@ final class KuaYueControlPanel {
         programs = os.programs.stream().filter(KuaYueOsSession::canUninstall).toList();
     }
 
+    void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        if (!restore) {
+            view.putString("page", page == null ? "" : page.name());
+            view.putString("focused", focused.name());
+            view.putInt("row", topRow);
+            view.putString("selected", selected == null ? "" : selected.id().toString());
+            return;
+        }
+        // Applying preferences and confirming removal are explicit actions of a local user.
+        var next = java.util.Arrays.stream(Page.values()).filter(p -> p.name().equals(view.getString("page")))
+                .findFirst().orElse(null);
+        if (page != next) {
+            cancel();
+            if (next == null) back();
+            else open(next);
+        }
+        focused = java.util.Arrays.stream(Page.values()).filter(p -> p.name().equals(view.getString("focused")))
+                .findFirst().orElse(Page.SYSTEM);
+        topRow = Math.clamp(view.getInt("row"), 0, Math.max(0, programs.size() - VISIBLE_ROWS));
+        selected = programs.stream().filter(p -> p.id().toString().equals(view.getString("selected"))).findFirst().orElse(null);
+        if (pendingUninstall != selected) cancel();
+    }
+
     void paint(GuiGraphics g, Font font, TrsSkin.ButtonPress press, float pointerX, float pointerY) {
         TrsSkin.rect(g, 11, 64, 458, 262, page == null ? TrsSkin.WHITE : TrsSkin.SILVER);
         TrsSkin.sunken(g, 11, 64, 458, 262);

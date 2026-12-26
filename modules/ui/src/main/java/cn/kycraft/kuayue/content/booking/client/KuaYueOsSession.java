@@ -26,6 +26,10 @@ import java.util.function.Function;
 /** Renders the current computer session. Local preview windows have no physical monitor. */
 final class KuaYueOsSession {
     interface Window {
+        KuaYueDesktop.WindowBounds windowBounds();
+        default void geometryChanged() {}
+        default void presentation(CompoundTag view, boolean restore) {}
+        default void board(CompoundTag view) {}
         void paintWindow(GuiGraphics graphics, boolean active);
         boolean containsWindowPoint(double x, double y);
     }
@@ -161,6 +165,7 @@ final class KuaYueOsSession {
     private String shortcutDragError = "";
     private static final String WINDOW_SUFFIX = "/window/";
     private int windowSequence;
+    private final Map<Screen, java.util.UUID> mounts = new java.util.WeakHashMap<>();
     private final LinkedHashMap<Program, Screen> windows = new LinkedHashMap<>();
     private final Set<Program> minimized = new HashSet<>();
     private final Set<Program> hiddenByShowDesktop = new HashSet<>();
@@ -196,6 +201,19 @@ final class KuaYueOsSession {
             var window = new CompoundTag();
             var program = entry.getKey();
             window.putString("Id", program.id().toString());
+            window.putUUID("Mount", mounts.computeIfAbsent(entry.getValue(), k -> java.util.UUID.randomUUID()));
+            if (entry.getValue() instanceof Window w) {
+                w.windowBounds().capture(window);
+                var navigation = new CompoundTag();
+                w.presentation(navigation, false);
+                // The terminal's text buffer is a document. Keep it under the same stale-edit
+                // check as Notepad, independently of the bounded controls and scrollback.
+                if (navigation.contains("editor")) {
+                    window.put("Buffer", navigation.get("editor"));
+                    navigation.remove("editor");
+                }
+                if (!navigation.isEmpty()) window.put("Navigation", navigation);
+            }
             window.putBoolean("Min", minimized.contains(program));
             window.putBoolean("Active", active == entry.getValue());
             if (entry.getValue() instanceof DesktopUtilityScreen utility) utility.capture(window);
@@ -241,15 +259,32 @@ final class KuaYueOsSession {
             if (!app.id().equals(id)) {
                 try {
                     int n = Integer.parseInt(id.getPath().substring(windowPathPrefix(app).length()));
-                    windowSequence = Math.max(windowSequence, n);
+                    if (n < 0) continue;
                 } catch (NumberFormatException invalid) { continue; }
                 key = new Program(id, app.title(), app.icon(), app.order(), app.folder(), app.open());
             }
             var screen = windows.get(key);
-            if (screen == null) screen = app.equals(key) ? app.open().apply(this)
-                    : CMD.equals(app) ? new KuaYueNetworkScreen(this, key)
-                    : new DesktopUtilityScreen(this, key, app, null, ordered.size() % 4);
+            var mount = window.getUUID("Mount");
+            if (screen == null || !mount.equals(mounts.get(screen))) {
+                screen = app.equals(key) ? app.open().apply(this)
+                        : CMD.equals(app) ? new KuaYueNetworkScreen(this, key)
+                        : new DesktopUtilityScreen(this, key, app, null, ordered.size() % 4);
+                mounts.put(screen, mount);
+                if (monitor != null) monitor.initializeWindow(screen);
+            }
+            if (screen instanceof Window w) {
+                w.windowBounds().follow(window);
+                w.geometryChanged();
+            }
             if (screen instanceof DesktopUtilityScreen utility) utility.follow(window);
+            if (screen instanceof Window w && window.contains("Navigation")) {
+                var navigation = window.getCompound("Navigation");
+                if (window.contains("Buffer")) {
+                    navigation = navigation.copy();
+                    navigation.put("editor", window.getList("Buffer", Tag.TAG_STRING));
+                }
+                w.presentation(navigation, true);
+            }
             ordered.put(key, screen);
             if (window.getBoolean("Min")) minimized.add(key);
             else if (window.getBoolean("Active")) active = screen;
@@ -265,6 +300,36 @@ final class KuaYueOsSession {
         selectedDesktopShortcuts.clear();
         for (var id : tag.getList("Shortcuts", Tag.TAG_STRING))
             programs.stream().filter(p -> p.id().toString().equals(id.getAsString())).findFirst().ifPresent(selectedDesktopShortcuts::add);
+    }
+
+    void resizeWindows(Screen current) {
+        if (monitor == null) return;
+        for (var screen : List.copyOf(windows.values()))
+            if (screen != current) monitor.initializeWindow(screen);
+    }
+
+    boolean physical() { return monitor != null; }
+
+    void gameInput(Screen window, String key, int... values) {
+        if (monitor != null) monitor.gameInput(window, key, values);
+    }
+
+    void boards(CompoundTag data) {
+        for (var window : windows.values()) {
+            var id = mountOf(window);
+            if (!id.isEmpty() && window instanceof Window w && data.contains(id, Tag.TAG_COMPOUND))
+                w.board(data.getCompound(id));
+        }
+    }
+
+    String mountOf(Screen screen) {
+        var id = mounts.get(screen);
+        return id == null ? "" : id.toString();
+    }
+
+    Screen windowAt(String mount) {
+        if (mount.isEmpty()) return null;
+        return windows.values().stream().filter(s -> mount.equals(mountOf(s))).findFirst().orElse(null);
     }
 
     Screen currentScreen() {
@@ -402,7 +467,8 @@ final class KuaYueOsSession {
     }
 
     private void openNewWindow(Program app, String address, String entry) {
-        var id = app.id().withPath(windowPathPrefix(app) + ++windowSequence);
+        int suffix = monitor == null ? ++windowSequence : java.util.concurrent.ThreadLocalRandom.current().nextInt(Integer.MAX_VALUE);
+        var id = app.id().withPath(windowPathPrefix(app) + suffix);
         String title = address == null ? app.title() : KuaYueLocalPages.lookup(address).title();
         var window = new Program(id, title, app.icon(), app.order(), app.folder(), app.open());
         if (CMD.equals(app)) {

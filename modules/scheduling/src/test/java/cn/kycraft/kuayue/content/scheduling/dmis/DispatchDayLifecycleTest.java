@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import cn.kycraft.kuayue.content.scheduling.diagram.Timetable;
 import cn.kycraft.kuayue.dispatch.StationFeed;
 import cn.kycraft.kuayue.storage.ServerRacks;
-import cn.kycraft.kuayue.storage.Workstation;
 import cn.kycraft.kuayue.time.RailwayClock;
 
 
@@ -98,6 +97,7 @@ class DispatchDayLifecycleTest {
         set(desk, "stations", stations);
         set(desk, "rack", rack);
         set(desk, "pc", pc);
+        set(desk, "pages", DeskConnection.Pages.on(pc));
         set(desk, "user", "值班员");
         assertFalse(desk.wired());
         return desk;

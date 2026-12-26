@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
 import cn.kycraft.kuayue.dispatch.DmisStations;
 import cn.kycraft.kuayue.storage.VolumeFile;
 import cn.kycraft.kuayue.interlocking.design.CbiOperatorPackets.Command;
@@ -38,7 +39,10 @@ import java.util.*;
  * InterlockingHostEndpoint} via {@link Workstation#linkedEndpoints()} so the workstation software
  * works identically with a 6502 interface cabinet or a pure CBI interlocking machine.
  */
-public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
+public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder, SharedPanel.Holder {
+    private final SharedPanel panel;
+    @Override public SharedPanel panel() { return panel; }
+
     public static final ResourceLocation ID = ResourceLocation.parse("kuayue:cbi_operator");
     static final UUID VIEW_ID = new UUID(0, 41);
     static final ExternalNbtView<CompoundTag> VIEW = new ExternalNbtView<>(ID, (tag, r) -> tag);
@@ -258,6 +262,7 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private CbiOperatorMenu(Workstation computer, boolean monitorOnly) {
+        panel = new SharedPanel(computer);
         this.computer = computer;
         this.monitorOnly = monitorOnly;
         display = computer == null || monitorOnly ? null : computer.shared(Display.class, Display::new);

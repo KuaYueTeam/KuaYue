@@ -30,6 +30,41 @@ final class RouteWindow {
         choose(routes.assigned.isEmpty() ? "" : routes.assigned.keySet().iterator().next());
         f.put("desk", d.book.section);
         f.paint = this::draw;
+        f.openChild = i -> {
+            if (i < draft.size()) editStop(i);
+        };
+        f.extra = (v, restore) -> {
+            if (!restore) {
+                v.putBoolean("route.assignments", this.assignments);
+                v.putString("route.train", train);
+                v.putInt("route.selected", selected);
+                v.putInt("route.station", station);
+                int[] points = new int[draft.size() * 3];
+                for (int i = 0; i < draft.size(); i++) {
+                    var via = draft.get(i);
+                    points[3 * i] = via.row();
+                    points[3 * i + 1] = via.entrance();
+                    points[3 * i + 2] = via.exit();
+                }
+                v.putIntArray("route.via", points);
+                return;
+            }
+            int id = v.getInt("route.selected");
+            if (id != 0 && routes.paths.stream().noneMatch(r -> r.id() == id)) return;
+            int[] points = v.getIntArray("route.via");
+            if (points.length % 3 != 0) return;
+            var stops = new ArrayList<Via>();
+            for (int i = 0; i < points.length; i += 3) {
+                if (points[i] < 0 || points[i] >= d.book.sites.size()) return;
+                stops.add(new Via(points[i], points[i + 1], points[i + 2]));
+            }
+            draft.clear();
+            draft.addAll(stops);
+            selected = id;
+            train = v.getString("route.train");
+            this.assignments = v.getBoolean("route.assignments");
+            station = Math.clamp(v.getInt("route.station"), -1, draft.size() - 1);
+        };
         f.confirm =
                 () -> {
                     if (this.assignments) saveAssignment();
@@ -167,11 +202,11 @@ final class RouteWindow {
                 station,
                 i -> {
                     station = i;
-                    if (d.twice) editStop(i);
+                    if (d.twice) f.child(i);
                 });
 
         p.group("车站操作", 344, 399, 251, 50);
-        p.button("新建车站", 399, 412, 71, 28, () -> editStop(-1));
+        p.button("新建车站", 399, 412, 71, 28, () -> f.child(-1));
         p.button(
                 "删除车站",
                 492,
@@ -223,6 +258,7 @@ final class RouteWindow {
         e.confirm =
                 () -> {
                     int seq = Forms.integer(e.val("seq"), 1, draft.size() + (i < 0 ? 1 : 0));
+                    if (!d.names().contains(e.val("row"))) throw new IllegalArgumentException("请选择车站");
                     Via next =
                             new Via(
                                     d.names().indexOf(e.val("row")),

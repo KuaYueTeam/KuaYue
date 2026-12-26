@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.content.scheduling.diagram;
 
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.lattice.core.ui.SharedFrames;
+import net.minecraft.nbt.CompoundTag;
 import cn.kycraft.kuayue.storage.SoftwareReg;
 import static cn.kycraft.kuayue.content.scheduling.diagram.Timetable.*;
 
@@ -30,9 +33,13 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import java.io.*;
 import java.util.*;
 
-public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
+public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder, SharedPanel.Holder {
+    private final SharedPanel panel;
+    @Override public SharedPanel panel() { return panel; }
+
     private static final ResourceLocation ID = ResourceLocation.parse("kuayue:timetable");
-    private static final int PART = 24000;
+    private static final int PART = SharedFrames.PART;
+    private final SharedFrames.Receiver frames = new SharedFrames.Receiver(2 << 20, 4L << 20);
     private final Workstation pc;
     private final DiagramFile file;
     private final Upload upload = new Upload();
@@ -42,6 +49,7 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
     private long revision;
 
     private DiagramMenu(Workstation pc) {
+        panel = new SharedPanel(pc);
         this.pc = pc;
         file = pc == null ? null : pc.shared(DiagramFile.class, () -> new DiagramFile(pc));
     }
@@ -71,7 +79,7 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
                                                     LDMenuTypes.PLAYER_UI.get(), id, inv, holder),
                                     Component.literal("列车运行图编制")),
                             buf -> buf.writeResourceLocation(ID))
-                    .ifPresent(id -> PacketDistributor.sendToPlayer(p, holder.view(id, data, "")));
+                    .ifPresent(id -> holder.sendView(p, id, data, ""));
         } catch (IOException e) {
             throw new IllegalArgumentException("读取运行图失败 " + e.getMessage());
         }
@@ -84,8 +92,13 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     @Override
     public ModularUI createUI(Player p) {
-        return ClientUiHooks.create(
+        var ui = ClientUiHooks.create(
                 this, p, () -> ModularUI.of(UI.of(new UIElement(), List.of(), size -> size), p));
+        if (pc == null) ui.ui.rootElement.addEventListener(
+                com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.TICK, e -> {
+                    if (frames.expire()) interrupted();
+                });
+        return ui;
     }
 
     record Write(int id, long revision, boolean edit, boolean first, boolean last, byte[] data)
@@ -97,7 +110,7 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
         }
     }
 
-    private record View(int id, long revision, boolean modified, byte[] bytes, String error) implements CustomPacketPayload {
+    private record View(int id, CompoundTag part) implements CustomPacketPayload {
         static final Type<View> TYPE = new Type<>(ID.withSuffix("_view"));
 
         public Type<View> type() {
@@ -148,30 +161,34 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
                 StreamCodec.of(
                         (b, r) -> {
                             b.writeVarInt(r.id);
-                            b.writeVarLong(r.revision);
-                            b.writeBoolean(r.modified);
-                            b.writeByteArray(r.bytes);
-                            b.writeUtf(r.error);
+                            b.writeNbt(r.part);
                         },
-                        b ->
-                                new View(
-                                        b.readVarInt(),
-                                        b.readVarLong(),
-                                        b.readBoolean(),
-                                        b.readByteArray(DiagramFile.MAX),
-                                        b.readUtf())),
-                (r, c) ->
-                        c.enqueueWork(
-                                () -> {
-                                    var h = current(c.player(), r.id);
-                                    if (h == null) return;
-                                    h.revision = r.revision;
-                                    h.modified = r.modified;
-                                    if (r.bytes.length != 0)
-                                        h.workspace = DiagramFile.decode(r.bytes);
-                                    h.pending = false;
-                                    h.error = r.error;
-                                }));
+                        b -> new View(b.readVarInt(), b.readNbt())),
+                (r, c) -> c.enqueueWork(() -> {
+                    var menu = current(c.player(), r.id);
+                    if (menu != null) menu.receive(r.part);
+                }));
+    }
+
+    private void receive(CompoundTag part) {
+        try {
+            var tag = frames.accept(part);
+            if (tag == null || tag.getLong("Revision") < revision) return;
+            var bytes = tag.getByteArray("Diagram");
+            var next = bytes.length == 0 ? workspace : DiagramFile.decode(bytes);
+            revision = tag.getLong("Revision");
+            modified = tag.getBoolean("Modified");
+            workspace = next;
+            pending = false;
+            error = tag.getString("Error");
+        } catch (IOException | IllegalArgumentException invalid) {
+            interrupted();
+        }
+    }
+
+    private void interrupted() {
+        pending = false;
+        error = "运行图传输中断，请重新打开";
     }
 
     /** Rebuild the shared working diagram without publishing a disk file. */
@@ -213,8 +230,13 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
         }
     }
 
-    private View view(int id, byte[] reply, String message) {
-        return new View(id, file.revision(), file.modified(), reply, message);
+    private void sendView(ServerPlayer player, int id, byte[] reply, String message) {
+        var tag = new CompoundTag();
+        tag.putLong("Revision", file.revision());
+        tag.putBoolean("Modified", file.modified());
+        tag.putByteArray("Diagram", reply);
+        tag.putString("Error", message);
+        SharedFrames.encode(tag).send(part -> PacketDistributor.sendToPlayer(player, new View(id, part)));
     }
 
     /** Per-menu upload. A closed or replaced menu cannot complete another menu's partial file. */
@@ -260,13 +282,13 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
                 int id = other.containerMenu.containerId;
                 var viewer = current(other, id);
                 if (viewer != null && viewer.file == file)
-                    PacketDistributor.sendToPlayer(other, view(id, reply, ""));
+                    sendView(other, id, reply, "");
             }
         } catch (IOException | RuntimeException e) {
             reply = file.view();
             message = "未保存 · " + (e.getMessage() == null ? "运行图输入无效" : e.getMessage());
             p.sendSystemMessage(Component.literal(message));
         }
-        PacketDistributor.sendToPlayer(p, view(cmd.id, reply, message));
+        sendView(p, cmd.id, reply, message);
     }
 }

@@ -21,7 +21,9 @@ public record Conflict(
         DEPARTURE("出发追踪"),
         ARRIVAL("到达追踪"),
         PASS("区间追越"),
-        WORK("施工天窗");
+        WORK("施工天窗"),
+        /** Positive overlap in railway seconds on one measured station-to-station track. */
+        OPPOSING("区间相向");
         public final String label;
 
         Kind(String label) {
@@ -37,7 +39,10 @@ public record Conflict(
 
     private record SectionKey(int route, int row) implements Resource {}
 
-    private record Slot(Position at, int start, int end, boolean up, boolean visible) {}
+    // The survey orders station rows by increasing mileage, independent of normal running direction.
+    private record MeasuredSection(UUID path, UUID low, UUID high) implements Resource {}
+
+    private record Slot(Position at, int start, int end, boolean up, boolean visible, SectionKey section) {}
 
     private static final Comparator<Conflict> ORDER = Comparator.comparingInt(Conflict::time)
             .thenComparing(Conflict::kind).thenComparingInt(c -> c.first.entry.requestIndex())
@@ -50,10 +55,21 @@ public record Conflict(
         return List.copyOf(list);
     }
 
-    /** No full list or sort for a publication gate. */
+    /** Stop at the first conflict without building the full list. */
     public static Conflict first(Result page) {
+        return first(page, c -> true);
+    }
+
+    /** Opposing runs go to dispatcher review at issue time. Other publication checks still apply. */
+    public static Conflict firstPublicationBlocker(Result page) {
+        return first(page, c -> c.kind() != Kind.OPPOSING);
+    }
+
+    private static Conflict first(Result page, java.util.function.Predicate<Conflict> matches) {
         var found = new Conflict[1];
-        scan(page, c -> found[0] = c, () -> found[0] != null);
+        scan(page, c -> {
+            if (found[0] == null && matches.test(c)) found[0] = c;
+        }, () -> found[0] != null);
         return found[0];
     }
 
@@ -106,7 +122,7 @@ public record Conflict(
     private static void scan(Result page, java.util.function.Consumer<Conflict> list,
             java.util.function.BooleanSupplier done) {
         if (page.runs().isEmpty()) return;
-        var usage = new LinkedHashMap<Resource, List<Slot>>();
+        var usage = new Usage(page.routes());
         var job = page.job();
         int base = page.windowDay();
         // Outside-page services may conflict with a visible train even when only the
@@ -147,21 +163,37 @@ public record Conflict(
             }
         }
         for (var r : page.runs()) add(usage, page, r, true);
-        scanUsage(usage, job, base, list, done);
+        usage.inspect(job, base, list, done);
     }
 
     /** Actual desk order and times may differ from the original request and its stock model. */
     public static final class Usage {
         private final Map<Resource, List<Slot>> slots = new LinkedHashMap<>();
+        private final Map<SectionKey, MeasuredSection> measured = new HashMap<>();
+
+        /** Index the same survey identities for the editor and the adjusted dispatch plan. */
+        public Usage(List<Route> routes) {
+            for (int route = 0; route < routes.size(); route++) {
+                var line = routes.get(route).line();
+                if (line.path() == null) continue;
+                for (int row = 0; row < line.sections().size(); row++)
+                    measured.put(new SectionKey(route, row), new MeasuredSection(line.path().id(),
+                            line.stations().get(row).id(), line.stations().get(row + 1).id()));
+            }
+        }
 
         public void platform(UUID station, UUID track, Position at, int arrival, int departure, boolean selected) {
             slots.computeIfAbsent(new Platform(station, track), unused -> new ArrayList<>())
-                    .add(new Slot(at, arrival, departure, false, selected));
+                    .add(new Slot(at, arrival, departure, false, selected, null));
         }
 
         public void section(int route, int row, Position at, int departure, int arrival, boolean up, boolean selected) {
-            slots.computeIfAbsent(new SectionKey(route, row), unused -> new ArrayList<>())
-                    .add(new Slot(at, departure, arrival, up, selected));
+            var section = new SectionKey(route, row);
+            var physical = measured.get(section);
+            // A worksheet without a physical path may combine two independent directions.
+            Resource resource = physical == null ? section : physical;
+            slots.computeIfAbsent(resource, unused -> new ArrayList<>())
+                    .add(new Slot(at, departure, arrival, up, selected, section));
         }
 
         public void inspect(Job job, int base, java.util.function.Consumer<Conflict> report,
@@ -181,8 +213,8 @@ public record Conflict(
             boolean station = item.getKey() instanceof Platform;
             for (int i = 0; i < slots.size(); i++) {
                 var a = slots.get(i);
-                if (a.visible && item.getKey() instanceof SectionKey section)
-                    windows(list, job.works(), base, weekday, section, a);
+                if (a.visible && a.section != null)
+                    windows(list, job.works(), base, weekday, a.section, a);
                 if (done.getAsBoolean()) return;
                 int end =
                         station
@@ -214,6 +246,11 @@ public record Conflict(
                                 b.end,
                                 b.end - a.end,
                                 rules.arrivalGap());
+                    } else if (item.getKey() instanceof MeasuredSection) {
+                        // [departure, arrival) permits entering at the instant the other run clears.
+                        int overlap = Math.min(a.end, b.end) - b.start;
+                        if (overlap > 0)
+                            list.accept(new Conflict(Kind.OPPOSING, a.at, b.at, -1, b.start, overlap, 0));
                     }
                 }
             }
@@ -261,23 +298,19 @@ public record Conflict(
     }
 
     private static void add(
-            Map<Resource, List<Slot>> usage, Result page, Run run, boolean visible) {
+            Usage usage, Result page, Run run, boolean visible) {
         var request = page.request(run);
         var calls = run.calls();
         for (int i = 0; i < calls.size(); i++) {
             var here = calls.get(i);
             var at = new Position(run.entry(), i);
             var station = request.station(page.routes(), i);
-            usage.computeIfAbsent(
-                            new Platform(station.id(), station.tracks().get(here.track()).id()),
-                            k -> new ArrayList<>())
-                    .add(new Slot(at, here.arrival(), here.departure(), false, visible));
+            usage.platform(station.id(), station.tracks().get(here.track()).id(), at,
+                    here.arrival(), here.departure(), visible);
             if (i + 1 == calls.size()) continue;
-            var next = calls.get(i + 1);
             var leg = request.legs().get(i);
-            usage.computeIfAbsent(
-                            new SectionKey(leg.route(), leg.section()), k -> new ArrayList<>())
-                    .add(new Slot(at, here.departure(), next.arrival(), leg.up(), visible));
+            usage.section(leg.route(), leg.section(), at, here.departure(), calls.get(i + 1).arrival(),
+                    leg.up(), visible);
         }
     }
 }

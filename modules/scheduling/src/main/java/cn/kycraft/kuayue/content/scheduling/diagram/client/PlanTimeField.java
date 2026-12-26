@@ -26,6 +26,20 @@ final class PlanTimeField {
         seconds = railwaySeconds;
     }
 
+    int[] cursor() {
+        return new int[]{part, first, beforePair, advanced ? 1 : 0, selectAll ? 1 : 0};
+    }
+
+    void cursor(int[] value) {
+        if (value.length != 5 || value[0] < 0 || value[0] >= (duration ? 5 : 3)
+                || value[1] < -1 || value[1] > 9 || value[2] < 0 || value[2] > Interval.MAX) return;
+        part = value[0];
+        first = value[1];
+        beforePair = value[2];
+        advanced = value[3] != 0;
+        selectAll = value[4] != 0;
+    }
+
     void enter() {
         select(duration ? REAL : 0);
     }

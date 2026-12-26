@@ -170,15 +170,59 @@ class TrainPlannerTest {
     }
 
     @Test
-    void oppositeDeparturesOnIdenticalRailsDoNotTriggerAnIntervalConflict() throws Exception {
+    void opposingRunsShareTheMeasuredIntervalEvenWhenTheScheduledPrimaryChanges() throws Exception {
         var line = SurveyLines.read(DiagramAtlas.singleTrack()).getFirst();
         var stops = List.of(new Stop(0, 0, 0), new Stop(1, 0, 0));
         var down = train("K1", 0, stops);
         var up = train("K2", 0, stops.reversed());
-        var r = TrainPlanner.plan("test", line, new Job("2026-12-31", RULES, List.of(down, up)));
-        assertEquals(2, r.runs().size());
-        assertTrue(r.runs().stream().allMatch(run -> run.calls().getFirst().departure() == 0));
-        assertTrue(r.conflicts().isEmpty());
+        for (var primary : Primary.values()) {
+            var routes = List.of(new Route("test", line, primary));
+            var r = TrainPlanner.plan(routes, new Job("2026-12-31", RULES, List.of(down, up)));
+            assertTrue(r.runs().stream().allMatch(run -> run.calls().getFirst().departure() == 0));
+            var conflict = assertSingleOpposing(r);
+            assertEquals(0, conflict.time());
+            int duration = r.runs().getFirst().calls().getLast().arrival();
+            assertEquals(duration, conflict.actual());
+            var later = train("K2", duration, stops.reversed());
+            var meet = TrainPlanner.plan(routes, new Job("2026-12-31", RULES, List.of(down, later)));
+            assertTrue(meet.conflicts().stream().noneMatch(c -> c.kind() == conflict.kind()));
+        }
+    }
+
+    private static Conflict assertSingleOpposing(Result result) {
+        var opposing = result.conflicts().stream().filter(c -> c.kind() == Conflict.Kind.OPPOSING).toList();
+        assertEquals(1, opposing.size());
+        var c = opposing.getFirst();
+        assertNotNull(c.second());
+        assertNotEquals(c.first().entry(), c.second().entry());
+        assertTrue(new Conflict.Index(result).at(c.second()).contains(c));
+        return c;
+    }
+
+    @Test
+    void opposingCheckUsesThePhysicalLineAndActualOverlapAcrossMidnight() throws Exception {
+        var line = SurveyLines.read(DiagramAtlas.singleTrack()).getFirst();
+        var a = new Route("甲图", line);
+        var b = new Route("乙图", new Line(line.id(), line.name(), line.stations(), line.sections(),
+                new PhysicalPath(UUID.randomUUID(), Primary.BOTH)));
+        var stops = List.of(new Stop(0, 0, 0), new Stop(1, 0, 0));
+        var first = train("K1", DAY_SECONDS - 60, stops);
+        var second = train("K2", DAY_SECONDS + 60, stops.reversed()).onRoute(1);
+        var job = new Job("2026-12-31", RULES, List.of(first, second));
+        assertTrue(TrainPlanner.plan(List.of(a, b), job).conflicts().isEmpty());
+        var same = TrainPlanner.plan(List.of(a, new Route("另一扫描件", line)), job);
+        var conflict = assertSingleOpposing(same);
+        assertEquals(DAY_SECONDS + 60, conflict.time());
+        assertEquals(same.runs().getFirst().calls().getLast().arrival() - conflict.time(), conflict.actual());
+        assertNull(Conflict.firstPublicationBlocker(same));
+
+        // A later possession on the second entry must survive grouping and the advisory.
+        var work = new WorkWindow(0, 1, WorkWindow.Side.UP, 120, new Interval(60), 0, List.of(1), null, 1);
+        var closed = TrainPlanner.plan(same.routes(), job.withWorks(List.of(work)));
+        assertEquals(List.of(Conflict.Kind.OPPOSING, Conflict.Kind.WORK),
+                closed.conflicts().stream().map(Conflict::kind).toList());
+        assertEquals(Conflict.Kind.OPPOSING, Conflict.first(closed).kind());
+        assertEquals(Conflict.Kind.WORK, Conflict.firstPublicationBlocker(closed).kind());
     }
 
     @Test

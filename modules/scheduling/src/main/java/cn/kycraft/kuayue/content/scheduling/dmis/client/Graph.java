@@ -7,6 +7,8 @@ import cn.kycraft.kuayue.client.ui.DeskPaint;
 import cn.kycraft.kuayue.content.scheduling.dmis.*;
 import cn.kycraft.kuayue.content.scheduling.dmis.DispatchPlan.*;
 
+import net.minecraft.nbt.CompoundTag;
+
 import java.util.*;
 
 /** Diagram view. Mouse picks, ink and drag previews all use the same time/row transform. */
@@ -23,6 +25,9 @@ final class Graph {
     int direction = 2, kind = 2, blue, red;
     boolean mouseReport;
     Train selected, draft, editing;
+    private int prefix;
+    private static final Set<String> TOOLS = Set.of("区间封锁", "区间慢行", "电网检修", "区间变更闭塞方式",
+            "区间作业(前行)", "区间作业(折返)", "轻型车辆", "站内封锁", "站内缓行", "站内天窗修", "图表注解", "记事注解");
     Mark extending;
     private final List<Caption> captions = new ArrayList<>();
 
@@ -44,19 +49,23 @@ final class Graph {
     }
 
     void bind(boolean initial) {
-        int index = selected == null ? -1 : d.book.trains.indexOf(selected);
-        if (index < 0) {
-            String key = selected == null ? "" : selected.runKey;
-            clear();
-            if (!key.isBlank())
-                selected =
-                        d.book.trains.stream()
-                                .filter(x -> key.equals(x.runKey))
-                                .findFirst()
-                                .orElse(null);
+        if (!initial) {
+            // The dispatcher receives new reports while drawing. Rebind references, not the editor.
+            if (selected != null && !d.book.trains.contains(selected))
+                select(selected.runKey, selectedCall(), idx);
+            if (editing != null && !d.book.trains.contains(editing)) {
+                var view = new CompoundTag();
+                new ChartDrawing(draft, editing, prefix).write(view);
+                restoreDrawing(view);
+            }
+            if (mark != null && !d.book.marks.contains(mark)) {
+                mark = null;
+                extending = null;
+            }
+            return;
         }
-        if (selected != null) idx = Math.min(idx, selected.calls.size() - 1);
-        if (!initial) return;
+        clear();
+        expanded.clear();
         rows = new int[d.rows().size()];
         offsets = new int[rows.length];
         if (d.book.online()) {
@@ -65,6 +74,77 @@ final class Graph {
             red = blue + 180;
             basic = d.menu.network.basic == null ? List.of() : d.menu.network.basic.trains;
         }
+    }
+
+    private String selectedCall() {
+        return selected != null && idx >= 0 && idx < selected.calls.size() ? point().key : "";
+    }
+
+    private void select(String run, String call, int fallback) {
+        Train train = ChartDrawing.service(d.book, run);
+        int index = ChartDrawing.index(train, call, fallback);
+        selected = index < 0 ? null : train;
+        idx = Math.max(0, index);
+    }
+
+    private void restoreDrawing(CompoundTag view) {
+        var drawing = ChartDrawing.read(view, d.book);
+        draft = drawing == null ? null : drawing.draft();
+        editing = drawing == null ? null : drawing.editing();
+        prefix = drawing == null ? 0 : drawing.prefix();
+        if (editing != null) idx = prefix - 1;
+    }
+
+    void presentation(CompoundTag v, boolean restore) {
+        if (!restore) {
+            v.putString("run", selected == null ? "" : selected.runKey);
+            v.putInt("call", idx);
+            v.putString("callKey", selectedCall());
+            v.putString("chart.adjustEnd", selected != null && adjustEnd > idx && adjustEnd < selected.calls.size()
+                    ? selected.calls.get(adjustEnd).key : "");
+            v.putIntArray("chart.expanded", expanded.stream().mapToInt(Integer::intValue).sorted().toArray());
+            v.putInt("chart.blue", blue);
+            v.putInt("chart.red", red);
+            v.putBoolean("chart.report", mouseReport);
+            v.putString("chart.tool", tool);
+            v.putInt("chart.start", start);
+            v.putInt("chart.row", startRow);
+            v.putString("chart.mark", mark == null ? "" : mark.type);
+            v.putIntArray("chart.range", mark == null ? new int[0]
+                    : new int[]{d.book.marks.indexOf(mark), mark.row, mark.from, mark.to});
+            v.putBoolean("chart.extend", extending != null);
+            new ChartDrawing(draft, editing, prefix).write(v);
+            return;
+        }
+        if (draggingPoint) return;
+        select(v.getString("run"), v.getString("callKey"), v.getInt("call"));
+        adjustEnd = ChartDrawing.index(selected, v.getString("chart.adjustEnd"), -1);
+        expanded.clear();
+        for (int row : v.getIntArray("chart.expanded"))
+            if (row >= 0 && row < rows.length) expanded.add(row);
+        blue = Math.clamp(v.getInt("chart.blue"), -LIMIT, LIMIT - 1);
+        red = Math.clamp(v.getInt("chart.red"), blue + 1, LIMIT);
+        mouseReport = v.getBoolean("chart.report");
+        tool = TOOLS.contains(v.getString("chart.tool")) ? v.getString("chart.tool") : "";
+        startRow = v.getInt("chart.row");
+        start = tool.isEmpty() || startRow < 0 || startRow >= rows.length
+                ? -1 : Math.clamp(v.getInt("chart.start"), -1, LIMIT);
+        mark = findMark(v.getString("chart.mark"), v.getIntArray("chart.range"));
+        extending = v.getBoolean("chart.extend") && d.book.marks.contains(mark) ? mark : null;
+        restoreDrawing(v);
+    }
+
+    private Mark findMark(String type, int[] range) {
+        if (!TOOLS.contains(type) || range.length != 4 || range[1] < 0 || range[1] >= rows.length
+                || range[2] < 0 || range[2] > range[3] || range[3] > LIMIT) return null;
+        if (range[0] == -1) {
+            if (mark != null && !d.book.marks.contains(mark) && mark.type.equals(type)
+                    && mark.row == range[1] && mark.from == range[2] && mark.to == range[3]) return mark;
+            return new Mark(type, range[1], range[2], range[3], type);
+        }
+        if (range[0] < 0 || range[0] >= d.book.marks.size()) return null;
+        var m = d.book.marks.get(range[0]);
+        return m.type.equals(type) && m.row == range[1] && m.from == range[2] && m.to == range[3] ? m : null;
     }
 
     int minTime() {
@@ -130,11 +210,11 @@ final class Graph {
     }
 
     void clear() {
+        escape();
         selected = null;
         idx = 0;
         mark = null;
         adjustEnd = -1;
-        escape();
     }
 
     boolean escape() {
@@ -762,18 +842,8 @@ final class Graph {
                             && (nearest == null || Math.abs(a - mx) < 3 || Math.abs(b - mx) < 3)) {
                 mark = m;
                 selected = null;
-                if (d.button == 1) {
-                    String type =
-                            m.type.equals("站内封锁")
-                                    ? "站内股道封锁"
-                                    : m.type.equals("区间慢行") ? "区间缓行" : m.type;
-                    String cancel = type.endsWith("封锁") ? type.replace("封锁", "开通") : type + "取消";
-                    d.menus.context(
-                            m.annotation()
-                                    ? "删除|属性"
-                                    : "删除|属性|延长画线||下发" + type + "命令|下发" + cancel + "命令",
-                            213);
-                } else if (d.twice) d.forms.mark(m);
+                if (d.button == 1) d.menus.mark(m, p.mx, p.my);
+                else if (d.twice) d.forms.mark(m);
                 return;
             }
         }
@@ -786,7 +856,7 @@ final class Graph {
         else choose(nearest, index);
         var c = point();
         if (d.button == 1) {
-            d.menus.train(c.arr == c.dep);
+            d.menus.train(c.arr == c.dep, p.mx, p.my);
             return;
         }
         if (mouseReport) {
@@ -891,6 +961,12 @@ final class Graph {
             return true;
         }
         if (name.equals("删除线") && mark != null) name = "删除";
+        if (TOOLS.contains(name)) {
+            escape();
+            tool = name;
+            mark = null;
+            return true;
+        }
         switch (name) {
             case "还原", "最大化" -> {
                 if (d.minimized) d.minimized = false;
@@ -950,22 +1026,6 @@ final class Graph {
                         c.actualDeparture ? "" : d.book.moment(c.dep));
             }
             case "撤销删除" -> d.menu.command("undo_delete");
-            case "区间封锁",
-                    "区间慢行",
-                    "电网检修",
-                    "区间变更闭塞方式",
-                    "区间作业(前行)",
-                    "区间作业(折返)",
-                    "轻型车辆",
-                    "站内封锁",
-                    "站内缓行",
-                    "站内天窗修",
-                    "图表注解",
-                    "记事注解" -> {
-                escape();
-                tool = name;
-                mark = null;
-            }
             case "属性" -> d.forms.mark(mark);
             case "删除" -> {
                 d.book.marks.remove(mark);
@@ -1020,11 +1080,9 @@ final class Graph {
             }
             case "继续画线" -> {
                 editing = require();
-                draft =
-                        PlanFile.decode(PlanFile.encode(d.book))
-                                .trains
-                                .get(d.book.trains.indexOf(editing));
-                draft.calls.subList(idx + 1, draft.calls.size()).clear();
+                prefix = idx + 1;
+                draft = PlanFile.copy(editing);
+                draft.calls.subList(prefix, draft.calls.size()).clear();
                 selected = null;
             }
             case "区间停车", "机外停车", "取消区间/机外停车" -> {

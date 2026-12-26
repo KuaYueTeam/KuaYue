@@ -13,7 +13,7 @@ import java.util.*;
 public final class LkjWorkspaceCodec {
     public static CompoundTag writeRequest(LkjWorkspace.Request request) {
         var tag = new CompoundTag();
-        tag.putLong("sequence", request.sequence());
+        tag.putLong("request", request.requestId());
         tag.putLong("revision", request.revision());
         if (request.record() != null) {
             var change = new CompoundTag();
@@ -54,7 +54,7 @@ public final class LkjWorkspaceCodec {
         if (values.size() > 1024)
             throw new IllegalArgumentException("Too many workspace arguments");
         return new LkjWorkspace.Request(
-                tag.getLong("sequence"),
+                tag.getLong("request"),
                 tag.getLong("revision"),
                 LkjWorkspace.Operation.valueOf(tag.getString("operation")),
                 tag.hasUUID("route") ? tag.getUUID("route") : null,

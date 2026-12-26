@@ -19,7 +19,6 @@ public final class EquipmentLayout {
                 new cn.kycraft.kuayue.client.ui.SupersampledPanel("equipment")
                         .layout(l -> l.width(540).height(330));
         root.setFocusable(true);
-        long[] request = {0};
         String[] number = {""};
         int[] page = {0};
         java.util.function.BiConsumer<EquipmentPackets.Slot, Boolean> exchange =
@@ -30,7 +29,7 @@ public final class EquipmentLayout {
                                         operate ? "operate" : "slot",
                                         slot.slot(),
                                         slot.device(),
-                                        ++request[0]));
+                                        cn.kycraft.lattice.core.ui.SharedAttachment.requestKey()));
         java.util.function.Consumer<String> send =
                 a ->
                         PacketDistributor.sendToServer(
@@ -39,7 +38,7 @@ public final class EquipmentLayout {
                                         a,
                                         -1,
                                         null,
-                                        ++request[0]));
+                                        cn.kycraft.lattice.core.ui.SharedAttachment.requestKey()));
         root.style(
                 s ->
                         s.backgroundTexture(

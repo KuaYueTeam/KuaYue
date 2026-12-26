@@ -68,8 +68,8 @@ final class CompilerLayout {
     private int route = 0, treeOffset;
     private UUID routeId, journeyId;
     private Kind activeKind;
-    private boolean checkPending, importPending, importSubmitted;
-    private String localStatus = "", lastError = "";
+    private long renderedOperation = -1;
+    private String localStatus = "";
     private boolean down, invalid;
     private String searchKind = I18n.get("screen.kuayue.compiler.track_gradient");
 
@@ -90,6 +90,42 @@ final class CompilerLayout {
     }
 
     UI build() {
+        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(net.minecraft.client.Minecraft.getInstance().player, root, () -> workspace.view != null && !recordRequest.pending(), () -> {
+            var v = new net.minecraft.nbt.CompoundTag();
+            v.putString("journey", journeyId == null ? "" : journeyId.toString());
+            v.putBoolean("down", down);
+            v.putInt("kind", activeKind == null ? -1 : activeKind.ordinal());
+            v.putInt("row", table.selected());
+            v.putInt("offset", table.offset());
+            v.putInt("tree", treeOffset);
+            var folds = new net.minecraft.nbt.ListTag();
+            collapsed.stream().sorted().forEach(id -> folds.add(net.minecraft.nbt.StringTag.valueOf(id.toString())));
+            v.put("collapsed", folds);
+            return v;
+        }, v -> {
+            String target = v.getString("journey");
+            if (!target.isEmpty() && (!target.equals(String.valueOf(journeyId)) || down != v.getBoolean("down")))
+                project().journeys().stream().filter(j -> j.id().toString().equals(target)).findFirst()
+                        .ifPresent(j -> selectJourney(j.id(), v.getBoolean("down")));
+            int kind = v.getInt("kind");
+            Kind next = kind < 0 || kind >= Kind.values().length ? null : Kind.values()[kind];
+            if (next != null && !Set.of(Kind.LIMIT, Kind.STATION, Kind.SIGNAL, Kind.CURVE).contains(next)) return;
+            if (next != activeKind) {
+                activeKind = next;
+                table.clearSelection();
+            }
+            int i = v.getInt("row");
+            if (i != table.selected()) {
+                if (i < 0) table.clearSelection();
+                else if (i < rows().size()) selectRow(i);
+            }
+            table.offset(v.getInt("offset"));
+            treeOffset = Math.clamp(v.getInt("tree"), 0, Math.max(0, treeLines().size() - 38));
+            var ids = new HashSet<String>();
+            for (var entry : v.getList("collapsed", net.minecraft.nbt.Tag.TAG_STRING)) ids.add(entry.getAsString());
+            collapsed.clear();
+            for (var j : project().journeys()) if (ids.contains(j.id().toString())) collapsed.add(j.id());
+        });
         root.layout(l -> l.widthPercent(100).heightPercent(100));
         desktop.setId("lkj_compiler");
         at(root, desktop, 0, 0, WIDTH, HEIGHT);
@@ -1271,8 +1307,6 @@ final class CompilerLayout {
     private void send(LkjWorkspace.Operation op, UUID target, String... values) {
         if (recordRequest.pending()) return;
         localStatus = "";
-        boolean prevCheck = checkPending;
-        boolean prevImport = importSubmitted;
         try {
             if (op == EDIT || op == DELETE || op == UNDO) {
                 if (recordRequest.submit(() -> workspace.action(op, target, values))) {
@@ -1282,12 +1316,8 @@ final class CompilerLayout {
                 }
                 return;
             }
-            if (op == CHECK) checkPending = true;
-            if (op == IMPORT) importSubmitted = true;
             workspace.action(op, target, values);
         } catch (IllegalArgumentException invalid) {
-            checkPending = prevCheck;
-            importSubmitted = prevImport;
             localStatus = LkjWorkspace.failureText(invalid).getString();
         }
     }
@@ -1609,7 +1639,6 @@ final class CompilerLayout {
     }
 
     private void beginImport() {
-        importPending = true;
         send(IMPORT_OPTIONS, null);
     }
 
@@ -3144,20 +3173,22 @@ final class CompilerLayout {
     }
 
     void refresh() {
-        if (workspace.view != null && recordRequest.accept(workspace.view.sequence())) {
+        if (workspace.view != null && recordRequest.accept(workspace.completed())) {
             localStatus = "";
             properties.setDisplay(true);
         }
-        String state = status();
-        if (checkPending) {
-            checkPending = false;
-            message(I18n.get("screen.kuayue.compiler.validation_results"), state);
+        if (workspace.view != null) {
+            if (workspace.dismissed()) dialogs.hideResult();
+            if (renderedOperation == workspace.view.sequence()) return;
+            renderedOperation = workspace.view.sequence();
+            dialogs.hideResult();
         }
         boolean failed = workspace.view != null && workspace.view.failed();
         var operation = workspace.view == null ? null : workspace.view.operation();
-        if (failed && !state.equals(lastError)) {
-            lastError = state;
-            message(I18n.get("screen.kuayue.compiler.operation_result"), state);
+        if (!workspace.dismissed() && (failed || operation == CHECK)) {
+            message(I18n.get(failed ? "screen.kuayue.compiler.operation_result"
+                    : "screen.kuayue.compiler.validation_results"), workspace.view.status().getString());
+            dialogs.shareResult(workspace::dismiss);
         }
         if (!failed
                 && (operation == EDIT
@@ -3176,12 +3207,9 @@ final class CompilerLayout {
                     12,
                     SHADOW);
         }
-        if (importSubmitted) {
-            importSubmitted = false;
-            if (!failed && operation == IMPORT && !project().journeys().isEmpty())
+        if (!failed && operation == IMPORT && !project().journeys().isEmpty())
                 selectJourney(project().journeys().reversed().stream().filter(j -> !j.reverse())
                         .findFirst().orElseThrow().id(), false);
-        }
         if (project().journeys().isEmpty()) {
             routeId = null;
             journeyId = null;
@@ -3216,9 +3244,9 @@ final class CompilerLayout {
                                 routeField.setValue("" + route, false);
                             });
         }
-        if (importPending) {
-            importPending = false;
-            if (!failed) importDialog(new ImportDraft());
+        if (!failed && operation == IMPORT_OPTIONS && !workspace.dismissed()) {
+            importDialog(new ImportDraft());
+            dialogs.shareResult(workspace::dismiss);
         }
         table.offset(table.offset());
     }

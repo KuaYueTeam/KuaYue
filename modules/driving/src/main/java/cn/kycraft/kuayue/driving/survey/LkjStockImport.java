@@ -29,8 +29,13 @@ final class LkjStockImport {
             var mainExit = StockMeasurements.directionalGate(doc.map(), source.path(), SurveyRails.SignalKind.EXIT);
             int stockNumber = 0;
             for (var stock : doc.stocks()) {
+                if (!stock.hasUsablePath()
+                        && source.waypoints().stream().anyMatch(w -> stock.id().equals(w.stockId())))
+                    throw new IllegalArgumentException(doc.name() + " " + stock.name() + "道待重绑，请核对正线经由");
                 if (!sameComponent(doc.map(), source.path(), stock.path())) continue;
+                // Keep the stock's fallback number reserved while the surveyor rebinds it.
                 stockNumber++;
+                if (!stock.hasUsablePath()) continue;
                 boolean onMain = StockMeasurements.containsStock(source.path(), stock.path());
                 var stockPath = onMain ? source.path() : stockPath(part, stock);
                 var exit = StockMeasurements.stockExit(doc.map(), stockPath, stock.path());
@@ -143,7 +148,7 @@ final class LkjStockImport {
     }
 
     private static boolean sameComponent(SurveyRails map, List<Leg> main, List<Leg> stock) {
-        if (stock.isEmpty()) return true; // registered but not yet located: retain a diagnostic record
+        if (stock.isEmpty()) return true; // unlocated stocks still reserve their ordinal
         var components = map.components();
         var mainRail = map.rails.stream().filter(r -> r.edge().equals(main.getFirst().edge())).findFirst().orElse(null);
         var stockRail = map.rails.stream().filter(r -> r.edge().equals(stock.getFirst().edge())).findFirst().orElse(null);

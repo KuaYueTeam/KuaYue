@@ -19,6 +19,102 @@ final class PlanForm {
     private final TimetableDesk desk;
     private final DeskPaint p;
     private final String title;
+    String shared = "";
+
+    int target() { return edit; }
+
+    // The stock editor can be opened from an unsaved train and then open a detail
+    // dialog. Carry both parent drafts so Back works even after a late join.
+    void capture(net.minecraft.nbt.CompoundTag view) {
+        view.putInt("form.target", edit);
+        presentation(view, false);
+        PlanForm library = stocks != null ? this : parent != null && parent.stocks != null ? parent : null;
+        if (library == null) return;
+        library.stocks.presentation(view, false);
+        var train = library.parent;
+        view.putInt("stock.train", train == null ? -2 : train.edit);
+        if (train != null) {
+            var draft = new net.minecraft.nbt.CompoundTag();
+            train.presentation(draft, false);
+            for (var key : draft.getAllKeys()) view.put("parent." + key, draft.get(key));
+        }
+    }
+
+    static PlanForm restoreStocks(TimetableDesk desk, net.minecraft.nbt.CompoundTag view) {
+        int edit = view.getInt("stock.train");
+        PlanForm train = null;
+        if (edit != -2) {
+            if (desk.job == null || desk.routes.isEmpty() || edit < -1 || edit >= desk.job.trains().size()) return null;
+            train = train(desk, edit);
+            var draft = new net.minecraft.nbt.CompoundTag();
+            for (var key : view.getAllKeys())
+                if (key.startsWith("parent.")) draft.put(key.substring(7), view.get(key));
+            train.presentation(draft, true);
+        }
+        var library = stocks(desk, train);
+        library.stocks.presentation(view, true);
+        String type = view.getString("form");
+        if (type.equals("stocks")) return library;
+        boolean adding = type.equals("stock.add");
+        if (!adding && library.stocks.selected() == null) return library;
+        var detail = library.detail(adding, adding ? null : library.stocks.selected());
+        detail.presentation(view, true);
+        return detail;
+    }
+
+    void presentation(net.minecraft.nbt.CompoundTag tag, boolean restore) {
+        if (!restore) {
+            tag.putString("form.focus", focus);
+            tag.putIntArray("form.choice", choices == null ? pendingChoice : choices.position(comboX, comboY));
+            tag.putBoolean("form.replace", replace);
+            tag.putInt("form.focusedRow", focusedRow);
+            if (times.containsKey(focus)) tag.putIntArray("form.cursor", times.get(focus).cursor());
+            if (path != null) path.capture(tag);
+            if (calendar != null) calendar.presentation(tag, false);
+            if (side != null) tag.putIntArray("form.range", new int[] {route, start, end, side.ordinal()});
+            tag.putInt("form.first", first);
+            tag.putBoolean("form.passenger", passenger);
+            tag.putBoolean("form.origin", origin);
+            tag.putBoolean("form.terminal", terminal);
+            values.forEach((k, v) -> { if (!k.startsWith("#")) tag.putString("form.v." + k, v); });
+            times.forEach((k, v) -> { if (!k.startsWith("#")) tag.putInt("form.t." + k, v.seconds()); });
+        } else {
+            choices = null;
+            pendingChoice = tag.getIntArray("form.choice");
+            if (path != null && path.restore(tag)) bindVisits();
+            if (calendar != null) calendar.presentation(tag, true);
+            if (side != null) {
+                int[] range = tag.getIntArray("form.range");
+                if (range.length == 4 && range[0] >= 0 && range[0] < desk.routes.size() && range[1] >= 0
+                        && range[2] > range[1] && range[2] < desk.line(range[0]).stations().size()
+                        && range[3] >= 0 && range[3] < WorkWindow.Side.values().length) {
+                    route = range[0];
+                    start = range[1];
+                    end = range[2];
+                    side = WorkWindow.Side.values()[range[3]];
+                }
+            }
+            replace = tag.getBoolean("form.replace");
+            focusedRow = Math.clamp(tag.getInt("form.focusedRow"), -1, Math.max(-1, size - 1));
+            String field = tag.getString("form.focus");
+            if (field.isEmpty() || values.containsKey(field) || times.containsKey(field)) focus = field;
+            first = Math.clamp(tag.getInt("form.first"), 0, Math.max(0, size - 1));
+            if (tag.contains("form.passenger")) {
+                passenger = tag.getBoolean("form.passenger");
+                origin = tag.getBoolean("form.origin");
+                terminal = tag.getBoolean("form.terminal");
+            }
+            values.replaceAll((k, v) -> !k.startsWith("#") && tag.contains("form.v." + k)
+                    ? tag.getString("form.v." + k) : v);
+            times.forEach((k, v) -> {
+                if (k.startsWith("#")) return;
+                int seconds = tag.getInt("form.t." + k);
+                if (tag.contains("form.t." + k) && seconds != v.seconds() && seconds >= 0 && seconds <= Interval.MAX)
+                    v.derive(seconds);
+            });
+            if (times.containsKey(focus)) times.get(focus).cursor(tag.getIntArray("form.cursor"));
+        }
+    }
     private final int height;
     private int width = 650;
     private final Map<String, String> values = new LinkedHashMap<>();
@@ -33,6 +129,7 @@ final class PlanForm {
     private PlanForm parent;
     private StockEditor stocks;
     private PlanChoices choices;
+    private int[] pendingChoice = new int[0];
     private boolean up, passenger, origin, terminal;
     private TrainPath path;
     private static final String PERIOD = "重复周期";
@@ -342,6 +439,7 @@ final class PlanForm {
 
     static PlanForm conflicts(TimetableDesk desk, List<Conflict> items) {
         var f = new PlanForm(desk, "运行图冲突检查", 549);
+        f.shared = "conflicts";
         f.size = items.size();
         f.body =
                 () -> {
@@ -378,6 +476,7 @@ final class PlanForm {
                         String detail =
                                 switch (c.kind()) {
                                     case WORK -> "与天窗重叠 " + elapsed(c.actual());
+                                    case OPPOSING -> "相向占用重叠 " + elapsed(c.actual());
                                     case PASS -> "后车提前 " + elapsed(-c.actual()) + " 到达";
                                     default ->
                                             (c.actual() < 0 ? "间隔 -" : "间隔 ")
@@ -417,6 +516,7 @@ final class PlanForm {
     static PlanForm works(TimetableDesk desk) {
         if (desk.job.works().isEmpty()) return work(desk, -1);
         var f = new PlanForm(desk, "施工天窗", 423);
+        f.shared = "works";
         f.size = desk.job.works().size();
         f.body =
                 () -> {
@@ -483,6 +583,8 @@ final class PlanForm {
 
     static PlanForm work(TimetableDesk desk, int edit) {
         var f = new PlanForm(desk, edit < 0 ? "新增施工天窗" : "修改施工天窗", 439);
+        f.shared = "work";
+        f.edit = edit;
         WorkWindow old = edit < 0 ? null : desk.job.works().get(edit);
         f.route = old == null ? desk.activeRoute() : old.route();
         f.start = old == null ? 0 : old.from();
@@ -630,6 +732,7 @@ final class PlanForm {
 
     static PlanForm rules(TimetableDesk desk) {
         var f = new PlanForm(desk, "编图参数", 293);
+        f.shared = "rules";
         f.route = desk.activeRoute();
         var r = desk.job.rules();
         f.values.put("日期", desk.job.date());
@@ -691,6 +794,7 @@ final class PlanForm {
 
     static PlanForm plans(TimetableDesk desk) {
         var f = new PlanForm(desk, "车次计划", 369);
+        f.shared = "plans";
         var plans = desk.job.trains();
         f.size = plans.size();
         f.body =
@@ -759,6 +863,7 @@ final class PlanForm {
 
     static PlanForm train(TimetableDesk desk, int edit) {
         var f = new PlanForm(desk, edit < 0 ? "增加车次" : "修改车次及开行日", 754);
+        f.shared = "train";
         var trains = desk.job.trains();
         Request old = edit < 0 ? null : trains.get(edit);
         var v = old != null ? old.stock() : desk.stocks().forNewTrain(trains);
@@ -836,6 +941,7 @@ final class PlanForm {
 
     static PlanForm stocks(TimetableDesk desk, PlanForm train) {
         var f = new PlanForm(desk, "车型库", 442);
+        f.shared = "stocks";
         f.parent = train;
         var editor = new StockEditor(desk.stocks(), train == null ? null : train.draftStock());
         f.stocks = editor;
@@ -862,7 +968,12 @@ final class PlanForm {
     }
 
     private void stockDetail(boolean add, Stock source) {
+        desk.resume(detail(add, source));
+    }
+
+    private PlanForm detail(boolean add, Stock source) {
         var detail = new PlanForm(desk, add ? "新增车型" : "修改车型", 192);
+        detail.shared = add ? "stock.add" : "stock.edit";
         detail.parent = this;
         detail.useStock(source);
         detail.focus("车型");
@@ -873,7 +984,7 @@ final class PlanForm {
                     error = "";
                     detail.close();
                 };
-        desk.resume(detail);
+        return detail;
     }
 
     void saveFailed(String message) {
@@ -937,6 +1048,15 @@ final class PlanForm {
                 };
         p.hit(editable ? x + width - 20 : x, y, editable ? 20 : width, 24, show);
         if (editable) openStockList = show;
+        // The fixed form coordinates identify the control across different monitor scales.
+        // Rebuild its list locally. A selection callback still requires an actual input.
+        if (pendingChoice.length == 4 && pendingChoice[0] == left && pendingChoice[1] == top) {
+            comboX = left;
+            comboY = top;
+            open.run();
+            if (choices != null) choices.restore(pendingChoice);
+            pendingChoice = new int[0];
+        }
     }
 
     private int formX, formY, comboX, comboY;
@@ -1274,6 +1394,7 @@ final class PlanForm {
         }
         p.button("取消", width() - 113, height - 40, 92, 26, this::close);
         if (popup != null) popup.run();
+        if (pendingChoice.length != 0) pendingChoice = new int[0];
         if (choices != null) choices.draw(p, () -> choices = null);
         p.translate(0, 0);
     }

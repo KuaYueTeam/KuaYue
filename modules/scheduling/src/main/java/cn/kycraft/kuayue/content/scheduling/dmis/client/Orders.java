@@ -33,8 +33,22 @@ final class Orders {
     }
 
     void create(String op, Order old) {
+        create(op, old, old == null ? UUID.randomUUID() : old.id());
+    }
+
+    void restore(net.minecraft.nbt.CompoundTag view) {
+        UUID id;
+        try { id = UUID.fromString(view.getString("dialog.subject")); }
+        catch (IllegalArgumentException invalid) { return; }
+        var order = d.menu.plan == null ? null :
+                d.menu.plan.orders.stream().filter(o -> o.id().equals(id)).findFirst().orElse(null);
+        String version = view.getString("dialog.revision");
+        if (!(order == null ? "" : order.revision().toString()).equals(version)) return;
+        create("调度命令", order, id);
+    }
+
+    private void create(String op, Order old, UUID id) {
         Order[] editing = {old}, submitted = {null};
-        UUID id = old == null ? UUID.randomUUID() : old.id();
         var labels = d.receivers();
         var targets = d.book.online() ? d.book.sites.stream().map(site -> site.id().toString()).toList() : labels;
         var relays = new ArrayList<String>();
@@ -45,6 +59,9 @@ final class Orders {
                         ? old.number()
                         : d.book.orders.stream().mapToInt(Order::number).max().orElse(106) + 1;
         var f = owner.window("新建第 " + num + " 号调度命令", 982, 824);
+        f.shared = "order";
+        f.subject = id.toString();
+        f.sourceRevision = old == null ? "" : old.revision().toString();
         f.put("no", "" + num);
         f.put("type", old == null ? "" : old.type());
         f.put("unit", "显示车站");
@@ -105,6 +122,7 @@ final class Orders {
                         review.cancel = () -> owner.dialog = f;
                         review.confirm = () -> {
                             editing[0] = actual;
+                            f.sourceRevision = actual.revision().toString();
                             owner.dialog = f;
                             d.notice("已核对现稿，请确认草稿后再发送");
                         };
@@ -206,8 +224,10 @@ final class Orders {
                     f.field("name", 124, 126, 88);
                     p.text("发令单位：", 227, 131);
                     if (submitted[0] != null && d.menu.pending == 0) {
-                        if (d.menu.plan != null && d.menu.plan.orders.contains(submitted[0]))
+                        if (d.menu.plan != null && d.menu.plan.orders.contains(submitted[0])) {
                             editing[0] = submitted[0];
+                            f.sourceRevision = submitted[0].revision().toString();
+                        }
                         submitted[0] = null;
                     }
                     var saved = editing[0];
@@ -432,15 +452,51 @@ final class Orders {
                 };
     }
 
-    void manage() {
+    void manage(boolean requestHistory) {
         var f = owner.window("查询调度命令历史记录", 1056, 829);
-        int[] page = {2}, index = {0};
+        f.shared = "orderHistory";
+        f.tab = 2;
         IntConsumer load = n -> {
-            index[0] = 0;
+            f.selectedRow = 0;
             f.scroll = 0;
-            d.menu.history(page[0], n, f.val("key"), f.val("from"), f.val("to"));
+            d.menu.history(f.tab, n, f.val("key"), f.val("from"), f.val("to"));
         };
-        load.accept(0);
+        if (requestHistory) load.accept(0);
+        f.openChild = index -> {
+            if (index != 0) return;
+            var c = owner.window("查询显示时间范围", 427, 220);
+            c.put(
+                    "from",
+                    f.val("from").isBlank()
+                            ? stamp(d.menu.clock, "yyyy/MM/dd")
+                            : f.val("from"));
+            c.put(
+                    "to",
+                    f.val("to").isBlank()
+                            ? stamp(d.menu.clock, "yyyy/MM/dd")
+                            : f.val("to"));
+            c.put("key", f.val("key"));
+            c.cancel = () -> owner.dialog = f;
+            c.confirm =
+                    () -> {
+                        f.put("key", c.val("key"));
+                        f.put("from", c.val("from"));
+                        f.put("to", c.val("to"));
+                        load.accept(0);
+                        c.cancel.run();
+                    };
+            c.paint =
+                    () -> {
+                        p.group("请选择所要查询的时间范围：", 21, 49, 382, 110);
+                        p.text("从", 29, 93);
+                        c.field("from", 53, 87, 118);
+                        p.text("至", 207, 93);
+                        c.field("to", 234, 87, 118);
+                        p.text("关键字", 56, 133);
+                        c.field("key", 130, 127, 183);
+                        c.pair(103, 171, 89, 40);
+                    };
+        };
         f.paint =
                 () -> {
                     int x = 26;
@@ -456,10 +512,10 @@ final class Orders {
                                 width,
                                 34,
                                 () -> {
-                                    page[0] = j;
+                                    f.tab = j;
                                     load.accept(0);
                                 });
-                        if (page[0] == j) p.box(x + 3, 42, width - 6, 28, GRAY);
+                        if (f.tab == j) p.box(x + 3, 42, width - 6, 28, GRAY);
                         x += width;
                     }
                     p.button("新建命令", 758, 39, 112, 34, () -> create("调度命令", null));
@@ -469,44 +525,11 @@ final class Orders {
                             39,
                             139,
                             34,
-                            () -> {
-                                var c = owner.window("查询显示时间范围", 427, 220);
-                                c.put(
-                                        "from",
-                                        f.val("from").isBlank()
-                                                ? stamp(d.menu.clock, "yyyy/MM/dd")
-                                                : f.val("from"));
-                                c.put(
-                                        "to",
-                                        f.val("to").isBlank()
-                                                ? stamp(d.menu.clock, "yyyy/MM/dd")
-                                                : f.val("to"));
-                                c.put("key", f.val("key"));
-                                c.cancel = () -> owner.dialog = f;
-                                c.confirm =
-                                        () -> {
-                                            f.put("key", c.val("key"));
-                                            f.put("from", c.val("from"));
-                                            f.put("to", c.val("to"));
-                                            load.accept(0);
-                                            c.cancel.run();
-                                        };
-                                c.paint =
-                                        () -> {
-                                            p.group("请选择所要查询的时间范围：", 21, 49, 382, 110);
-                                            p.text("从", 29, 93);
-                                            c.field("from", 53, 87, 118);
-                                            p.text("至", 207, 93);
-                                            c.field("to", 234, 87, 118);
-                                            p.text("关键字", 56, 133);
-                                            c.field("key", 130, 127, 183);
-                                            c.pair(103, 171, 89, 40);
-                                        };
-                            });
+                            () -> f.child(0));
                     var rows = new ArrayList<String[]>();
                     var view = new ArrayList<Order>();
                     var notifications = new IdentityHashMap<Order, Receipt>();
-                    if (page[0] == 1 && d.menu.orders.page() == 0) {
+                    if (f.tab == 1 && d.menu.orders.page() == 0) {
                         d.menu.receipts.values().stream()
                                 .filter(r -> !r.advice().isBlank())
                                 .sorted(Comparator.comparingLong(Receipt::received).reversed())
@@ -546,8 +569,8 @@ final class Orders {
                     }
                     var history = d.menu.orders;
                     var records = new HashMap<UUID, DispatchOrders.Entry>();
-                    if (page[0] == history.box()) {
-                        if (page[0] == 5) {
+                    if (f.tab == history.box()) {
+                        if (f.tab == 5) {
                             for (var o : d.menu.plan.orders) {
                                 if (history.sent().contains(o.revision())
                                         || !(o.type() + o.number() + o.text() + o.train()).contains(f.val("key"))) continue;
@@ -583,19 +606,19 @@ final class Orders {
                             "命令号 命令类型 发令日期 发令时间 发令单位 发令人 收令处所 是否已发送".split(" "),
                             new int[] {70, 200, 120, 80, 90, 80, 200, 111},
                             rows,
-                            index[0],
+                            f.selectedRow,
                             i -> {
-                                index[0] = i;
+                                f.selectedRow = i;
                                 if (d.twice && !notifications.containsKey(view.get(i))) {
                                     var item = view.get(i);
-                                    if (page[0] == 5 || d.menu.plan.orders.contains(item)) create("调度命令", item);
+                                    if (f.tab == 5 || d.menu.plan.orders.contains(item)) create("调度命令", item);
                                     else d.notice("已发历史只读，当前稿请到待发箱查阅");
                                 }
                             });
                     String text = "";
                     var stations = new ArrayList<String[]>();
-                    if (index[0] < view.size()) {
-                        var o = view.get(index[0]);
+                    if (f.selectedRow < view.size()) {
+                        var o = view.get(f.selectedRow);
                         text = o.text();
                         var record = records.get(o.revision());
                         var ack =
@@ -760,6 +783,7 @@ final class Orders {
         var f = owner.window("常用词汇维护", 376, 290);
         var list = new ArrayList<>(d.book.words);
         int[] selected = {-1};
+        f.table(list, selected, 1, List::of, List::getFirst);
         f.focus("new");
         f.confirm =
                 () -> {

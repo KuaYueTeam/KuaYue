@@ -21,7 +21,7 @@ import java.util.function.Consumer;
 final class StationDesk {
     private final DispatchDesk d;
     private final DeskPaint p;
-    private final StationMonitorClient.Surface surface;
+    final StationMonitorClient.Surface surface;
     private final boolean maintenance;
     private boolean journal, online, showCodes;
     private int direction = 2, kind = 2;
@@ -148,6 +148,28 @@ final class StationDesk {
         d.menus.choose(x, y, 186, items, action);
     }
 
+    // Only passive drop-down factories can participate. A menu button that acts immediately
+    // (switch display, sign, log out, etc.) must never be called to reconstruct a popup.
+    private String popup = "", pendingPopup = "";
+    private int[] pendingPosition = new int[0];
+
+    private Runnable dropdown(String key, Runnable open) {
+        if (key.equals(pendingPopup)) {
+            pendingPopup = "";
+            open.run();
+            popup = key;
+            d.menus.wheel(pendingPosition[2]);
+        }
+        return () -> {
+            popup = key;
+            open.run();
+        };
+    }
+
+    private void dropdown(String label, int x, Runnable open) {
+        menu(label, x, dropdown(label, open));
+    }
+
     private void menu(String label, int x, Runnable action) {
         int width = p.width(label) + 12;
         if (p.hover(x, 22, width, 19)) p.bevel(x, 22, width, 19, false);
@@ -174,7 +196,7 @@ final class StationDesk {
                         : "车务终端站场图(A机)";
         p.title(3, 3, w - 6, title);
         p.captionButton(w - 21, 5, 2, d.player::closeContainer);
-        menu(
+        dropdown(
                 journal ? "交接班(T)" : "登录(L)",
                 4,
                 () ->
@@ -196,7 +218,7 @@ final class StationDesk {
                                     }
                                 }));
         if (journal) {
-            menu(
+            dropdown(
                     "基本功能(B)",
                     87,
                     () ->
@@ -211,7 +233,7 @@ final class StationDesk {
                                             default -> statement(s);
                                         }
                                     }));
-            menu(
+            dropdown(
                     "窗口选项(W)",
                     190,
                     () ->
@@ -223,8 +245,8 @@ final class StationDesk {
                                         if (s.equals("复位")) reset();
                                         else search();
                                     }));
-            menu("历史查询(Q)", 288, () -> histories(288));
-            menu(
+            dropdown("历史查询(Q)", 288, () -> histories(288));
+            dropdown(
                     "维护系统(M)",
                     390,
                     () ->
@@ -239,7 +261,7 @@ final class StationDesk {
                                             default -> unbind();
                                         }
                                     }));
-            menu(
+            dropdown(
                     "显示(V)",
                     493,
                     () ->
@@ -254,7 +276,7 @@ final class StationDesk {
                                     }));
             menu("切换至站场图", 568, () -> journal = false);
         } else {
-            menu(
+            dropdown(
                     "显示(V)",
                     83,
                     () ->
@@ -269,7 +291,7 @@ final class StationDesk {
                                             default -> codes();
                                         }
                                     }));
-            menu(
+            dropdown(
                     "站场调整(R)",
                     162,
                     () ->
@@ -288,7 +310,7 @@ final class StationDesk {
                                             default -> surface.resetView();
                                         }
                                     }));
-            menu("功能(U)", 269, () -> histories(269));
+            dropdown("功能(U)", 269, () -> histories(269));
             menu("切换至行车日志", 348, () -> journal = true);
         }
         p.edge(3, 42, w - 6, 34, WHITE, GRAY);
@@ -316,8 +338,10 @@ final class StationDesk {
                                 case 4 -> this::codes;
                                 default -> () -> journal = true;
                             };
+            if (journal && (n == 7 || n == 8 || n == 16)) action = dropdown("tool" + n, action);
             if (action != null) p.hit(x, 45, 30, 28, action);
         }
+        pendingPopup = "";
         p.edge(4, 77, w - 8, 26, GRAY, WHITE);
         for (int i = 0; i < BOXES.length; i++) {
             int idx = i, x = i == 0 ? 12 : 339 + 112 * (i - 1);
@@ -431,6 +455,7 @@ final class StationDesk {
     }
 
     private void chooseRadio() {
+        popup = "";
         var options = new LinkedHashMap<String, String>();
         String selected = v().selectedRadio;
         options.put((selected.isEmpty() ? "√ " : "") + "自动（唯一接入时）", "");
@@ -444,6 +469,7 @@ final class StationDesk {
     }
 
     private void transfer(boolean receive) {
+        popup = "";
         requireDuty();
         var choices = new LinkedHashMap<String, String>();
         if (receive) v().transfers.forEach((id, name) -> choices.put(name, id.toString()));
@@ -473,11 +499,16 @@ final class StationDesk {
 
     private void history(int i) {
         d.menu.command("mail_page", BOXES[i], "0");
+        historyWindow(i);
+    }
+
+    private void historyWindow(int i) {
         var f = d.forms.window("查阅" + BOXES[i], 648, 421);
-        int[] at = {0};
+        f.shared = "inbox";
+        f.subject = BOXES[i];
         f.confirm =
                 () -> {
-                    if (BOXES[i].equals(v().category) && at[0] < v().history.size()) preview(v().history.get(at[0]));
+                    if (BOXES[i].equals(v().category) && f.selectedRow < v().history.size()) preview(v().history.get(f.selectedRow));
                 };
         f.paint =
                 () -> {
@@ -503,18 +534,18 @@ final class StationDesk {
                             new String[] {"时间", "调度台", "调度员", "签收人", "签收时间"},
                             new int[] {132, 137, 94, 100, 138},
                             data,
-                            at[0],
+                            f.selectedRow,
                             n -> {
-                                at[0] = n;
+                                f.selectedRow = n;
                                 if (d.twice) f.confirm.run();
                             });
                     p.button("上页", 16, 379, 64, 26, () -> {
-                        at[0] = 0;
+                        f.selectedRow = 0;
                         d.menu.command("mail_page", BOXES[i], "" + Math.max(0, v().mailPage - 1));
                     });
                     p.text((v().mailPage + 1) + "/" + v().mailPages, 92, 385);
                     p.button("下页", 555, 379, 64, 26, () -> {
-                        at[0] = 0;
+                        f.selectedRow = 0;
                         d.menu.command("mail_page", BOXES[i], "" + Math.min(v().mailPage + 1, v().mailPages - 1));
                     });
                     p.button("查阅", 214, 379, 90, 26, f.confirm);
@@ -534,6 +565,9 @@ final class StationDesk {
     private void preview(Batch batch) {
         boolean plan = batch.category.equals("阶段计划");
         var f = d.forms.window(plan ? "阶段计划签收" : "签收" + batch.category, plan ? 634 : 610, 480);
+        f.shared = "batch";
+        f.subject = batch.id.toString();
+        f.sourceRevision = Long.toString(batch.signed);
         var data = new ArrayList<String[]>();
         batch.entries.forEach(
                 (key, r) -> {
@@ -620,6 +654,91 @@ final class StationDesk {
                             28,
                             f.confirm);
                 };
+    }
+
+    void presentation(net.minecraft.nbt.CompoundTag v, boolean restore) {
+        if (restore) {
+            journal = v.getBoolean("stpc.journal");
+            showCodes = v.getBoolean("stpc.showCodes");
+            direction = Math.clamp(v.getInt("stpc.direction"), 0, 2);
+            kind = Math.clamp(v.getInt("stpc.kind"), 0, 2);
+            route = v.getString("stpc.route");
+            scroll = Math.clamp(v.getInt("stpc.scroll"), 0, 100000);
+            versionScroll = Math.clamp(v.getInt("stpc.versionScroll"), 0, 100000);
+            terminalScroll = Math.clamp(v.getInt("stpc.terminalScroll"), 0, 100000);
+            selected = v.getString("stpc.selected");
+            version = v.getString("stpc.version");
+            input = v.getString("stpc.input");
+            type = v.getString("stpc.type");
+            text = v.getString("stpc.text");
+            field = Math.clamp(v.getInt("stpc.field"), 0, 8);
+            if (!maintenance && v.getString("dialog").isEmpty()) {
+                if (!popup.isEmpty()) d.menus.close();
+                popup = pendingPopup = "";
+                int[] pos = v.getIntArray("stpc.menu");
+                if (pos.length == 3) {
+                    pendingPosition = new int[]{pos[0], pos[1], Math.clamp(pos[2], 0, 100000)};
+                    pendingPopup = v.getString("stpc.popup");
+                    if (journal && pendingPopup.equals("report")) {
+                        reportOptions(pos[0], pos[1]);
+                        d.menus.wheel(pendingPosition[2]);
+                        pendingPopup = "";
+                    }
+                }
+            }
+        } else {
+            // SharedPanel reads the baseline immediately after restore, before draw recreates
+            // the local handlers. Include the pending menu so a first Escape publishes a close.
+            String key = pendingPopup.isEmpty() ? popup : pendingPopup;
+            int[] pos = maintenance || d.forms.open() || key.isEmpty() ? new int[0]
+                    : pendingPopup.isEmpty() ? d.menus.stationMenu() : pendingPosition;
+            v.putIntArray("stpc.menu", pos);
+            v.putString("stpc.popup", pos.length == 0 ? "" : key);
+            v.putBoolean("stpc.journal", journal);
+            v.putBoolean("stpc.showCodes", showCodes);
+            v.putInt("stpc.direction", direction);
+            v.putInt("stpc.kind", kind);
+            v.putString("stpc.route", route);
+            v.putInt("stpc.scroll", scroll);
+            v.putInt("stpc.versionScroll", versionScroll);
+            v.putInt("stpc.terminalScroll", terminalScroll);
+            v.putString("stpc.selected", selected);
+            v.putString("stpc.version", version);
+            v.putString("stpc.input", input);
+            v.putString("stpc.type", type);
+            v.putString("stpc.text", text);
+            v.putInt("stpc.field", field);
+        }
+    }
+
+    // Restore only the window. Querying a mailbox, signing and reporting are
+    // separate operator actions. Never resolve a stale report by row number.
+    void restoreDialog(net.minecraft.nbt.CompoundTag state) {
+        if (maintenance || v() == null) return;
+        String name = state.getString("dialog");
+        String subject = state.getString("dialog.subject");
+        if ("findTrain".equals(name)) search();
+        else if ("inbox".equals(name)) {
+            int i = List.of(BOXES).indexOf(subject);
+            if (i >= 0) historyWindow(i);
+        } else if ("batch".equals(name)) {
+            java.util.stream.Stream.concat(v().mail.stream(), v().history.stream())
+                    .filter(b -> b.id.toString().equals(subject)
+                            && Long.toString(b.signed).equals(state.getString("dialog.revision")))
+                    .findFirst().ifPresent(this::preview);
+        } else if (!v().duty.isEmpty() && !v().readOnly) {
+            int mode = List.of(REPORTS).indexOf(name);
+            if (mode >= 0) {
+                refresh();
+                Row row = mode == 3 ? null : rows.stream().filter(r -> r.key.equals(subject)).findFirst().orElse(null);
+                if ((mode == 3 ? subject.isEmpty() : row != null)
+                        && reportVersion(row).equals(state.getString("dialog.revision"))) reportWindow(mode, row);
+            } else if (name.equals("速报表") || name.equals("现存车管理")) statement(name);
+            else {
+                int action = List.of(ACTIONS).indexOf(name);
+                if (action >= 0 && action != 2 && action != 3 && !v().neighbours.isEmpty()) neighbour(action);
+            }
+        }
     }
 
     private void requireDuty() {
@@ -797,6 +916,7 @@ final class StationDesk {
 
     private void search() {
         var f = d.forms.window("查找列车", 320, 139);
+        f.shared = "findTrain";
         f.put("train", input);
         f.focus("train");
         f.confirm =
@@ -823,6 +943,7 @@ final class StationDesk {
     }
 
     private void reportOptions(int x, int y) {
+        popup = "report";
         drop(x, y, List.of(REPORTS), s -> report(List.of(REPORTS).indexOf(s)));
     }
 
@@ -830,7 +951,19 @@ final class StationDesk {
         requireDuty();
         Row r = mode == 3 ? null : current();
         if (mode != 3 && r == null) throw new IllegalArgumentException("请先选择车次");
+        reportWindow(mode, r);
+    }
+
+    private String reportVersion(Row r) {
+        var conflict = r == null ? null : v().conflicts.get(r.key);
+        return (r == null || r.event == null ? 0 : r.event.version) + "/" + (conflict == null ? -1 : conflict.version);
+    }
+
+    private void reportWindow(int mode, Row r) {
         var f = d.forms.window(r == null ? "增加新车信息" : REPORTS[mode], 767, 370);
+        f.shared = REPORTS[mode];
+        f.subject = r == null ? "" : r.key;
+        f.sourceRevision = reportVersion(r);
         var a = r == null ? null : r.plan;
         String now = displaySecond(v().time);
         f.put("in", r == null ? input : r.in());
@@ -938,6 +1071,7 @@ final class StationDesk {
     private void statement(String name) {
         requireDuty();
         var f = d.forms.window(name, 450, 224);
+        f.shared = name;
         f.put("number", input);
         f.confirm =
                 () -> {
@@ -964,16 +1098,18 @@ final class StationDesk {
             return;
         }
         requireDuty();
-        var f = d.forms.window(ACTIONS[action], 328, 169);
         var targets = d.menu.network.neighbours;
         if (targets.isEmpty()) throw new IllegalArgumentException("没有可用邻站");
+        var f = d.forms.window(ACTIONS[action], 328, 169);
+        f.shared = ACTIONS[action];
         f.put("way", targets.keySet().iterator().next());
         f.put("train", input);
         f.confirm =
                 () -> {
                     d.menu.command(
                             "neighbour",
-                            targets.get(f.val("way")).toString(),
+                            Optional.ofNullable(targets.get(f.val("way")))
+                                    .orElseThrow(() -> new IllegalArgumentException("请重新选择邻站")).toString(),
                             f.val("train"),
                             ACTIONS[action] + " " + text);
                     f.close();

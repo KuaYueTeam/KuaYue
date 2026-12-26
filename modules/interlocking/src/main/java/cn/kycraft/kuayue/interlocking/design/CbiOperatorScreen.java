@@ -36,6 +36,7 @@ final class CbiOperatorScreen {
     private final Player player;
     private final boolean monitor;
     private final Runnable back;
+    private String backCaption;
     private final DeskPaint p;
     private final DmisStationPanel dmis;
 
@@ -47,6 +48,8 @@ final class CbiOperatorScreen {
     private final UIElement root;
     private final List<Host> hosts = new ArrayList<>();
     private boolean listingScreens;
+    private String screenFolder = "";
+    private int awaitingScroll;
     private final Map<StandardPortId, Integer> indexes = new LinkedHashMap<>();
     private final Set<StandardPortId> available = new HashSet<>();
     private final Map<StandardPortId, String> deviceNames = new HashMap<>();
@@ -80,7 +83,7 @@ final class CbiOperatorScreen {
 
     private record Armed(StandardPortId port, String caption, Boolean lock) {}
 
-    private record Popup(String title, List<String> rows, IntConsumer select) {}
+    private record Popup(String kind, String title, List<String> rows, IntConsumer select) {}
 
     private boolean embedded, showNumbers = true, showCodes, remoteDesk;
     private String codeTip = "";
@@ -92,6 +95,12 @@ final class CbiOperatorScreen {
     static StationMonitorClient.Surface embedded(Player player, DeskPaint paint) {
         var screen = new CbiOperatorScreen(player, true, () -> {}, paint);
         return new StationMonitorClient.Surface() {
+            public boolean ready() { return screen.layout != null; }
+
+            public void presentation(CompoundTag view, boolean restore) {
+                screen.presentation(view, restore);
+            }
+
             public void tick() {
                 screen.update();
             }
@@ -258,6 +267,13 @@ final class CbiOperatorScreen {
                     e.stopImmediatePropagation();
                 },
                 true);
+        // LDLib prepends listeners, including the keyboard shortcuts consumed above.
+        if (!embedded) cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, root,
+                () -> last != null, () -> {
+                    var view = new CompoundTag();
+                    presentation(view, false);
+                    return view;
+                }, view -> presentation(view, true));
     }
 
     static ModularUI build(Player player) {
@@ -270,8 +286,54 @@ final class CbiOperatorScreen {
         return ui;
     }
 
-    static UIElement monitor(Player player, Runnable back) {
-        return new CbiOperatorScreen(player, true, back).root;
+    static UIElement monitor(Player player, StationMonitorClient.Back back) {
+        var screen = new CbiOperatorScreen(player, true, back.action());
+        screen.backCaption = back.caption();
+        return screen.root;
+    }
+
+    private void presentation(CompoundTag v, boolean restore) {
+        if (!embedded && !restore) {
+            String kind = popup != null ? popup.kind() : listingScreens ? "files" : "";
+            v.putString("station.popup", kind);
+            v.putString("station.folder", kind.equals("files") ? screenFolder : "");
+            v.putInt("station.scroll", listingScreens ? awaitingScroll : scroll);
+        }
+        // Label controls remain available while waiting for a station drawing.
+        for (var label : LABELS) {
+            String key = "station.label." + label;
+            if (!restore) v.putBoolean(key, labels.contains(label));
+            else if (v.contains(key)) {
+                if (v.getBoolean(key)) labels.add(label);
+                else labels.remove(label);
+            }
+        }
+        if (layout == null) {
+            if (!embedded && restore) restorePopup(v);
+            return;
+        }
+        if (!restore) {
+            v.putDouble("station.zoom", zoom);
+            v.putDouble("station.panX", panX);
+            v.putDouble("station.panY", panY);
+            v.putInt("station.zoneOffset", zoneOffset);
+            v.putInt("station.blockOffset", blockOffset);
+            v.putBoolean("station.showNumbers", showNumbers);
+            v.putBoolean("station.showCodes", showCodes);
+            v.putInt("station.page", pageIndex);
+        } else {
+            int index = v.getInt("station.page");
+            if (index != pageIndex && index >= 0 && index < layout.pages().size()) changePage(index);
+            zoom = Math.clamp(v.getDouble("station.zoom"), .6, 5.);
+            panX = Math.clamp(v.getDouble("station.panX"), -100000, 100000);
+            panY = Math.clamp(v.getDouble("station.panY"), -100000, 100000);
+            zoneOffset = Math.clamp(v.getInt("station.zoneOffset"), 0, 65535);
+            blockOffset = Math.clamp(v.getInt("station.blockOffset"), 0, 65535);
+            showNumbers = v.getBoolean("station.showNumbers");
+            showCodes = v.getBoolean("station.showCodes");
+        }
+        if (!embedded && restore) restorePopup(v);
+        if (dmis != null) dmis.presentation(v, restore);
     }
 
     private void pointer(UIEvent event) {
@@ -492,15 +554,54 @@ final class CbiOperatorScreen {
         else if (close) back.run();
     }
 
-    private void choose(String title, List<String> values, IntConsumer action) {
+    // Rebuild choices from the receiving desk's own data. Only a click executes a row.
+    private void restorePopup(CompoundTag view) {
+        if (confirm != null || submitting) return;
+        String kind = view.getString("station.popup");
+        String folder = view.getString("station.folder");
+        int offset = Math.clamp(view.getInt("station.scroll"), 0, 100000);
+        if (popup != null && popup.kind().equals(kind) && (!kind.equals("files") || folder.equals(screenFolder))) {
+            scroll = offset;
+            return;
+        }
+        if (kind.equals("files") && !monitor) {
+            if (!listingScreens || !screenFolder.equals(folder)) {
+                screenFolder = folder;
+                listingScreens = true;
+                popup = null;
+                send(Op.REFRESH, "screens", "", false);
+            }
+            awaitingScroll = offset;
+            return;
+        }
+        listingScreens = false;
+        popup = null;
+        switch (kind) {
+            case "labels" -> labelMenu();
+            case "hosts" -> selectHost();
+            case "pages" -> { if (page() != null) selectPage(); }
+            case "operations" -> { if (!monitor && page() != null) operationList(); }
+            case "issues" -> { if (!monitor) showIssues(); }
+            case "seals" -> { if (!monitor) showSeals(); }
+        }
+        scroll = offset;
+    }
+
+    private void choose(String kind, String title, List<String> values, IntConsumer action) {
         armed = null;
         scroll = 0;
-        popup = new Popup(title, List.copyOf(values), action);
+        popup = new Popup(kind, title, List.copyOf(values), action);
+    }
+
+    private void showIssues() { choose("issues", "未接通的端口", issues, i -> {}); }
+    private void showSeals() { choose("seals", "铅封按钮计数登记表", sealRows, i -> {}); }
+    private void selectPage() {
+        choose("pages", "选择站场图幅", layout.pages().stream().map(ScreenPage::title).toList(), this::changePage);
     }
 
     private void labelMenu() {
         choose(
-                "文字显示控制",
+                "labels", "文字显示控制",
                 LABELS.stream().map(s -> (labels.contains(s) ? "√    " : "      ") + s).toList(),
                 i -> {
                     if (!labels.remove(LABELS.get(i))) labels.add(LABELS.get(i));
@@ -525,24 +626,35 @@ final class CbiOperatorScreen {
     private void selectHost() {
         var list = List.copyOf(hosts);
         choose(
-                "选择线缆连接的设备",
+                "hosts", "选择线缆连接的设备",
                 list.stream().map(Host::name).toList(),
                 i -> send(Op.SELECT_HOST, list.get(i).id().toString(), "", false));
     }
 
     private void selectFile() {
+        screenFolder = "";
+        awaitingScroll = 0;
         listingScreens = true;
         send(Op.REFRESH, "screens", "", false);
     }
 
     private void chooseScreen(List<String> index, String error) {
         var folders = DiskPicker.directories(index, false);
-        choose(error.isEmpty() ? "打开操表画面 · 选择文件夹" : error + " · 选择其他文件夹", folders.stream().map(VolumeFile::label).toList(), i -> {
-            var folder = folders.get(i);
-            var items = DiskPicker.files(index, folder);
-            choose(folder.label(), items.stream().map(f -> VolumeFile.leaf(f.path())).toList(),
-                    j -> send(Op.LOAD_SCREEN, items.get(j).token(), "", false));
-        });
+        var current = folders.stream().filter(folder -> folder.token().equals(screenFolder)).findFirst();
+        if (current.isPresent()) screenFiles(index, current.get());
+        else {
+            screenFolder = "";
+            choose("files", error.isEmpty() ? "打开操表画面 · 选择文件夹" : error + " · 选择其他文件夹",
+                    folders.stream().map(VolumeFile::label).toList(), i -> screenFiles(index, folders.get(i)));
+        }
+        scroll = awaitingScroll;
+    }
+
+    private void screenFiles(List<String> index, VolumeFile folder) {
+        screenFolder = folder.token();
+        var items = DiskPicker.files(index, folder);
+        choose("files", folder.label(), items.stream().map(f -> VolumeFile.leaf(f.path())).toList(),
+                j -> send(Op.LOAD_SCREEN, items.get(j).token(), "", false));
     }
 
     private void draw(GuiGraphics g, int width, int height) {
@@ -616,7 +728,7 @@ final class CbiOperatorScreen {
         p.button("缩小", 771, 28, 49, 24, () -> zoom(.8, w / 2, (top + bottom) / 2));
         p.button("还原", 822, 28, 49, 24, this::reset);
         if (monitor) {
-            p.button("切换到运行图", w - 169, 28, 160, 24, back);
+            p.button(backCaption, w - 169, 28, 160, 24, back);
             if (online()) dmis.toolbar(w);
         } else {
             p.button(
@@ -625,9 +737,9 @@ final class CbiOperatorScreen {
                     28,
                     88,
                     24,
-                    () -> choose("未接通的端口", issues, i -> {}));
+                    this::showIssues);
             p.button("破封记录", w - 164, 59, 85, 24,
-                    () -> choose("铅封按钮计数登记表", sealRows, i -> {}));
+                    this::showSeals);
             p.button("操作表", w - 89, 28, 80, 24, page() == null ? null : this::operationList);
         }
         if (page() != null) {
@@ -637,11 +749,7 @@ final class CbiOperatorScreen {
                     60,
                     230,
                     24,
-                    () ->
-                            choose(
-                                    "选择站场图幅",
-                                    layout.pages().stream().map(ScreenPage::title).toList(),
-                                    this::changePage));
+                    this::selectPage);
             p.text("图幅  " + (pageIndex + 1) + " / " + layout.pages().size(), 11, 65, CYAN);
             p.text(Math.round(zoom * 100) + "%", w - 64, 65, CYAN);
         }
@@ -871,7 +979,7 @@ final class CbiOperatorScreen {
     private void operationList() {
         var buttons = page().buttons().stream().filter(ButtonWidget::visible).toList();
         choose(
-                "操作表    " + page().title(),
+                "operations", "操作表    " + page().title(),
                 buttons.stream()
                         .map(
                                 b ->

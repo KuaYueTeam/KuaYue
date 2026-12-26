@@ -126,7 +126,7 @@ public final class SurveyLines {
         for (var part : ordered) {
             var doc = part.document();
             var tracks = doc.stocks().stream()
-                    .filter(s -> !s.pending() && !s.path().isEmpty())
+                    .filter(RailwaySnapshot.Stock::hasUsablePath)
                     .map(s -> new Track(s.id(), s.name())).toList();
             int main = mainTrack(tracks, part);
             var mains = new LinkedHashSet<UUID>();
@@ -160,9 +160,8 @@ public final class SurveyLines {
                 station.document().stocks().stream()
                         .filter(
                                 s ->
-                                        !s.pending()
+                                        s.hasUsablePath()
                                                 && s.point() != null
-                                                && !s.path().isEmpty()
                                                 && !SurveyRails.offsets(
                                                                 station.source().path(), s.point())
                                                         .isEmpty())

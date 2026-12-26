@@ -1,4 +1,4 @@
-package cn.kycraft.kuayue.content.booking.client;
+package cn.kycraft.kuayue.content.booking;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -6,12 +6,14 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
-final class KuaYueMinefield {
-    enum Difficulty {
+/** Minefield rules for a physical computer or an offline desktop preview. */
+public final class KuaYueMinefield {
+    /** Preset board sizes and the custom layout option. */
+    public enum Difficulty {
         BEGINNER("初级", 9, 9, 10), INTERMEDIATE("中级", 16, 16, 40),
         EXPERT("高级", 30, 16, 99), CUSTOM("自定义", 0, 0, 0);
 
-        final String label;
+        public final String label;
         final int columns, rows, mines;
 
         Difficulty(String label, int columns, int rows, int mines) {
@@ -21,32 +23,39 @@ final class KuaYueMinefield {
             this.mines = mines;
         }
 
-        Layout layout() { return new Layout(this, columns, rows, mines); }
+        /** Build the preset layout. Custom boards supply their own dimensions. */
+        public Layout layout() { return new Layout(this, columns, rows, mines); }
     }
 
-    record Layout(Difficulty difficulty, int columns, int rows, int mines) {
-        Layout {
+    /** Validated dimensions and mine count for one board. */
+    public record Layout(Difficulty difficulty, int columns, int rows, int mines) {
+        public Layout {
             if (columns < 9 || columns > 30 || rows < 9 || rows > 24 || mines < 10 || mines > maxMines(columns, rows)) {
                 throw new IllegalArgumentException("无效的棋盘大小或雷数");
             }
         }
-        static int maxMines(int columns, int rows) { return (columns - 1) * (rows - 1); }
+        /** Upper bound for a custom board of the given size. */
+        public static int maxMines(int columns, int rows) { return (columns - 1) * (rows - 1); }
     }
 
-    enum Option {
+    /** Local display and input preferences. */
+    public enum Option {
         QUESTIONS("问号标记", true), COLORS("数字颜色", true), SOUNDS("游戏音效", false);
 
-        final String label;
-        final boolean defaultValue;
+        public final String label;
+        public final boolean defaultValue;
         Option(String label, boolean defaultValue) {
             this.label = label;
             this.defaultValue = defaultValue;
         }
     }
 
-    enum Status { READY, PLAYING, WON, LOST }
-    enum Cover { CLOSED, FLAGGED, QUESTION, OPEN }
-    record BestTime(int seconds, String player) {}
+    /** Lifecycle of a board, starting before the first reveal. */
+    public enum Status { READY, PLAYING, WON, LOST }
+    /** Visible state of one square. */
+    public enum Cover { CLOSED, FLAGGED, QUESTION, OPEN }
+    /** A local best time attributed to the player who completed the board. */
+    public record BestTime(int seconds, String player) {}
 
     private final Layout layout;
     private final RandomGenerator random;
@@ -61,7 +70,8 @@ final class KuaYueMinefield {
     private long startTime;
     private int finalSeconds;
 
-    KuaYueMinefield(Layout layout) {
+    /** Create an unopened board. Mine placement is deferred until the first reveal. */
+    public KuaYueMinefield(Layout layout) {
         this(layout, ThreadLocalRandom.current(), System::nanoTime);
     }
 
@@ -76,27 +86,38 @@ final class KuaYueMinefield {
         counts = new int[size];
     }
 
-    Layout layout() { return layout; }
-    Status status() { return status; }
-    Cover cover(int cell) { return cover[cell]; }
-    boolean mine(int cell) { return mines[cell]; }
-    int adjacent(int cell) { return counts[cell]; }
-    int detonated() { return detonated; }
-    int remaining() { return layout.mines() - flagCount; }
-    boolean finished() { return status == Status.WON || status == Status.LOST; }
-    int seconds() { return status == Status.PLAYING ? elapsedSeconds() : finalSeconds; }
+    /** Return this board’s dimensions and difficulty. */
+    public Layout layout() { return layout; }
+    /** Return the current play state. */
+    public Status status() { return status; }
+    /** Return the exposed cover state at a row-major cell index. */
+    public Cover cover(int cell) { return cover[cell]; }
+    /** Check for a mine. Display copies hide mine locations until the game ends. */
+    public boolean mine(int cell) { return mines[cell]; }
+    /** Return the adjacent mine count for a revealed cell. */
+    public int adjacent(int cell) { return counts[cell]; }
+    /** Return the triggering cell index or -1 if no mine exploded. */
+    public int detonated() { return detonated; }
+    /** Return the mine counter, including any excess flags. */
+    public int remaining() { return layout.mines() - flagCount; }
+    /** Return whether no more moves can be made. */
+    public boolean finished() { return status == Status.WON || status == Status.LOST; }
+    /** Return the elapsed seconds shown on the three-digit counter. */
+    public int seconds() { return status == Status.PLAYING ? elapsedSeconds() : finalSeconds; }
 
     private int elapsedSeconds() {
         return (int) Math.clamp((clock.getAsLong() - startTime) / 1_000_000_000L, 0, 999);
     }
 
-    boolean neighboring(int first, int second) {
+    /** Check whether distinct cells touch along an edge or corner. */
+    public boolean neighboring(int first, int second) {
         int width = layout.columns();
         return first != second && Math.abs(first % width - second % width) <= 1
                 && Math.abs(first / width - second / width) <= 1;
     }
 
-    void mark(int cell, boolean questions) {
+    /** Cycle through flags and optional question marks on a covered cell. */
+    public void mark(int cell, boolean questions) {
         if (finished()) return;
         switch (cover[cell]) {
             case CLOSED -> { cover[cell] = Cover.FLAGGED; flagCount++; }
@@ -106,11 +127,13 @@ final class KuaYueMinefield {
         }
     }
 
-    void clearQuestions() {
+    /** Remove question marks when that input option is disabled. */
+    public void clearQuestions() {
         for (int i = 0; i < cover.length; i++) if (cover[i] == Cover.QUESTION) cover[i] = Cover.CLOSED;
     }
 
-    void reveal(int cell) {
+    /** Open a cell on a playable board, expanding connected blank areas. */
+    public void reveal(int cell) {
         if (finished() || cover[cell] == Cover.FLAGGED || cover[cell] == Cover.OPEN) return;
         if (status == Status.READY) {
             placeMines(cell);
@@ -121,7 +144,8 @@ final class KuaYueMinefield {
         checkWin();
     }
 
-    void chord(int cell) {
+    /** Open adjoining cells if the flag count matches this revealed number. */
+    public void chord(int cell) {
         if (status != Status.PLAYING || cover[cell] != Cover.OPEN || counts[cell] == 0) return;
         int[] neighbors = neighbors(cell);
         int flags = 0;
@@ -190,5 +214,37 @@ final class KuaYueMinefield {
         status = Status.WON;
         for (int i = 0; i < cover.length; i++) if (mines[i]) cover[i] = Cover.FLAGGED;
         flagCount = layout.mines();
+    }
+
+    void write(net.minecraft.nbt.CompoundTag view) {
+        view.putIntArray("Layout", new int[]{layout.difficulty().ordinal(), layout.columns(), layout.rows(), layout.mines()});
+        view.putInt("Status", status.ordinal());
+        view.putInt("Detonated", detonated);
+        view.putInt("Elapsed", seconds());
+        int[] shown = new int[cover.length];
+        for (int i = 0; i < shown.length; i++) {
+            shown[i] = cover[i].ordinal();
+            if (cover[i] == Cover.OPEN) shown[i] |= counts[i] << 4;
+            if (finished() && mines[i]) shown[i] |= 256;
+        }
+        view.putIntArray("Cells", shown);
+    }
+
+    /** Build a display copy from public cells only. No hidden mines are distributed during play. */
+    public static KuaYueMinefield read(net.minecraft.nbt.CompoundTag view) {
+        int[] dims = view.getIntArray("Layout");
+        var game = new KuaYueMinefield(new Layout(Difficulty.values()[dims[0]], dims[1], dims[2], dims[3]));
+        game.status = Status.values()[view.getInt("Status")];
+        game.detonated = view.getInt("Detonated");
+        game.finalSeconds = view.getInt("Elapsed");
+        game.startTime = game.clock.getAsLong() - game.finalSeconds * 1_000_000_000L;
+        int[] cells = view.getIntArray("Cells");
+        for (int i = 0; i < cells.length; i++) {
+            game.cover[i] = Cover.values()[cells[i] & 15];
+            if (game.cover[i] == Cover.FLAGGED) game.flagCount++;
+            game.counts[i] = (cells[i] >> 4) & 15;
+            game.mines[i] = (cells[i] & 256) != 0;
+        }
+        return game;
     }
 }

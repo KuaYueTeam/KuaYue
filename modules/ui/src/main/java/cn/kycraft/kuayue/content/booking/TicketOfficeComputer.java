@@ -113,6 +113,11 @@ public final class TicketOfficeComputer extends HorizontalDirectionalBlock imple
         };
     }
 
+    @Override protected void tick(BlockState state, net.minecraft.server.level.ServerLevel level,
+            BlockPos pos, net.minecraft.util.RandomSource random) {
+        if (level.getBlockEntity(pos) instanceof OfficeDevice pc) ComputerNetwork.gameTick(pc);
+    }
+
     @Override public OfficeDevice newBlockEntity(BlockPos pos, BlockState state) { return new OfficeDevice(pos, state); }
 
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state,

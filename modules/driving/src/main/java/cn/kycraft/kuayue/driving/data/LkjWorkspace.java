@@ -97,8 +97,9 @@ public final class LkjWorkspace {
         }
     }
 
+    /** A request carries an opaque retry key. Only this machine assigns the shared operation number. */
     public record Request(
-            long sequence,
+            long requestId,
             long revision,
             Operation operation,
             UUID route,
@@ -212,9 +213,30 @@ public final class LkjWorkspace {
         return !queue.isEmpty();
     }
 
+    private final cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests recent =
+            new cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests();
+    private long lastRequest = -1;
+    private boolean dismissed;
+
+    /** The same result and dialog state are sent to every viewer, including late joiners. */
+    public long lastRequest() { return lastRequest; }
+
+    /** Whether the current operation's result has already been closed on the computer. */
+    public boolean dismissed() { return dismissed; }
+
+    /** Dismissing an old dialog must not close a newer one. */
+    public boolean dismiss(long operationNumber) {
+        if (card || operationNumber != sequence || dismissed) return false;
+        dismissed = true;
+        return true;
+    }
+
+    /** Order operations by arrival at this device. Duplicate deliveries do not reapply edits. */
     public void execute(Request request) {
-        if (request.sequence() <= sequence) return;
-        sequence = request.sequence();
+        if (!recent.add(request.requestId())) return;
+        lastRequest = request.requestId();
+        sequence++;
+        dismissed = false;
         operation = request.operation();
         chart = null;
         dutyRows = List.of();

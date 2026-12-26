@@ -7,6 +7,9 @@ import net.minecraft.server.level.ServerPlayer;
 public interface InstrumentRuntime extends DeviceRuntime {
     long epoch();
 
+    /** Relative navigation can continue while an earlier cursor update is in flight. */
+    default boolean acceptsEpoch(String action, long received) { return received == epoch(); }
+
     String interactionContext();
 
     void action(ServerPlayer player, String action, int value);

@@ -368,13 +368,13 @@ public final class MultiHostCarriageGameTest {
                     "lkj_bind:" + hosts[0].id(),
                     0,
                     displayState(0).session.epoch,
-                    ++menus[0].nextRequest);
+                    cn.kycraft.lattice.core.ui.SharedAttachment.requestKey());
             menus[1].action(
                     displays.get(1).id(),
                     "lkj_bind:" + hosts[1].id(),
                     0,
                     displayState(1).session.epoch,
-                    ++menus[1].nextRequest);
+                    cn.kycraft.lattice.core.ui.SharedAttachment.requestKey());
             check(
                     hosts[0].id().equals(displayState(0).displayHostId)
                             && hosts[1].id().equals(displayState(1).displayHostId),
@@ -562,7 +562,7 @@ public final class MultiHostCarriageGameTest {
                     "lkj_bind:" + hosts[0].id(),
                     0,
                     displayState(2).session.epoch,
-                    ++menus[2].nextRequest);
+                    cn.kycraft.lattice.core.ui.SharedAttachment.requestKey());
             poll(2);
             check(
                     hosts[0].id().equals(displayState(2).displayHostId),

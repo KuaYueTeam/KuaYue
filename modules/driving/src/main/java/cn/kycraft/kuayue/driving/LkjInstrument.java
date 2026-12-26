@@ -10,6 +10,13 @@ import java.util.*;
 
 /** A removable LKJ display, independent of the console and radio. */
 public final class LkjInstrument implements InstrumentRuntime {
+    private final InstrumentNavigation navigation = new InstrumentNavigation();
+
+    @Override
+    public boolean acceptsEpoch(String key, long input) {
+        return navigation.permits(key, input, epoch());
+    }
+
     private final UUID id;
     private final LkjDisplayState state = new LkjDisplayState();
     private final LkjSession session = state.session;
@@ -152,9 +159,12 @@ public final class LkjInstrument implements InstrumentRuntime {
             exchangeCard(player);
             return;
         }
+        long source = epoch();
+        var menu = session.navigationTarget();
         var before = interactionContext();
         apply(player, action, value);
         if (!before.equals(interactionContext()) || action.equals("confirm")) session.epoch++;
+        navigation.advance(action, source, epoch(), menu != null && menu.equals(session.navigationTarget()));
     }
 
     private void apply(ServerPlayer player, String action, int value) {

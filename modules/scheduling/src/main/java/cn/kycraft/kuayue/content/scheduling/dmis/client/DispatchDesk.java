@@ -35,7 +35,7 @@ public final class DispatchDesk {
     private final UIElement desktop = new UIElement();
     private UIElement live;
     DispatchPlan book;
-    private StationDesk stationDesk;
+    StationDesk stationDesk;
     private boolean shiftPrompt;
     int w, h, ox, oy, button;
     boolean minimized, restored;
@@ -60,6 +60,59 @@ public final class DispatchDesk {
 
     ModularUI build() {
         desktop.layout(l -> l.widthPercent(100).heightPercent(100));
+        // STPC can show the journal before its station diagram arrives. The diagram
+        // subscribes independently once it has something to restore into.
+        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, desktop,
+                () -> stationDesk != null && stationDesk.surface != null && stationDesk.surface.ready(),
+                () -> {
+                    var view = new net.minecraft.nbt.CompoundTag();
+                    stationDesk.surface.presentation(view, false);
+                    return view;
+                }, view -> stationDesk.surface.presentation(view, true));
+        Runnable changed = cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, desktop,
+                () -> book != null && menu.network != null && !menu.network.selecting && !monitorOnly()
+                        && (menu.network.mode.equals("DMIS") || stationDesk != null), () -> {
+            var v = new net.minecraft.nbt.CompoundTag();
+            v.putBoolean("minimized", minimized);
+            v.putBoolean("restored", restored);
+            v.putInt("wx", wx);
+            v.putInt("wy", wy);
+            v.putInt("ww", ww);
+            v.putInt("wh", wh);
+            v.putDouble("chart.scale", chart.scale);
+            v.putDouble("chart.spacing", chart.spacing);
+            v.putInt("chart.origin", chart.origin);
+            v.putInt("chart.scroll", chart.scroll);
+            v.putInt("chart.toolPage", chart.toolPage);
+            v.putInt("chart.direction", chart.direction);
+            v.putInt("chart.kind", chart.kind);
+            forms.presentation(v, false);
+            if (stationDesk == null) menus.chartMenu(v, false);
+            v.putBoolean("live", live != null);
+            if (stationDesk == null) chart.presentation(v, false);
+            if (stationDesk != null) stationDesk.presentation(v, false);
+            return v;
+        }, v -> {
+            minimized = v.getBoolean("minimized");
+            restored = v.getBoolean("restored");
+            wx = Math.clamp(v.getInt("wx"), 0, 32767);
+            wy = Math.clamp(v.getInt("wy"), 0, 32767);
+            ww = Math.clamp(v.getInt("ww"), 0, 32767);
+            wh = Math.clamp(v.getInt("wh"), 0, 32767);
+            chart.scale = Math.clamp(v.getDouble("chart.scale"), 0.1, 12);
+            chart.spacing = Math.clamp(v.getDouble("chart.spacing"), 12, 512);
+            chart.origin = Math.clamp(v.getInt("chart.origin"), -10000000, 10000000);
+            chart.scroll = Math.clamp(v.getInt("chart.scroll"), 0, 1000000);
+            chart.toolPage = Math.clamp(v.getInt("chart.toolPage"), 0, 4);
+            chart.direction = Math.clamp(v.getInt("chart.direction"), 0, 2);
+            chart.kind = Math.clamp(v.getInt("chart.kind"), 0, 2);
+            if (stationDesk == null) chart.presentation(v, true);
+            if (stationDesk != null) stationDesk.presentation(v, true);
+            forms.presentation(v, true);
+            if (stationDesk == null && !forms.open()) menus.chartMenu(v, true);
+            if (v.getBoolean("live")) showMonitor();
+            else if (live != null) leaveMonitor();
+        });
         desktop.addChild(root);
         root.setId("dmis_desk");
         root.layout(l -> l.widthPercent(100).heightPercent(100));
@@ -82,7 +135,9 @@ public final class DispatchDesk {
                 UIEvents.MOUSE_MOVE,
                 e -> {
                     pointer(e);
+                    int before = menus.openBranch();
                     move();
+                    if (before != menus.openBranch()) changed.run();
                 });
         root.addEventListener(
                 UIEvents.MOUSE_WHEEL,
@@ -150,21 +205,19 @@ public final class DispatchDesk {
         if (live != null) return;
         menus.close();
         release();
-        live =
-                StationMonitorClient.view(
-                        player,
-                        () -> {
-                            if (monitorOnly()) {
-                                player.closeContainer();
-                                return;
-                            }
-                            desktop.removeChild(live);
-                            live = null;
-                            root.setDisplay(true);
-                            root.focus();
-                        });
+        var back = monitorOnly()
+                ? new StationMonitorClient.Back("退出调监", player::closeContainer)
+                : new StationMonitorClient.Back("切换到运行图", this::leaveMonitor);
+        live = StationMonitorClient.view(player, back);
         root.setDisplay(false);
         desktop.addChild(live);
+    }
+
+    private void leaveMonitor() {
+        desktop.removeChild(live);
+        live = null;
+        root.setDisplay(true);
+        root.focus();
     }
 
     private void pointer(UIEvent e) {

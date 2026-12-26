@@ -95,6 +95,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     private int layoutWidth = -1;
     private int layoutHeight = -1;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private boolean dragging;
     private double dragX;
     private double dragY;
@@ -130,8 +131,76 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         }
     }
 
+    @Override
+    public void presentation(CompoundTag view, boolean restore) {
+        if (mode == Mode.CONTROL) {
+            controlPanel.presentation(view, restore);
+            return;
+        }
+        if (!restore) {
+            view.putInt("menu", menu == null ? -1 : menuLabel);
+            if (mode == Mode.WEB || mode == Mode.BROWSER) {
+                view.putBoolean("addressFocus", addressFocused);
+                address.presentation(view, "address", false);
+            }
+            if (mode == Mode.WEB) {
+                var pages = new ListTag();
+                int start = Math.max(0, historyIndex - 63);
+                for (int i = start; i < Math.min(start + 128, history.size()); i++)
+                    pages.add(net.minecraft.nbt.StringTag.valueOf(history.get(i)));
+                view.put("history", pages);
+                view.putInt("current", historyIndex - start);
+                view.putInt("scroll", pageScroll);
+            }
+            if (mode == Mode.BROWSER && inlineRename != null) {
+                view.putString("renaming", inlineRename.id());
+                inlineRename.field.presentation(view, "rename", false);
+            }
+            return;
+        }
+        if (mode == Mode.WEB) {
+            var pages = view.getList("history", Tag.TAG_STRING);
+            int index = view.getInt("current");
+            if (index >= 0 && index < pages.size() && pages.size() <= 128
+                    && pages.getString(index).equals(history.get(historyIndex))) {
+                history.clear();
+                for (var page : pages) history.add(page.getAsString());
+                historyIndex = index;
+            }
+            pageScroll = Math.clamp(view.getInt("scroll"), 0, 100000);
+        }
+        if (mode == Mode.WEB || mode == Mode.BROWSER) {
+            addressFocused = view.getBoolean("addressFocus");
+            address.presentation(view, "address", true);
+        }
+        if (mode == Mode.BROWSER) {
+            var file = files.entry(view.getString("renaming"));
+            if (file == null || !files.children(folder).contains(file)) inlineRename = null;
+            else {
+                if (inlineRename == null || !file.id().equals(inlineRename.id())) inlineRename = new KuaYueFileRename(file);
+                inlineRename.field.presentation(view, "rename", true);
+            }
+        }
+        int label = view.getInt("menu");
+        if (menu != null && label == menuLabel) return;
+        if (label < 0) {
+            if (menuLabel >= 0) menu = null;
+            menuLabel = -1;
+        } else if (mode == Mode.BROWSER && label < EXPLORER_MENU.length)
+            openAppMenu(label, EXPLORER_MENU, explorerMenuItems(label));
+        else if (mode == Mode.TEXT && label < TEXT_MENU.length)
+            openAppMenu(label, TEXT_MENU, textMenuItems(label));
+        else if (mode == Mode.DRAW && label < DRAW_MENU.length)
+            openAppMenu(label, DRAW_MENU, drawMenuItems(label));
+        else if (mode == Mode.WEB && label < WEB_MENU.length)
+            openAppMenu(label, WEB_MENU, webMenuItems(label));
+    }
+
+    boolean hasOverlay() {
+        return inlineRename != null || menu != null || dialog != null || addressFocused;
+    }
+
     void capture(CompoundTag window) {
-        window.putBoolean("Max", bounds.maximized());
         if (mode == Mode.BROWSER) {
             window.putString("Folder", folder);
             window.putInt("Row", topRow);
@@ -157,7 +226,6 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     }
 
     void follow(CompoundTag window) {
-        if (bounds.maximized() != window.getBoolean("Max")) bounds.toggleMaximized();
         if (mode == Mode.BROWSER) {
             var path = window.getString("Folder");
             if (files.entry(path) != null || KuaYueFiles.system(path)) folder = path;

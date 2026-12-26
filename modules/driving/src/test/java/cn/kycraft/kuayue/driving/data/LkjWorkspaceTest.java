@@ -123,11 +123,42 @@ class LkjWorkspaceTest {
         var first = new LkjWorkspace(host, false);
         var second = new LkjWorkspace(host, false);
         act(first, 2, NEW, "A", "a/project.nbt");
-        act(first, 1, NEW, "stale", "stale/project.nbt");
+        act(first, 1, CHECK);
+        act(first, 2, NEW, "stale", "stale/project.nbt");
         assertEquals("A", first.snapshot().project().name());
         assertEquals(2, first.snapshot().sequence());
         assertEquals("", second.snapshot().project().name());
         assertNotEquals(first.snapshot().project().id(), second.snapshot().project().id());
+    }
+
+    @Test
+    void operatorsShareOneActionOrderAndOneResultDialog() {
+        var workspace = new LkjWorkspace(new Host(), false);
+        var a = new cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient(workspace::execute);
+        var b = new cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient(workspace::execute);
+        var initial = workspace.snapshot();
+        a.accept(initial);
+        b.accept(initial);
+        // Both operators are looking at the same state when they click.
+        a.action(CHECK, null);
+        b.action(CHECK, null);
+        assertEquals(2, workspace.snapshot().sequence());
+        assertFalse(workspace.dismiss(1));
+        assertFalse(workspace.dismissed());
+        for (var viewer : List.of(a, b)) {
+            viewer.onDismiss(workspace::dismiss);
+            viewer.accept(workspace.snapshot(), workspace.lastRequest(), workspace.dismissed());
+            assertEquals(2, viewer.view.sequence());
+            assertEquals(CHECK, viewer.view.operation());
+            assertFalse(viewer.dismissed());
+        }
+        b.dismiss();
+        a.accept(workspace.snapshot(), workspace.lastRequest(), workspace.dismissed());
+        assertTrue(a.dismissed());
+        assertFalse(workspace.dismiss(2));
+        a.action(CHECK, null);
+        assertEquals(3, workspace.snapshot().sequence());
+        assertFalse(workspace.dismissed());
     }
 
     @Test

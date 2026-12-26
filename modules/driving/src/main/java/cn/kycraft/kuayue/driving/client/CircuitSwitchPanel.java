@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.driving.client;
 
 import cn.kycraft.kuayue.driving.CircuitPanelState;
+import cn.kycraft.kuayue.driving.CabPresentation;
 
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
@@ -22,7 +23,8 @@ public final class CircuitSwitchPanel extends UIElement {
     private boolean expanded;
     private int page;
     private float screenWidth, screenHeight, scale = 1, x, y, grabX, grabY;
-    private boolean moving, positioned;
+    private boolean moving;
+    private int sent = -1;
 
     public CircuitSwitchPanel(Supplier<CircuitPanelState> state, BiConsumer<String, Integer> send) {
         this.state = state;
@@ -51,10 +53,10 @@ public final class CircuitSwitchPanel extends UIElement {
                     float lx = (e.x - getPositionX()) / scale;
                     float ly = (e.y - getPositionY()) / scale;
                     if (!expanded || (ly < 18 && lx >= WIDTH - 24)) {
-                        expanded = !expanded;
-                        place();
+                        send.accept("window_toggle", 0);
                     } else if (ly < 18) {
                         moving = true;
+                        sent = -1;
                         grabX = e.x - x;
                         grabY = e.y - y;
                         startDrag(this, IGuiTexture.EMPTY);
@@ -65,9 +67,13 @@ public final class CircuitSwitchPanel extends UIElement {
                 UIEvents.DRAG_SOURCE_UPDATE,
                 e -> {
                     if (!moving) return;
-                    x = e.x - grabX;
-                    y = e.y - grabY;
-                    place();
+                    int pair = CabPresentation.pack(
+                            (e.x - grabX - 2) / Math.max(1, screenWidth - WIDTH * scale - 4),
+                            (e.y - grabY - 2) / Math.max(1, screenHeight - HEIGHT * scale - 4));
+                    if (sent != pair) {
+                        sent = pair;
+                        send.accept("window_switches", pair);
+                    }
                     e.stopPropagation();
                 });
         addEventListener(UIEvents.DRAG_END, e -> moving = false);
@@ -78,10 +84,18 @@ public final class CircuitSwitchPanel extends UIElement {
         screenWidth = width;
         screenHeight = height - controllerHeight;
         this.scale = scale;
-        if (!positioned) {
-            x = width - 76 * scale;
-            y = Math.max(4, screenHeight - 22 * scale);
-            positioned = true;
+    }
+
+    void present(CabPresentation desk) {
+        expanded = desk.expanded();
+        page = desk.page();
+        int pair = desk.switches();
+        if (expanded && pair >= 0) {
+            x = 2 + CabPresentation.x(pair) * Math.max(0, screenWidth - WIDTH * scale - 4);
+            y = 2 + CabPresentation.y(pair) * Math.max(0, screenHeight - HEIGHT * scale - 4);
+        } else {
+            x = screenWidth - (expanded ? WIDTH + 4 : 76) * scale;
+            y = screenHeight - (expanded ? HEIGHT + 4 : 22) * scale;
         }
         place();
     }
@@ -178,8 +192,8 @@ public final class CircuitSwitchPanel extends UIElement {
             if (x >= 10 && x < 118) send.accept(action, 0);
             if (x >= 126 && x < 234) send.accept(action, 1);
         } else if (y >= 159 && y < 174) {
-            if (x >= 165 && x < 190) page = Math.max(0, page - 1);
-            if (x >= 210 && x < 234 && (page + 1) * ROWS < v.devices().size()) page++;
+            if (x >= 165 && x < 190) send.accept("window_page", -1);
+            if (x >= 210 && x < 234) send.accept("window_page", 1);
         } else if (x >= 10 && x < 234 && y >= 177 && y < 177 + ROWS * 17) {
             int index = page * ROWS + (int) (y - 177) / 17;
             if (index < v.devices().size()) {

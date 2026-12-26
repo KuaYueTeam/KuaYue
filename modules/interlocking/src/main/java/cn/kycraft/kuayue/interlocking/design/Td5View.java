@@ -400,6 +400,24 @@ final class Td5View extends UIElement {
         dx = dy = 0;
     }
 
+    void presentation(net.minecraft.nbt.CompoundTag v, boolean restore) {
+        if (restore) {
+            zoom = Math.clamp(v.getFloat("panel.zoom"), 1f, 12f);
+            dx = Math.clamp(v.getFloat("panel.dx"), -100000f, 100000f);
+            dy = Math.clamp(v.getFloat("panel.dy"), -100000f, 100000f);
+            grid = v.getBoolean("panel.grid");
+            flipped = v.getBoolean("panel.flipped");
+            slant = v.getBoolean("panel.slant");
+        } else {
+            v.putFloat("panel.zoom", zoom);
+            v.putFloat("panel.dx", dx);
+            v.putFloat("panel.dy", dy);
+            v.putBoolean("panel.grid", grid);
+            v.putBoolean("panel.flipped", flipped);
+            v.putBoolean("panel.slant", slant);
+        }
+    }
+
     private float tilt() {
         return slant ? .9f : 1;
     }
