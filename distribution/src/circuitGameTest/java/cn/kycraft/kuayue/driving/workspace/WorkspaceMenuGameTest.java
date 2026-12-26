@@ -1,8 +1,8 @@
-package cn.kycraft.kuayue.driving;
+package cn.kycraft.kuayue.driving.workspace;
 
 import cn.kycraft.kuayue.driving.data.*;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport.ImportOption;
-import cn.kycraft.kuayue.driving.workspace.*;
+import cn.kycraft.lattice.core.ui.SharedFrames;
 
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import com.lowdragmc.lowdraglib2.gui.sync.SyncValue;
@@ -17,6 +17,7 @@ import net.minecraft.network.*;
 import net.minecraft.network.chat.*;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.*;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.*;
 import net.minecraft.server.network.*;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -75,6 +76,7 @@ public final class WorkspaceMenuGameTest {
                         level,
                         new GameProfile(UUID.randomUUID(), "WorkspaceTest"),
                         ClientInformation.createDefault());
+        var replies = new ArrayList<WorkspaceFrame>();
         player.connection =
                 new ServerGamePacketListenerImpl(
                         level.getServer(),
@@ -82,10 +84,13 @@ public final class WorkspaceMenuGameTest {
                         player,
                         CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
                     @Override
-                    public void send(Packet<?> packet) {}
+                    public void send(Packet<?> packet) {
+                        if (packet instanceof ClientboundCustomPayloadPacket custom
+                                && custom.payload() instanceof WorkspaceFrame frame) replies.add(frame);
+                    }
 
                     @Override
-                    public void send(Packet<?> packet, PacketSendListener listener) {}
+                    public void send(Packet<?> packet, PacketSendListener listener) { send(packet); }
                 };
         var pos = helper.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
         player.setPos(net.minecraft.world.phys.Vec3.atCenterOf(pos.above()));
@@ -108,13 +113,35 @@ public final class WorkspaceMenuGameTest {
         try {
             menu.modularUI.syncManager.writeInitialData(buffer);
             mirror.syncManager.readInitialData(buffer);
-            var initial = LkjWorkspaceCodec.readSnapshot(value.getValue());
+            var identity = value.getValue();
+            helper.assertTrue(identity.hasUUID("View"), "LDLib supplies the workspace attachment");
+            var holder = (LkjWorkspaceMenu) menu.uiHolder;
+            var request = new CompoundTag();
+            request.putBoolean("Sync", true);
+            request.putUUID("View", UUID.randomUUID());
+            holder.handleRequest(request);
+            helper.assertTrue(replies.isEmpty(), "Another attachment cannot request this workspace");
+            request.putUUID("View", identity.getUUID("View"));
+            holder.handleRequest(request);
+            var receiver = new SharedFrames.Receiver();
+            CompoundTag data = null;
+            for (var frame : replies) {
+                helper.assertTrue(frame.menu() == menu.containerId && frame.view().equals(identity.getUUID("View")),
+                        "Every part belongs to this workspace attachment");
+                try {
+                    data = receiver.accept(frame.part());
+                } catch (java.io.IOException invalid) {
+                    throw new AssertionError(invalid);
+                }
+            }
+            helper.assertTrue(data != null, "A complete workspace snapshot follows the handshake");
+            var initial = LkjWorkspaceCodec.readSnapshot(data);
             helper.assertTrue(
                     initial.sequence() == 0,
                     "LDLib initial synchronization supplies the editor state");
             helper.assertTrue(
                     initial.project().name().isEmpty(),
-                    "Each opening starts an independent editor session");
+                    "The first view of a new workstation starts with an empty project");
         } finally {
             buffer.release();
             player.closeContainer();

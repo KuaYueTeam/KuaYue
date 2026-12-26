@@ -21,12 +21,12 @@ public class RailGameTests {
         if ("1".equals(System.getenv("KUAYUE_DEVICE_TESTS"))
                 || "1".equals(System.getenv("KUAYUE_CDS_TESTS"))) {
             event.register(cn.kycraft.kuayue.driving.DeviceItemsGameTest.class);
-            event.register(cn.kycraft.kuayue.driving.WorkspaceMenuGameTest.class);
+            event.register(cn.kycraft.kuayue.driving.workspace.WorkspaceMenuGameTest.class);
             event.register(cn.kycraft.kuayue.driving.MultiHostCarriageGameTest.class);
             return;
         }
         if ("1".equals(System.getenv("KUAYUE_WORKSPACE_TESTS"))) {
-            event.register(cn.kycraft.kuayue.driving.WorkspaceMenuGameTest.class);
+            event.register(cn.kycraft.kuayue.driving.workspace.WorkspaceMenuGameTest.class);
             return;
         }
         boolean interlocking = "1".equals(System.getenv("KUAYUE_INTERLOCKING_TESTS"));

@@ -138,45 +138,7 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder, 
                     }
                 };
         root.layout(layout -> layout.widthPercent(100).heightPercent(100));
-        var action =
-                RPCEventBuilder.simple(
-                        CompoundTag.class,
-                        tag -> {
-                            if (workspace == null
-                                    || !isStillValid(owner)
-                                    || !(owner.containerMenu instanceof ModularUIContainerMenu menu)
-                                    || menu.uiHolder != this) return;
-                            if (!tag.hasUUID("View") || !tag.getUUID("View").equals(attachment.id())) return;
-                            if (tag.getBoolean("Sync")) {
-                                try { deliver(snapshot(workspace)); }
-                                catch (IllegalArgumentException | java.io.UncheckedIOException e) { tooLarge(); }
-                                return;
-                            }
-                            if (owner.isSpectator()) return;
-                            if (tag.contains("Dismiss")) {
-                                if (workspace.dismiss(tag.getLong("Dismiss"))) publish(owner.getServer(), workspace);
-                                return;
-                            }
-                            try {
-                                var input = frames.accept(tag.getCompound("Command"));
-                                if (input == null || !input.contains("request", net.minecraft.nbt.Tag.TAG_LONG)) return;
-                                var disk = host.volume().id();
-                                var active = transfers.get(disk);
-                                if (card && active != null && active.workspace != workspace) {
-                                    owner.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                                            "workspace.kuayue.error.transfer_busy"), true);
-                                    return;
-                                }
-                                workspace.execute(LkjWorkspaceCodec.readRequest(input));
-                                if (workspace.busy()) transfers.put(disk, new Transfer(owner.getServer(), workspace));
-                                else if (active != null && active.workspace == workspace) transfers.remove(disk);
-                            } catch (IllegalArgumentException | java.io.IOException invalid) {
-                                owner.displayClientMessage(net.minecraft.network.chat.Component.literal("工作区操作传输失败，请重新打开"), true);
-                                owner.closeContainer();
-                                return;
-                            }
-                            publish(owner.getServer(), workspace);
-                        });
+        var action = RPCEventBuilder.simple(CompoundTag.class, this::handleRequest);
         // This emitter belongs to LDLib's existing UI event system.
         var emitter = root.addRPCEvent(action);
         client = new LkjWorkspaceClient(request -> {
@@ -238,6 +200,44 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder, 
         }
         ui.syncManager.registerSyncValue(state);
         return ui;
+    }
+
+    // Both initial synchronization and subsequent actions belong to this open view.
+    void handleRequest(CompoundTag tag) {
+        if (workspace == null
+                || !isStillValid(owner)
+                || !(owner.containerMenu instanceof ModularUIContainerMenu menu)
+                || menu.uiHolder != this) return;
+        if (!tag.hasUUID("View") || !tag.getUUID("View").equals(attachment.id())) return;
+        if (tag.getBoolean("Sync")) {
+            try { deliver(snapshot(workspace)); }
+            catch (IllegalArgumentException | java.io.UncheckedIOException e) { tooLarge(); }
+            return;
+        }
+        if (owner.isSpectator()) return;
+        if (tag.contains("Dismiss")) {
+            if (workspace.dismiss(tag.getLong("Dismiss"))) publish(owner.getServer(), workspace);
+            return;
+        }
+        try {
+            var input = frames.accept(tag.getCompound("Command"));
+            if (input == null || !input.contains("request", net.minecraft.nbt.Tag.TAG_LONG)) return;
+            var disk = host.volume().id();
+            var active = transfers.get(disk);
+            if (card && active != null && active.workspace != workspace) {
+                owner.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                        "workspace.kuayue.error.transfer_busy"), true);
+                return;
+            }
+            workspace.execute(LkjWorkspaceCodec.readRequest(input));
+            if (workspace.busy()) transfers.put(disk, new Transfer(owner.getServer(), workspace));
+            else if (active != null && active.workspace == workspace) transfers.remove(disk);
+        } catch (IllegalArgumentException | java.io.IOException invalid) {
+            owner.displayClientMessage(net.minecraft.network.chat.Component.literal("工作区操作传输失败，请重新打开"), true);
+            owner.closeContainer();
+            return;
+        }
+        publish(owner.getServer(), workspace);
     }
 
     void receive(WorkspaceFrame packet) {
