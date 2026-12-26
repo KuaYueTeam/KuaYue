@@ -103,6 +103,11 @@ public abstract class TrainMixin implements ScheduleTracker {
             });
     }
 
+    @Inject(method = "disassemble", at = @At("RETURN"), remap = false)
+    private void kuayue$afterDisassemble(CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ()) TrainCouplingHook.get().onDisassembled((Train) (Object) this);
+    }
+
     @Inject(method = "write", at = @At("RETURN"), remap = false)
     private void kuayue$afterWrite(
             DimensionPalette dimensions,

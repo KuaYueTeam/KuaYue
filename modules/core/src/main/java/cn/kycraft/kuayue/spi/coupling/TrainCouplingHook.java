@@ -39,6 +39,9 @@ public interface TrainCouplingHook {
         return false;
     }
 
+    /** Called on the game thread once Create has successfully disassembled this consist. */
+    default void onDisassembled(Train train) {}
+
     default void onTrainWrite(Train train, CompoundTag tag) {}
 
     /**

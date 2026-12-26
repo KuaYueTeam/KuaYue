@@ -87,6 +87,12 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
     public void replaceCarriages(List<CarriageAdditionalData> newCarriages) {
         carriages.clear();
         carriages.addAll(Objects.requireNonNull(newCarriages, "newCarriages"));
+        // Reading the port managers can synchronously notify us of the preceding
+        // consist change. These rows already describe the new order.
+        indexedCarriageIds =
+                manager != null && manager.getTrain() != null
+                        ? List.copyOf(TrainAssemblies.carriageIds(manager.getTrain()))
+                        : List.of();
         attachPorts(true);
         if (manager != null && manager.getTrain().carriages.size() == carriages.size()) {
             for (int i=0; i<carriages.size(); i++) {
@@ -97,10 +103,6 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
             }
         }
         rebuildConductorMap();
-        indexedCarriageIds =
-                manager != null && manager.getTrain() != null
-                        ? List.copyOf(TrainAssemblies.carriageIds(manager.getTrain()))
-                        : List.of();
         markSyncDirty();
     }
 

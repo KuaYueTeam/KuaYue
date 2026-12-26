@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.coupling;
 
+import cn.kycraft.kuayue.coupling.attachment.EndPort;
+import cn.kycraft.kuayue.coupling.attachment.TrainLine;
 import cn.kycraft.kuayue.coupling.conductor.AllConductorTypes;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.Conductor;
@@ -207,6 +209,8 @@ public final class CouplingBlockerGameTest {
             CompoundTag holderTag = new CompoundTag();
             ScheduleHandler.get().saveScheduleHolder(loco, holderTag, registries);
             CompoundTag runtimeTag = loco.runtime.write(registries);
+            CompoundTag couplingTag = new CompoundTag();
+            CouplingDeviceSystem.getOrCreate(loco).write(couplingTag);
 
             Train reloaded = new Train(
                     UUID.randomUUID(),
@@ -218,6 +222,9 @@ public final class CouplingBlockerGameTest {
                     0
             );
             reloaded.runtime.read(registries, runtimeTag);
+            var coupling = CouplingDeviceSystem.getOrCreate(reloaded);
+            coupling.read(couplingTag);
+            h.assertTrue(coupling.isIndexedFor(reloaded), "Restored coupling index matches the reloaded consist");
             ScheduleHandler.get().readScheduleHolder(reloaded, holderTag, registries);
             Create.RAILWAYS.addTrain(reloaded);
             registeredIds.add(reloaded.id);
@@ -285,6 +292,8 @@ public final class CouplingBlockerGameTest {
             Conductable tail = makeConductor(train.id, i, false);
             CarriageAdditionalData cd = new CarriageAdditionalData(10, 1, BlockPos.ZERO, Pair.of(head, tail));
             cd.extremitiesInitialized = true;
+            cd.ports.install(head.getLocalPos(), true, new EndPort(TrainLine.COUPLER));
+            cd.ports.install(tail.getLocalPos(), false, new EndPort(TrainLine.COUPLER));
             data.add(cd);
         }
         CouplingDeviceSystem.getOrCreate(train).replaceCarriages(data);
@@ -294,7 +303,9 @@ public final class CouplingBlockerGameTest {
     private static Conductable makeConductor(UUID trainId, int idx, boolean leading) {
         CompoundTag tag = new CompoundTag();
         tag.put("self", new ConductorLocation(trainId, idx, leading).toTag());
-        return new Conductor(AllConductorTypes.JAN, null, tag);
+        var conductor = new Conductor(AllConductorTypes.JAN, null, tag);
+        conductor.setLocalPos(new BlockPos(0, 0, leading ? -2 : 2));
+        return conductor;
     }
 
     private static PlayerContext player(UUID id, boolean op) {
