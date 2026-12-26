@@ -1,8 +1,10 @@
-def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
-    def releaseModuleNames = [
+// The release composition is deliberately explicit. Previews join development runs only.
+rootProject.ext.releaseModuleNames = [
         'core', 'signal', 'interlocking', 'driving', 'train-parts',
         'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions'
-    ]
+]
+
+def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
     def rules = [
         core: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking', 'cn.kycraft.kuayue.signal'],
         signal: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking.design', 'cn.kycraft.kuayue.interlocking.plan'],
@@ -143,17 +145,25 @@ def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
 }
 tasks.named('check') { dependsOn(checkFeatureBoundaries) }
 
-gradle.projectsEvaluated {
-    // FML-backed library tests load the same mod composition as the published distribution.
-    ['train-parts', 'signage'].each { name ->
-        def module = project(":modules:$name")
+// ModDevGradle finalizes a mod's source-set list the first time it is read, and its
+// IntelliJ sync integration reads it from each project's afterEvaluate hook. Attach the
+// shared distribution composition before that hook runs: pre-apply the Java plugin so the
+// sourceSet objects exist, then install the composition from this project's earlier
+// afterEvaluate callback.
+def releaseProjects = releaseModuleNames.collect { project(":modules:$it") }
+def distributionProject = project(':distribution')
+(releaseProjects + [distributionProject]).each { p ->
+    p.plugins.apply('java-library')
+}
+['train-parts', 'signage'].each { name ->
+    def module = project(":modules:$name")
+    module.afterEvaluate {
+        // FML-backed library tests load the same mod composition as the published distribution.
         module.neoForge.mods.named(module.mod_id) {
-            def distribution = project(':distribution')
-            def existingModules = [name]
-            distribution.releaseModules.findAll { !existingModules.contains(it.name) }.each {
+            releaseProjects.findAll { it != module }.each {
                 sourceSet(it.sourceSets.main)
             }
-            sourceSet(distribution.sourceSets.main)
+            sourceSet(distributionProject.sourceSets.main)
         }
     }
 }
