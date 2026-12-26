@@ -17,9 +17,13 @@ import java.util.function.Consumer;
 
 /** One layout per world or contraption, in that owner's coordinates. */
 final class RackLayout {
-    private static final float STRIP_WIDTH = .18f;
+    // In ceilin_shelf, texture rows 29 and 30 meet at the sloped and flat ceiling seam.
+    // In the south-facing model the band spans z ≈ 0.77..2.28 and descends to y ≈ 14.48.
+    private static final float STRIP_WIDTH = 1.5f / 16;
+    private static final double STRIP_SIDE_OFFSET = (1.525 - 8) / 16;
+    private static final double STRIP_HEIGHT_OFFSET = (14.4 - 8) / 16;
     private static final float RANGE = 9f;
-    private static final float INTENSITY = 60f;
+    private static final float INTENSITY = 520f;
     private static final float FACE_EMISSION = 3f;
     private static final Method EMISSION = findEmission();
 
@@ -76,12 +80,13 @@ final class RackLayout {
         Segment end = run.getLast();
         Direction axis = start.facing.getClockWise();
         Vec3 center = start.pos.getCenter().lerp(end.pos.getCenter(), .5)
-                .add(-.55 * start.facing.getStepX(), -.16, -.55 * start.facing.getStepZ());
+                .add(STRIP_SIDE_OFFSET * start.facing.getStepX(), STRIP_HEIGHT_OFFSET,
+                        STRIP_SIDE_OFFSET * start.facing.getStepZ());
         float yaw = (float) Math.toDegrees(Math.atan2(-axis.getStepZ(), axis.getStepX()));
         float length = (float) start.pos.distManhattan(end.pos) + 1f;
         LightSource.Builder builder = LightSource.area(center.x, center.y, center.z, length, STRIP_WIDTH)
                 .rotation(yaw, 90)
-                .temperature(4100)
+                .temperature(3900)
                 .range(RANGE)
                 .intensity(INTENSITY)
                 .shadows(true)

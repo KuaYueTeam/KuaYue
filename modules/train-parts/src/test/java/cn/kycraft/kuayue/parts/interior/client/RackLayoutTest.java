@@ -30,9 +30,35 @@ class RackLayoutTest {
         for (LightSource light : lights) {
             assertEquals(LightSource.Type.AREA, light.type());
             assertEquals(7f, light.width());
-            assertEquals(.18f, light.height());
+            assertEquals(1.5f / 16, light.height());
             assertEquals(90f, light.pitch());
             assertTrue(light.shadows());
+        }
+    }
+
+    @Test
+    void positionsTheUpperStripForEveryFacing() {
+        BlockPos origin = new BlockPos(4, 10, -2);
+        for (Direction facing : List.of(Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST)) {
+            RackLayout oriented = new RackLayout();
+            List<LightSource> orientedLights = new ArrayList<>();
+            oriented.add(origin, facing, ExternalHinge.SINGLE);
+            oriented.emit(orientedLights::add);
+
+            assertEquals(1, orientedLights.size());
+            LightSource light = orientedLights.getFirst();
+            assertEquals(1.5f / 16, light.height());
+            // South-facing model coordinates, in sixteenths of a block. Rotation about
+            // the block center should keep the strip on the painted ceiling seam.
+            assertEquals(14.4, (light.y() - origin.getY()) * 16, 1e-5);
+            double x = (light.x() - origin.getX()) * 16;
+            double z = (light.z() - origin.getZ()) * 16;
+            double along = (x - 8) * facing.getStepX() + (z - 8) * facing.getStepZ() + 8;
+            double across = (x - 8) * facing.getStepZ() - (z - 8) * facing.getStepX() + 8;
+            assertEquals(1.525, along, 1e-5);
+            assertEquals(8, across, 1e-5);
+            assertEquals(0, Math.cos(Math.toRadians(light.yaw())) * facing.getStepX()
+                    - Math.sin(Math.toRadians(light.yaw())) * facing.getStepZ(), 1e-5);
         }
     }
 
