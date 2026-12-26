@@ -52,6 +52,8 @@ public final class KuaYueFiles {
     public interface Disk {
         byte[] desktop();
         List<String> paths();
+        /** Total occupied bytes including system files, or -1 for a standalone desktop. */
+        default long usedBytes() { return -1; }
         void write(byte[] bytes) throws IOException;
         default boolean usbPresent() { return false; }
         default String usbId() { return ""; }
@@ -236,6 +238,7 @@ public final class KuaYueFiles {
     }
 
     public long systemDiskUsedBytes() {
+        if (disk != null && disk.usedBytes() >= 0) return disk.usedBytes();
         long bytes = 0;
         for (Entry item : entries.values()) {
             if (!system(item.id()) && item.kind() != Kind.SHORTCUT && !inRecycle(item.id())) {

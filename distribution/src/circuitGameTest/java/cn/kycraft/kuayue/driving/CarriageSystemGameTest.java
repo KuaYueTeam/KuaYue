@@ -166,14 +166,17 @@ public class CarriageSystemGameTest {
         var rear = TrainDeviceManager.getManager(b).carriages().getFirst();
         var cabinets = rear.getOrCreateSystem(MonitorModule.DEVICE);
         var oldPosition = rear.location(BlockPos.ZERO);
-        rear.reportDynamics(
-                new TrainDynamicsSystem.CarEquipment(
-                        40000, List.of(new TrainDynamicsSystem.Axle(80000, 120000)), 0, 400));
         var cabId = UUID.randomUUID();
         var cab = first.circuit().registerCab(cabId, "A");
         first.circuit().selectCab(cabId);
         cab.submit(new TrainCircuitSystem.CabInput(CabCommand.Reverser.FORWARD, 1, 0, 0, false));
         join(h, a, b);
+        // A consist change invalidates the previous train's dynamics reports. Install
+        // the powered rear car on the current mapping before exercising its jumper.
+        train.remapConsistIfNeeded();
+        rear.reportDynamics(
+                new TrainDynamicsSystem.CarEquipment(
+                        40000, List.of(new TrainDynamicsSystem.Axle(80000, 120000)), 0, 400));
         train.prepareControl(null, 1);
         h.assertTrue(
                 rear == train.carriages().getLast()
@@ -574,6 +577,32 @@ public class CarriageSystemGameTest {
 
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void scaleReadsEachCarriageAndHostUsesTotalForceAndMass(GameTestHelper h) {
+        var train = unit(false, new EndPort(TrainLine.BRAKE));
+        join(h, train, unit(true, new EndPort(TrainLine.BRAKE)));
+        var manager = TrainDeviceManager.getManager(train);
+        manager.carriages().getFirst().reportDynamics(new TrainDynamicsSystem.CarEquipment(
+                40_000, List.of(new TrainDynamicsSystem.Axle(120_000, 180_000)), 0, 0));
+        manager.carriages().getLast().reportDynamics(new TrainDynamicsSystem.CarEquipment(
+                80_000, List.of(), 0, 0));
+        var operator = new LkjPerformanceProbe.Operator(h.getLevel());
+        CarriageScale.weigh(operator, manager);
+        h.assertTrue(operator.messages.size() == 2, "Scale should give one result per car");
+        for (int index = 0; index < 2; index++) {
+            var message = operator.messages.get(index).getContents();
+            h.assertTrue(message instanceof net.minecraft.network.chat.contents.TranslatableContents text
+                    && text.getKey().endsWith(".kg") && text.getArgs()[0].equals(index + 1)
+                    && text.getArgs()[1].equals(index == 0 ? "40000.00" : "80000.00"), "Wrong car weight");
+        }
+        var model = LkjPerformance.automatic(manager, 0,
+                cn.kycraft.lattice.create.content.train.drive.TrainGradeModel.Backend.LATTICE, 0);
+        h.assertTrue(model.acceleration() == 1 && model.braking() == 1.5, "Incorrect consist ratings");
+        System.out.println("LKJ_SCALE two cars 40000 kg + 80000 kg: " + model);
+        h.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
     public static void vehicleTesterReadsOnlyTheChosenCarriage(GameTestHelper h) {
         EndPort a = new EndPort(TrainLine.BRAKE);
         EndPort b = new EndPort(TrainLine.RESERVOIR);
@@ -667,5 +696,98 @@ public class CarriageSystemGameTest {
                 Double.isNaN(VehicleBus.TCS.sample(back).value("scope_test")),
                 "Unplugged extension lingered");
         h.succeed();
+    }
+
+    /** A saved index may not move fittings between cars or allow a partial split. */
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void splitRequiresThePhysicalCarriageOrder(GameTestHelper h) {
+        var cars = new ArrayList<Carriage>();
+        var rows = new ArrayList<CarriageAdditionalData>();
+        for (int i = 0; i < 2; i++) {
+            cars.add(new Carriage(new CarriageBogey(AllBlocks.SMALL_BOGEY.get(), false, null), null, 0));
+            var data = new CarriageAdditionalData(1, 1, BlockPos.ZERO);
+            data.extremitiesInitialized = true;
+            rows.add(data);
+        }
+        var train = new Train(UUID.randomUUID(), null, null, cars, new ArrayList<>(List.of(4)), true, 0);
+        var railway = new com.simibubi.create.content.trains.GlobalRailwayManager();
+        railway.cleanUp();
+        railway.trains.put(train.id, train);
+        var system = CouplingDeviceSystem.getOrCreate(train);
+        system.replaceCarriages(rows);
+        var saved = new CompoundTag();
+        system.write(saved);
+        system.read(saved);
+        h.assertTrue(system.isIndexedFor(train), "A matching saved index survives loading");
+        Collections.swap(train.carriages, 0, 1);
+        var first = train.carriages.getFirst();
+        system.read(saved);
+        h.assertTrue(!system.isIndexedFor(train), "Equal count does not imply matching identity");
+        var next = TrainConsistOperations.divideCreateTrainsInManager(
+                railway, train.id, UUID.randomUUID(), 0, false);
+        h.assertTrue(next == null && railway.trains.size() == 1 && train.carriages.size() == 2
+                        && train.carriages.getFirst() == first && train.carriageSpacing.equals(List.of(4)),
+                "No live bodies to repair index, original consist stays intact");
+        h.succeed();
+    }
+
+    /** The same physical display must survive two clients joining and leaving out of order. */
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void nearbyViewersShareTheLiveScreen(GameTestHelper h) {
+        var id = UUID.randomUUID();
+        var display = new LkjInstrument(id, new CompoundTag());
+        var state = display.state();
+        var first = new LkjCurveSync.Receiver();
+        var second = new LkjCurveSync.Receiver();
+        var screen = display.broadcast();
+        var type = BuiltinDevices.LKJ_DISPLAY.id();
+        var pos = BlockPos.ZERO;
+        state.session.key("settings", new LkjState());
+        state.session.focus(1);
+        state.session.draft.set(LkjSettings.Field.DRIVER, "328");
+        var start = screen.frame(1, Set.of(21), 13, pos, id, type, 1, display);
+        var before = readScreen(h, start, first);
+        h.assertTrue(before.page() == LkjSession.Page.SETTINGS && before.focus() == 1
+                        && "328".equals(before.parameters(true).get(LkjSettings.Field.DRIVER)),
+                "First viewer gets the menu, cursor and draft");
+        h.assertTrue(state.observers == 0 && state.screenVisible, "Watching grants no controls");
+        h.assertTrue(screen.frame(2, Set.of(21), 13, pos, id, type, 1, display) == null,
+                "Unchanged screen is not transmitted every tick");
+        var joined = screen.frame(3, Set.of(21, 22), 13, pos, id, type, 1, display);
+        h.assertTrue(before.dashboard().equals(readScreen(h, joined, second).dashboard())
+                        && before.dashboard().equals(readScreen(h, joined, first).dashboard()),
+                "Both viewers receive the same baseline");
+        state.session.draft.set(LkjSettings.Field.DRIVER, "854");
+        var after = readScreen(h, screen.frame(4, Set.of(22), 13, pos, id, type, 1, display), second);
+        h.assertTrue(state.screenVisible && "854".equals(after.parameters(true).get(LkjSettings.Field.DRIVER)),
+                "Second viewer stays up to date after the first leaves");
+        h.assertTrue(screen.frame(5, Set.of(), 13, pos, id, type, 1, display) == null && !state.watching(),
+                "Last viewer leaving stops the subscription");
+        state.session.key("cancel", new LkjState());
+        var back = screen.frame(6, Set.of(21), 13, pos, id, type, 1, display);
+        h.assertTrue(readScreen(h, back, new LkjCurveSync.Receiver()).page() == LkjSession.Page.MAIN,
+                "Returning viewer gets the current page");
+        display.close();
+        h.succeed();
+    }
+
+    private static LkjDisplayData.View readScreen(GameTestHelper h, CabPackets.Screen frame,
+            LkjCurveSync.Receiver receiver) {
+        var bytes = new net.minecraft.network.RegistryFriendlyByteBuf(
+                io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
+        try {
+            CabPackets.writeScreen(bytes, frame);
+            var delivered = CabPackets.readScreen(bytes);
+            h.assertTrue(frame.equals(delivered) && !bytes.isReadable(), "Complete physical display packet");
+            bytes.clear();
+            bytes.writeBytes(delivered.instrument().data().getByteArray("View"));
+            var view = LkjDisplayData.read(bytes).resolve(receiver);
+            h.assertTrue(!bytes.isReadable(), "Display packet uses the same codec as the cab menu");
+            return view;
+        } finally {
+            bytes.release();
+        }
     }
 }

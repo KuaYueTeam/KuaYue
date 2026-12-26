@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling.dmis.client;
 
+import cn.kycraft.kuayue.content.scheduling.dmis.DeskConnection;
+
 import cn.kycraft.kuayue.client.ui.DeskPaint;
 
 import static cn.kycraft.kuayue.client.ui.DeskPaint.*;
@@ -33,6 +35,47 @@ final class DeskDialog {
     void showRow(int index) {
         GridCursor grid = grids.get(0);
         if (grid != null) grid.start = Math.clamp(index - 5, 0, Math.max(0, grid.limit));
+    }
+
+    // Give a document its own viewport, even when two other tables share the dialog.
+    private String document;
+    private int documentWidth;
+    private final List<String> lines = new ArrayList<>();
+
+    void textPage(String text, int left, int top, int width, int rows) {
+        var cursor = grids.computeIfAbsent(gridCount++, k -> new GridCursor());
+        cursor.left = left;
+        cursor.top = top;
+        cursor.width = width;
+        cursor.height = rows * 17 + 24;
+        if (!text.equals(document) || width != documentWidth) {
+            document = text;
+            documentWidth = width;
+            cursor.start = 0;
+            lines.clear();
+            var line = new StringBuilder();
+            int pixels = 0;
+            for (String glyph : text.codePoints().mapToObj(Character::toString).toList()) {
+                int size = p.width(glyph);
+                if (glyph.equals("\n") || pixels + size >= width - 16) {
+                    lines.add(line.toString());
+                    line.setLength(0);
+                    pixels = 0;
+                }
+                if (!glyph.equals("\n")) {
+                    line.append(glyph);
+                    pixels += size;
+                }
+            }
+            lines.add(line.toString());
+        }
+        cursor.limit = Math.max(0, lines.size() - rows);
+        cursor.move(0);
+        p.well(left, top, width, cursor.height, WHITE);
+        for (int n = cursor.start; n < Math.min(lines.size(), cursor.start + rows); n++)
+            p.text(lines.get(n), left + 5, top + 5 + (n - cursor.start) * 17);
+        if (cursor.limit > 0) p.text("滚轮翻阅 " + (cursor.start + 1) + "–"
+                + (cursor.start + rows) + "/" + lines.size(), left + 5, top + 5 + rows * 17);
     }
 
     void wheel(int n) {
@@ -220,7 +263,7 @@ final class DeskDialog {
         if (focus.isEmpty()) return;
         String v = val(focus);
         int i = Math.min(caret, anchor), j = Math.max(caret, anchor);
-        int limit = focus.equals("body") ? 3000 : 96;
+        int limit = focus.equals("body") ? DeskConnection.BODY_LIMIT : DeskConnection.TITLE_LIMIT;
         if (inserted.length() + v.length() - (j - i) > limit) {
             d.notice("内容过长");
             return;

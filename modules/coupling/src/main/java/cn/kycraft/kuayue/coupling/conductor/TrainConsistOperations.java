@@ -40,6 +40,8 @@ import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblies;
+import java.util.HashSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -437,6 +439,29 @@ public final class TrainConsistOperations {
         return appliedTransform;
     }
 
+    private static boolean completeIdentities(Train... trains) {
+        var ids = new HashSet<UUID>();
+        for (var train : trains) {
+            if (train.carriages.isEmpty() || train.carriageSpacing.size() + 1 != train.carriages.size())
+                return false;
+            for (var car : train.carriages) {
+                var id = TrainAssemblies.identity(car);
+                if (id == null || !ids.add(id)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static @Nullable CouplingDeviceSystem indexed(Train train, boolean client) {
+        try {
+            var data = client ? CouplingDeviceSystem.get(train) : TrainConductorScanner.ensureTrainIndexed(train);
+            return data != null && data.isIndexedFor(train) ? data : null;
+        } catch (IllegalStateException unavailable) {
+            LOGGER.warn("Cannot prepare coupling data for {}", train.id, unavailable);
+            return null;
+        }
+    }
+
     public static boolean mergeCreateTrains(
             Train loco,
             Train attached,
@@ -469,6 +494,10 @@ public final class TrainConsistOperations {
         if (!allowCrossOwner && !haveCompatibleOwners(loco, attached)) {
             return false;
         }
+        if (!completeIdentities(loco, attached)) return false;
+        var primary = indexed(loco, false);
+        var secondary = indexed(attached, false);
+        if (primary == null || secondary == null) return false;
         if (loco.getCurrentStation() != null) {
             loco.leaveStation();
         }
@@ -480,10 +509,6 @@ public final class TrainConsistOperations {
 
         UUID priorLocoOwner = loco.owner;
         UUID priorAttachedOwner = attached.owner;
-        CouplingDeviceSystem locoData = CouplingDeviceSystem.getOrCreate(loco);
-        CouplingDeviceSystem attachedData = CouplingDeviceSystem.get(attached);
-        recordMissingOwners(locoData, priorLocoOwner);
-        recordMissingOwners(attachedData, priorAttachedOwner);
 
         Pair<Float, Float> inelastic = TrainCollisionPhysics.momentumExchange(loco, attached, 0.0f);
 
@@ -531,18 +556,11 @@ public final class TrainConsistOperations {
         }
         loco.derailed = false;
 
-        mergeCouplingDevices(
-                loco.id,
-                locoData,
-                priorLocoOwner,
-                attachedData,
-                priorAttachedOwner,
-                isLocoHead,
-                shouldReverseCarriages,
-                reverseTransforms
-        );
+        if (!mergeCouplingDevices(loco.id, primary, priorLocoOwner, secondary, priorAttachedOwner, isLocoHead,
+                shouldReverseCarriages, reverseTransforms))
+            throw new IllegalStateException("Validated coupling data lost during merge");
         loco.owner = resolveConsistOwner(
-                locoData,
+                primary,
                 priorLocoOwner != null ? priorLocoOwner : priorAttachedOwner
         );
         ScheduleHandler.get().handleMerge(
@@ -572,6 +590,9 @@ public final class TrainConsistOperations {
         if (loco == null || attached == null || loco == attached) {
             return false;
         }
+        // The authoritative structure update must reach clients without loaded carriage entities.
+        var primary = indexed(loco, true);
+        var secondary = indexed(attached, true);
         if (loco.getCurrentStation() != null) {
             loco.leaveStation();
         }
@@ -583,10 +604,6 @@ public final class TrainConsistOperations {
 
         UUID priorLocoOwner = loco.owner;
         UUID priorAttachedOwner = attached.owner;
-        CouplingDeviceSystem locoData = CouplingDeviceSystem.getOrCreate(loco);
-        CouplingDeviceSystem attachedData = CouplingDeviceSystem.get(attached);
-        recordMissingOwners(locoData, priorLocoOwner);
-        recordMissingOwners(attachedData, priorAttachedOwner);
 
         List<Carriage> attachedCarriages = new ArrayList<>(attached.carriages);
         List<Integer> attachedSpacing = new ArrayList<>(attached.carriageSpacing);
@@ -620,18 +637,11 @@ public final class TrainConsistOperations {
             accessor.kuayue$setStress(new double[loco.carriageSpacing.size()]);
         }
         updateDoubleEnded(loco, attached, shouldReverseCarriages);
-        mergeCouplingDevices(
-                loco.id,
-                locoData,
-                priorLocoOwner,
-                attachedData,
-                priorAttachedOwner,
-                isLocoHead,
-                shouldReverseCarriages,
-                reverseTransforms
-        );
+        if (!mergeCouplingDevices(loco.id, primary, priorLocoOwner, secondary, priorAttachedOwner, isLocoHead,
+                shouldReverseCarriages, reverseTransforms))
+            LOGGER.debug("Waiting for merged carriage data for {}", loco.id);
         loco.owner = resolveConsistOwner(
-                locoData,
+                primary,
                 priorLocoOwner != null ? priorLocoOwner : priorAttachedOwner
         );
         manager.removeTrain(attached.id);
@@ -649,6 +659,10 @@ public final class TrainConsistOperations {
         if (original == null || splitIndex < 0 || splitIndex >= original.carriages.size() - 1) {
             return null;
         }
+        if (newTrainId == null || manager.trains.containsKey(newTrainId)) return null;
+        if (!isClientSide && !completeIdentities(original)) return null;
+        var parent = indexed(original, isClientSide);
+        if (!isClientSide && parent == null) return null;
         if (original.getCurrentStation() != null) {
             original.leaveStation();
         }
@@ -668,8 +682,7 @@ public final class TrainConsistOperations {
         }
 
         UUID priorOwner = original.owner;
-        CouplingDeviceSystem originalData = CouplingDeviceSystem.get(original);
-        recordMissingOwners(originalData, priorOwner);
+        recordMissingOwners(parent, priorOwner);
 
         Train newTrain = new Train(
                 newTrainId,
@@ -689,17 +702,13 @@ public final class TrainConsistOperations {
         recomputeDoubleEnded(original);
         recomputeDoubleEnded(newTrain);
 
-        CouplingDeviceSystem splitData = CouplingDeviceSystem.getOrCreate(newTrain);
-        divideCouplingDevices(
-                original.id,
-                newTrain.id,
-                originalData,
-                splitData,
-                splitIndex,
-                !isClientSide
-        );
-        original.owner = resolveConsistOwner(originalData, priorOwner);
-        newTrain.owner = resolveConsistOwner(splitData, priorOwner);
+        var target = CouplingDeviceSystem.getOrCreate(newTrain);
+        if (!divideCouplingDevices(original.id, newTrain.id, parent, target, splitIndex, !isClientSide)) {
+            if (!isClientSide) throw new IllegalStateException("Validated coupling data lost during split");
+            LOGGER.debug("Waiting for split carriage data for {}", original.id);
+        }
+        original.owner = resolveConsistOwner(parent, priorOwner);
+        newTrain.owner = resolveConsistOwner(target, priorOwner);
         if (!isClientSide) {
             ScheduleHandler.get().handleDivide(original, newTrain, splitIndex);
         }

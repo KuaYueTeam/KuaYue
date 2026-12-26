@@ -3,6 +3,8 @@ package cn.kycraft.kuayue.driving.survey;
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
 import cn.kycraft.kuayue.driving.data.LkjData;
+import cn.kycraft.kuayue.driving.data.LkjSurveyEdits;
+import cn.kycraft.kuayue.driving.data.LkjProjectEdits;
 import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.interlocking.survey.RailwaySnapshot.Part;
 
@@ -91,8 +93,22 @@ public final class LkjSurveyImport {
                 + String.format(java.util.Locale.ROOT,"%.1fm",intervals.stream().mapToDouble(p -> StationSheet.length(p.source().path())).sum());
     }
 
+    /** Append distinct physical paths as a numbered pair. A shared bidirectional line needs only one number. */
     public static Project append(Project old, List<SurveyDocument> documents,
             UUID upOption, UUID downOption, String name) {
+        return importPair(old, documents, upOption, downOption, name, null);
+    }
+
+    /** Regenerate the selected journey and its optional reverse from a single bound survey. */
+    public static Project refresh(Project old, List<SurveyDocument> documents, UUID upOption,
+            UUID downOption, UUID normalId) {
+        var normal = old.journey(normalId).filter(j -> !j.reverse()).orElseThrow(
+                () -> new IllegalArgumentException("请重新选择正向交路"));
+        return importPair(old, documents, upOption, downOption, normal.name(), normal);
+    }
+
+    private static Project importPair(Project old, List<SurveyDocument> documents, UUID upOption,
+            UUID downOption, String name, Journey existing) {
         var choices = candidates(documents);
         var up = choices.stream().filter(c -> c.option().id().equals(upOption)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("上行路线候选已失效"));
@@ -102,29 +118,86 @@ public final class LkjSurveyImport {
                 || !up.option().startStationId().equals(down.option().endStationId())
                 || !up.option().endStationId().equals(down.option().startStationId()))
             throw new IllegalArgumentException("请选择同一对起止站的上行及下行实际路线");
-        UUID journeyId = UUID.randomUUID();
-        int number = old.journeys().stream().mapToInt(Journey::number).max().orElse(0) + 1;
-        var routes = new ArrayList<>(old.routes());
+        var routes = new ArrayList<LkjData.Route>();
         var stations = new ArrayList<>(old.stations());
-        var imported = new ArrayList<LkjData.Route>();
-        for (var chosen : List.of(up, down)) {
-            var fragments = extractRailway(Project.empty("导入快照"), chosen.parts().stream().map(Part::document).distinct().toList(),
-                    chosen.parts().stream().map(p -> p.source().id()).collect(java.util.stream.Collectors.toSet()));
-            var route = compose(chosen, journeyId, number);
-            var withStocks = LkjStockImport.attach(chosen, route, journeyId, number);
-            imported.add(withStocks.getFirst());
-            routes.addAll(withStocks);
-            for (var station : fragments.stations())
-                if (stations.stream().noneMatch(s -> s.id().equals(station.id())))
-                    stations.add(new Station(station.id(), stations.stream().mapToInt(Station::number).max().orElse(0) + 1, station.name()));
-        }
         var journeys = new ArrayList<>(old.journeys());
-        journeys.add(new Journey(journeyId, number, name.isBlank() ? down.option().startStationName() + "—" + down.option().endStationName() : name,
-                imported.get(0).id(), imported.get(1).id()));
-        return new Project(old.id(), old.name(), old.outputDirectory(), stations, routes, journeys);
+        boolean separate = !SurveySnapshots.sameLineReversed(up.parts(), down.parts());
+        var pair = existing == null ? null : old.reverseOf(existing.id()).orElse(null);
+        if (existing != null && separate != (pair != null))
+            throw new IllegalArgumentException("单双线关系已改变，请另建交路");
+        int number = existing == null ? LkjProjectEdits.nextNumber(old) : existing.number();
+        String title = name.isBlank() ? down.option().startStationName() + "—" + down.option().endStationName() : name;
+        UUID normal = existing == null ? UUID.randomUUID() : existing.id();
+        var upPath = appendEntry(up, normal, number, routes, stations, null, existing);
+        var downPath = appendEntry(down, normal, number, routes, stations, null, existing);
+        if (existing == null) journeys.add(new Journey(normal, number, title, upPath.id(), downPath.id()));
+        if (separate) {
+            int reverseNumber = pair == null ? LkjProjectEdits.availableAfter(old, number) : pair.number();
+            UUID reverse = pair == null ? UUID.randomUUID() : pair.id();
+            var reverseUp = appendEntry(opposite(down), reverse, reverseNumber, routes, stations, downPath, pair);
+            var reverseDown = appendEntry(opposite(up), reverse, reverseNumber, routes, stations, upPath, pair);
+            if (pair == null) journeys.add(new Journey(reverse, reverseNumber, title, reverseUp.id(), reverseDown.id(), normal));
+        }
+
+        var result = new ArrayList<LkjData.Route>();
+        if (existing == null) {
+            result.addAll(old.routes());
+            result.addAll(routes);
+        } else {
+            var fresh = new LinkedHashMap<UUID, LkjData.Route>();
+            for (var route : routes) fresh.put(route.id(), route);
+            var edits = Set.copyOf(old.surveyEdits());
+            for (var route : old.routes()) {
+                if (normal.equals(route.journeyId()) || pair != null && pair.id().equals(route.journeyId())) {
+                    var update = fresh.remove(route.id());
+                    if (update == null)
+                        throw new IllegalArgumentException("原股道径路已不存在，请核对测绘图或另建交路");
+                    result.add(LkjSurveyEdits.refresh(route, update, edits));
+                } else result.add(route);
+            }
+            result.addAll(fresh.values());
+        }
+        return new Project(old.id(), old.name(), old.outputDirectory(), stations, result, journeys, old.surveyEdits());
+    }
+
+    private static Candidate opposite(Candidate original) {
+        var o = original.option();
+        var option = new ImportOption(o.id(), o.lineId(), o.lineName(), o.direction().opposite(),
+                o.endStationId(), o.endStationName(), o.startStationId(), o.startStationName(),
+                o.endStationName() + " → " + o.startStationName() + " · " + o.lineName() + "反向", o.length());
+        return new Candidate(option, original.parts().reversed().stream().map(SurveySnapshots::opposite).toList());
+    }
+
+    private static LkjData.Route appendEntry(Candidate chosen, UUID owner, int number,
+            List<LkjData.Route> routes, List<Station> stations, LkjData.Route normal, Journey existing) {
+        UUID id = existing == null ? UUID.randomUUID() : existing.routeId(chosen.option().direction());
+        if (id == null) throw new IllegalArgumentException("该方向没有原径路，请另建交路");
+        var route = compose(chosen, owner, number, id);
+        if (normal != null) {
+            // Mirror the measured segments, not just the km at one end. Across a mileage
+            // break the upstream side and downstream side can have different readings.
+            var mileage = new ArrayList<Mileage>();
+            for (var m : normal.mileage().reversed())
+                mileage.add(new Mileage(normal.length() - m.to(), normal.length() - m.from(),
+                        m.kilometreAtFrom() + m.sign() * (m.to() - m.from()) / 1000, -m.sign()));
+            route = route.withMileage(mileage);
+        }
+        var withStocks = LkjStockImport.attach(chosen, route, owner, number);
+        routes.addAll(withStocks);
+        for (var part : chosen.parts()) {
+            var doc = part.document();
+            if (doc.stationId() != null && stations.stream().noneMatch(s -> s.id().equals(doc.stationId())))
+                stations.add(new Station(doc.stationId(), stations.stream().mapToInt(Station::number)
+                        .max().orElse(0) + 1, doc.name()));
+        }
+        return withStocks.getFirst();
     }
 
     static LkjData.Route compose(Candidate chosen, UUID journeyId, int number) {
+        return compose(chosen, journeyId, number, UUID.randomUUID());
+    }
+
+    static LkjData.Route compose(Candidate chosen, UUID journeyId, int number, UUID routeId) {
         var documents = chosen.parts().stream().map(Part::document).distinct().toList();
         var selected = chosen.parts().stream().map(p -> p.source().id()).collect(java.util.stream.Collectors.toSet());
         var fragments = extractRailway(Project.empty("导入快照"), documents, selected);
@@ -132,7 +205,7 @@ public final class LkjSurveyImport {
                 .filter(r -> r.id().equals(p.source().id())).findFirst().orElseThrow().number()).toList();
         var merged = join(fragments, documents, ordered, chosen.option().pathName()).routes().getLast();
         var option = chosen.option();
-        return new LkjData.Route(merged.id(), number, option.pathName(), merged.length(), merged.direction(),
+        return new LkjData.Route(routeId, number, option.pathName(), merged.length(), merged.direction(),
                 option.startStationId(), option.endStationId(), merged.mileage(), merged.grades(), merged.limits(),
                 merged.signals(), merged.stations(), merged.boundaries(), merged.neutralSections(), merged.curves(),
                 merged.facilities(), merged.corrections(), merged.connections(), journeyId,

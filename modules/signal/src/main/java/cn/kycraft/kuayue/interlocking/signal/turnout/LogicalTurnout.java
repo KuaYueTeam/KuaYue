@@ -55,7 +55,7 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
 
         private void changed(TrackGraph graph) {
             int state =
-                    motor.stroke()
+                    motor.stroke() | motor.persistenceBits()
                             | motor.phase().ordinal() << 8
                             | (motor.cranked() ? 4096 : 0)
                             | (motor.locked() ? 8192 : 0)
@@ -407,11 +407,23 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         expectedCount = t.getInt("Pairs");
         expectedNormal = t.getInt("Normal");
         site = TrackNodeLocation.read(t.getCompound("Site"), d);
-        slot = t.getInt("Slot");
+        slot = t.contains("Slot", Tag.TAG_INT) ? t.getInt("Slot") : -1;
         members.clear();
+        var seen = new HashSet<Integer>();
         for (var raw : t.getList("Drives", Tag.TAG_COMPOUND)) {
             var e = (CompoundTag) raw;
-            var unit = new Drive(e.getInt("Slot"), BlockPos.of(e.getLong("Pos")));
+            int index = e.getInt("Slot");
+            if (!e.contains("Slot", Tag.TAG_INT) || !e.contains("Pos", Tag.TAG_LONG)
+                    || index < 0 || index >= expectedCount || index >= SwitchGeometry.MAX_DRIVES) {
+                LOGGER.warn("Ignoring invalid turnout drive slot {} at {}", index, site);
+                continue;
+            }
+            if (!seen.add(index)) {
+                members.remove(index);
+                LOGGER.warn("Discarding conflicting drives for slot {} at {}", index, site);
+                continue;
+            }
+            var unit = new Drive(index, BlockPos.of(e.getLong("Pos")));
             unit.installed = e.getBoolean("Installed");
             unit.motor.load(e.getCompound("Motor"));
             for (long pos : e.getLongArray("Followers")) unit.followers.add(BlockPos.of(pos));
@@ -422,7 +434,9 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         var inside = t.getCompound("Inside");
         for (var key : inside.getAllKeys()) {
             try {
-                passing.put(UUID.fromString(key), inside.getInt(key));
+                int exit = inside.getInt(key);
+                if (inside.contains(key, Tag.TAG_INT) && exit >= 0 && exit <= expectedCount)
+                    passing.put(UUID.fromString(key), exit);
             } catch (IllegalArgumentException e) {
                 LOGGER.warn("Ignoring malformed train UUID '{}' in LogicalTurnout Inside NBT", key);
             }

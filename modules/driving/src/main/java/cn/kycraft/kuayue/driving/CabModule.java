@@ -114,5 +114,6 @@ public final class CabModule {
         NeoForge.EVENT_BUS.addListener(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu::stopped);
         NeoForge.EVENT_BUS.addListener(CabMenu::tick);
         NeoForge.EVENT_BUS.addListener(CabMenu::closed);
+        NeoForge.EVENT_BUS.addListener(CabMenu::loggedOut);
     }
 }

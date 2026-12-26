@@ -28,8 +28,8 @@ public final class WireClient {
 
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
-        WirePackets.display = WireClient::receive;
-        WirePackets.lock = WireClient::toggle;
+        WirePackets.display.bind(WireClient::receive);
+        WirePackets.lock.bind(WireClient::toggle);
     }
 
     static WirePoint selected() {
@@ -37,11 +37,12 @@ public final class WireClient {
         return null;
     }
 
+    private static long verifiedUntil;
+
     static boolean activeLoaded(WirePoint active) {
-        if (active == null) return false;
-        if (active.loaded()) return true;
-        var mc = Minecraft.getInstance();
-        return pinned && mc.level != null && mc.level.hasChunkAt(active.pos());
+        var world = Minecraft.getInstance().level;
+        return active != null && active.loaded() && world != null
+                && world.getGameTime() <= verifiedUntil && world.hasChunkAt(active.pos());
     }
 
     static boolean visible() {
@@ -88,18 +89,13 @@ public final class WireClient {
 
     private static void receive(WirePackets.View next) {
         if (!next.hit().equals(hit)) return;
-        var old = selected();
+        if (pinned && view != null && !view.source().id().equals(next.source().id())) return;
+        var world = Minecraft.getInstance().level;
+        if (world == null) return;
+        verifiedUntil = world.getGameTime() + 20;
         view = next;
         if (selected() == null) {
             if (pinned) {
-                // Preserve a lock through a chunk transition, never a list reordering.
-                if (old != null)
-                    for (var peer : next.peers()) {
-                        if (old.pos().equals(peer.pos()) && old.loaded() != peer.loaded()) {
-                            chosen = peer.id();
-                            return;
-                        }
-                    }
                 clear(true);
                 return;
             }
@@ -107,14 +103,7 @@ public final class WireClient {
                 chosen = WirePackets.NONE;
                 return;
             }
-            // When a chunk loads, follow its device at the same coordinate.
-            var first = next.peers().getFirst();
-            if (old != null)
-                for (var peer : next.peers()) {
-                    if (old.pos().equals(peer.pos()) && (!old.loaded() || !peer.loaded()))
-                        first = peer;
-                }
-            chosen = first.id();
+            chosen = next.peers().getFirst().id();
             poll();
         }
     }

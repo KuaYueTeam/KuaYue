@@ -74,6 +74,42 @@ public final class SurveySnapshots {
                         .toList());
     }
 
+    /**
+     * Revisit an already selected physical path from its other end. This is a private copy for
+     * directional survey consumers. It adds no connections or operating authority to the atlas.
+     */
+    public static RailwaySnapshot.Part opposite(RailwaySnapshot.Part part) {
+        var doc = document(part.document());
+        for (var route : doc.routes) {
+            RouteMileage.reverseInPlace(route);
+            var s = route.service;
+            route.service = new RouteService(s.line(), switch (s.direction()) {
+                case UP -> RouteService.Direction.DOWN;
+                case DOWN -> RouteService.Direction.UP;
+                case BOTH -> RouteService.Direction.BOTH;
+            }, s.pass());
+        }
+        var area = area(doc);
+        var reversed = area.routes().stream().filter(r -> r.id().equals(part.source().id()))
+                .findFirst().orElseThrow();
+        return new RailwaySnapshot.Part(area, reversed);
+    }
+
+    /** True when two selected surveys traverse the very same physical line in opposite order. */
+    public static boolean sameLineReversed(List<RailwaySnapshot.Part> a, List<RailwaySnapshot.Part> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            var left = a.get(i);
+            var right = b.get(b.size() - i - 1);
+            if (!left.source().service().line().equals(right.source().service().line())
+                    || !left.document().dimension().equals(right.document().dimension())
+                    || !Objects.equals(left.document().stationId(), right.document().stationId())
+                    || !SurveyRails.samePath(left.document().map(), left.source().path(),
+                            right.document().map(), SurveyRails.reverse(right.source().path()))) return false;
+        }
+        return true;
+    }
+
     /** Reproject accepted railway annotations onto an alternative physical stock path. */
     public static RailwaySnapshot.Area withAlternative(
             RailwaySnapshot.Area area, RailwaySnapshot.Route source, UUID id, List<Leg> path) {
@@ -103,6 +139,15 @@ public final class SurveySnapshots {
             doc.lines.add(
                     new SurveyDocument.Line(
                             line.id(), line.name(), line.approvalId(), line.approvalName()));
+        for (var source : area.stocks()) {
+            var stock = new SurveyDocument.Stock();
+            stock.id = source.id();
+            stock.name = source.name();
+            stock.point = source.point();
+            stock.pending = source.pending();
+            stock.path = source.path();
+            doc.stocks.add(stock);
+        }
         for (var source : area.routes()) {
             var route = new SurveyDocument.Route(source.service());
             route.id = source.id();
@@ -156,8 +201,16 @@ public final class SurveySnapshots {
     }
 
     public static List<RailwaySnapshot.Part> resolved(List<SurveyDocument> documents) {
+        return snapshots(SavedIntervalRoutes.resolve(documents));
+    }
+
+    /** Notice charts include valid standalone intervals without granting them connections. */
+    public static List<RailwaySnapshot.Part> forNotices(List<SurveyDocument> documents) {
+        return snapshots(SavedIntervalRoutes.resolve(documents, true));
+    }
+
+    private static List<RailwaySnapshot.Part> snapshots(SavedIntervalRoutes.Resolution resolved) {
         var captured = new IdentityHashMap<SurveyDocument, RailwaySnapshot.Area>();
-        var resolved = SavedIntervalRoutes.resolve(documents);
         return resolved.parts().stream()
                 .map(
                         p -> {
@@ -181,7 +234,8 @@ public final class SurveySnapshots {
         if (!a.service().line().equals(b.service().line()) || a.service().direction() != b.service().direction()
                 || !last.document().dimension().equals(next.document().dimension())
                 || !PaperNetwork.matches(a.endPoint(), b.startPoint())) return false;
-        if (last.successors().isPresent() && next.successors().isPresent()) {
+        if (last.successors().isPresent() != next.successors().isPresent()) return false;
+        if (last.successors().isPresent()) {
             if (!last.successors().get().contains(b.id())) return false;
         } else if (a.service().pass() != b.service().pass()) return false;
         var outgoing = a.path().getLast();

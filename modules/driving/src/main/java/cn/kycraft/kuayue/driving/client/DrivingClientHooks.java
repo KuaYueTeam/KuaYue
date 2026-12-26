@@ -17,6 +17,20 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 public final class DrivingClientHooks {
     private DrivingClientHooks() {}
 
+    /** Let the handheld scale inspect any Create carriage part before its own use action. */
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.HIGHEST)
+    public static void scale(net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isUseItem()) return;
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.player == null || mc.gameMode == null || mc.screen != null
+                || !(mc.player.getItemInHand(event.getHand()).getItem()
+                        instanceof cn.kycraft.kuayue.driving.CarriageScale)
+                || cn.kycraft.kuayue.driving.CarriageScale.pick(mc.player) == null) return;
+        event.setCanceled(true);
+        event.setSwingHand(true);
+        mc.gameMode.useItem(mc.player, event.getHand());
+    }
+
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
         ClientUiHooks.register(CabMenu.class, CabLayout::build);
@@ -27,5 +41,6 @@ public final class DrivingClientHooks {
                                 ? CardWorkspaceView.build(client)
                                 : CompilerWorkspaceView.build(client));
         EquipmentPackets.setIndicatorHandler(EquipmentRenderer::receive);
+        cn.kycraft.kuayue.driving.CabPackets.onScreen(CabRenderer::receive);
     }
 }

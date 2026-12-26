@@ -27,6 +27,8 @@ import java.util.List;
 public final class MonitorModule {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("kuayue");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("kuayue");
+    static final net.neoforged.neoforge.registries.DeferredItem<CarriageScale> CARRIAGE_SCALE =
+            ITEMS.register("carriage_scale", CarriageScale::new);
     private static final DeferredRegister<BlockEntityType<?>> ENTITIES =
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, "kuayue");
     private static final List<DeferredHolder<net.minecraft.world.item.Item, ? extends BlockItem>>
@@ -157,6 +159,7 @@ public final class MonitorModule {
     }
 
     public static void register(IEventBus bus) {
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", CARRIAGE_SCALE.getId());
         cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", LKJ_CARD.getId());
         cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block", CABINET.getId());
         cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", CABINET_ITEM.getId());
@@ -181,6 +184,7 @@ public final class MonitorModule {
                         EQUIPMENT_ITEMS.forEach(item -> event.accept(item.get()));
                         event.accept(CABINET_ITEM);
                         event.accept(LKJ_CARD);
+                        event.accept(CARRIAGE_SCALE);
                     }
                 });
         bus.addListener(
@@ -192,11 +196,16 @@ public final class MonitorModule {
                                             train -> {
                                                 var manager = TrainDeviceManager.getManager(train);
                                                 if (manager != null) {
+                                                    int index = 0;
                                                     for (var cds : manager.carriages()) {
+                                                        index++;
                                                         var system = cds.getSystem(DEVICE);
-                                                        if (system != null) system.flushAll();
+                                                        if (system == null) continue;
+                                                        var reason = system.prepareDisassembly();
+                                                        if (!reason.isEmpty()) return "第 " + index + " 车 " + reason;
                                                     }
                                                 }
+                                                return "";
                                             });
                                 }));
         bus.addListener(

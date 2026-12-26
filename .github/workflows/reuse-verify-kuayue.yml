@@ -293,6 +293,7 @@ jobs:
             xvfb-run -a -s '-screen 0 1280x720x24' \
             ./gradlew :modules:build:integrationTest "${source_args[@]}" "${version_args[@]}" \
               "-PkuayueIntegrationTestDirectory=$INTEGRATION_DIR" --no-daemon
+          bash .github/ci/rail_game_tests.sh "${source_args[@]}" "${version_args[@]}" --no-daemon
 
       - name: Run clean published JAR launch check
         id: published_check
@@ -410,6 +411,7 @@ jobs:
           name: kuayue-verify-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             KuaYue/**/build/test-results/**
+            KuaYue/distribution/build/rail-game-tests/*
             ${{ runner.temp }}/kuayue-integration-test/logs/**
             ${{ runner.temp }}/kuayue-integration-test/crash-reports/**
             KuaYue/distribution/build/published-jar-check/logs/**

@@ -429,6 +429,10 @@ public final class DiagramView {
     }
 
     private String timestamp(int second, boolean seconds) {
+        return timestamp(firstDay, second, seconds);
+    }
+
+    static String timestamp(LocalDate firstDay, int second, boolean seconds) {
         if (firstDay == null) return clock(second, seconds);
         return (seconds ? RailwayClock.DISPLAY_SECOND : RailwayClock.DISPLAY_MINUTE)
                 .format(firstDay.atStartOfDay().plusSeconds(second));

@@ -190,13 +190,19 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
                         && !conductorMap.values().stream().allMatch(Conductable::isLocalPosInitialized))) {
             return false;
         }
-        return indexedCarriageIds.isEmpty()
-                || indexedCarriageIds.equals(TrainAssemblies.carriageIds(train));
+        return !indexedCarriageIds.isEmpty()
+                && indexedCarriageIds.equals(TrainAssemblies.carriageIds(train));
     }
 
     @Override
     protected void writeData(CompoundTag data) {
         writeCarriages(data);
+        // Persistent index rows are derived data. Only the physical carriage owns live ports.
+        for (int i = 0; i < carriages.size(); i++) {
+            var row = data.getCompound("conductor" + i);
+            if (i < indexedCarriageIds.size()) row.putUUID("CarriageId", indexedCarriageIds.get(i));
+            else row.putBoolean("Unindexed", true);
+        }
         if (manager == null || manager.getTrain() == null) return;
         var cars = manager.carriages();
         if (cars.size() != carriages.size()) return;
@@ -245,7 +251,7 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
             indexedCarriageIds = List.of();
             return;
         }
-        if (mapping != null) {
+        if (mapping != null && !indexedCarriageIds.equals(mapping.after())) {
             applyConsistMapping(mapping);
             markSyncDirty();
         }
@@ -253,7 +259,11 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
 
     private void applyConsistMapping(TrainAssemblyChanged mapping) {
         int[] newToOld = mapping.newToOldIndex();
-        if (mapping.before().size() == carriages.size() && mapping.movedIn().isEmpty()) {
+        // Detached tables are supplied with an explicit ordering by the caller. A live train
+        // also has physical identities against which that ordering must be verified.
+        if (mapping.before().size() == carriages.size()
+                && (manager == null || indexedCarriageIds.equals(mapping.before()))
+                && mapping.movedIn().isEmpty()) {
             List<CarriageAdditionalData> reordered = new ArrayList<>(newToOld.length);
             for (int newIdx = 0; newIdx < newToOld.length; newIdx++) {
                 int oldIdx = newToOld[newIdx];
@@ -296,11 +306,30 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
     public void readCarriages(CompoundTag nbt, @Nullable GlobalRailwayManager railway) {
         carriages.clear();
         conductorMap.clear();
+        indexedCarriageIds = List.of();
+        if (manager != null && manager.getTrain() != null) {
+            var ids = TrainAssemblies.carriageIds(manager.getTrain());
+            if (ids.stream().noneMatch(Objects::isNull) && new java.util.HashSet<>(ids).size() == ids.size())
+                indexedCarriageIds = List.copyOf(ids);
+        }
 
         int maxCarriages = (manager != null && manager.getTrain() != null && manager.getTrain().carriages != null)
                 ? manager.getTrain().carriages.size()
                 : Integer.MAX_VALUE;
 
+        if (manager != null && manager.getTrain() != null) {
+            // A reorder between saving the derived table and the carriage list must never
+            // apply another carriage's fittings. Rebuild when the real bodies are present.
+            for (int row = 0; row < maxCarriages; row++) {
+                var tag = nbt.getCompound("conductor" + row);
+                if (tag.getBoolean("Unindexed") || tag.contains("CarriageId")
+                        && (!tag.hasUUID("CarriageId") || row >= indexedCarriageIds.size()
+                                || !tag.getUUID("CarriageId").equals(indexedCarriageIds.get(row)))) {
+                    indexedCarriageIds = List.of();
+                    return;
+                }
+            }
+        }
         int i = 0;
         List<CompoundTag> rawTags = new ArrayList<>();
         while (nbt.contains("conductor" + i)) {

@@ -7,22 +7,27 @@ import java.util.function.Consumer;
 public final class DesignEditSession {
     private record Snapshot(
             List<cn.kycraft.kuayue.interlocking.survey.SurveyDocument> sheets,
-            InterlockingProject.Edits edits) {}
+            InterlockingProject.Edits edits, Object survey, Object revision) {}
 
     private final Deque<Snapshot> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
     private InterlockingProject project;
-    private boolean modified;
+    private Object survey = new Object();
+    private Object revision = new Object();
+    private Object saved = revision;
 
     public InterlockingProject project() {
         return project;
     }
 
+    Object revision() { return revision; }
+
     public boolean modified() {
-        return modified;
+        return revision != saved;
     }
 
     public void modified(boolean value) {
-        modified = value;
+        if (value) revision = new Object();
+        else saved = revision;
     }
 
     public boolean canUndo() {
@@ -37,15 +42,19 @@ public final class DesignEditSession {
         project = Objects.requireNonNull(value);
         undo.clear();
         redo.clear();
-        this.modified = modified;
+        survey = new Object();
+        revision = new Object();
+        saved = modified ? null : revision;
     }
 
     private Snapshot snapshot() {
-        return new Snapshot(project.available, project.edits.copy());
+        return new Snapshot(project.available, project.edits.copy(), survey, revision);
     }
 
     private void restore(Snapshot snapshot) {
         project = new InterlockingProject(snapshot.sheets, snapshot.edits.copy());
+        survey = snapshot.survey;
+        revision = snapshot.revision;
     }
 
     public void edit(Consumer<InterlockingProject> operation) {
@@ -65,25 +74,51 @@ public final class DesignEditSession {
         }
         project = next;
         redo.clear();
-        modified = true;
+        revision = new Object();
+    }
+
+    void replaceSurvey(InterlockingProject next) {
+        replace(next);
+        survey = new Object();
+    }
+
+    boolean crossesSurvey(boolean forward) {
+        var target = (forward ? redo : undo).peekLast();
+        return target != null && survey != target.survey;
+    }
+
+    void acceptSurveyHistory(boolean forward, InterlockingProject accepted) {
+        if (!crossesSurvey(forward)) throw new IllegalStateException("底图历史已变化");
+        var from = forward ? redo : undo;
+        var to = forward ? undo : redo;
+        to.addLast(snapshot());
+        var restored = from.removeLast();
+        survey = restored.survey;
+        revision = restored.revision;
+        sync(accepted);
+    }
+
+    // Updating the working copy or acknowledging a save must not discard survey history.
+    void sync(InterlockingProject value) {
+        project = Objects.requireNonNull(value);
     }
 
     private void apply(Consumer<InterlockingProject> operation, boolean rebuild) {
         Objects.requireNonNull(project, "Open a document first");
         Snapshot before = snapshot();
-        boolean wasModified = modified;
+        Object savePoint = saved;
         try {
             operation.accept(project);
             if (rebuild) project.normalize();
         } catch (RuntimeException failure) {
             restore(before);
-            modified = wasModified;
+            saved = savePoint;
             throw failure;
         }
         undo.addLast(before);
         while (undo.size() > 24) undo.removeFirst();
         redo.clear();
-        modified = true;
+        revision = new Object();
     }
 
     public boolean undo() {
@@ -100,7 +135,6 @@ public final class DesignEditSession {
         restore(next);
         source.removeLast();
         target.addLast(before);
-        modified = true;
         return true;
     }
 }

@@ -36,7 +36,7 @@ neoForge.runs.configureEach {
     if (name == 'gameTestServer') {
         loadedMods.set([gameTestMod])
         sourceSet = fixtures
-        gameDirectory = layout.buildDirectory.dir('circuit-game-test')
+        gameDirectory = layout.buildDirectory.dir(providers.gradleProperty('kuayueGameTestFolder').getOrElse('circuit-game-test'))
     } else {
         loadedMods.set([neoForge.mods.getByName(project.mod_id)])
     }

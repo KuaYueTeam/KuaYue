@@ -39,6 +39,24 @@ public final class LkjWorkspaceClient {
         return sequence;
     }
 
+    /** Submit both numbers against the same project revision that opened the dialog. */
+    public long renumber(UUID normal, long revision, String number, String reverse) {
+        if (view == null) return -1;
+        var request = new LkjWorkspace.Request(++sequence, revision, LkjWorkspace.Operation.RENUMBER,
+                normal, List.of(number, reverse), null, null);
+        sender.accept(request);
+        return sequence;
+    }
+
+    /** Refresh the pair selected when the user opened the survey dialog. */
+    public long refreshSurvey(UUID normal, long revision, String up, String down) {
+        if (view == null) return -1;
+        var request = new LkjWorkspace.Request(++sequence, revision, LkjWorkspace.Operation.IMPORT,
+                normal, List.of(up, down, ""), null, null);
+        sender.accept(request);
+        return sequence;
+    }
+
     public record Target(UUID route, LkjProjectEdits.Kind kind, String identity, long revision) {}
 
     public Target target(UUID route, LkjProjectEdits.Row row) {

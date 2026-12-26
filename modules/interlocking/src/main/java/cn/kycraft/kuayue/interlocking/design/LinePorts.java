@@ -2,27 +2,18 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 
-import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.AreaKind;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Way;
+import cn.kycraft.kuayue.interlocking.design.ChannelKey.Port;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import java.util.*;
 
 /** Shared line-side entry port definitions and outward interval discovery. */
 final class LinePorts {
-    record AspPort(String feedback, ChannelKey.Port port) {}
-
     record LineWrite(Page page, ChannelKey channel, String sourceOwner, String terminalDevice) {}
 
-    static final List<AspPort> ASP_PORTS =
-            List.of(
-                    new AspPort("显示 H", ChannelKey.Port.ASP_H),
-                    new AspPort("显示 HB", ChannelKey.Port.ASP_HB),
-                    new AspPort("显示 U", ChannelKey.Port.ASP_U),
-                    new AspPort("显示 UU", ChannelKey.Port.ASP_UU),
-                    new AspPort("显示 UUS", ChannelKey.Port.ASP_UUS),
-                    new AspPort("显示 LU", ChannelKey.Port.ASP_LU),
-                    new AspPort("显示 L", ChannelKey.Port.ASP_L),
-                    new AspPort("开放", ChannelKey.Port.ASP_OPEN));
+    static final List<Port> ASP_PORTS = Arrays.stream(Port.values())
+            .filter(port -> !port.indication().isEmpty()).toList();
 
     static final List<ChannelKey.Port> JG_PORTS =
             List.of(ChannelKey.Port.JG1, ChannelKey.Port.JG2, ChannelKey.Port.JG3);
@@ -34,10 +25,6 @@ final class LinePorts {
             Set.of("显示 H", "显示 HB", "显示 U", "显示 UU", "显示 UUS", "显示 LU", "显示 L", "开放");
 
     static final String DIR_FEEDBACK = "接收方向";
-
-    static boolean requireLinked(ChannelKey channel) {
-        return channel.local() == null || channel.local().port() != ChannelKey.Port.DIR;
-    }
 
     private LinePorts() {}
 
@@ -59,116 +46,100 @@ final class LinePorts {
         return result;
     }
 
-    static List<String> sections(
-            InterlockingProject p,
-            String gateId,
-            Set<String> ownedTerminals,
-            Map<String, List<String>> vertexSpans,
-            Set<String> entryVertices) {
-        var site = p.plan.sites.get(gateId);
-        if (site == null) return List.of();
-        var result = new ArrayList<String>();
-        var visited = new HashSet<String>();
-        visited.add(site);
-        for (var leg : p.bus.topology.approaches(site)) {
-            var curSpanId = leg.span();
-            var firstSpan = p.plan.spans.get(curSpanId);
-            if (firstSpan == null
-                    || p.plan.areaKinds.get(firstSpan.area()) != AreaKind.INTERVAL
-                    || !ownedTerminals.contains(firstSpan.track())) continue;
-            var curVertex = site;
-            while (result.size() < JG_PORTS.size()) {
-                var span = p.plan.spans.get(curSpanId);
-                if (span == null
-                        || p.plan.areaKinds.get(span.area()) != AreaKind.INTERVAL
-                        || !ownedTerminals.contains(span.track())) break;
-                if (!result.contains(span.track())) result.add(span.track());
-                if (result.size() >= JG_PORTS.size()) break;
-                var edge = p.plan.ends.get(curSpanId);
-                if (edge == null) break;
-                var nextVertex = curVertex.equals(edge.a()) ? edge.b() : edge.a();
-                if (!visited.add(nextVertex)) break;
-                if (entryVertices.contains(nextVertex)) break;
-                String prevSpanId = curSpanId;
-                var next = new ArrayList<String>();
-                for (var candidate : vertexSpans.getOrDefault(nextVertex, List.of())) {
-                    if (candidate.equals(prevSpanId)) continue;
-                    var sp = p.plan.spans.get(candidate);
-                    if (sp != null && p.plan.areaKinds.get(sp.area()) == AreaKind.INTERVAL)
-                        next.add(candidate);
-                }
-                if (next.size() != 1) break;
-                curSpanId = next.getFirst();
-                curVertex = nextVertex;
-            }
-            break;
+    // Each Way is bounded by signals in its own travel direction. An insulated
+    // joint or an opposing signal can split its tracks without ending the Way.
+    private static List<Way> chain(InterlockingProject p, String gate, boolean outward,
+                                   Map<String, List<Way>> index, Set<String> owned) {
+        var result = new ArrayList<Way>();
+        var seen = new HashSet<String>();
+        String at = gate;
+        while (seen.add(at)) {
+            var next = index.getOrDefault(at, List.of());
+            if (next.isEmpty()) return List.of();
+            if (next.size() != 1)
+                throw new IllegalArgumentException("区间信号 " + p.name(at) + " 有多条径路，无法确定闭塞分区");
+            var way = next.getFirst();
+            if (way.tracks().isEmpty() || !owned.containsAll(way.tracks())) return List.of();
+            result.add(way);
+            at = outward ? way.to() : way.from();
+            var signal = p.plan.signals.get(at);
+            if (signal == null) return List.of();
+            if (signal.entry()) return at.equals(gate) ? List.of() : result;
         }
-        return result;
+        return List.of();
     }
 
-    private static Set<String> indexEntryVertices(InterlockingProject p) {
-        var vertices = new HashSet<String>();
-        for (var entry : p.plan.signals.entrySet()) {
-            if (!entry.getValue().entry()) continue;
-            var site = p.plan.sites.get(entry.getKey());
-            if (site != null) vertices.add(site);
-        }
-        return vertices;
+    record Link(String dimension, UUID a, UUID b, int forward, int reverse) {}
+
+    record Wiring(List<LineWrite> writes, List<Link> links) {}
+
+    private static void section(List<LineWrite> out, String dim, UUID id, Way block, Port port) {
+        var channel = ChannelKey.terminal(dim, id, port, ChannelKey.Direction.TX);
+        for (var track : new LinkedHashSet<>(block.tracks()))
+            out.add(new LineWrite(new Page(track, "占用"), channel, track, track));
     }
 
-    private static Map<String, List<String>> indexVertexSpans(InterlockingProject p) {
-        var vertexSpans = new HashMap<String, List<String>>();
-        for (var sp : p.plan.spans.values()) {
-            var edge = p.plan.ends.get(sp.id());
-            if (edge == null) continue;
-            vertexSpans.computeIfAbsent(edge.a(), k -> new ArrayList<>()).add(sp.id());
-            vertexSpans.computeIfAbsent(edge.b(), k -> new ArrayList<>()).add(sp.id());
-        }
-        return vertexSpans;
+    static boolean occupancy(Port port) {
+        return JG_PORTS.contains(port) || LQ_PORTS.contains(port) || port == Port.LQ_REST;
     }
 
-    static List<LineWrite> writes(InterlockingProject p, Set<String> ownedTerminals) {
+    static boolean intervalOutput(Port port) {
+        return occupancy(port) || port == Port.NEXT_OPEN || port == Port.NEXT_ADVANCE;
+    }
+
+    static Wiring wiring(InterlockingProject p, Set<String> ownedTerminals) {
         var result = new ArrayList<LineWrite>();
-        var vertexSpans = indexVertexSpans(p);
-        var entryVertices = indexEntryVertices(p);
+        var links = new ArrayList<Link>();
+        var arriving = new HashMap<String, List<Way>>();
+        var leaving = new HashMap<String, List<Way>>();
+        for (var way : p.plan.ways.values()) {
+            if (!way.block()) continue;
+            arriving.computeIfAbsent(way.to(), k -> new ArrayList<>()).add(way);
+            leaving.computeIfAbsent(way.from(), k -> new ArrayList<>()).add(way);
+        }
         for (var entry : p.plan.signals.entrySet()) {
             String gateId = entry.getKey();
             var gate = entry.getValue();
-            if (!gate.entry() || gate.terminal() == null) continue;
+            if (!gate.entry() || gate.terminal() == null && !p.plan.external.contains(gateId)) continue;
             var dev = p.plan.devices.get(gateId);
             if (dev == null) continue;
             String dim = dimension(p, dev.area());
-            UUID tid = gate.terminal().id();
-            var secs = sections(p, gateId, ownedTerminals, vertexSpans, entryVertices);
-            for (int i = 0; i < secs.size(); i++) {
-                String track = secs.get(i);
-                var page = new Page(track, "占用");
-                result.add(
-                        new LineWrite(
-                                page,
-                                ChannelKey.terminal(
-                                        dim, tid, JG_PORTS.get(i), ChannelKey.Direction.TX),
-                                track,
-                                track));
-                result.add(
-                        new LineWrite(
-                                page,
-                                ChannelKey.terminal(
-                                        dim, tid, LQ_PORTS.get(i), ChannelKey.Direction.TX),
-                                track,
-                                track));
+            UUID tid = gate.terminal() == null ? gate.cutId() : gate.terminal().id();
+            var departures = chain(p, gateId, true, leaving, ownedTerminals);
+            var approaches = chain(p, gateId, false, arriving, ownedTerminals);
+            for (int i = 0; i < Math.min(approaches.size(), JG_PORTS.size()); i++)
+                section(result, dim, tid, approaches.get(i), JG_PORTS.get(i));
+            for (int i = 0; i < departures.size(); i++)
+                section(result, dim, tid, departures.get(i),
+                        i < LQ_PORTS.size() ? LQ_PORTS.get(i) : Port.LQ_REST);
+            if (!departures.isEmpty()) {
+                var other = p.plan.signals.get(departures.getLast().to());
+                if (!approaches.isEmpty() && !approaches.getLast().from().equals(departures.getLast().to()))
+                    throw new IllegalArgumentException("站口 " + p.name(gateId) + " 的接近与离去不在同一股");
+                if (approaches.isEmpty() || gate.cutId().compareTo(other.cutId()) < 0)
+                    links.add(new Link(dim, gate.cutId(), other.cutId(), departures.size(), approaches.size()));
+                if (departures.size() > 1) {
+                    var next = departures.getFirst().to();
+                    result.add(new LineWrite(new Page(next, "开放"),
+                            ChannelKey.terminal(dim, tid, Port.NEXT_OPEN, ChannelKey.Direction.TX), next, next));
+                    for (String aspect : List.of("显示 L", "显示 LU"))
+                        result.add(new LineWrite(new Page(next, aspect),
+                                ChannelKey.terminal(dim, tid, Port.NEXT_ADVANCE, ChannelKey.Direction.TX), next, next));
+                }
             }
             if (ownedTerminals.contains(gateId)) {
                 String terminalDevice = tid.toString();
                 for (var asp : ASP_PORTS) {
                     result.add(
                             new LineWrite(
-                                    new Page(gateId, asp.feedback()),
+                                    new Page(gateId, asp.indication()),
                                     ChannelKey.terminal(
-                                            dim, tid, asp.port(), ChannelKey.Direction.TX),
+                                            dim, tid, asp, ChannelKey.Direction.TX),
                                     gateId,
                                     terminalDevice));
                 }
+                // On a reversible line the direction circuit is the only DIR writer.
+                if (p.station.profile(gateId).directionCircuit()) continue;
                 result.add(
                         new LineWrite(
                                 new Page(gateId, DIR_FEEDBACK),
@@ -178,7 +149,7 @@ final class LinePorts {
                                 terminalDevice));
             }
         }
-        return result;
+        return new Wiring(List.copyOf(result), List.copyOf(links));
     }
 
     static Map<Page, ChannelKey> repeaterReads(InterlockingProject p, Set<String> ownedTerminals) {
@@ -186,16 +157,16 @@ final class LinePorts {
         for (var entry : p.plan.signals.entrySet()) {
             String gateId = entry.getKey();
             var gate = entry.getValue();
-            if (!gate.entry() || gate.terminal() == null || ownedTerminals.contains(gateId))
+            if (!gate.entry() || ownedTerminals.contains(gateId))
                 continue;
             var dev = p.plan.devices.get(gateId);
             if (dev == null) continue;
             String dim = dimension(p, dev.area());
-            UUID tid = gate.terminal().id();
+            UUID tid = gate.terminal() == null ? gate.cutId() : gate.terminal().id();
             for (var asp : ASP_PORTS) {
                 result.put(
-                        new Page(gateId, asp.feedback()),
-                        ChannelKey.terminal(dim, tid, asp.port(), ChannelKey.Direction.RX));
+                        new Page(gateId, asp.indication()),
+                        ChannelKey.terminal(dim, tid, asp, ChannelKey.Direction.RX));
             }
             result.put(
                     new Page(gateId, DIR_FEEDBACK),
@@ -209,15 +180,15 @@ final class LinePorts {
             return null;
         var gate = p.plan.signals.get(page.owner());
         var dev = p.plan.devices.get(page.owner());
-        if (gate == null || !gate.entry() || gate.terminal() == null || dev == null) return null;
+        if (gate == null || !gate.entry() || dev == null) return null;
         if (!p.plan.external.contains(page.owner())) return null;
         String dim = dimension(p, dev.area());
-        UUID tid = gate.terminal().id();
+        UUID tid = gate.terminal() == null ? gate.cutId() : gate.terminal().id();
         if (DIR_FEEDBACK.equals(page.member()))
             return ChannelKey.terminal(dim, tid, ChannelKey.Port.DIR, ChannelKey.Direction.RX);
         for (var asp : ASP_PORTS) {
-            if (asp.feedback().equals(page.member()))
-                return ChannelKey.terminal(dim, tid, asp.port(), ChannelKey.Direction.RX);
+            if (asp.indication().equals(page.member()))
+                return ChannelKey.terminal(dim, tid, asp, ChannelKey.Direction.RX);
         }
         return null;
     }

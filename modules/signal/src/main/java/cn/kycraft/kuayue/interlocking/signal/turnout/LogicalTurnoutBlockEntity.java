@@ -167,6 +167,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                     || shape.count() != selection.count()
                     || shape.normal() != selection.normal()
                     || shape.axis().dot(selection.axis()) < .999) return;
+            boolean restoredGroup = false;
             if (root) {
                 if (point != null) return;
                 UUID id = groupId != null ? groupId : UUID.randomUUID();
@@ -174,6 +175,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                 if (savedGroup != null && level != null) {
                     installed.read(savedGroup, level.registryAccess(), true, DimensionPalette.read(savedGroup));
                     savedGroup = null;
+                    restoredGroup = true;
                 }
                 groupId = installed.getId();
                 m = installed.rootDrive();
@@ -185,7 +187,8 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                 m = host.registerChild(g, this);
                 if (m == null) return;
             }
-            if (!follower && savedMotor != null) m.motor.load(savedMotor);
+            if (!restoredGroup && !follower && savedMotor != null) m.motor.load(savedMotor);
+            if (restoredGroup) sync(m);
         }
         if (follower && m.followers.add(worldPosition)) g.markDirty();
         if (savedMotor == null

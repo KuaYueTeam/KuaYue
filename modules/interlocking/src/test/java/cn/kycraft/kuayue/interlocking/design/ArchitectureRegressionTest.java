@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,10 +42,10 @@ class ArchitectureRegressionTest {
         var file = DesignFiles.encode(p);
         assertArrayEquals(
                 DesignFiles.edits(p.edits), DesignFiles.edits(DesignFiles.decode(file).edits));
-        file.putInt("Version", 999);
+        file.putInt("SchemaVersion", 999);
         assertThrows(IllegalArgumentException.class, () -> DesignFiles.decode(file));
         var survey = SurveyDocumentCodec.encode(p.sheets.getFirst());
-        survey.putInt("Version", 999);
+        survey.putInt("SchemaVersion", 999);
         assertThrows(IllegalArgumentException.class, () -> SurveyDocumentCodec.decode(survey));
         var template = new CombinationTemplate();
         template.id = "T";
@@ -53,14 +55,13 @@ class ArchitectureRegressionTest {
         assertEquals(
                 template.uuid,
                 TemplateLibrary.decode(bytes, CombinationTemplate.Pack.class).root());
-        var bad =
-                new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
-                        .replace("\"version\":1", "\"version\":999");
+        var bad = RailwayNbt.read(bytes);
+        bad.putInt("SchemaVersion",999);
         assertThrows(
                 IllegalArgumentException.class,
                 () ->
                         TemplateLibrary.decode(
-                                bad.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                                RailwayNbt.write(bad),
                                 CombinationTemplate.Pack.class));
     }
 
@@ -101,7 +102,7 @@ class ArchitectureRegressionTest {
         for (int tick = 0; tick < 8; tick++) runtime.tick(tick);
         assertEquals("", runtime.fault);
         assertTrue(runtime.up.cardinality() > 0);
-        encoded.putInt("Version", 999);
+        encoded.putInt("SchemaVersion", 999);
         assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(encoded));
     }
 

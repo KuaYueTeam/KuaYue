@@ -52,7 +52,7 @@ final class LkjStockImport {
                         var stockOption = new ImportOption(option.id(), option.lineId(), option.lineName(), option.direction(),
                                 option.startStationId(), option.startStationName(), option.endStationId(), option.endStationName(),
                                 option.pathName() + " · " + doc.name() + " " + stock.name() + "道", option.length());
-                        actual = LkjSurveyImport.compose(new Candidate(stockOption, parts), journeyId, number);
+                        actual = LkjSurveyImport.compose(new Candidate(stockOption, parts), journeyId, number, alternativeId);
                         actual = stockCentres(doc, main, actual, doc.stationId(), entry, exit, correction);
                         paths.add(actual);
                     }

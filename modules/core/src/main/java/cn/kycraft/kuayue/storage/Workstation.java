@@ -1,5 +1,8 @@
 package cn.kycraft.kuayue.storage;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
@@ -9,17 +12,17 @@ import java.util.function.*;
 
 /** Server-side contract between the computer and independently packaged applications. */
 public interface Workstation {
-    enum Software {
-        TRS("TRS5.0 售票"), DMKF("DMKF2000"), THINKER("跨越 IC 卡管理"), DESIGN("6502 联锁设计台"),
-        TIMETABLE("列车运行图编制"), CBI("计算机联锁操表"), DMIS("DMIS 行调台"),
-        STPC("车务终端"), DMIS_MAINT("DMIS 系统维护");
-        public final String title;
-        Software(String title) { this.title = title; }
-        public String key() { return name().toLowerCase(Locale.ROOT); }
-    }
-
     interface Terminal {
-        Workstation connect(Software software);
+        /** Peripheral blocks can share this implementation but cannot install software. */
+        boolean computer();
+        /** Ask for confirmation on this display. The server checks the held disk on acceptance. */
+        void offerInstall(ServerPlayer player, ResourceLocation id);
+        Workstation connect(ResourceLocation software);
+
+        /** Open the program on this physical display for a nearby operator. */
+        default void open(ServerPlayer player, ResourceLocation software, Workstation host) {
+            Programs.launch(software, player, host);
+        }
     }
 
     interface Card { UUID initialize(ItemStack stack); }
@@ -36,6 +39,22 @@ public interface Workstation {
         boolean isDrawing(ItemStack stack);
         boolean isBlank(ItemStack stack);
     }
+
+    /** Volatile application memory. One instance per physical computer and program, never per player. */
+    final class Session {
+        private final Map<Class<?>, Object> values = new HashMap<>();
+
+        /** Find or create state on the server thread without retaining a player or menu. */
+        public <T> T get(Class<T> type, Supplier<T> create) {
+            return type.cast(values.computeIfAbsent(type, k -> Objects.requireNonNull(create.get())));
+        }
+    }
+
+    /** Called on the server thread. Standalone test hosts can use a private instance. */
+    default <T> T shared(Class<T> type, Supplier<T> create) { return create.get(); }
+
+    /** Track an application changing its menu on the same physical display, e.g. after login. */
+    default void menuChanged(ServerPlayer player) {}
 
     /** Stable origin for receipts addressed to one desk behind a shared terminal. */
     default UUID diskId() { return null; }
@@ -68,53 +87,52 @@ public interface Workstation {
 
     /** VFS commands operate on a verified server-side volume only. */
     interface Publisher {
-        String apply(ServerPlayer player, Workstation pc, String action, String file) throws IOException;
+        String apply(ServerPlayer player, Terminal pc, String action, String file) throws IOException;
     }
 
     final class Programs {
-        private static volatile Publisher publisher;
-        public static void publisher(Publisher handler) { publisher = handler; }
-        public static String publish(ServerPlayer player, Workstation pc, String action, String file) throws IOException {
-            var handler = publisher;
-            if (handler == null) throw new IllegalArgumentException("缺少运行图模块");
-            return handler.apply(player, pc, action, file);
+        private static final ModuleService<Publisher> publisher =
+                new ModuleService<>("运行图发布");
+        public static void publisher(Publisher handler) { publisher.bind(handler); }
+        public static String publish(ServerPlayer player, Terminal pc, String action, String file) throws IOException {
+            return publisher.require().apply(player, pc, action, file);
         }
 
-        private static final Map<Software, BiConsumer<ServerPlayer, Workstation>> LAUNCHERS =
-                new EnumMap<>(Software.class);
-        private static Drawings drawings;
+        private static final ModuleService<Drawings> drawings =
+                new ModuleService<>("测绘扫描与打印");
 
         private Programs() {}
 
-        public static synchronized void register(Software app, BiConsumer<ServerPlayer, Workstation> launch) {
-            LAUNCHERS.put(app, launch);
+        /** Checks the full distribution's file services after all common modules have started. */
+        public static void verify() {
+            publisher.require();
+            drawings.require();
         }
 
-        public static void launch(Software app, ServerPlayer player, Workstation host) {
-            var open = LAUNCHERS.get(app);
+        public static void launch(ResourceLocation app, ServerPlayer player, Workstation host) {
+            var open = SoftwareReg.require(app).launcher();
             if (open == null) throw new IllegalArgumentException("缺少对应的软件模块");
             if (!host.valid(player)) throw new IllegalArgumentException("电脑已断开");
             open.accept(player, host);
         }
 
         /** Operator shortcuts use the same installed programs and physical media as the desktop. */
-        public static void nearby(ServerPlayer player, Software software) {
+        public static void nearby(ServerPlayer player, ResourceLocation software) {
             for (var pos : net.minecraft.core.BlockPos.withinManhattan(player.blockPosition(), 6, 6, 6)) {
                 if (!player.level().hasChunkAt(pos)
                         || !(player.level().getBlockEntity(pos) instanceof Terminal terminal)) continue;
                 var host = terminal.connect(software);
                 if (host != null && host.valid(player)) {
-                    launch(software, player, host);
+                    terminal.open(player, software, host);
                     return;
                 }
             }
-            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("请在附近的电脑安装" + software.title));
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("请在附近的电脑安装" + SoftwareReg.require(software).title()));
         }
 
-        public static void drawings(Drawings codec) { drawings = codec; }
+        public static void drawings(Drawings codec) { drawings.bind(codec); }
         public static Drawings drawings() {
-            if (drawings == null) throw new IllegalArgumentException("缺少测绘模块");
-            return drawings;
+            return drawings.require();
         }
     }
 }

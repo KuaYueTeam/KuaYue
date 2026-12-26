@@ -21,6 +21,11 @@ public class DiagramAtlas {
         return scan(false, false, Layout.SINGLE);
     }
 
+    /** A single survey entry with both directions and two mileage anchors on each sheet. */
+    public static byte[] bidirectionalSurvey() throws java.io.IOException {
+        return scan(false, false, Layout.BOTH);
+    }
+
     public static byte[] twoLineCards() throws java.io.IOException {
         return scan(false, false, Layout.TWO_CARDS);
     }
@@ -28,6 +33,7 @@ public class DiagramAtlas {
     private enum Layout {
         DOUBLE,
         SINGLE,
+        BOTH,
         TWO_CARDS
     }
 
@@ -48,6 +54,7 @@ public class DiagramAtlas {
             if (layout == Layout.TWO_CARDS) d.lines.add(new Line(freight, "清平货线"));
             var rails = new ArrayList<Rail>();
             for (boolean second : List.of(false, true)) {
+                if (second && layout == Layout.BOTH) continue;
                 boolean up = second && layout != Layout.TWO_CARDS;
                 boolean otherRail = second && layout != Layout.SINGLE;
                 double k = otherRail ? 1.05 : 1;
@@ -68,7 +75,17 @@ public class DiagramAtlas {
                                         new Vec3(hi, 0, otherRail ? 10 : 0)));
                 if (!second || otherRail) rails.add(rail);
                 var line = second && layout == Layout.TWO_CARDS ? freight : id;
-                var r = new Route(new RouteService(line, up ? RouteService.Direction.UP : RouteService.Direction.DOWN, 0));
+                var direction = up ? RouteService.Direction.UP : RouteService.Direction.DOWN;
+                if (layout == Layout.BOTH) direction = RouteService.Direction.BOTH;
+                var r = new Route(new RouteService(line, direction, 0));
+                if (layout == Layout.BOTH) {
+                    for (double position : List.of(lo, hi)) {
+                        var mark = new MileageMark();
+                        mark.point = rail.point(position);
+                        mark.millimetres = Math.round(position * 1000);
+                        r.mileage.add(mark);
+                    }
+                }
                 double from = up ? hi : lo,
                         to = up ? lo : hi,
                         mid = (marks[i] + marks[i + 1]) * k / 2;

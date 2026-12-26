@@ -1,0 +1,274 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import static cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation.*;
+
+import cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation;
+import cn.kycraft.kuayue.storage.VolumeFile;
+
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
+
+import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+
+/** Client side of the shared workstation. File dialogs and replies belong to the initiating session. */
+final class DesignDisk {
+    private final DesignLayout ui;
+    private final DesignRequests requests = new DesignRequests();
+    private DesignMenu.Frame navigation;
+    private Object sentRevision;
+    private String sentFocus = "";
+    private boolean started;
+    String currentFile = "";
+
+    DesignDisk(DesignLayout ui) {
+        this.ui = ui;
+    }
+
+    boolean waiting() { return requests.waiting(); }
+
+    long revision() { return requests.revision(); }
+
+    void pick(Operation op, String title, String initial, Consumer<String> chosen) {
+        ui.attempt(() -> {
+            if (ui.busy()) throw new IllegalArgumentException("请等待工作盘读取完成");
+            var owner = ui.session();
+            if (ui.flow != null) ui.flow.sync();
+            requests.send(PICK, owner, () -> DesignMenu.request(ui.player, PICK, op.name(), null), result -> {
+                if (owner != ui.session()) return;
+                var selection = new DesignRequests.Selection(owner, revision());
+                Consumer<VolumeFile> accept = file -> ui.attempt(() -> {
+                    selection.check(ui.session(), revision());
+                    chosen.accept(file.token());
+                });
+                if (initial == null) DiskPicker.open(ui.root, title, result.files(), accept);
+                else DiskPicker.save(ui, title, result.files(), initial, DesignApplication.suffix(op), accept);
+            });
+            ui.status("正在读取工作盘…");
+        });
+    }
+
+    void importAtlas() {
+        pick(IMPORT,"从扫描件新建",null,s -> ask(IMPORT,s));
+    }
+
+    void update() {
+        pick(UPDATE,"选择测绘扫描件",null,s -> ask(UPDATE,s));
+    }
+
+    void browse() {
+        pick(OPEN,"打开工程",null,s -> ask(OPEN,s));
+    }
+
+    void printStation() {
+        ui.attempt(() -> ask(PRINT, currentFile));
+    }
+
+    void printBlockCabinet() {
+        ui.attempt(() -> ask(PRINT_BLOCK_CABINET, currentFile));
+    }
+
+    void exportCbiPlan() {
+        String initial = ui.project.sheets.isEmpty() ? "CBI联锁" : ui.project.sheets.getFirst().name();
+        pick(EXPORT_CBI_PLAN,"导出 CBI 联锁计划",initial,name -> ask(EXPORT_CBI_PLAN,name));
+    }
+
+    void exportCbiScreen() {
+        if (ui.project == null) {
+            pick(IMPORT, "选择画面底图", null, name -> ask(IMPORT, name, this::exportCbiScreen));
+            return;
+        }
+        String initial =
+                !currentFile.isBlank()
+                        ? DesignApplication.projectTitle(currentFile)
+                        : !ui.project.sheets.isEmpty()
+                                ? ui.project.sheets.getFirst().name() + "_CBI"
+                                : "CBI画面";
+        if (ui.project.edits.cbiScreens.isEmpty()) {
+            pick(EXPORT_CBI_SCREEN, "导出 CBI 操表画面", initial, name -> ask(EXPORT_CBI_SCREEN, name));
+            return;
+        }
+        var dialog = new SelectorDialog("导出哪一张操表画面");
+        var rows = new ScrollerView();
+        rows.layout(l -> l.widthPercent(100).height(128));
+        BiConsumer<String, String> choice = (id, label) -> rows.addScrollViewChild(
+                new Button().setText(label, false).setOnClick(e -> {
+                    dialog.close();
+                    pick(EXPORT_CBI_SCREEN, "导出 CBI 操表画面", initial, name -> {
+                        if (ui.flow != null) ui.flow.sync();
+                        var edits = ui.project.edits.copy();
+                        edits.cbiScreens.keySet().removeIf(k -> !k.equals(id));
+                        if (id != null && edits.cbiScreens.isEmpty())
+                            throw new IllegalArgumentException("画面已变更，请重新选择");
+                        requests.send(EXPORT_CBI_SCREEN, ui.session(),
+                                () -> DesignMenu.request(ui.player, EXPORT_CBI_SCREEN, name, edits), null);
+                    });
+                }).layout(l -> l.widthPercent(100).height(18).flexShrink(0)));
+        choice.accept(null, "按当前测绘图重新生成");
+        ui.project.edits.cbiScreens.forEach((id, screen) -> choice.accept(id, screen.title() + " · " + id));
+        dialog.addContent(rows);
+        dialog.addButton(new Button().setText("取消", false).setOnClick(e -> dialog.close()));
+        dialog.show(ui.root);
+    }
+
+    void save(boolean as) {
+        pick(SAVE,as ? "另存工程" : "保存工程",
+                currentFile.isEmpty() ? ui.project.name(ui.primary()) : DesignApplication.projectTitle(currentFile),
+                name -> ask(SAVE,name));
+    }
+
+    private String focus() {
+        return ui.root.modes.active().name() + "\n" + ui.selected + "\n" + (ui.page == null ? "" : ui.page.id());
+    }
+
+    private void follow(String value) {
+        if (ui.project == null || ui.busy() || ui.root.current != ui.root.home || value.isEmpty()) return;
+        var parts = value.split("\n", -1);
+        if (parts.length != 3) return;
+        DesignModes.Mode mode;
+        try { mode = DesignModes.Mode.valueOf(parts[0]); }
+        catch (IllegalArgumentException invalid) { return; }
+        if (ui.project.objects.containsKey(parts[1]) && !ui.selected.equals(parts[1])) ui.select(parts[1]);
+        if (ui.root.modes.active() != mode) ui.root.modes.go(mode);
+        if (parts[2].contains("/")) {
+            var target = InterlockingProject.Page.parse(parts[2]);
+            if (!target.equals(ui.page) && ui.project.objects.containsKey(target.owner()) && ui.project.definition(target) != null)
+                ui.openPage(target);
+        }
+        sentFocus = focus();
+    }
+
+    private void share() {
+        if (ui.player == null || ui.busy() || ui.trials.occupied() || ui.root.home.session.project() == null) return;
+        var view = DesignMenu.VIEW.get(DesignMenu.FOCUS);
+        if (view != null && view != navigation) {
+            navigation = view;
+            if (view.revision() == revision()) follow(view.focus());
+        }
+        if (sentRevision != ui.root.home.session.revision()) {
+            if (ui.root.current == ui.root.home && ui.flow != null) ui.flow.sync();
+            var home = ui.root.home.session;
+            sentRevision = home.revision();
+            ui.attempt(() -> requests.send(EDIT, home,
+                    () -> DesignMenu.request(ui.player, EDIT, "", home.project().edits), null));
+        } else if (ui.root.current == ui.root.home && !sentFocus.equals(focus())) {
+            sentFocus = focus();
+            if (sentFocus.length() <= 1024) DesignMenu.send(ui.player, FOCUS, sentFocus, new byte[0]);
+        }
+    }
+
+    void start() {
+        if (started) return;
+        started = true;
+        ask(LIST, "");
+    }
+
+    void tick() {
+        if (!ui.trials.occupied()) {
+            var delivery = requests.receive(DesignMenu.VIEW.get(DesignMenu.VIEW_ID),
+                    DesignMenu.VIEW.get(DesignMenu.MIRROR));
+            if (delivery != null) receive(delivery);
+        }
+        if (DesignMenu.VIEW.failed(DesignMenu.VIEW_ID) && requests.failed(DesignMenu.VIEW.version())) {
+            ui.status("接收工程失败");
+            ui.panel.error("接收工程失败", "请重新打开工程或重新导入扫描件");
+        }
+        share();
+    }
+
+    private void receive(DesignRequests.Delivery delivery) {
+        var frame = delivery.frame();
+        var result = frame.result();
+        var holder = DesignMenu.holder(ui.player);
+        if (holder != null) holder.received(revision());
+        ui.library.received(result);
+        if (result.project() != null) {
+            if (ui.root.current != ui.root.home) ui.root.openDocument(ui.root.home);
+            if (result.update() && ui.project != null) {
+                ui.preview(result.project(), frame.choices());
+            } else {
+                if (result.applied()) ui.applyProject(result.project());
+                else {
+                    currentFile = result.name();
+                    ui.openProject(result.project(), frame.dirty());
+                }
+                sentRevision = ui.root.home.session.revision();
+                if (frame.preview() != null) ui.preview(frame.preview(), frame.choices());
+                else if (delivery.remote() || !result.imported()) follow(frame.focus());
+            }
+        }
+        if (result.cancelled()) ui.clearPreview();
+        var request = delivery.request();
+        if (request != null) request.complete(result);
+        if (!result.message().isEmpty()) ui.status(result.message());
+        if (result.error()) ui.panel.error("工程读写失败", result.message());
+        ui.dirtyTree = ui.dirtyInspector = true;
+    }
+
+    void shareChoices(StationDiff diff) {
+        if (ui.update == null || waiting()) return;
+        send(CHOOSE, "", diff.choices());
+    }
+
+    void applySurvey() {
+        if (waiting() || ui.update == null) return;
+        send(APPLY, "", new byte[0]);
+        ui.status("正在应用底图变更…");
+    }
+
+    void cancelSurvey() {
+        ask(CANCEL, "");
+    }
+
+    void diagnose(UUID id) {
+        ui.attempt(() -> ask(DIAGNOSE, id.toString()));
+    }
+
+    void send(Operation op, String name, byte[] bytes) {
+        requests.send(op, ui.session(), () -> DesignMenu.send(ui.player, op, name, bytes), null);
+    }
+
+    void saveTemplate(byte[] bytes, Runnable onSaved) {
+        if (ui.busy()) throw new IllegalArgumentException("请等待当前操作完成");
+        requests.save(STORE_TEMPLATE, ui.session(),
+                () -> DesignMenu.send(ui.player, STORE_TEMPLATE, "", bytes), result -> onSaved.run());
+    }
+
+    void ask(Operation op, String name) {
+        ask(op, name, op == IMPORT ? ui.panel::ask : null);
+    }
+
+    private void ask(Operation op, String name, Runnable afterImport) {
+        if (waiting()) throw new IllegalArgumentException("正在读写工程");
+        if ((op == SAVE || op == UPDATE || op == PRINT || op == PRINT_BLOCK_CABINET || op == EXPORT_CBI_PLAN) && ui.project == null)
+            throw new IllegalArgumentException("请先导入或打开工程");
+        if (ui.update != null && op != APPLY && op != CANCEL)
+            throw new IllegalArgumentException("请先核对底图差异");
+        var owner = ui.session();
+        Runnable transmit = () -> {
+            if (owner != ui.session()) throw new IllegalArgumentException("当前文档已变更，请重新选择");
+            if (ui.flow != null) ui.flow.sync();
+            boolean sendEdits = switch (op) {
+                case UPDATE, UNDO_SURVEY, REDO_SURVEY, SAVE, PRINT, PRINT_BLOCK_CABINET,
+                        EXPORT_CBI_PLAN, EXPORT_CBI_SCREEN -> ui.project != null;
+                default -> false;
+            };
+            Runnable request = () -> DesignMenu.request(ui.player, op, name, sendEdits ? ui.project.edits : null);
+            if (op == SAVE) {
+                requests.save(op, owner, request, result -> {
+                    currentFile = result.name();
+                    sentRevision = owner.revision();
+                });
+            } else {
+                requests.send(op, owner, request, result -> {
+                    if (result.imported() && afterImport != null) afterImport.run();
+                });
+            }
+            ui.status("正在读取工作盘…");
+        };
+        if (ui.modified() && (op == IMPORT || op == OPEN))
+            ui.confirm("放弃当前工程未保存的修改？", transmit);
+        else transmit.run();
+    }
+}

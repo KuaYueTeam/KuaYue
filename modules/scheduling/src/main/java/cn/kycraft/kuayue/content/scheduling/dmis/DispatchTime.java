@@ -39,7 +39,7 @@ final class DispatchTime {
         try {
             var time = LocalTime.parse(value.strip().replace('.', ':'));
             long stamp = day.atTime(time).atZone(RailwayClock.ZONE).toInstant().toEpochMilli();
-            return stamp > now + DispatchCentre.DAY / 2 ? stamp - DispatchCentre.DAY : stamp;
+            return stamp > now + DispatchCentre.DAY_MILLIS / 2 ? stamp - DispatchCentre.DAY_MILLIS : stamp;
         } catch (DateTimeException ex) {
             throw new IllegalArgumentException("请核对报点时刻");
         }
@@ -48,7 +48,7 @@ final class DispatchTime {
     static long departure(String value, long now, long arrival) {
         long departure = report(value, now);
         if (departure != 0 && departure < arrival) {
-            if (!value.contains("/")) departure += DispatchCentre.DAY;
+            if (!value.contains("/")) departure += DispatchCentre.DAY_MILLIS;
             if (departure < arrival) throw new IllegalArgumentException("出发时刻早于到达时刻");
         }
         return departure;

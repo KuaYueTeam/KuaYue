@@ -275,7 +275,7 @@ class LkjTrackCodeTest {
                     new cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem(null),
                     rig.security,
                     rig.location);
-            long tick = rig.tick + 100;
+            long tick = rig.tick + 1; // World paused with the train.
             rig.provider.emit(
                     TrainInputEvents.SPEED,
                     new TrainInputEvents.Speed(20, rig.frame, rig.reference, Map.of()),

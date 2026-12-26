@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import net.minecraft.resources.ResourceLocation;
 import cn.kycraft.kuayue.content.booking.ComputerNetwork;
 import cn.kycraft.kuayue.content.booking.ComputerSettings;
 import cn.kycraft.kuayue.content.booking.KuaYueFiles;
@@ -23,7 +24,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
-import cn.kycraft.kuayue.storage.Workstation.Software;
+import cn.kycraft.kuayue.storage.SoftwareReg;
+import cn.kycraft.kuayue.storage.UsbDrives;
 import java.io.*;
 import java.util.*;
 import net.minecraft.nbt.*;
@@ -57,17 +59,25 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     private byte[] desktop = new byte[0];
     private List<String> paths = List.of();
     private boolean usbPresent;
-    private String usbId = "";
+    private UUID usbDisk;
+    private long used;
     private List<String> usbPaths = List.of();
-    private final EnumSet<Software> installed = EnumSet.noneOf(Software.class);
+    private final Set<ResourceLocation> installed = new HashSet<>();
     String selected = "";
     boolean printer;
     private boolean world;
     private boolean awaitingMenu;
     private boolean inApp;
     private boolean refreshing;
+    private long revision;
+    private CompoundTag shown;
+    private boolean submitting;
     private int waitTicks;
-    private static final Map<UUID, ByteArrayOutputStream> chunks = new HashMap<>();
+    private static final class Transfer {
+        final ByteArrayOutputStream desktop = new ByteArrayOutputStream();
+        final List<String> local = new ArrayList<>(), usb = new ArrayList<>();
+    }
+    private static final Map<UUID, Transfer> chunks = new HashMap<>();
 
     public static void receive(CompoundTag tag) {
         var mc = Minecraft.getInstance();
@@ -76,23 +86,48 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         var pos = BlockPos.of(tag.getLong("Pos"));
         var disk = tag.getUUID("Disk");
         String op = tag.getString("Op"), value = tag.getString("Value");
-        if (op.equals("chunk")) {
-            if (tag.getBoolean("First")) chunks.put(disk, new ByteArrayOutputStream());
-            var buffer = chunks.get(disk);
-            if (buffer != null) buffer.writeBytes(tag.getByteArray("Data"));
+        if (op.equals("scene") || op.equals("ack") || op.equals("foreground")) {
+            var panel = computers.get(pos);
+            if (panel == null || focused != panel || !disk.equals(panel.disk) || panel.session == null) return;
+            panel.follow(tag);
+            if (op.equals("foreground")) {
+                if (tag.getString("Foreground").equals("SCANNER")) {
+                    panel.inApp = true;
+                    panel.awaitingMenu = false;
+                    mc.setScreen(new DrawingScreen(panel));
+                } else {
+                    panel.awaitingMenu = true;
+                    panel.waitTicks = 0;
+                }
+            }
+            return;
+        }
+        if (op.equals("begin")) {
+            chunks.put(disk, new Transfer());
+            return;
+        }
+        if (op.equals("index") || op.equals("chunk")) {
+            var transfer = chunks.get(disk);
+            if (transfer == null) return;
+            if (op.equals("chunk")) transfer.desktop.writeBytes(tag.getByteArray("Data"));
+            else {
+                var paths = tag.getBoolean("Usb") ? transfer.usb : transfer.local;
+                for (var path : tag.getList("Files", Tag.TAG_STRING)) paths.add(path.getAsString());
+            }
             return;
         }
         var buffer = chunks.remove(disk);
         var state = mc.level.getBlockState(pos);
         if (!state.is(TicketOfficeComputer.BLOCK.get()) || mc.player.distanceToSqr(pos.getCenter()) > MAX_DISTANCE_SQUARED) return;
         if (op.equals("install")) {
-            var app = Software.valueOf(value);
+            var app = SoftwareReg.parse(value);
             mc.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(ok -> {
                 mc.setScreen(null);
                 if (ok) send(ComputerNetwork.header(pos, disk, "install", value));
-            }, Component.literal("安装软件"), Component.literal("将 " + app.title + " 安装到此电脑？")));
+            }, Component.literal("安装软件"), Component.literal("将 " + app.title() + " 安装到此电脑？")));
             return;
         }
+        if (buffer == null || buffer.desktop.size() != tag.getInt("Bytes")) return;
         updatePlacement();
         var panel = computers.get(pos);
         if (panel != null && !disk.equals(panel.disk)) {
@@ -107,18 +142,17 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             panel.init(mc, WIDTH, HEIGHT);
             computers.put(pos, panel);
         }
-        panel.desktop = buffer == null ? new byte[0] : buffer.toByteArray();
-        if (panel.desktop.length != tag.getInt("Bytes")) return;
-        panel.paths = tag.getList("Files", Tag.TAG_STRING).stream().map(Tag::getAsString).toList();
+        panel.desktop = buffer.desktop.toByteArray();
+        panel.used = tag.getLong("Used");
+        panel.paths = List.copyOf(buffer.local);
         panel.usbPresent = tag.getBoolean("UsbPresent");
-        panel.usbId = panel.usbPresent ? tag.getString("UsbId") : "";
-        panel.usbPaths = panel.usbPresent
-                ? tag.getList("UsbFiles", Tag.TAG_STRING).stream().map(Tag::getAsString).toList()
-                : List.of();
+        panel.usbDisk = UsbDrives.readIdentity(tag);
+        panel.usbPaths = List.copyOf(buffer.usb);
         panel.selected = tag.getString("Selected");
         panel.printer = tag.getBoolean("Printer");
-        var previous = panel.installed.clone();
-        for (var app : Software.values()) if (tag.getBoolean(app.key())) panel.installed.add(app);
+        var previous = Set.copyOf(panel.installed);
+        panel.installed.clear();
+        for (var app : SoftwareReg.entries()) if (tag.getBoolean(SoftwareReg.key(app.id()))) panel.installed.add(app.id());
         if (panel.session != null && panel.session.files != null) {
             try {
                 panel.session.files.reload();
@@ -127,11 +161,40 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             } catch (IOException e) { mc.player.displayClientMessage(Component.literal(e.getMessage()), true); }
         }
         if (op.equals("open") || op.equals("resume")) {
+            if (op.equals("resume") && focused == panel && mc.screen instanceof DrawingScreen) mc.setScreen(null);
             if (mc.screen == null) panel.enter();
+            if (focused == panel) panel.follow(tag);
         } else if (mc.screen instanceof DrawingScreen scanner) scanner.refresh(value);
-        else {
+        else if (!op.equals("sync")) {
             panel.awaitingMenu = false;
+            if (op.equals("error")) panel.submitting = false;
             mc.player.displayClientMessage(Component.literal(value), true);
+        }
+    }
+
+    private void follow(CompoundTag tag) {
+        if (tag.getLong("Revision") < revision && !tag.getString("Op").equals("open")) return;
+        revision = tag.getLong("Revision");
+        submitting = false;
+        if (tag.getString("Op").equals("ack")) return;
+        try {
+            session.follow(tag.getCompound("Desktop"));
+            shown = session.capture();
+        } catch (IOException failure) {
+            minecraft.player.displayClientMessage(Component.literal("读取桌面失败 " + failure.getMessage()), true);
+        }
+    }
+
+    private void publish() {
+        if (submitting || session == null || !interactive()) return;
+        var next = session.capture();
+        if (next.equals(shown)) return;
+        shown = next;
+        try {
+            ComputerNetwork.sendScene(pos, disk, revision, next, TicketOfficeComputerPanel::send);
+            submitting = true;
+        } catch (IOException error) {
+            minecraft.player.displayClientMessage(Component.literal(error.getMessage()), true);
         }
     }
 
@@ -142,7 +205,8 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     public byte[] desktop() { return desktop; }
     public List<String> paths() { return paths; }
     @Override public boolean usbPresent() { return usbPresent; }
-    @Override public String usbId() { return usbId; }
+    @Override public String usbId() { return UsbDrives.shortId(usbDisk); }
+    @Override public long usedBytes() { return used; }
     @Override public List<String> usbPaths() { return usbPaths; }
 
     public void write(byte[] bytes) throws IOException {
@@ -157,6 +221,7 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             t.putByteArray("Data", Arrays.copyOfRange(bytes, i, end));
             send(t);
         }
+        used += bytes.length - desktop.length;
         desktop = bytes;
     }
 
@@ -164,8 +229,25 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         PacketDistributor.sendToServer(new ComputerNetwork.Action(tag));
     }
 
-    boolean installed(Software software) { return installed.contains(software); }
-    void request(String op, String value) { send(ComputerNetwork.header(pos, disk, op, value)); }
+    boolean installed(ResourceLocation software) { return installed.contains(software); }
+    private CompoundTag action(String op, String value) {
+        var tag = ComputerNetwork.header(pos, disk, op, value);
+        tag.putLong("Revision", revision);
+        if (usbDisk != null) tag.putUUID(UsbDrives.DISK_KEY, usbDisk);
+        return tag;
+    }
+
+    void request(String op, String value) { send(action(op, value)); }
+
+    Runnable copyOrConfirm(String path, boolean intoComputer) {
+        var tag = action(intoComputer ? "usb_copy_in" : "usb_copy_out", path);
+        if (!(intoComputer ? paths : usbPaths).contains(path)) {
+            send(tag);
+            return null;
+        }
+        tag.putBoolean("Replace", true);
+        return () -> send(tag);
+    }
     void choose(String path) { request("select", path); }
 
     // Publishing or importing can enter the railway software's login window.
@@ -178,14 +260,10 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
 
     void launch(KuaYueOsSession.Program app) {
         if (awaitingMenu || inApp) return;
-        if (app.equals(KuaYueOsSession.SCANNER)) {
-            inApp = true;
-            minecraft.setScreen(new DrawingScreen(this));
-        } else {
-            awaitingMenu = true;
-            waitTicks = 0;
-            request("launch", app.software().name());
-        }
+        publish();
+        awaitingMenu = true;
+        waitTicks = 0;
+        request("launch", app.equals(KuaYueOsSession.SCANNER) ? "SCANNER" : app.software().toString());
     }
 
     private void enter() {
@@ -265,11 +343,13 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
                 panel.request("resume", "");
             }
             if (!panel.inApp && !panel.awaitingMenu && !panel.interactive()) {
+                panel.request("leave", "");
                 focused = null;
                 continue;
             }
             if (panel.interactive()) {
                 panel.dispatchTick();
+                panel.publish();
                 if (panel.world) panel.updateLight(mc.level);
             }
         }
@@ -325,6 +405,7 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         var backend = Constants.UI_BACKEND;
         if (backend != null && backend.containsRenderable(this)) backend.removeRenderable(this);
         if (focused == this) {
+            if (currentLevel == minecraft.level && minecraft.player != null && disk != null) request("leave", "");
             focused = null;
             if (minecraft.screen instanceof WorldUiInputScreen pointer) pointer.onClose();
             if (minecraft.screen == this || inApp && minecraft.screen instanceof DrawingScreen) minecraft.setScreen(null);

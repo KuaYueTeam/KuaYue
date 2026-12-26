@@ -31,7 +31,7 @@ public final class Station6502 {
         var job = new Station6502(source, standard);
         try {
             job.build();
-            var drawing = job.p;
+            var drawing = job.mergeLibrary(source);
             var issues = drawing.check();
             require(issues.isEmpty(), String.join("\n", issues.stream().limit(10).toList()));
             return new Drawing(drawing, job.firstBus);
@@ -40,6 +40,11 @@ public final class Station6502 {
         } catch (IllegalArgumentException e) {
             throw job.problem(job.current, e.getMessage());
         }
+    }
+
+    private InterlockingProject mergeLibrary(InterlockingProject source) {
+        CombinationTemplate.mergeLibrary(edits, source.edits.templates);
+        return new InterlockingProject(source.available, edits);
     }
 
     static List<Problem> blockProblems(InterlockingProject p) {
@@ -115,6 +120,7 @@ public final class Station6502 {
     private final List<Runnable> options = new ArrayList<>();
     final InterlockingProject p;
     private final InterlockingPlan plan;
+    private final StationClearance clearance;
     private final List<SurveyDocument> managedDocs;
     private final List<SurveyDocument> stationDocs;
     private final InterlockingProject.Edits edits;
@@ -144,7 +150,6 @@ public final class Station6502 {
             power = new HashMap<>();
     private final Map<String, Arms> forks = new LinkedHashMap<>();
     private final Map<String, List<String>> byStock = new LinkedHashMap<>();
-    private final Set<String> straightStocks = new HashSet<>();
 
     private record Arms(Leg toe, Leg normal, Leg reverse) {}
 
@@ -167,8 +172,12 @@ public final class Station6502 {
                 src.edits.instances.isEmpty() && src.edits.buses.isEmpty(),
                 "本工程已有组合或总线。请在未装配的站场上生成，原图不会被覆盖。");
         edits = DesignFiles.decodeEdits(DesignFiles.edits(src.edits));
+        // Generate against the shipped definitions alone. Uninstantiated project
+        // templates must never become an implicit replacement for a standard circuit.
+        edits.templates.clear();
         p = new InterlockingProject(managedDocs, edits);
         plan = p.plan;
+        clearance = new StationClearance(p);
         stationDocs =
                 managedDocs.stream()
                         .filter(d -> plan.areaKinds.get(d.id().toString()) == AreaKind.STATION)
@@ -213,20 +222,27 @@ public final class Station6502 {
             String issue = src.station.problem(id);
             if (!issue.isEmpty()) throw problem(id, issue);
         }
+        if (edits.blockCabinet) return;
         for (String id : p.enabledRoutes) {
             var w = plan.ways.get(id);
             if (plan.areaKinds.get(w.area()) != AreaKind.STATION) continue;
+            var circuit = p.station.circuitProblem(w);
+            if (!circuit.isEmpty()) throw problem(id, circuit);
             String end = p.station.blockedEnd(w);
             if (!end.isEmpty()) {
                 throw problem(end, p.name(id) + " 未允许反方向运行。请核对方向或在「查看差异」中移除不办理的进路");
             }
+            var departure = p.station.departureProblem(w);
+            if (!departure.isEmpty()) throw problem(id, departure);
             var conflict = p.station.pairConflict(w);
             if (!conflict.isEmpty()) throw problem(id, conflict);
         }
-        if (p.enabledRoutes.stream()
-                .map(edits.station.routes::get)
-                .filter(Objects::nonNull)
-                .anyMatch(r -> !r.guards().isEmpty() || !r.followers().isEmpty())) {
+        if (p.enabledRoutes.stream().anyMatch(id -> {
+            var r = edits.station.routes.get(id);
+            return r != null && (!r.followers().isEmpty()
+                    || !r.guards().isEmpty() && !p.station.flanks.crossingGuards(plan.ways.get(id))
+                            .containsAll(r.guards().keySet()));
+        })) {
             for (String code : List.of("DD", "SDF"))
                 library.put(code, flankInputs(library.get(code)));
             for (var t : library.values())
@@ -267,7 +283,7 @@ public final class Station6502 {
         for (var z : currentZones)
             if (z.points().contains(id) || z.signals().contains(id) || z.tracks().contains(id))
                 return z;
-        if (!currentZones.isEmpty()) return currentZones.getFirst();
+
         throw problem(id, "未找到所属岔区");
     }
 
@@ -396,6 +412,29 @@ public final class Station6502 {
         return t;
     }
 
+    // 王秉文《6502 电气集中工程设计》图 7-18. Only interrupt the selected arm
+    // on line 8. The SDZ may be transposed, so look up its physical drive.
+    private CombinationTemplate clearanceContacts(CombinationTemplate source, String point) {
+        var t = source;
+        for (boolean normal : List.of(true, false)) {
+            if (clearance.forArm(point, normal) == null) continue;
+            if (t == source) t = source.copy();
+            String input = normal ? "clearD" : "clearR";
+            t.uuid = key(t.uuid + "/" + input);
+            t.inputs.put("self/#" + input, new Input(input,
+                    (normal ? "定位" : "反位") + "超限绝缘检查", true, false, false));
+            String pin = normal ? "B:08" : "C:08";
+            var circuit = t.board.circuits.get("十五线");
+            var lead = one(circuit.wires.stream()
+                    .filter(w -> pin.equals(w.a()) || pin.equals(w.b())).toList(), "8 线岔后接点");
+            require(!lead.contact(), "8 线岔后已有控制接点");
+            var proof = circuit.logic.add(LogicGraph.Op.READ, SELF, "#" + input, 0, 0);
+            circuit.wires.set(circuit.wires.indexOf(lead),
+                    new CircuitBoard.Wire(lead.a(), lead.b(), proof.id, false));
+        }
+        return t;
+    }
+
     private CombinationTemplate adaptTurnout(
             CombinationTemplate source, boolean toeInner, boolean mainReverse) {
         if (!toeInner && !mainReverse) return source;
@@ -514,6 +553,10 @@ public final class Station6502 {
     }
 
     private String box(CombinationTemplate t, String code, String name, String... links) {
+        return boxWithId(UUID.randomUUID().toString(), t, code, name, links);
+    }
+
+    private String boxWithId(String id, CombinationTemplate t, String code, String name, String... links) {
         require(t != null, "缺少内置组合 " + code);
         if (links.length > 1
                 && lenses.containsKey(links[1])
@@ -529,7 +572,6 @@ public final class Station6502 {
                             Objects.requireNonNull(links[i + 1], links[i]),
                             !slot.equals(t.master)));
         }
-        var id = UUID.randomUUID().toString();
         if (!p.edits.templates.containsKey(t.uuid)) p.edits.templates.put(t.uuid, t.copy());
         p.edits.instances.put(id, new Instance(t.uuid, args));
         p.edits.groups.put(
@@ -684,8 +726,6 @@ public final class Station6502 {
                             .toList();
             var far = best(g, candidates, "未找到通往股道的接车径路");
             through.put(g, far);
-            if (candidates.stream().anyMatch(w -> reverses(w) == 0))
-                straightStocks.add(stockByExit.get(far));
             candidates.stream()
                     .filter(w -> w.to().equals(far))
                     .min(Comparator.comparingInt(this::reverses))
@@ -770,25 +810,20 @@ public final class Station6502 {
             var points = zone.keySet().stream().filter(d -> zone.get(d).equals(z)).toList();
             String loc;
             var spans = common(z);
-            if (points.isEmpty() || points.size() > 1 && !spans.isEmpty()) {
-                require(!spans.isEmpty(), "区段没有所有进路共用的轨道");
-                loc = spans.iterator().next();
+            // Put Q between the two SDZs on each unsplit side of a scissors
+            // crossover. The opposite side can have one Q or two (figs. 6-7/8).
+            if (points.size() == 2 && points.getLast().equals(
+                    p.station.flanks.transposedWith(points.getFirst()))) {
+                String a = points.getFirst(), b = points.getLast();
+                loc = forks.get(a).normal.span();
+                swap.put(a, b);
+                swap.put(b, a);
             } else if (points.size() == 1) {
                 loc = forks.get(points.getFirst()).toe.span();
                 require(spans.contains(loc), "岔前未覆盖所有进路");
             } else {
-                require(points.size() == 2 && spans.isEmpty(), "非标准区段 " + p.name(z));
-                String a = points.getFirst(), b = points.getLast();
-                require(
-                        pairs.containsKey(a)
-                                && pairs.containsKey(b)
-                                && !pairs.get(a).equals(b)
-                                && zone.get(pairs.get(a)).equals(zone.get(pairs.get(b)))
-                                && forks.get(a).normal.span().equals(forks.get(b).normal.span()),
-                        point(a) + "、" + point(b) + " 号岔之间无共用区段，无法将区段组合换位");
-                loc = forks.get(a).normal.span();
-                swap.put(a, b);
-                swap.put(b, a);
+                require(!spans.isEmpty(), "区段没有所有进路共用的轨道，无法将区段组合换位");
+                loc = spans.iterator().next();
             }
             var sz = zoneOf(points.isEmpty() ? z : points.getFirst());
             var id =
@@ -803,6 +838,17 @@ public final class Station6502 {
                             power.get(sz.id()));
             mount(id, z, loc, "");
             q.put(z, id);
+        }
+        // Only a real transposition selects and locks the diagonal guard on
+        // this route. With both straights divided neither SDZ is in that path.
+        for (String id : p.enabledRoutes) {
+            var way = plan.ways.get(id);
+            if (way.block() || !currentArea.equals(way.area())) continue;
+            for (String guard : p.station.flanks.crossingGuards(way)) {
+                if (!swap.containsKey(guard) && !swap.containsKey(pairs.get(guard)))
+                    throw problem(id, "交叉渡线无共用 Q 组合，无法换位防护 "
+                            + p.name(guard) + "，请核对绝缘节分段或手工配线");
+            }
         }
         for (var j : plan.of(Kind.JOINT)) {
             if (!currentArea.equals(deviceArea(j))) continue;
@@ -835,6 +881,7 @@ public final class Station6502 {
                     code.equals("DD")
                             ? adaptTurnout(library.get(code), ddInner, ddMainRev)
                             : library.get(code);
+            if (code.equals("DD")) tmpl = clearanceContacts(tmpl, k);
             String id =
                     box(
                             tmpl,
@@ -875,7 +922,7 @@ public final class Station6502 {
                 boolean mainRev = mainReversePoints.contains(target);
                 var owner =
                         box(
-                                adaptTurnout(library.get(code), toeInner, mainRev),
+                                clearanceContacts(adaptTurnout(library.get(code), toeInner, mainRev), target),
                                 code,
                                 "SDZ " + point(k),
                                 "drive",
@@ -1039,7 +1086,6 @@ public final class Station6502 {
             aux.put(s, id);
             mount(id, s, "", "");
             var l = box("L", "L " + gate(s), "main", head.get(s));
-            if (!straightStocks.contains(z)) enable(l, "main", "short");
             if (dual.contains(s))
                 box(
                         "DUAL_LIGHT",
@@ -1065,6 +1111,11 @@ public final class Station6502 {
         for (var e : p.station.ends.values()) {
             if (!area.equals(e.area()) || !p.station.manages(area)) continue;
             var a = p.station.profile(e.gate());
+            if (a.directionCircuit()) {
+                modes.put(e.gate(), a.reverseDeparture()
+                        ? Td5Layout.BlockKind.REVERSE : Td5Layout.BlockKind.DIRECTION);
+                continue;
+            }
             if (!a.outside()) continue;
             var kind =
                     a.equipment() == StationDesign.BlockEquipment.D64
@@ -1085,10 +1136,70 @@ public final class Station6502 {
         return modes;
     }
 
+    /** Produce a separate indoor print without modifying the CBI engineering document. */
+    static InterlockingProject blockCabinet(InterlockingProject source, Collection<Pack> standard) {
+        var edits = new InterlockingProject.Edits();
+        edits.blockCabinet = true;
+        var station = source.edits.station.copy();
+        edits.station.managedAreas.addAll(station.managedAreas);
+        edits.station.routes = station.routes;
+        edits.station.profiles.putAll(station.profiles);
+        edits.station.lines.putAll(station.lines);
+        edits.station.names.putAll(station.names);
+        edits.station.singles.addAll(station.singles);
+        edits.station.safetyTracks.addAll(station.safetyTracks);
+        edits.station.baseline.putAll(station.baseline);
+        edits.paired.putAll(source.edits.paired);
+        edits.normal.putAll(source.edits.normal);
+        edits.frog.putAll(source.edits.frog);
+        var job = new Station6502(new InterlockingProject(source.sheets, edits), standard);
+        var modes = new LinkedHashMap<String, Td5Layout.BlockKind>();
+        for (var sheet : job.stationDocs)
+            modes.putAll(blockModes(job.p, sheet.id().toString()));
+        modes.values().removeIf(Td5Layout.BlockKind::direction);
+        require(!modes.isEmpty(), "请选择采用 64D 的本站站口");
+        require(modes.values().stream().allMatch(Td5Layout.BlockKind::d64),
+                "纯 CBI 闭塞柜暂不支持 64F，请使用原 6502 组合架");
+        var units = job.blockUnits(modes);
+        job.p.rebuild();
+        StationWiring6502.cabinet(job.p, units);
+        job.p.rebuild();
+        return job.p;
+    }
+
+    private Map<String, StationWiring6502.BlockUnit> blockUnits(Map<String, Td5Layout.BlockKind> modes) {
+        var blockUnits = new LinkedHashMap<String, StationWiring6502.BlockUnit>();
+        for (var entry : modes.entrySet()) {
+            String g = entry.getKey();
+            var kind = entry.getValue();
+            if (kind.direction()) continue;
+            String label = plan.signals.get(g).withDirection(gate(g));
+            String primary, secondary = "", b3 = "", axle = "";
+            if (kind.d64()) {
+                primary = box("64D_B1", "64D B1 " + label);
+                secondary = box("64D_B2", "64D B2 " + label);
+                pair(primary, "B2", secondary);
+                pair(secondary, "B1", primary);
+                if (kind == Td5Layout.BlockKind.STATION)
+                    b3 = box("64D_B3", "64D B3 " + label);
+            } else {
+                String part = kind.send() ? "FB" : "JB";
+                primary = box("64F_" + part, "64F " + part + " " + label);
+            }
+            if (kind.axle()) axle = box("JZ", "计轴柜 " + label);
+            blockUnits.put(
+                    g, new StationWiring6502.BlockUnit(kind, primary, secondary, b3, axle));
+        }
+        return blockUnits;
+    }
+
     private void build() {
         boolean multiStation = stationDocs.size() > 1;
         for (var sheet : stationDocs) {
             currentArea = sheet.id().toString();
+            var existing = new HashSet<>(edits.instances.keySet());
+            existing.addAll(edits.groups.keySet());
+            existing.addAll(edits.buses.keySet());
             computeLocalFrame(currentArea);
             currentStockMeanX = computeStockMeanX(currentArea);
             currentZones =
@@ -1127,7 +1238,6 @@ public final class Station6502 {
             stockTracks.clear();
             forks.clear();
             byStock.clear();
-            straightStocks.clear();
 
             inferForks();
             infer();
@@ -1142,7 +1252,7 @@ public final class Station6502 {
                     .bundle("区段接点", library.get("Q").board.circuits.get("区段接点").fields);
             for (var sz : currentZones) {
                 var pId = box("DY", "DY " + sz.name());
-                var fId = box("F", sz.name(), "power", pId);
+                var fId = boxWithId(InterlockingPlan.key(sz.id() + "/F"), library.get("F"), "F", sz.name(), "power", pId);
                 power.put(sz.id(), pId);
                 f.put(sz.id(), fId);
                 zoneByF.put(fId, sz);
@@ -1151,27 +1261,7 @@ public final class Station6502 {
             sections();
             blades();
             signals();
-            var blockUnits = new LinkedHashMap<String, StationWiring6502.BlockUnit>();
-            for (var entry : modes.entrySet()) {
-                String g = entry.getKey();
-                var kind = entry.getValue();
-                String label = plan.signals.get(g).withDirection(gate(g));
-                String primary, secondary = "", b3 = "", axle = "";
-                if (kind.d64()) {
-                    primary = box("64D_B1", "64D B1 " + label);
-                    secondary = box("64D_B2", "64D B2 " + label);
-                    pair(primary, "B2", secondary);
-                    pair(secondary, "B1", primary);
-                    if (kind == Td5Layout.BlockKind.STATION)
-                        b3 = box("64D_B3", "64D B3 " + label);
-                } else {
-                    String part = kind.send() ? "FB" : "JB";
-                    primary = box("64F_" + part, "64F " + part + " " + label);
-                }
-                if (kind.axle()) axle = box("JZ", "计轴柜 " + label);
-                blockUnits.put(
-                        g, new StationWiring6502.BlockUnit(kind, primary, secondary, b3, axle));
-            }
+            var blockUnits = blockUnits(modes);
             p.rebuild();
             current = "";
             options.forEach(Runnable::run);
@@ -1184,7 +1274,11 @@ public final class Station6502 {
                     indications,
                     insideShunts,
                     shuntLights,
-                    blockUnits);
+                    blockUnits,
+                    clearance);
+            for (var generated : List.of(edits.instances.keySet(), edits.groups.keySet(), edits.buses.keySet()))
+                for (var id : generated)
+                    if (!existing.contains(id)) edits.generatedAreas.put(id, currentArea);
         }
         if (!stationDocs.isEmpty()) p.rebuild();
     }

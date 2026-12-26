@@ -6,7 +6,6 @@ import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchPlan.*;
 import cn.kycraft.kuayue.client.ui.DeskPaint;
 import cn.kycraft.kuayue.content.scheduling.dmis.DispatchPlan.*;
 import cn.kycraft.kuayue.content.scheduling.dmis.PlanFile;
-import cn.kycraft.kuayue.content.scheduling.dmis.Zhengnan;
 import cn.kycraft.kuayue.time.RailwayClock;
 
 import java.util.*;
@@ -92,10 +91,6 @@ final class PlanWindows {
                             null);
                     p.button("关闭", 299, 461, 75, 20, f.cancel);
                 };
-    }
-
-    static String date(int time) {
-        return time < 1440 ? "11/06/2004" : "11/07/2004";
     }
 
     private String actual(long stamp, int fallback) {
@@ -224,7 +219,7 @@ final class PlanWindows {
                         var c = t.at(station[0]);
                         data.add(
                                 new String[] {
-                                    t.number,
+                                    (d.menu.network != null && d.menu.network.pending.containsKey(c.key) ? "* " : "") + t.number,
                                     d.book.moment(c.plannedArr),
                                     d.book.moment(c.plannedDep),
                                     c.actualArrival ? actual(c.actualArrived, c.arr) : "--:--",
@@ -252,6 +247,14 @@ final class PlanWindows {
                         f.read(d.book.moment(c.plannedDep), 568, 174, 114);
                         f.field("a", 568, 220, 114);
                         f.field("b", 568, 272, 114);
+                        var pending = d.menu.network == null ? null : d.menu.network.pending.get(c.key);
+                        if (pending != null) {
+                            p.text("车站报点　到 " + RailwayClock.displaySecond(pending.arrived), 489, 299);
+                            p.text("　　　　　发 " + RailwayClock.displaySecond(pending.departed), 489, 317);
+                            String site = d.book.sites.get(c.row).id().toString();
+                            p.button("接受车站报点", 507, 350, 145, 23,
+                                    () -> d.menu.command("accept", site, c.key, Long.toString(pending.version)));
+                        }
                     }
                     p.button("报点", 252, 350, 88, 23, f.confirm);
                     p.button("关闭", 374, 350, 88, 23, f.cancel);
@@ -267,7 +270,7 @@ final class PlanWindows {
                         if (f.flags.contains("" + i)) remove.add(d.book.trains.get(i));
                     d.book.trains.removeAll(remove);
                     g.clear();
-                    d.undo = null;
+                    d.adjusting = false;
                     f.done();
                 };
         f.paint =
@@ -311,7 +314,8 @@ final class PlanWindows {
 
     private void times() {
         var f = owner.window("区间运行时分", 729, 328);
-        int[] state = d.book.times.clone();
+        var links = d.book.network.links();
+        int[] state = links.stream().mapToInt(d.book::minutes).toArray();
         f.put("station", "〈所有〉");
         var indexes = new ArrayList<Integer>();
         var rows = new ArrayList<String[]>();
@@ -319,30 +323,24 @@ final class PlanWindows {
                 () -> {
                     rows.clear();
                     indexes.clear();
-                    for (int i = 0; i < state.length; i++)
-                        if (i != d.book.lastRow(i)
-                                && (f.val("station").equals("〈所有〉")
-                                        || f.val("station").equals(d.names().get(i)))) {
-                            indexes.add(i);
-                            rows.add(
-                                    new String[] {
-                                        "" + (rows.size() + 1),
-                                        d.rows().get(i),
-                                        d.rows().get(i + 1),
-                                        "3",
-                                        "1",
-                                        "下行",
-                                        "客货列车",
-                                        "0:0",
-                                        "0:0",
-                                        state[i] + ":0"
-                                    });
-                        }
+                    for (int i = 0; i < links.size(); i++) {
+                        var link = links.get(i);
+                        var start = d.book.stationLabel(link.from().toString());
+                        if (!f.val("station").equals("〈所有〉") && !f.val("station").equals(start)) continue;
+                        indexes.add(i);
+                        rows.add(new String[] {
+                                "" + (rows.size() + 1), start,
+                                d.book.stationLabel(link.to().toString()), "", "",
+                                link.up() ? "上行" : "下行", link.line(), "0:0", "0:0", state[i] + ":0"
+                        });
+                    }
                 };
         load.run();
         f.confirm =
                 () -> {
-                    d.book.times = state;
+                    for (int i = 0; i < state.length; i++)
+                        if (state[i] != d.book.minutes(links.get(i)))
+                            d.book.runningTimes.put(links.get(i).key(), state[i]);
                     f.done();
                 };
         f.paint =
@@ -365,7 +363,7 @@ final class PlanWindows {
                             59,
                             700,
                             219,
-                            "序号 区间开始站 区间结束站 出口 进口 方向 列车类型 停车附加分 起车附加分 区间运行时分".split(" "),
+                            "序号 区间开始站 区间结束站 出口 进口 方向 径路 停车附加分 起车附加分 区间运行时分".split(" "),
                             new int[] {42, 72, 72, 42, 42, 62, 121, 76, 80, 71},
                             rows,
                             -1,
@@ -384,9 +382,7 @@ final class PlanWindows {
                                 child.paint =
                                         () -> {
                                             p.text(
-                                                    d.rows().get(row)
-                                                            + " — "
-                                                            + d.rows().get(row + 1),
+                                                    rows.get(n)[1] + " — " + rows.get(n)[2],
                                                     24,
                                                     39);
                                             child.field("time", 172, 35, 80);
@@ -487,7 +483,7 @@ final class PlanWindows {
     private void fixed() {
         var f = owner.window("生成固定计划窗口", 489, 506);
         f.put("station", "全部区段");
-        f.put("from", d.book.online() ? "0" : "18");
+        f.put("from", "0");
         f.put("to", "23");
         f.put("dir", "上下行");
         f.put("no", "基本车次");
@@ -521,13 +517,10 @@ final class PlanWindows {
                     d.checkpoint();
                     int added = 0;
                     for (var t : list) {
-                        if (d.book.suspended(t.number)) continue;
-                        if (d.book.trains.stream().anyMatch(x -> x.number.equals(t.number))) {
-                            if (!f.flags.contains("force")) continue;
-                        }
+                        if (d.book.suspended(t)) continue;
+                        if (d.book.containsService(t) && !f.flags.contains("force")) continue;
                         if (f.val("no").equals("带帽车次") && !t.hat.isBlank()) t.number = t.hat;
-                        for (var c : t.calls) c.actual(false);
-                        d.book.trains.add(t);
+                        d.book.trains.add(PlanFile.fresh(t));
                         added++;
                     }
                     g.clear();
@@ -570,11 +563,11 @@ final class PlanWindows {
                                     "" + (rows.size() + 1),
                                     t.number,
                                     d.book.moment(t.start().arr),
-                                    d.book.trains.stream().anyMatch(x -> x.number.equals(t.number))
+                                    d.book.containsService(t)
                                             ? "√"
                                             : "",
                                     d.book.extra.containsKey(t.number) ? "√" : "",
-                                    d.book.suspended(t.number) ? "√" : ""
+                                    d.book.suspended(t) ? "√" : ""
                                 });
                     f.grid(
                             15,
@@ -607,7 +600,12 @@ final class PlanWindows {
         var f = owner.window("下发车站计划窗口", 583, 452);
         f.put("start", d.book.moment(d.currentMinute()));
         f.put("end", d.book.moment(d.currentMinute() + 180));
-        f.flags.addAll(d.receivers());
+        var recipients = d.receivers();
+        var targets = new LinkedHashMap<String, String>();
+        for (int i = 0; i < recipients.size(); i++)
+            targets.put(recipients.get(i), d.book.stationKey(i));
+        f.flags.addAll(targets.values());
+        d.menu.command("review_cancel");
         f.confirm =
                 () -> {
                     d.book.parseMoment(f.val("start"), 0);
@@ -621,17 +619,31 @@ final class PlanWindows {
                         return;
                     }
                     var args = new ArrayList<>(List.of(f.val("start"), f.val("end")));
-                    for (String name : d.receivers()) if (f.flags.contains(name)) args.add(name);
+                    for (var target : targets.values()) if (f.flags.contains(target)) args.add(target);
                     d.menu.command("issue", args.toArray(String[]::new));
                 };
         f.paint =
                 () -> {
+                    var view = d.menu.network;
+                    if (view != null && !view.releaseToken.isEmpty()) {
+                        var warnings = view.warnings.stream().map(w -> new String[] {w}).toList();
+                        f.grid(6, 24, 558, 345, new String[] {"阶段计划冲突  第 " + (view.warningPage + 1) + " 页"},
+                                new int[] {554}, warnings, -1, i -> {});
+                        if (view.warningPage > 0)
+                            p.button("上一页", 10, 377, 65, 23, () -> d.menu.command("review_page", view.releaseToken, "-"));
+                        if (view.moreWarnings)
+                            p.button("下一页", 79, 377, 65, 23, () -> d.menu.command("review_page", view.releaseToken, "+"));
+                        p.text(view.releaseScope, 170, 382);
+                        p.button("确认下达", 367, 417, 88, 23, () -> d.menu.command("issue_confirm", view.releaseToken));
+                        p.button("返回核对", 257, 417, 88, 23, () -> d.menu.command("review_cancel"));
+                        return;
+                    }
                     var rows = new ArrayList<String[]>();
                     for (var s : d.receivers()) {
-                        var state = d.menu.network == null ? null : d.menu.network.stations.get(s);
+                        var state = d.menu.network == null ? null : d.menu.network.stations.get(targets.get(s));
                         rows.add(
                                 new String[] {
-                                    (f.flags.contains(s) ? "√ " : "") + s,
+                                    (f.flags.contains(targets.get(s)) ? "√ " : "") + s,
                                     state == null ? "" : RailwayClock.displayMinute(state.sent()),
                                     state == null ? "" : RailwayClock.displayMinute(state.start()),
                                     state == null ? "" : RailwayClock.displayMinute(state.end()),
@@ -651,7 +663,7 @@ final class PlanWindows {
                             new int[] {76, 94, 94, 94, 60, 60, 55},
                             rows,
                             -1,
-                            i -> f.toggle(d.receivers().get(i)));
+                            i -> f.toggle(targets.get(recipients.get(i))));
                     p.text("开始时间：", 32, 396);
                     f.field("start", 106, 388, 107);
                     p.text("结束时间：", 277, 395);
@@ -740,8 +752,8 @@ final class PlanWindows {
                         "" + b,
                         cars.toString(),
                         d.menu.network != null
-                                        && d.menu.network.stations.containsKey(name)
-                                        && d.menu.network.stations.get(name).connected()
+                                        && d.menu.network.stations.containsKey(d.book.stationKey(name))
+                                        && d.menu.network.stations.get(d.book.stationKey(name)).connected()
                                 ? "在线"
                                 : "未连接"
                     });
@@ -764,10 +776,10 @@ final class PlanWindows {
 
     private void history() {
         var f = owner.window("调阅日班计划窗口", 356, 217);
-        f.put("date", d.book.online() ? d.date(0) : "11/07/2004");
+        f.put("date", d.date(0));
         f.confirm =
                 () -> {
-                    if (!f.val("date").equals(d.book.online() ? d.date(0) : "11/07/2004")) {
+                    if (!f.val("date").equals(d.date(0))) {
                         d.notice("硬盘中没有该班历史图");
                         return;
                     }
@@ -807,13 +819,11 @@ final class PlanWindows {
         var f =
                 owner.window(
                         history
-                                ? d.book.online()
-                                        ? "历史图  " + d.book.date + "  " + d.book.section
-                                        : "历史图  2004年11月7日  郑南台"
+                                ? "历史图  " + d.book.date + "  " + d.book.section
                                 : "打印预览",
                         d.w - 70,
                         d.h - 88);
-        var trains = history && !d.book.online() ? Zhengnan.sample().trains : d.book.trains;
+        var trains = d.book.trains;
         f.paint =
                 () -> {
                     p.button(history ? "关闭" : "退出打印", 16, 28, 82, 23, f.cancel);
@@ -834,7 +844,7 @@ final class PlanWindows {
                         p.fill(x, top, 1, y - top - rowHeight, GREEN);
                         if (i % 2 == 0)
                             p.small(
-                                    "" + (i / 2 + (d.book.online() ? 0 : 18)) % 24,
+                                    "" + (i / 2) % 24,
                                     x - 4,
                                     top - 18,
                                     BLACK);
@@ -847,7 +857,7 @@ final class PlanWindows {
                                     x =
                                             95
                                                     + (f.w - 127)
-                                                            * (c.arr - (d.book.online() ? 0 : 1080))
+                                                            * c.arr
                                                             / 1440,
                                     cy = top + c.row * rowHeight;
                             if (prev != null && a >= 95 && x < f.w - 25)

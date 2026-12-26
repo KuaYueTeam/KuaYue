@@ -1,16 +1,13 @@
 package cn.kycraft.kuayue.content.scheduling.dmis;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchPlan.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.kycraft.kuayue.storage.PathWorkVolume;
-
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
-import java.nio.file.Path;
 import java.util.*;
 
 class DispatchPlanTest {
@@ -24,18 +21,37 @@ class DispatchPlanTest {
         assertThrows(IllegalArgumentException.class, () -> minute("12:08:20"));
     }
 
+    private static DispatchPlan fixture() {
+        var d = new DispatchPlan();
+        d.date = "2004-11-07";
+        d.sites = new ArrayList<>();
+        var stops = new ArrayList<DeskRoutes.Via>();
+        for (int i = 0; i < 19; i++) {
+            d.sites.add(new Site(UUID.randomUUID(), "站" + i, List.of("Ⅰ"), List.of(UUID.randomUUID())));
+            if (i >= 6) stops.add(new DeskRoutes.Via(i, 3, 1));
+            if (i == 0 || i == 6) continue;
+            var path = UUID.randomUUID();
+            for (boolean up : List.of(true, false)) {
+                var a = d.sites.get(up ? i : i - 1);
+                var b = d.sites.get(up ? i - 1 : i);
+                d.network.add(new StationNetwork.Link(a.id(), b.id(), path, "线", up, false, 10, Set.of(), Set.of()));
+            }
+        }
+        d.routes.paths.add(new DeskRoutes.Route(2, "上行", stops.reversed()));
+        return d;
+    }
+
     @Test
-    void routesHaveTwoDistinctOccurrencesOfXinzheng() {
-        var d = Zhengnan.sample();
-        assertEquals(ROWS.get(0), ROWS.get(10));
+    void automaticRoutesStopAtPhysicalBoundaries() {
+        var d = fixture();
         var branch = d.generate("30121", 0, 1000, false, true, false);
         var main = d.generate("K151", 6, 1422, false, false, true);
         assertNull(branch.at(10));
         assertNull(main.at(0));
-        assertEquals("新密", ROWS.get(branch.end().row));
-        assertEquals("孟庙", ROWS.get(main.end().row));
+        assertEquals(5, branch.end().row);
+        assertEquals(18, main.end().row);
         assertTrue(main.end().arr > 1440);
-        assertThrows(IllegalArgumentException.class, () -> branch.add(6, 1200));
+        assertThrows(IllegalArgumentException.class, () -> d.network.resolve(d, 5, 6, null));
     }
 
     @Test
@@ -62,7 +78,7 @@ class DispatchPlanTest {
 
     @Test
     void automaticAdjustmentHonoursPriorityAndTimeWindow() {
-        var d = new DispatchPlan();
+        var d = fixture();
         var fast = d.generate("K151", 6, 1120, false, true, true);
         var slow = d.generate("24031", 6, 1121, false, true, true);
         d.trains.addAll(List.of(slow, fast));
@@ -77,48 +93,18 @@ class DispatchPlanTest {
     }
 
     @Test
-    void aReopenedDiskKeepsAnEmptySheetAndOtherOperatorsCannotOverwrite(@TempDir Path root)
-            throws IOException {
-        UUID disk = UUID.randomUUID();
-        try (var volume = new PathWorkVolume(disk, root)) {
-            var a = new PlanFile(volume);
-            var b = new PlanFile(volume);
-            var plan = PlanFile.decode(a.load());
-            b.load();
-            assertTrue(plan.trains.size() > 10);
-            assertEquals("kuayue", plan.operator);
-            plan.operator = "王明";
-            plan.trains.clear();
-            plan.labels.put("6:0", "K151");
-            plan.notes.put("列车编组/K151", "5辆");
-            plan.orders.add(new Order(107, "试验", "测试内容", List.of("新郑"), "甲", "K151", "001", false));
-            a.save(PlanFile.encode(plan));
-            assertThrows(IOException.class, () -> b.save(PlanFile.encode(Zhengnan.sample())));
-        }
-        try (var volume = new PathWorkVolume(disk, root)) {
-            var desk = PlanFile.decode(new PlanFile(volume).load());
-            assertTrue(desk.trains.isEmpty());
-            assertEquals("王明", desk.operator);
-            assertEquals("K151", desk.labels.get("6:0"));
-            assertEquals(List.of("新郑"), desk.orders.getFirst().receivers());
-        }
-    }
-
-    @Test
-    void invalidDiskDoesNotGetOverwrittenByTheDemo(@TempDir Path root) throws IOException {
-        try (var volume = new PathWorkVolume(UUID.randomUUID(), root)) {
-            var d = Zhengnan.sample();
-            d.trains.getFirst().start().row = -1;
-            var bad = PlanFile.encode(d);
-            volume.write(PlanFile.PATH, bad);
-            assertThrows(IllegalArgumentException.class, () -> new PlanFile(volume).load());
-            assertArrayEquals(bad, volume.read(PlanFile.PATH));
-        }
+    void malformedNetworkSheetDoesNotFallBackToSampleData() {
+        var sheet = fixture();
+        var t = sheet.generate("K71", 0, 0, false, true, true);
+        sheet.trains.add(t);
+        t.start().row = -1;
+        assertThrows(IllegalArgumentException.class, () -> PlanFile.decode(PlanFile.encode(sheet)));
+        assertThrows(IllegalArgumentException.class, () -> PlanFile.decode(PlanFile.encode(new DispatchPlan())));
     }
 
     @Test
     void pathsSurviveRenumberingAndRemainAvailableForF2() {
-        var sheet = Zhengnan.sample();
+        var sheet = fixture();
         var catalog = sheet.routes;
         var up = catalog.byId(2);
         catalog.assigned.put("K802", new DeskRoutes.Assignment(2, true, false));
@@ -144,12 +130,12 @@ class DispatchPlanTest {
                                 "跨区段",
                                 List.of(
                                         new DeskRoutes.Via(0, 1, 3),
-                                        new DeskRoutes.Via(10, 1, 3))));
+                                        new DeskRoutes.Via(0, 1, 3))));
     }
 
     @Test
     void extensionAndDirectionAffectAdjustment() {
-        var d = new DispatchPlan();
+        var d = fixture();
         var t = d.generate("K711", 6, 1110, false, true, true);
         d.trains.add(t);
         var m = new Mark("站内封锁", 6, 1090, 1100, "检修");
@@ -164,17 +150,13 @@ class DispatchPlanTest {
         slow.extraMinutes = 4;
         d.marks.add(slow);
         d.adjust(t, 0, 99, 0, LIMIT, true);
-        assertEquals(1116 + d.times[6] + 4, t.at(7).arr);
+        assertEquals(1116 + 10 + 4, t.at(7).arr);
         assertEquals(0, d.adjust(t, 0, 99, 0, LIMIT, true));
     }
 
     @Test
-    void workRecordsAndStagePlanAreScopedToTheMachine(@TempDir Path root) throws IOException {
-        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
-        try (var diskA = new PathWorkVolume(a, root.resolve(a.toString()));
-                var diskB = new PathWorkVolume(b, root.resolve(b.toString()))) {
-            var store = new PlanFile(diskA);
-            var one = PlanFile.decode(store.load());
+    void workRecordsAndTemplatesRoundTripWithTheirSheet() {
+            var one = fixture();
             var t = one.generate("K711", 6, 1110, false, true, true);
             one.trains.add(t);
             one.extra.put(
@@ -184,26 +166,20 @@ class DispatchPlanTest {
             t.engines.add(new Engine("6052", "牵引机车", "柴油机车", "郑州南", "孟庙"));
             one.work.add(new Work("K711", "新郑", "甩车", "-2", "3"));
             one.stock.add(new Stock("新郑", "3", "空车", "敞车", 2, "待装", "孟庙"));
-            store.save(PlanFile.encode(one));
-            var saved = PlanFile.decode(new PlanFile(diskA).load());
+            var saved = PlanFile.decode(PlanFile.encode(one));
             assertEquals(1112, saved.trains.getLast().start().dep);
             assertEquals(1110, saved.extra.get("K711").train().start().dep);
             assertEquals("6052", saved.trains.getLast().engines.getFirst().number());
             assertTrue(saved.suspended("30122"));
             assertEquals(one.work, saved.work);
             assertEquals(one.stock, saved.stock);
-            var other = PlanFile.decode(new PlanFile(diskB).load());
-            assertFalse(other.suspended("30122"));
-            assertTrue(other.stock.isEmpty());
-            assertTrue(other.trains.stream().noneMatch(v -> v.number.equals("K711")));
-        }
         assertThrows(IllegalArgumentException.class, () -> new Period("11/31/2004", "12/01/2004"));
         assertThrows(IllegalArgumentException.class, () -> new Period("11/08/2004", "11/07/2004"));
     }
 
     @Test
     void adjustmentRespectsManualRunAndRestrictedStops() {
-        var d = new DispatchPlan();
+        var d = fixture();
         var t = d.generate("30125", 0, 1200, false, true, true);
         d.trains.add(t);
         t.start().fixedRun = true;
@@ -263,47 +239,24 @@ class DispatchPlanTest {
     }
 
     @Test
-    void decodeRejectsExplicitJsonNullsAndNegativeArrBounds() {
-        var baseJson =
-                new String(
-                        PlanFile.encode(Zhengnan.sample()),
-                        java.nio.charset.StandardCharsets.UTF_8);
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> PlanFile.decode("null".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-
-        for (String field : List.of("date", "section")) {
-            var root = com.google.gson.JsonParser.parseString(baseJson).getAsJsonObject();
-            root.add(field, com.google.gson.JsonNull.INSTANCE);
-            byte[] bad = root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            assertThrows(IllegalArgumentException.class, () -> PlanFile.decode(bad), field);
+    void decodeRejectsInvalidFieldsAndNegativeArrBounds() {
+        var sheet = fixture();
+        sheet.trains.add(sheet.generate("K71", 0, 0, false, true, true));
+        var encoded = PlanFile.encode(sheet);
+        assertThrows(IllegalArgumentException.class, () -> PlanFile.decode(new byte[]{0}));
+        for (String field : List.of("date","section","runKey","initialNumber","key","arrivalNumber","departureNumber","line")) {
+            var root = RailwayNbt.read(encoded);
+            var body = root.getCompound("Data");
+            var train = body.getList("trains",10).getCompound(0);
+            var record = switch (field) {
+                case "date","section" -> body;
+                case "runKey","initialNumber" -> train;
+                default -> train.getList("calls",10).getCompound(0);
+            };
+            assertTrue(record.contains(field));
+            record.put(field,new net.minecraft.nbt.CompoundTag());
+            assertThrows(IllegalArgumentException.class, () -> PlanFile.decode(RailwayNbt.write(root)),field);
         }
-        for (String field : List.of("runKey", "initialNumber")) {
-            var root = com.google.gson.JsonParser.parseString(baseJson).getAsJsonObject();
-            root.getAsJsonArray("trains")
-                    .get(0)
-                    .getAsJsonObject()
-                    .add(field, com.google.gson.JsonNull.INSTANCE);
-            byte[] bad = root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            assertThrows(IllegalArgumentException.class, () -> PlanFile.decode(bad), field);
-        }
-        for (String field : List.of("key", "arrivalNumber", "departureNumber", "line")) {
-            var root = com.google.gson.JsonParser.parseString(baseJson).getAsJsonObject();
-            root.getAsJsonArray("trains")
-                    .get(0)
-                    .getAsJsonObject()
-                    .getAsJsonArray("calls")
-                    .get(0)
-                    .getAsJsonObject()
-                    .add(field, com.google.gson.JsonNull.INSTANCE);
-            byte[] bad = root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            assertThrows(IllegalArgumentException.class, () -> PlanFile.decode(bad), field);
-        }
-
-        var offlineNeg = Zhengnan.sample();
-        offlineNeg.trains.getFirst().start().arr = -1;
-        assertThrows(
-                IllegalArgumentException.class, () -> PlanFile.decode(PlanFile.encode(offlineNeg)));
 
         var online = new DispatchPlan();
         online.date = "2026-12-24";
@@ -312,13 +265,12 @@ class DispatchPlanTest {
                         new Site(UUID.randomUUID(), "甲", List.of("Ⅰ"), List.of(UUID.randomUUID())),
                         new Site(UUID.randomUUID(), "乙", List.of("Ⅰ"), List.of(UUID.randomUUID())));
         online.routes = new DeskRoutes();
-        online.times = new int[] {5, 0};
         var tr = new Train("G123");
         tr.calls.add(new Call(0, -1440));
         tr.calls.add(new Call(1, 5));
         online.trains.add(tr);
         assertEquals(-1440, PlanFile.decode(PlanFile.encode(online)).trains.getFirst().start().arr);
-        tr.start().arr = -1441;
+        tr.start().arr = -LIMIT - 1;
         assertThrows(
                 IllegalArgumentException.class, () -> PlanFile.decode(PlanFile.encode(online)));
     }

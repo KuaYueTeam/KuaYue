@@ -486,7 +486,7 @@ final class TrainWindows {
                     p.group("速报信息", 11, 30, 487, 183);
                     p.text("班别", 17, 48);
                     f.read(
-                            (d.book.online() ? d.book.date : "2004年11月7日")
+                            d.book.date
                                     + "第"
                                     + (d.book.shift == 0 ? "一" : "二")
                                     + "班",

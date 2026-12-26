@@ -136,7 +136,7 @@ public final class LkjBranches {
     public static Optional<Route> targetRoute(Project project, int journeyNumber, LineDirection direction) {
         var journey =
                 project.journeys().stream()
-                        .filter(value -> value.number() == journeyNumber)
+                        .filter(value -> !value.inactive() && value.number() == journeyNumber)
                         .findFirst()
                         .orElse(null);
         if (journey == null) return Optional.empty();
@@ -215,7 +215,7 @@ public final class LkjBranches {
         if (track.stationId() == null) return new Outcome(null, null, "来源股道缺少所属车站");
         var journey =
                 project.journeys().stream()
-                        .filter(value -> value.number() == journeyNumber)
+                        .filter(value -> !value.inactive() && value.number() == journeyNumber)
                         .findFirst()
                         .orElse(null);
         if (journey == null) return new Outcome(null, null, "目标交路号 " + journeyNumber + " 不存在");

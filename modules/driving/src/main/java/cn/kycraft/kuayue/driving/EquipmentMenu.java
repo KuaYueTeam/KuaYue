@@ -23,6 +23,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
     public static final ResourceLocation ID = ResourceLocation.parse("kuayue:equipment_panel");
     private final Player owner;
     private BlockPos pos;
+    private MenuInstallation installation;
     private int entity = -1;
     public EquipmentPackets.State view = EquipmentPackets.State.empty();
     private String result = "";
@@ -44,6 +45,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         var holder = new EquipmentMenu(player);
         holder.pos = pos.immutable();
         holder.entity = entity;
+        holder.installation = MenuInstallation.capture(player, pos, entity);
         if (!holder.isStillValid(player)) return;
         player.openMenu(
                 new SimpleMenuProvider(
@@ -65,6 +67,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
     @Override
     public boolean isStillValid(Player player) {
         if (player.level().isClientSide) return true;
+        if (installation == null || !installation.current(player, pos, entity)) return false;
         if (player != owner || !player.isAlive() || pos == null) return false;
         net.minecraft.world.phys.Vec3 target;
         if (entity < 0) {
@@ -114,6 +117,12 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         return null;
     }
 
+    static boolean matches(DeviceInventory inventory, int slot, UUID expected) {
+        if (slot < 0 || slot >= inventory.size() || inventory.origin(slot) != slot) return false;
+        return Objects.equals(expected, inventory.entries().stream()
+                .filter(item -> item.slot() == slot).map(DeviceInventory.Entry::id).findFirst().orElse(null));
+    }
+
     public void action(String action, int slot, UUID expected, long request) {
         if (request <= lastRequest
                 || !(owner instanceof ServerPlayer player)
@@ -128,24 +137,25 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
             if (action.equals("slot") || action.equals("operate")) {
                 var access = devices();
                 if (access == null) return;
-                var context = equipmentContext();
-                var system =
-                        context == null ? null : context.getFirst().carriage(context.getSecond()).getSystem(MonitorModule.DEVICE);
-                // Flush before reading the moving inventory so removal includes the newest state.
-                if (system != null)
-                    for (var item : access.inventory().entries()) system.flush(item.id());
-                access = devices();
-                if (access == null || access.inventory().origin(slot) != slot) return;
-                var old =
-                        access.inventory().entries().stream()
-                                .filter(i -> i.slot() == slot)
-                                .findFirst();
-                if (!Objects.equals(old.map(DeviceInventory.Entry::id).orElse(null), expected)) {
+                if (!matches(access.inventory(), slot, expected)) {
                     result = "槽位已变化，请重试";
                     return;
                 }
+                var context = equipmentContext();
+                var system = context == null ? null
+                        : context.getFirst().carriage(context.getSecond()).getSystem(MonitorModule.DEVICE);
+                // A carried cabinet is a snapshot. Read it again after the removed item's
+                // write-through so the exchange cannot overwrite other slots with stale data.
+                if (action.equals("slot") && system != null && expected != null) {
+                    system.flush(expected);
+                    access = devices();
+                    if (access == null || !matches(access.inventory(), slot, expected)) {
+                        result = "槽位已变化，请重试";
+                        return;
+                    }
+                }
                 if (action.equals("operate")) {
-                    if (old.isEmpty()) return;
+                    if (expected == null) return;
                     var runtime =
                             system != null
                                     ? system.device(expected)
@@ -161,12 +171,9 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                 }
                 result = access.inventory().exchange(owner, slot);
                 access.save().accept(access.inventory());
-                if (old.isPresent()
-                        && access.inventory().entries().stream()
-                                .noneMatch(i -> i.id().equals(old.get().id()))
-                        && system != null
-                        && system.device(old.get().id()) != null)
-                    system.removeDevice(context.getSecond(), old.get().id());
+                if (expected != null && system != null && system.device(expected) != null
+                        && access.inventory().entries().stream().noneMatch(i -> i.id().equals(expected)))
+                    system.removeDevice(context.getSecond(), expected);
                 if (context != null) MountedCabDevices.invalidate(context.getFirst().carriage(context.getSecond()));
                 return;
             }
@@ -225,7 +232,8 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                                 e == null ? null : e.id(),
                                 e == null ? null : e.type().id(),
                                 e == null ? "空槽位" : inventory.title(i),
-                                runtime == null ? DeviceRuntime.Status.offline() : runtime.status(),
+                                system != null && e != null ? system.status(e.id())
+                                        : runtime == null ? DeviceRuntime.Status.offline() : runtime.status(),
                                 runtime == null ? "" : runtime.selector(),
                                 fixed));
             }

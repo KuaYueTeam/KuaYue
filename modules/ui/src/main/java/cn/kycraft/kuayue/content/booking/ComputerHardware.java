@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.content.booking;
 
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.storage.UsbDrives;
-import cn.kycraft.kuayue.storage.Workstation.Software;
+import cn.kycraft.kuayue.storage.SoftwareReg;
 import com.lowdragmc.lowdraglib2.gui.factory.PlayerUIMenuType;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -86,40 +86,18 @@ final class ComputerHardware {
         ITEMS.registerSimpleBlockItem(RACK);
         ITEMS.registerSimpleBlockItem(READER);
         ITEMS.registerSimpleBlockItem(PRINTER);
-        for (var program : Software.values()) {
-            String floppyId = program.key() + "_floppy";
-            KuaYue.reserveClaim("minecraft:item", id(floppyId));
-            ITEMS.register(floppyId, () -> new Floppy(program));
-        }
+        SoftwareReg.suite("trs", "TRS5.0 售票").setParent(KuaYue.REGISTRY);
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);
         bus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
                 ITEMS.getEntries().forEach(item -> event.accept(item.get()));
+                SoftwareReg.entries().forEach(app -> event.accept(app.floppy().getEntry()));
             }
         });
         bus.addListener(ComputerNetwork::register);
         PlayerUIMenuType.register(PrinterMenu.ID, p -> new PrinterMenu(null));
-    }
-
-    static final class Floppy extends Item {
-        final Software program;
-
-        Floppy(Software program) {
-            super(new Properties().stacksTo(1));
-            this.program = program;
-        }
-
-        @Override
-        public InteractionResult useOn(UseOnContext context) {
-            if (!(context.getLevel().getBlockEntity(context.getClickedPos()) instanceof OfficeDevice pc)
-                    || !pc.computer()) return InteractionResult.PASS;
-            if (context.getPlayer() instanceof ServerPlayer player) {
-                ComputerNetwork.show(player, pc, "install", program.name());
-            }
-            return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
-        }
     }
 
     static final class UsbDriveItem extends Item implements UsbDrives.Carrier {

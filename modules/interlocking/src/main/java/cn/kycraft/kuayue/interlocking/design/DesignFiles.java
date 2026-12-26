@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
 import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.storage.WorkVolume;
 
@@ -42,25 +43,60 @@ public final class DesignFiles {
         return AuthoringCodec.edits(data);
     }
 
+    /** Field drawing. Excludes editor-only sheets and suspended circuits. */
     public static CompoundTag encode(InterlockingProject project) {
+        return encode(project, false);
+    }
+
+    static CompoundTag encodeProject(InterlockingProject project) {
+        return encode(project, true);
+    }
+
+    private static CompoundTag encode(InterlockingProject project, boolean editor) {
         var root = new CompoundTag();
-        root.putInt("Version", VERSION);
+        RailwayNbt.stamp(root, VERSION);
         var sheets = new ListTag();
         for (var paper : project.sheets) sheets.add(SurveyDocumentCodec.encode(paper));
         root.put("Survey", sheets);
-        root.putByteArray("Edits", edits(project.edits));
+        var source = project.edits;
+        if (!source.parked.isEmpty()) {
+            if (editor) {
+                var inactive = new ListTag();
+                for (var paper : project.available)
+                    if (source.parked.containsKey(paper.id().toString()))
+                        inactive.add(SurveyDocumentCodec.encode(paper));
+                root.put("Parked", inactive);
+            } else {
+                source = source.copy();
+                source.parked.clear();
+                source.templates.keySet().retainAll(DesignScope.referencedTemplates(source, source.templates));
+                source.cbiScreens.values().removeIf(screen ->
+                        !project.plan.managedAreas.containsAll(screen.managedAreas()));
+            }
+        }
+        root.put("Edits", AuthoringCodec.editTag(source));
         return root;
     }
 
+    /** Decode a field drawing. Its declared terminal connections must match the equipment. */
     public static InterlockingProject decode(CompoundTag root) {
-        if (root.getInt("Version") != VERSION)
+        var project = workspace(root);
+        if (project.edits.externalBindings.values().stream()
+                .anyMatch(x -> x.channel().local() != null)) TerminalPorts.validate(project, TerminalPorts.Stage.DRAFT);
+        return project;
+    }
+
+    // Work in progress, including a resurvey preview, may still contain the original wiring.
+    // Structural and scope checks apply here too. Wiring checks run when checking or compiling.
+    static InterlockingProject workspace(CompoundTag root) {
+        if (!RailwayNbt.isVersion(root, VERSION))
             throw new IllegalArgumentException(
-                    "联锁工程版本 " + root.getInt("Version") + " 不受支持，请从完整测绘图重新生成并出图");
+                    "联锁工程版本 " + root.get("SchemaVersion") + " 不受支持，请从完整测绘图重新生成并出图");
         var papers =
                 root.getList("Survey", Tag.TAG_COMPOUND).stream()
                         .map(t -> SurveyDocumentCodec.decode((CompoundTag) t))
                         .toList();
-        var edits = decodeEdits(root.getByteArray("Edits"));
+        var edits = AuthoringCodec.edits(root.getCompound("Edits"));
         if (papers.stream().anyMatch(SurveyDocument::hasDeclarations)
                 || edits.draft == null
                         && !papers.stream()
@@ -68,22 +104,35 @@ public final class DesignFiles {
                                 .toList()
                                 .equals(edits.station.managedAreas))
             throw new IllegalArgumentException("图纸含未受管资料或对站声明");
-        var project = new InterlockingProject(papers, edits);
-        if (project.edits.externalBindings.values().stream()
-                .anyMatch(x -> x.channel().local() != null)) TerminalPorts.validate(project, false);
-        return project;
+        var available = new ArrayList<>(papers);
+        for (var entry : root.getList("Parked", Tag.TAG_COMPOUND)) {
+            var sheet = SurveyDocumentCodec.decode((CompoundTag) entry);
+            if (sheet.hasDeclarations() || !edits.parked.containsKey(sheet.id().toString())
+                    || edits.station.managedAreas.contains(sheet.id()))
+                throw new IllegalArgumentException("移出管辖的图幅与工程不一致");
+            available.add(sheet);
+        }
+        return new InterlockingProject(available, edits);
     }
 
     public void save(String name, InterlockingProject project) throws IOException {
-        var target = path(name);
+        savePath(path(name), project);
+    }
+
+    void savePath(String target, InterlockingProject project) throws IOException {
         var out = new ByteArrayOutputStream();
-        NbtIo.writeCompressed(encode(project), out);
+        NbtIo.writeCompressed(encodeProject(project), out);
         volume.write(target, out.toByteArray());
     }
 
+    /** Restore an editable project, including unfinished wiring. */
     public InterlockingProject open(String name) throws IOException {
-        var bytes = volume.read(path(name));
-        return decode(
+        return openPath(path(name));
+    }
+
+    InterlockingProject openPath(String path) throws IOException {
+        var bytes = volume.read(path);
+        return workspace(
                 NbtIo.readCompressed(
                         new ByteArrayInputStream(bytes), NbtAccounter.create(256L << 20)));
     }

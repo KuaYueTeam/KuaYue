@@ -9,6 +9,28 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class TrainPathTest {
+    @Test
+    void normalDirectionDefaultsAndReverseSelectionUseTheChosenPhysicalPath() throws Exception {
+        var lines = cn.kycraft.kuayue.content.scheduling.diagram.SurveyLines.read(
+                cn.kycraft.kuayue.interlocking.survey.DiagramAtlas.scan());
+        var routes = lines.stream().map(l -> new Route("同卡", l)).toList();
+        var path = new TrainPath(routes, 1, null);
+        assertTrue(path.at(0).exit.up());
+        assertEquals(1, path.at(0).track);
+        path.direct(0, false);
+        path.onward(1, new TrainPath.Exit(1, 1, false));
+        var legs = path.legs("K51");
+        assertEquals(7000, legs.get(0).metres(lines.getFirst()));
+        assertEquals(6300, legs.get(1).metres(lines.getLast()));
+        assertTrue(routes.get(1).reverse(legs.get(1).up()));
+        assertEquals(0, path.at(1).track);
+        assertEquals(1, path.at(2).track);
+        var changed = new Route("同卡", lines.getFirst(), Primary.DECREASING);
+        var up = new TrainPath(List.of(changed), 0, null);
+        assertTrue(up.at(0).exit.up());
+        assertEquals(0, up.at(0).track);
+    }
+
     private Station station(String name) {
         return new Station(
                 UUID.randomUUID(),

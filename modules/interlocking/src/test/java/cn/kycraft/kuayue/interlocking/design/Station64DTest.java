@@ -109,7 +109,7 @@ public class Station64DTest {
                         : StationDesign.BlockMode.SEMI_AUTOMATIC);
     }
 
-    private static InterlockingProject station(
+    public static InterlockingProject station(
             SurveyDocument doc,
             String local,
             StationDesign.Use use,
@@ -624,5 +624,21 @@ public class Station64DTest {
         ex.stepTrials(List.of(tA));
         assertEquals(Value.OFF, read(tA, rig.a(), rig.b1A(), "@KTJ"), "KTJ must drop when peer disappears");
         assertNotEquals(Value.ON, read(tA, rig.a(), rig.b1A(), "@permit"), "permit must not remain ON without peer");
+    }
+
+    @Test
+    void changingTheBsjDisplayNamePreservesItsRelayAfterExport() {
+        var rig = buildPair(StationDesign.BlockEquipment.D64, false);
+        var machine = rig.a();
+        var page = new Page(rig.b1A(), "@BSJ");
+        var id = machine.edits.instances.get(rig.b1A()).template();
+        var draft = CombinationTemplate.edit(CombinationTemplate.collect(id, machine.edits.templates));
+        var self = new Page("self", "@BSJ");
+        var member = draft.definition(self);
+        var expected = new RelayPlan(machine).coils.get(page).out().relayKind(page);
+        draft.change(self, member.id(), "闭塞继电器", member.hidden());
+        machine.combinations.update(CombinationTemplate.export(draft), Map.of());
+        var saved = DesignFiles.decode(DesignFiles.encode(machine));
+        assertEquals(expected, new RelayPlan(saved).coils.get(page).out().relayKind(page));
     }
 }

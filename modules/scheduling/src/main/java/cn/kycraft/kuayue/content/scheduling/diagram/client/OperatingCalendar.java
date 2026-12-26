@@ -107,7 +107,7 @@ final class OperatingCalendar {
         if (fixed == null) {
             if (suspended.remove(day)) return;
             if (!selected.remove(day)) selected.add(day);
-        } else if (chooseStart || day < anchor) {
+        } else if (chooseStart) {
             anchor = day;
             chooseStart = false;
         } else fixed = fixed.toggle(anchor, day, weekday);

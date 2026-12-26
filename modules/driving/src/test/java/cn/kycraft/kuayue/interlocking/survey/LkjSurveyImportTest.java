@@ -57,15 +57,15 @@ public class LkjSurveyImportTest {
     void selectsActualIndependentDirectionsAndAppendsWithoutErasingExistingWork() {
         var docs = papers();
         var first = append(LkjData.Project.empty("工程"), docs);
-        assertEquals(1, first.journeys().size()); assertEquals(2, first.routes().size());
+        assertEquals(2, first.journeys().size()); assertEquals(4, first.routes().size());
         assertTrue(first.routes().stream().allMatch(r -> r.grades().isEmpty()), "surveyed flat geometry is implicit zero grade");
         var journey = first.journeys().getFirst();
         assertEquals(300, first.route(journey.upRouteId()).orElseThrow().length());
         assertEquals(200, first.route(journey.downRouteId()).orElseThrow().length());
         var edited = LkjProjectEdits.edit(first, journey.downRouteId(), LkjProjectEdits.Kind.LIMIT, -1, java.util.Map.ofEntries(java.util.Map.entry("from", "0"), java.util.Map.entry("to", "200"), java.util.Map.entry("kmh", "80")));
         var again = append(edited, docs);
-        assertEquals(2, again.journeys().size()); assertEquals(4, again.routes().size());
-        assertEquals(edited.routes(), again.routes().subList(0, 2));
+        assertEquals(4, again.journeys().size()); assertEquals(8, again.routes().size());
+        assertEquals(edited.routes(), again.routes().subList(0, 4));
         assertEquals(2, again.stations().size());
         assertTrue(docs.stream().flatMap(d -> d.routes().stream()).allMatch(r -> r.adopted != null));
     }

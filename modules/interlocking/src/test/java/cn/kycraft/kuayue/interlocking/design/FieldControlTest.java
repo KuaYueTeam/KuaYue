@@ -48,9 +48,11 @@ class FieldControlTest {
 
         var other = driving(cbi, "cbi/other-survey-id", lamp);
         assertEquals(Optional.of("cbi/other-survey-id"), field.check(other));
-        assertThrows(IllegalStateException.class, () -> field.replace(null, other));
+        field.replace(null, other);
+        assertTrue(cbi.canWrite("cbi/other-survey-id", lamp));
+        assertTrue(relay.duplicate().isPresent());
         assertTrue(relay.canWrite("relay/entry", lamp));
-        assertFalse(cbi.granted());
+        assertTrue(cbi.granted());
     }
 
     @Test
@@ -113,7 +115,7 @@ class FieldControlTest {
     }
 
     @Test
-    void segmentProtectionExcludesOtherOwnerWithoutAuthorizingCodeOutput() {
+    void segmentProtectionIsNotADuplicateCodeOutput() {
         var section = new TrackCircuitSegment(UUID.randomUUID());
         var field = new FieldControl();
         var relay = machine(FieldControl.Kind.RELAY);
@@ -123,8 +125,21 @@ class FieldControlTest {
         assertTrue(relay.hasContact("lock"));
         assertFalse(relay.canWrite("lock", section));
         assertEquals(Map.of(), section.codes());
-        assertEquals(Optional.of("code"),
-                field.check(driving(machine(FieldControl.Kind.CBI), "code", section)));
+        var coder = machine(FieldControl.Kind.CBI);
+        var command = driving(coder, "code", section);
+        assertTrue(field.check(command).isEmpty());
+        field.replace(null, command);
+        assertTrue(relay.duplicate().isEmpty());
+        assertTrue(coder.duplicate().isEmpty());
+        assertTrue(coder.canWrite("code", section));
+        var both = relay.propose(Map.of("lock", section));
+        both.protect("lock");
+        both.drive("lock");
+        field.reconcile(List.of(both));
+        assertEquals(Optional.of("lock"), relay.duplicate());
+        assertEquals(Optional.of("code"), coder.duplicate());
+        assertTrue(relay.canWrite("lock", section));
+        assertTrue(coder.canWrite("code", section));
     }
 
     @Test
@@ -168,7 +183,7 @@ class FieldControlTest {
     }
 
     @Test
-    void simultaneousNewcomersAndEitherRestorationOrderFaultBothWholeMachines() {
+    void simultaneousConnectionsWarnAndRunInEitherRestorationOrder() {
         var section = new TrackCircuitSegment(UUID.randomUUID());
         for (boolean reversed : List.of(false, true)) {
             var field = new FieldControl();
@@ -185,16 +200,16 @@ class FieldControlTest {
             var order = reversed ? List.of(cbiProposal, relayProposal)
                     : List.of(relayProposal, cbiProposal);
             field.connect(order);
-            assertTrue(relay.conflict().isPresent());
-            assertTrue(cbi.conflict().isPresent());
-            assertFalse(relay.granted());
-            assertFalse(cbi.granted());
+            assertTrue(relay.duplicate().isPresent());
+            assertTrue(cbi.duplicate().isPresent());
+            assertTrue(relay.granted());
+            assertTrue(cbi.granted());
 
             field.reconcile(order);
-            assertTrue(relay.conflict().isPresent());
-            assertTrue(cbi.conflict().isPresent());
-            assertFalse(relay.granted());
-            assertFalse(cbi.granted());
+            assertTrue(relay.duplicate().isPresent());
+            assertTrue(cbi.duplicate().isPresent());
+            assertTrue(relay.granted());
+            assertTrue(cbi.granted());
         }
     }
 

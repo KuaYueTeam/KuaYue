@@ -175,6 +175,20 @@ public abstract class EquipmentBlock extends Block
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
+    @Override
+    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
+        super.onPlace(state, level, pos, old, moving);
+        notifyPlacement(state, level, pos, old, moving);
+    }
+
+    static void notifyPlacement(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
+        if (level.isClientSide || moving || old.is(state.getBlock())) return;
+        var block = level.getBlockEntity(pos);
+        if (block == null) return;
+        var owner = cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(block);
+        if (owner != null) MountedCabDevices.invalidate(owner.getFirst().carriage(owner.getSecond()));
+    }
+
     static void detachFromCarrier(DeviceContainerEntity host) {
         if (!(host instanceof BlockEntity be)) return;
         var owner = cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(be);
@@ -206,7 +220,7 @@ public abstract class EquipmentBlock extends Block
             else {
                 stack = new ItemStack(this);
                 var tag = new CompoundTag();
-                host.devices().write(tag, level.registryAccess());
+                host.devices().writeDisconnected(tag, level.registryAccess());
                 host.devices().takeLoose();
                 var data = new CompoundTag();
                 data.put("Rack", tag);

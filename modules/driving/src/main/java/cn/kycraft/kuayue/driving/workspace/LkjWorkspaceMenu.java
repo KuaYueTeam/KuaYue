@@ -1,5 +1,9 @@
 package cn.kycraft.kuayue.driving.workspace;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
+import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.storage.SoftwareReg;
 import cn.kycraft.kuayue.driving.data.*;
 import cn.kycraft.kuayue.storage.Workstation;
 import cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient;
@@ -27,11 +31,11 @@ import java.util.function.BiFunction;
 public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
     private static final ResourceLocation EDITOR = ResourceLocation.parse("kuayue:lkj_editor");
     private static final ResourceLocation CARD = ResourceLocation.parse("kuayue:lkj_card");
-    private static volatile BiFunction<LkjWorkspaceClient, Boolean, UI> clientViewFactory =
-            (client, card) -> UI.empty();
+    private static final ModuleService<BiFunction<LkjWorkspaceClient, Boolean, UI>> clientViewFactory =
+            new ModuleService<>("LKJ 编辑与写卡");
 
     public static void setClientViewFactory(BiFunction<LkjWorkspaceClient, Boolean, UI> factory) {
-        clientViewFactory = factory;
+        clientViewFactory.bind(factory);
     }
     private final Player owner;
     private final boolean card;
@@ -48,8 +52,7 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
         transfers.values().removeIf(menu -> {
             if (menu.owner.getServer() != event.getServer()) return false;
             menu.workspace.step();
-            if (menu.owner.containerMenu instanceof ModularUIContainerMenu open && open.uiHolder == menu)
-                menu.publish();
+            menu.publish();
             return !menu.workspace.busy();
         });
     }
@@ -61,19 +64,24 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
     private LkjWorkspaceMenu(Player owner, boolean card, Workstation computer) {
         this.owner = owner;
         this.card = card;
-        host = computer == null ? null : new ComputerLkjWorkspaceHost((ServerPlayer) owner, computer, card);
-        workspace = host == null ? null : new LkjWorkspace(host, card);
+        host = computer == null ? null : computer.shared(ComputerLkjWorkspaceHost.class,
+                () -> new ComputerLkjWorkspaceHost((ServerPlayer) owner, computer, card));
+        workspace = host == null ? null : computer.shared(LkjWorkspace.class, () -> new LkjWorkspace(host, card));
     }
 
     public static void register() {
         PlayerUIMenuType.register(EDITOR, player -> new LkjWorkspaceMenu(player, false, null));
         PlayerUIMenuType.register(CARD, player -> new LkjWorkspaceMenu(player, true, null));
-        Workstation.Programs.register(Workstation.Software.DMKF, (p, pc) -> launch(p, pc, false));
-        Workstation.Programs.register(Workstation.Software.THINKER, (p, pc) -> launch(p, pc, true));
+    }
+
+    /** Attach disk items during module construction, before the common menu setup event. */
+    public static void registerSoftware() {
+        SoftwareReg.of("dmkf", "DMKF2000", 1, (p, pc) -> launch(p, pc, false)).setParent(KuaYue.REGISTRY);
+        SoftwareReg.of("thinker", "跨越 IC 卡管理", 2, (p, pc) -> launch(p, pc, true)).retainSession().setParent(KuaYue.REGISTRY);
     }
 
     public static void open(ServerPlayer player, boolean card) {
-        Workstation.Programs.nearby(player, card ? Workstation.Software.THINKER : Workstation.Software.DMKF);
+        Workstation.Programs.nearby(player, card ? SoftwareReg.builtin("thinker") : SoftwareReg.builtin("dmkf"));
     }
 
     private static void launch(ServerPlayer player, Workstation computer, boolean card) {
@@ -87,7 +95,7 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     @Override
     public boolean isStillValid(Player player) {
-        return player == owner && player.isAlive() && (!(player instanceof ServerPlayer) || host != null && host.valid());
+        return player == owner && player.isAlive() && (!(player instanceof ServerPlayer) || host != null && host.valid((ServerPlayer) player));
     }
 
     @Override
@@ -97,7 +105,7 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
                     @Override
                     public void serverTick() {
                         super.serverTick();
-                        if (workspace == null || !host.valid()) return;
+                        if (workspace == null || !host.valid((ServerPlayer) owner)) return;
                         if (card && !workspace.busy() && host.refresh()) {
                             workspace.mediaChanged();
                             publish();
@@ -116,14 +124,14 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
                             try {
                                 var disk = host.volume().id();
                                 var active = transfers.get(disk);
-                                if (card && active != null && active != this) {
+                                if (card && active != null && active.workspace != workspace) {
                                     owner.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                                             "workspace.kuayue.error.transfer_busy"), true);
                                     return;
                                 }
                                 workspace.execute(LkjWorkspaceCodec.readRequest(tag));
                                 if (workspace.busy()) transfers.put(disk, this);
-                                else transfers.remove(disk, this);
+                                else if (active != null && active.workspace == workspace) transfers.remove(disk);
                             } catch (IllegalArgumentException invalid) {
                                 return;
                             }
@@ -161,16 +169,21 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder {
                     tag -> {
                         if (!tag.isEmpty()) client.accept(LkjWorkspaceCodec.readSnapshot(tag));
                     });
-        else publish();
+        else state.setValue(LkjWorkspaceCodec.writeSnapshot(workspace.snapshot()));
         ui.syncManager.registerSyncValue(state);
         return ui;
     }
 
     private void publish() {
-        state.setValue(LkjWorkspaceCodec.writeSnapshot(workspace.snapshot()));
+        var value = LkjWorkspaceCodec.writeSnapshot(workspace.snapshot());
+        for (var player : ((ServerPlayer) owner).server.getPlayerList().getPlayers()) {
+            if (player.containerMenu instanceof ModularUIContainerMenu open
+                    && open.uiHolder instanceof LkjWorkspaceMenu viewer && viewer.workspace == workspace
+                    && viewer.state != null && viewer.isStillValid(player)) viewer.state.setValue(value.copy());
+        }
     }
 
     private static UI clientView(LkjWorkspaceClient client, boolean card) {
-        return clientViewFactory.apply(client, card);
+        return clientViewFactory.require().apply(client, card);
     }
 }

@@ -49,7 +49,7 @@ public final class TimetableDesk {
     private SectionEdit.Change moving;
     private String editError = "";
     private List<Conflict> conflicts = List.of();
-    private final Map<Conflict.Position, List<Conflict>> byCall = new HashMap<>();
+    private Conflict.Index index;
 
     private TimetableDesk(DiagramMenu menu, Player player) {
         this.menu = menu;
@@ -301,7 +301,10 @@ public final class TimetableDesk {
     }
 
     private void close() {
-        if (changed) form = PlanForm.confirm(this, "尚未保存，放弃修改并关闭？", player::closeContainer);
+        if (changed) form = PlanForm.confirm(this, "尚未保存，放弃修改并关闭？", () -> {
+            menu.discard(player);
+            player.closeContainer();
+        });
         else player.closeContainer();
     }
 
@@ -310,22 +313,23 @@ public final class TimetableDesk {
         disk = menu.workspace;
         if (disk.saved() != null) {
             LocalDate date = initial || result == null ? RailwayClock.date() : result.startDate();
-            result = disk.saved();
-            routes = result.routes();
-            job = result.job();
+            var candidate = disk.saved();
             String problem = "";
             try {
-                result = result.forDate(date);
+                candidate = candidate.forDate(date);
             } catch (IllegalArgumentException ex) {
                 problem = "当前日期排图失败，显示首期  " + ex.getMessage();
             }
-            show(result);
-            changed = false;
-            status = initial ? "本机运行图  " + summary() : "已保存到本机   运行图/列车运行图.json";
+            show(candidate);
+            changed = menu.modified;
+            status = initial ? "本机运行图  " + summary() : "已保存到本机   运行图/列车运行图.nbt";
+            if (changed) status = "修改尚未保存";
             if (!problem.isEmpty()) status = problem;
 
         } else if (!disk.lines().isEmpty()) {
-            routes = List.of(disk.catalog().getFirst());
+            var catalog = disk.catalog();
+            var card = catalog.getFirst().line().id();
+            routes = catalog.stream().filter(r -> r.line().id().equals(card)).toList();
             job = new Job(RailwayClock.date().toString(), new Rules(120, 120, 120, 30), List.of());
             show(TrainPlanner.plan(routes, job));
             status = disk.source() + "    F2 增加车次";
@@ -344,7 +348,7 @@ public final class TimetableDesk {
         if (routes.size() == 1) return line(0).title();
         return routes.size()
                 + " 条径路    "
-                + String.join("、", routes.stream().map(r -> r.line().name()).toList());
+                + String.join("、", routes.stream().map(r -> r.line().pathName()).toList());
     }
 
     private void importLine() {
@@ -363,10 +367,9 @@ public final class TimetableDesk {
         var planned = TrainPlanner.plan(next, updated).forDate(firstDate());
         Runnable apply =
                 () -> {
-                    routes = planned.routes();
-                    job = updated;
                     show(planned);
                     changed = true;
+                    menu.edit(player, routes, job);
                     status = "已选 " + routes.size() + " 条径路，修改尚未保存";
                     cancel();
                 };
@@ -415,20 +418,19 @@ public final class TimetableDesk {
     }
 
     void show(Result view) {
-        result = view;
-        checkDiagram();
-        graph.set(TrainDiagram.from(view), view.startDate());
+        var diagram = TrainDiagram.from(view);
+        var checked = new Conflict.Index(view);
+        graph.set(diagram, view.startDate());
+        install(view, checked);
         select(runCount() == 0 ? -1 : Math.clamp(selected, 0, runCount() - 1));
     }
 
-    private void checkDiagram() {
-        conflicts = result == null ? List.of() : result.conflicts();
-        byCall.clear();
-        for (var c : conflicts) {
-            byCall.computeIfAbsent(c.first(), k -> new ArrayList<>()).add(c);
-            if (c.second() != null)
-                byCall.computeIfAbsent(c.second(), k -> new ArrayList<>()).add(c);
-        }
+    private void install(Result view, Conflict.Index checked) {
+        result = view;
+        routes = view.routes();
+        job = view.job();
+        index = checked;
+        conflicts = checked.all();
     }
 
     void locate(Conflict.Position at) {
@@ -503,9 +505,10 @@ public final class TimetableDesk {
                 planned = current;
         }
         boolean samePage = planned.startDate().equals(result.startDate());
-        job = next;
-        result = planned;
-        checkDiagram();
+        var diagram = TrainDiagram.from(planned);
+        var checked = new Conflict.Index(planned);
+        menu.edit(player, planned.routes(), next);
+        install(planned, checked);
         changed = true;
         int target = -1;
         for (int j = 0; j < runCount(); j++) {
@@ -519,10 +522,10 @@ public final class TimetableDesk {
             }
         }
         if (keepDay == null && (i >= 0 || !samePage || runCount() == 0)) {
-            graph.set(TrainDiagram.from(result), result.startDate());
+            graph.set(diagram, result.startDate());
             select(target);
         } else {
-            graph.replaceTimes(TrainDiagram.from(result), target);
+            graph.replaceTimes(diagram, target);
             selected = target;
             row = Math.clamp(row, 0, Math.max(0, count() - 8));
             first = Math.clamp(first, 0, Math.max(0, runCount() - 8));
@@ -721,7 +724,7 @@ public final class TimetableDesk {
                         at.label()
                                 + job.dateAt(at.second()).plusDays(windowDay())
                                 + " "
-                                + clock(Math.floorMod(at.second(), DAY), true)
+                                + clock(Math.floorMod(at.second(), DAY_SECONDS), true)
                                 + "    现实 "
                                 + RailwayPace.elapsed(at.second())
                                 + "    "
@@ -812,7 +815,7 @@ public final class TimetableDesk {
                     var lines = new ArrayList<String>();
                     int prev = -1;
                     for (var leg : t.legs()) {
-                        if (prev != leg.route()) lines.add(line(leg.route()).name());
+                        if (prev != leg.route()) lines.add(line(leg.route()).pathName());
                         prev = leg.route();
                     }
                     cell(
@@ -881,7 +884,7 @@ public final class TimetableDesk {
                                                         true)));
             }
             if (moving != null) continue;
-            var items = byCall.get(new Conflict.Position(result.runs().get(selected).entry(), n));
+            var items = index.at(new Conflict.Position(result.runs().get(selected).entry(), n));
             if (items != null) {
                 var c = items.getFirst();
                 String detail = c.kind().label;

@@ -51,10 +51,11 @@ public final class LogicExecution {
         int result = 0;
         for (int i = 0; i < count; i++) {
             Value v = input.apply(i);
-            if (i == 2 && v == Value.UNKNOWN && wired.apply(i)) result |= 1 << i;
-            else if (v == Value.ON) result |= 1 << i;
+            if (i == 2 && v == Value.UNKNOWN && wired.apply(i)) return 4;
+            if (v == Value.ON) result |= 1 << i;
         }
-        return result;
+        // Keep a positive conflict visible in the editor, but never drive a motor on it.
+        return (result & 12) == 12 ? 12 : result;
     }
 
     public record Pending(Value target, int duration, long due) {}

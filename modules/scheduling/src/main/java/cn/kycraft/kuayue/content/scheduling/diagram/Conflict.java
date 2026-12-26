@@ -39,10 +39,74 @@ public record Conflict(
 
     private record Slot(Position at, int start, int end, boolean up, boolean visible) {}
 
+    private static final Comparator<Conflict> ORDER = Comparator.comparingInt(Conflict::time)
+            .thenComparing(Conflict::kind).thenComparingInt(c -> c.first.entry.requestIndex())
+            .thenComparingInt(c -> c.first.call);
+
     static List<Conflict> check(Result page) {
-        if (page.runs().isEmpty()) return List.of();
         var list = new ArrayList<Conflict>();
-        var usage = new HashMap<Resource, List<Slot>>();
+        scan(page, list::add, () -> false);
+        list.sort(ORDER);
+        return List.copyOf(list);
+    }
+
+    /** No full list or sort for a publication gate. */
+    public static Conflict first(Result page) {
+        var found = new Conflict[1];
+        scan(page, c -> found[0] = c, () -> found[0] != null);
+        return found[0];
+    }
+
+    /** Per-call counts and the first observation suffice to draw the chart. */
+    public static final class Index {
+        private final Result result;
+        private final Map<Position, Detail> calls = new HashMap<>();
+        private final Detail all = new Detail(null);
+
+        public Index(Result result) {
+            this.result = result;
+            scan(result, c -> {
+                all.addConflict(c);
+                calls.computeIfAbsent(c.first, Detail::new).addConflict(c);
+                if (c.second != null) calls.computeIfAbsent(c.second, Detail::new).addConflict(c);
+            }, () -> false);
+        }
+
+        public List<Conflict> all() { return all; }
+        public List<Conflict> at(Position at) { return calls.get(at); }
+
+        // Only the selected report needs detail. Retain one page per open report.
+        private final class Detail extends AbstractList<Conflict> {
+            private final Position at;
+            private int count, from = -1;
+            private Conflict first;
+            private final List<Conflict> cache = new ArrayList<>();
+            Detail(Position at) { this.at = at; }
+            void addConflict(Conflict c) {
+                if (count++ == 0) first = c;
+            }
+            public int size() { return count; }
+            public Conflict get(int index) {
+                Objects.checkIndex(index, count);
+                if (index == 0) return first;
+                if (from < 0 || index < from || index >= from + cache.size()) {
+                    from = Math.max(0, index - 16);
+                    cache.clear();
+                    int[] skip = {from};
+                    scan(result, c -> {
+                        if ((at == null || at.equals(c.first) || at.equals(c.second)) && skip[0]-- <= 0)
+                            cache.add(c);
+                    }, () -> cache.size() >= 64);
+                }
+                return cache.get(index - from);
+            }
+        }
+    }
+
+    private static void scan(Result page, java.util.function.Consumer<Conflict> list,
+            java.util.function.BooleanSupplier done) {
+        if (page.runs().isEmpty()) return;
+        var usage = new LinkedHashMap<Resource, List<Slot>>();
         var job = page.job();
         int base = page.windowDay();
         // Outside-page services may conflict with a visible train even when only the
@@ -68,8 +132,8 @@ public record Conflict(
                                     .max()
                                     .orElseThrow()
                             + gap;
-            int earliest = Math.max(0, base + Math.floorDiv(first, DAY) - CALENDAR_DAYS);
-            int until = base + Math.ceilDiv(last, DAY);
+            int earliest = Math.max(0, base + Math.floorDiv(first, DAY_SECONDS) - CALENDAR_DAYS);
+            int until = base + Math.ceilDiv(last, DAY_SECONDS);
             if (base > 0) {
                 for (var run : TrainPlanner.project(page.routes(), job, base, earliest, base)) {
                     int end = run.calls().getLast().arrival();
@@ -83,6 +147,32 @@ public record Conflict(
             }
         }
         for (var r : page.runs()) add(usage, page, r, true);
+        scanUsage(usage, job, base, list, done);
+    }
+
+    /** Actual desk order and times may differ from the original request and its stock model. */
+    public static final class Usage {
+        private final Map<Resource, List<Slot>> slots = new LinkedHashMap<>();
+
+        public void platform(UUID station, UUID track, Position at, int arrival, int departure, boolean selected) {
+            slots.computeIfAbsent(new Platform(station, track), unused -> new ArrayList<>())
+                    .add(new Slot(at, arrival, departure, false, selected));
+        }
+
+        public void section(int route, int row, Position at, int departure, int arrival, boolean up, boolean selected) {
+            slots.computeIfAbsent(new SectionKey(route, row), unused -> new ArrayList<>())
+                    .add(new Slot(at, departure, arrival, up, selected));
+        }
+
+        public void inspect(Job job, int base, java.util.function.Consumer<Conflict> report,
+                java.util.function.BooleanSupplier done) {
+            scanUsage(slots, job, base, report, done);
+        }
+    }
+
+    private static void scanUsage(Map<Resource, List<Slot>> usage, Job job, int base,
+            java.util.function.Consumer<Conflict> list, java.util.function.BooleanSupplier done) {
+        var rules = job.rules();
         int weekday = job.weekday();
         for (var item : usage.entrySet()) {
             var slots = item.getValue();
@@ -93,6 +183,7 @@ public record Conflict(
                 var a = slots.get(i);
                 if (a.visible && item.getKey() instanceof SectionKey section)
                     windows(list, job.works(), base, weekday, section, a);
+                if (done.getAsBoolean()) return;
                 int end =
                         station
                                 ? a.end + rules.platform().railwaySeconds()
@@ -100,6 +191,7 @@ public record Conflict(
                                         a.start + rules.departureGap().railwaySeconds(),
                                         a.end + rules.arrivalGap().railwaySeconds());
                 for (int j = i + 1; j < slots.size(); j++) {
+                    if (done.getAsBoolean()) return;
                     var b = slots.get(j);
                     if (b.start >= end) break;
                     if (!a.visible && !b.visible) continue;
@@ -126,16 +218,10 @@ public record Conflict(
                 }
             }
         }
-        list.sort(
-                Comparator.comparingInt(Conflict::time)
-                        .thenComparing(Conflict::kind)
-                        .thenComparingInt(c -> c.first.entry.requestIndex())
-                        .thenComparingInt(c -> c.first.call));
-        return List.copyOf(list);
     }
 
     private static void windows(
-            List<Conflict> out,
+            java.util.function.Consumer<Conflict> out,
             List<WorkWindow> works,
             int base,
             int weekday,
@@ -157,13 +243,13 @@ public record Conflict(
                     start -> {
                         int at = Math.max(start, slot.start);
                         int overlap = Math.min(slot.end, start + duration) - at;
-                        out.add(new Conflict(Kind.WORK, slot.at, null, index, at, overlap, 0));
+                        out.accept(new Conflict(Kind.WORK, slot.at, null, index, at, overlap, 0));
                     });
         }
     }
 
     private static void gap(
-            List<Conflict> out,
+            java.util.function.Consumer<Conflict> out,
             Kind kind,
             Slot a,
             Slot b,
@@ -171,7 +257,7 @@ public record Conflict(
             int actual,
             Interval required) {
         if (actual < required.railwaySeconds())
-            out.add(new Conflict(kind, a.at, b.at, -1, time, actual, required.railwaySeconds()));
+            out.accept(new Conflict(kind, a.at, b.at, -1, time, actual, required.railwaySeconds()));
     }
 
     private static void add(

@@ -38,6 +38,9 @@ final class PlanForm {
     private static final String PERIOD = "重复周期";
     private OperatingCalendar calendar;
     private Result lookup;
+    private LocalDate boardingDate;
+    private UUID boardingStation;
+    private List<Boarding> boardings;
     private WorkTimes workTimes;
     private WorkWindow.Side side;
 
@@ -71,7 +74,7 @@ final class PlanForm {
         var departure =
                 result.firstDate(run)
                         + "  "
-                        + TrainDiagram.clock(Math.floorMod(entry.requestedDeparture(), DAY), true)
+                        + TrainDiagram.clock(Math.floorMod(entry.requestedDeparture(), DAY_SECONDS), true)
                         + (train.origin() ? " 始发" : " 接入");
         f.body =
                 () -> {
@@ -109,7 +112,15 @@ final class PlanForm {
     static PlanForm lines(TimetableDesk desk, List<Route> catalog, String problem) {
         var f = new PlanForm(desk, "导入测绘径路", 411);
         var selected = new LinkedHashSet<Integer>();
-        for (var route : desk.routes) selected.add(catalog.indexOf(route));
+        var rows = new ArrayList<>(catalog);
+        for (var route : desk.routes) {
+            int index = route.indexIn(catalog);
+            if (index >= 0) {
+                rows.set(index, route);
+                selected.add(index);
+            }
+        }
+        var modes = Arrays.stream(Primary.values()).map(v -> v.label).toList();
         var labels = catalog.stream().map(PlanForm::description).toList();
         f.size = catalog.size();
         f.body =
@@ -118,7 +129,7 @@ final class PlanForm {
                     p.well(12, 32, 626, 288, WHITE);
                     String detail = problem;
                     for (int i = f.first; i < Math.min(f.first + f.rows(), f.size); i++) {
-                        var choice = catalog.get(i);
+                        var choice = rows.get(i);
                         int y = 36 + (i - f.first) * 28;
                         boolean hover = p.hover(15, y, 620, 28);
                         if (hover) {
@@ -130,11 +141,18 @@ final class PlanForm {
                         }
                         int index = i;
                         p.check("", 21, y + 6, 14, selected.contains(i), false, null);
-                        p.text(labels.get(i), 45, y + 7, BLACK, 580);
+                        p.text(labels.get(i), 45, y + 7, BLACK, 434);
+                        p.text("主行别", 483, y + 7, DARK);
+                        if (choice.line().path() == null) p.text("需重导测绘图", 532, y + 7, DARK);
+                        else f.combo(choice.primary().label, 531, y + 2, 100, () ->
+                                f.list(100, modes, choice.primary().ordinal(), value -> {
+                                    rows.set(index, new Route(choice.source(), choice.line(), Primary.values()[value]));
+                                    selected.add(index);
+                                }));
                         p.hit(
                                 15,
                                 y,
-                                620,
+                                462,
                                 28,
                                 () -> {
                                     if (!selected.remove(index)) selected.add(index);
@@ -145,7 +163,7 @@ final class PlanForm {
                     if (f.error.isEmpty())
                         p.text("已选 " + selected.size() + " / " + catalog.size() + " 条径路", 17, 378);
                 };
-        f.accept = () -> desk.importRoutes(selected.stream().map(catalog::get).toList());
+        f.accept = () -> desk.importRoutes(selected.stream().map(rows::get).toList());
         return f;
     }
 
@@ -195,7 +213,7 @@ final class PlanForm {
         var stations = List.copyOf(stationsById.values());
         var origin = result.line(result.runs().get(selected)).stations().get(initial.row());
         f.start = stations.indexOf(stationsById.get(origin.id()));
-        f.end = result.windowDay() + Math.floorDiv(initial.departure(), DAY);
+        f.end = result.windowDay() + Math.floorDiv(initial.departure(), DAY_SECONDS);
         f.lookup = result;
         f.body =
                 () -> {
@@ -238,15 +256,21 @@ final class PlanForm {
                                 f.end++;
                                 f.first = 0;
                             });
+                    var station = stations.get(f.start);
                     try {
-                        f.lookup = f.lookup.forDate(date);
+                        if (!date.equals(f.boardingDate) || !station.id().equals(f.boardingStation)) {
+                            var page = f.lookup.forDate(date);
+                            f.boardings = page.boardings(station.id(), date);
+                            f.lookup = page;
+                            f.boardingDate = date;
+                            f.boardingStation = station.id();
+                        }
                         f.error = "";
                     } catch (IllegalArgumentException problem) {
                         f.error = problem.getMessage();
                         return;
                     }
-                    var station = stations.get(f.start);
-                    var runs = f.lookup.boardings(station.id(), date);
+                    var runs = f.boardings;
                     f.size = runs.size();
                     p.well(13, 75, 624, 321, WHITE);
                     p.bevel(14, 76, 622, 27, false);
@@ -294,7 +318,7 @@ final class PlanForm {
                                 over ? WHITE : NAVY);
                         p.center(
                                 request.station(desk.routes, run.calls().size() - 1).name()
-                                        + (desk.routes.size() > 1 ? " · " + line.name() : ""),
+                                        + (desk.routes.size() > 1 ? " · " + line.pathName() : ""),
                                 456,
                                 y,
                                 179,
@@ -346,7 +370,7 @@ final class PlanForm {
                             var leg = train.legs().get(at.call());
                             place += "—" + train.station(desk.routes, at.call() + 1).name();
                             if (desk.routes.size() > 1)
-                                place = desk.line(leg.route()).name() + " · " + place;
+                                place = desk.line(leg.route()).pathName() + " · " + place;
                         }
                         p.center(desk.dateTime(c.time()), 15, y, 110, 21, BLACK);
                         p.center(c.kind().label, 125, y, 81, 21, 0xffa02000);
@@ -408,7 +432,7 @@ final class PlanForm {
                         var w = desk.job.works().get(i);
                         f.route = w.route();
                         p.center(
-                                (desk.routes.size() > 1 ? f.line().name() + " · " : "")
+                                (desk.routes.size() > 1 ? f.line().pathName() + " · " : "")
                                         + f.station(w.from())
                                         + "—"
                                         + f.station(w.to()),
@@ -515,7 +539,7 @@ final class PlanForm {
                     f.timeField("开始", 21, 137, 110);
                     f.timeField("结束", 229, 137, 110);
                     f.timeField("时长", 436, 137, 110);
-                    if (f.workTimes.start.seconds() + f.workTimes.duration.seconds() >= DAY)
+                    if (f.workTimes.start.seconds() + f.workTimes.duration.seconds() >= DAY_SECONDS)
                         p.text("次日结束", 311, 168, NAVY);
                     f.drawCalendar("施工开始日", 208);
                     if (edit >= 0 && f.error.isEmpty())
@@ -538,7 +562,7 @@ final class PlanForm {
         f.accept =
                 () -> {
                     var list = new ArrayList<>(desk.job.works());
-                    if (f.workTimes.end.seconds() >= DAY)
+                    if (f.workTimes.end.seconds() >= DAY_SECONDS)
                         throw new IllegalArgumentException("结束时刻请填 00:00:00 至 23:59:59");
                     var value =
                             new WorkWindow(
@@ -753,7 +777,7 @@ final class PlanForm {
         f.origin = old == null || old.origin();
         f.terminal = old == null || old.terminal();
         f.values.put("车次", old == null ? "" : old.number());
-        f.times.put("开车", new PlanTimeField(old == null ? 0 : old.departure() % DAY, false));
+        f.times.put("开车", new PlanTimeField(old == null ? 0 : old.departure() % DAY_SECONDS, false));
         f.useStock(v);
         f.bindVisits();
         f.focus("车次");
@@ -889,7 +913,9 @@ final class PlanForm {
     }
 
     private String viaLabel(TrainPath.Exit exit) {
-        return desk.routes.get(exit.route()).label(exit.route()) + (exit.up() ? " 上" : " 下");
+        var selected = desk.routes.get(exit.route());
+        return (selected.reverse(exit.up()) ? "反 " : "") + selected.label(exit.route())
+                + (exit.up() ? " 上" : " 下");
     }
 
     private void combo(String label, int x, int y, int width, Runnable open) {
@@ -1065,12 +1091,12 @@ final class PlanForm {
     record NormalizedDeparture(int seconds, List<Integer> dates) {}
 
     static NormalizedDeparture normalizeDeparture(int t, List<Integer> dates) {
-        if (t >= DAY) {
+        if (t >= DAY_SECONDS) {
             if (dates.size() > 1 || dates.getFirst() != 0)
                 throw new IllegalArgumentException("已指定日期，开车请填 00:00 至 23:59:59");
-            dates = List.of(t / DAY);
+            dates = List.of(t / DAY_SECONDS);
         }
-        return new NormalizedDeparture(dates.getFirst() * DAY + t % DAY, dates);
+        return new NormalizedDeparture(dates.getFirst() * DAY_SECONDS + t % DAY_SECONDS, dates);
     }
 
     private void commit() {

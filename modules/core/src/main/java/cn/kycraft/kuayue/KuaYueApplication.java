@@ -24,6 +24,8 @@ public class KuaYueApplication {
         // Initialize the application
         logger.info("KuaYue initialized.");
         logger.info("Application ID:" + modContainer.getModId());
+        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.SERVER,
+                cn.kycraft.kuayue.storage.ComputerDisks.CONFIG, "kuayue-computer-server.toml");
         KuaYueCreativeTabs.init();
         TrainDataDrivenModule.install();
     }

@@ -83,6 +83,13 @@ public final class CabBlock extends Block implements EntityBlock, IWrenchable, D
     }
 
     @Override
+    protected void onPlace(BlockState state, net.minecraft.world.level.Level level, BlockPos pos,
+            BlockState old, boolean moving) {
+        super.onPlace(state, level, pos, old, moving);
+        EquipmentBlock.notifyPlacement(state, level, pos, old, moving);
+    }
+
+    @Override
     protected void onRemove(
             BlockState state,
             net.minecraft.world.level.Level level,

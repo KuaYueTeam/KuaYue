@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.lattice.content.equipment.DeviceStack;
 import cn.kycraft.lattice.registration.lattice.equipment.DeviceContainerReg;
 import cn.kycraft.lattice.registration.lattice.equipment.DeviceReg;
 
@@ -72,6 +73,42 @@ public final class DeviceInventory extends cn.kycraft.lattice.content.equipment.
             loose.forEach(stack -> list.add(stack.save(registries)));
             root.put("Unmounted", list);
         }
+    }
+
+    // A world snapshot is an installed device. Only a successful physical extraction
+    // produces an unpowered item. Never mutate a running device on a full backpack.
+    private static ItemStack disconnected(ItemStack stack) {
+        if (stack.getItem() instanceof DeviceReg.Carrier item && item.type() instanceof DeviceType type) {
+            var data = DeviceStack.state(stack);
+            var saved = type.itemState(data);
+            if (saved != data)
+                DeviceStack.state(stack, saved);
+        }
+        return stack;
+    }
+
+    // Packing a whole rack into one item disconnects every board too. Write into a
+    // detached inventory first so an unsuccessful serialization leaves the live rack intact.
+    void writeDisconnected(CompoundTag root, HolderLookup.Provider registries) {
+        var packed = new DeviceInventory(layout());
+        for (var entry : entries()) packed.insert(entry.slot(), disconnected(item(entry.slot())));
+        for (var stack : loose) packed.loose.add(disconnected(stack.copy()));
+        packed.write(root, registries);
+    }
+
+    @Override
+    public ItemStack remove(int slot) {
+        return disconnected(super.remove(slot));
+    }
+
+    @Override
+    public String exchange(net.minecraft.world.entity.player.Player player, int slot) {
+        if (layout().fixed() != null || !occupied(slot)) return super.exchange(player, slot);
+        write(new CompoundTag(), player.registryAccess()); // flush running instruments before copying
+        var copy = item(slot);
+        if (!player.getInventory().add(disconnected(copy))) return "背包已满，未卸载设备";
+        super.remove(slot);
+        return "已卸载，身份和设备数据保留";
     }
 
     List<ItemStack> takeLoose() {

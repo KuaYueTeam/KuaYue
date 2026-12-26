@@ -191,6 +191,62 @@ class TrialFieldTest {
     }
 
     @Test
+    void workerOwnsTheWholeStationUntilAnEditCommits() {
+        var source = new InterlockingProject(p.available, p.edits.copy());
+        var session = new DesignEditSession();
+        session.open(source, false);
+        var test = new DesignTrial(source);
+        var worker = new DesignTrialWorker();
+        var page = new InterlockingProject.Page(x, "output");
+        var draft = source.graph(page).copy();
+        var expected = draft.nodes.size();
+        assertTrue(worker.submit(test, source, session.revision(), page.id(), draft));
+        draft.nodes.clear();
+        worker.awaitIdle();
+        var first = worker.poll();
+        assertNull(first.error());
+        var compiled = first.snapshot().station();
+        assertNotSame(source, compiled);
+        assertEquals(expected, compiled.graph(page).nodes.size());
+        assertNotSame(source.graph(page), compiled.graph(page));
+        assertFalse(compiled.edits.templates.isEmpty());
+        compiled.edits.templates.forEach((id, template) -> {
+            var original = source.edits.templates.get(id);
+            assertNotSame(original, template);
+            template.graphs.forEach((key, graph) -> assertNotSame(original.graphs.get(key), graph));
+        });
+        assertTrue(worker.submit(test, source, session.revision(), "", null));
+        worker.awaitIdle();
+        assertSame(compiled, worker.poll().snapshot().station());
+        session.editGraph(project -> project.edits.names.put(x, "编辑后"));
+        assertTrue(worker.submit(test, source, session.revision(), "", null));
+        worker.awaitIdle();
+        var next = worker.poll();
+        assertNull(next.error());
+        assertNotSame(compiled, next.snapshot().station());
+        assertEquals("编辑后", next.snapshot().station().edits.names.get(x));
+        assertNotEquals("编辑后", compiled.edits.names.get(x));
+        assertEquals(3, next.snapshot().step());
+    }
+
+    @Test
+    void lateStepCannotOverwriteAnotherDocumentOrPage() {
+        var page = new InterlockingProject.Page(x, "output");
+        var worker = new DesignTrialWorker();
+        assertTrue(worker.submit(trial, p, page.id(), p.graph(page).copy()));
+        worker.awaitIdle();
+        var done = worker.poll();
+        assertNull(done.error());
+        assertTrue(new DesignTrials.Owner(trial, p).accepts(done));
+        assertFalse(new DesignTrials.Owner(new DesignTrial(), p).accepts(done));
+        assertFalse(new DesignTrials.Owner(trial, new InterlockingProject(p.sheets, p.edits.copy())).accepts(done));
+        assertNotNull(done.preview());
+        assertSame(done.preview(), DesignTrials.previewFor(done, page));
+        assertNull(DesignTrials.previewFor(done, null));
+        assertNull(DesignTrials.previewFor(done, new InterlockingProject.Page(six, "output")));
+    }
+
+    @Test
     void concurrentAdvanceAndProjectCacheOrSnapshotReadsStayConsistent() throws Exception {
         // Fresh project copy so lazy caches (schemas, departures, defaults) start completely cold.
         var fresh = new InterlockingProject(p.sheets, p.edits.copy());
@@ -224,7 +280,10 @@ class TrialFieldTest {
                                         var preview =
                                                 snap.preview(fresh, signalPage.id(), signalGraph);
                                         assertNotNull(preview);
-                                        assertNotNull(snap.current(fresh, page));
+                                        var state = snap.current(fresh, page);
+                                        assertNotNull(state);
+                                        assertEquals(state,snap.current(fresh, page));
+                                        assertEquals(preview.values(),snap.preview(fresh, signalPage.id(), signalGraph).values());
                                         idx += 7;
                                     }
                                 } catch (Throwable ex) {
@@ -245,7 +304,9 @@ class TrialFieldTest {
                 assertNotNull(done.step());
                 assertNotNull(done.snapshot());
                 assertNotNull(done.preview());
-                assertTrue(done.snapshot().step() > lastStep);
+                assertSame(done.snapshot(),concurrentTrial.snapshot());
+                assertEquals(done.preview().values(),done.snapshot().preview(fresh,signalPage.id(),signalGraph).values());
+                assertEquals(lastStep + 1,done.snapshot().step());
                 lastStep = done.snapshot().step();
             }
         } finally {
@@ -258,5 +319,49 @@ class TrialFieldTest {
             assertNotNull(fresh.graph(page));
             assertNotNull(fresh.schema(page.owner()));
         }
+    }
+
+    @Test
+    void aCompletedStepOwnsItsSlotUntilTheConsumerHasSeenTheResult() {
+        var worker = new DesignTrialWorker();
+        assertTrue(worker.submit(trial, p, "", null));
+        worker.awaitIdle();
+        assertFalse(worker.isRunning());
+        assertTrue(worker.occupied());
+        assertFalse(worker.submit(trial, p, "", null));
+        var done = worker.poll();
+        assertNull(done.error());
+        assertEquals(1, done.snapshot().step());
+        assertFalse(worker.occupied());
+        assertNull(worker.poll());
+    }
+
+    @Test
+    void failedStepCannotPublishPartialInputsOrBeOverwrittenByContinuousRun() {
+        var page = p.pages().stream().filter(k -> p.definition(k).state()).findFirst().orElseThrow();
+        var worker = new DesignTrialWorker();
+        var before = trial.snapshot();
+        assertTrue(worker.submit(trial, p, page.id(), new LogicGraph()));
+        worker.awaitIdle();
+        assertSame(before, trial.snapshot());
+        assertFalse(worker.submit(trial, p, "", null));
+        assertNotNull(worker.poll().error());
+        assertTrue(trial.failed());
+        assertFalse(worker.submit(trial, p, "", null));
+        trial.reset(p);
+        assertTrue(worker.submit(trial, p, "", null));
+        worker.awaitIdle();
+        assertNull(worker.poll().error());
+    }
+
+    @Test
+    void equivalentRollbackRebindsTrialWithoutDroppingButtons() {
+        var restored = new InterlockingProject(p.available, p.edits.copy());
+        var keys = trial.queued();
+        trial.rebind(restored);
+        assertSame(restored, trial.snapshot().station());
+        assertEquals(keys, trial.queued());
+        trial.advance(restored, "", null);
+        assertTrue(trial.keyLog().contains("已采到"), trial.keyLog());
     }
 }

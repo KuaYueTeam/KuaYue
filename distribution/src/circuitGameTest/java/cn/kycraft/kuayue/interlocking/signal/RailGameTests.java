@@ -39,6 +39,7 @@ public class RailGameTests {
         }
         if ("1".equals(System.getenv("KUAYUE_SIGNAL_INSTALLATION_TESTS"))) {
             event.register(SignalInsulatorCoexistenceGameTest.class);
+            event.register(cn.kycraft.kuayue.interlocking.design.CircuitContinuityGameTest.class);
             event.register(TrackCircuitTeardownCleanupGameTest.class);
             event.register(PassingSignalSurveyGameTest.class);
             return;
@@ -81,6 +82,13 @@ public class RailGameTests {
             return;
         }
         ModList mods = ModList.get();
+        if ("1".equals(System.getenv("KUAYUE_WHEEL_SHUNT_TESTS"))) {
+            if (!mods.isLoaded("loconautics") || !mods.isLoaded("simurail"))
+                throw new IllegalStateException("Wheel shunt tests require Loconautics and Simurail");
+            event.register(WheelShuntGameTest.class);
+            event.register(LoconauticsAxleCounterGameTest.class);
+            return;
+        }
         if ("1".equals(System.getenv("KUAYUE_SURVEY_REOPEN"))) {
             event.register(StationSurveyGameTest.class);
             return;
@@ -93,6 +101,7 @@ public class RailGameTests {
         event.register(StationPlanGameTest.class);
         event.register(TerminalGameTest.class);
         event.register(SignalInsulatorCoexistenceGameTest.class);
+        event.register(cn.kycraft.kuayue.interlocking.design.CircuitContinuityGameTest.class);
         event.register(TrackCircuitTeardownCleanupGameTest.class);
         event.register(PassingSignalSurveyGameTest.class);
         event.register(cn.kycraft.kuayue.interlocking.survey.AtlasPagesGameTest.class);

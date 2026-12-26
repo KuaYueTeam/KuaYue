@@ -257,6 +257,10 @@ final class ObjectBrowser {
     }
 
     TextField field(String value, Consumer<String> apply) {
+        return field(value, false, apply);
+    }
+
+    TextField field(String value, boolean optional, Consumer<String> apply) {
         var text = new TextField().setText(value, false);
         text.addEventListener(
                 UIEvents.BLUR,
@@ -264,7 +268,7 @@ final class ObjectBrowser {
                     var next = text.getValue().strip();
                     if (!next.equals(value)) {
                         text.setValue(value, false);
-                        if (!next.isBlank())
+                        if (optional || !next.isBlank())
                             ui.attempt(
                                     () -> {
                                         apply.accept(next);

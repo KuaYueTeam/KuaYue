@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.content.scheduling.dmis;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.kycraft.kuayue.interlocking.dispatch.StationFeed;
+import cn.kycraft.kuayue.dispatch.StationFeed;
 import cn.kycraft.kuayue.storage.*;
 
 import net.minecraft.core.BlockPos;

@@ -105,6 +105,16 @@ public final class StationDesign {
             return equipment == BlockEquipment.D64 || equipment == BlockEquipment.F64;
         }
 
+        /** A reversible automatic line needs a shared direction circuit. */
+        public boolean directionCircuit() {
+            return equipment.automatic() && (reverse || use == Use.BOTH);
+        }
+
+        /** The normal receiving end of a double track line must first allow reversal. */
+        public boolean reverseDeparture() {
+            return directionCircuit() && layout == LineLayout.DOUBLE && use == Use.IN;
+        }
+
         public boolean automaticRequest() {
             return mode == BlockMode.AUTO_INTERSTATION;
         }
@@ -252,6 +262,8 @@ public final class StationDesign {
         for (var sheet : p.sheets) {
             String area = sheet.id().toString();
             if (!manages(area)) continue;
+            // For intervals the actual chain consuming a mark reports its own problem.
+            if (p.plan.areaKinds.get(area) == InterlockingPlan.AreaKind.INTERVAL) continue;
             for (var route : sheet.routes()) {
                 if (route.pending() || route.editing()) continue;
                 var res = oriented.result(sheet, route);
@@ -294,8 +306,6 @@ public final class StationDesign {
         var dirReadings = new HashMap<Edge, List<Reading>>();
         var conflictsByEdge = new HashMap<Edge, List<IssueReading>>();
         var missingByEdge = new HashMap<Edge, List<IssueReading>>();
-        var sheetConflicts = new HashMap<String, Set<String>>();
-        var sheetMissing = new HashMap<String, Set<String>>();
         sheets.forEach(
                 (area, sheet) -> {
                     if (p.plan.areaKinds.get(area) != InterlockingPlan.AreaKind.INTERVAL) return;
@@ -304,6 +314,24 @@ public final class StationDesign {
                         var res = oriented.result(sheet, route);
                         var dir = route.service().direction();
                         var path = !route.path().isEmpty() ? route.path() : res.path();
+                        // A same-position contradiction can precede path resolution. Scope it to
+                        // rails bearing those marks. Propagation then follows real block chains.
+                        if (path.isEmpty()) {
+                            var rails = new LinkedHashSet<SurveyRails.Leg>();
+                            for (var mark : route.mileage()) {
+                                if (mark.pending() || mark.point() == null) continue;
+                                var rail = sheet.map().rail(mark.point());
+                                if (rail != null) rails.add(new SurveyRails.Leg(rail.edge(), rail.lo(), rail.hi()));
+                            }
+                            if (rails.isEmpty()) continue;
+                            var target = res.conflict() ? conflictsByEdge : missingByEdge;
+                            var message = res.conflict() ? res.problem() : RouteMileage.MISSING_BOTH_BAND_MARKS;
+                            for (var leg : rails)
+                                for (boolean positive : List.of(false, true))
+                                    target.computeIfAbsent(new Edge(area, leg.edge(), positive), k -> new ArrayList<>())
+                                            .add(new IssueReading(leg, message));
+                            continue;
+                        }
                         if (dir == RouteService.Direction.BOTH) {
                             if (res.oriented() && !res.path().isEmpty()) {
                                 String forwardBand =
@@ -329,36 +357,20 @@ public final class StationDesign {
                                 boolean hard = res.conflict();
                                 String msg =
                                         hard ? res.problem() : RouteMileage.MISSING_BOTH_BAND_MARKS;
-                                if (path.isEmpty())
-                                    (hard ? sheetConflicts : sheetMissing)
-                                            .computeIfAbsent(area, k -> new LinkedHashSet<>())
-                                            .add(msg);
-                                else {
-                                    var target = hard ? conflictsByEdge : missingByEdge;
-                                    for (var leg : path)
-                                        for (boolean pos : List.of(false, true))
-                                            target.computeIfAbsent(
-                                                            new Edge(area, leg.edge(), pos),
-                                                            k -> new ArrayList<>())
-                                                    .add(new IssueReading(leg, msg));
-                                }
+                                var target = hard ? conflictsByEdge : missingByEdge;
+                                for (var leg : path)
+                                    for (boolean pos : List.of(false, true))
+                                        target.computeIfAbsent(new Edge(area, leg.edge(), pos), k -> new ArrayList<>())
+                                                .add(new IssueReading(leg, msg));
                             }
                             continue;
                         }
                         if (res.conflict()) {
                             String msg = res.problem();
-                            if (path.isEmpty())
-                                sheetConflicts
-                                        .computeIfAbsent(area, k -> new LinkedHashSet<>())
-                                        .add(msg);
-                            else
-                                for (var leg : path)
-                                    for (boolean pos : List.of(false, true))
-                                        conflictsByEdge
-                                                .computeIfAbsent(
-                                                        new Edge(area, leg.edge(), pos),
-                                                        k -> new ArrayList<>())
-                                                .add(new IssueReading(leg, msg));
+                            for (var leg : path)
+                                for (boolean pos : List.of(false, true))
+                                    conflictsByEdge.computeIfAbsent(new Edge(area, leg.edge(), pos), k -> new ArrayList<>())
+                                            .add(new IssueReading(leg, msg));
                         }
                         // ZPW-2000A double-track carrier band follows the physical mainline
                         // in BOTH travel directions (including reverse running).
@@ -446,9 +458,6 @@ public final class StationDesign {
                     for (var found : missingByEdge.getOrDefault(edgeKey, List.of()))
                         if (found.overlaps(leg)) missing.add(found.issue());
                 }
-                conflicts.addAll(sheetConflicts.getOrDefault(w.area(), Set.of()));
-                if (bands.stream().allMatch(String::isEmpty))
-                    missing.addAll(sheetMissing.getOrDefault(w.area(), Set.of()));
                 pending.addAll(adjacent.getOrDefault(w, List.of()));
             }
             bands.remove("");
@@ -916,8 +925,29 @@ public final class StationDesign {
         p.edits.basic.values().removeIf(id::equals);
     }
 
+    /** Identify a non-contiguous repeated occupation input, or return an empty diagnostic. */
+    public String circuitProblem(Way way) {
+        return InterlockingPlan.repeatedCircuit(way.tracks())
+                .map(track -> "非连续重复经过轨道区段 " + p.name(track) + "，请检查绝缘节或移除此进路")
+                .orElse("");
+    }
+
+    /** Only tracks actually traversed on the way to a station exit count here. */
+    public String departureProblem(Way way) {
+        if (way.block() || !ends.containsKey(way.to())
+                || p.plan.signals.get(way.from()).kind() == SurveyRails.SignalKind.SHUNT) return "";
+        for (String track : way.tracks())
+            if (data.safetyTracks.contains(track)) return "发车进路经由安全线或避难线 " + p.name(track);
+        return "";
+    }
+
     public String pairConflict(Way way) {
         var required = required(way);
+        var route = data.routes.get(way.id());
+        for (String point : flanks.crossingGuards(way))
+            if (Boolean.TRUE.equals(required.get(point))
+                    || route != null && route.followers.containsKey(point))
+                return p.name(point) + " 交叉渡线须防护在定位";
         for (var e : required.entrySet()) {
             var peer = p.edits.paired.get(e.getKey());
             if (peer != null && !e.getValue().equals(required.get(peer)))
@@ -930,10 +960,25 @@ public final class StationDesign {
         return required(way, data.routes.get(way.id()));
     }
 
+    /** Include every linked member whose position and lock are mandatory for opening. */
+    public Map<String, Boolean> openingPoints(Way way, Route r) {
+        return required(way, r == null ? null : new Route(r.guards(), Map.of()));
+    }
+
+    String roleConflict(Way way, Route route) {
+        var protectedPoints = openingPoints(way, route);
+        for (String id : route.followers().keySet()) {
+            if (protectedPoints.containsKey(id))
+                return p.name(id) + " 与经由、防护或其双动道岔重复带动";
+        }
+        return "";
+    }
+
     public Map<String, Boolean> required(Way way, Route r) {
         Map<String, Boolean> map = new LinkedHashMap<>();
         way.points().forEach((k, v) -> map.put(k, !p.normal(k).equals(v)));
 
+        for (String guard : flanks.crossingGuards(way)) map.put(guard, false);
         if (r != null) {
             map.putAll(r.guards);
             map.putAll(r.followers);

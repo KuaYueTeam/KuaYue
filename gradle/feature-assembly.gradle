@@ -1,10 +1,19 @@
 // The release composition is deliberately explicit. Previews join development runs only.
 rootProject.ext.releaseModuleNames = [
-        'core', 'signal', 'interlocking', 'driving', 'train-parts',
+        'core', 'radio', 'dispatch', 'signal', 'interlocking', 'driving', 'train-parts',
         'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions'
 ]
 
 def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
+    // Only direct feature dependencies may be referenced, even if an api dependency leaks
+    // another module onto the compile classpath. Keep the package rules for private internals.
+    def allowed = releaseModuleNames.collectEntries { module ->
+        def feature = project(":modules:$module")
+        def dependencies = feature.configurations.compileClasspath.allDependencies
+                .withType(ProjectDependency).collect { it.path }.toSet()
+        [(module): dependencies]
+    }
+    inputs.property('featureDependencies', allowed)
     def rules = [
         core: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking', 'cn.kycraft.kuayue.signal'],
         signal: ['cn.kycraft.kuayue.driving', 'cn.kycraft.kuayue.interlocking.design', 'cn.kycraft.kuayue.interlocking.plan'],
@@ -79,10 +88,26 @@ def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
             }
         }
 
-        // Guard against accidental split packages in signal/interlocking/mixins.
-        ['cn.kycraft.kuayue.interlocking.survey', 'cn.kycraft.kuayue.mixins'].each { pkg ->
-            if (packageOwners[pkg].size() > 1) {
-                violations.add("Split package $pkg across modules ${packageOwners[pkg]}")
+        packageOwners.each { pkg, owners ->
+            if (owners.size() > 1) violations.add("Split package $pkg across modules $owners")
+        }
+        def owners = [:]
+        moduleClassStrings.each { module, classes ->
+            classes.keySet().each { owners[it] = module }
+        }
+        def featureClass = ~/cn\/kycraft\/kuayue\/[a-zA-Z0-9_$\/]+/
+        moduleClassStrings.each { module, classes ->
+            classes.each { internalName, constants ->
+                constants.each { value ->
+                    if (!value.contains('cn/kycraft/kuayue/')) return
+                    def names = featureClass.matcher(value)
+                    while (names.find()) {
+                        def reference = names.group()
+                        def owner = owners[reference]
+                        if (owner != null && owner != module && !allowed[module].contains(':modules:' + owner))
+                            violations.add("$module references $reference in $internalName without a dependency on $owner")
+                    }
+                }
             }
         }
 
@@ -111,7 +136,7 @@ def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
                                  'BlueprintTableBlockEntity', 'SignageRegistries', 'CarModelUi']
         }
 
-        def strictDistModules = ['core', 'signal', 'interlocking', 'driving', 'scheduling'] as Set
+        def strictDistModules = ['core', 'signal', 'interlocking', 'driving', 'scheduling', 'dispatch', 'radio'] as Set
         def isCommonEntryPoint = { String internalName ->
             def simple = internalName.substring(internalName.lastIndexOf('/') + 1)
             def outer = simple.contains('$') ? simple.substring(0, simple.indexOf('$')) : simple

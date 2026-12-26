@@ -20,7 +20,7 @@ import org.lwjgl.glfw.GLFW;
 public final class TerminalLabelScreen extends Screen {
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
-        TerminalLabels.receive = v -> Minecraft.getInstance().setScreen(new TerminalLabelScreen(v));
+        TerminalLabels.receive.bind(v -> Minecraft.getInstance().setScreen(new TerminalLabelScreen(v)));
     }
 
     private final TerminalLabels.View view;

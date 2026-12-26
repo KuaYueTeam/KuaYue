@@ -44,6 +44,11 @@ public final class KuaYueMod {
         var context = ModApplicationContext.create(KuaYue.class);
         KuaYue.setContext(context);
         ModApplicationContext.init(context, modEventBus, modContainer);
+        // Required services for the complete distribution, after eager bean initialization.
+        cn.kycraft.kuayue.storage.Workstation.Programs.verify();
+        cn.kycraft.kuayue.dispatch.StationFeed.provider();
+        cn.kycraft.kuayue.dispatch.StationFeed.advice();
+        cn.kycraft.kuayue.spi.coupling.TrainCouplingHook.get();
         KuaYue.REGISTRY.register(modEventBus);
         if (net.neoforged.fml.loading.FMLEnvironment.dist
                 == net.neoforged.api.distmarker.Dist.CLIENT)

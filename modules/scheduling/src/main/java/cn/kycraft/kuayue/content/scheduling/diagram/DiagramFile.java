@@ -1,38 +1,34 @@
 package cn.kycraft.kuayue.content.scheduling.diagram;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.content.scheduling.diagram.Timetable.*;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 import cn.kycraft.kuayue.storage.Workstation;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonDeserializer;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 import java.io.*;
 import java.util.*;
 
 /** The client submits a timetable job. Geometry, computed times and the disk are server-owned. */
 public final class DiagramFile {
-    public static final String PATH = "运行图/列车运行图.json";
-    static final String STOCK_PATH = "运行图/车型库.json";
+    public static final String PATH = "运行图/列车运行图.nbt";
+    static final String STOCK_PATH = "运行图/车型库.nbt";
     public static final int MAX = 768 * 1024;
-    // A numeric interval in an existing diagram was expressed in real seconds.
-    // Keep that conversion at the file boundary. New intervals name their unit explicitly.
-    private static final JsonDeserializer<Interval> INTERVAL =
-            (value, type, context) ->
-                    value.isJsonPrimitive()
-                            ? Interval.real(value.getAsInt())
-                            : new Interval(
-                                    value.getAsJsonObject().get("railwaySeconds").getAsInt());
-    private static final Gson JSON =
-            new GsonBuilder().registerTypeAdapter(Interval.class, INTERVAL).create();
     private final Workstation pc;
     private byte[] previous, previousStocks;
     private Workspace current;
+    private boolean modified;
+    private long revision;
+
+    boolean modified() { return modified; }
+    long revision() { return revision; }
+    byte[] view() { return encode(current); }
+
+    byte[] join() throws IOException {
+        return current == null ? load() : view();
+    }
 
     public record Workspace(
             String source, List<Line> lines, Result saved, String problem, StockLibrary stocks) {
@@ -49,13 +45,18 @@ public final class DiagramFile {
         }
     }
 
-    record Submission(List<Integer> indices, Job job, StockLibrary stocks) {
+    record Submission(List<Integer> indices, Job job, StockLibrary stocks, List<Primary> primaries) {
         Submission(List<Integer> indices, Job job) {
-            this(indices, job, null);
+            this(indices, job, null, List.of());
+        }
+
+        static Submission from(List<Route> options, List<Route> selected, Job job) {
+            return new Submission(selected.stream().map(r -> r.indexIn(options)).toList(), job, null,
+                    selected.stream().map(Route::primary).toList());
         }
 
         Submission(StockLibrary stocks) {
-            this(List.of(), null, stocks);
+            this(List.of(), null, stocks, List.of());
         }
 
         Submission(int index, Job job) {
@@ -68,22 +69,40 @@ public final class DiagramFile {
     }
 
     private byte[] fetch(String path) throws IOException {
-        return pc.volume().paths().contains(path) ? pc.volume().read(path) : null;
+        return pc.volume().readIfPresent(path);
     }
 
-    /** Recompute both local and published schedules from the same saved survey and job. */
+    private static final String FORMAT = "kuayue:timetable";
+    private static final String STOCKS = "kuayue:stock_library";
+    private record Drawing(List<Route> routes, Job job) {}
+
+    /** Encode the editable timetable source, excluding all derived runs. Times are railway seconds. */
+    public static byte[] drawing(List<Route> routes, Job job) {
+        return bounded(RailwayNbt.encode(FORMAT, new Drawing(routes, job)));
+    }
+
+    /** Retain an editable source for correction. Derived runs are always rebuilt. */
     public static Result readSaved(byte[] data) {
+        return read(data, false);
+    }
+
+    /** Publication verifies all standards and calendars, including inactive trains. */
+    public static Result readPublished(byte[] data) {
+        return read(data, true);
+    }
+
+    private static Result read(byte[] data, boolean publish) {
         if (data.length == 0 || data.length > MAX) throw new IllegalArgumentException("运行图文件大小异常");
-                var file = JsonParser.parseString(new String(data, UTF_8)).getAsJsonObject();
-                // Single-route worksheets have no route fields on services or windows (index 0).
-                var routes =
-                        file.has("routes")
-                                ? Arrays.asList(JSON.fromJson(file.get("routes"), Route[].class))
-                                : List.of(
-                                        new Route(
-                                                file.get("source").getAsString(),
-                                                JSON.fromJson(file.get("line"), Line.class)));
-                return TrainPlanner.plan(routes, readJob(routes, file.getAsJsonObject("job")));
+        try {
+            var file = RailwayNbt.decode(data, FORMAT, Drawing.class);
+            var routes = List.copyOf(file.routes());
+            var job = Objects.requireNonNull(file.job());
+            return publish ? TrainPlanner.planForEdit(routes, job) : TrainPlanner.plan(routes, job);
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException("运行图文件结构无效", ex);
+        }
     }
 
     byte[] load() throws IOException {
@@ -109,9 +128,7 @@ public final class DiagramFile {
             stocks =
                     previousStocks == null
                             ? StockLibrary.initial(saved)
-                            : Objects.requireNonNull(
-                                    JSON.fromJson(
-                                            new String(previousStocks, UTF_8), StockLibrary.class));
+                            : RailwayNbt.decode(previousStocks, STOCKS, StockLibrary.class);
         } catch (RuntimeException e) {
             throw new IOException("本机车型库文件无效", e);
         }
@@ -119,34 +136,29 @@ public final class DiagramFile {
         return encode(current);
     }
 
-    // A previous worksheet could store a speed override alongside the actual timetable.
-    // Recover missing times once on disk input. Explicit standards always win.
-    private static Job readJob(List<Route> routes, JsonObject data) {
-        var job = JSON.fromJson(data, Job.class);
-        boolean converted = false;
-        for (int i = 0; i < job.trains().size(); i++) {
-            var train = job.trains().get(i);
-            var stops =
-                    data.getAsJsonArray("trains").get(i).getAsJsonObject().getAsJsonArray("stops");
-            for (int j = 1; j < stops.size(); j++) {
-                var row = stops.get(j).getAsJsonObject();
-                var speed = row.get("averageKmh");
-                if (train.stops().get(j).standard() != null || speed == null || speed.isJsonNull())
-                    continue;
-                var section = SectionSpeed.of(routes, job.rules(), train, j - 1);
-                row.add(
-                        "standard",
-                        JSON.toJsonTree(Standard.pure(section.seconds(speed.getAsDouble()))));
-                converted = true;
-            }
-        }
-        return converted ? JSON.fromJson(data, Job.class) : job;
+    byte[] save(byte[] bytes) throws IOException {
+        return apply(bytes, false);
     }
 
-    byte[] save(byte[] bytes) throws IOException {
-        var request = JSON.fromJson(new String(bytes, UTF_8), Submission.class);
+    byte[] submit(long expected, byte[] bytes, boolean edit) throws IOException {
+        if (revision != expected) throw new IOException("编图已变更，请核对后再操作");
+        byte[] reply;
+        if (edit && bytes.length == 0) {
+            reply = load();
+            modified = false;
+        } else reply = apply(bytes, edit);
+        revision++;
+        return reply;
+    }
+
+    private byte[] apply(byte[] bytes, boolean edit) throws IOException {
+        var request = RailwayNbt.decode(bytes, "kuayue:diagram_input", Submission.class);
+        if (request.primaries() == null || !request.primaries().isEmpty()
+                && (request.primaries().size() != request.indices().size()
+                        || request.primaries().stream().anyMatch(Objects::isNull)))
+            throw new IOException("请核对各条测绘径路的主行别");
         if (request.stocks() != null) {
-            if (request.job() != null || !request.indices().isEmpty())
+            if (edit || request.job() != null || !request.indices().isEmpty())
                 throw new IOException("请分别保存运行图和车型库");
             var next =
                     new Workspace(
@@ -156,7 +168,7 @@ public final class DiagramFile {
                             current.problem(),
                             request.stocks());
             byte[] view = encode(next);
-            byte[] out = encode(request.stocks());
+            byte[] out = bounded(RailwayNbt.encode(STOCKS, request.stocks()));
             if (!Arrays.equals(previousStocks, fetch(STOCK_PATH)))
                 throw new IOException("其他用户已修改车型库，请重新打开");
             pc.volume().write(STOCK_PATH, out);
@@ -169,7 +181,13 @@ public final class DiagramFile {
         var routes = new ArrayList<Route>();
         for (int i : request.indices()) {
             if (i < 0 || i >= options.size() || !seen.add(i)) throw new IOException("测绘径路无效或重复");
-            routes.add(options.get(i));
+            var original = options.get(i);
+            // Geometry comes only from the host's catalog. The client selects a normal direction.
+            var primary = request.primaries().isEmpty() ? original.primary()
+                    : request.primaries().get(routes.size());
+            if (original.line().path() == null && primary != original.primary())
+                throw new IOException("原运行图未区分物理正线，请重新导入测绘图");
+            routes.add(new Route(original.source(), original.line(), primary));
         }
         var result = TrainPlanner.planForEdit(routes, request.job());
         var next =
@@ -180,21 +198,30 @@ public final class DiagramFile {
                         current.problem(),
                         current.stocks());
         byte[] view = encode(next);
-        byte[] out = encode(result);
+        if (edit) {
+            current = next;
+            modified = true;
+            return view;
+        }
+        byte[] out = drawing(result.routes(), result.job());
         if (!Arrays.equals(previous, fetch(PATH))) throw new IOException("其他用户已修改运行图，请重新打开");
         pc.volume().write(PATH, out);
         previous = out;
+        modified = false;
         current = next;
         return view;
     }
 
     static byte[] encode(Object value) {
-        byte[] data = JSON.toJson(value).getBytes(UTF_8);
+        return bounded(RailwayNbt.encode(value instanceof Submission ? "kuayue:diagram_input" : "kuayue:diagram_view", value));
+    }
+
+    private static byte[] bounded(byte[] data) {
         if (data.length > MAX) throw new IllegalArgumentException("图幅过大，请缩小编图范围");
         return data;
     }
 
     static Workspace decode(byte[] bytes) {
-        return JSON.fromJson(new String(bytes, UTF_8), Workspace.class);
+        return RailwayNbt.decode(bytes, "kuayue:diagram_view", Workspace.class);
     }
 }

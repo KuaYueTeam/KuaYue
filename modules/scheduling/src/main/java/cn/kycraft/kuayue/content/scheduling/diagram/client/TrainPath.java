@@ -61,7 +61,8 @@ final class TrainPath {
     TrainPath(List<Route> routes, int route, Request old) {
         this.routes = routes;
         if (old == null) {
-            direct(route, !line(route).available(false));
+            boolean preferUp = routes.get(route).primary() == Primary.DECREASING;
+            direct(route, line(route).available(preferUp) ? preferUp : !preferUp);
             return;
         }
         String previous = old.number();

@@ -92,9 +92,7 @@ public final class WorkspaceMenuGameTest {
         level.setBlockAndUpdate(pos,
                 cn.kycraft.kuayue.content.booking.TicketOfficeComputer.BLOCK.get().defaultBlockState());
         var computer = Objects.requireNonNull(level.getBlockEntity(pos));
-        var disk = computer.saveWithoutMetadata(level.registryAccess());
-        disk.putBoolean(cn.kycraft.kuayue.storage.Workstation.Software.DMKF.key(), true);
-        computer.loadWithComponents(disk, level.registryAccess());
+        cn.kycraft.kuayue.content.booking.SoftwareInstallation.installEditor(helper, player, computer);
         LkjWorkspaceMenu.open(player, false);
         helper.assertTrue(
                 player.containerMenu instanceof ModularUIContainerMenu,

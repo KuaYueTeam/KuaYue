@@ -228,4 +228,29 @@ class SignalWiringTest {
                         lookup));
         assertNull(store.get("player1"));
     }
+
+    @Test
+    void aConfirmedMissingOrReplacedEndpointInvalidatesPinnedSelection() {
+        var store = new WirePackets.FocusStore<String>(new java.util.HashMap<>());
+        var world = net.minecraft.world.level.Level.OVERWORLD;
+        var hit = BlockPos.ZERO;
+        var src = new WirePoint(UUID.randomUUID(), hit, hit, "甲", true, true);
+        var peer = new WirePoint(UUID.randomUUID(), hit.east(), hit.east(), "乙", true, true);
+        var next = new WirePoint(UUID.randomUUID(), hit.east(), hit.east(), "新乙", true, true);
+        var initial = new WirePackets.SourceView(src.id(), src, java.util.List.of(peer));
+        var select = new WirePackets.Inspect(hit, src.id(), peer.id(), false);
+        var pin = new WirePackets.Inspect(hit, src.id(), peer.id(), true);
+        for (int i = 0; i < 3; i++) {
+            store.inspect("A", world, 1, true, false, true, select, () -> initial);
+            store.inspect("A", world, 2, true, false, true, pin, () -> initial);
+            var changed = switch (i) {
+                case 0 -> null;
+                case 1 -> new WirePackets.SourceView(UUID.randomUUID(), src, java.util.List.of(peer));
+                default -> new WirePackets.SourceView(src.id(), src, java.util.List.of(next));
+            };
+            var view = store.inspect("A", world, 120, true, false, false, pin, () -> changed);
+            assertTrue(view.peers().isEmpty());
+            assertNull(store.get("A"));
+        }
+    }
 }

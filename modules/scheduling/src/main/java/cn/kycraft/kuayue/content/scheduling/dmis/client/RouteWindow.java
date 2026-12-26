@@ -28,7 +28,7 @@ final class RouteWindow {
         if (!routes.paths.isEmpty()) select(routes.paths.getFirst());
         else reset();
         choose(routes.assigned.isEmpty() ? "" : routes.assigned.keySet().iterator().next());
-        f.put("desk", d.book.online() ? d.book.section : "郑南台");
+        f.put("desk", d.book.section);
         f.paint = this::draw;
         f.confirm =
                 () -> {
@@ -62,7 +62,8 @@ final class RouteWindow {
                         Forms.integer(f.val("id"), 1, 9999),
                         f.val("name").strip(),
                         draft,
-                        d.book.online());
+                        true,
+                        selected == 0 ? null : routes.byId(selected).path());
         routes.replace(selected, r);
         select(r);
         choose(train);
@@ -111,7 +112,7 @@ final class RouteWindow {
             if (tab == assignments) p.fill(tab ? 73 : 10, 46, tab ? 84 : 61, 3, FACE);
         }
         p.text("请选择行调台", 728, 113);
-        f.combo("desk", 727, 141, 96, List.of(d.book.online() ? d.book.section : "郑南台"));
+        f.combo("desk", 727, 141, 96, List.of(d.book.section));
         p.button("返回", 736, 399, 85, 31, f.cancel);
         if (assignments) bindings();
         else paths();

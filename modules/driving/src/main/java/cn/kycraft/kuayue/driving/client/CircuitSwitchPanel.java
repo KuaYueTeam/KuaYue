@@ -104,7 +104,7 @@ public final class CircuitSwitchPanel extends UIElement {
         button(g, "Lattice", 10, 40, 108, v.latticeTraction(), v.connected());
         button(g, "原始牵引", 126, 40, 108, !v.latticeTraction(), v.connected());
         fill(g, 10, 68, WIDTH - 20, 1, 0xff53606b);
-        button(g, v.master() ? "本端：主控" : "本端：非主控", 10, 77, 146, v.master(), v.connected());
+        button(g, v.master() ? "本端主控 · 转补机" : "本端非主控 · 转主控", 10, 77, 146, v.master(), v.connected());
         button(g, "紧急复位", 164, 77, 70, v.emergency(), v.connected());
         fill(g, 10, 105, WIDTH - 20, 1, 0xff53606b);
         String bandLabel =
@@ -143,7 +143,7 @@ public final class CircuitSwitchPanel extends UIElement {
             button(
                     g,
                     device.host()
-                            ? (device.selected() ? "已绑定" : "绑定")
+                            ? (device.selected() ? "已选" : "载频")
                             : device.bypassed() ? "旁路" : "投入",
                     184,
                     top,
@@ -172,8 +172,11 @@ public final class CircuitSwitchPanel extends UIElement {
             if (x >= 164 && x < 234) send.accept("tcs_reset", 0);
         } else if (y >= 127 && y < 149) {
             if (!v.hasSignalBand()) return;
-            if (x >= 10 && x < 118) send.accept("tcs_signal_band", 0);
-            if (x >= 126 && x < 234) send.accept("tcs_signal_band", 1);
+            var target = v.devices().stream().filter(d -> d.host() && d.selected()).findFirst();
+            if (target.isEmpty()) return;
+            String action = "tcs_signal_band:" + target.get().id();
+            if (x >= 10 && x < 118) send.accept(action, 0);
+            if (x >= 126 && x < 234) send.accept(action, 1);
         } else if (y >= 159 && y < 174) {
             if (x >= 165 && x < 190) page = Math.max(0, page - 1);
             if (x >= 210 && x < 234 && (page + 1) * ROWS < v.devices().size()) page++;
@@ -181,7 +184,7 @@ public final class CircuitSwitchPanel extends UIElement {
             int index = page * ROWS + (int) (y - 177) / 17;
             if (index < v.devices().size()) {
                 var device = v.devices().get(index);
-                if (device.host()) send.accept("lkj_bind:" + device.id(), 1);
+                if (device.host()) send.accept("tcs_band_host:" + device.id(), 1);
                 else if (x >= 184)
                     send.accept("tcs_bypass:" + device.id(), device.bypassed() ? 0 : 1);
                 else if (device.source()) send.accept("tcs_source:" + device.id(), 1);

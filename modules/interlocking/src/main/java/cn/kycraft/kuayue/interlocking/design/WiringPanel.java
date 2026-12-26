@@ -139,7 +139,7 @@ final class WiringPanel {
         var spec = t.interfaces.get(key);
         if (spec != null) {
             ui.label("公开接口");
-            ui.library.property("用途", spec.purpose, v -> spec.purpose = v);
+            ui.library.property("用途", spec.purpose, true, v -> spec.purpose = v);
             for (var e : spec.required.entrySet()) {
                 String id = e.getKey();
                 var controls = TemplatePanel.row();

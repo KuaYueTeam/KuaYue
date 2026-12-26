@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.cbi;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
 import cn.kycraft.kuayue.interlocking.cbi.CbiConditionHooks.HookSlot;
 import cn.kycraft.kuayue.interlocking.cbi.CbiConditionHooks.RouteHooks;
 import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable.BlockGateEntry;
@@ -17,6 +18,7 @@ import cn.kycraft.kuayue.interlocking.design.LogicGraph.Op;
 import cn.kycraft.kuayue.interlocking.design.LogicGraph.Rule;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.SignalPort;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.StandardPortId;
+import cn.kycraft.kuayue.interlocking.design.StationClearance;
 import cn.kycraft.kuayue.interlocking.design.StationDesign;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.JointEnd;
@@ -38,8 +40,8 @@ import java.util.*;
  * WorkVolume} under {@code cbi_plans/<name>.cbi_plan}. Enforces strict integrity checks on decode.
  */
 public final class CbiPlanCodec {
-    /** V2 requires measured approach, point protection and route direction semantics. */
-    public static final int VERSION = 2;
+    /** V3 requires compiled fouling-joint checks, including an explicit empty list. */
+    public static final int VERSION = 4;
     public static final String PLANS_DIR = "cbi_plans";
     public static final String FILE_EXTENSION = ".cbi_plan";
     private static final int MAX_BYTES = 32 << 20;
@@ -82,14 +84,7 @@ public final class CbiPlanCodec {
 
     public static List<String> listInVolume(WorkVolume volume) throws IOException {
         Objects.requireNonNull(volume, "volume");
-        var out = new ArrayList<String>();
-        for (var meta : volume.listMeta(PLANS_DIR)) {
-            if (meta.name().endsWith(FILE_EXTENSION)) {
-                out.add(PLANS_DIR + "/" + meta.name());
-            }
-        }
-        Collections.sort(out);
-        return out;
+        return volume.paths().stream().filter(path -> path.endsWith(FILE_EXTENSION)).sorted().toList();
     }
 
     public static byte[] encodeBytes(CbiPlan plan) {
@@ -128,7 +123,7 @@ public final class CbiPlanCodec {
             throw new IllegalArgumentException("拒绝编码无效的 CBI 计划: " + String.join("; ", errors));
         }
         var root = new CompoundTag();
-        root.putInt("Version", plan.version());
+        RailwayNbt.stamp(root, plan.version());
         root.putString("StationName", plan.stationName());
         root.putString("Dimension", plan.dimension());
         root.put("ManagedAreas", encodeStringList(plan.managedAreas()));
@@ -141,9 +136,8 @@ public final class CbiPlanCodec {
 
     public static CbiPlan decodeTag(CompoundTag root) {
         Objects.requireNonNull(root, "root");
-        int version = root.getInt("Version");
-        if (version != VERSION) {
-            throw new IllegalArgumentException("不支持的 CBI 计划版本: " + version);
+        if (!RailwayNbt.isVersion(root, VERSION)) {
+            throw new IllegalArgumentException("不支持的 CBI 计划版本 " + root.get("SchemaVersion"));
         }
         if (!root.contains("StationName", Tag.TAG_STRING)
                 || !root.contains("Dimension", Tag.TAG_STRING)
@@ -168,7 +162,7 @@ public final class CbiPlanCodec {
                         : List.<ChannelKey>of();
         var plan =
                 new CbiPlan(
-                        version, stationName, dimension, managedAreas, table, hooks, sites, externalPorts);
+                        VERSION, stationName, dimension, managedAreas, table, hooks, sites, externalPorts);
         var errors = plan.validate();
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException("CBI 计划完整性校验失败: " + String.join("; ", errors));
@@ -189,6 +183,7 @@ public final class CbiPlanCodec {
             t.putString("Kind", s.kind().name());
             t.put("Lamps", encodeStringList(s.lamps()));
             t.putBoolean("Entry", s.entryGate());
+            t.putBoolean("IndicationOnly", s.indicationOnly());
             if (s.terminalId() != null) t.putUUID("Terminal", s.terminalId());
             if (!s.blockGateId().isEmpty()) t.putString("BlockGate", s.blockGateId());
             sigs.add(t);
@@ -224,6 +219,9 @@ public final class CbiPlanCodec {
             var t = new CompoundTag();
             t.putString("Area", z.area());
             t.put("Forks", encodeStringList(z.forkIds()));
+            t.putString("Zone", z.zoneId());
+            t.put("Signals", encodeStringList(new TreeSet<>(z.signals())));
+            t.put("Tracks", encodeStringList(new TreeSet<>(z.tracks())));
             t.putString("Name", z.name());
             zones.add(t);
         }
@@ -251,6 +249,7 @@ public final class CbiPlanCodec {
             t.putString("Area", r.area());
             t.putString("Name", r.name());
             t.putBoolean("Train", r.trainRoute());
+            if (r.shortRelease()) t.putBoolean("ShortRelease", true);
             t.putString("Start", r.startPort().encode());
             t.putString("Terminal", r.terminalPort().encode());
             t.putString("ActualEnd", r.actualEndSignalId());
@@ -261,6 +260,15 @@ public final class CbiPlanCodec {
             t.put("Followers", encodeBoolMap(r.followerPoints()));
             t.put("Conflicts", encodeStringList(r.explicitConflicts()));
             t.put("Approaches", encodeStringList(r.approachSections()));
+            var clearance = new ListTag();
+            for (var check : r.clearance()) {
+                var item = new CompoundTag();
+                item.putString("Track", check.track());
+                item.putString("Isolator", check.isolator());
+                item.putBoolean("Normal", check.isolateNormal());
+                clearance.add(item);
+            }
+            t.put("Clearance", clearance);
             t.putString("Aspect", r.targetAspect());
             if (!r.blockGateId().isEmpty()) t.putString("BlockGate", r.blockGateId());
             if (!r.trackCode().isEmpty()) t.putString("TrackCode", r.trackCode());
@@ -286,7 +294,7 @@ public final class CbiPlanCodec {
                             decodeStringList(t.getList("Lamps", Tag.TAG_STRING)),
                             t.getBoolean("Entry"),
                             t.hasUUID("Terminal") ? t.getUUID("Terminal") : null,
-                            t.getString("BlockGate"));
+                            t.getString("BlockGate"), t.getBoolean("IndicationOnly"));
             if (signals.putIfAbsent(s.signalId(), s) != null) {
                 throw new IllegalArgumentException("重复信号机 ID: " + s.signalId());
             }
@@ -329,7 +337,9 @@ public final class CbiPlanCodec {
                     new ZoneEntry(
                             t.getString("Area"),
                             new LinkedHashSet<>(decodeStringList(t.getList("Forks", Tag.TAG_STRING))),
-                            t.getString("Name")));
+                            t.getString("Name"), t.getString("Zone"),
+                            Set.copyOf(decodeStringList(t.getList("Signals", Tag.TAG_STRING))),
+                            Set.copyOf(decodeStringList(t.getList("Tracks", Tag.TAG_STRING)))));
         }
 
         var blockGates = new LinkedHashMap<String, BlockGateEntry>();
@@ -357,6 +367,17 @@ public final class CbiPlanCodec {
             if (!routeIds.add(id)) throw new IllegalArgumentException("重复进路 ID: " + id);
             var start = (SignalPort) StandardPortId.decode(t.getString("Start"));
             var term = (SignalPort) StandardPortId.decode(t.getString("Terminal"));
+            if (!(t.get("Clearance") instanceof ListTag conditions)
+                    || !conditions.isEmpty() && conditions.getElementType() != Tag.TAG_COMPOUND)
+                throw new IllegalArgumentException("缺少超限绝缘检查表 " + id);
+            var clearance = new ArrayList<StationClearance.Check>();
+            for (var condition : conditions) {
+                var item = (CompoundTag) condition;
+                if (!item.contains("Isolator", Tag.TAG_STRING) || !item.contains("Normal", Tag.TAG_BYTE))
+                    throw new IllegalArgumentException("超限绝缘检查条件不完整 " + id);
+                clearance.add(new StationClearance.Check(item.getString("Track"),
+                        item.getString("Isolator"), item.getBoolean("Normal")));
+            }
             routes.add(
                     new RouteEntry(
                             id,
@@ -377,7 +398,8 @@ public final class CbiPlanCodec {
                             t.getString("Aspect"),
                             t.getString("BlockGate"),
                             t.getString("TrackCode"),
-                            t.getString("Direction")));
+                            t.getString("Direction"),
+                            t.getBoolean("ShortRelease"), clearance));
         }
 
         return CbiInterlockingTable.of(

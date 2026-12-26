@@ -33,7 +33,13 @@ public final class LkjValidator {
         var routeIds = new HashSet<UUID>();
         for (var r : included)
             if (!routeIds.add(r.id())) error(errors, "径路 " + r.id(), "身份重复");
+        var paired = new HashSet<UUID>();
         for (var journey : project.journeys()) {
+            if (journey.reverse()) {
+                var normal = project.journey(journey.reverseOf()).orElse(null);
+                if (normal == null || normal.reverse() || !paired.add(normal.id()))
+                    error(errors, "交路 " + journey.number(), "反向交路的配对无效或重复");
+            }
             if (journey.upRouteId() == null && journey.downRouteId() == null)
                 error(errors, "交路 " + journey.number(), "没有已编制的方向入口");
             for (var direction : LineDirection.values()) {
@@ -86,7 +92,7 @@ public final class LkjValidator {
             for (var g : r.grades())
                 if (!finite(g.perMille())) error(errors, loc + "/坡段 " + g.from(), "坡度未知");
             for (var s : r.limits())
-                if (!finite(s.kmh()) || s.kmh() < 0)
+                if (!finite(s.kmh()) || s.kmh() < 0 || s.kmh() > cn.kycraft.kuayue.driving.LkjCurve.MAX_SPEED_KPH)
                     error(errors, loc + "/限速 " + s.from(), "限速未知或无效");
             for (var m : r.mileage())
                 if (!finite(m.kilometreAtFrom()) || Math.abs(m.sign()) != 1)
@@ -96,6 +102,8 @@ public final class LkjValidator {
                 if (signals.put(s.id(), s) != null)
                     error(errors, loc + "/信号 " + s.number(), "身份重复");
                 point(s.at(), r, loc + "/信号 " + s.number(), errors);
+                if (s.number().length() > MAX_SIGNAL_NUMBER)
+                    error(errors, loc + "/信号", "信号机编号超过 " + MAX_SIGNAL_NUMBER + " 个字符：" + s.number());
                 if (s.number().isBlank()) error(errors, loc + "/信号 " + s.number(), "缺少信号机编号");
                 if (s.stationId() != null && !stations.contains(s.stationId()))
                     error(errors, loc + "/信号 " + s.number(), "车站引用无效");
@@ -242,6 +250,21 @@ public final class LkjValidator {
                 if (c.kind() == ChoiceKind.BRANCH)
                     for (String problem : LkjBranches.check(project, r, c))
                         error(errors, where, problem);
+            }
+        }
+        if (errors.stream().noneMatch(issue -> issue.severity() == Severity.ERROR)) {
+            var data = new LoadedData(project.id(), project.stations(), included, project.journeys());
+            for (var journey : project.journeys()) {
+                for (var direction : LineDirection.values()) {
+                    var origin = journey.routeId(direction);
+                    if (origin == null) continue;
+                    try {
+                        cn.kycraft.kuayue.driving.LkjRuntime.validatePath(data, origin);
+                    } catch (RuntimeException invalid) {
+                        error(errors, "交路 " + journey.number() + "/" + direction,
+                                "默认径路连接无效：" + invalid.getMessage());
+                    }
+                }
             }
         }
         // Positive branch numbers are unique per connection; a repeat across stocks is a hint.

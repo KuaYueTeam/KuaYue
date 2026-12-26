@@ -40,7 +40,9 @@ public final class RelayEquipment {
     static final Map<Kind, Cabinet> blocks = new EnumMap<>(Kind.class);
     static final Map<RelayPlan.Type, Item> relays = new EnumMap<>(RelayPlan.Type.class);
     static BlockEntityType<RelayTile> tile;
-    static Item indoor, desk, wire, pliers;
+    static Item indoor, desk, wire, pliers, seal;
+    static final net.minecraft.tags.TagKey<Item> TESTERS =
+            net.minecraft.tags.TagKey.create(Registries.ITEM, id("relay_testers"));
 
     static ResourceLocation id(String key) {
         return ResourceLocation.fromNamespaceAndPath("kuayue", key);
@@ -57,7 +59,7 @@ public final class RelayEquipment {
             cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:block", id(key));
             cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", id(key));
         }
-        for (var key : List.of("relay_blueprint", "console_blueprint", "signal_wire", "electrician_pliers")) {
+        for (var key : List.of("relay_blueprint", "console_blueprint", "signal_wire", "electrician_pliers", "lead_seal")) {
             cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", id(key));
         }
         for (var type : RelayPlan.Type.values()) {
@@ -104,6 +106,7 @@ public final class RelayEquipment {
                                 registry.register(id("relay_blueprint"), indoor = new Paper());
                                 registry.register(id("console_blueprint"), desk = new Paper());
                                 registry.register(id("signal_wire"), wire = new SignalTool(false));
+                                registry.register(id("lead_seal"), seal = new HandTool());
                                 registry.register(id("electrician_pliers"), pliers = new SignalTool(true));
                                 e.getRegistry().addAlias(id("relay_harness"), id("signal_wire"));
                                 e.getRegistry().addAlias(id("device_cable"), id("signal_wire"));
@@ -147,9 +150,11 @@ public final class RelayEquipment {
                             || e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
                         e.accept(wire);
                         e.accept(pliers);
+                        e.accept(seal);
                     }
                 });
         PlayerUIMenuType.register(RelayMenu.ID, RelayMenu::new);
+        PlayerUIMenuType.register(CbiPlanMenu.ID, CbiPlanMenu::new);
         NeoForge.EVENT_BUS.addListener(RelayWorld::tick);
         NeoForge.EVENT_BUS.addListener(
                 (net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent ev) -> {
@@ -207,7 +212,7 @@ public final class RelayEquipment {
     record PrintJob(RelayPlan plan, int sheetCount, boolean includesDesk) {}
 
     static PrintJob planPrint(InterlockingProject p) {
-        var stationAreas = p.station.managedStationAreas();
+        var stationAreas = p.edits.blockCabinet ? Set.<String>of() : p.station.managedStationAreas();
         for (var area : stationAreas)
             if (!p.edits.panels.containsKey(area))
                 throw new IllegalArgumentException("请先为所有受管站场编制控制盘");
@@ -305,7 +310,10 @@ public final class RelayEquipment {
         @Override
         public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext ctx) {
             var block = ctx.getLevel().getBlockState(ctx.getClickedPos()).getBlock();
-            if (ctx.getPlayer() != null && block instanceof Cabinet) {
+            if (ctx.getPlayer() != null && block instanceof Cabinet cabinet) {
+                if (stack.is(seal) && (cabinet.kind != Kind.DESK
+                        || ctx.getClickedFace() != ctx.getLevel().getBlockState(ctx.getClickedPos())
+                                .getValue(BlockStateProperties.HORIZONTAL_FACING))) return InteractionResult.FAIL;
                 if (ctx.getPlayer() instanceof ServerPlayer server)
                     RelayWorld.use(server, ctx.getClickedPos(), ctx.getClickLocation(), stack);
                 return InteractionResult.sidedSuccess(ctx.getLevel().isClientSide);
@@ -331,7 +339,7 @@ public final class RelayEquipment {
                 Level level, Player player, InteractionHand hand) {
             var stack = player.getItemInHand(hand);
             if (player instanceof ServerPlayer sp)
-                RelayMenu.open(sp, read(stack, "Station"), this == desk ? "desk" : "plan", null);
+                RelayMenu.paper(sp, hand);
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
     }
@@ -392,6 +400,14 @@ public final class RelayEquipment {
         }
 
         @Override
+        protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level,
+                BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+            if (!stack.is(TESTERS)) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            if (player instanceof ServerPlayer server) RelayMenu.inspect(server, pos, hand);
+            return ItemInteractionResult.sidedSuccess(level.isClientSide);
+        }
+
+        @Override
         protected InteractionResult useWithoutItem(
                 BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
             // Placing the next panel/cabinet tile should not require sneaking.
@@ -403,6 +419,13 @@ public final class RelayEquipment {
             if (player instanceof ServerPlayer sp)
                 RelayWorld.use(sp, pos, hit.getLocation(), ItemStack.EMPTY);
             return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+
+        @Override
+        protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
+            super.onPlace(state, level, pos, old, moved);
+            if (kind == Kind.FRAME && !state.is(old.getBlock()) && level instanceof ServerLevel server)
+                WireIndex.ensureFrame(server, pos);
         }
 
         @Override

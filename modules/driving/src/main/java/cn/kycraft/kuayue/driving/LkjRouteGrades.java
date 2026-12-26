@@ -50,6 +50,10 @@ public record LkjRouteGrades(List<Segment> segments) {
         return new LkjRouteGrades(result);
     }
 
+    LkjGradeProfile aheadComplete(double origin, int direction, double distance, TrainGradeModel model) {
+        return LkjGradeProfile.compiled(aheadMerged(origin, direction, distance, model));
+    }
+
     public LkjGradeProfile ahead(
             double origin, int direction, double distance, TrainGradeModel model) {
         var merged = aheadMerged(origin, direction, distance, model);

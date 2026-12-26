@@ -28,9 +28,7 @@ final class ServiceDates {
     }
 
     private Period defaultDates() {
-        return d.book.online()
-                ? new Period(d.date(0), d.date(29 * 1440))
-                : new Period("11/07/2004", "11/30/2004");
+        return new Period(d.date(0), d.date(29 * 1440));
     }
 
     void store() {
@@ -51,7 +49,7 @@ final class ServiceDates {
         f.confirm =
                 () -> {
                     var dates = new Period(f.val("start"), f.val("end"));
-                    d.book.extra.put(train.number, new Extra(dates, PlanFile.copy(train)));
+                    d.book.extra.put(train.number, new Extra(dates, PlanFile.template(train)));
                     f.done();
                 };
     }

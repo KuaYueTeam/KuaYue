@@ -21,6 +21,7 @@ public final class StationFlanks {
     public final Map<String, Fork> forks = new LinkedHashMap<>();
     private final Map<String, String> bySite = new HashMap<>();
     private final Set<String> boundaries = new HashSet<>();
+    private final Map<String, End> branchEnds;
     private final StationDesign.Data data;
 
     StationFlanks(InterlockingProject p) {
@@ -71,6 +72,16 @@ public final class StationFlanks {
             forks.put(id, new Fork(toe, n ? a : b, n ? b : a));
             bySite.put(site, id);
         }
+        // A design trial and graph previews can read the same station concurrently.
+        // Resolve the physical endpoints once, before publishing this topology.
+        var traced = new HashMap<String, End>();
+        forks.forEach((id, fork) -> {
+            for (Leg leg : List.of(fork.toe, fork.normal, fork.reverse)) {
+                var end = trace(id, leg);
+                if (end != null) traced.put(leg.id(), end);
+            }
+        });
+        branchEnds = Map.copyOf(traced);
         if (initialize) {
             for (String id : forks.keySet()) {
                 if (data.routes != null && data.baseline.containsKey(id + "/定位与双动")) continue;
@@ -104,7 +115,7 @@ public final class StationFlanks {
 
     private record End(String point, String reached, List<String> spans) {}
 
-    private End walk(String point, Leg leg) {
+    private End trace(String point, Leg leg) {
         String site = plan.sites.get(point);
         var path = new ArrayList<String>();
         var seen = new HashSet<String>();
@@ -128,7 +139,7 @@ public final class StationFlanks {
 
     public String mate(String id) {
         if (!forks.containsKey(id) || data.singles.contains(id)) return null;
-        var e = walk(id, forks.get(id).reverse);
+        var e = branchEnds.get(forks.get(id).reverse.id());
         if (e == null
                 || e.point.equals(id)
                 || data.singles.contains(e.point)
@@ -149,24 +160,78 @@ public final class StationFlanks {
         var f = forks.get(point);
         if (f == null) return List.of();
         for (var leg : List.of(f.normal(), f.reverse(), f.toe())) {
-            var end = walk(point, leg);
+            var end = branchEnds.get(leg.id());
             if (end != null && end.point.equals(other)) return end.spans;
         }
         return List.of();
     }
 
+    // 王秉文《6502 电气集中工程设计》图 6-7、6-8. Both diagonals must really
+    // connect paired reverse arms, with two opposed normal arms on each side.
+    // Only the side with a common Q is transposed. A joint across the other
+    // straight does not change the connections on this side.
+    private String crossingPartner(String id) {
+        var a = forks.get(id);
+        String across = p.edits.paired.get(id);
+        if (a == null || !forks.containsKey(across) || !id.equals(p.edits.paired.get(across))) return null;
+        var facing = branchEnds.get(a.normal.id());
+        if (facing == null || facing.point.equals(id) || facing.point.equals(across)) return null;
+        var b = forks.get(facing.point);
+        String opposite = p.edits.paired.get(facing.point);
+        if (!forks.containsKey(opposite) || !facing.point.equals(p.edits.paired.get(opposite))
+                || !b.normal.span().equals(facing.reached))
+            return null;
+        if (!connects(a.reverse, across, forks.get(across).reverse)
+                || !connects(b.reverse, opposite, forks.get(opposite).reverse)
+                || !connects(forks.get(across).normal, opposite, forks.get(opposite).normal))
+            return null;
+        return facing.point;
+    }
+
+    String transposedWith(String id) {
+        var facing = crossingPartner(id);
+        if (facing == null) return null;
+        var a = plan.spans.get(forks.get(id).toe.span());
+        var b = plan.spans.get(forks.get(facing).toe.span());
+        return a.track().equals(b.track()) ? facing : null;
+    }
+
+    private boolean connects(Leg out, String target, Leg in) {
+        var end = branchEnds.get(out.id());
+        return end != null && target.equals(end.point) && in.span().equals(end.reached);
+    }
+
+    /** Both ends of the opposite diagonal must be locked normal for a crossing movement. */
+    public Set<String> crossingGuards(Way way) {
+        var result = new LinkedHashSet<String>();
+        way.points().forEach((id, arm) -> {
+            if (arm.equals(p.normal(id))) return;
+            // The protection requirement exists even if neither side shares a Q.
+            var facing = crossingPartner(id);
+            if (facing == null || !way.points().containsKey(p.edits.paired.get(id))) return;
+            result.add(facing);
+            result.add(p.edits.paired.get(facing));
+        });
+        return result;
+    }
+
     public List<Candidate> candidates(Way w) {
         var candidates = new ArrayList<Candidate>();
+        var crossing = crossingGuards(w);
         for (var point : w.points().keySet()) {
             var fork = forks.get(point);
             if (fork == null) continue;
             var unused = w.spans().contains(fork.normal.span()) ? fork.reverse : fork.normal;
-            var end = walk(point, unused);
+            var end = branchEnds.get(unused.id());
             if (end == null || w.points().containsKey(end.point)) continue;
             var peer = p.edits.paired.get(end.point);
             if (peer != null && w.points().containsKey(peer)) continue;
             var other = forks.get(end.point);
             if (other.toe.span().equals(end.reached)) continue;
+            if (crossing.contains(end.point)) {
+                candidates.add(new Candidate(end.point, false, end.spans, true));
+                continue;
+            }
             boolean reverse = other.normal.span().equals(end.reached);
             var away = reverse ? other.reverse : other.normal;
             var escape = plan.spans.get(away.span()).track();

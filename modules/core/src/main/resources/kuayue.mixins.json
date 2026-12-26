@@ -18,7 +18,6 @@
         "client.CameraPoseMixin",
         "client.CreativeModeInventoryScreenAccessor",
         "client.CreativeModeInventoryScreenMixin",
-        "client.LatticeRailwayManagerClientMixin",
         "client.WorldOpenPackHistoryMixin"
     ],
     "injectors": {

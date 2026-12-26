@@ -28,13 +28,16 @@ class FilamentsTest {
     }
 
     @Test
-    void corruptFilamentFaultNameIsIgnoredWithoutCrashing() {
+    void corruptFaultIsUnavailableUntilRepaired() {
         var tag = new net.minecraft.nbt.CompoundTag();
         tag.putString("U2", "NOT_A_FAULT");
         tag.putString("H", "MAIN");
         var filaments = new Filaments();
         assertDoesNotThrow(() -> filaments.load(tag));
-        assertEquals(Fault.NORMAL, filaments.get("U2"));
+        assertFalse(filaments.get("U2").available());
+        assertEquals(tag, filaments.save());
+        filaments.set("U2", Fault.NORMAL);
+        assertFalse(filaments.save().contains("U2"));
         assertEquals(Fault.MAIN, filaments.get("H"));
     }
 }

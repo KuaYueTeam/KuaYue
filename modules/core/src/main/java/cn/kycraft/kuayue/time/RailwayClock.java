@@ -57,10 +57,19 @@ public final class RailwayClock {
         stamp = millis;
     }
 
+    /** Whether this world has supplied its own time reference. */
+    public static boolean ready() {
+        return stamp != Long.MIN_VALUE;
+    }
+
+    /**
+     * Active world's railway clock in epoch milliseconds.
+     * @throws IllegalStateException while {@link #ready()} is false
+     */
     public static long millis() {
         long value = stamp;
-        // Menus and tests outside a running world have no saved clock.
-        return value == Long.MIN_VALUE ? System.currentTimeMillis() : value;
+        if (value == Long.MIN_VALUE) throw new IllegalStateException("铁路钟尚未初始化");
+        return value;
     }
 
     /**
@@ -80,14 +89,26 @@ public final class RailwayClock {
         return millis == 0 ? "" : DISPLAY_SECOND.format(Instant.ofEpochMilli(millis));
     }
 
+    /**
+     * Active world's railway clock in local date and time (Asia/Shanghai).
+     * @throws IllegalStateException while {@link #ready()} is false
+     */
     public static LocalDateTime now() {
         return dateTime(millis());
     }
 
+    /**
+     * Active world's railway clock in local calendar date (Asia/Shanghai).
+     * @throws IllegalStateException while {@link #ready()} is false
+     */
     public static LocalDate date() {
         return now().toLocalDate();
     }
 
+    /**
+     * Active world's railway clock in local time of day (Asia/Shanghai).
+     * @throws IllegalStateException while {@link #ready()} is false
+     */
     public static LocalTime time() {
         return now().toLocalTime();
     }

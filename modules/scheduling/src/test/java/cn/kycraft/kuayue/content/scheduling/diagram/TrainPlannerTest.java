@@ -46,11 +46,44 @@ class TrainPlannerTest {
     @Test
     void atlas() throws Exception {
         var lines = SurveyLines.read(DiagramAtlas.scan());
+        assertEquals(2, lines.size());
+        var down = lines.getFirst();
+        var up = lines.getLast();
+        assertEquals(down.id(), up.id());
+        assertNotEquals(down.path().id(), up.path().id());
+        assertEquals(Primary.INCREASING, down.path().surveyed());
+        assertEquals(Primary.DECREASING, up.path().surveyed());
+        assertEquals(5, down.stations().size());
+        assertEquals(new Section(7000, 7000), down.sections().getFirst());
+        assertEquals(new Section(7350, 7350), up.sections().getFirst());
+        assertEquals(0, down.stations().getLast().main(true));
+        assertEquals(1, up.stations().getLast().main(false));
+        assertEquals(down.stations().getFirst().mainTracks(), up.stations().getFirst().mainTracks());
+        assertEquals(2, down.stations().getFirst().mainTracks().size());
+    }
+
+    @Test
+    void bothDirectionsOfOnePhysicalLineDefaultToNormal() throws Exception {
+        var lines = SurveyLines.read(DiagramAtlas.singleTrack());
         assertEquals(1, lines.size());
-        var line = lines.getFirst();
-        assertEquals(5, line.stations().size());
-        assertEquals(new Section(7000, 7350), line.sections().getFirst());
-        assertEquals(1, line.stations().getLast().upTrack());
+        var r = new Route("单线", lines.getFirst());
+        assertEquals(Primary.BOTH, r.primary());
+        assertFalse(r.reverse(false));
+        assertFalse(r.reverse(true));
+        var changed = new Route("单线", r.line(), Primary.DECREASING);
+        assertTrue(changed.reverse(false));
+        assertFalse(changed.reverse(true));
+    }
+
+    @Test
+    void singleBidirectionalSurveyOffersOneChoiceForBothDirections() throws Exception {
+        var lines = SurveyLines.read(DiagramAtlas.bidirectionalSurvey());
+        assertEquals(1, lines.size());
+        var route = new Route("单线", lines.getFirst());
+        assertEquals(Primary.BOTH, route.primary());
+        assertFalse(route.reverse(true));
+        assertFalse(route.reverse(false));
+        assertEquals(new Section(7000, 7000), route.line().sections().getFirst());
     }
 
     @Test
@@ -63,8 +96,8 @@ class TrainPlannerTest {
         assertEquals(
                 first.stations().stream().map(Station::id).toList(),
                 second.stations().stream().map(Station::id).toList());
-        assertEquals(new Section(7000, 0), first.sections().getFirst());
-        assertEquals(new Section(7350, 0), second.sections().getFirst());
+        assertEquals(new Section(7000, 7000), first.sections().getFirst());
+        assertEquals(new Section(7350, 7350), second.sections().getFirst());
         assertEquals(0, first.stations().getFirst().downTrack());
         assertEquals(1, second.stations().getFirst().downTrack());
     }
@@ -224,9 +257,9 @@ class TrainPlannerTest {
         var separated = SurveyLines.read(DiagramAtlas.scan(true, false));
         assertTrue(separated.stream().noneMatch(l -> l.stations().size() == 5));
         var complete = SurveyLines.read(DiagramAtlas.scan(true, true));
-        assertEquals(1, complete.size());
-        var line = complete.getFirst();
-        assertEquals(5, line.stations().size());
-        assertEquals(new Section(7000, 7350), line.sections().getFirst());
+        assertEquals(2, complete.size());
+        assertTrue(complete.stream().allMatch(l -> l.stations().size() == 5));
+        assertEquals(new Section(7000, 7000), complete.getFirst().sections().getFirst());
+        assertEquals(new Section(7350, 7350), complete.getLast().sections().getFirst());
     }
 }

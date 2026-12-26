@@ -73,9 +73,7 @@ final class Forms {
                     change(op);
             case "修改计划参数" -> parameters();
             case "查找列车", "查询列车" -> find(op);
-            case "加车次号", "改车次号", "删车次号" -> label(op);
             case "删除列车" -> message("DMIS", "是否删除" + g.require().number + "次列车？", g::remove);
-            case "文字显示控制" -> textOptions();
             case "退出" -> exit();
             case "接班登录" -> shift();
             case "参数设置" -> settings();
@@ -190,7 +188,7 @@ final class Forms {
         if (!v.selecting && id.equals(Objects.toString(v.selected, ""))) return false;
         if (v.centres.stream().noneMatch(c -> c.id().toString().equals(id)))
             throw new IllegalArgumentException("请从已接线的机柜中选择调度中心");
-        d.menu.command("connect", id, shift);
+        d.menu.command("connect", id, shift, f.flags.contains("shadow") ? f.val("shadow") : "");
         return true;
     }
 
@@ -257,18 +255,23 @@ final class Forms {
         if (choose) initCentre(f);
         f.put("operator", d.menu.network != null ? d.player.getScoreboardName() : d.book.operator);
         f.put("shift", "" + d.book.shift);
+        f.put("shadow", d.book.shadow);
+        if (!d.book.shadow.isEmpty()) f.flags.add("shadow");
         f.confirm =
                 () -> {
                     if (f.val("operator").isBlank()) throw new IllegalArgumentException("请输入姓名");
                     String shift = f.val("shift");
+                    String shadow = f.flags.contains("shadow") ? f.val("shadow").strip() : "";
+                    if (f.flags.contains("shadow") && shadow.isEmpty()) throw new IllegalArgumentException("请输入跟班姓名");
                     if (choose && connect(f, shift)) return;
                     if (d.menu.network != null) {
-                        d.menu.command("login", shift);
+                        d.menu.command("login", shift, shadow);
                         f.close();
                         return;
                     }
                     d.book.operator = f.val("operator");
                     d.book.shift = Integer.parseInt(shift);
+                    d.book.shadow = shadow;
                     f.done();
                 };
         f.paint =
@@ -279,7 +282,7 @@ final class Forms {
                         centreCombo(f, 125, 50, 214);
                     } else
                         p.text(
-                                "调度台名称：    " + (d.book.online() ? d.book.section : "郑南台"),
+                                "调度台名称：    " + d.book.section,
                                 34,
                                 55,
                                 BLACK,
@@ -298,7 +301,7 @@ final class Forms {
                     p.text("班别：", 34, 233);
                     p.fill(115, 230, 189, 25, 0xffff00ff);
                     p.center(
-                            (d.menu.network != null ? d.menu.network.today : "2004年 11月7日")
+                            d.menu.network.today
                                     + "    第"
                                     + (f.val("shift").equals("0") ? "一" : "二")
                                     + "班",
@@ -359,7 +362,7 @@ final class Forms {
         int[] selected = {-1}, station = {d.firstStation()};
         f.put("station", d.rows().get(d.firstStation()));
         f.put("route", "自动选径路");
-        f.put("time", d.book.moment(d.book.online() ? d.currentMinute() : 18 * 60 + 30));
+        f.put("time", d.book.moment(d.currentMinute()));
         f.put("type", "报到点");
         f.put("from", "始发");
         f.put("to", "终到");
@@ -369,8 +372,6 @@ final class Forms {
                     String n = trainNumber(f.val("train"));
                     int i = station[0];
                     boolean up = even(n);
-                    if (i == d.book.firstRow(i)) up = false;
-                    if (i == d.book.lastRow(i)) up = true;
                     int t = d.book.parseMoment(f.val("time"), d.currentMinute());
                     var routes = d.book.routes;
                     var assigned = routes.assigned.get(n);
@@ -559,14 +560,6 @@ final class Forms {
         f.confirm =
                 () -> {
                     String n = f.val("train").strip();
-                    if (d.stations) {
-                        for (var e : d.book.labels.entrySet())
-                            if (e.getValue().equalsIgnoreCase(n)) {
-                                d.territory.select(Integer.parseInt(e.getKey().split(":")[0]));
-                                f.close();
-                                return;
-                            }
-                    } else
                         for (var tr : d.book.trains)
                             if (tr.number.equalsIgnoreCase(n)) {
                                 g.direction = g.kind = 2;
@@ -582,67 +575,6 @@ final class Forms {
                     p.text("车次号：", 30, 62);
                     f.field("train", 96, 58, 107);
                     f.pair(51, 93, 43, 44);
-                };
-    }
-
-    void textOptions() {
-        var f = window("显示文字属性", 405, 171);
-        f.flags.addAll(d.territory.visible);
-        f.confirm =
-                () -> {
-                    d.territory.visible.clear();
-                    d.territory.visible.addAll(f.flags);
-                    f.close();
-                };
-        f.paint =
-                () -> {
-                    int i = 0;
-                    for (var s : Territory.TEXT) {
-                        f.check(s, s, 24 + i / 4 * 126, 34 + i % 4 * 23, 119);
-                        i++;
-                    }
-                    p.button("确定", 176, 134, 52, 22, f.confirm);
-                };
-    }
-
-    void label(String op) {
-        String key = d.territory.label;
-        if (op.equals("删车次号")) {
-            message(
-                    "删车次号",
-                    "确认删除 " + d.book.labels.get(key) + " 车次号？",
-                    () -> {
-                        d.book.labels.remove(key);
-                        d.save();
-                    });
-            return;
-        }
-        boolean add = op.equals("加车次号");
-        var f = window(add ? "加车" : "改车次号", 242, add ? 176 : 143);
-        f.focus("train");
-        f.confirm =
-                () -> {
-                    d.book.labels.put(key, trainNumber(f.val("train")));
-                    f.done();
-                };
-        f.paint =
-                () -> {
-                    p.group("", 11, 28, 220, add ? 103 : 72);
-                    if (add) {
-                        p.text("车次号", 26, 43);
-                        f.field("train", 100, 38, 118);
-                        p.text("站号", 26, 71);
-                        p.text("序号", 26, 98);
-                        String[] parts = key.split(":");
-                        for (int k = 0; k < 2; k++)
-                            f.read("" + (Integer.parseInt(parts[k]) + 1), 100, 66 + 27 * k, 118);
-                    } else {
-                        p.text("旧车次号", 23, 42);
-                        f.read(d.book.labels.get(key), 100, 37, 118);
-                        p.text("新车次号", 23, 72);
-                        f.field("train", 100, 67, 118);
-                    }
-                    f.pair(34, f.h - 33, 67, 34);
                 };
     }
 
@@ -781,6 +713,9 @@ final class Forms {
                             b = d.book.parseMoment(f.val("dep"), c.dep);
                     int dwell = minute(f.val("dwell"));
                     if (dwell != c.dep - c.arr) b = a + dwell;
+                    else if (f.val("dep").contains("/") && b < a + minute(f.val("min")))
+                        throw new IllegalArgumentException("请核对发车日期及最小停时");
+                    else if (!f.val("dep").contains("/") && b < a) b += 1440;
                     b = Math.max(b, a + minute(f.val("min")));
                     int running = f.flags.contains("forced") ? minute(f.val("transit")) : transit;
                     int early = integer(f.val("early"), 0, 1440);
@@ -912,9 +847,7 @@ final class Forms {
                             d.rows().get(m.row)
                                     + (m.station()
                                             ? "站"
-                                            : d.book.online()
-                                                    ? "　" + d.book.section
-                                                    : m.row < MAIN ? "　新密线" : "　京广线"),
+                                            : "　" + d.book.section),
                             17,
                             38,
                             239,

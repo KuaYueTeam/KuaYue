@@ -5,10 +5,32 @@ plugins {
 }
 apply from: rootProject.file('gradle/feature-module.gradle')
 
-dependencies { api project(':modules:signal') }
+dependencies {
+    api project(':modules:signal')
+    implementation project(':modules:radio')
+}
 
 dependencies { testImplementation project(':modules:interlocking') }
 
 dependencies { testImplementation(testFixtures(project(':modules:signal'))) }
 
 sourceSets.main.resources.srcDir 'src/compiled/resources'
+
+// Optional train adapters use the same API versions as the circuit GameTest fixtures.
+repositories {
+    maven {
+        url = 'https://cursemaven.com'
+        content { includeGroup 'curse.maven' }
+    }
+    maven {
+        url = 'https://maven.ryanhcode.dev/releases'
+        content { includeGroup 'dev.ryanhcode.sable-companion' }
+        metadataSources { artifact() }
+    }
+}
+
+dependencies {
+    compileOnly('dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0') { transitive = false }
+    compileOnly('curse.maven:createloconautics-1793084:9821427') { transitive = false }
+    compileOnly('curse.maven:sable-1312371:9043865') { transitive = false }
+}

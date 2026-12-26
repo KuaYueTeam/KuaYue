@@ -27,13 +27,20 @@ class Phase6DrivingRegressionTest {
     @TempDir Path tempDir;
 
     @Test
-    void unbindDisplayReleasesAuthorityAndRestartResetsFaultAtStandstill() throws Exception {
+    void runningOwnerSurvivesUnbindUntilStoppedAndRestartRequiresSpeed() throws Exception {
         var rig = new LkjHostEventTest.Rig();
-        assertTrue(rig.host.hasAuthority(rig.a));
+        rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
+        rig.cycle(4);
+        assertEquals(rig.a, rig.host.authorizedDisplayId());
         rig.host.unbindDisplay(rig.a);
-        assertFalse(rig.host.hasAuthority(rig.a));
-        // Display B can now acquire authority.
+        rig.host.bindDisplay(rig.a);
+        assertTrue(rig.host.hasAuthority(rig.a));
+        assertFalse(rig.host.hasAuthority(rig.b));
+        rig.host.unbindDisplay(rig.a);
         rig.request(rig.displayB, LkjHostEvents.Action.START, List.of(), 0);
+        rig.cycle(4);
+        assertFalse(rig.host.hasAuthority(rig.b));
+        assertEquals(rig.a, rig.host.authorizedDisplayId());
         rig.cycle(0);
         assertTrue(rig.host.hasAuthority(rig.b));
 
@@ -119,16 +126,17 @@ class Phase6DrivingRegressionTest {
 
         var cir = new CirInstrument(UUID.randomUUID(), new CompoundTag());
         assertFalse(cir.consumePersistenceDirty());
+        cir.action(null, "focus", 1); // No selectable list on the main screen.
+        assertFalse(cir.consumePersistenceDirty());
+        cir.action(null, "settings", 0);
+        assertTrue(cir.consumePersistenceDirty());
         cir.action(null, "focus", 1);
         assertTrue(cir.consumePersistenceDirty());
         assertFalse(cir.consumePersistenceDirty());
     }
 
-    @Test
-    void runtimeClearedOnReconfigureDropsPassedRedSignalsAndCapsTargetsAndGrades()
-            throws Exception {
+    private LkjRuntime longRoute(UUID sigA) throws Exception {
         UUID s1 = UUID.randomUUID(), s2 = UUID.randomUUID();
-        UUID sigA = UUID.randomUUID();
         UUID routeId = UUID.randomUUID();
         var limits = new ArrayList<LkjData.SpeedLimit>();
         var grades = new ArrayList<LkjData.Grade>();
@@ -183,14 +191,21 @@ class Phase6DrivingRegressionTest {
         runtime.configure(1, 1, 100);
         assertTrue(runtime.start(0, 0).accepted());
         assertEquals(200, runtime.position());
+        return runtime;
+    }
+
+    @Test
+    void routeEndSurvivesDenseRestrictionsAndOverrun() throws Exception {
+        var sigA = UUID.randomUUID();
+        var runtime = longRoute(sigA);
         // Mark sigA (at 150, already behind position 200) red -> must NOT emit 0 km/h target ahead!
         assertTrue(runtime.signal(sigA, true, true).accepted());
         var targets = runtime.targets();
-        assertTrue(targets.size() <= LkjCurve.MAX_TARGETS);
+        assertTrue(targets.size() > LkjCurve.MAX_TARGETS);
         assertTrue(targets.stream().noneMatch(t -> t.id().startsWith("red/")));
         assertTrue(
                 targets.stream().anyMatch(t -> t.id().equals("route_end") && t.speedKph() == 0),
-                "0 km/h route_end must survive MAX_TARGETS truncation behind 200 speed limits");
+                "0 km/h route_end must survive behind 200 speed limits");
         assertTrue(Double.isFinite(runtime.occupiedLimit()));
 
         // Overshooting route_end must keep the 0 km/h route_end target active.
@@ -201,11 +216,27 @@ class Phase6DrivingRegressionTest {
                         .anyMatch(t -> t.id().equals("route_end") && t.speedKph() == 0),
                 "route_end target must remain emitted when overshot");
 
-        // Reconfiguring clears red signals.
+    }
+
+    @Test
+    void sameStationKeepsRedButChangingStationResetsIt() throws Exception {
+        var sigA = UUID.randomUUID();
+        var runtime = longRoute(sigA);
+        assertTrue(runtime.signal(sigA, true, true).accepted());
+        runtime.configure(1, 1, 100);
+        assertTrue(runtime.redSignals().contains(sigA));
+        assertTrue(runtime.configure(1, 2, 100).accepted());
+        assertTrue(runtime.redSignals().isEmpty());
         runtime.configure(1, 1, 100);
         assertTrue(runtime.start(10, 0).accepted());
         assertTrue(runtime.targets().stream().noneMatch(t -> t.id().startsWith("red/")));
 
+    }
+
+    @Test
+    void denseGradesKeepBoundedCurveAvailable() throws Exception {
+        var runtime = longRoute(UUID.randomUUID());
+        var targets = runtime.targets();
         // Direct ahead() throws over MAX_SEGMENTS, while aheadBounded() + LkjCurveState stay READY.
         var routeGrades = runtime.grades();
         assertThrows(

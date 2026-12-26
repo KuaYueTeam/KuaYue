@@ -95,6 +95,12 @@ class CombinationLibraryTest {
         var volume = new PathWorkVolume(UUID.randomUUID(), tmp);
         var library = new TemplateLibrary(volume);
         library.save(pk, false);
+        var packed = volume.read("组合模板/" + pk.root() + ".nbt");
+        var document = net.minecraft.nbt.NbtIo.readCompressed(new java.io.ByteArrayInputStream(packed),
+                net.minecraft.nbt.NbtAccounter.create(32L << 20));
+        assertEquals("kuayue:combination", document.getString("Format"));
+        assertEquals(1, document.getInt("SchemaVersion"));
+        assertTrue(document.getCompound("Data").contains("templates",net.minecraft.nbt.Tag.TAG_LIST));
         var stored = library.list(false).get(t.uuid);
         assertEquals(2, stored.templates().size());
         library.save(stored, true);

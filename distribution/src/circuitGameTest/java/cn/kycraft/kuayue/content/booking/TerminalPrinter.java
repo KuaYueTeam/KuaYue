@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.kuayue.storage.SoftwareReg;
 import cn.kycraft.kuayue.storage.Workstation;
 
 import net.minecraft.core.BlockPos;
@@ -14,7 +15,7 @@ public record TerminalPrinter(Workstation computer, SimpleContainer tray) {
         var computer = (OfficeDevice) level.getBlockEntity(pos);
         var printer = (OfficeDevice) level.getBlockEntity(pos.east());
         cn.kycraft.kuayue.storage.DeviceLinks.applyPair(pos, computer, pos.east(), printer);
-        computer.installed.add(Workstation.Software.DESIGN);
-        return new TerminalPrinter(computer.connect(Workstation.Software.DESIGN), printer.slots);
+        computer.installed.add(SoftwareReg.builtin("design"));
+        return new TerminalPrinter(computer.connect(SoftwareReg.builtin("design")), printer.slots);
     }
 }

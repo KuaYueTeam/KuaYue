@@ -233,4 +233,39 @@ class PointMachineTest {
         assertEquals(PointMachine.Phase.STOPPED, m.phase());
         assertEquals(12, m.stroke());
     }
+
+    @Test
+    void corruptMotorCannotInventEndProof() {
+        var m = new PointMachine();
+        var tag = m.save();
+        m.load(new net.minecraft.nbt.CompoundTag());
+        assertEquals(UNKNOWN, m.proof());
+        assertEquals(UNKNOWN, m.physical());
+        for (int invalid : new int[]{-1, 12, 999}) {
+            tag.putInt("Stroke", invalid);
+            m.load(tag);
+            assertEquals(UNKNOWN, m.proof());
+        }
+        tag.putInt("Stroke", 0);
+        tag.remove("Phase");
+        m.load(tag);
+        assertEquals(NORMAL, m.physical());
+        assertEquals(UNKNOWN, m.proof());
+    }
+
+    @Test
+    void surveyedPolarityReversesPositionAndRequestButNotTheLock() {
+        var machine = new PointMachine();
+        machine.command(5);
+        machine.tick();
+        var reversed = machine.contacts(true);
+        assertEquals(REVERSE, reversed.position());
+        assertEquals(6, reversed.request());
+        assertTrue(reversed.locked());
+        var pins = new java.util.HashMap<String, Boolean>();
+        reversed.feedback(pins::put);
+        assertTrue(pins.get("反位请求"));
+        assertTrue(pins.get("反位表示"));
+        assertTrue(pins.get("锁闭表示"));
+    }
 }

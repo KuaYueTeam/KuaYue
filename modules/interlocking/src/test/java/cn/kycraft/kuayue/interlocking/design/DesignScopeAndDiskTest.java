@@ -1,0 +1,177 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import static cn.kycraft.kuayue.interlocking.survey.Phase1MultiAreaTest.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import cn.kycraft.kuayue.interlocking.cbi.CbiPlanCodec;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.survey.Station6502Test;
+import cn.kycraft.kuayue.interlocking.survey.SurveyDocument;
+import cn.kycraft.kuayue.storage.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.Path;
+import java.util.*;
+
+class DesignScopeAndDiskTest {
+    @Test
+    void reorderKeepsDeletedRouteAndPreviouslyAcceptedSurveyFacts() throws Exception {
+        var a = qinghe("甲站", 0, "A_");
+        var b = qinghe("乙站", 300, "B_");
+        var p = configured(List.of(a, b), List.of(a.id(), b.id()));
+        new StationDiff(p).apply();
+        var data = p.station.data;
+        String deleted = data.routes.keySet().iterator().next();
+        p.station.delete(deleted);
+        p.normalize();
+        var baseline = Map.copyOf(data.baseline);
+        Collections.swap(data.managedAreas, 0, 1);
+        p.normalize();
+        assertEquals(baseline, data.baseline);
+        var reopened = DesignFiles.decode(DesignFiles.encodeProject(p));
+        var diff = new StationDiff(reopened);
+        assertTrue(diff.selected.isEmpty());
+        diff.apply();
+        assertFalse(reopened.station.data.routes.containsKey(deleted));
+    }
+
+    @Test
+    void generatedCabinetsBelongToOneSheetAndReturnWithTheirTopology() throws Exception {
+        var a = qinghe("甲站", 0, "A_");
+        var b = qinghe("乙站", 300, "B_");
+        var p = configured(List.of(a, b), List.of(a.id(), b.id()));
+        new StationDiff(p).apply();
+        var packs = Station6502Test.standardPacks();
+        var q = packs.stream().filter(pack -> pack.main().id.equals("Q")
+                && pack.root().equals("aee0806c-6559-3cb9-aa85-07ac22f10b03")).findFirst().orElseThrow();
+        var edited = q.main().copy();
+        edited.name = "工程自用 Q";
+        p.edits.templates.put(q.root(), edited);
+        var drawing = Station6502.generate(p, packs).project();
+        assertEquals(edited.name, drawing.edits.templates.get(q.root()).name);
+        assertTrue(drawing.edits.instances.values().stream().noneMatch(i -> i.template().equals(q.root())));
+        var original = Set.copyOf(drawing.edits.instances.keySet());
+        var gates = drawing.station.ends.values().stream()
+                .filter(g -> g.area().equals(a.id().toString())).findFirst().orElseThrow();
+        DesignOperations.rename(drawing, gates.gate(), "甲站入口");
+        drawing.station.data.managedAreas.remove(a.id());
+        drawing.normalize();
+        var field = DesignFiles.decode(DesignFiles.encode(drawing));
+        assertEquals(List.of(b.id()), field.available.stream().map(SurveyDocument::id).toList());
+        assertTrue(field.edits.parked.isEmpty());
+        assertFalse(field.edits.names.containsKey(gates.gate()));
+        assertEquals(original.size() / 2, field.edits.instances.size());
+        assertTrue(field.check().isEmpty());
+        assertFalse(new RelayPlan(field).list.isEmpty());
+        var restored = DesignFiles.decode(DesignFiles.encodeProject(drawing));
+        var suspended = restored.edits.parked.get(a.id().toString());
+        var instance = suspended.instances.entrySet().iterator().next();
+        String template = instance.getValue().template();
+        String previousName = suspended.templates.get(template).name;
+        restored.edits.templates.get(template).name = "仅改在用组合";
+        restored.station.data.managedAreas.add(a.id());
+        restored.normalize();
+        assertEquals(original, restored.edits.instances.keySet());
+        assertEquals("仅改在用组合", restored.edits.templates.get(template).name);
+        String returned = restored.edits.instances.get(instance.getKey()).template();
+        assertNotEquals(template, returned);
+        assertEquals(previousName, restored.edits.templates.get(returned).name);
+        assertEquals("甲站入口", restored.name(gates.gate()));
+        assertTrue(restored.check().isEmpty(), () -> restored.check().stream().limit(4).toList().toString());
+    }
+
+    @Test
+    void nestedFoldersAndDriveIdentitySurviveTheWorkspaceProtocol(@TempDir Path root) throws Exception {
+        var sheet = qinghe("甲站", 0, "A_");
+        try (var hard = new PathWorkVolume(UUID.randomUUID(), root.resolve("hard"));
+             var usb = new PathWorkVolume(UUID.randomUUID(), root.resolve("usb"))) {
+            var host = new DesignApplication.Host() {
+                WorkVolume removable = usb;
+                List<SurveyDocument> scans = List.of(sheet);
+                public WorkVolume usb() { return removable; }
+                public WorkVolume volume() { return hard; }
+                public List<SurveyDocument> survey() { return scans; }
+                public Map<String, CombinationTemplate.Pack> builtin() { return Map.of(); }
+                public String print(String name, InterlockingProject p) { throw new AssertionError(); }
+            };
+            var app = new DesignApplication(host);
+            var files = app.execute(DesignApplication.Operation.PICK, "SAVE", new byte[0]);
+            var index = DesignWorkspaceCodec.read(DesignWorkspaceCodec.write(files)).files();
+            assertEquals(2, DiskPicker.directories(index, true).size());
+            var dir = new VolumeFile(true, usb.id(), "").child("一线", "/").child("草稿", "/");
+            var saved = dir.child("甲站", ".nbt");
+            assertTrue(app.execute(DesignApplication.Operation.IMPORT, "", new byte[0]).imported());
+            var project = configured(List.of(sheet), List.of(sheet.id()));
+            var edits = DesignFiles.edits(project.edits);
+            var result = app.execute(DesignApplication.Operation.SAVE, saved.token(), edits);
+            assertTrue(result.saved(), result.message());
+            assertTrue(hard.paths().isEmpty());
+            var open = app.execute(DesignApplication.Operation.PICK, "OPEN", new byte[0]).files();
+            assertEquals(List.of(dir), DiskPicker.directories(open, false));
+            assertEquals(List.of(saved), DiskPicker.files(open, dir));
+            assertNotNull(app.execute(DesignApplication.Operation.OPEN, saved.token(), new byte[0]).project());
+            var plan = dir.child("车站", ".cbi_plan");
+            var export = app.execute(DesignApplication.Operation.EXPORT_CBI_PLAN, plan.token(), edits);
+            assertFalse(export.error(), export.message());
+            assertTrue(CbiPlanCodec.listInVolume(usb).contains(plan.path()));
+            assertFalse(CbiPlanCodec.readFromVolume(usb, plan.path()).table().routes().isEmpty());
+            var screen = dir.child("画面", ".cbi_screen");
+            var custom = CbiScreenLayout.generate(project.sheets, "保留原画面").withReadOnly(true);
+            project.edits.cbiScreens.put("自定", custom);
+            var out = app.execute(DesignApplication.Operation.EXPORT_CBI_SCREEN, screen.token(),
+                    DesignFiles.edits(project.edits));
+            assertFalse(out.error(), out.message());
+            assertTrue(CbiScreenCodec.decode(usb.read(screen.path())).readOnly());
+            var other = qinghe("乙站", 300, "B_");
+            host.scans = List.of(sheet, other);
+            assertTrue(app.execute(DesignApplication.Operation.IMPORT, "", new byte[0]).imported());
+            var both = configured(host.scans, List.of(sheet.id(), other.id()));
+            both.station.data.managedAreas.remove(other.id());
+            both.normalize();
+            host.scans = List.of(sheet);
+            var update = app.execute(DesignApplication.Operation.UPDATE, "", DesignFiles.edits(both.edits));
+            assertTrue(update.update(), update.message());
+            assertEquals(2, update.project().available.size());
+            assertEquals(1, update.project().sheets.size());
+            assertTrue(app.execute(DesignApplication.Operation.APPLY, "", new byte[0]).applied());
+            host.removable = hard;
+            assertTrue(app.execute(DesignApplication.Operation.OPEN, saved.token(), new byte[0]).error());
+            assertTrue(app.execute(DesignApplication.Operation.SAVE, saved.token(), edits).error());
+            assertTrue(hard.paths().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> dir.child("../乙站", ".nbt"));
+            assertFalse(VolumeFile.screen("一线/../画面.cbi_screen"));
+        }
+    }
+
+    @Test
+    void deeplyNestedTemplatesValidateInDependencyOrderAndDetectCycles() {
+        var all = new LinkedHashMap<String, CombinationTemplate>();
+        CombinationTemplate first = null, last = null;
+        for (int i = 0; i < 3000; i++) {
+            var next = new CombinationTemplate();
+            next.id = next.name = "N" + i;
+            all.put(next.uuid, next);
+            if (first == null) first = next;
+            if (last != null) last.addRole(new CombinationTemplate.Role("N", "下一级", Kind.COMBINATION, next.uuid, 1, 1));
+            last = next;
+        }
+        String root = first.uuid;
+        assertEquals(3000, CombinationTemplate.collect(root, all).templates().size());
+        last.addRole(new CombinationTemplate.Role("N", "循环", Kind.COMBINATION, root, 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> CombinationTemplate.collect(root, all));
+    }
+
+    @Test
+    void movedLightsAndCaptionChangesRequireAFullBoard() {
+        var caption = new RelayTile.Caption(1, 1, "X", 10);
+        var line = new RelayTile.Stroke(0, 0, 1, 1, 0, false);
+        var original = face(caption, line);
+        assertTrue(RelayTile.sameLayout(original, face(caption, new RelayTile.Stroke(0, 0, 1, 1, 1, false))));
+        assertFalse(RelayTile.sameLayout(original, face(caption, new RelayTile.Stroke(1, 0, 1, 1, 0, false))));
+        assertFalse(RelayTile.sameLayout(original, face(new RelayTile.Caption(1, 1, "S", 10), line)));
+    }
+
+    private RelayTile.Face face(RelayTile.Caption caption, RelayTile.Stroke stroke) {
+        return new RelayTile.Face(0, 0, "盘", null, List.of(), List.of(stroke), List.of(), List.of(caption));
+    }
+}

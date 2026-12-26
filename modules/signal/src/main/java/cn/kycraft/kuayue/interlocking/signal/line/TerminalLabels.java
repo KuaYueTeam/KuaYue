@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal.line;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.Terminal;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -18,9 +20,10 @@ import java.util.function.Consumer;
 public final class TerminalLabels {
     private TerminalLabels() {}
 
-    private record Edit(UUID token, TerminalLines.Row row, Terminal snapshot) {}
+    private record Edit(UUID token, TerminalLines.Row row, Terminal snapshot, long revision) {}
     private static final Map<ServerPlayer, Edit> edits = new WeakHashMap<>();
-    static Consumer<View> receive = v -> {};
+    static final ModuleService<Consumer<View>> receive =
+            new ModuleService<>("端子铭牌");
 
     record View(UUID token, String location, String name) implements CustomPacketPayload {
         static final Type<View> TYPE = new Type<>(ResourceLocation.parse("kuayue:terminal_label"));
@@ -43,7 +46,7 @@ public final class TerminalLabels {
             b.writeUUID(m.token);
             b.writeUtf(m.name, Terminal.NAME_LIMIT);
         }, b -> new Save(b.readUUID(), b.readUtf(Terminal.NAME_LIMIT)));
-        registrar.playToClient(View.TYPE, view, (m, c) -> receive.accept(m));
+        registrar.playToClient(View.TYPE, view, (m, c) -> receive.require().accept(m));
         registrar.playToServer(Save.TYPE, save, (m, c) -> {
             if (c.player() instanceof ServerPlayer p) {
                 boolean saved = apply(p, m);
@@ -55,7 +58,7 @@ public final class TerminalLabels {
     }
 
     static void open(ServerPlayer player, TerminalLines.Row row) {
-        var edit = new Edit(UUID.randomUUID(), row, row.terminal());
+        var edit = new Edit(UUID.randomUUID(), row, row.terminal(), row.change());
         edits.put(player, edit);
         PacketDistributor.sendToPlayer(player, new View(edit.token, row.location(), edit.snapshot.directionName()));
     }
@@ -69,7 +72,7 @@ public final class TerminalLabels {
         return p.isAlive() && p.mayBuild() && p.getMainHandItem().isEmpty()
                 && p.canInteractWithBlock(pos, 0) && level.hasChunkAt(pos) && level.mayInteract(p, pos)
                 && level.getBlockState(pos).getBlock() instanceof TerminalBox
-                && edit.snapshot.equals(edit.row.terminal())
+                && edit.revision == edit.row.change() && edit.snapshot.equals(edit.row.terminal())
                 && save.name.chars().noneMatch(Character::isISOControl)
                 && TerminalLines.get(level).rename(edit.row, save.name);
     }

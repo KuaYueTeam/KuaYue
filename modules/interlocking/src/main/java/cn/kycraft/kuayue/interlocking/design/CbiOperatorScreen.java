@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.dispatch.client.DmisStationPanel;
+import cn.kycraft.kuayue.storage.VolumeFile;
 import static cn.kycraft.kuayue.client.ui.DeskPaint.*;
 import static cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.*;
 import static cn.kycraft.kuayue.interlocking.design.StandardPorts.*;
@@ -7,11 +9,12 @@ import static cn.kycraft.kuayue.interlocking.design.StationTelemetry.*;
 
 import static org.lwjgl.glfw.GLFW.*;
 
+import cn.kycraft.kuayue.interlocking.signal.SignalFlash;
 import cn.kycraft.kuayue.client.ui.DeskPaint;
 import cn.kycraft.kuayue.client.ui.SupersampledPanel;
 import cn.kycraft.kuayue.interlocking.design.CbiOperatorPackets.Op;
 import cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
-import cn.kycraft.kuayue.interlocking.dispatch.client.StationMonitorClient;
+import cn.kycraft.kuayue.dispatch.client.StationMonitorClient;
 
 import com.lowdragmc.lowdraglib2.gui.ui.*;
 import com.lowdragmc.lowdraglib2.gui.ui.event.*;
@@ -35,9 +38,15 @@ final class CbiOperatorScreen {
     private final Runnable back;
     private final DeskPaint p;
     private final DmisStationPanel dmis;
+
+    private void updateReports(CompoundTag view) {
+        var current = page();
+        dmis.update(current == null ? null : current.diagram(), current == null ? "" : current.title(), view);
+    }
+
     private final UIElement root;
     private final List<Host> hosts = new ArrayList<>();
-    private final List<String> files = new ArrayList<>();
+    private boolean listingScreens;
     private final Map<StandardPortId, Integer> indexes = new LinkedHashMap<>();
     private final Set<StandardPortId> available = new HashSet<>();
     private final Map<StandardPortId, String> deviceNames = new HashMap<>();
@@ -62,7 +71,10 @@ final class CbiOperatorScreen {
     private Popup popup;
     private int scroll;
     private String question;
-    private Runnable confirm;
+    private Long confirm;
+    private String digits = "";
+    private List<String> sealRows = List.of();
+    private boolean submitting;
 
     private record Host(UUID id, String name) {}
 
@@ -232,7 +244,12 @@ final class CbiOperatorScreen {
                 e -> {
                     if (dmis != null && dmis.modal()) dmis.key(e.keyCode);
                     else if (e.keyCode == GLFW_KEY_ESCAPE) cancel(true);
-                    else if (popup == null && confirm == null) {
+                    else if (confirm != null) {
+                        if (e.keyCode >= GLFW_KEY_0 && e.keyCode <= GLFW_KEY_9) digit(e.keyCode - GLFW_KEY_0);
+                        if (e.keyCode >= GLFW_KEY_KP_0 && e.keyCode <= GLFW_KEY_KP_9) digit(e.keyCode - GLFW_KEY_KP_0);
+                        if (e.keyCode == GLFW_KEY_BACKSPACE) eraseDigit();
+                        if (e.keyCode == GLFW_KEY_ENTER || e.keyCode == GLFW_KEY_KP_ENTER) submitSeal();
+                    } else if (popup == null) {
                         if (e.keyCode == GLFW_KEY_F6) labelMenu();
                         if (e.keyCode == GLFW_KEY_HOME) reset();
                         if (e.keyCode == GLFW_KEY_PAGE_UP) changePage(pageIndex - 1);
@@ -279,7 +296,7 @@ final class CbiOperatorScreen {
             received = tick;
             apply(tag);
         }
-        if (tick == 1 || tick % 5 == 0) send(Op.REFRESH, "", "", false);
+        if (tick == 1 || tick % 5 == 0) send(Op.REFRESH, listingScreens ? "screens" : "", "", false);
         if (!online()) {
             if (dmis != null) dmis.close();
             occupiedWhileLocked.clear();
@@ -390,8 +407,11 @@ final class CbiOperatorScreen {
             if (tag.hasUUID("SelectedHost") && id.equals(tag.getUUID("SelectedHost")))
                 hostName = name;
         }
-        files.clear();
-        for (var el : tag.getList("ScreenFiles", Tag.TAG_STRING)) files.add(el.getAsString());
+        if (listingScreens && tag.contains("ScreenFiles")) {
+            listingScreens = false;
+            chooseScreen(tag.getList("ScreenFiles", Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
+                    tag.getString("DirectoryError"));
+        }
         linked = tag.getBoolean("HostOnline");
         if (!monitor) {
             var locked = new HashSet<String>();
@@ -410,8 +430,22 @@ final class CbiOperatorScreen {
             statusIndex = tag.getLong("StatusIndex");
             status = msg;
         }
+        var request = tag.getLong("SealRequest");
+        if (request == 0) confirm = null;
+        else if (!Objects.equals(confirm, request)) {
+            confirm = request;
+            question = tag.getString("SealLabel");
+            digits = "";
+            submitting = false;
+            popup = null;
+        }
+        sealRows = tag.getList("SealCounts", Tag.TAG_STRING).stream().map(Tag::getAsString).toList();
         alarm = tag.getBoolean("StatusError") ? msg : "";
-        if (dmis != null) dmis.update(page(), tag);
+        if (confirm != null && !alarm.isEmpty() && submitting) {
+            digits = "";
+            submitting = false;
+        }
+        if (dmis != null) updateReports(tag);
     }
 
     private ScreenPage page() {
@@ -428,7 +462,7 @@ final class CbiOperatorScreen {
         blockOffset = zoneOffset = 0;
         if (dmis != null && last != null) {
             dmis.close();
-            dmis.update(page(), last);
+            updateReports(last);
         }
         armed = null;
         flashed = null;
@@ -448,7 +482,11 @@ final class CbiOperatorScreen {
     }
 
     private void cancel(boolean close) {
-        if (confirm != null) confirm = null;
+        listingScreens = false;
+        if (confirm != null) {
+            send(Op.SEAL_CANCEL, confirm.toString(), "", false);
+            confirm = null;
+        }
         else if (popup != null) popup = null;
         else if (armed != null) armed = null;
         else if (close) back.run();
@@ -493,17 +531,18 @@ final class CbiOperatorScreen {
     }
 
     private void selectFile() {
-        var list = List.copyOf(files);
-        choose(
-                "打开操表画面",
-                list.stream()
-                        .map(
-                                s ->
-                                        s.startsWith("usb:")
-                                                ? "U 盘     " + s.substring(4)
-                                                : "硬盘     " + s)
-                        .toList(),
-                i -> send(Op.LOAD_SCREEN, list.get(i), "", false));
+        listingScreens = true;
+        send(Op.REFRESH, "screens", "", false);
+    }
+
+    private void chooseScreen(List<String> index, String error) {
+        var folders = DiskPicker.directories(index, false);
+        choose(error.isEmpty() ? "打开操表画面 · 选择文件夹" : error + " · 选择其他文件夹", folders.stream().map(VolumeFile::label).toList(), i -> {
+            var folder = folders.get(i);
+            var items = DiskPicker.files(index, folder);
+            choose(folder.label(), items.stream().map(f -> VolumeFile.leaf(f.path())).toList(),
+                    j -> send(Op.LOAD_SCREEN, items.get(j).token(), "", false));
+        });
     }
 
     private void draw(GuiGraphics g, int width, int height) {
@@ -587,6 +626,8 @@ final class CbiOperatorScreen {
                     88,
                     24,
                     () -> choose("未接通的端口", issues, i -> {}));
+            p.button("破封记录", w - 164, 59, 85, 24,
+                    () -> choose("铅封按钮计数登记表", sealRows, i -> {}));
             p.button("操作表", w - 89, 28, 80, 24, page() == null ? null : this::operationList);
         }
         if (page() != null) {
@@ -629,10 +670,10 @@ final class CbiOperatorScreen {
     }
 
     private void functions(ScreenPage page) {
-        var groups = new LinkedHashMap<Set<String>, List<ButtonWidget>>();
+        var groups = new LinkedHashMap<ZonePort, List<ButtonWidget>>();
         for (var button : page.buttons()) {
             if (button.visible() && button.port() instanceof ZonePort z)
-                groups.computeIfAbsent(z.forkIds(), key -> new ArrayList<>()).add(button);
+                groups.computeIfAbsent(z.withRole(Role.ZRA), key -> new ArrayList<>()).add(button);
         }
         var zones = new ArrayList<>(groups.values());
         zones.sort(
@@ -660,12 +701,21 @@ final class CbiOperatorScreen {
             int width = w / 2 - 67;
             var first = group.getFirst();
             String name = first.label().replace(" " + first.port().role().name(), "");
+            if (online()) {
+                var indication = data.zone((ZonePort) first.port()).orElse(null);
+                if (indication != null && indication.online()) {
+                    if (indication.timer3m() == Value.ON) name += "  3 分";
+                    if (indication.timer30s() == Value.ON) name += "  30 秒";
+                    if (indication.alarm() == Value.ON) name += "  报警";
+                }
+            }
             p.text(name, left, 80, CYAN, width);
             int col = 0, cell = width / 7;
             for (var button : group) {
                 int x = left + (col % 7) * cell, y = 98 + col / 7 * 27;
                 var port = button.port();
                 String title = title(port.role());
+                String caption = name + " " + title;
                 boolean pending =
                         armed != null && armed.lock() == null && port.equals(armed.port());
                 boolean held = pending || isLatched(port);
@@ -676,14 +726,15 @@ final class CbiOperatorScreen {
                         countdown(title, pending),
                         held,
                         enabled(port),
-                        port.role() == Role.ZRA,
-                        () -> operate(port, name + " " + title));
+                        PortBindingDescriptor.isSealConfirmPort(port) || port.role() == Role.QJA,
+                        () -> operate(port, caption));
                 col++;
             }
             var z = (ZonePort) first.port();
             if (!z.forkIds().isEmpty())
                 for (boolean lock : new boolean[] {true, false}) {
                     String label = lock ? "单锁" : "单解";
+                    String caption = name + " " + label;
                     boolean held =
                             armed != null
                                     && Objects.equals(lock, armed.lock())
@@ -702,7 +753,7 @@ final class CbiOperatorScreen {
                             held,
                             fitted,
                             false,
-                            () -> arm(new Armed(z, name + " " + label, lock)));
+                            () -> arm(new Armed(z, caption, lock)));
                     col++;
                 }
         }
@@ -729,8 +780,9 @@ final class CbiOperatorScreen {
 
     private static String title(Role role) {
         return switch (role) {
-            case ZQA -> "总取消";
-            case ZRA -> "总人解";
+            case ZQA -> "取消";
+            case ZRA -> "人解";
+            case QJA -> "区解";
             case ZDA -> "总定";
             case ZFA -> "总反";
             case YZSA -> "引导总锁";
@@ -745,6 +797,10 @@ final class CbiOperatorScreen {
             case SGA -> "事故";
             case FLA -> "复零";
             case YGA -> "预告";
+            case YGFA -> "允许改方";
+            case ZFZA -> "总辅助";
+            case JFA -> "接车辅助";
+            case FFA -> "发车辅助";
             default -> role.name();
         };
     }
@@ -798,32 +854,14 @@ final class CbiOperatorScreen {
             status = "请先按总定或总反，10 秒内点道岔号或岔心";
             return;
         }
-        if (port instanceof SectionPort && prefix == null) {
-            status = "区段故障解锁请先选总人解，再点区段名";
+        if (port instanceof SectionPort && port.role() == Role.SGA && prefix == null) {
+            status = "区段故障解锁请先选区解，再点区段名";
             return;
         }
-        boolean sealed =
-                PortBindingDescriptor.isSealConfirmPort(port)
-                        || (prefix != null && prefix.port().role() == Role.ZRA)
-                        || page().buttons().stream()
-                                .anyMatch(
-                                        b ->
-                                                b.visible()
-                                                        && b.port().equals(port)
-                                                        && b.requiresSealConfirm());
-        Runnable action =
-                () -> {
-                    if (!enabled(port)) return;
-                    flashed = port;
-                    flashUntil = tick + 16;
-                    if (prefix == null) send(Op.PRESS, key(port), "", sealed);
-                    else send(Op.COMBO, key(prefix.port()), key(port), sealed);
-                };
-        if (sealed) {
-            question =
-                    "确认破封办理  " + (prefix == null ? "" : prefix.caption() + "  +  ") + label + " ？";
-            confirm = action;
-        } else action.run();
+        flashed = port;
+        flashUntil = tick + 16;
+        if (prefix == null) send(Op.PRESS, key(port), "", false);
+        else send(Op.COMBO, key(prefix.port()), key(port), false);
     }
 
     private String key(StandardPortId port) {
@@ -933,8 +971,9 @@ final class CbiOperatorScreen {
                         && page.diagram() != null
                         && page.diagram().windows().stream()
                                 .anyMatch(win -> win.tracks().contains(sec.sectionId()))) continue;
-                if (!labels.contains("区段") && !(armed != null && armed.port().role() == Role.ZRA))
-                    continue;
+                var via = new SectionPort(sec.area(), sec.sectionId(), Role.BA);
+                boolean showLabel = labels.contains("区段") || armed != null && armed.port().role() == Role.QJA;
+                if (!showLabel && !enabled(via)) continue;
                 var line = sec.polyline();
                 int longest = 1;
                 for (int k = 2; k < line.size(); k++) {
@@ -948,6 +987,13 @@ final class CbiOperatorScreen {
                 int tx = x((a.x() + b.x()) / 2), ty = y((a.y() + b.y()) / 2);
                 if (sloping) tx += (b.x() > a.x() ? -1 : 1) * (width / 2 + 11);
                 ty += sloping ? -7 : monitor ? -21 : 7;
+                if (enabled(via)) {
+                    int bx = x((a.x() + b.x()) / 2), by = y((a.y() + b.y()) / 2) - 21;
+                    p.box(bx - 8, by, 16, 14, WHITE);
+                    p.center("变", bx - 8, by, 16, 14, 0xff111111);
+                    target(via, name + " 变通", bx - 8, by, 16, 14);
+                }
+                if (!showLabel) continue;
                 p.center(name, tx - width / 2, ty, width, 15, WHITE);
                 target(sec.sgaPort(), name + " 区段故障解锁", tx - width / 2, ty, width, 16);
             }
@@ -1099,7 +1145,7 @@ final class CbiOperatorScreen {
         p.fill(px - dir * 8, py - 7, 2, 15, online() ? WHITE : DIM);
         int head = lampColor(aspect.isEmpty() ? '-' : aspect.charAt(0));
         int second = lampColor(aspect.length() < 2 ? '-' : aspect.charAt(1));
-        if (aspect.equals("UUS") && tick / 10 % 2 == 0) second = BLACK;
+        if (aspect.equals("UUS") && !SignalFlash.lit(tick)) head = BLACK;
         lamp(px, py, head);
         if (shift > 0) lamp(px + dir * shift, py, second);
         if (aspect.isEmpty()) {
@@ -1112,7 +1158,8 @@ final class CbiOperatorScreen {
                 && snap != null
                 && snap.online()
                 && p.hover(px - 7 + Math.min(0, dir * shift), py - 7, shift + 14, 14))
-            codeTip = sig.label() + "  开放 " + bit(snap.open()) + "  有效 " + bit(snap.valid());
+            codeTip = sig.label() + ("HB".equals(aspect) ? "  引导开放" : "  开放 " + bit(snap.open()))
+                    + "  有效 " + bit(snap.valid());
         if (!monitor
                 && inside(px, py)
                 && p.hover(px - 7 + Math.min(0, dir * shift), py - 7, shift + 14, 14))
@@ -1187,8 +1234,8 @@ final class CbiOperatorScreen {
                     p.line(colX - 9, rowY - 11, colX + 52, rowY - 11, DARK);
                 boolean lit = valid && snap.litLamps().contains(lens.id());
                 if (lit
-                        && (lens.flashing() || code.equals("UUS") && lens.id().equals("U2"))
-                        && tick / 10 % 2 == 0) lit = false;
+                        && (lens.flashing() || SignalFlash.pulses(code, lens.id()))
+                        && !SignalFlash.lit(tick)) lit = false;
                 lamp(colX, rowY, lit ? lampColor(lens.id().charAt(0)) : BLACK);
                 p.text(
                         lens.code() + " " + lens.color().title,
@@ -1236,7 +1283,7 @@ final class CbiOperatorScreen {
     private void blocks(ScreenPage page) {
         var list = page.blocks().stream().filter(BlockWidget::visible).toList();
         if (list.isEmpty()) return;
-        int count = Math.min(list.size(), (w - 90) / 233);
+        int count = Math.max(1, Math.min(list.size(), (w - 90) / 233));
         int width = Math.min(304, (w - 90) / count);
         if (list.size() > count)
             p.button(
@@ -1259,7 +1306,12 @@ final class CbiOperatorScreen {
             lamp(bx + width - 128, by + 6, up ? blockColor(state, "JBD") : DIM);
             p.small("发", bx + width - 111, by + 1, WHITE);
             lamp(bx + width - 90, by + 6, up ? blockColor(state, "FBD") : DIM);
-            if (up && state.axleHealthy() != Value.UNKNOWN) {
+            if (up && state.lamps().containsKey("JQD_R")) {
+                p.small("监", bx + width - 74, by + 1, WHITE);
+                lamp(bx + width - 53, by + 6, state.lamps().get("JQD_R") == Value.ON ? STOP : DIM);
+                p.small("辅", bx + width - 37, by + 1, WHITE);
+                lamp(bx + width - 16, by + 6, state.lamps().get("FZD") == Value.ON ? WHITE : DIM);
+            } else if (up && state.axleHealthy() != Value.UNKNOWN) {
                 p.small("计轴", bx + width - 69, by + 1, WHITE);
                 lamp(
                         bx + width - 35,
@@ -1272,18 +1324,19 @@ final class CbiOperatorScreen {
             }
             if (readOnly()) continue;
             int j = 0;
+            int spacing = available.contains(block.port(Role.ZFZA)) ? Math.min(66, width / 4) : 42;
             for (var role : block.roles()) {
                 var port = block.port(role);
                 if (!available.contains(port)) continue;
-                int pos = bx + j++ * 42;
+                int pos = bx + j++ * spacing;
                 function(
                         pos,
                         by + 20,
-                        40,
+                        spacing - 2,
                         title(role),
-                        false,
+                        isLatched(port),
                         enabled(port),
-                        role == Role.SGA,
+                        PortBindingDescriptor.isSealConfirmPort(port),
                         () -> operate(port, block.label() + " " + title(role)));
             }
         }
@@ -1291,6 +1344,8 @@ final class CbiOperatorScreen {
 
     private static int blockColor(BlockSnapshot block, String type) {
         var lamps = block.lamps();
+        if (lamps.get("JQD") == Value.ON && type.equals("JBD")) return YELLOW;
+        if (lamps.get("FQD") == Value.ON && type.equals("FBD")) return NORMAL;
         if (lamps.get(type + "_R") == Value.ON) return STOP;
         if (lamps.get(type + "_Y") == Value.ON) return YELLOW;
         if (lamps.get(type + "_G") == Value.ON) return NORMAL;
@@ -1346,29 +1401,44 @@ final class CbiOperatorScreen {
                 online() ? NORMAL : STOP);
     }
 
+    private void digit(int n) {
+        if (submitting || digits.length() >= 8) return;
+        digits += n;
+        alarm = "";
+    }
+
+    private void eraseDigit() {
+        if (!submitting && !digits.isEmpty()) digits = digits.substring(0, digits.length() - 1);
+    }
+
+    private void submitSeal() {
+        if (confirm == null || submitting) return;
+        submitting = true;
+        send(Op.SEAL_CONFIRM, confirm.toString(), digits, false);
+    }
+
     private void dialog() {
         p.clearHits();
-        int width = 536;
+        int width = confirm != null ? 376 : 536;
         int rows = popup == null ? 0 : Math.min(16, Math.max(1, popup.rows().size()));
-        int height = confirm != null ? 134 : 94 + 26 * rows;
+        int height = confirm != null ? 232 : 94 + 26 * rows;
         int x = (w - width) / 2, y = (h - height) / 2;
         p.bevel(x, y, width, height, false);
-        p.title(x + 3, y + 3, width - 6, confirm != null ? "破封确认" : popup.title());
+        p.title(x + 3, y + 3, width - 6, confirm != null ? "密码输入" : popup.title());
         p.captionButton(x + width - 22, y + 5, 2, () -> cancel(false));
         if (confirm != null) {
-            p.text(question, x + 19, y + 49, 0xff990000, width - 36);
-            p.button(
-                    "确认",
-                    x + 162,
-                    y + 89,
-                    94,
-                    26,
-                    () -> {
-                        var action = confirm;
-                        confirm = null;
-                        if (action != null) action.run();
-                    });
-            p.button("取消", x + 276, y + 89, 94, 26, () -> confirm = null);
+            p.center(question + "  -  888", x + 6, y + 29, width - 12, 24, 0xff990000);
+            p.well(x + 18, y + 58, width - 36, 30, WHITE);
+            p.center(alarm.isEmpty() ? "*".repeat(digits.length()) : alarm,
+                    x + 20, y + 59, width - 40, 28, alarm.isEmpty() ? BLACK : 0xff990000);
+            for (int i = 0; i < 10; i++) {
+                int n = (i + 1) % 10;
+                p.button(Integer.toString(n), x + 18 + (i % 5) * 69, y + 98 + (i / 5) * 39,
+                        64, 34, () -> digit(n));
+            }
+            p.button("删除", x + 18, y + 183, 104, 31, this::eraseDigit);
+            p.button("确认", x + 136, y + 183, 104, 31, this::submitSeal);
+            p.button("取消", x + 254, y + 183, 104, 31, () -> cancel(false));
             return;
         }
         var choices = popup;

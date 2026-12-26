@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling.dmis.client;
 
+import cn.kycraft.kuayue.train.TrainNumber;
+
 import static cn.kycraft.kuayue.client.ui.DeskPaint.*;
 import static cn.kycraft.kuayue.content.scheduling.dmis.client.DispatchDesk.stamp;
 import static cn.kycraft.kuayue.time.RailwayClock.displayMinute;
@@ -10,7 +12,7 @@ import static org.lwjgl.glfw.GLFW.*;
 import cn.kycraft.kuayue.client.ui.DeskPaint;
 import cn.kycraft.kuayue.content.scheduling.dmis.DeskConnection;
 import cn.kycraft.kuayue.content.scheduling.dmis.DispatchCentre.*;
-import cn.kycraft.kuayue.interlocking.dispatch.client.StationMonitorClient;
+import cn.kycraft.kuayue.dispatch.client.StationMonitorClient;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -180,12 +182,15 @@ final class StationDesk {
                                 4,
                                 41,
                                 journal
-                                        ? List.of("重新登录", "注销用户", "退出")
-                                        : List.of("重新登录", "注销用户", "解绑终端", "退出"),
+                                        ? List.of("重新登录", "注销用户", "G网接入终端", "退出")
+                                        : List.of("重新登录", "注销用户", "G网接入终端", "移交资料", "接收资料", "解绑终端", "退出"),
                                 item -> {
                                     switch (item) {
                                         case "重新登录" -> login();
                                         case "注销用户" -> d.menu.command("logout");
+                                        case "G网接入终端" -> chooseRadio();
+                                        case "移交资料" -> transfer(false);
+                                        case "接收资料" -> transfer(true);
                                         case "解绑终端" -> unbind();
                                         default -> d.player.closeContainer();
                                     }
@@ -425,10 +430,40 @@ final class StationDesk {
         d.forms.stationLogin();
     }
 
+    private void chooseRadio() {
+        var options = new LinkedHashMap<String, String>();
+        String selected = v().selectedRadio;
+        options.put((selected.isEmpty() ? "√ " : "") + "自动（唯一接入时）", "");
+        v().radios.forEach((id, label) -> options.put((id.equals(selected) ? "√ " : "") + label, id));
+        if (!selected.isEmpty() && !v().radios.containsKey(selected))
+            options.put("√ G" + selected + " 已断开", null);
+        d.menus.choose(4, 41, 290, List.copyOf(options.keySet()), option -> {
+            var id = options.get(option);
+            if (id != null) d.menu.command("select_radio", id);
+        });
+    }
+
+    private void transfer(boolean receive) {
+        requireDuty();
+        var choices = new LinkedHashMap<String, String>();
+        if (receive) v().transfers.forEach((id, name) -> choices.put(name, id.toString()));
+        else for (var target : v().centres)
+            if (!target.id().equals(v().selected)) choices.put(target.label(), target.id().toString());
+        if (choices.isEmpty()) {
+            d.notice(receive ? "本站没有待接收资料" : "请用信号线接入目标机柜");
+            return;
+        }
+        d.menus.choose(4, 41, 330, List.copyOf(choices.keySet()), label ->
+                d.forms.message(receive ? "接收资料" : "移交资料",
+                        receive ? "接收 " + label + "？人工报点需核对。"
+                                : "移交本地及待报记录至 " + label + " 并解绑？原签收保留在原站。",
+                        () -> d.menu.command(receive ? "transfer_in" : "transfer_out", choices.get(label))));
+    }
+
     private void unbind() {
         d.forms.message(
                 "解绑终端",
-                "确认解除本站与当前机柜的绑定？未补传报点将不再上传。",
+                "保留本地 " + v().drafts + " 条、待报 " + v().waiting + " 条。重接原站恢复。确认解绑？",
                 () -> d.menu.command("unbind"));
     }
 
@@ -437,15 +472,17 @@ final class StationDesk {
     }
 
     private void history(int i) {
-        var items = v().mail.stream().filter(b -> b.category.equals(BOXES[i])).toList();
+        d.menu.command("mail_page", BOXES[i], "0");
         var f = d.forms.window("查阅" + BOXES[i], 648, 421);
         int[] at = {0};
         f.confirm =
                 () -> {
-                    if (!items.isEmpty()) preview(items.get(at[0]));
+                    if (BOXES[i].equals(v().category) && at[0] < v().history.size()) preview(v().history.get(at[0]));
                 };
         f.paint =
                 () -> {
+                    if (!BOXES[i].equals(v().category)) return;
+                    var items = v().history;
                     var data =
                             items.stream()
                                     .map(
@@ -471,6 +508,15 @@ final class StationDesk {
                                 at[0] = n;
                                 if (d.twice) f.confirm.run();
                             });
+                    p.button("上页", 16, 379, 64, 26, () -> {
+                        at[0] = 0;
+                        d.menu.command("mail_page", BOXES[i], "" + Math.max(0, v().mailPage - 1));
+                    });
+                    p.text((v().mailPage + 1) + "/" + v().mailPages, 92, 385);
+                    p.button("下页", 555, 379, 64, 26, () -> {
+                        at[0] = 0;
+                        d.menu.command("mail_page", BOXES[i], "" + Math.min(v().mailPage + 1, v().mailPages - 1));
+                    });
                     p.button("查阅", 214, 379, 90, 26, f.confirm);
                     p.button("关闭", 338, 379, 90, 26, f.cancel);
                 };
@@ -487,7 +533,7 @@ final class StationDesk {
 
     private void preview(Batch batch) {
         boolean plan = batch.category.equals("阶段计划");
-        var f = d.forms.window(plan ? "阶段计划签收" : "签收" + batch.category, plan ? 458 : 610, 480);
+        var f = d.forms.window(plan ? "阶段计划签收" : "签收" + batch.category, plan ? 634 : 610, 480);
         var data = new ArrayList<String[]>();
         batch.entries.forEach(
                 (key, r) -> {
@@ -498,6 +544,12 @@ final class StationDesk {
                                             + (!r.out().isEmpty() && !r.in().equals(r.out())
                                                     ? "/" + r.out()
                                                     : "");
+                    var prior = batch.replaced.get(key);
+                    if (prior != null) data.add(new String[] {
+                            prior.in().isEmpty() ? prior.out() : prior.in(),
+                            "原 " + displaySecond(prior.arr()) + " " + displaySecond(prior.dep()),
+                            prior.track(), "变更前"
+                    });
                     String kind =
                             switch (r.kind()) {
                                 case THROUGH -> "通过";
@@ -509,23 +561,22 @@ final class StationDesk {
                     data.add(
                             new String[] {
                                 number,
-                                kind + " " + displayMinute(r.arr()) + " " + displayMinute(r.dep()),
+                                kind + " " + displaySecond(r.arr()) + " " + displaySecond(r.dep()),
+                                r.track(),
                                 !batch.current(key)
                                         ? "已变更"
                                         : batch.signed == 0 ? "未签收" : batch.signer
                             });
                 });
-        for (String key : batch.removed)
-            data.add(
-                    new String[] {
-                        v().visits.stream()
-                                .filter(z -> z.key().equals(key))
-                                .map(z -> z.in().isEmpty() ? z.out() : z.in())
-                                .findFirst()
-                                .orElse(""),
-                        "取消",
-                        batch.current(key) ? "待核对" : "已变更"
-                    });
+        for (String key : batch.removed) {
+            var old = batch.withdrawn.get(key);
+            data.add(new String[] {
+                    old == null ? "原计划" : old.in().isEmpty() ? old.out() : old.in(),
+                    old == null ? "取消" : "取消 " + displaySecond(old.arr()) + " " + displaySecond(old.dep()),
+                    old == null ? "" : old.track(),
+                    !batch.current(key) ? "已变更" : batch.signed == 0 ? "未签收" : batch.signer
+            });
+        }
         f.confirm =
                 () -> {
                     if (batch.signed == 0) {
@@ -539,11 +590,11 @@ final class StationDesk {
                     p.text("调度台：" + batch.section, 10, 30, BLACK, f.w - 16);
                     p.text("调度员姓名：" + batch.author, 10, 55);
                     if (plan) {
-                        p.well(5, 74, 448, 351, WHITE);
-                        String[] headings = {"列车车次", "计划类型", "签收状态"};
-                        int[] widths = {100, 238, 100};
+                        p.well(5, 74, 624, 351, WHITE);
+                        String[] headings = {"列车车次", "类型　到达 / 开车", "股道", "签收状态"};
+                        int[] widths = {102, 340, 82, 94};
                         int x = 6;
-                        for (int i = 0; i < 3; i++) {
+                        for (int i = 0; i < headings.length; i++) {
                             p.bevel(x, 75, widths[i], 20, false);
                             p.text(headings[i], x + 3, 78);
                             x += widths[i];
@@ -552,26 +603,13 @@ final class StationDesk {
                         for (int i = f.scroll; i < Math.min(data.size(), f.scroll + 17); i++) {
                             int y = 98 + 19 * (i - f.scroll);
                             x = 7;
-                            for (int j = 0; j < 3; j++) {
+                            for (int j = 0; j < widths.length; j++) {
                                 p.text(data.get(i)[j], x, y, BLACK, widths[j] - 4);
                                 x += widths[j];
                             }
                         }
                     } else {
-                        p.well(9, 78, 592, 306, WHITE);
-                        int y = 85, x = 16;
-                        for (char ch : batch.body.toCharArray()) {
-                            int width = p.width("" + ch);
-                            if (ch == '\n' || x + width > 588) {
-                                y += 18;
-                                x = 16;
-                            }
-                            if (y > 364) break;
-                            if (ch != '\n') {
-                                p.text("" + ch, x, y);
-                                x += width;
-                            }
-                        }
+                        f.textPage(batch.body, 9, 78, 592, 16);
                         p.text("值班员姓名：" + v().duty, 15, 400);
                     }
                     p.button(
@@ -763,7 +801,7 @@ final class StationDesk {
         f.focus("train");
         f.confirm =
                 () -> {
-                    input = f.val("train").strip().toUpperCase(Locale.ROOT);
+                    input = TrainNumber.normalize(f.val("train"));
                     for (int i = 0; i < rows.size(); i++) {
                         var r = rows.get(i);
                         if (r.in().equals(input) || r.out().equals(input)) {
@@ -809,6 +847,7 @@ final class StationDesk {
                         ? displaySecond(r.departure())
                         : mode == 1 || mode == 2 ? now : "");
         f.put("note", r == null || r.event == null ? "" : r.event.note);
+        var centre = r == null ? null : v().conflicts.get(r.key);
         if (r != null) f.flags.add("send");
         f.confirm =
                 () -> {
@@ -826,7 +865,9 @@ final class StationDesk {
                             f.val("arr"),
                             f.val("dep"),
                             String.join(" ", notes),
-                            "" + f.flags.contains("send"));
+                            "" + f.flags.contains("send"),
+                            Long.toString(r == null || r.event == null ? 0 : r.event.version),
+                            Long.toString(centre == null ? -1 : centre.version));
                     f.close();
                 };
         f.paint =
@@ -848,7 +889,9 @@ final class StationDesk {
                             });
                     p.button(r == null ? "添加(F5)" : "上报", 431, 42, 93, 38, f.confirm);
                     f.check("send", "上报调度所", 542, 54, 129);
-                    p.group("车次到发报点", 30, 84, 707, 152);
+                    p.group(centre == null ? "车次到发报点" : "核对中心记录 " + centre.in + " " + centre.track
+                            + " 到 " + displaySecond(centre.arrived) + " 开 " + displaySecond(centre.departed)
+                            + " " + centre.note, 30, 84, 707, 152);
                     for (int i = 0; i < 2; i++) {
                         String[] labels =
                                 i == 0
@@ -922,13 +965,15 @@ final class StationDesk {
         }
         requireDuty();
         var f = d.forms.window(ACTIONS[action], 328, 169);
-        f.put("way", "下行");
+        var targets = d.menu.network.neighbours;
+        if (targets.isEmpty()) throw new IllegalArgumentException("没有可用邻站");
+        f.put("way", targets.keySet().iterator().next());
         f.put("train", input);
         f.confirm =
                 () -> {
                     d.menu.command(
                             "neighbour",
-                            f.val("way").equals("上行") ? "-1" : "1",
+                            targets.get(f.val("way")).toString(),
                             f.val("train"),
                             ACTIONS[action] + " " + text);
                     f.close();
@@ -938,7 +983,7 @@ final class StationDesk {
                     p.text("车次：", 25, 45);
                     f.field("train", 94, 40, 195);
                     p.text("方向：", 25, 83);
-                    f.combo("way", 94, 78, 195, List.of("上行", "下行"));
+                    f.combo("way", 94, 78, 195, List.copyOf(targets.keySet()));
                     f.pair(62, 121, 83, 41);
                 };
     }
@@ -952,7 +997,8 @@ final class StationDesk {
         if (maintenance) return false;
         if (!journal) return surface.character(c);
         if (!Character.isISOControl(c)) {
-            if (field == 0 && input.length() < 10) input += (char) Character.toUpperCase(c);
+            if (field == 0 && input.length() < 10 && TrainNumber.accepts(c))
+                input += (char) Character.toUpperCase(c);
             else if (field == 1 && Character.isDigit(c)) type = "" + (char) c;
             else if (field == 2 && text.length() < 60) text += (char) c;
         }
@@ -1142,7 +1188,7 @@ final class StationDesk {
                         ? () ->
                                 d.forms.message(
                                         "移除脱机终端",
-                                        "确认移除脱机终端记录？",
+                                        "只移除登记，终端资料保留，重接原站恢复。确认移除？",
                                         () -> {
                                             d.menu.command(
                                                     "remove_terminal",

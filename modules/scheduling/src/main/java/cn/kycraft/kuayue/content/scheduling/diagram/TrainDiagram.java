@@ -142,11 +142,6 @@ public record TrainDiagram(List<Row> rows, List<Series> trains, List<Closure> cl
         return DiagramProjection.plot(result);
     }
 
-    public static String hhmm(int second) {
-        int minutes = Math.floorMod(second, 86400) / 60;
-        return Integer.toString(10000 + (minutes / 60) * 100 + minutes % 60).substring(1);
-    }
-
     public static String clock(int t, boolean seconds) {
         int day = Math.floorDiv(t, 86400);
         t = Math.floorMod(t, 86400);

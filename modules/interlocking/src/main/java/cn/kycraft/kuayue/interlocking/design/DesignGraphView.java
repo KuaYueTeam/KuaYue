@@ -582,7 +582,7 @@ final class DesignGraphView extends GraphView {
             sources.get(b).set(index, output);
         }
         if (!sources.containsKey(ui.graph.output())
-                || sources.keySet().stream().anyMatch(n -> !ui.graph.nodes.contains(n))) {
+                || !new java.util.HashSet<>(ui.graph.nodes).containsAll(sources.keySet())) {
             bind(false);
             return;
         }

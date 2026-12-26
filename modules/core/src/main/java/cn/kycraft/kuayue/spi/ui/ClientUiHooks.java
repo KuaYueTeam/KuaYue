@@ -20,13 +20,17 @@ public final class ClientUiHooks {
     private ClientUiHooks() {}
 
     public static <T> void register(Class<T> menuClass, BiFunction<T, Player, ModularUI> factory) {
-        FACTORIES.put(menuClass, (menu, player) -> factory.apply(menuClass.cast(menu), player));
+        java.util.Objects.requireNonNull(factory);
+        if (FACTORIES.putIfAbsent(menuClass,
+                (menu, player) -> factory.apply(menuClass.cast(menu), player)) != null)
+            throw new IllegalStateException("重复注册菜单界面 " + menuClass.getName());
     }
 
     public static ModularUI create(Object menu, Player player, Supplier<ModularUI> serverFallback) {
         if (player.level().isClientSide) {
             var factory = FACTORIES.get(menu.getClass());
-            if (factory != null) return factory.apply(menu, player);
+            if (factory == null) throw new IllegalStateException("缺少菜单界面 " + menu.getClass().getName());
+            return factory.apply(menu, player);
         }
         return serverFallback.get();
     }

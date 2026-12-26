@@ -5,7 +5,10 @@ plugins {
 }
 apply from: rootProject.file('gradle/feature-module.gradle')
 
-dependencies { api project(':modules:signal') }
+dependencies {
+    api project(':modules:signal')
+    api project(':modules:dispatch')
+}
 
 dependencies { testImplementation(testFixtures(project(':modules:signal'))) }
 

@@ -20,7 +20,7 @@ import java.util.function.*;
 
 final class DesignLayout {
     final Player player;
-    private final Button backToRoute = new Button();
+    final Button backToRoute = new Button();
     final ScrollerView tree = new ScrollerView(), inspector = new ScrollerView();
     final Selector<String> dropdown = new Selector<>();
     final Label info = new Label(), heading = new Label(), title = new Label();
@@ -37,12 +37,14 @@ final class DesignLayout {
     private final TextField search = new TextField();
     boolean testing;
     DesignTrial trial = new DesignTrial();
-    final DesignTrialWorker trialWorker = new DesignTrialWorker();
-    boolean dirtyTree, dirtyInspector, started, waiting, showFiles = true;
-    String filter = "", start = "", currentFile = "";
+    final DesignTrials trials = new DesignTrials(this);
+    final DesignDisk disk = new DesignDisk(this);
+    private final ObjectInspector properties = new ObjectInspector(this);
+    boolean dirtyTree, dirtyInspector, showFiles = true;
+    String filter = "", start = "";
 
-    private List<String> files = List.of();
-    private DesignApplication.Snapshot last;
+    long revision() { return disk.revision(); }
+
     InterlockingProject update;
     List<String> report;
     InterlockingProject project;
@@ -71,17 +73,20 @@ final class DesignLayout {
                                 .heightPercent(100)
                                 .paddingAll(rim)
                                 .paddingBottom(rim + rim / 2));
+        final int[] padding = {rim};
+        monitor.addEventListener(UIEvents.TICK, e -> {
+            int size = monitorRim(Math.round(monitor.getSizeWidth()), Math.round(monitor.getSizeHeight()));
+            if (padding[0] != size) {
+                padding[0] = size;
+                monitor.layout(l -> l.paddingAll(size).paddingBottom(size + size / 2));
+            }
+        });
         monitor.style(
                 s ->
                         s.backgroundTexture(
                                 (g, mx, my, x, y, w, h, tick) -> {
                                     int rw = Math.round(w), rh = Math.round(h);
-                                    int drawRim =
-                                            Math.max(
-                                                    0,
-                                                    Math.min(
-                                                            rim,
-                                                            Math.min((rw - 1) / 2, (rh - 1) / 3)));
+                                    int drawRim = monitorRim(rw, rh);
                                     new ComputerSkin.Monitor(
                                                     Math.round(x) + drawRim,
                                                     Math.round(y) + drawRim,
@@ -137,59 +142,21 @@ final class DesignLayout {
                 .shouldCloseOnKeyInventory(false);
     }
 
-    void importAtlas() {
-        attempt(() -> ask(IMPORT, ""));
-    }
-
-    void update() {
-        attempt(() -> ask(UPDATE, ""));
-    }
-
-    void browse() {
-        showFiles = true;
-        dirtyTree = true;
-    }
-
     void close() {
         if (root.documents.stream().anyMatch(DesignWorkspace.Document::isModified))
             confirm("放弃未保存的修改？", player::closeContainer);
         else player.closeContainer();
     }
 
-    void printStation() {
-        attempt(() -> ask(PRINT, currentFile));
-    }
-
-    void exportCbiPlan() {
-        String initial = project.sheets.isEmpty() ? "CBI联锁" : project.sheets.getFirst().name();
-        prompt("导出 CBI 联锁计划到 VFS", initial, name -> ask(EXPORT_CBI_PLAN, name));
-    }
-
-    void exportCbiScreen() {
-        String initial =
-                !currentFile.isBlank()
-                        ? currentFile
-                        : project != null && !project.sheets.isEmpty()
-                                ? project.sheets.getFirst().name() + "_CBI"
-                                : "CBI画面";
-        prompt("导出 CBI 操表画面到 VFS", initial, name -> ask(EXPORT_CBI_SCREEN, name));
-    }
-
-    void save(boolean as) {
-        if (!as && !currentFile.isBlank()) attempt(() -> ask(SAVE, currentFile));
-        else
-            prompt(
-                    "保存工程",
-                    currentFile.isEmpty() ? project.name(primary()) : currentFile,
-                    name -> ask(SAVE, name));
-    }
-
     void confirm(String message, Runnable onYes) {
+        long askedAt = revision();
         Dialog.showCheckBox(
                         "联锁设计",
                         message,
                         ok -> {
-                            if (ok) attempt(onYes);
+                            if (!ok) return;
+                            if (revision() != askedAt) status("工程已变化，请重新核对");
+                            else attempt(onYes);
                         })
                 .show(root);
     }
@@ -227,35 +194,8 @@ final class DesignLayout {
         root.modes.toggleTest();
     }
 
-    void awaitTrial() {
-        trialWorker.awaitIdle();
-        drainTrialResult();
-    }
-
-    private void drainTrialResult() {
-        var done = trialWorker.poll();
-        if (done == null) return;
-        if (done.trial() != trial || done.project() != project) return;
-        if (done.error() != null) {
-            library.running = false;
-            status("试算失败: " + done.error().getMessage());
-            dirtyInspector = true;
-            return;
-        }
-        status(trialPanel.record(done.step()));
-        if (done.preview() != null && page != null && page.id().equals(done.pageId())) {
-            preview = done.preview();
-        } else {
-            evaluate();
-        }
-        dirtyInspector = true;
-    }
-
-    void advance() {
-        if (project == null) return;
-        String pageId = page == null ? "" : page.id();
-        LogicGraph graphCopy = graph == null ? null : graph.copy();
-        trialWorker.submit(trial, project, pageId, graphCopy);
+    boolean afterStep(Runnable action) {
+        return trials.afterStep(action);
     }
 
     void restore() {
@@ -267,93 +207,68 @@ final class DesignLayout {
                 });
     }
 
+    void preview(InterlockingProject candidate, byte[] choices) {
+        root.modes.go(DesignModes.Mode.STATION);
+        update = candidate;
+        report = project.diff(update);
+        var diff = new StationDiff(update);
+        diff.readChoices(choices);
+        desk.open(diff);
+        panel.checkSurvey(update);
+    }
+
+    void openProject(InterlockingProject next, boolean dirty) {
+        update = null;
+        project = next;
+        desk.reset();
+        report = null;
+        testing = false;
+        session().open(project, dirty);
+        showFiles = false;
+        wiring.notices.clear();
+        root.refreshTabs(true);
+        browser.reset();
+        canvas.reset();
+
+        trial.reset(project);
+        root.current.trialLog.clear();
+        root.modes.reset();
+        restoreFilter("");
+        select(primary());
+        panel.refresh(true);
+    }
+
+    void applyProject(InterlockingProject next) {
+        project = next;
+        session().replaceSurvey(project);
+        report = null;
+        update = null;
+        desk.reset();
+        trial.reset(project);
+        root.current.trialLog.clear();
+        root.refreshTabs(false);
+        for (var d : root.current.drawings.values()) if (d.map != null) d.map.reset();
+        canvas.reset();
+        select(primary());
+        panel.onSurveyUpdated();
+    }
+
+    void clearPreview() {
+        update = null;
+        desk.reset();
+        canvas.reset();
+        report = null;
+    }
+
     private void tick() {
-        if (!started) {
-            started = true;
-            ask(LIST, "");
-        }
-        if (!busy()) {
+        disk.start();
+        trials.drain();
+        if (!busy() && !trials.occupied()) {
             root.activateSelected();
             root.modes.follow();
         }
-        drainTrialResult();
-        if (testing && library.running && !busy() && !trialWorker.isRunning() && project != null)
-            advance();
-        var snapshot = DesignMenu.VIEW.get(DesignMenu.VIEW_ID);
-        if (snapshot != null && snapshot != last) {
-            waiting = false;
-            last = snapshot;
-            if (!snapshot.error()) files = snapshot.files();
-            library.received(snapshot);
-            if (snapshot.project() != null) {
-                if (snapshot.update() && project != null) {
-                    root.modes.go(DesignModes.Mode.STATION);
-                    update =
-                            new InterlockingProject(
-                                    snapshot.project().available,
-                                    DesignFiles.decodeEdits(DesignFiles.edits(project.edits)));
-                    report = project.diff(update);
-                    desk.open(new StationDiff(update));
-                    panel.checkSurvey(update);
-                } else {
-                    currentFile = snapshot.name();
-
-                    project = snapshot.project();
-                    desk.reset();
-                    report = null;
-                    testing = false;
-                    session().open(project, currentFile.isEmpty());
-                    showFiles = false;
-                    wiring.notices.clear();
-                    root.refreshTabs(true);
-                    browser.reset();
-                    canvas.reset();
-
-                    awaitTrial();
-                    trial.reset(project);
-                    root.current.trialLog.clear();
-                    root.modes.reset();
-                    restoreFilter("");
-                    select(primary());
-                    panel.refresh(true);
-                    if (snapshot.imported()) panel.ask();
-                }
-            }
-            if (snapshot.applied() && update != null) {
-                project = update;
-                report = null;
-                update = null;
-                desk.reset();
-                session().open(project, true);
-                awaitTrial();
-                trial.reset(project);
-                root.current.trialLog.clear();
-                modified(true);
-                root.refreshTabs(false);
-                for (var d : root.current.drawings.values()) if (d.map != null) d.map.reset();
-                canvas.reset();
-                select(primary());
-                panel.onSurveyUpdated();
-            }
-            if (snapshot.cancelled()) {
-                update = null;
-                desk.reset();
-                canvas.reset();
-                report = null;
-            }
-            if (snapshot.saved()) {
-                modified(false);
-                currentFile = snapshot.name();
-            }
-            status(snapshot.message());
-            if (snapshot.error()) panel.error("工程读写失败", snapshot.message());
-            dirtyTree = dirtyInspector = true;
-        }
-        if (waiting && DesignMenu.VIEW.failed(DesignMenu.VIEW_ID)) {
-            waiting = false;
-            status("接收工程失败");
-            panel.error("接收工程失败", "请重新打开工程或重新导入扫描件");
-        }
+        disk.tick();
+        trials.resume();
         if (project != null) browser.highlight();
         if (dirtyTree || dirtyInspector) library.refreshMap();
         if (dirtyTree || dirtyInspector)
@@ -365,9 +280,9 @@ final class DesignLayout {
                                             + (project == null
                                                     ? ""
                                                     : "   /   "
-                                                            + (currentFile.isEmpty()
+                                                            + (disk.currentFile.isEmpty()
                                                                     ? "新工程"
-                                                                    : currentFile)
+                                                                    : DesignApplication.projectTitle(disk.currentFile))
                                                             + (modified() ? " *" : ""))));
         if (dirtyTree) {
             library.refresh();
@@ -379,49 +294,6 @@ final class DesignLayout {
             dirtyInspector = false;
             inspect();
         }
-    }
-
-    void applySurvey() {
-        ask(APPLY, "");
-    }
-
-    void cancelSurvey() {
-        ask(CANCEL, "");
-    }
-
-    void diagnose(java.util.UUID id) {
-        attempt(() -> ask(DesignApplication.Operation.DIAGNOSE, id.toString()));
-    }
-
-    private void ask(DesignApplication.Operation op, String name) {
-        if (waiting) throw new IllegalArgumentException("正在读写工程");
-        if ((op == SAVE || op == UPDATE || op == PRINT || op == EXPORT_CBI_PLAN) && project == null)
-            throw new IllegalArgumentException("请先导入或打开工程");
-        if (update != null && op != APPLY && op != CANCEL)
-            throw new IllegalArgumentException("请先核对底图差异");
-        if (op == SAVE) DesignFiles.path(name);
-        if (op == EXPORT_CBI_SCREEN) CbiScreenCodec.path(name);
-        if (op == EXPORT_CBI_PLAN) cn.kycraft.kuayue.interlocking.cbi.CbiPlanCodec.pathFor(name);
-        if (modified() && (op == IMPORT || op == OPEN)) {
-            confirm("放弃当前工程未保存的修改？", () -> send(op, name));
-            return;
-        }
-        if (op == SAVE && !name.equals(currentFile) && files.contains(name)) {
-            confirm("覆盖已有工程「" + name + "」？", () -> send(op, name));
-            return;
-        }
-        send(op, name);
-    }
-
-    private void send(DesignApplication.Operation op, String name) {
-        if (flow != null) flow.sync();
-        boolean sendEdits = switch (op) {
-            case SAVE, PRINT, EXPORT_CBI_PLAN, EXPORT_CBI_SCREEN -> project != null;
-            default -> false;
-        };
-        DesignMenu.request(player, op, name, sendEdits ? project.edits : null);
-        waiting = true;
-        status("正在读取工作盘…");
     }
 
     void resetContext() {
@@ -453,7 +325,7 @@ final class DesignLayout {
         dirtyTree = true;
     }
 
-    private void filter(Kind next) {
+    void filter(Kind next) {
         browser.expand(next);
         filter = "";
         search.setValue("", false);
@@ -470,6 +342,7 @@ final class DesignLayout {
     }
 
     void attempt(Runnable action) {
+        if (afterStep(action)) return;
         try {
             action.run();
         } catch (IllegalArgumentException ex) {
@@ -555,7 +428,7 @@ final class DesignLayout {
     }
 
     boolean busy() {
-        return waiting || update != null;
+        return disk.waiting() || update != null;
     }
 
     boolean readOnly() {
@@ -577,17 +450,26 @@ final class DesignLayout {
     }
 
     private void writable() {
-        if (waiting || update != null) throw new IllegalArgumentException("请先完成工作盘操作");
+        if (busy()) throw new IllegalArgumentException("请先完成工作盘操作");
         if (readOnly()) throw new IllegalArgumentException("只读模板，请另存到本机库");
     }
 
     void edit(Runnable action) {
-        awaitTrial();
+        if (afterStep(() -> edit(action))) return;
         writable();
         try {
+            var managed = Set.copyOf(project.edits.station.managedAreas);
             session().edit(p -> action.run());
+            if (!managed.equals(Set.copyOf(project.edits.station.managedAreas))) {
+                trial.retain(project);
+                if (testing) trial.prepareAxles();
+                desk.reset();
+                panel.refresh(false);
+                if (!project.objects.containsKey(selected)) select(primary());
+            }
         } catch (RuntimeException failure) {
             project = session().project();
+            trial.rebind(project);
             resetContext();
             throw failure;
         } finally {
@@ -598,7 +480,7 @@ final class DesignLayout {
     }
 
     void replace(InterlockingProject next) {
-        awaitTrial();
+        if (afterStep(() -> replace(next))) return;
         writable();
         session().replace(next);
         project = session().project();
@@ -615,12 +497,17 @@ final class DesignLayout {
     }
 
     private void restoreSnapshot(boolean forward) {
-        if (waiting || update != null || readOnly()) return;
-        awaitTrial();
+        if (busy() || readOnly()) return;
+        if (afterStep(() -> restoreSnapshot(forward))) return;
+        if (root.current == root.home) {
+            disk.ask(forward ? REDO : UNDO, "");
+            return;
+        }
         if (!(forward ? session().redo() : session().undo())) return;
         project = session().project();
         desk.reset();
         trial.retain(project);
+        if (testing) trial.prepareAxles();
         panel.refresh(false);
         if (!project.objects.containsKey(selected)) select(primary());
         root.refreshTabs(false);
@@ -636,7 +523,7 @@ final class DesignLayout {
     }
 
     void mutateGraph(Runnable action) {
-        awaitTrial();
+        if (afterStep(() -> mutateGraph(action))) return;
         writable();
         try {
             session()
@@ -647,6 +534,7 @@ final class DesignLayout {
                             });
         } catch (RuntimeException failure) {
             project = session().project();
+            trial.rebind(project);
             resetContext();
             throw failure;
         }
@@ -682,7 +570,7 @@ final class DesignLayout {
     }
 
     void test(String id, String port) {
-        awaitTrial();
+        if (afterStep(() -> test(id, port)) || trial.failed()) return;
         trial.set(
                 id,
                 port,
@@ -799,8 +687,8 @@ final class DesignLayout {
         dropdown.setDisplay(!browse && project.edits.draft == null);
         search.setDisplay(!browse);
         if (browse) {
-            item(tree, "从所选扫描件新建", this::importAtlas);
-            for (String s : files) item(tree, s, () -> ask(OPEN, s));
+            item(tree, "从扫描件新建…", disk::importAtlas);
+            item(tree, "打开工程…", disk::browse);
             if (project != null)
                 item(
                         tree,
@@ -825,7 +713,7 @@ final class DesignLayout {
                                 panelWidth(inspector))));
         if (library.showPreview()) return;
         if (project == null) {
-            label(files.isEmpty() ? "尚无工程" : "已保存 " + files.size() + " 个工程");
+            label("选择文件夹后打开工程");
             return;
         }
         if (desk.preview()) {
@@ -857,209 +745,14 @@ final class DesignLayout {
         }
         if (desk.inspect()) return;
         if (desk.active()) {
-            object();
+            properties.draw();
             return;
         }
         if (wiring.inspect()) return;
         browser.basic();
         library.inspect();
-        if (project.edits.draft == null) object();
+        if (project.edits.draft == null) properties.draw();
         browser.table();
-    }
-
-    private void object() {
-        var p = project;
-        String id = selected;
-        var d = p.objects.get(id);
-        if (d == null) return;
-        var w = p.plan.ways.get(id);
-        if (d.kind() == Kind.AREA) {
-            long count =
-                    p.plan.ways.values().stream()
-                            .filter(
-                                    r ->
-                                            r.area().equals(id)
-                                                    && (r.block()
-                                                            || p.enabledRoutes.contains(r.id())))
-                            .count();
-            boolean station =
-                    p.plan.areaKinds.get(id) == AreaKind.STATION;
-            label(station ? count + " 条进路" : count + " 个闭塞分区");
-            if (root.modes.active() == DesignModes.Mode.DESIGN) button("新建总线", wiring::create);
-            button(station ? "查看进路" : "查看闭塞分区", () -> filter(station ? Kind.ROUTE : Kind.BLOCK));
-            button("查看信号机", () -> filter(Kind.SIGNAL));
-            button("查看绝缘区段", () -> filter(Kind.TRACK));
-            return;
-        }
-        if (w != null) {
-
-            label(String.format(Locale.ROOT, "%.1f m    %d 个区段", w.length(), w.tracks().size()));
-            if (!w.block()) {
-                button("删除进路", this::deleteRoute);
-            }
-            var others =
-                    p.plan.ways.values().stream()
-                            .filter(
-                                    a ->
-                                            (a.block() || p.enabledRoutes.contains(a.id()))
-                                                    && a.from().equals(w.from())
-                                                    && a.to().equals(w.to()))
-                            .toList();
-            if (others.size() > 1) {
-                options(
-                        others.stream().map(a -> a.id()).toList(),
-                        id,
-                        k -> {
-                            var way = p.plan.ways.get(k);
-                            return (p.basic(k) ? "基本 " : "经由 ")
-                                    + Math.round(way.length())
-                                    + " m · "
-                                    + way.points().keySet().stream()
-                                            .map(p::name)
-                                            .reduce((a, b) -> a + " " + b)
-                                            .orElse("");
-                        },
-                        this::select);
-                if (!w.block() && !p.basic(id)) button("用作基本进路", () -> edit(() -> p.makeBasic(id)));
-            }
-            if (p.plan.incompleteWays.contains(id)) label("缺少转辙机，补装后更新测绘图");
-            for (var e : p.plan.wayExits.getOrDefault(id, Map.of()).entrySet()) {
-                var fork = p.plan.measured.get(e.getKey());
-                if (fork.exits().size() > 2) label("经由 " + fork.outlet(e.getValue()) + " 方向");
-            }
-            if (!w.points().isEmpty()) label("经由道岔");
-            w.points()
-                    .forEach(
-                            (point, arm) ->
-                                    label(
-                                            p.name(point)
-                                                    + (p.normal(point).equals(arm)
-                                                            ? "  定位"
-                                                            : "  反位")));
-            label("沿途区段");
-            for (String t : w.tracks()) {
-                String part =
-                        cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key(
-                                "part/" + id + "/" + t);
-                if (p.partWays.containsKey(part))
-                    button(
-                            p.name(t) + " · 通过与释放",
-                            () -> {
-                                select(part);
-                            });
-                else button(p.name(t), () -> select(t));
-            }
-            if (w.block()) {
-                for (String prev : p.plan.next(id, false))
-                    button("后方 " + p.name(prev), () -> select(prev));
-                for (String next : p.plan.next(id, true))
-                    button("前方 " + p.name(next), () -> select(next));
-            } else button("查看冲突", this::conflicts);
-            return;
-        }
-        switch (d.kind()) {
-            case SIGNAL -> {
-                if (p.plan.external.contains(id)) label("邻端信号机 · 只读");
-
-                for (var route : p.plan.ways.values())
-                    if ((route.block() || p.enabledRoutes.contains(route.id()))
-                            && route.from().equals(id))
-                        button(p.name(route.id()), () -> select(route.id()));
-            }
-            case POINTS -> {
-                label("定位走向");
-                var choices = p.plan.arms.get(id);
-                if (!choices.isEmpty())
-                    options(
-                            choices,
-                            p.normal(id),
-                            arm ->
-                                    p.plan.machineSlots.containsKey(id)
-                                            ? p.bladeName(id, arm)
-                                            : p.name(
-                                                    p.plan.ways.values().stream()
-                                                            .filter(
-                                                                    a ->
-                                                                            arm.equals(
-                                                                                    a.points()
-                                                                                            .get(
-                                                                                                    id)))
-                                                            .findFirst()
-                                                            .orElseThrow()
-                                                            .id()),
-                            arm -> edit(() -> DesignOperations.setNormal(p, id, arm)));
-                var value = p.edits.frog.getOrDefault(id, 0);
-                button(
-                        "辙叉号数 · " + (value == 0 ? "未填" : value),
-                        () ->
-                                prompt(
-                                        "辙叉号数",
-                                        value == 0 ? "" : String.valueOf(value),
-                                        text -> {
-                                            if (!text.matches("[0-9]{1,3}"))
-                                                throw new IllegalArgumentException("请输入道岔号数");
-                                            edit(
-                                                    () ->
-                                                            p.edits.frog.put(
-                                                                    id, Integer.parseInt(text)));
-                                        }));
-            }
-            case SIGNAL_SECTION -> {
-                label("拖入绝缘区段 · " + p.members(id).size() + " 段");
-                for (var track : p.members(id))
-                    button("移除 " + p.name(track), () -> edit(() -> p.member(id, track)));
-            }
-            case TRACK -> {
-                var section = p.sectionOf.get(id);
-                if (section != null) button("发码 · " + p.name(section), () -> select(section));
-                for (String joint : p.plan.joints(id))
-                    button("边界 " + p.name(joint), () -> select(joint));
-            }
-            case JOINT -> {
-                for (String t : p.plan.of(Kind.TRACK))
-                    if (p.plan.joints(t).contains(id)) button(p.name(t), () -> select(t));
-            }
-            case BUTTON, COMBINATION -> {}
-            default -> {
-                if (p.edits.groups.containsKey(id)) {
-                    label("点击加入或移除成员");
-                    for (var member : p.eligible(id))
-                        button(
-                                (p.members(id).contains(member) ? "[√] " : "[  ] ")
-                                        + p.name(member),
-                                () -> edit(() -> p.member(id, member)));
-                } else
-                    for (var member : p.members(id)) button(p.name(member), () -> select(member));
-            }
-        }
-    }
-
-    void conflicts() {
-        var p = project;
-        var id = selected;
-        inspector.clearAllScrollViewChildren();
-        backToRoute.setDisplay(true);
-        inspector.verticalScroller.setValue(0f);
-        var conflicts = p.conflicts(id);
-        if (conflicts.isEmpty()) label("无冲突");
-        conflicts.forEach(
-                (to, why) -> {
-                    label(p.name(to));
-                    for (String reason : why) label("  " + reason);
-                });
-        var choices = p.enabledRoutes.stream().filter(a -> !a.equals(id)).toList();
-        if (!choices.isEmpty()) {
-            label("整条敌对 · 点击切换");
-            options(
-                    choices,
-                    "",
-                    a ->
-                            p.name(a)
-                                    + (p.edits.enemies.contains(InterlockingProject.pair(a, id))
-                                            ? " √"
-                                            : ""),
-                    a -> edit(() -> p.enemy(id, a)));
-        }
     }
 
     void rename() {
@@ -1152,5 +845,9 @@ final class DesignLayout {
         String s = f.getValue().strip();
         if (s.isEmpty() || s.length() > 48) throw new IllegalArgumentException("请填写 1–48 字的名称");
         return s;
+    }
+
+    static int monitorRim(int width, int height) {
+        return Math.clamp(Math.min((width - 1) / 2, (height - 1) / 3), 0, 8);
     }
 }

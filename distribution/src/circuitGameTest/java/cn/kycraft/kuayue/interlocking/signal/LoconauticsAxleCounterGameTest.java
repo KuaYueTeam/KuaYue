@@ -1,6 +1,8 @@
 package cn.kycraft.kuayue.interlocking.signal;
 
 import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounterBlockEntity;
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitSegment;
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulatorBlockEntity;
 
 import com.lycoris.loconautics.compat.computercraft.CcControl;
 import com.lycoris.loconautics.content.schedule.LocomotiveHardware;
@@ -25,6 +27,8 @@ import com.simibubi.create.content.trains.track.TrackTargetingBehaviour;
 
 import cn.kycraft.lattice.create.compat.drive.LoconauticsDriveAdapter;
 import cn.kycraft.lattice.create.content.train.drive.CabCommand;
+import cn.kycraft.lattice.create.content.train.event.PhysicalRailContactsEvent;
+import cn.kycraft.lattice.create.content.train.event.RailContactOwner;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -34,11 +38,16 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 public class LoconauticsAxleCounterGameTest {
     @PrefixGameTestTemplate(false)
@@ -61,9 +70,20 @@ public class LoconauticsAxleCounterGameTest {
         var heldTicks = new int[1];
         var released = new boolean[1];
         var stations = new StationBlockEntity[2];
+        var joints = new TrackTargetingBehaviour<?>[2];
+        var shortSection = new TrackCircuitSegment[1];
+        var wheelPresent = new boolean[1];
+        var sweptOnly = new int[1];
 
         var train = new SableTrain[1];
         var runtime = new SableScheduleRuntime[1];
+        // Compare the actual wheel sample with the final reading after committed movement.
+        Consumer<PhysicalRailContactsEvent> contacts =
+                event -> wheelPresent[0] = shortSection[0].hasOccupied();
+        Consumer<ServerTickEvent.Post> finished = event -> {
+            if (!wheelPresent[0] && shortSection[0].getOwners().contains(RailContactOwner.create(train[0].id())))
+                sweptOnly[0]++;
+        };
         String destination = "Counter terminus " + start.asLong();
         helper.runAtTickTime(
                 40,
@@ -81,6 +101,14 @@ public class LoconauticsAxleCounterGameTest {
                             detector.getBehaviour(TrackTargetingBehaviour.TYPE),
                             true);
                     for (int i = 0; i < 2; i++) {
+                        var jointRail = start.north(20 + i).below();
+                        var jointPos = jointRail.above().west(3);
+                        level.setBlockAndUpdate(jointPos.below(), Blocks.STONE.defaultBlockState());
+                        level.setBlockAndUpdate(jointPos,
+                                SignalModule.INSULATOR.getBlock().getEntry().defaultBlockState());
+                        var joint = (TrackInsulatorBlockEntity) level.getBlockEntity(jointPos);
+                        joints[i] = joint.getBehaviour(TrackTargetingBehaviour.TYPE);
+                        RailTestTrack.bind(level, jointPos, jointRail, joints[i], true);
                         var signalRail = start.north(48).below();
                         var signalPos = signalRail.above().east(i == 0 ? 2 : -2);
                         level.setBlockAndUpdate(
@@ -126,6 +154,9 @@ public class LoconauticsAxleCounterGameTest {
                     helper.assertTrue(
                             train[0] != null && train[0].car().bogeys().size() == 2,
                             "expected assembled driving cart");
+                    shortSection[0] = WheelShuntGameTest.check(helper, joints, Set.of());
+                    NeoForge.EVENT_BUS.addListener(EventPriority.LOW, PhysicalRailContactsEvent.class, contacts);
+                    NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, finished);
                 });
         var transmission = new TransmissionBlockEntity[1];
         helper.runAtTickTime(
@@ -228,7 +259,12 @@ public class LoconauticsAxleCounterGameTest {
                         return;
                     }
                     if (travelled < 54) return;
+                    NeoForge.EVENT_BUS.unregister(contacts);
+                    NeoForge.EVENT_BUS.unregister(finished);
                     helper.assertTrue(!cart.isGhost(), "Expected an embodied crossing");
+                    helper.assertTrue(sweptOnly[0] > 0, "missed the committed sweep of a short circuit");
+                    WheelShuntGameTest.check(helper, joints, Set.of());
+                    System.out.println("LOCONAUTICS_SWEEP sweptOnlyTicks=" + sweptOnly[0]);
                     helper.assertTrue(
                             Math.max(sensor.forward(), sensor.reverse()) == 4
                                     && Math.min(sensor.forward(), sensor.reverse()) == 0,

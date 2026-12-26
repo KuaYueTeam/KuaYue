@@ -23,19 +23,10 @@ final class DeskMenus {
         "记事栏(N)||交接车数统计(S)|列车编组单(C)||显示机车号|显示正晚点|显示基本图(B)|显示TMIS日班计划(Y)||区间运行分析(T)|显示里程标(L)||层叠窗口(1)|垂直窗口(2)|水平窗口(3)",
         "调阅历史图|查询车务终端状态|查询红外线位置|列车详细数据",
         "车站间隔时分|车站运行时分|径路管理|用户管理|参数设置",
-        "系统信息窗||满屏显示|放大|缩小||显示上行方向|显示下行方向|显示上下行方向||显示客车|显示货车|显示客货车||站场图~F10|郑南台示例|图形窗口||自动接受车站报点||分界口客车晚点情况|区段站货车晚点情况|显示侧线通过|显示待避波浪线|显示f或F开头的列车|显示错误标志|显示不可调整标志|显示冲突|显示反向行车||单点调整|多点调整|显示工具条",
+        "系统信息窗||满屏显示|放大|缩小||显示上行方向|显示下行方向|显示上下行方向||显示客车|显示货车|显示客货车||站场图~F10|图形窗口||自动接受车站报点||分界口客车晚点情况|区段站货车晚点情况|显示侧线通过|显示待避波浪线|显示f或F开头的列车|显示错误标志|显示不可调整标志|显示冲突|显示反向行车||单点调整|多点调整|显示工具条",
         "关于 DMIS"
     };
     private static final int[] WIDTH = {147, 142, 171, 216, 178, 169, 167, 139, 201, 126};
-    private static final String[] YARD = {"区间选择", "车站选择", "视图", "文字选项", "导航控制", "特权命令"};
-    private static final String[] YBODY = {
-        SECTION,
-        "",
-        "工具条|回放控制~F5|系统报警窗||显示网格||查询列车~F4",
-        "还原车次窗~Alt 0|放大车次窗~Alt +|缩小车次窗~Alt -||文字显示控制~F6",
-        "初始车站|下一车站|前一车站|终端车站",
-        "退出系统||0: 区段画面"
-    };
     private static final String TRAIN =
             "调整|不避让调整|修改计划参数|停运>|继续画线||到开变通过~F9||运输信息|早晚点统计>|区间/机外停车>|变换列车径路||改车次|改戴帽车次|变换折返车次|改股道||甩挂作业|牵引/附挂机车|机车号位置>||列车属性||删除列车~Del|邻台拒绝||列车速报|甩挂作业管理|列车编组||调整";
     private final DispatchDesk d;
@@ -70,11 +61,6 @@ final class DeskMenus {
         p.captionButton(d.w - 21, 25, 2, null);
     }
 
-    void yards() {
-        p.fill(0, 0, d.w, 21, FACE);
-        for (int i = 0; i < YARD.length; i++) item(i, YARD[i], i * 64 + 2, 0, 64);
-    }
-
     void item(int i, String s, int x, int y, int w) {
         if (i == current || p.hover(x, y, w, 20) && !d.forms.open())
             p.bevel(x, y, w, 20, i == current);
@@ -83,16 +69,7 @@ final class DeskMenus {
     }
 
     private void barOpen(int i) {
-        if (d.stations) {
-            if (i == 1) open(i, i * 64 + 2, 20, 152, Territory.NAMES);
-            else open(i, i * 64 + 2, 20, i == 0 ? 213 : 152, YBODY[i]);
-        } else
-            open(
-                    i,
-                    POS[i],
-                    42,
-                    WIDTH[i],
-                    d.book.online() ? BODY[i].replace("|郑南台示例", "") : BODY[i]);
+        open(i, POS[i], 42, WIDTH[i], BODY[i]);
     }
 
     private void open(int i, int x, int y, int width, String s) {
@@ -143,16 +120,16 @@ final class DeskMenus {
         if (!active()) return false;
         if (sub != null && sub.select() || main.select()) return true;
         boolean wasBar =
-                current >= 0 && p.my >= (d.stations ? 0 : 22) && p.my < (d.stations ? 20 : 42);
+                current >= 0 && p.my >= 22 && p.my < 42;
         close();
         return !wasBar;
     }
 
     void move() {
         if (current >= 0) {
-            int y = d.stations ? 0 : 22;
+            int y = 22;
             if (p.my >= y && p.my < y + 20) {
-                int[] points = d.stations ? new int[] {2, 66, 130, 194, 258, 322, 386} : POS;
+                int[] points = POS;
                 for (int i = 0; i < points.length - 1; i++)
                     if (p.mx >= points[i] && p.mx < points[i + 1] && i != current) {
                         barOpen(i);
@@ -169,7 +146,6 @@ final class DeskMenus {
     }
 
     private boolean checked(String name) {
-        if (d.stations) return d.territory.checked(name);
         return switch (name) {
             case "显示上行方向", "显示下行方向", "显示上下行方向" ->
                     name.equals("显示" + Graph.FILTERS[d.chart.direction] + "方向");

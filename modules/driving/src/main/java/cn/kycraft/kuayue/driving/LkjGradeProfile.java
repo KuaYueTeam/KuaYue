@@ -22,8 +22,18 @@ public final class LkjGradeProfile {
     private final int[] groups;
 
     public LkjGradeProfile(List<Segment> segments) {
+        this(segments, MAX_SEGMENTS);
+    }
+
+    // A compiled route may exceed the sparse wire format. Its exact work is still needed
+    // both for the head and for the sampled envelope.
+    static LkjGradeProfile compiled(List<Segment> segments) {
+        return new LkjGradeProfile(segments, Integer.MAX_VALUE);
+    }
+
+    private LkjGradeProfile(List<Segment> segments, int bound) {
         this.segments = List.copyOf(segments);
-        if (segments.size() > MAX_SEGMENTS) throw new IllegalArgumentException("too many grade segments");
+        if (segments.size() > bound) throw new IllegalArgumentException("too many grade segments");
         work = new double[segments.size() + 1];
         groups = new int[segments.size()];
         for (int i = 0; i < segments.size(); i++) {

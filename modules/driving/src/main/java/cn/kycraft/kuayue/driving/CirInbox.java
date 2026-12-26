@@ -67,7 +67,12 @@ public final class CirInbox {
                                                     && (e.signed || e.document.advice()))
                             .findFirst()
                             .orElse(null);
-            if (replace == null) return false;
+            if (replace == null) {
+                // The current page can be replaced as a last resort once a new message is accepted.
+                replace = current();
+                if (replace == null || !replace.signed && !replace.document.advice()) return false;
+                close();
+            }
             history.remove(replace);
         }
         history.addFirst(new Entry(doc));
@@ -149,6 +154,10 @@ public final class CirInbox {
     void turn(int delta) {
         var e = current();
         if (e != null) e.bookmark = offset = Math.clamp(offset + delta, 0, (body(e).size() - 1) / LINES);
+    }
+
+    String context() {
+        return selected + "/" + offset + "/" + isSigned();
     }
 
     boolean isSigned() {

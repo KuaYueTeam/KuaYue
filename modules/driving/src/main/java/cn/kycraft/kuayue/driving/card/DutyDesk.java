@@ -183,7 +183,8 @@ public final class DutyDesk {
         loadBook();
         var data = compiled(directory);
         var initial = source(data, duty);
-        // Include all future alternatives. The host will clip them to its chosen pieces.
+        // Include possible station changes and future alternatives. The LKJ clips notices
+        // to the actual path. Compiled connections always enter in the target direction.
         var reachable = new LinkedHashMap<UUID, LkjData.Route>();
         var todo = new ArrayDeque<UUID>();
         todo.add(initial.id());
@@ -192,6 +193,7 @@ public final class DutyDesk {
             if (reachable.containsKey(id)) continue;
             var route = data.route(id).orElseThrow();
             reachable.put(id, route);
+            data.pairedEntry(route).ifPresent(todo::add);
             for (var c : route.connections())
                 for (var choice : c.choices()) todo.add(choice.routeId());
             for (var c : route.combinations()) todo.add(c.routeId());
@@ -212,15 +214,10 @@ public final class DutyDesk {
                 entries.add(new DutyCard.Entry(null, "", n));
                 continue;
             }
-            var candidates =
-                    reachable.values().stream()
-                            .filter(
-                                    r ->
-                                            r.lineId().equals(line)
-                                                    && LkjNotices.applies(n, r.lineDirection()))
-                            .toList();
-            if (candidates.isEmpty()) continue;
-            entries.add(new DutyCard.Entry(line, candidates.getFirst().lineName(), n));
+            reachable.values().stream()
+                    .filter(r -> r.lineId().equals(line)
+                            && LkjNotices.matches(data, r, n, r.direction().sign()))
+                    .findFirst().ifPresent(r -> entries.add(new DutyCard.Entry(line, r.lineName(), n)));
         }
         return new DutyCard(UUID.randomUUID(), duty, entries);
     }

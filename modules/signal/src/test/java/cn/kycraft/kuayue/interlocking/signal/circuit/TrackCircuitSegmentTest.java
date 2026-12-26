@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.interlocking.signal.circuit;
 import org.junit.jupiter.api.Test;
 import cn.kycraft.lattice.create.content.train.event.RailContactOwner;
 
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,6 +17,27 @@ class TrackCircuitSegmentTest {
 
     private static final UUID TRAIN_A = UUID.randomUUID();
     private static final UUID TRAIN_B = UUID.randomUUID();
+
+    @Test
+    void abnormalInputDropsRelayWithoutInventingAnOwnerOrRestoringOldCodes() {
+        var segment = new TrackCircuitSegment(UUID.randomUUID());
+        segment.codes(Map.of("上行", "L"));
+        assertFalse(segment.hasOccupied());
+        segment.markAbnormal();
+        assertTrue(segment.hasOccupied());
+        assertTrue(segment.isAbnormal());
+        assertTrue(segment.getOwners().isEmpty());
+        assertTrue(segment.codes().isEmpty());
+        segment.occupy(RailContactOwner.create(TRAIN_A));
+        segment.codes(Map.of("下行", "U"));
+        assertTrue(segment.hasOccupied());
+        assertTrue(segment.isAbnormal());
+        assertEquals(1, segment.getOwners().size());
+        segment.onEarlyGlobalTick();
+        assertFalse(segment.isAbnormal());
+        assertFalse(segment.hasOccupied());
+        assertTrue(segment.codes().isEmpty());
+    }
 
     @Test
     void severalTrainsCanOccupyOneSegment() {

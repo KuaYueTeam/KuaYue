@@ -111,7 +111,23 @@ record RelayRackSync(BlockPos origin, Direction front, UUID rack, Delta delta)
                                     b.readUUID(),
                                     Delta.read(b)));
 
+    record RequestFace(BlockPos pos) implements CustomPacketPayload {
+        static final Type<RequestFace> TYPE = new Type<>(RelayEquipment.id("relay_face_request"));
+        public Type<RequestFace> type() { return TYPE; }
+    }
+
     static void register(RegisterPayloadHandlersEvent e) {
+        e.registrar("1").playToServer(RequestFace.TYPE, StreamCodec.of(
+                (b, msg) -> b.writeBlockPos(msg.pos), b -> new RequestFace(b.readBlockPos())),
+                (msg, ctx) -> ctx.enqueueWork(() -> {
+                    if (!(ctx.player() instanceof ServerPlayer player)) return;
+                    var level = player.serverLevel();
+                    var chunk = new ChunkPos(msg.pos);
+                    if (!level.hasChunkAt(msg.pos)
+                            || !level.getChunkSource().chunkMap.getPlayers(chunk, false).contains(player)) return;
+                    if (level.getBlockEntity(msg.pos) instanceof RelayTile tile)
+                        player.connection.send(net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(tile));
+                }));
         e.registrar("1").playToClient(TYPE, CODEC, (r, c) -> r.apply(c.player().level()));
     }
 

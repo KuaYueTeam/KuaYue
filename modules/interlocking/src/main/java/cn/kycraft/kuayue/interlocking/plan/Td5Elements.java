@@ -473,15 +473,6 @@ final class Td5Elements {
                     };
             if (!names.add(label)) throw new Limit("股道标识重复 " + label);
             var legs = s.path();
-            if (legs.isEmpty()
-                    && s.pins().size() == 2
-                    && s.pins().getFirst().edge().equals(s.pins().getLast().edge()))
-                legs =
-                        List.of(
-                                new Leg(
-                                        s.pins().getFirst().edge(),
-                                        s.pins().getFirst().at(),
-                                        s.pins().getLast().at()));
             var stock =
                     new Stock(
                             label,
@@ -647,6 +638,26 @@ final class Td5Elements {
             String source = "block/" + gateId;
             String gateName = p.names.getOrDefault(gateId, p.plan.devices.get(gateId).title());
             double cx = (idx + 0.5) * slotWidth;
+            if (kind.direction()) {
+                labels.add(new Label(p.plan.signals.get(gateId).withDirection(gateName)
+                        + " 自动闭塞", new XY(cx, y - 1.35), 7));
+                if (kind == BlockKind.REVERSE) {
+                    maintained(source, "YGFA", gateName + " 允许改方", new XY(cx - 3, y), GREEN, 5.8);
+                    labels.add(new Label("允改", new XY(cx - 3, y - .72), 6));
+                }
+                maintained(source, "ZFZA", gateName + " 总辅助", new XY(cx - 1.9, y), RED, 5.8);
+                labels.add(new Label("总辅", new XY(cx - 1.9, y - .72), 6));
+                button(source, "JFA", gateName + " 接车辅助", new XY(cx - .8, y), YELLOW, 5.8);
+                labels.add(new Label("接辅", new XY(cx - .8, y - .72), 6));
+                button(source, "FFA", gateName + " 发车辅助", new XY(cx + .3, y), GREEN, 5.8);
+                labels.add(new Label("发辅", new XY(cx + .3, y - .72), 6));
+                lamp(source, "JQD", gateName + " 接车方向", new XY(cx + 1.35, y), YELLOW, 4);
+                lamp(source, "FQD", gateName + " 发车方向", new XY(cx + 2.05, y), GREEN, 4);
+                lamp(source, "JQD_R", gateName + " 监督区间", new XY(cx + 2.75, y), RED, 4);
+                lamp(source, "FZD", gateName + " 辅助办理", new XY(cx + 3.45, y), WHITE, 4);
+                idx++;
+                continue;
+            }
             labels.add(
                     new Label(
                             p.plan.signals.get(gateId).withDirection(gateName)

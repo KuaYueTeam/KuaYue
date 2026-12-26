@@ -9,6 +9,7 @@ import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.design.LogicGraph;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
+import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 
 import net.minecraft.world.phys.Vec3;
 
@@ -290,5 +291,36 @@ class Phase0RegressionTest {
         assertTrue(
                 crossedCut,
                 () -> "Expected block way C1 -> C2 across flipped cut: " + cutPlan.ways.values());
+    }
+
+    @Test
+    void oppositeDivisionSignalsRegisterTheirSheetOnlyOncePerCut() {
+        var line = UUID.randomUUID();
+        var a = SurveyFixtures.document(line);
+        var b = SurveyFixtures.document(line);
+        var left = SurveyFixtures.rail("m", 0, 100, "a", "cut", 0, 100);
+        var right = SurveyFixtures.rail("m", 100, 200, "cut", "b", 100, 200);
+        var division = SignalConfiguration.Preset.PASSING.configuration().withDivision(true);
+        var back = new Gate(right.point(100), false, SignalKind.BLOCK, UUID.randomUUID(), "反", division);
+        var front = new Gate(right.point(100), true, SignalKind.BLOCK, UUID.randomUUID(), "正", division);
+        var start = new Gate(left.point(20), true, SignalKind.BLOCK, UUID.randomUUID(), "始");
+        var end = new Gate(right.point(180), true, SignalKind.BLOCK, UUID.randomUUID(), "终");
+        a.map = new SurveyRails(List.of(left), List.of(start), List.of(), Set.of(), Map.of(),
+                List.of(left.point(100)));
+        for (var signals : List.of(List.of(front, back, end), List.of(back, front, end))) {
+            b.map = new SurveyRails(List.of(right), signals, Set.of());
+            for (var docs : List.of(List.of(a, b), List.of(b, a))) {
+                var plan = InterlockingPlan.build(docs, null);
+                assertEquals(4, plan.signals.size());
+                var matching = plan.ways.values().stream().filter(w -> w.block()
+                        && plan.signals.get(w.from()).number().equals("始")
+                        && plan.signals.get(w.to()).number().equals("终")).toList();
+                assertEquals(1, matching.size());
+                assertEquals(2, matching.getFirst().spans().size());
+                assertTrue(plan.ways.values().stream().anyMatch(w ->
+                        plan.signals.get(w.from()).number().equals("正")
+                                && plan.signals.get(w.to()).number().equals("终")));
+            }
+        }
     }
 }

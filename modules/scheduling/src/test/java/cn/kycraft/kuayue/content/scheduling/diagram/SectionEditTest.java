@@ -130,7 +130,7 @@ class SectionEditTest {
     @Test
     void crossMidnightShiftsServiceDayWeekdayAndExceptionsTogether() {
         var t =
-                train("K1", DAY - 10, THROUGH)
+                train("K1", DAY_SECONDS - 10, THROUGH)
                         .withFixed(new Fixed(7, 1 << 3, Map.of(7, false, 9, true)));
         var result = TrainPlanner.plan("图", line(), new Job("2026-12-31", RULES, List.of(t)));
         var run = result.runs().getFirst();
@@ -227,7 +227,7 @@ class SectionEditTest {
 
     @Test
     void datedSuspensionsFollowDepartureAcrossMidnight() {
-        var t = train("K1", DAY - 10, THROUGH).withDays(List.of(0, 3));
+        var t = train("K1", DAY_SECONDS - 10, THROUGH).withDays(List.of(0, 3));
         var job = new Job("2026-12-31", RULES, List.of(t));
         var result = TrainPlanner.plan("图", line(), job.suspend(job.entries().getLast()));
         var move = new SectionEdit(result, result.runs().getFirst(), 0, false).drag(120, false);

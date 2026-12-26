@@ -158,7 +158,22 @@ public final class SignalInsulatorCoexistenceGameTest {
                             marker.configuration().columns().getFirst().codes().equals("B A"),
                             "lunar white above blue");
                     var edited = SignalConfiguration.Preset.SHUNT.templates.get(1).layout();
+                    marker.levels(java.util.Map.of("A", 100));
                     style.apply(edited);
+                    site.require(marker.levels().getOrDefault("A", 0) == 100, "mast edit extinguished signal");
+                    var saved = new net.minecraft.nbt.CompoundTag();
+                    var palette = new com.simibubi.create.content.trains.graph.DimensionPalette();
+                    marker.write(saved, site.level.registryAccess(), palette);
+                    saved.getCompound("Installation").putString("Columns", "damaged");
+                    var restored = new ShuntSignal();
+                    restored.read(saved, site.level.registryAccess(), false, palette);
+                    site.require(!restored.installationValid(), "corrupt layout accepted");
+                    var roundTrip = new net.minecraft.nbt.CompoundTag();
+                    restored.write(roundTrip, site.level.registryAccess(), palette);
+                    site.require(saved.get("Installation").equals(roundTrip.get("Installation")),
+                            "stored layout replaced before repair");
+                    restored.configuration(edited);
+                    site.require(restored.installationValid(), "manual repair failed");
                     var map = CreateSurveyRails.capture(site.target(key).determineGraphLocation());
                     var numbered = SurveySignalNumbers.rename(map, marker.id, "D1");
                     var gate =

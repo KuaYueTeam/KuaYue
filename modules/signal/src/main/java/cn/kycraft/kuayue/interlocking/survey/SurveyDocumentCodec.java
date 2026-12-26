@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyDocument.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
@@ -458,7 +459,7 @@ public final class SurveyDocumentCodec {
 
     public static CompoundTag encode(SurveyDocument d) {
         var t = new CompoundTag();
-        t.putInt("Version", VERSION);
+        RailwayNbt.stamp(t, VERSION);
         uuid(t, "SheetId", d.id);
         uuid(t, "StationId", d.station);
         if (!d.name.isEmpty()) t.putString("Name", d.name);
@@ -497,10 +498,9 @@ public final class SurveyDocumentCodec {
     }
 
     public static SurveyDocument decode(CompoundTag t) {
-        int version = t.getInt("Version");
-        if (version != VERSION)
+        if (!RailwayNbt.isVersion(t, VERSION))
             throw new IllegalArgumentException(
-                    "Unsupported survey document version " + version);
+                    "Unsupported survey document version " + t.get("SchemaVersion"));
         var d = new SurveyDocument();
         d.id = uuid(t, "SheetId");
         d.station = uuid(t, "StationId");

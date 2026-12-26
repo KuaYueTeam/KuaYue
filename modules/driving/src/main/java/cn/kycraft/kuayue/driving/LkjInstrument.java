@@ -91,7 +91,9 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     public void connect(Context context) {
         this.context = context;
-        state.display.connect(host(), context.location(), id);
+        var target = host();
+        if (state.watching()) state.display.connect(target, context.location(), id);
+        else if (target != null) target.locateDisplay(context.location(), id);
     }
 
     private LkjMonitorHost host() {
@@ -141,7 +143,7 @@ public final class LkjInstrument implements InstrumentRuntime {
                 + "/"
                 + m.choosingFiles()
                 + "/"
-                + m.focus();
+                + m.focus() + "/" + session.maintenance.offset() + "/" + m.cursor();
     }
 
     public void action(ServerPlayer player, String action, int value) {
@@ -164,6 +166,7 @@ public final class LkjInstrument implements InstrumentRuntime {
             }
             try {
                 UUID id = UUID.fromString(action.substring(9));
+                if (id.equals(state.displayHostId) || session.maintenance.busy()) return;
                 var manager = manager();
                 if (manager == null) return;
                 var system = manager.getSystem(MonitorModule.DEVICE);
@@ -175,6 +178,14 @@ public final class LkjInstrument implements InstrumentRuntime {
                     }
                     var old = host();
                     if (old != null) old.unbindDisplay(deviceId());
+                    session.maintenance.unbound();
+                    session.panels.open(LkjPanels.Page.NONE);
+                    session.page = LkjSession.Page.MAIN;
+                    session.duty = null;
+                    session.draft = new LkjSettings();
+                    session.focus = 0;
+                    session.selecting = session.invalid = false;
+                    session.epoch++;
                     state.displayHostId = id;
                     state.display.close();
                     connect(context);
@@ -190,12 +201,6 @@ public final class LkjInstrument implements InstrumentRuntime {
                 session.panels.notice("主机离线");
                 return;
             }
-            session.maintenance.operationError(() -> maintenanceError(host));
-            session.maintenance.target(
-                    () ->
-                            host.online()
-                                    && context != null
-                                    && Objects.equals(state.displayHostId, host.id()));
             session.maintenance.action(
                     action,
                     value,
@@ -255,6 +260,12 @@ public final class LkjInstrument implements InstrumentRuntime {
                 && !session.panels.active()
                 && session.page == LkjSession.Page.MAIN) {
             openMaintenance(player);
+            return;
+        }
+        if (session.panels.page() == LkjPanels.Page.MAINTENANCE && action.equals("confirm")
+                && !session.panels.messageVisible()) {
+            request(LkjHostEvents.Action.MAINTENANCE, 0,
+                    session.panels.view().values().subList(0, LkjPerformance.SIZE));
             return;
         }
         if (action.equals("activate")) {
@@ -323,7 +334,12 @@ public final class LkjInstrument implements InstrumentRuntime {
         else if (action.equals("focus")) session.focus(value);
         else {
             session.speed = observedSpeed();
+            var previous = session.panels.page();
             session.key(action, monitoringState());
+            var page = session.panels.page();
+            if (host != null && page != previous
+                    && (page == LkjPanels.Page.MAINTENANCE || page == LkjPanels.Page.MAINTENANCE_QUERY))
+                session.panels.loadMaintenance(host.maintenanceFields());
             if (session.page != LkjSession.Page.SETTINGS) session.duty = null;
             if (session.panels.view().page() == LkjPanels.Page.SYSTEM_FILES)
                 openMaintenance(player);
@@ -332,6 +348,7 @@ public final class LkjInstrument implements InstrumentRuntime {
 
     private String maintenanceError(LkjMonitorHost host) {
         if (host == null) return "未绑定可用主机";
+        if (!host.storageAvailable()) return "主机数据格式错误，原件已保留";
         String error = host.deviceError(deviceId());
         if (!error.isEmpty()) return error;
         if (!host.hasAuthority(deviceId())) return "屏显未绑定或无操作权";
@@ -352,15 +369,50 @@ public final class LkjInstrument implements InstrumentRuntime {
         session.maintenance.operationError(() -> maintenanceError(host));
         session.maintenance.target(
                 () ->
-                        host.online()
+                        host.online() && host == host()
                                 && context != null
                                 && Objects.equals(state.displayHostId, host.id()));
         session.epoch++;
     }
 
+    private final CabScreenSync broadcast = new CabScreenSync();
+    private Observer screen;
+
+    @Override
+    public void worldTick(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos) {
+        broadcast.stationary(level, pos, id, this);
+    }
+
+    CabScreenSync broadcast() {
+        return broadcast;
+    }
+
+    CompoundTag screen(long tick, boolean initialize) {
+        if (initialize || screen == null) screen = new Observer();
+        state.screenVisible = true;
+        return snapshot(screen, tick);
+    }
+
+    void stopScreen() {
+        screen = null;
+        state.screenVisible = false;
+        state.display.release();
+    }
+
     public CompoundTag snapshot(ServerPlayer player) {
-        now = player.level().getGameTime();
+        var observer = observers.computeIfAbsent(player.getUUID(), key -> new Observer());
+        state.observers = observers.size();
+        return snapshot(observer, player.level().getGameTime());
+    }
+
+    private CompoundTag snapshot(Observer observer, long tick) {
+        now = tick;
+        if (context != null) connect(context);
         state.display.syncNotices(now);
+        if (session.panels.page() == LkjPanels.Page.MAINTENANCE_QUERY) {
+            var target = host();
+            if (target != null) session.panels.loadMaintenance(target.maintenanceFields());
+        }
         var view =
                 LkjDisplayData.View.of(
                         monitoringState(), session, context != null, observedSpeed());
@@ -371,7 +423,6 @@ public final class LkjInstrument implements InstrumentRuntime {
                         state.display.route().withCorrection(state.display.correction(now)),
                         session.maintenance.view(),
                         state.display.history());
-        var observer = observers.computeIfAbsent(player.getUUID(), key -> new Observer());
         var hosts =
                 context == null
                         ? List.<UUID>of()
@@ -420,21 +471,34 @@ public final class LkjInstrument implements InstrumentRuntime {
         return data;
     }
 
+    private final Set<UUID> operators = new HashSet<>();
+
     public void observe(ServerPlayer player) {
-        state.observers++;
+        operators.add(player.getUUID());
         observers.put(player.getUUID(), new Observer());
+        state.observers = observers.size();
+        if (context != null) connect(context);
     }
 
     public void releaseObserver(ServerPlayer player) {
+        releaseReadOnly(player);
+        if (operators.remove(player.getUUID()) && operators.isEmpty()) session.maintenance.observersClosed();
+    }
+
+    @Override
+    public void releaseReadOnly(ServerPlayer player) {
         observers.remove(player.getUUID());
-        if (state.observers > 0) state.observers--;
-        if (state.observers == 0) {
-            state.display.release();
-            session.maintenance.observersClosed();
-        }
+        state.observers = observers.size();
+        state.display.release();
     }
 
     public void close() {
+        observers.clear();
+        operators.clear();
+        state.observers = 0;
+        state.screenVisible = false;
+        broadcast.clear();
+        screen = null;
         state.display.close();
         session.maintenance.observersClosed();
         context = null;
@@ -449,8 +513,10 @@ public final class LkjInstrument implements InstrumentRuntime {
     public Status status() {
         var host = host();
         return host == null
-                ? Status.offline()
-                : new Status(Lamp.READY, host.displayStatus(), Long.MIN_VALUE);
+                ? new Status(Lamp.FAULT, "未接通监控主机", Long.MIN_VALUE)
+                : new Status(host.status() == LkjMonitorHost.Status.FAULT
+                        || host.status() == LkjMonitorHost.Status.INPUT_UNAVAILABLE ? Lamp.FAULT : Lamp.READY,
+                        host.displayStatus(), Long.MIN_VALUE);
     }
     @Override public void refresh(Context context) { connect(context); }
 

@@ -60,8 +60,10 @@ public final class MountedCabDevices implements CarriageDeviceSystem {
             var layout = (DeviceContainer) state.getBlock();
             var inventory = layout.inventory();
             inventory.read(deviceRoot(root, layout), level.registryAccess());
-            if (inventory.entries().stream()
-                    .anyMatch(e -> e.id().equals(id) && e.data().equals(value))) return;
+            var item = inventory.entries().stream()
+                    .filter(e -> e.slot() == slot && e.id().equals(id) && e.type() == type)
+                    .findFirst().orElseThrow(() -> new IllegalStateException("设备已移位"));
+            if (item.data().equals(value)) return;
             inventory.state(id, value);
             inventory.write(deviceRoot(root, layout), level.registryAccess());
             writer.accept(root);
@@ -139,7 +141,7 @@ public final class MountedCabDevices implements CarriageDeviceSystem {
     }
 
     public static void invalidate(CarriageDeviceManager manager) {
-        if (manager != null) TYPE.get(manager).cached = null;
+        if (manager != null) TYPE.get(manager).suspended();
     }
 
     public static Observation observe(CarriageDeviceManager manager, Level level) {
@@ -163,6 +165,8 @@ public final class MountedCabDevices implements CarriageDeviceSystem {
                         .filter(c -> c.carriage() == carriage)
                         .findFirst();
         if (physical.isEmpty()) {
+            var hidden = new HashSet<BlockPos>();
+            var owners = new LinkedHashMap<BlockPos, CarriageContraptionEntity>();
             carriage.forEachPresentEntity(
                     entity -> {
                         if (entity.isRemoved() || entity.getContraption() == null) return;
@@ -178,46 +182,47 @@ public final class MountedCabDevices implements CarriageDeviceSystem {
                             positionsByEntity.put(entity, scan);
                         }
                         for (var pos : scan.positions()) {
-                            var info = blocks.get(pos);
-                            if (info == null
-                                    || !(info.state().getBlock() instanceof DeviceContainer layout))
-                                continue;
-                            if (isConsole(layout)) identity(entity, pos);
-                            Supplier<CompoundTag> read =
-                                    () -> {
-                                        var current = entity.getContraption().getBlocks().get(pos);
-                                        return current.nbt() == null
-                                                ? new CompoundTag()
-                                                : current.nbt().copy();
-                                    };
-                            Consumer<CompoundTag> write =
-                                    tag -> {
-                                        var current = entity.getContraption().getBlocks().get(pos);
-                                        if (current != null
-                                                && current.state().getBlock()
-                                                        == info.state().getBlock())
-                                            entity.getContraption()
-                                                    .getBlocks()
-                                                    .put(
-                                                            pos,
-                                                            new StructureBlockInfo(
-                                                                    pos,
-                                                                    current.state(),
-                                                                    tag.copy()));
-                                    };
-                            enumerate(
-                                    found,
-                                    seenIds,
-                                    carriageId,
-                                    pos,
-                                    info.state(),
-                                    entity,
-                                    carriage,
-                                    level,
-                                    read,
-                                    write);
+                            if (!(entity.getContraption() instanceof CarriageContraption cc)
+                                    || !cc.isHiddenInPortal(pos)) owners.putIfAbsent(pos, entity);
+                            else hidden.add(pos);
                         }
                     });
+            if (!owners.keySet().containsAll(hidden)) observed[0] = false;
+            for (var owner : owners.entrySet()) {
+                var pos = owner.getKey();
+                var entity = owner.getValue();
+                var info = entity.getContraption().getBlocks().get(pos);
+                if (info == null
+                        || !(info.state().getBlock() instanceof DeviceContainer layout))
+                    continue;
+                if (isConsole(layout)) identity(entity, pos);
+                Supplier<CompoundTag> read =
+                        () -> {
+                            var current = entity.getContraption().getBlocks().get(pos);
+                            return current.nbt() == null
+                                    ? new CompoundTag()
+                                    : current.nbt().copy();
+                        };
+                Consumer<CompoundTag> write =
+                        tag -> {
+                            var current = entity.getContraption().getBlocks().get(pos);
+                            if (current == null || current.state().getBlock() != info.state().getBlock())
+                                throw new IllegalStateException("设备容器已移除");
+                            entity.getContraption().getBlocks().put(pos,
+                                    new StructureBlockInfo(pos, current.state(), tag.copy()));
+                        };
+                enumerate(
+                        found,
+                        seenIds,
+                        carriageId,
+                        pos,
+                        info.state(),
+                        entity,
+                        carriage,
+                        level,
+                        read,
+                        write);
+            }
         } else {
             // External carriers hold real world blocks whose chunks may unload independently.
             // Keep observed=false so reconcile never wipes devices from an unloaded chunk;
@@ -293,6 +298,7 @@ public final class MountedCabDevices implements CarriageDeviceSystem {
         var layout = (DeviceContainer) state.getBlock();
         var root = read.get();
         if (isConsole(layout)) {
+            if (found.containsKey(new SlotKey(carriageId, pos, -1))) return;
             var id = root.getUUID("DeviceId");
             if (!seenIds.add(id)) {
                 id = UUID.randomUUID();
@@ -322,6 +328,7 @@ public final class MountedCabDevices implements CarriageDeviceSystem {
         inventory.read(deviceRoot(root, layout), level.registryAccess());
         boolean reissued = false;
         for (var item : inventory.entries()) {
+            if (found.containsKey(new SlotKey(carriageId, pos, item.slot()))) continue;
             var vehicleType = item.type();
             if (cn.kycraft.lattice.create.registration.train.TrainDeviceReg.find(vehicleType)
                     == null) continue;
