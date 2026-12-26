@@ -91,12 +91,12 @@ KuaYue（跨越）是一个基于 Minecraft 1.21.1 与 NeoForge 的中国铁路�
 | Create 构建基线 | `6.0.10-280` | `gradle.properties` 的 `create_version` |
 | Create 最低兼容范围 | `[6.0.10,)` | `gradle.properties` 的 `create_version_range` |
 | Lattice | `1.0.0` | `gradle.properties` 的 `latticeVersion` |
-| LDLib2 | `2.2.1` | `gradle.properties` 的 `ldlib2_version` |
+| LDLib2 构建版本 / 最低运行版本 | `2.2.52` / `2.2.19` | `gradle.properties` 的 `ldlib2_version` / `ldlib2_min_version` |
 | Ponder / Flywheel / Registrate | `1.0.82` / `1.0.6` / `MC1.21-1.3.0+67` | `gradle.properties` |
 
 说明：
 
-- **构建基线**（`neo_version`、`create_version`）是本地编译和测试使用的版本；**最低兼容范围**（`neo_version_range`、`create_version_range`）是发布到 mod 元数据里的声明范围。
+- **构建基线**（`neo_version`、`create_version`、`ldlib2_version`）是本地编译和测试使用的版本；**最低兼容范围**（`neo_version_range`、`create_version_range`、`ldlib2_min_version`）是发布到 mod 元数据里的声明范围。LDLib2 的两个值分别维护，最低版本须保留实际使用的 API。
 - 这些版本范围是根据 KuaYue 实际使用的 API 及加载器行为核对得出的。**不要为了让本地环境跑通或顺手升级而修改版本范围或构建基线**；确需调整时，请在 PR 中附上 API 最早出现版本或行为变化的证据。
 - 车包依赖基线独立于 mod 元数据范围，见上一节。
 

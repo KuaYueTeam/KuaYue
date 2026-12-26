@@ -91,12 +91,12 @@ The values below are governed by files in the repository; when updating them, ch
 | Create build baseline | `6.0.10-280` | `create_version` in `gradle.properties` |
 | Create minimum compatible range | `[6.0.10,)` | `create_version_range` in `gradle.properties` |
 | Lattice | `1.0.0` | `latticeVersion` in `gradle.properties` |
-| LDLib2 | `2.2.1` | `ldlib2_version` in `gradle.properties` |
+| LDLib2 build / minimum runtime version | `2.2.52` / `2.2.19` | `ldlib2_version` / `ldlib2_min_version` in `gradle.properties` |
 | Ponder / Flywheel / Registrate | `1.0.82` / `1.0.6` / `MC1.21-1.3.0+67` | `gradle.properties` |
 
 Notes:
 
-- **Build baselines** (`neo_version`, `create_version`) are the versions used for local compilation and testing; **minimum compatible ranges** (`neo_version_range`, `create_version_range`) are the ranges declared in the published mod metadata. They are not the same thing.
+- **Build baselines** (`neo_version`, `create_version`, `ldlib2_version`) are the versions used for local compilation and testing; **minimum compatible ranges** (`neo_version_range`, `create_version_range`, `ldlib2_min_version`) are the ranges declared in the published mod metadata. LDLib2 keeps separate build and minimum versions, and the minimum must retain every API the mod uses.
 - These version ranges are derived from the APIs KuaYue actually uses and loader behavior. **Do not change version ranges or build baselines just to make your local environment work or to upgrade casually.** If a change is genuinely needed, include evidence for the earliest version where the API appeared or for the behavior change in your PR.
 - Train pack dependency baselines are independent of mod metadata ranges; see the previous section.
 
