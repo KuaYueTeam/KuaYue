@@ -8,6 +8,8 @@ import cn.kycraft.kuayue.mixins.CarriageBogeyAccessor;
 import cn.kycraft.kuayue.mixins.CarriageContraptionAccessor;
 import cn.kycraft.kuayue.mixins.ContraptionAccessor;
 import cn.kycraft.kuayue.mixins.TrainAccessor;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceProvider;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.contraptions.StructureTransform;
@@ -39,8 +41,11 @@ import org.slf4j.Logger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -63,6 +68,120 @@ public final class TrainConsistOperations {
             return false;
         }
         return !(carriageIndex == train.carriages.size() - 1 && !isLeading);
+    }
+
+    /**
+     * Checks whether two trains have identical effective ownership across all carriages and may
+     * auto-couple without explicit cross-owner approval.
+     *
+     * <p>Returns {@code true} only when both trains are entirely unowned or every carriage in both
+     * trains belongs to the same owner UUID. Mixed-owner or owned-plus-unowned pairs return
+     * {@code false}.
+     */
+    public static boolean haveCompatibleOwners(@Nullable Train trainA, @Nullable Train trainB) {
+        if (trainA == null || trainB == null) {
+            return false;
+        }
+        return haveCompatibleOwners(
+                trainA.owner, CouplingDeviceSystem.get(trainA), trainA.carriages.size(),
+                trainB.owner, CouplingDeviceSystem.get(trainB), trainB.carriages.size()
+        );
+    }
+
+    /**
+     * Pure ownership compatibility check using train owners and optional per-carriage coupling data.
+     */
+    public static boolean haveCompatibleOwners(
+            @Nullable UUID ownerA,
+            @Nullable CouplingDeviceSystem dataA,
+            @Nullable UUID ownerB,
+            @Nullable CouplingDeviceSystem dataB
+    ) {
+        return haveCompatibleOwners(ownerA, dataA, -1, ownerB, dataB, -1);
+    }
+
+    private static boolean haveCompatibleOwners(
+            @Nullable UUID ownerA,
+            @Nullable CouplingDeviceSystem dataA,
+            int expectedCountA,
+            @Nullable UUID ownerB,
+            @Nullable CouplingDeviceSystem dataB,
+            int expectedCountB
+    ) {
+        Set<Optional<UUID>> owners = new LinkedHashSet<>();
+        collectEffectiveOwners(ownerA, dataA, expectedCountA, owners);
+        collectEffectiveOwners(ownerB, dataB, expectedCountB, owners);
+        return owners.size() == 1;
+    }
+
+    private static void collectEffectiveOwners(
+            @Nullable UUID trainOwner,
+            @Nullable CouplingDeviceSystem data,
+            int expectedCarriages,
+            Set<Optional<UUID>> out
+    ) {
+        if (data != null && !data.getCarriages().isEmpty()
+                && (expectedCarriages < 0 || data.getCarriages().size() == expectedCarriages)) {
+            for (CarriageAdditionalData carriage : data.getCarriages()) {
+                UUID effective = carriage.hasRecordedOwner() ? carriage.getOwnerId() : trainOwner;
+                out.add(Optional.ofNullable(effective));
+            }
+            return;
+        }
+        out.add(Optional.ofNullable(trainOwner));
+    }
+
+    /**
+     * Resolves the train-level {@link Train#owner} from per-carriage recorded owners.
+     *
+     * <p>When all carriages share a single owner (including all unowned), returns that owner.
+     * For mixed-owner consists, keeps {@code fallbackOwner} if it is still one of the carriage
+     * owners and non-null, otherwise returns the first non-null carriage owner so owned carriages
+     * are never downgraded to an unowned train.
+     */
+    public static @Nullable UUID resolveConsistOwner(
+            @Nullable CouplingDeviceSystem data,
+            @Nullable UUID fallbackOwner
+    ) {
+        if (data == null || data.getCarriages().isEmpty()) {
+            return fallbackOwner;
+        }
+        boolean anyRecorded = false;
+        for (CarriageAdditionalData carriage : data.getCarriages()) {
+            if (carriage.hasRecordedOwner()) {
+                anyRecorded = true;
+                break;
+            }
+        }
+        if (!anyRecorded) {
+            return fallbackOwner;
+        }
+        Set<Optional<UUID>> owners = new LinkedHashSet<>();
+        for (CarriageAdditionalData carriage : data.getCarriages()) {
+            UUID effective = carriage.hasRecordedOwner() ? carriage.getOwnerId() : fallbackOwner;
+            owners.add(Optional.ofNullable(effective));
+        }
+        if (owners.size() == 1) {
+            return owners.iterator().next().orElse(null);
+        }
+        if (fallbackOwner != null && owners.contains(Optional.of(fallbackOwner))) {
+            return fallbackOwner;
+        }
+        for (Optional<UUID> owner : owners) {
+            if (owner.isPresent()) {
+                return owner.get();
+            }
+        }
+        return null;
+    }
+
+    private static void recordMissingOwners(@Nullable CouplingDeviceSystem data, @Nullable UUID trainOwner) {
+        if (data == null) {
+            return;
+        }
+        for (CarriageAdditionalData carriage : data.getCarriages()) {
+            carriage.recordOwnerIfUnset(trainOwner);
+        }
     }
 
     public static ConductorHelper.TrainSortResult sortTrains(
@@ -91,8 +210,45 @@ public final class TrainConsistOperations {
             boolean shouldReverseCarriages,
             @Nullable List<@Nullable StructureTransform> reverseTransforms
     ) {
+        return mergeCouplingDevices(
+                locoId, locoData, null, attachedData, null, false,
+                isLocoHead, shouldReverseCarriages, reverseTransforms
+        );
+    }
+
+    public static boolean mergeCouplingDevices(
+            UUID locoId,
+            @Nullable CouplingDeviceSystem locoData,
+            @Nullable UUID locoOwner,
+            @Nullable CouplingDeviceSystem attachedData,
+            @Nullable UUID attachedOwner,
+            boolean isLocoHead,
+            boolean shouldReverseCarriages,
+            @Nullable List<@Nullable StructureTransform> reverseTransforms
+    ) {
+        return mergeCouplingDevices(
+                locoId, locoData, locoOwner, attachedData, attachedOwner, true,
+                isLocoHead, shouldReverseCarriages, reverseTransforms
+        );
+    }
+
+    private static boolean mergeCouplingDevices(
+            UUID locoId,
+            @Nullable CouplingDeviceSystem locoData,
+            @Nullable UUID locoOwner,
+            @Nullable CouplingDeviceSystem attachedData,
+            @Nullable UUID attachedOwner,
+            boolean recordOwners,
+            boolean isLocoHead,
+            boolean shouldReverseCarriages,
+            @Nullable List<@Nullable StructureTransform> reverseTransforms
+    ) {
         if (locoData == null || attachedData == null) {
             return false;
+        }
+        if (recordOwners) {
+            recordMissingOwners(locoData, locoOwner);
+            recordMissingOwners(attachedData, attachedOwner);
         }
 
         List<CarriageAdditionalData> attachedCarriages = new ArrayList<>(attachedData.getCarriages());
@@ -154,10 +310,15 @@ public final class TrainConsistOperations {
             CarriageBogey bogey = carriage.bogeys.getFirst();
             if (bogey instanceof CarriageBogeyAccessor accessor) {
                 Couple<TravellingPoint> points = accessor.kuayue$getPoints();
-                for (boolean first : Iterate.trueAndFalse) {
-                    points.get(first).reverse(carriage.train.graph);
+                if (points != null) {
+                    for (boolean first : Iterate.trueAndFalse) {
+                        TravellingPoint point = points.get(first);
+                        if (point != null && carriage.train != null && carriage.train.graph != null) {
+                            point.reverse(carriage.train.graph);
+                        }
+                    }
+                    accessor.kuayue$setPoints(Couple.create(points.getSecond(), points.getFirst()));
                 }
-                accessor.kuayue$setPoints(Couple.create(points.getSecond(), points.getFirst()));
                 flipDirectionalBogeyType(accessor);
             }
         } else {
@@ -165,11 +326,16 @@ public final class TrainConsistOperations {
                 CarriageBogey bogey = carriage.bogeys.get(firstBogey);
                 if (bogey instanceof CarriageBogeyAccessor accessor) {
                     Couple<TravellingPoint> points = accessor.kuayue$getPoints();
-                    for (boolean firstPoint : Iterate.trueAndFalse) {
-                        points.get(firstPoint).reverse(carriage.train.graph);
+                    if (points != null) {
+                        for (boolean firstPoint : Iterate.trueAndFalse) {
+                            TravellingPoint point = points.get(firstPoint);
+                            if (point != null && carriage.train != null && carriage.train.graph != null) {
+                                point.reverse(carriage.train.graph);
+                            }
+                        }
+                        accessor.kuayue$setPoints(Couple.create(points.getSecond(), points.getFirst()));
                     }
                     accessor.kuayue$setLeading(!accessor.kuayue$isLeading());
-                    accessor.kuayue$setPoints(Couple.create(points.getSecond(), points.getFirst()));
                     flipDirectionalBogeyType(accessor);
                 }
             }
@@ -278,7 +444,29 @@ public final class TrainConsistOperations {
             boolean shouldReverseCarriages,
             float spacing
     ) {
+        return mergeCreateTrains(loco, attached, isLocoHead, shouldReverseCarriages, spacing, false);
+    }
+
+    /**
+     * Merges {@code attached} into {@code loco} on the server.
+     *
+     * <p>Unless {@code allowCrossOwner} is {@code true}, trains with incompatible owners are
+     * rejected before leaving stations, cancelling navigation, or mutating either consist.
+     * When a merge proceeds, each carriage's original owner is preserved so permissions and
+     * subsequent splits respect per-carriage ownership.
+     */
+    public static boolean mergeCreateTrains(
+            Train loco,
+            Train attached,
+            boolean isLocoHead,
+            boolean shouldReverseCarriages,
+            float spacing,
+            boolean allowCrossOwner
+    ) {
         if (loco == null || attached == null || loco == attached) {
+            return false;
+        }
+        if (!allowCrossOwner && !haveCompatibleOwners(loco, attached)) {
             return false;
         }
         if (loco.getCurrentStation() != null) {
@@ -289,6 +477,13 @@ public final class TrainConsistOperations {
         }
         loco.navigation.cancelNavigation();
         attached.navigation.cancelNavigation();
+
+        UUID priorLocoOwner = loco.owner;
+        UUID priorAttachedOwner = attached.owner;
+        CouplingDeviceSystem locoData = CouplingDeviceSystem.getOrCreate(loco);
+        CouplingDeviceSystem attachedData = CouplingDeviceSystem.get(attached);
+        recordMissingOwners(locoData, priorLocoOwner);
+        recordMissingOwners(attachedData, priorAttachedOwner);
 
         Pair<Float, Float> inelastic = TrainCollisionPhysics.momentumExchange(loco, attached, 0.0f);
 
@@ -338,11 +533,17 @@ public final class TrainConsistOperations {
 
         mergeCouplingDevices(
                 loco.id,
-                CouplingDeviceSystem.getOrCreate(loco),
-                CouplingDeviceSystem.get(attached),
+                locoData,
+                priorLocoOwner,
+                attachedData,
+                priorAttachedOwner,
                 isLocoHead,
                 shouldReverseCarriages,
                 reverseTransforms
+        );
+        loco.owner = resolveConsistOwner(
+                locoData,
+                priorLocoOwner != null ? priorLocoOwner : priorAttachedOwner
         );
         ScheduleHandler.get().handleMerge(
                 loco, attached, isLocoHead, shouldReverseCarriages, oldLocoSize, oldAttachedSize
@@ -380,6 +581,13 @@ public final class TrainConsistOperations {
         loco.navigation.cancelNavigation();
         attached.navigation.cancelNavigation();
 
+        UUID priorLocoOwner = loco.owner;
+        UUID priorAttachedOwner = attached.owner;
+        CouplingDeviceSystem locoData = CouplingDeviceSystem.getOrCreate(loco);
+        CouplingDeviceSystem attachedData = CouplingDeviceSystem.get(attached);
+        recordMissingOwners(locoData, priorLocoOwner);
+        recordMissingOwners(attachedData, priorAttachedOwner);
+
         List<Carriage> attachedCarriages = new ArrayList<>(attached.carriages);
         List<Integer> attachedSpacing = new ArrayList<>(attached.carriageSpacing);
         List<StructureTransform> reverseTransforms = null;
@@ -414,11 +622,17 @@ public final class TrainConsistOperations {
         updateDoubleEnded(loco, attached, shouldReverseCarriages);
         mergeCouplingDevices(
                 loco.id,
-                CouplingDeviceSystem.getOrCreate(loco),
-                CouplingDeviceSystem.get(attached),
+                locoData,
+                priorLocoOwner,
+                attachedData,
+                priorAttachedOwner,
                 isLocoHead,
                 shouldReverseCarriages,
                 reverseTransforms
+        );
+        loco.owner = resolveConsistOwner(
+                locoData,
+                priorLocoOwner != null ? priorLocoOwner : priorAttachedOwner
         );
         manager.removeTrain(attached.id);
         return true;
@@ -453,9 +667,13 @@ public final class TrainConsistOperations {
             accessor.kuayue$setStress(new double[keptSpacing.size()]);
         }
 
+        UUID priorOwner = original.owner;
+        CouplingDeviceSystem originalData = CouplingDeviceSystem.get(original);
+        recordMissingOwners(originalData, priorOwner);
+
         Train newTrain = new Train(
                 newTrainId,
-                original.owner,
+                priorOwner,
                 original.graph,
                 splitCarriages,
                 splitSpacing,
@@ -471,14 +689,17 @@ public final class TrainConsistOperations {
         recomputeDoubleEnded(original);
         recomputeDoubleEnded(newTrain);
 
+        CouplingDeviceSystem splitData = CouplingDeviceSystem.getOrCreate(newTrain);
         divideCouplingDevices(
                 original.id,
                 newTrain.id,
-                CouplingDeviceSystem.get(original),
-                CouplingDeviceSystem.getOrCreate(newTrain),
+                originalData,
+                splitData,
                 splitIndex,
                 !isClientSide
         );
+        original.owner = resolveConsistOwner(originalData, priorOwner);
+        newTrain.owner = resolveConsistOwner(splitData, priorOwner);
         if (!isClientSide) {
             ScheduleHandler.get().handleDivide(original, newTrain, splitIndex);
         }
@@ -555,7 +776,7 @@ public final class TrainConsistOperations {
 
     private static void reindexCarriages(Train train) {
         // This operation writes Carriage.train directly, bypassing the Create setTrain hook.
-        var devices = cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(train);
+        var devices = train instanceof TrainDeviceProvider ? TrainDeviceManager.getManager(train) : null;
         if (devices != null) devices.markConsistDirty();
         for (int i = 0; i < train.carriages.size(); i++) {
             Carriage c = train.carriages.get(i);

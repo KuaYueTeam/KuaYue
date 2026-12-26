@@ -13,6 +13,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblies;
 import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblyChanged;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceProvider;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceRegistry;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystem;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystemType;
@@ -60,7 +61,7 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
     }
 
     public static @Nullable CouplingDeviceSystem get(@Nullable Train train) {
-        if (train == null) {
+        if (train == null || !(train instanceof TrainDeviceProvider)) {
             return null;
         }
         TrainDeviceManager manager = TrainDeviceManager.getManager(train);
@@ -68,7 +69,7 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
     }
 
     public static @Nullable CouplingDeviceSystem getOrCreate(@Nullable Train train) {
-        if (train == null) {
+        if (train == null || !(train instanceof TrainDeviceProvider)) {
             return null;
         }
         TrainDeviceManager manager = TrainDeviceManager.getManager(train);

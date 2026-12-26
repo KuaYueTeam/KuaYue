@@ -143,10 +143,11 @@ public record SocketHit(
                         <= player.blockInteractionRange() + 1
                 && (entity == null
                         ? level.mayInteract(player, fitting.pos())
-                        : CouplingInteractionValidator.hasOperationPermission(
+                        : CouplingInteractionValidator.hasCarriagePermission(
                                 CouplingInteractionValidator.PlayerContext.from(player),
                                 CouplingInteractionValidator.TrainSnapshot.from(
-                                        entity.getCarriage().train)));
+                                        entity.getCarriage().train),
+                                index));
     }
 
     public boolean fits(SocketHit other) {

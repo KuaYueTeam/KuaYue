@@ -1,6 +1,8 @@
 package cn.kycraft.kuayue.coupling.network;
 
+import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
+import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
@@ -18,6 +20,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -67,14 +70,51 @@ public final class CouplingInteractionValidator {
             UUID trainId,
             @Nullable UUID ownerId,
             boolean derailed,
-            int carriageCount
+            int carriageCount,
+            List<Optional<UUID>> carriageOwners
     ) {
+        public TrainSnapshot {
+            carriageOwners = carriageOwners == null ? List.of() : List.copyOf(carriageOwners);
+        }
+
+        public TrainSnapshot(
+                UUID trainId,
+                @Nullable UUID ownerId,
+                boolean derailed,
+                int carriageCount
+        ) {
+            this(trainId, ownerId, derailed, carriageCount, List.of());
+        }
+
+        /**
+         * Returns the effective owner of {@code carriageIndex}, falling back to {@link #ownerId()}
+         * when per-carriage ownership is not populated.
+         */
+        public Optional<UUID> carriageOwner(int carriageIndex) {
+            if (carriageIndex >= 0 && carriageIndex < carriageOwners.size()) {
+                return carriageOwners.get(carriageIndex);
+            }
+            return Optional.ofNullable(ownerId);
+        }
+
         public static TrainSnapshot from(Train train) {
+            CouplingDeviceSystem device = CouplingDeviceSystem.get(train);
+            List<Optional<UUID>> owners = List.of();
+            if (device != null && device.getCarriages().size() == train.carriages.size()
+                    && !train.carriages.isEmpty()) {
+                List<Optional<UUID>> resolved = new ArrayList<>(train.carriages.size());
+                for (CarriageAdditionalData data : device.getCarriages()) {
+                    UUID effective = data.hasRecordedOwner() ? data.getOwnerId() : train.owner;
+                    resolved.add(Optional.ofNullable(effective));
+                }
+                owners = List.copyOf(resolved);
+            }
             return new TrainSnapshot(
                     train.id,
                     train.owner,
                     train.derailed,
-                    train.carriages.size()
+                    train.carriages.size(),
+                    owners
             );
         }
     }
@@ -106,6 +146,48 @@ public final class CouplingInteractionValidator {
             return true;
         }
         return train.ownerId().equals(player.playerId()) || player.hasOperatorPermission();
+    }
+
+    /**
+     * Checks whether {@code player} may modify or operate fittings on {@code carriageIndex}.
+     * Respects per-carriage original ownership when present on {@link TrainSnapshot}.
+     */
+    public static boolean hasCarriagePermission(PlayerContext player, TrainSnapshot train, int carriageIndex) {
+        if (player == null || train == null || !player.mayBuild()) {
+            return false;
+        }
+        if (carriageIndex < 0 || carriageIndex >= train.carriageCount()) {
+            return false;
+        }
+        if (player.hasOperatorPermission()) {
+            return true;
+        }
+        Optional<UUID> owner = train.carriageOwner(carriageIndex);
+        return owner.isEmpty() || owner.get().equals(player.playerId());
+    }
+
+    /**
+     * Checks whether {@code player} may uncouple the joint between {@code splitIndex} and
+     * {@code splitIndex + 1}. Either owner on a cross-owner joint may detach their own consist;
+     * when either side is owned, unowned third parties without operator permission are rejected.
+     */
+    public static boolean hasDividePermission(PlayerContext player, TrainSnapshot train, int splitIndex) {
+        if (player == null || train == null || !player.mayBuild()) {
+            return false;
+        }
+        if (splitIndex < 0 || splitIndex >= train.carriageCount() - 1) {
+            return false;
+        }
+        if (player.hasOperatorPermission()) {
+            return true;
+        }
+        Optional<UUID> leftOwner = train.carriageOwner(splitIndex);
+        Optional<UUID> rightOwner = train.carriageOwner(splitIndex + 1);
+        if (leftOwner.isEmpty() && rightOwner.isEmpty()) {
+            return true;
+        }
+        return (leftOwner.isPresent() && leftOwner.get().equals(player.playerId()))
+                || (rightOwner.isPresent() && rightOwner.get().equals(player.playerId()));
     }
 
     public static @Nullable AimedCarriageHit findAimedCarriage(ServerPlayer player) {
@@ -234,6 +316,9 @@ public final class CouplingInteractionValidator {
         if (requestedSplitIndex != serverSplitIndex) {
             return null;
         }
+        if (!hasDividePermission(player, train, serverSplitIndex)) {
+            return null;
+        }
         return new ValidatedDivide(train.trainId(), serverSplitIndex);
     }
 
@@ -254,6 +339,9 @@ public final class CouplingInteractionValidator {
         if (requestedCarriageIndex != aimed.carriageIndex()) {
             return null;
         }
+        if (!hasCarriagePermission(player, train, aimed.carriageIndex())) {
+            return null;
+        }
         return new ValidatedHeightUpdate(
                 train.trainId(),
                 aimed.carriageIndex(),
@@ -270,7 +358,7 @@ public final class CouplingInteractionValidator {
         if (player == null || aimed == null || train == null || requestedTrainId == null) {
             return false;
         }
-        if (!player.alive() || player.spectator() || !player.holdingWrench()) {
+        if (!player.alive() || player.spectator() || !player.holdingWrench() || !player.mayBuild()) {
             return false;
         }
         if (train.derailed() || train.carriageCount() <= 0) {
@@ -285,10 +373,7 @@ public final class CouplingInteractionValidator {
         if (!train.trainId().equals(aimed.trainId()) || !train.trainId().equals(requestedTrainId)) {
             return false;
         }
-        if (aimed.carriageIndex() < 0 || aimed.carriageIndex() >= train.carriageCount()) {
-            return false;
-        }
-        return hasOperationPermission(player, train);
+        return aimed.carriageIndex() >= 0 && aimed.carriageIndex() < train.carriageCount();
     }
 
     private static boolean canDivide(int carriageCount, int carriageIndex, boolean isLeading) {
