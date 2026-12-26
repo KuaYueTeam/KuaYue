@@ -22,7 +22,10 @@ import java.util.function.BiConsumer;
 /** A verified seat, tied to a physical cable and to the service generation at logon. */
 public final class DeskConnection {
     public static final int TITLE_LIMIT = 96;
+    /** Maximum length of a station memo, in UTF-16 units. */
     public static final int BODY_LIMIT = 3000;
+    /** Maximum text accepted by dispatch orders and their transport. */
+    public static final int ORDER_TEXT_LIMIT = 2048;
     public record Neighbour(long departure, long arrival) {}
 
     public record Status(

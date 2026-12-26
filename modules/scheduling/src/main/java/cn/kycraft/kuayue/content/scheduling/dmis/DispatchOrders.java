@@ -23,7 +23,7 @@ public final class DispatchOrders extends SavedData {
     public record Edit(UUID expected, Order order, String relay, boolean retain, Map<String, String> fields) {
         public void apply(DispatchPlan current) {
             if (order.id() == null || order.number() < 1 || order.number() > 999999
-                    || order.text().isBlank() || order.text().length() > 2048 || order.type().length() > 64
+                    || order.text().isBlank() || order.text().length() > DeskConnection.ORDER_TEXT_LIMIT || order.type().length() > 64
                     || order.dispatcher().length() > 32 || order.engine().length() > 24 || order.train().length() > 10)
                 throw new IllegalArgumentException("请核对命令号、受令对象及正文（限 2048 字）");
             var old = current.orders.stream().filter(o -> o.id().equals(order.id())).findFirst().orElse(null);

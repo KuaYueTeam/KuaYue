@@ -34,12 +34,13 @@ public final class SharedPanel {
     private final SharedFrames.Receiver incoming = new SharedFrames.Receiver(160 << 10, 256L << 10);
     private long sent = -1, revision = -1, ack, pending;
     private UUID token;
-    private CompoundTag latest = new CompoundTag(), queue = new CompoundTag();
+    private CompoundTag latest = new CompoundTag();
+    private final PanelEdits edits = new PanelEdits();
     private int menu;
 
     /** Pass the physical program host on the server, null for the client menu factory. */
     public SharedPanel(Workstation pc) {
-        state = pc == null ? null : pc.shared(SharedFields.class, SharedFields::new);
+        state = pc == null ? null : pc.shared(SharedFields.class, PanelEdits::fields);
     }
 
     private record Frame(int menu, UUID token, long key, long revision, CompoundTag part)
@@ -69,9 +70,16 @@ public final class SharedPanel {
             if (panel == null) return;
             if (c.player() instanceof ServerPlayer) {
                 if (panel.state == null || !panel.attachment.id().equals(v.token)) return;
-                var data = panel.decode(v.part);
-                if (data == null || !panel.attachment.consume(v.token, v.key)) return;
-                panel.state.apply(data);
+                CompoundTag data;
+                try {
+                    data = panel.incoming.accept(v.part);
+                    if (data == null) return;
+                } catch (java.io.IOException invalid) {
+                    // Complete the request with the unchanged view so later input can proceed.
+                    data = null;
+                }
+                if (!panel.attachment.consume(v.token, v.key)) return;
+                if (data == null || !panel.state.apply(data)) rejected(c.player());
                 panel.ack = v.key;
                 panel.sent = -1;
             } else {
@@ -82,7 +90,10 @@ public final class SharedPanel {
                 panel.token = v.token;
                 panel.latest = data;
                 panel.revision = v.revision;
-                if (panel.pending == v.key) panel.pending = 0;
+                if (panel.pending != 0 && panel.pending == v.key) {
+                    panel.latest = panel.edits.confirm(data);
+                    panel.pending = 0;
+                }
                 panel.send();
             }
         });
@@ -105,12 +116,16 @@ public final class SharedPanel {
         catch (java.io.IOException | IllegalArgumentException e) { incoming.reset(); return null; }
     }
 
+    private static void rejected(Player owner) {
+        owner.displayClientMessage(net.minecraft.network.chat.Component.translatableWithFallback(
+                "kuayue.computer.view_invalid", "界面数据超出同步限制，已恢复原显示"), true);
+    }
+
     private void send() {
-        if (pending != 0 || queue.isEmpty() || token == null) return;
+        if (pending != 0 || edits.isEmpty() || token == null) return;
         pending = SharedAttachment.requestKey();
-        SharedFrames.encode(queue).send(part ->
+        SharedFrames.encode(edits.take()).send(part ->
                 PacketDistributor.sendToServer(new Frame(menu, token, pending, revision, part)));
-        queue = new CompoundTag();
     }
 
     /**
@@ -124,26 +139,31 @@ public final class SharedPanel {
             Supplier<CompoundTag> capture, Consumer<CompoundTag> restore) {
         var binding = new Object() {
             boolean edited, dragging;
-            long shown = -1;
+            CompoundTag shown;
             CompoundTag base;
             void update() {
                 if (!(owner.containerMenu instanceof ModularUIContainerMenu m)
                         || !(m.uiHolder instanceof Holder host) || !ready.getAsBoolean()) {
                     base = null;
                     edited = dragging = false;
-                    shown = -1;
+                    shown = null;
                     return;
                 }
                 var panel = host.panel();
                 if (edited && base != null) {
                     var now = capture.get();
-                    panel.queue.merge(SharedFields.changes(base, now));
-                    base = now;
+                    if (panel.edits.stage(base, now)) base = now;
+                    else {
+                        restore.accept(base.copy());
+                        base = capture.get();
+                        rejected(owner);
+                    }
                     panel.send();
                 }
                 edited = false;
-                if (panel.pending == 0 && panel.queue.isEmpty() && panel.revision != shown) {
-                    shown = panel.revision;
+                if (panel.pending == 0 && panel.edits.isEmpty() && panel.revision >= 0 && panel.latest != shown) {
+                    // A rejected edit can return a new snapshot at the same revision.
+                    shown = panel.latest;
                     base = capture.get();
                     // A menu may contain independent canvases. An echo or another canvas's
                     // changes must not disturb the active editor's caret, focus or local drag.

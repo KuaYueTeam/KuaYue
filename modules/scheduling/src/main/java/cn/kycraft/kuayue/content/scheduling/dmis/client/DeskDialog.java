@@ -405,7 +405,8 @@ final class DeskDialog {
         if (focus.isEmpty()) return;
         String v = val(focus);
         int i = Math.min(caret, anchor), j = Math.max(caret, anchor);
-        int limit = focus.equals("body") ? DeskConnection.BODY_LIMIT : DeskConnection.TITLE_LIMIT;
+        int limit = !focus.equals("body") ? DeskConnection.TITLE_LIMIT
+                : shared.equals("order") ? DeskConnection.ORDER_TEXT_LIMIT : DeskConnection.BODY_LIMIT;
         if (inserted.length() + v.length() - (j - i) > limit) {
             d.notice("内容过长");
             return;

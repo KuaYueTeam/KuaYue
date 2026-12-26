@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling.dmis.client;
 
+import cn.kycraft.kuayue.content.scheduling.dmis.DeskConnection;
+
 import static cn.kycraft.kuayue.client.ui.DeskPaint.*;
 
 import cn.kycraft.kuayue.client.ui.DeskPaint;
@@ -139,6 +141,8 @@ final class Orders {
                     }
                     int number = Forms.integer(f.val("no"), 1, 999999);
                     if (f.val("body").isBlank()) throw new IllegalArgumentException("请填写命令内容");
+                    if (f.val("body").length() > DeskConnection.ORDER_TEXT_LIMIT)
+                        throw new IllegalArgumentException("调度命令正文限 " + DeskConnection.ORDER_TEXT_LIMIT + " 字");
                     var order =
                             new Order(
                                     number,
