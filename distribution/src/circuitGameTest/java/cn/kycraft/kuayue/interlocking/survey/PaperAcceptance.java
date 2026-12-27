@@ -74,14 +74,21 @@ public class PaperAcceptance {
 
     ItemStack issue(String name) {
         var menu = new AnvilMenu(1, player.getInventory(), ContainerLevelAccess.NULL);
+        menu.getSlot(0).set(new ItemStack(SignalModule.LINE_APPROVAL.getEntry()));
+        menu.getSlot(1).set(new ItemStack(SignalModule.SEAL.getEntry()));
+        menu.setItemName(name);
+        menu.clicked(2, 0, ClickType.PICKUP, player);
+        var approval = menu.getCarried();
+        menu.setCarried(ItemStack.EMPTY);
+        var seal = menu.getSlot(1).remove(1);
         menu.getSlot(0).set(new ItemStack(SignalModule.BLANK_LINE_CARD.getEntry()));
-        menu.getSlot(1).set(new ItemStack(SignalModule.LINE_APPROVAL.getEntry()));
+        menu.getSlot(1).set(approval);
         menu.setItemName(name);
         menu.clicked(2, 0, ClickType.PICKUP, player);
         var pending = menu.getCarried();
         menu.setCarried(ItemStack.EMPTY);
         menu.getSlot(0).set(pending);
-        menu.getSlot(1).set(new ItemStack(SignalModule.SEAL.getEntry()));
+        menu.getSlot(1).set(seal);
         menu.setItemName("");
         menu.clicked(2, 0, ClickType.PICKUP, player);
         return menu.getCarried();

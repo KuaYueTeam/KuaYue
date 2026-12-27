@@ -86,70 +86,70 @@ public final class LineApproval extends Item {
     @Override
     public void appendHoverText(
             ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+        var card = data(stack);
         if (isIssued(stack)) {
-            var data = data(stack);
             tooltip.add(
-                    Component.literal(data.name() + " · " + data.id().toString().substring(0, 8))
+                    Component.literal(card.name() + " · " + card.id().toString().substring(0, 8))
                             .withStyle(ChatFormatting.GRAY));
         } else if (stack.is(SignalModule.PENDING_LINE_CARD.getEntry())) {
-            tooltip.add(Component.literal(data(stack).name()).withStyle(ChatFormatting.GRAY));
-        } else if (stack.is(SignalModule.LINE_APPROVAL.getEntry())) {
-            tooltip.add(
-                    Component.translatable("kuayue.line_approval.seal_hint")
-                            .withStyle(ChatFormatting.GRAY));
+            tooltip.add(Component.literal(card.name()).withStyle(ChatFormatting.GRAY));
+        }
+        if (!card.approvalName().isBlank() && !stack.is(SignalModule.LINE_APPROVAL.getEntry())) {
+            tooltip.add(Component.translatable("kuayue.line_approval.group", card.approvalName())
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        if (stack.is(SignalModule.LINE_APPROVAL.getEntry())) {
+            tooltip.add(Component.translatable("kuayue.line_approval.seal_hint").withStyle(ChatFormatting.GRAY));
+        } else if (stack.is(SignalModule.SEALED_LINE_APPROVAL.getEntry())
+                || stack.is(SignalModule.BLANK_LINE_CARD.getEntry())) {
+            tooltip.add(Component.translatable("kuayue.line_approval.issue_hint").withStyle(ChatFormatting.GRAY));
+        } else if (stack.is(SignalModule.PENDING_LINE_CARD.getEntry())) {
+            tooltip.add(Component.translatable("kuayue.line_approval.stamp_hint").withStyle(ChatFormatting.GRAY));
         }
     }
 
+    /** Anvil previews never change either input. Only the server supplies identities on the result. */
     public static void updateAnvil(AnvilUpdateEvent event) {
         var left = event.getLeft();
         if (!(left.getItem() instanceof LineApproval)) return;
         var right = event.getRight();
-        String name = event.getName();
-        if (left.is(SignalModule.BLANK_LINE_CARD.getEntry())
-                && right.is(SignalModule.LINE_APPROVAL.getEntry())
-                && name != null
+        String name = event.getName() == null ? "" : event.getName();
+        boolean server = !event.getPlayer().level().isClientSide;
+        if (left.is(SignalModule.LINE_APPROVAL.getEntry())
+                && right.is(SignalModule.SEAL.getEntry())
                 && !name.isBlank()) {
-            var result = new ItemStack(SignalModule.PENDING_LINE_CARD.getEntry());
             var pages =
-                    right
-                            .getOrDefault(
-                                    DataComponents.WRITABLE_BOOK_CONTENT, WritableBookContent.EMPTY)
-                            .pages()
-                            .stream()
+                    left.getOrDefault(DataComponents.WRITABLE_BOOK_CONTENT, WritableBookContent.EMPTY)
+                            .pages().stream()
                             .map(page -> page.<Component>map(Component::literal))
                             .toList();
+            var result = new ItemStack(SignalModule.SEALED_LINE_APPROVAL.getEntry());
             result.set(
                     DataComponents.WRITTEN_BOOK_CONTENT,
                     new WrittenBookContent(Filterable.passThrough(""), "", 0, pages, true));
-            var lineName = name.strip();
-            LineCardCodec.name(result, lineName);
-            var approval = LineCardCodec.read(right);
-            var approvalId = approval.approvalId();
-            var approvalName = approval.approvalName();
-            if (approvalId == null && !event.getPlayer().level().isClientSide) {
-                approvalId = UUID.randomUUID();
-                approvalName =
-                        right.has(DataComponents.CUSTOM_NAME)
-                                ? right.getHoverName().getString().strip()
-                                : lineName;
-                LineCardCodec.approval(right, approvalId, approvalName);
-            } else if (approvalName.isBlank()) {
-                approvalName =
-                        right.has(DataComponents.CUSTOM_NAME)
-                                ? right.getHoverName().getString().strip()
-                                : lineName;
+            LineCardCodec.approval(result, server ? UUID.randomUUID() : null, name.strip());
+            event.setOutput(result);
+        } else if (left.is(SignalModule.BLANK_LINE_CARD.getEntry())
+                && right.is(SignalModule.SEALED_LINE_APPROVAL.getEntry())
+                && !name.isBlank()) {
+            var approval = data(right);
+            var pages = right.get(DataComponents.WRITTEN_BOOK_CONTENT);
+            if (approval.approvalId() == null || approval.approvalName().isBlank() || pages == null) {
+                event.setCanceled(true);
+                return;
             }
-            LineCardCodec.approval(result, approvalId, approvalName);
+            var result = new ItemStack(SignalModule.PENDING_LINE_CARD.getEntry());
+            result.set(DataComponents.WRITTEN_BOOK_CONTENT, pages);
+            LineCardCodec.approval(result, approval.approvalId(), approval.approvalName());
+            LineCardCodec.name(result, name.strip());
             event.setOutput(result);
         } else if (left.is(SignalModule.PENDING_LINE_CARD.getEntry())
                 && right.is(SignalModule.SEAL.getEntry())
                 && !data(left).name().isBlank()
                 // AnvilScreen sends an empty name when the default label was not edited.
-                && (name == null || name.isEmpty())) {
+                && name.isEmpty()) {
             var result = left.transmuteCopy(SignalModule.LINE_CARD.getEntry());
-            // The server's result slot owns the identity for both pickup and shift-click.
-            if (!event.getPlayer().level().isClientSide)
-                LineCardCodec.issue(result, UUID.randomUUID());
+            if (server) LineCardCodec.issue(result, UUID.randomUUID());
             event.setOutput(result);
         } else {
             event.setCanceled(true);

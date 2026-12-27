@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal;
 
+import cn.kycraft.kuayue.interlocking.survey.LineApprovalGameTest;
+
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -33,7 +35,10 @@ public class RailGameTests {
         }
         boolean interlocking = "1".equals(System.getenv("KUAYUE_INTERLOCKING_TESTS"));
         if (interlocking || "1".equals(System.getenv("KUAYUE_TURNOUT_TESTS"))) {
-            if (interlocking) event.register(TerminalGameTest.class);
+            if (interlocking) {
+                event.register(TerminalGameTest.class);
+                event.register(LineApprovalGameTest.class);
+            }
             event.register(cn.kycraft.kuayue.interlocking.design.QingheTurnoutGameTest.class);
             event.register(
                     cn.kycraft.kuayue.interlocking.signal.turnout.TurnoutGroupGameTest.class);
