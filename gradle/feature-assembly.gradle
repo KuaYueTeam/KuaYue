@@ -143,17 +143,38 @@ def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
 }
 tasks.named('check') { dependsOn(checkFeatureBoundaries) }
 
-gradle.projectsEvaluated {
-    // FML-backed library tests load the same mod composition as the published distribution.
-    ['train-parts', 'signage'].each { name ->
-        def module = project(":modules:$name")
+// FML-backed library tests load the same mod composition as the published distribution.
+// ModDevGradle finalizes ModModel.modSourceSets at the first read (for example during IntelliJ
+// project sync, which happens at the end of each module's evaluation), so configuring this in
+// gradle.projectsEvaluated is too late. Add the source sets in the module's afterEvaluate while
+// keeping the evaluation order deterministic: every release module and the distribution must be
+// evaluated before its source sets are read.
+def evaluatingProjects = [] as Set<String>
+gradle.beforeProject { p -> evaluatingProjects.add(p.path) }
+gradle.afterProject { p, state -> evaluatingProjects.remove(p.path) }
+
+def modReleaseModulePaths = [
+        ':modules:core', ':modules:signal', ':modules:interlocking', ':modules:driving',
+        ':modules:train-parts', ':modules:scheduling', ':modules:ui', ':modules:tech-tree',
+        ':modules:signage', ':modules:coupling', ':modules:update', ':modules:provisions'
+]
+['train-parts', 'signage'].each { name ->
+    def module = project(":modules:$name")
+    module.afterEvaluate {
+        (modReleaseModulePaths + [':distribution']).each { path ->
+            if (path != module.path && !project(path).state.executed && !evaluatingProjects.contains(path)) {
+                module.evaluationDependsOn(path)
+            }
+        }
+        def distribution = project(':distribution')
         module.neoForge.mods.named(module.mod_id) {
-            def distribution = project(':distribution')
-            def existingModules = [name]
-            distribution.releaseModules.findAll { !existingModules.contains(it.name) }.each {
-                sourceSet(it.sourceSets.main)
+            modReleaseModulePaths.each { path ->
+                if (path != module.path) sourceSet(project(path).sourceSets.main)
             }
             sourceSet(distribution.sourceSets.main)
         }
     }
 }
+// Evaluate the distribution first so the module hooks above can rely on its source sets being
+// available while the distribution itself drives the release modules' evaluation.
+evaluationDependsOn(':distribution')
