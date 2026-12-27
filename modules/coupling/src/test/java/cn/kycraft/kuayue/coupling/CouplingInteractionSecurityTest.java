@@ -18,16 +18,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CouplingInteractionSecurityTest {
 
-    private static final UUID OWNER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-    private static final UUID OTHER_PLAYER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    private static final UUID PLAYER_A = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final UUID PLAYER_B = UUID.fromString("00000000-0000-0000-0000-000000000002");
     private static final UUID TRAIN_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID OTHER_TRAIN_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
 
-    private static PlayerContext validOwner() {
+    private static PlayerContext validPlayer(UUID id) {
         return new PlayerContext(
-                OWNER_ID,
-                true,
-                false,
+                id,
                 true,
                 false,
                 true,
@@ -36,8 +34,8 @@ class CouplingInteractionSecurityTest {
         );
     }
 
-    private static TrainSnapshot threeCarriageTrain(UUID ownerId) {
-        return new TrainSnapshot(TRAIN_ID, ownerId, false, 3);
+    private static TrainSnapshot threeCarriageTrain() {
+        return new TrainSnapshot(TRAIN_ID, false, 3);
     }
 
     /**
@@ -68,45 +66,32 @@ class CouplingInteractionSecurityTest {
     }
 
     @Test
-    void validDivideAndHeightUpdateSucceedForOwnerOperatorAndUnownedTrain() {
+    void validDivideAndHeightUpdateSucceedForAnyAliveNonSpectatorWrenchPlayer() {
         AimedCarriageHit hit = aimedTrailingEnd(0, 3.0);
-        TrainSnapshot ownedTrain = threeCarriageTrain(OWNER_ID);
+        TrainSnapshot train = threeCarriageTrain();
 
-        ValidatedDivide divide = CouplingInteractionValidator.validateDivideRequest(
-                validOwner(), hit, ownedTrain, TRAIN_ID, 0
-        );
-        assertNotNull(divide);
-        assertEquals(TRAIN_ID, divide.trainId());
-        assertEquals(0, divide.splitIndex());
+        for (UUID playerId : new UUID[]{PLAYER_A, PLAYER_B}) {
+            ValidatedDivide divide = CouplingInteractionValidator.validateDivideRequest(
+                    validPlayer(playerId), hit, train, TRAIN_ID, 0
+            );
+            assertNotNull(divide);
+            assertEquals(TRAIN_ID, divide.trainId());
+            assertEquals(0, divide.splitIndex());
 
-        ValidatedHeightUpdate height = CouplingInteractionValidator.validateHeightUpdate(
-                validOwner(), hit, ownedTrain, TRAIN_ID, 0, 0.75f
-        );
-        assertNotNull(height);
-        assertEquals(TRAIN_ID, height.trainId());
-        assertEquals(0, height.carriageIndex());
-        assertEquals(0.75f, height.clampedOffset(), 1e-6f);
-
-        // Operator can operate another player's train
-        PlayerContext operator = new PlayerContext(
-                OTHER_PLAYER_ID, true, false, true, true, true, Level.OVERWORLD, 5.5
-        );
-        assertNotNull(CouplingInteractionValidator.validateDivideRequest(operator, hit, ownedTrain, TRAIN_ID, 0));
-        assertNotNull(CouplingInteractionValidator.validateHeightUpdate(operator, hit, ownedTrain, TRAIN_ID, 0, -0.8f));
-
-        // Any player with mayBuild can operate an unowned train
-        PlayerContext regularOther = new PlayerContext(
-                OTHER_PLAYER_ID, true, false, true, false, true, Level.OVERWORLD, 5.5
-        );
-        TrainSnapshot unownedTrain = threeCarriageTrain(null);
-        assertNotNull(CouplingInteractionValidator.validateDivideRequest(regularOther, hit, unownedTrain, TRAIN_ID, 0));
-        assertNotNull(CouplingInteractionValidator.validateHeightUpdate(regularOther, hit, unownedTrain, TRAIN_ID, 0, 0.5f));
+            ValidatedHeightUpdate height = CouplingInteractionValidator.validateHeightUpdate(
+                    validPlayer(playerId), hit, train, TRAIN_ID, 0, 0.75f
+            );
+            assertNotNull(height);
+            assertEquals(TRAIN_ID, height.trainId());
+            assertEquals(0, height.carriageIndex());
+            assertEquals(0.75f, height.clampedOffset(), 1e-6f);
+        }
     }
 
     @Test
     void rejectsRemotePlayersOutOfInteractionRange() {
-        PlayerContext player = validOwner();
-        TrainSnapshot train = threeCarriageTrain(OWNER_ID);
+        PlayerContext player = validPlayer(PLAYER_A);
+        TrainSnapshot train = threeCarriageTrain();
         AimedCarriageHit farHit = aimedTrailingEnd(0, 12.0);
 
         assertNull(CouplingInteractionValidator.validateDivideRequest(player, farHit, train, TRAIN_ID, 0));
@@ -118,24 +103,27 @@ class CouplingInteractionSecurityTest {
     }
 
     @Test
-    void rejectsInvalidOrMismatchedTrainUuids() {
-        PlayerContext player = validOwner();
+    void rejectsInvalidOrMismatchedTrainUuidsAndDerailedTrains() {
+        PlayerContext player = validPlayer(PLAYER_A);
         AimedCarriageHit hit = aimedTrailingEnd(0, 2.5);
-        TrainSnapshot train = threeCarriageTrain(OWNER_ID);
+        TrainSnapshot train = threeCarriageTrain();
+        TrainSnapshot derailed = new TrainSnapshot(TRAIN_ID, true, 3);
 
         assertNull(CouplingInteractionValidator.validateDivideRequest(player, hit, train, null, 0));
         assertNull(CouplingInteractionValidator.validateDivideRequest(player, hit, train, OTHER_TRAIN_ID, 0));
         assertNull(CouplingInteractionValidator.validateDivideRequest(player, hit, null, TRAIN_ID, 0));
+        assertNull(CouplingInteractionValidator.validateDivideRequest(player, hit, derailed, TRAIN_ID, 0));
 
         assertNull(CouplingInteractionValidator.validateHeightUpdate(player, hit, train, null, 0, 0.1f));
         assertNull(CouplingInteractionValidator.validateHeightUpdate(player, hit, train, OTHER_TRAIN_ID, 0, 0.1f));
         assertNull(CouplingInteractionValidator.validateHeightUpdate(player, hit, null, TRAIN_ID, 0, 0.1f));
+        assertNull(CouplingInteractionValidator.validateHeightUpdate(player, hit, derailed, TRAIN_ID, 0, 0.1f));
     }
 
     @Test
     void rejectsOutOfRangeIndices() {
-        PlayerContext player = validOwner();
-        TrainSnapshot train = threeCarriageTrain(OWNER_ID);
+        PlayerContext player = validPlayer(PLAYER_A);
+        TrainSnapshot train = threeCarriageTrain();
 
         AimedCarriageHit negativeCarriageHit = aimedTrailingEnd(-1, 2.0);
         AimedCarriageHit overflowCarriageHit = aimedTrailingEnd(3, 2.0);
@@ -155,8 +143,8 @@ class CouplingInteractionSecurityTest {
 
     @Test
     void rejectsCrossDimensionTargets() {
-        PlayerContext overworldPlayer = validOwner();
-        TrainSnapshot train = threeCarriageTrain(OWNER_ID);
+        PlayerContext overworldPlayer = validPlayer(PLAYER_A);
+        TrainSnapshot train = threeCarriageTrain();
         AimedCarriageHit netherHit = new AimedCarriageHit(
                 TRAIN_ID, 0, Level.NETHER, 2.0, new BlockPos(0, 0, 2), Direction.SOUTH
         );
@@ -168,10 +156,10 @@ class CouplingInteractionSecurityTest {
     @Test
     void rejectsMissingWrench() {
         PlayerContext noWrench = new PlayerContext(
-                OWNER_ID, true, false, true, false, false, Level.OVERWORLD, 5.5
+                PLAYER_A, true, false, false, Level.OVERWORLD, 5.5
         );
         AimedCarriageHit hit = aimedTrailingEnd(0, 2.0);
-        TrainSnapshot train = threeCarriageTrain(OWNER_ID);
+        TrainSnapshot train = threeCarriageTrain();
 
         assertNull(CouplingInteractionValidator.validateDivideRequest(noWrench, hit, train, TRAIN_ID, 0));
         assertNull(CouplingInteractionValidator.validateHeightUpdate(noWrench, hit, train, TRAIN_ID, 0, 0.25f));
@@ -179,8 +167,8 @@ class CouplingInteractionSecurityTest {
 
     @Test
     void rejectsIncorrectCouplersAndMismatchedCarriageIntent() {
-        PlayerContext player = validOwner();
-        TrainSnapshot train = threeCarriageTrain(OWNER_ID);
+        PlayerContext player = validPlayer(PLAYER_A);
+        TrainSnapshot train = threeCarriageTrain();
 
         // Leading end of first carriage cannot be divided
         AimedCarriageHit frontEndHit = aimedLeadingEnd(0, 2.0);
@@ -199,30 +187,21 @@ class CouplingInteractionSecurityTest {
     }
 
     @Test
-    void rejectsUnauthorizedSpectatorAdventureAndNonOwnerPlayers() {
+    void rejectsSpectatorAndDeadPlayers() {
         AimedCarriageHit hit = aimedTrailingEnd(0, 2.0);
-        TrainSnapshot ownedTrain = threeCarriageTrain(OWNER_ID);
+        TrainSnapshot train = threeCarriageTrain();
 
-        // Spectator
         PlayerContext spectator = new PlayerContext(
-                OWNER_ID, true, true, true, true, true, Level.OVERWORLD, 5.5
+                PLAYER_A, true, true, true, Level.OVERWORLD, 5.5
         );
-        assertNull(CouplingInteractionValidator.validateDivideRequest(spectator, hit, ownedTrain, TRAIN_ID, 0));
-        assertNull(CouplingInteractionValidator.validateHeightUpdate(spectator, hit, ownedTrain, TRAIN_ID, 0, 0.2f));
+        assertNull(CouplingInteractionValidator.validateDivideRequest(spectator, hit, train, TRAIN_ID, 0));
+        assertNull(CouplingInteractionValidator.validateHeightUpdate(spectator, hit, train, TRAIN_ID, 0, 0.2f));
 
-        // Adventure mode (mayBuild == false)
-        PlayerContext adventure = new PlayerContext(
-                OWNER_ID, true, false, false, false, true, Level.OVERWORLD, 5.5
+        PlayerContext dead = new PlayerContext(
+                PLAYER_A, false, false, true, Level.OVERWORLD, 5.5
         );
-        assertNull(CouplingInteractionValidator.validateDivideRequest(adventure, hit, ownedTrain, TRAIN_ID, 0));
-        assertNull(CouplingInteractionValidator.validateHeightUpdate(adventure, hit, ownedTrain, TRAIN_ID, 0, 0.2f));
-
-        // Non-owner without operator permission
-        PlayerContext unauthorized = new PlayerContext(
-                OTHER_PLAYER_ID, true, false, true, false, true, Level.OVERWORLD, 5.5
-        );
-        assertNull(CouplingInteractionValidator.validateDivideRequest(unauthorized, hit, ownedTrain, TRAIN_ID, 0));
-        assertNull(CouplingInteractionValidator.validateHeightUpdate(unauthorized, hit, ownedTrain, TRAIN_ID, 0, 0.2f));
+        assertNull(CouplingInteractionValidator.validateDivideRequest(dead, hit, train, TRAIN_ID, 0));
+        assertNull(CouplingInteractionValidator.validateHeightUpdate(dead, hit, train, TRAIN_ID, 0, 0.2f));
     }
 
     @Test
@@ -232,9 +211,9 @@ class CouplingInteractionSecurityTest {
         assertEquals(CouplingInteractionValidator.MIN_HEIGHT_OFFSET, CarriageHeightScreen.MIN_OFFSET, 1e-6f);
         assertEquals(CouplingInteractionValidator.MAX_HEIGHT_OFFSET, CarriageHeightScreen.MAX_OFFSET, 1e-6f);
 
-        PlayerContext player = validOwner();
+        PlayerContext player = validPlayer(PLAYER_A);
         AimedCarriageHit hit = aimedTrailingEnd(0, 2.0);
-        TrainSnapshot train = threeCarriageTrain(OWNER_ID);
+        TrainSnapshot train = threeCarriageTrain();
 
         ValidatedHeightUpdate high = CouplingInteractionValidator.validateHeightUpdate(
                 player, hit, train, TRAIN_ID, 0, 2.5f

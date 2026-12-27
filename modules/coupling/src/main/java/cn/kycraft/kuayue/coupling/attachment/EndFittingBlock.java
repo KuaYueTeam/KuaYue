@@ -177,7 +177,7 @@ public final class EndFittingBlock extends Block implements EntityBlock, IWrench
     @Override
     protected InteractionResult useWithoutItem(
             BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-        if (line.mechanical() || !player.mayBuild()) return InteractionResult.PASS;
+        if (line.mechanical()) return InteractionResult.PASS;
         if (!level.isClientSide)
             PortInteraction.operate(
                     player, SocketHit.fixed(level, pos, aimed(state, pos, hit.getLocation())));

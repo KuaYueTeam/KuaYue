@@ -28,8 +28,10 @@ import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Scans train contraptions for conductor blocks, resolves coupler world positions/orientations,
@@ -86,22 +88,43 @@ public final class TrainConductorScanner {
             return device;
         }
 
+        List<UUID> currentIds = CouplingDeviceSystem.reliableCarriageIds(train);
+        if (currentIds == null) {
+            device.markIdentitiesUnreliable();
+            return device;
+        }
+
         List<CarriageAdditionalData> carriageDataList = new ArrayList<>(train.carriages.size());
         var cars = TrainDeviceManager.getManager(train).carriages();
         if (cars.size() != train.carriages.size()) return device;
+
         List<CarriageAdditionalData> previousCarriages = device.getCarriages();
-        boolean preserveOwnersByIndex = previousCarriages.size() == cars.size();
+        List<UUID> previousIds = device.getIndexedCarriageIds();
+        Map<UUID, CarriageAdditionalData> previousById = new HashMap<>();
+        if (previousIds.size() == previousCarriages.size()) {
+            for (int i = 0; i < previousIds.size(); i++) {
+                previousById.putIfAbsent(previousIds.get(i), previousCarriages.get(i));
+            }
+        }
+        boolean fallbackByIndex = previousById.isEmpty() && previousCarriages.size() == cars.size();
+
         for (int i = 0; i < cars.size(); i++) {
             var car = cars.get(i);
             var carriage = car.carriage();
             CarriageContraptionEntity entity = carriage.anyAvailableEntity();
             if (entity == null || !(entity.getContraption() instanceof CarriageContraption cc)) return device;
+            CarriageAdditionalData previousData = previousById.get(car.id());
+            if (previousData == null && fallbackByIndex) {
+                previousData = previousCarriages.get(i);
+            }
+            CarriagePorts previousPorts = car.getSystem(CarriagePorts.TYPE);
+            if ((previousPorts == null || previousPorts.all().isEmpty()) && previousData != null) {
+                previousPorts = previousData.ports;
+            }
             CarriageAdditionalData scanned = scan(train, carriage, cc.getBlocks(), cc.getAssemblyDirection(),
-                    car.getSystem(CarriagePorts.TYPE));
-            if (preserveOwnersByIndex && previousCarriages.get(i).hasRecordedOwner()) {
-                scanned.recordOwner(previousCarriages.get(i).getOwnerId());
-            } else {
-                scanned.recordOwner(train.owner);
+                    previousPorts);
+            if (previousData != null) {
+                scanned.heightOffset = previousData.heightOffset;
             }
             carriageDataList.add(scanned);
         }
@@ -160,9 +183,15 @@ public final class TrainConductorScanner {
             EndPort separate = null;
             if (state.getBlock() instanceof EndFittingBlock fitting) {
                 out = state.getValue(EndFittingBlock.FACING);
-                if (out.getAxis() != assembly.getAxis() || info.nbt() == null) continue;
-                separate = EndPort.read(info.nbt().getCompound("Port"));
-                if (separate == null || !separate.line().equals(fitting.line)) continue;
+                if (out.getAxis() != assembly.getAxis()) continue;
+                var prior = previous == null ? null : previous.at(pos);
+                if (prior != null && prior.socket() == null && prior.port().line().equals(fitting.line)) {
+                    separate = prior.port();
+                } else {
+                    if (info.nbt() == null) continue;
+                    separate = EndPort.read(info.nbt().getCompound("Port"));
+                    if (separate == null || !separate.line().equals(fitting.line)) continue;
+                }
                 if (!fitting.line.mechanical()) {
                     ports.install(pos, out != assembly, separate);
                     continue; // Hoses cannot change the collision envelope.
