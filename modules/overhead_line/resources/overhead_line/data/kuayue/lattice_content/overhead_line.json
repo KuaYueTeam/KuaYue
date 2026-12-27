@@ -43,6 +43,7 @@
         "model": "kuayue:models/block/overhead_line/overhead_line_support_a1.bbmodel",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_a1.bbmodel",
         "model_yaw": 0,
+        "model_yaw_step": 45,
         "model_offset": [0, 0, 0],
         "connection_points": [[0,0,-1]],
         "connection_max": 8
@@ -62,6 +63,7 @@
         "model": "kuayue:models/block/overhead_line/overhead_line_support_a2.bbmodel",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_a2.bbmodel",
         "model_yaw": 0,
+        "model_yaw_step": 45,
         "model_offset": [0, 0, 0],
         "connection_points": [[0,0,-1]],
         "connection_max": 8
@@ -123,6 +125,7 @@
         "model": "kuayue:models/block/overhead_line/overhead_line_support_b1.bbmodel",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_b1.bbmodel",
         "model_yaw": 0,
+        "model_yaw_step": 45,
         "model_offset": [0, 0, 0],
         "connection_points": [[0,0,-1]],
         "connection_max": 8
@@ -142,6 +145,7 @@
         "model": "kuayue:models/block/overhead_line/overhead_line_support_b2.bbmodel",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_b2.bbmodel",
         "model_yaw": 0,
+        "model_yaw_step": 45,
         "model_offset": [0, 0, 0],
         "connection_points": [[0,0,-1]],
         "connection_max": 8

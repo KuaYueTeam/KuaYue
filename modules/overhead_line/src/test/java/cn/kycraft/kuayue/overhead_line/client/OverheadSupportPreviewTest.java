@@ -12,6 +12,7 @@ import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 import org.joml.Vector3f;
 import org.joml.Matrix4f;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.registries.BuiltInRegistries;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
@@ -63,6 +64,34 @@ class OverheadSupportPreviewTest {
                         for (float amount : new float[]{-.25f, .25f}) {
                             assertPreviewOffsetMatchesAppliedModelAxis(type, facing, rotation, control, amount);
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void diagonalSupportPreviewsFollowEachBlockHeadingPlus45Degrees() {
+        var point = new Vector3f(.3f, .4f, -.2f);
+        for (var type : OverheadSupportType.singleArmTypes()) {
+            var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
+            for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH}) {
+                var base = block.defaultBlockState()
+                        .setValue(NormalOverheadSupportBlock.FACING, facing)
+                        .setValue(ModelledOverheadSupportBlock.DIAGONAL, false);
+                var diagonal = base.setValue(ModelledOverheadSupportBlock.DIAGONAL, true);
+                assertEquals(45, Math.floorMod(block.modelYaw(diagonal) - block.modelYaw(base), 360),
+                        type + " " + facing + " diagonal yaw");
+                for (var state : new BlockState[]{base, diagonal}) {
+                    int stateYaw = block.modelYaw(state);
+                    try (var source = new OverheadSupportPreviewSource(type, state)) {
+                        source.setValues(new float[8]);
+                        var expected = new Matrix4f().translation(-.5f, 0, -.5f)
+                                .mul(OverheadSupportPose.placement(stateYaw, OverheadSupportAdjustment.ZERO))
+                                .transformPosition(new Vector3f(point));
+                        var actual = source.previewPlacement().transformPosition(new Vector3f(point));
+                        assertEquals(0, expected.distance(actual), 1e-5f,
+                                type + " " + facing + " yaw " + stateYaw + " preview placement");
                     }
                 }
             }

@@ -1,19 +1,28 @@
 {
     "variants": {
-        "facing=east": {
-            "model": "kuayue:block/overhead_line/overhead_line_grid_c"
+        "facing=east,diagonal=false": {
+            "model": "minecraft:air"
         },
-        "facing=south": {
-            "model": "kuayue:block/overhead_line/overhead_line_grid_c",
-            "y": 90
+        "facing=south,diagonal=false": {
+            "model": "minecraft:air"
         },
-        "facing=west": {
-            "model": "kuayue:block/overhead_line/overhead_line_grid_c",
-            "y": 180
+        "facing=west,diagonal=false": {
+            "model": "minecraft:air"
         },
-        "facing=north": {
-            "model": "kuayue:block/overhead_line/overhead_line_grid_c",
-            "y": 270
+        "facing=north,diagonal=false": {
+            "model": "minecraft:air"
+        },
+        "facing=east,diagonal=true": {
+            "model": "minecraft:air"
+        },
+        "facing=south,diagonal=true": {
+            "model": "minecraft:air"
+        },
+        "facing=west,diagonal=true": {
+            "model": "minecraft:air"
+        },
+        "facing=north,diagonal=true": {
+            "model": "minecraft:air"
         }
     }
 }
