@@ -11,11 +11,13 @@ public class RailGameTests {
     public static void register(RegisterGameTestsEvent event) {
         if ("1".equals(System.getenv("KUAYUE_COUPLING_TESTS"))) {
             event.register(cn.kycraft.kuayue.coupling.CouplingBlockerGameTest.class);
+            event.register(cn.kycraft.kuayue.coupling.CouplingCriticalGameTest.class);
             return;
         }
         if ("1".equals(System.getenv("KUAYUE_CDS_TESTS"))) {
             event.register(cn.kycraft.kuayue.driving.CarriageSystemGameTest.class);
             event.register(cn.kycraft.kuayue.coupling.CouplingBlockerGameTest.class);
+            event.register(cn.kycraft.kuayue.coupling.CouplingCriticalGameTest.class);
             event.register(CabPortGameTest.class);
         }
         if ("1".equals(System.getenv("KUAYUE_DEVICE_TESTS"))
