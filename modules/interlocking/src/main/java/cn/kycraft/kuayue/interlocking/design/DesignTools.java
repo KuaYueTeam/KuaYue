@@ -35,11 +35,15 @@ final class DesignTools {
         b.textStyle(s -> s.adaptiveWidth(false)
                 .textWrap(com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap.HOVER_ROLL));
         b.text.layout(l -> l.flex(1).minWidth(0));
+        style(b, active);
+        b.layout(l -> l.height(17).paddingAll(0));
+        return b;
+    }
+
+    static void style(Button b, boolean active) {
         b.buttonStyle(s -> s.baseTexture(new ColorRectTexture(active ? 0xff296990 : 0xff373844))
                 .hoverTexture(new ColorRectTexture(active ? 0xff367ea8 : 0xff4d5466))
                 .pressedTexture(new ColorRectTexture(0xff205674)));
-        b.layout(l -> l.height(17).paddingAll(0));
-        return b;
     }
 
     private void item(String text, boolean active, Runnable run) {
@@ -94,13 +98,11 @@ final class DesignTools {
             item("设计差异", ui.desk::compare);
             item("绘制控制盘", ui.panel::generate);
             item("生成组合图", ui.panel::assemble);
-        } else if (next.panel) {
+        } else if (next.panel && mode != TEST) {
             ui.panel.tools(this::item);
-            if (mode != TEST) {
-                gap();
-                item("自动绘制", ui.panel::generate);
-                item("生成组合图", ui.panel::assemble);
-            }
+            gap();
+            item("自动绘制", ui.panel::generate);
+            item("生成组合图", ui.panel::assemble);
         } else if (mode == DESIGN) {
             if (next.flow && !next.readOnly) {
                 item("整理节点", () -> ui.flow.align());
@@ -125,8 +127,10 @@ final class DesignTools {
             if (next.circuit || next.flow) item("节点列表", r::showNodes);
             if (next.template) item("返回工程", () -> r.openDocument(r.home));
         } else if (mode == TEST) {
-            item("站场图", () -> r.openDocument(r.home));
-            if (!next.template) item("控制盘", r::openPanel);
+            if (!next.template) {
+                item("站场图", !next.panel && !next.bus && !next.flow && !next.circuit, () -> r.openDocument(r.home));
+                item("控制盘", next.panel, r::openPanel);
+            }
             item("试算记录", () -> r.modes.tools());
         }
         gap();

@@ -44,10 +44,26 @@ final class DesignModes {
     private final Map<Mode, Float> proportions = new EnumMap<>(Mode.class);
     private Mode fitted;
     private Float beforePreview;
+    private com.lowdragmc.lowdraglib2.editor.ui.ViewContainer collapsedInspector;
+    private boolean panelTool;
 
     // Keep the user's splitter positions per workspace. An explicit click on a collapsed
     // shelf must still reveal it, including shelves moved to a different dock.
     void layoutTools() {
+        // A live stroke and a lamp test do not edit the previously selected object's fields.
+        // Respect a manually collapsed inspector and leave a re-docked group untouched.
+        boolean tool = root.panelSelected() && ui.panel.usingTool();
+        if (tool != panelTool) {
+            panelTool = tool;
+            var pane = root.details.getViewContainer();
+            if (tool && pane != null && !pane.isCollapse() && pane.getAllViews().size() == 1) {
+                collapsedInspector = pane;
+                pane.collapse();
+            } else if (!tool && collapsedInspector != null) {
+                if (collapsedInspector == pane) pane.expand();
+                collapsedInspector = null;
+            }
+        }
         var parent = root.bottomWindow.getParentWindow();
         if (parent == null || parent.getSplitView() == null) return;
         var split = parent.getSplitView();
@@ -114,6 +130,8 @@ final class DesignModes {
 
     // Clicking a non-focusable toolbar or drawing gives LDLib's window the key event.
     void shortcuts(UIElement window) {
+        // LDLib dispatches KEY_DOWN to the nearest focusable ancestor after a canvas click.
+        window.setFocusable(true);
         window.addEventListener(
                 UIEvents.KEY_DOWN,
                 e -> {
@@ -125,6 +143,22 @@ final class DesignModes {
                         return;
                     }
                     if ((e.modifiers & GLFW.GLFW_MOD_CONTROL) == 0 && !Screen.hasControlDown()) return;
+                    if (ui.project != null && !ui.desk.preview()
+                            && (e.modifiers & GLFW.GLFW_MOD_ALT) == 0
+                            && (e.keyCode == GLFW.GLFW_KEY_Z || e.keyCode == GLFW.GLFW_KEY_Y || e.keyCode == GLFW.GLFW_KEY_S)) {
+                        boolean shift = (e.modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+                        e.hasHandler = true;
+                        e.stopImmediatePropagation();
+                        if (ui.busy()) return;
+                        ui.attempt(() -> {
+                            if (e.keyCode == GLFW.GLFW_KEY_S) {
+                                if (root.current == root.home) ui.disk.save(shift);
+                                else ui.library.save(shift || ui.readOnly());
+                            } else if (e.keyCode == GLFW.GLFW_KEY_Y || shift) ui.redo();
+                            else ui.undo();
+                        });
+                        return;
+                    }
                     int offset =
                             switch (e.keyCode) {
                                 case GLFW.GLFW_KEY_PAGE_DOWN -> 1;

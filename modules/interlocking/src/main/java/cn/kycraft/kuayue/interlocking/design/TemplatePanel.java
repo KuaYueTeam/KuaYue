@@ -26,6 +26,7 @@ final class TemplatePanel {
     private final Selector<String> source = new Selector<>(), category = new Selector<>();
     private TemplateLibrary.Catalog catalog = TemplateLibrary.Catalog.empty();
     private String filter = "", chosen = "";
+    boolean pendingChoices;
     private boolean preview;
     boolean running;
 
@@ -347,9 +348,22 @@ final class TemplatePanel {
     private void publish(Pack pack, DesignWorkspace.Document document) {
         if (station() == null) throw new IllegalArgumentException("请先打开站场");
         var root = ui.root;
-        root.openDocument(root.home);
-        ui.edit(() -> ui.project.combinations.update(pack, Map.of()));
-        ui.wiring.choices();
+        if (root.current == root.home) {
+            ui.edit(() -> ui.project.combinations.update(pack, Map.of()));
+            ui.wiring.choices();
+        } else {
+            if (ui.busy()) throw new IllegalArgumentException("请等待工作盘读取完成");
+            // Importing a library entry edits the station's history, never the active template.
+            var home = root.home;
+            try {
+                home.session.edit(p -> p.combinations.update(pack, Map.of()));
+            } finally {
+                home.project = home.session.project();
+                home.trial.rebind(home.project);
+                home.refreshTabs(false);
+            }
+            pendingChoices = true;
+        }
         if (document != null) document.session.modified(false);
         source.setSelected(PROJECT, false);
         chosen = pack.root();

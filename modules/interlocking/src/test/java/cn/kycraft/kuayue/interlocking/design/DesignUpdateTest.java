@@ -75,6 +75,11 @@ class DesignUpdateTest {
             assertFalse(second.submit(8, UNDO, "", EMPTY).error());
             assertEquals("甲站", first.current().sheets.getFirst().name());
             assertFalse(state.session.modified());
+            assertEquals(1, state.document);
+            assertFalse(first.submit(9, OPEN, "存档", EMPTY).error());
+            assertEquals(10, state.document);
+            assertFalse(second.submit(10, OPEN, "存档", EMPTY).error());
+            assertEquals(11, state.document);
         }
     }
 

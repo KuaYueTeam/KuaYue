@@ -94,6 +94,32 @@ final class DesignWorkspace extends Editor {
             return current == this ? design.project : session.project() != null ? session.project() : project;
         }
 
+        boolean hasDrawing(InterlockingProject.Page key) {
+            var p = data();
+            if (p == null) return false;
+            if (key.member().isEmpty()) return p.edits.buses.containsKey(key.owner());
+            var board = p.bus.board(key.owner());
+            return board != null && board.circuits.containsKey(key.member());
+        }
+
+        void refreshTabs(boolean close) {
+            for (var d : List.copyOf(drawings.values()))
+                if (close || !hasDrawing(d.key)) {
+                    drawings.remove(d.key);
+                    d.removeSelf();
+                    if (drawing == d) activateDrawing(null);
+                }
+            for (var t : List.copyOf(sheets.values())) {
+                if (close || data().definition(t.page) == null) {
+                    sheets.remove(t.page);
+                    t.removeSelf();
+                } else t.stale = true;
+            }
+            if (current != this) return;
+            if (close || design.page != null && !sheets.containsKey(design.page)) open(null);
+            else activateSelected();
+        }
+
         boolean isModified() {
             return session.modified();
         }
@@ -127,15 +153,6 @@ final class DesignWorkspace extends Editor {
             map = k.member().isEmpty() ? new StationMap(design, k.owner()) : null;
             circuit = map == null ? new CircuitCanvas(design, k.owner(), k.member()) : null;
             addChild(map == null ? circuit : map);
-        }
-
-        boolean valid() {
-            var p = doc.data();
-            if (p == null) return false;
-            var b = p.bus.board(key.owner());
-            return map != null
-                    ? p.edits.buses.containsKey(key.owner())
-                    : b != null && b.circuits.containsKey(key.member());
         }
 
         @Override
@@ -212,6 +229,10 @@ final class DesignWorkspace extends Editor {
         design.trial = next.trial;
         if (design.testing) design.trial.prepareAxles();
         design.resetContext();
+        if (next == home && design.library.pendingChoices) {
+            design.library.pendingChoices = false;
+            design.wiring.choices();
+        }
     }
 
     void showTools(DesignGraphView flow) {
@@ -555,20 +576,7 @@ final class DesignWorkspace extends Editor {
     }
 
     void refreshTabs(boolean close) {
-        for (var d : List.copyOf(current.drawings.values()))
-            if (close || !d.valid()) {
-                current.drawings.remove(d.key);
-                d.removeSelf();
-                if (drawing == d) activateDrawing(null);
-            }
-        for (var t : List.copyOf(tabs.values())) {
-            if (close || design.project.definition(t.page) == null) {
-                tabs.remove(t.page);
-                t.removeSelf();
-            } else t.stale = true;
-        }
-        if (close) open(null);
-        else activateSelected();
+        current.refreshTabs(close);
     }
 
     // A server menu must keep the player's Minecraft GUI scale. The stock appearance

@@ -153,6 +153,10 @@ final class StationDesk {
         if (!ui.busy() && !preview()) open(new StationDiff(p()));
     }
 
+    boolean inPreview(String id) {
+        return highlight.contains(id) || id.equals(focus);
+    }
+
     String focused() {
         return focus;
     }
@@ -224,7 +228,9 @@ final class StationDesk {
     private void cell(UIElement row, String value, int color, int flex) {
         var l = new Label().setText(Component.literal(value).withColor(color));
         l.textStyle(s -> s.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
-        row.addChild(l.layout(a -> a.flex(flex).minWidth(0)).setOverflowVisible(false));
+        var column = new UIElement().layout(a -> a.flex(flex).minWidth(0).paddingRight(4));
+        column.addChild(l.layout(a -> a.widthPercent(100).height(12)).setOverflowVisible(false));
+        row.addChild(column.setOverflowVisible(false));
     }
 
     private void row(ScrollerView list, String id, String a, String b, String c, int color) {
@@ -285,7 +291,9 @@ final class StationDesk {
                                     + (end.lineName().isBlank() ? "" : " · " + end.lineName())
                                     + " "
                                     + s.use(id).title,
-                            profile.equipment().title + (profile.reverse() ? " · 可反向" : ""),
+                            profile.equipment().title + (profile.outside()
+                                    ? " · " + profile.detection().title + " · " + profile.mode().title : "")
+                                    + (profile.reverse() ? " · 可反向" : ""),
                             s.problem(id).isEmpty() ? fg : 0xffffaf57);
                 }
                 case "股道" -> {
@@ -380,7 +388,7 @@ final class StationDesk {
     int color(String id, int fallback) {
         if (!active()) return fallback;
         if (diff != null) {
-            if (highlight.contains(id) || id.equals(focus)) return 0xff70ceff;
+            if (inPreview(id)) return 0xff70ceff;
             return colors.containsKey(id) && focus.isEmpty() ? colors.get(id) : fallback;
         }
         if (highlight.contains(id)
@@ -405,6 +413,10 @@ final class StationDesk {
         highlight = drawing().plan.devices.containsKey(focus)
                 ? drawing().spanIds(focus) : p().spanIds(focus);
         ui.inspector.verticalScroller.setValue(0f);
+        if (p().objects.containsKey(focus)) {
+            ui.browser.reveal(focus);
+            ui.dirtyTree = true;
+        }
         ui.dirtyInspector = true;
     }
 
@@ -449,6 +461,29 @@ final class StationDesk {
         return display.startsWith(prefix) ? display.substring(prefix.length()) : display;
     }
 
+    record Compared(String oldValue, String newValue) {}
+
+    // Remove shared context only at field boundaries. The inspector keeps the complete values.
+    static Compared compareFields(String oldValue, String newValue) {
+        if (oldValue.equals(newValue)) return new Compared(oldValue, newValue);
+        String[] a = oldValue.split(" ", -1), b = newValue.split(" ", -1);
+        int first = 0, left = a.length, right = b.length;
+        while (first < Math.min(left, right) && a[first].equals(b[first])) ++first;
+        while (left > first && right > first && a[left - 1].equals(b[right - 1])) {
+            --left;
+            --right;
+        }
+        if (left == first || right == first) {
+            if (first > 0) --first;
+            else if (left < a.length && right < b.length) {
+                ++left;
+                ++right;
+            }
+        }
+        return new Compared(String.join(" ", Arrays.copyOfRange(a, first, left)),
+                String.join(" ", Arrays.copyOfRange(b, first, right)));
+    }
+
     private void diffTable(ScrollerView list, UIElement fixed) {
         var bar = line();
         bar.addChild(DesignTools.control("全部", filter.isEmpty(), () -> diffFilter("", list))
@@ -485,8 +520,9 @@ final class StationDesk {
             else r.addChild(new UIElement().layout(l -> l.width(18)));
             cell(r, c.type().title, c.type().color, 1);
             cell(r, c.subject().name() + " · " + c.subject().field(), 0xffe9eef5, 3);
-            cell(r, diffValue(c.before()), 0xffd2dbe4, 4);
-            cell(r, diffValue(c.after()), c.type().color, 4);
+            var values = compareFields(diffValue(c.before()), diffValue(c.after()));
+            cell(r, values.oldValue(), 0xffd2dbe4, 4);
+            cell(r, values.newValue(), 0xfff2f6fa, 4);
             r.addEventListener(UIEvents.MOUSE_DOWN, e -> {
                 if (e.button == 0) focusChange(c);
             });
@@ -508,10 +544,10 @@ final class StationDesk {
                                 refresh();
                             });
                 ui.label(c.subject().name() + " · " + c.subject().field());
-                if (c.before() != null) ui.label("原 " + c.before().display());
+                if (c.before() != null) ui.paragraph("原 " + c.before().display(), 0xc2cbd6);
                 if (!c.current().isEmpty())
                     ui.label((c.subject().field().equals("防护道岔") ? "人工 " : "") + c.current());
-                if (c.after() != null) ui.label("新 " + c.after().display());
+                if (c.after() != null) ui.paragraph("新 " + c.after().display(), 0xf3f7ff);
             }
         if (!focus.isEmpty()) {
             var impacts = diff.impacts(focus);
@@ -534,6 +570,53 @@ final class StationDesk {
                 current.name(),
                 v -> name.apply(Enum.valueOf(current.getDeclaringClass(), v)),
                 v -> ui.edit(() -> apply.accept(Enum.valueOf(current.getDeclaringClass(), v))));
+    }
+
+    private Set<String> groupPreview = Set.of();
+    private UIElement previewRows;
+
+    boolean grouped(String id) {
+        return previewRows != null && ui.root.isAncestorOf(previewRows) && groupPreview.contains(id);
+    }
+
+    private static List<String> settings(Profile a) {
+        return List.of(a.layout().title, a.use().title, a.equipment().title, a.detection().title,
+                a.mode().title, a.reverse() ? "允许反向" : "禁止反向", a.minor() ? "次要线路" : "主要线路");
+    }
+
+    private void reviewGroup(StationDesign s, DirectionGroup group, Profile next) {
+        var rows = new ScrollerView();
+        var members = new HashSet<String>();
+        int size = 0;
+        var after = settings(next);
+        for (var end : group.ends()) {
+            String gate = end.gate();
+            members.add(gate);
+            var before = settings(s.profile(gate));
+            boolean first = true;
+            for (int i = 0; i < before.size(); i++) {
+                if (before.get(i).equals(after.get(i))) continue;
+                var r = line();
+                cell(r, first ? p().name(gate) : "", 0xf3f7ff, 2);
+                cell(r, before.get(i), 0xc2cbd6, 3);
+                cell(r, "→  " + after.get(i), 0x91dcff, 4);
+                ui.row(rows, r, 17);
+                first = false;
+                size++;
+            }
+            if (first) {
+                var r = line();
+                cell(r, p().name(gate), 0xd8e2ee, 2);
+                cell(r, "—", 0xc2cbd6, 7);
+                ui.row(rows, r, 17);
+                size++;
+            }
+        }
+        int height = Math.min(154, size * 17 + 5);
+        previewRows = rows;
+        groupPreview = members;
+        ui.decision(group.name(), rows.layout(l -> l.height(height).widthPercent(100)), 336,
+                "应用到整组", () -> ui.edit(() -> s.configureGroup(group, next)), null);
     }
 
     private void end(String id) {
@@ -659,9 +742,7 @@ final class StationDesk {
         for (var group : s.directionGroups())
             if (group.ends().size() > 1 && group.ends().contains(e))
                 ui.button("应用至 " + group.name() + " 组 " + group.ends().size() + " 个站口",
-                        () -> ui.confirm(String.join(" · ", group.ends().stream()
-                                        .map(end -> p().name(end.gate())).toList()),
-                                "应用到整组", () -> ui.edit(() -> s.configureGroup(group, a))));
+                        () -> reviewGroup(s, group, a));
         var t = s.terminal(id);
         ui.label("本端端子 · " + (t == null ? "未安装" : t.id().toString().substring(0, 8)));
         if (t != null) {

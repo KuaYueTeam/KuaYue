@@ -11,6 +11,17 @@ import org.junit.jupiter.api.Test;
 
 class DesignGesturesTest {
     @Test
+    void comparisonShortensOnlyTheUnchangedFieldsAndRetainsAnAnchorForInsertions() {
+        var oldValue = "进站 X HT [2,4] 440m";
+        assertEquals(new StationDesk.Compared("HT", "LY"), StationDesk.compareFields(
+                oldValue, "进站 X LY [2,4] 440m"));
+        assertEquals(new StationDesk.Compared("X", "X HT"), StationDesk.compareFields(
+                "进站 X [2,4] 440m", oldValue));
+        assertEquals(new StationDesk.Compared("长岭镇", "长岭"), StationDesk.compareFields("长岭镇", "长岭"));
+        assertEquals(new StationDesk.Compared(oldValue, oldValue), StationDesk.compareFields(oldValue, oldValue));
+    }
+
+    @Test
     void aStrokeCommitsOneObjectAndOnePathOnlyWhenFinished() {
         var board = new Td5Layout("甲", 12, 5, new LinkedHashMap<>(), new ArrayList<>(),
                 List.of(), List.of(), List.of(), List.of());
@@ -80,5 +91,23 @@ class DesignGesturesTest {
                     || l.y() + LogicPlacement.height(left) <= r.y()
                     || r.y() + LogicPlacement.height(right) <= l.y());
         }
+    }
+
+    @Test
+    void aPaletteClickAvoidsNodesCopperAndTheActualBendsOfDigitalWires() {
+        var c = new CircuitBoard.Circuit();
+        var first = c.logic.add(READ, "甲", "允许发车", 240, 140);
+        var to = CircuitPlacement.free(c, c.points, 240, 140, 240, 140);
+        assertEquals(240, to.x());
+        assertTrue(to.y() > first.y + 35);
+        c.connect(c.point(20, to.y()), c.point(445, to.y()));
+        var again = CircuitPlacement.free(c, c.points, 240, 140, 240, 140);
+        assertTrue(again.y() < first.y - 35);
+        var other = c.logic.add(AND, "", "", 110, 12);
+        c.logic.wire(first.id, other, 0);
+        var bend = CircuitPlacement.free(c, c.points, 165, 76, 160, 140);
+        assertTrue(Math.abs(bend.y() - 76) > 20 || bend.x() < 46 || bend.x() > 289);
+        assertEquals(List.of(first.id, 0), other.sources);
+        assertEquals(1, c.wires.size());
     }
 }

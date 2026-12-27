@@ -15,6 +15,19 @@ import java.util.*;
 
 class DesignScopeAndDiskTest {
     @Test
+    void templateNamesDoNotCollideWithProjectNamesOrHideLegacyFilesFromTheIndex() {
+        var folder = new VolumeFile(false, UUID.randomUUID(), "文件/");
+        var template = folder.child(DiskPicker.stem("DD.nbt", ".combo.nbt"), ".combo.nbt");
+        var project = folder.child("DD", ".nbt");
+        assertEquals("文件/DD.combo.nbt", template.path());
+        assertEquals("DD", DiskPicker.stem("DD.combo.nbt", ".combo.nbt"));
+        assertTrue(DiskPicker.template(template));
+        assertFalse(DiskPicker.template(project));
+        assertTrue(DiskPicker.template(new VolumeFile(true, UUID.randomUUID(), "组合交换/旧.nbt")));
+        assertEquals(List.of(template, project), DiskPicker.files(List.of(project.token(), template.token()), folder));
+    }
+
+    @Test
     void trialReinstallsOnlyReturningFieldFeedbackAcrossInPlaceEditsAndUndo() throws Exception {
         var a = qinghe("甲站", 0, "A_");
         var b = qinghe("乙站", 300, "B_");

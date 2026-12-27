@@ -130,10 +130,12 @@ final class TrialPanel {
         row.addChildren(when.layout(l -> l.width(58)),
                 group.layout(l -> l.width(32)), text.layout(l -> l.flex(1).minWidth(0)));
         if (!event.device.isEmpty()) {
-            DesignLayout.highlightRow(row, () -> false);
+            DesignLayout.highlightRow(row, () -> event.device.equals(ui.selected));
             row.addEventListener(UIEvents.MOUSE_DOWN, e -> {
-                if (e.button == 0 && ready() && ui.project.objects.containsKey(event.device))
+                if (e.button == 0 && ready() && ui.project.objects.containsKey(event.device)) {
                     ui.select(event.device);
+                    if (!ui.root.panelSelected() && ui.flow == null && ui.root.drawing == null) ui.frame();
+                }
             });
         }
         return row.layout(l -> l.height(15).widthPercent(100).paddingVertical(2).flexShrink(0));
@@ -151,8 +153,8 @@ final class TrialPanel {
         var event = new Event(ui.trial.step(), group, device, text, color);
         items.addFirst(event);
         history.addScrollViewChildAt(eventRow(event), 0);
-        // Keep the same bounded history while giving each action its own readable row.
-        if (items.size() > 64) {
+        // Bound the number of live widgets, including bursts of line events in a single step.
+        if (items.size() > 128) {
             items.removeLast();
             history.removeScrollViewChild(history.viewContainer.getChildren().getLast());
         }
@@ -339,25 +341,41 @@ final class TrialPanel {
         option(
                 row,
                 title + "    " + value.label,
-                GREEN,
+                value == Value.ON ? GREEN : value == Value.OFF ? GRAY : AMBER,
                 value == Value.ON,
                 () -> ui.trial.set(id, key, Value.of(value != Value.ON)));
         add(row);
     }
 
+    private void link(UUID terminal, UUID other, boolean joined) {
+        String name = DesignTrial.terminalLabel(ui.project, other);
+        var row = line();
+        var symbol = new UIElement().layout(l -> l.width(20).height(17));
+        symbol.style(style -> style.backgroundTexture((g, mx, my, x, y, w, h, tick) -> {
+            int a = (int) x + 2, b = (int) (y + h / 2);
+            int color = joined ? BLUE : GRAY;
+            g.renderOutline(a, b - 2, 5, 5, color);
+            g.renderOutline(a + 12, b - 2, 5, 5, color);
+            if (joined) g.fill(a + 4, b, a + 13, b + 1, color);
+            else {
+                g.fill(a + 4, b, a + 7, b + 1, color);
+                g.fill(a + 10, b, a + 13, b + 1, color);
+            }
+        }));
+        var peer = new Label().setText(Component.literal(name).withColor(joined ? BLUE : GRAY));
+        peer.textStyle(st -> st.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
+        row.addChildren(symbol, peer.layout(l -> l.flex(2.3f).minWidth(0).paddingTop(4)).setOverflowVisible(false));
+        String action = joined ? "断开" : "接通";
+        option(row, action, joined ? AMBER : BLUE, false, action + " " + name,
+                () -> ui.trial.connectTrial(terminal, joined ? null : other));
+        add(row);
+    }
+
     private void trialLeads(DesignTrial.Snapshot snap, UUID id) {
         var p = ui.project;
-        var trial = ui.trial;
         var peer = snap.virtualPeer(id);
         if (peer != null) {
-            var row = line();
-            option(
-                    row,
-                    "断开 · " + DesignTrial.terminalLabel(p, peer),
-                    AMBER,
-                    false,
-                    () -> trial.connectTrial(id, null));
-            add(row);
+            link(id, peer, true);
             return;
         }
         var station = p.station;
@@ -378,14 +396,7 @@ final class TrialPanel {
                     || snap.virtualPeer(candidate.id()) != null
                     || !OutsideLines.compatible(
                             station.profile(local.gate()), station.profile(end.gate()))) continue;
-            var row = line();
-            option(
-                    row,
-                    "联合试算 · " + DesignTrial.terminalLabel(p, candidate.id()),
-                    BLUE,
-                    false,
-                    () -> trial.connectTrial(id, candidate.id()));
-            add(row);
+            link(id, candidate.id(), false);
         }
     }
 
@@ -408,7 +419,8 @@ final class TrialPanel {
                     continue;
                 }
                 var state = counters.state();
-                caption(state.healthy() ? "计轴 · 净轴 " + state.netAxles() : "计轴 · 待确认或故障", BLUE);
+                caption(state.healthy() ? "计轴 · 净轴 " + state.netAxles() : "计轴 · 待确认或故障",
+                        state.healthy() ? BLUE : AMBER);
                 for (int k = 0; k < 2; k++) {
                     int end = k ^ counters.end();
                     int index = end * 2;
@@ -433,8 +445,12 @@ final class TrialPanel {
                         row,
                         "确认无车后按 FLA",
                         GREEN,
-                        counters.confirmed(),
-                        () -> trial.editCounter(ch, c -> c.confirm(trial.step(), c.end(ch))));
+                        counters.confirmed(), "",
+                        () -> {
+                            trial.editCounter(ch, c -> c.confirm(trial.step(), c.end(ch)));
+                            var latest = trial.snapshot().counters(ch);
+                            manual(id, latest != null && latest.confirmed() ? "已确认无车" : "确认未受理");
+                        });
                 if (counters.dual() && snap.virtualPeer(port.terminalId()) == null)
                     option(row, "模拟对站确认并复零", GREEN, false, () -> trial.editCounter(ch, c -> c.simulatePeer(trial.step())));
                 option(row, "模拟故障", RED, false, () -> trial.editCounter(ch, TrialCounters::fault));

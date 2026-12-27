@@ -97,6 +97,10 @@ public final class TemplateLibrary {
     private record Cached(cn.kycraft.kuayue.storage.WorkFiles.Meta meta, Pack pack) {}
     private final Map<String, Cached> cache = new HashMap<>();
 
+    static boolean inLibrary(String path) {
+        return path.startsWith(PERSONAL + "/") || path.startsWith(EXCHANGE + "/");
+    }
+
     void invalidate() { cache.clear(); }
 
     static Pack read(WorkVolume volume, String path) throws IOException {

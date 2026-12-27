@@ -131,7 +131,7 @@ public final class Td5Renderer {
             var b = s.path().get(i);
             double length = begin(a, b);
             if (!glass) {
-                if (s.element().equals(selected)) rect(-.4, -3.8, length + .8, 7.6, 0xffdf922b);
+                if (s.element().equals(selected)) rect(-.4, -4.7, length + .8, 9.4, 0xff167ca3);
                 rect(-.45, -2.55, length + .9, 5.1, INK);
             } else if (length > .0001) {
                 boolean vertical = Math.abs(b.x() - a.x()) < 1e-6;
@@ -283,11 +283,15 @@ public final class Td5Renderer {
             }
             if (tip != null && !path.isEmpty()) {
                 double length = begin(path.getLast(), tip);
-                rect(0, -2, length, 4, 0xaa096583);
+                for (double x = 0; x < length; x += 16)
+                    rect(x, -1.8, Math.min(9, length - x), 3.6, 0xff096583);
                 g.pose().popPose();
             }
             for (var point : path) disk(point.x() * WIDTH, point.y() * HEIGHT, 5, 0xff125670);
-            if (tip != null) disk(tip.x() * WIDTH, tip.y() * HEIGHT, 5, 0xffffad29);
+            if (tip != null) {
+                rect(tip.x() * WIDTH - 5, tip.y() * HEIGHT - 5, 10, 10, 0xffcf6815);
+                rect(tip.x() * WIDTH - 2, tip.y() * HEIGHT - 2, 4, 4, 0xffffecc2);
+            }
         } finally {
             graphics.pose().popPose();
             g = null;

@@ -21,6 +21,8 @@ final class DesignDisk {
     private String sentFocus = "";
     private boolean started;
     String currentFile = "";
+    private String scanTitle = "";
+    private long document = -1;
 
     DesignDisk(DesignLayout ui) {
         this.ui = ui;
@@ -44,8 +46,7 @@ final class DesignDisk {
                     selection.check(ui.session(), revision());
                     chosen.accept(file.token());
                 });
-                if (initial == null) DiskPicker.open(ui.root, title, result.files(), accept);
-                else DiskPicker.save(ui, title, result.files(), initial, DesignApplication.suffix(op), accept);
+                new DiskPicker(ui, op, title, result.files(), initial, accept).show(ui.root);
             });
             ui.status("正在读取工作盘…");
         });
@@ -111,6 +112,7 @@ final class DesignDisk {
 
     String projectName() {
         if (!currentFile.isEmpty()) return DesignApplication.projectTitle(currentFile);
+        if (!scanTitle.isBlank()) return scanTitle;
         if (ui.root.home.data() != null) {
             var p = ui.root.home.data();
             var sheets = p.sheets.isEmpty() ? p.available : p.sheets;
@@ -128,7 +130,10 @@ final class DesignDisk {
     }
 
     private String focus() {
-        return ui.root.modes.active().name() + "\n" + ui.selected + "\n" + (ui.page == null ? "" : ui.page.id());
+        String tab = ui.page != null ? "G" + ui.page.id()
+                : ui.root.drawing != null ? "D" + ui.root.drawing.key.id()
+                : ui.root.panelSelected() ? "P" : "S";
+        return ui.root.modes.active().name() + "\n" + ui.selected + "\n" + tab;
     }
 
     private void follow(String value) {
@@ -138,13 +143,20 @@ final class DesignDisk {
         DesignModes.Mode mode;
         try { mode = DesignModes.Mode.valueOf(parts[0]); }
         catch (IllegalArgumentException invalid) { return; }
-        if (ui.project.objects.containsKey(parts[1]) && !ui.selected.equals(parts[1])) ui.select(parts[1]);
         if (ui.root.modes.active() != mode) ui.root.modes.go(mode);
-        if (parts[2].contains("/")) {
-            var target = InterlockingProject.Page.parse(parts[2]);
-            if (!target.equals(ui.page) && ui.project.objects.containsKey(target.owner()) && ui.project.definition(target) != null)
+        String tab = parts[2];
+        if (tab.equals("P") && !ui.root.panelSelected()) ui.root.openPanel();
+        else if (tab.equals("S") && (ui.root.panelSelected() || ui.page != null || ui.root.drawing != null))
+            ui.root.openDocument(ui.root.home);
+        else if (tab.indexOf('/') > 1) {
+            var target = InterlockingProject.Page.parse(tab.substring(1));
+            if (tab.startsWith("G") && !target.equals(ui.page)
+                    && ui.project.objects.containsKey(target.owner()) && ui.project.definition(target) != null)
                 ui.openPage(target);
+            if (tab.startsWith("D") && (ui.root.drawing == null || !target.equals(ui.root.drawing.key))
+                    && ui.root.home.hasDrawing(target)) ui.root.drawing(target.owner(), target.member());
         }
+        if (ui.project.objects.containsKey(parts[1]) && !ui.selected.equals(parts[1])) ui.select(parts[1]);
         sentFocus = focus();
     }
 
@@ -193,21 +205,24 @@ final class DesignDisk {
         if (holder != null) holder.received(revision());
         ui.library.received(result);
         if (result.project() != null) {
-            if (ui.root.current != ui.root.home) ui.root.openDocument(ui.root.home);
+            boolean same = document == frame.document() && ui.root.home.data() != null;
+            if (ui.root.current != ui.root.home && (!same || result.update() || frame.preview() != null))
+                ui.root.openDocument(ui.root.home);
             if (result.update() && ui.project != null) {
                 ui.preview(result.project(), frame.choices());
             } else {
+                document = frame.document();
+                scanTitle = frame.scanTitle();
+                currentFile = result.name();
                 if (result.applied()) ui.applyProject(result.project());
+                else if (same) ui.refreshProject(result.project(), frame.dirty());
                 else {
-                    if (result.imported() || !currentFile.equals(result.name())
-                            || delivery.request() != null && delivery.request().operation() == OPEN)
-                        ui.root.releaseProjectTemplates();
-                    currentFile = result.name();
+                    ui.root.releaseProjectTemplates();
                     ui.openProject(result.project(), frame.dirty());
                 }
                 sentRevision = ui.root.home.session.revision();
                 if (frame.preview() != null) ui.preview(frame.preview(), frame.choices());
-                else if (delivery.remote() || !result.imported()) follow(frame.focus());
+                else if (delivery.remote() || !same && !result.imported()) follow(frame.focus());
             }
         }
         if (result.cancelled()) ui.clearPreview();
@@ -216,14 +231,17 @@ final class DesignDisk {
         if (request != null) ui.attempt(() -> request.complete(result));
         if (result.error()) {
             String title = request == null ? "联锁设计" : switch (request.operation()) {
-                case PRINT, PRINT_BLOCK_CABINET -> "打印失败";
+                case PRINT -> "6502 出图失败";
+                case PRINT_BLOCK_CABINET -> "64D 闭塞柜出图失败";
                 case EXPORT_CBI_PLAN, EXPORT_CBI_SCREEN, EXPORT_TEMPLATE -> "导出失败";
                 case STORE_TEMPLATE, DELETE_TEMPLATE, IMPORT_TEMPLATE -> "模板操作失败";
                 case IMPORT, UPDATE, APPLY, CANCEL -> "测绘图处理失败";
                 case EDIT, UNDO, REDO, UNDO_SURVEY, REDO_SURVEY -> "修改失败";
                 default -> "工程读写失败";
             };
-            ui.panel.error(title, result.message());
+            boolean retryPrint = result.project() == null && request != null && request.owner() == ui.session()
+                    && (request.operation() == PRINT || request.operation() == PRINT_BLOCK_CABINET);
+            ui.panel.error(title, result.message(), retryPrint ? () -> ask(request.operation(), currentFile) : null);
         }
         ui.dirtyTree = ui.dirtyInspector = true;
     }

@@ -220,12 +220,17 @@ final class CircuitCanvas extends UIElement {
                     UIEvents.MOUSE_UP,
                     e -> {
                         if (e.button == 0 && el.isHover())
-                            ui.attempt(
-                                    () ->
-                                            add(
-                                                    entry.getKey(),
-                                                    (int) ((w / 2 - dx) / zoom),
-                                                    (int) ((h / 2 - dy) / zoom)));
+                            ui.attempt(() -> {
+                                var circuit = circuit();
+                                if (circuit == null) return;
+                                var spot = CircuitPlacement.free(circuit, ends,
+                                        (int) ((w / 2 - dx) / zoom), (int) ((h / 2 - dy) / zoom),
+                                        (int) (w / (2 * zoom)), (int) (h / (2 * zoom)));
+                                add(entry.getKey(), spot.x(), spot.y());
+                                float x = spot.x() * zoom + dx, y = spot.y() * zoom + dy;
+                                if (x < 46 * zoom || x > w - 46 * zoom || y < 19 * zoom || y > h - 19 * zoom)
+                                    focus(selected);
+                            });
                     });
             row.addChild(el);
         }
@@ -430,10 +435,6 @@ final class CircuitCanvas extends UIElement {
                 : v == Value.UNKNOWN ? 0xffe29d60 : v == Value.OFF ? 0xff577284 : COPPER;
     }
 
-    private static int inputX(Node n, int socket) {
-        return n.x + (socket * 2 - n.sources.size() + 1) * 14;
-    }
-
     private static void arrow(GuiGraphics g, int x, int y) {
         for (int i = 0; i < 4; i++) g.fill(x - i, y - i, x + i + 1, y - i + 1, DIGITAL);
     }
@@ -532,9 +533,10 @@ final class CircuitCanvas extends UIElement {
             var q = ends.get(f.point());
             if (q != null) digital(g, c, f.source(), q.x(), q.y() - 3);
         }
+        var connected = c.connections();
         for (var n : c.logic.nodes)
             for (int j = 0; j < n.sources.size(); j++)
-                digital(g, c, n.sources.get(j), inputX(n, j), n.y - 14);
+                digital(g, c, n.sources.get(j), CircuitPlacement.pinX(n, j), n.y - 14);
         for (var n : c.logic.nodes) {
             int x = n.x, y = n.y;
             String name = n.op.title;
@@ -571,11 +573,13 @@ final class CircuitCanvas extends UIElement {
             text(g, name, x - font.width(name) / 2, y - 4, INK);
             hits.add(new Hit(x, y, "", n.id, -2, null));
             for (int j = 0; j < n.sources.size(); j++) {
-                int xx = inputX(n, j);
-                g.fill(xx - 2, y - 15, xx + 3, y - 10, DIGITAL);
+                int xx = CircuitPlacement.pinX(n, j);
+                if (n.sources.get(j) == 0) g.renderOutline(xx - 2, y - 15, 5, 5, DIGITAL);
+                else g.fill(xx - 2, y - 15, xx + 3, y - 10, DIGITAL);
                 hits.add(new Hit(xx, y - 13, "", n.id, j, null));
             }
-            g.fill(x - 2, y + 10, x + 3, y + 15, DIGITAL);
+            if (connected.contains(n.id)) g.fill(x - 2, y + 10, x + 3, y + 15, DIGITAL);
+            else g.renderOutline(x - 2, y + 10, 5, 5, DIGITAL);
             hits.add(new Hit(x, y + 13, "", n.id, -1, null));
         }
         if (from != null) {

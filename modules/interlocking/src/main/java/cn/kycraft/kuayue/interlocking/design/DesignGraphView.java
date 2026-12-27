@@ -180,6 +180,10 @@ final class DesignGraphView extends GraphView {
 
     DesignGraphView(DesignLayout ui) {
         this.ui = ui;
+        // The document owns undo. The independent LDLib model history cannot restore
+        // relay edits or the user fields attached to these nodes.
+        header.select(".__node-graph-view_header-undo__").forEach(el -> el.setDisplay(false));
+        header.select(".__node-graph-view_header-redo__").forEach(el -> el.setDisplay(false));
         header.getChildren().getFirst().addChild(focus.layout(l -> l.width(98).height(14)));
         focus.setOnValueChanged(
                 value -> {
@@ -428,6 +432,10 @@ final class DesignGraphView extends GraphView {
     }
 
     boolean viewportReady() {
+        return sized() && (fitIn == 0 || focusNode != 0);
+    }
+
+    private boolean sized() {
         return getGraph() != null && graphView.getContentWidth() > 1 && graphView.getContentHeight() > 1;
     }
 
@@ -442,8 +450,9 @@ final class DesignGraphView extends GraphView {
             view.putFloat("logic.centerY", graphView.getOffsetY() + height / (2 * scale));
             return;
         }
-        if (!page.equals(view.getString("logic.page"))) return;
-        fitIn = focusNode = 0;
+        // An explicit reference jump has priority over a camera echo from the same page.
+        if (!page.equals(view.getString("logic.page")) || focusNode != 0) return;
+        fitIn = 0;
         scale = Math.clamp(view.getFloat("logic.scale"), .1f, 16f);
         float x = Math.clamp(view.getFloat("logic.centerX"), -1000000f, 1000000f);
         float y = Math.clamp(view.getFloat("logic.centerY"), -1000000f, 1000000f);
@@ -576,7 +585,7 @@ final class DesignGraphView extends GraphView {
             nativeTick = false;
         }
         if (ui.flow != this || getGraph() == null || ui.graph == null) return;
-        if (fitIn > 0 && viewportReady() && --fitIn == 0) {
+        if (fitIn > 0 && sized() && --fitIn == 0) {
             var target = ui.graph.get(focusNode);
             focusNode = 0;
             if (target != null) {
@@ -585,6 +594,7 @@ final class DesignGraphView extends GraphView {
                 float x = origin(target).x() + LogicPlacement.width(target) * .5f - width * .45f;
                 float y = origin(target).y() + Math.min(LogicPlacement.height(target), height * .8f) * .5f - height * .5f;
                 fitGraph(x, y, x + width, y + height, 0);
+                ui.graphCameraChanged.run();
             } else if (focus.isDisplayed() && !targets.isEmpty())
                 focus(targets.values().iterator().next());
             else fitGraphChildren(12);

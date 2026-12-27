@@ -31,6 +31,7 @@ final class DesignLayout {
     final StationDesk desk = new StationDesk(this);
     final StationMap canvas = new StationMap(this);
     DesignGraphView flow;
+    Runnable graphCameraChanged = () -> {};
     final ObjectBrowser browser = new ObjectBrowser(this);
     String hovered = "";
     DesignWorkspace root;
@@ -122,7 +123,7 @@ final class DesignLayout {
                     Math.clamp(v.getFloat("dy"), -100f, 100f) * map.height(), map.width(), map.height()));
             panel.presentation(v, true);
         });
-        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, monitor,
+        graphCameraChanged = cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, monitor,
                 () -> page != null && flow != null && !busy() && flow.viewportReady(),
                 () -> {
                     var view = new net.minecraft.nbt.CompoundTag();
@@ -203,26 +204,31 @@ final class DesignLayout {
     }
 
     private void decision(String title, String message, String verb, Runnable accept, Runnable save) {
+        var subject = new Label().setText(Component.literal(message));
+        subject.textStyle(s -> s.adaptiveWidth(false)
+                .textWrap(com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap.HOVER_ROLL));
+        decision(title, subject.layout(l -> l.widthPercent(100).height(20).paddingTop(4)).setOverflowVisible(false),
+                252, verb, accept, save);
+    }
+
+    void decision(String title, UIElement subject, int width, String verb, Runnable accept, Runnable save) {
         long version = revision();
         var owner = session();
         var edit = owner.revision();
         var dialog = new SelectorDialog(title);
-        dialog.overlay.layout(l -> l.width(252));
-        var subject = new Label().setText(Component.literal(message));
-        subject.textStyle(s -> s.adaptiveWidth(false)
-                .textWrap(com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap.HOVER_ROLL));
-        dialog.addContent(subject.layout(l -> l.widthPercent(100).height(20).paddingTop(4)).setOverflowVisible(false));
+        dialog.overlay.layout(l -> l.width(width));
+        dialog.addContent(subject);
         Consumer<Runnable> invoke = action -> {
             dialog.close();
             if (owner != session() || owner.revision() != edit || revision() != version)
                 status("工程已变化，请重新核对");
             else attempt(action);
         };
-        dialog.addButton(new Button().setText(Component.literal(verb).withColor(0xffb199))
+        dialog.addButton(new Button().setText(verb, false)
                 .setOnClick(e -> invoke.accept(accept)));
         dialog.addButton(new Button().setText("取消", false).setOnClick(e -> dialog.close()));
-        if (save != null) dialog.addButton(new Button().setText("保存并继续", false)
-                .setOnClick(e -> invoke.accept(save)));
+        if (save != null) dialog.addButton(DesignTools.control("保存并继续", true, () -> invoke.accept(save))
+                .layout(l -> l.width(63).height(15)));
         dialog.show(root);
     }
 
@@ -303,6 +309,7 @@ final class DesignLayout {
         testing = false;
         session().open(project, dirty);
         showFiles = false;
+        library.pendingChoices = false;
         wiring.notices.clear();
         root.refreshTabs(true);
         browser.reset();
@@ -314,6 +321,31 @@ final class DesignLayout {
         restoreFilter("");
         select(primary());
         panel.refresh(true);
+    }
+
+    // The computer owns home history. A new snapshot of the same document must not
+    // re-open the project: keep valid drawings, their cameras and the selected object.
+    void refreshProject(InterlockingProject next, boolean dirty) {
+        var home = root.home;
+        home.session.open(next, dirty);
+        home.project = next;
+        home.trial.retain(next);
+        if (root.current != home) {
+            home.refreshTabs(false);
+            return;
+        }
+        project = next;
+        report = null;
+        update = null;
+        desk.reset();
+        if (testing) trial.prepareAxles();
+        if (!project.objects.containsKey(selected)) select(primary());
+        var prior = canvas.viewport();
+        canvas.reset();
+        canvas.restore(prior);
+        panel.refresh(false);
+        root.refreshTabs(false);
+        dirtyTree = dirtyInspector = true;
     }
 
     void applyProject(InterlockingProject next) {
@@ -449,11 +481,15 @@ final class DesignLayout {
     }
 
     void problem(String s) {
+        paragraph(s, 0xffbd65);
+    }
+
+    void paragraph(String s, int color) {
         int width = panelWidth(inspector);
         while (!s.isEmpty()) {
             String part = clip(s, width);
             if (part.isEmpty()) break;
-            row(inspector, new Label().setText(Component.literal(part).withColor(0xffbd65)), 14);
+            row(inspector, new Label().setText(Component.literal(part).withColor(color)), 14);
             s = s.substring(part.length());
         }
     }
@@ -558,6 +594,7 @@ final class DesignLayout {
         writable();
         try {
             var managed = Set.copyOf(project.edits.station.managedAreas);
+            status("");
             session().edit(p -> action.run());
             if (!managed.equals(Set.copyOf(project.edits.station.managedAreas))) {
                 trial.retain(project);

@@ -69,6 +69,8 @@ final class TemplateShelf extends ResourceProviderContainer<Pack> {
         this.canEdit = key -> true;
         this.onEdit = (container, key) -> open.accept(resourceProvider.getResource(key));
         this.uiSupplier = key -> thumbnail(resourceProvider.getResource(key));
+        // LDLib's in-memory provider path is an implementation detail, not the library source.
+        select(".__resource-bottom-bar_path__").forEach(el -> el.setDisplay(false));
         scrollerView.style(s -> s.backgroundTexture(new ColorRectTexture(0xff252a33)));
     }
 
@@ -90,7 +92,7 @@ final class TemplateShelf extends ResourceProviderContainer<Pack> {
         var t = pack.main();
         var header =
                 new UIElement()
-                        .layout(l -> l.widthPercent(100).gapAll(4).paddingAll(4).height(45))
+                        .layout(l -> l.widthPercent(100).gapAll(4).paddingAll(4).height(42))
                         .style(s -> s.backgroundTexture(new ColorRectTexture(0xff343e4f)));
         var row =
                 new UIElement()
@@ -103,16 +105,19 @@ final class TemplateShelf extends ResourceProviderContainer<Pack> {
         row.addChildren(
                 icon(texture("template"), 16),
                 new Label()
-                        .setText(Component.literal(t.id).withColor(0xb4dffd))
+                        .setText(Component.literal(t.name).withColor(0xe2f1ff))
                         .textStyle(s -> s.textWrap(TextWrap.HOVER_ROLL))
                         .layout(l -> l.flex(1))
                         .setOverflowVisible(false));
         var roles =
                 new UIElement()
                         .layout(l -> l.flexDirection(FlexDirection.ROW).gapAll(3).height(16));
+        var code = new Label().setText(Component.literal(t.id).withColor(0x9fb3c8));
+        code.textStyle(s -> s.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
+        roles.addChild(code.layout(l -> l.flex(1).minWidth(0)).setOverflowVisible(false));
         if (t.roles.isEmpty()) roles.addChild(icon(texture("combination"), 16));
         t.roles.values().stream()
-                .limit(4)
+                .limit(2)
                 .forEach(r -> roles.addChild(icon(texture(r.kind().name()), 16)));
         header.addChildren(row, roles);
         return header;
@@ -123,7 +128,7 @@ final class TemplateShelf extends ResourceProviderContainer<Pack> {
         var tile = super.createResourceUI(key);
         var pack = resourceProvider.getResource(key);
         var t = pack.main();
-        tile.layout(l -> l.height(63).gapAll(0).marginAll(3))
+        tile.layout(l -> l.height(45).gapAll(0).marginAll(3))
                 .style(
                         s ->
                                 s.backgroundTexture(new ColorRectTexture(0xff424b5a))
@@ -140,17 +145,8 @@ final class TemplateShelf extends ResourceProviderContainer<Pack> {
                                                                         : "\n" + t.description))));
         tile.getChildren()
                 .getFirst()
-                .layout(l -> l.height(45).widthPercent(100).setAspectRatioAuto());
+                .layout(l -> l.height(42).widthPercent(100).setAspectRatioAuto());
         tile.getChildren().get(1).removeSelf();
-        tile.addChild(
-                new Label()
-                        .setText(Component.literal(t.name))
-                        .textStyle(
-                                s ->
-                                        s.textAlignHorizontal(Horizontal.CENTER)
-                                                .textWrap(TextWrap.HOVER_ROLL))
-                        .layout(l -> l.widthPercent(100).height(16).paddingTop(3))
-                        .setOverflowVisible(false));
         tile.addEventListener(
                 UIEvents.MOUSE_DOWN,
                 e -> {

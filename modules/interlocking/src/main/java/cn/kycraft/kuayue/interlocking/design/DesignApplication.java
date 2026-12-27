@@ -112,6 +112,9 @@ public final class DesignApplication {
         private byte[] choices = new byte[0];
         private String name = "";
         long revision;
+        // Opening even the same path starts a new document. Edits, saves and undo do not.
+        long document;
+        String scanTitle = "";
         long lastPrintTick = Long.MIN_VALUE;
     }
     private final State state;
@@ -155,6 +158,10 @@ public final class DesignApplication {
         return leaf.substring(0, leaf.length() - 4);
     }
 
+    private String outputTitle() {
+        return state.name.isEmpty() ? state.scanTitle : projectTitle(state.name);
+    }
+
     public InterlockingProject current() {
         return session.project();
     }
@@ -181,6 +188,11 @@ public final class DesignApplication {
                     REDO_SURVEY, STORE_TEMPLATE, DELETE_TEMPLATE, IMPORT_TEMPLATE -> true;
             default -> false;
         }) state.revision++;
+        if (!result.error() && (operation == Operation.IMPORT || operation == Operation.OPEN)) {
+            state.document = state.revision;
+            state.scanTitle = operation == Operation.IMPORT && VolumeFile.selected(target)
+                    ? projectTitle(target) : "";
+        }
         if (operation == Operation.LIST && current() != null)
             return currentView(result.error() ? result.message() : "已接入当前工程", result.error(), result.catalog());
         return result;
@@ -376,8 +388,8 @@ public final class DesignApplication {
                                 + (file == null ? path : file.label());
                     } else if (operation == Operation.PRINT_BLOCK_CABINET) {
                         var cabinet = Station6502.blockCabinet(replacement, host.builtin().values());
-                        message = host.print(projectTitle(state.name) + " 64D 闭塞柜", cabinet);
-                    } else if (operation == Operation.PRINT) message = host.print(projectTitle(state.name), replacement);
+                        message = host.print(outputTitle() + " 64D 闭塞柜", cabinet);
+                    } else if (operation == Operation.PRINT) message = host.print(outputTitle(), replacement);
                     else {
                         if (file == null) disk.save(target, replacement);
                         else new DesignFiles(drive).savePath(file.path(), replacement);

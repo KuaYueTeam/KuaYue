@@ -35,11 +35,13 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder, Shared
     static final UUID VIEW_ID = new UUID(0, 1);
     static final UUID MIRROR = new UUID(0, 2);
     static final UUID FOCUS = new UUID(0, 3);
-    record Frame(long revision, boolean dirty, Snapshot result, InterlockingProject preview, String focus, byte[] choices) {
+    record Frame(long revision, boolean dirty, Snapshot result, InterlockingProject preview, String focus,
+            byte[] choices, long document, String scanTitle) {
         static Frame read(CompoundTag tag) {
             return new Frame(tag.getLong("Revision"), tag.getBoolean("Dirty"),
                     DesignWorkspaceCodec.read(tag), tag.contains("Preview")
-                    ? DesignWorkspaceCodec.read(tag.getCompound("Preview")).project() : null, tag.getString("Focus"), tag.getByteArray("Choices"));
+                    ? DesignWorkspaceCodec.read(tag.getCompound("Preview")).project() : null, tag.getString("Focus"), tag.getByteArray("Choices"),
+                    tag.getLong("Document"), tag.getString("ScanTitle"));
         }
     }
     static final ExternalNbtView<Frame> VIEW = new ExternalNbtView<>(ID, (tag, r) -> Frame.read(tag));
@@ -253,6 +255,8 @@ public final class DesignMenu implements PlayerUIMenuType.PlayerUIHolder, Shared
         tag.putLong("Revision", screen.work.revision);
         tag.putBoolean("Dirty", screen.work.session.modified());
         tag.putString("Focus", screen.focus);
+        tag.putLong("Document", screen.work.document);
+        tag.putString("ScanTitle", screen.work.scanTitle);
         if (includePreview && workspace.preview() != null) {
             tag.putByteArray("Choices", workspace.choices());
             tag.put("Preview", DesignWorkspaceCodec.write(new Snapshot("", "", List.of(), workspace.preview(),

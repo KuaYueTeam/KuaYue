@@ -325,7 +325,9 @@ final class StationMap extends UIElement {
     private void map(GuiGraphics g) {
         var project = editor.project;
         var plan = project.plan;
-        String interest = editor.hovered.isEmpty() || editor.desk.picking() ? editor.selected : editor.hovered;
+        // Hover describes a potential target. Keep the current route or attached assembly
+        // visible until an explicit selection replaces it.
+        String interest = editor.selected;
         boolean pen = editor.desk.drawingRoute();
         if (pen) interest = editor.hovered;
         var lit = editor.desk.preview() || project.station.areas.containsKey(interest)
@@ -352,7 +354,8 @@ final class StationMap extends UIElement {
         for (var s : spans()) {
             if (busId.isEmpty() && !editor.desk.inArea(s.area())) continue;
             boolean branch = editor.desk.normalBranch(s.id());
-            boolean selected = branch || flanks.containsKey(s.id()) || lit.contains(s.id()) || selectedDevices.contains(s.track());
+            boolean selected = branch || flanks.containsKey(s.id()) || lit.contains(s.id())
+                    || selectedDevices.contains(s.track()) || editor.desk.preview() && editor.desk.inPreview(s.id());
             boolean occupied = editor.testing && (value(s.track(), "接收有效") != LogicGraph.Value.ON
                     || value(s.track(), "占用") != LogicGraph.Value.OFF);
             for (int i = 1; i < s.line().size(); i++) {
@@ -399,7 +402,7 @@ final class StationMap extends UIElement {
                 else g.fill(x - 4, y + 4, x + 5, y + 6, color);
                 labels.reserve(x - 6, y - 6, x + 6, y + 7);
             }
-            if (pen && dev.kind() == Kind.SIGNAL && editor.start.equals(id))
+            if (dev.kind() == Kind.SIGNAL && (pen && editor.start.equals(id) || editor.desk.grouped(id)))
                 g.renderOutline(x - 5, y - 5, 11, 11, 0xff62ebff);
             if (editor.testing && (dev.kind() == Kind.SIGNAL || dev.kind() == Kind.POINTS)) {
                 instruments.add(new Annotation(id, dev.kind(), "", x, y, color));
@@ -414,7 +417,7 @@ final class StationMap extends UIElement {
                         x,
                         y,
                         color,
-                        (cx, cy) -> hits.add(new Hit(id, cx - 4, cy - 4, cx + 4, cy + 4)));
+                        (cx, cy) -> hits.add(new Hit(id, cx - 4, cy - 4, cx + 4, cy + 4)), labels::rail);
             else if (dev.kind() == Kind.JOINT) {
                 g.fill(x - 1, y - 4, x + 1, y - 2, color);
                 g.fill(x - 1, y + 2, x + 1, y + 4, color);
@@ -471,7 +474,7 @@ final class StationMap extends UIElement {
     private void assembly(GuiGraphics g, StationBus bus) {
         var p = editor.project;
         var font = Minecraft.getInstance().font;
-        var focus = editor.hovered.isEmpty() ? editor.selected : editor.hovered;
+        var focus = editor.selected;
         if (editor.testing && zoom < 1.5f && !bus.children.containsKey(editor.selected)) return;
         Map<String, List<String>> groups = new LinkedHashMap<>();
         bus.children.forEach(
@@ -517,6 +520,7 @@ final class StationMap extends UIElement {
                                 ? (editor.hovered.equals(id) ? 0xffb9d6ed : 0xff607887)
                                 : focus.equals(id)
                                         ? 0xffffcd69
+                                        : editor.hovered.equals(id) ? 0xffc9e7f6
                                         : adjacent.contains(id) ? 0xff5bf1d4 : 0xffa2cee6;
                 g.fill(left, top, left + w, top + 15, editor.testing ? 0xff14222c : 0xff192e3f);
                 if (focus.equals(id) || adjacent.contains(id))

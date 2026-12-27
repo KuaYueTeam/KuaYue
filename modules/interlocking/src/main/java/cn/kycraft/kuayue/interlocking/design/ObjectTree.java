@@ -350,7 +350,8 @@ final class ObjectTree extends TreeList<TreeNode<ObjectTree.Entry, Void>> {
                                                     || !item.id.isEmpty()
                                                             && item.id.equals(ui.hovered))
                                                 return hover;
-                                            return !item.id.isEmpty() && item.id.equals(ui.selected)
+                                            String activeId = ui.desk.preview() ? ui.desk.focused() : ui.selected;
+                                            return !item.id.isEmpty() && item.id.equals(activeId)
                                                     ? selected
                                                     : idle;
                                         })));

@@ -102,7 +102,7 @@ final class Td5View extends UIElement {
                                                 grid,
                                                 slant,
                                                 flipped,
-                                                ui.selected,
+                                                testingLights || stroke != null ? "" : ui.selected,
                                                 pressed,
                                                 ui.testing && !testingLights ? frame : null,
                                                 testingLights ? lamps : levels,
@@ -155,6 +155,10 @@ final class Td5View extends UIElement {
         } finally {
             ctx.disableScissor();
         }
+    }
+
+    boolean usingTool() {
+        return testingLights || stroke != null;
     }
 
     String tools() {
@@ -252,8 +256,10 @@ final class Td5View extends UIElement {
     }
 
     void error(String title, String message) {
-        var d = new Dialog().setTitle(title);
-        d.overlay.layout(l -> l.width(268));
+        error(title, message, null);
+    }
+
+    void error(String title, String message, Runnable retry) {
         var list = new ScrollerView();
         int count = 0;
         for (String line : message.split("\\R")) {
@@ -266,7 +272,14 @@ final class Td5View extends UIElement {
             }
         }
         int height = Math.clamp(13 * count + 10, 44, 130);
-        d.addContent(list.layout(l -> l.widthPercent(100).height(height)));
+        list.layout(l -> l.widthPercent(100).height(height));
+        if (retry != null) {
+            ui.decision(title, list, 268, "重试", retry, null);
+            return;
+        }
+        var d = new Dialog().setTitle(title);
+        d.overlay.layout(l -> l.width(268));
+        d.addContent(list);
         d.addButton(new Button().setText("确定", false).setOnClick(e -> d.close()));
         d.show(ui.root);
     }
@@ -357,6 +370,8 @@ final class Td5View extends UIElement {
     }
 
     void refresh(boolean reset) {
+        String oldArea = area;
+        var oldLayout = layout;
         release();
         stopPen();
         areas.clear();
@@ -382,7 +397,14 @@ final class Td5View extends UIElement {
                 (title, id) -> {
                     if (id.equals(area)) sheets.setSelected(title, false);
                 });
+        float z = zoom, x = dx, y = dy;
         showSheet();
+        if (!reset && area.equals(oldArea) && oldLayout != null && layout != null
+                && layout.rows() == oldLayout.rows() && layout.columns() == oldLayout.columns()) {
+            zoom = z;
+            dx = x;
+            dy = y;
+        }
     }
 
     private void showSheet() {

@@ -17,6 +17,8 @@ final class TemplateMap extends GraphView {
     private final DesignLayout ui;
     private int width, height;
     private boolean first = true;
+    private String reveal = "";
+    private java.util.Set<String> known = java.util.Set.of();
 
     private record Moving(String key, float x, float y) {}
 
@@ -50,6 +52,14 @@ final class TemplateMap extends GraphView {
                     if (first && getContentWidth() > 10 && width > 0) {
                         center();
                         first = false;
+                        reveal = "";
+                    } else if (!reveal.isEmpty() && ui.root.current.map == this) {
+                        var role = ui.project.edits.draft.roles.get(reveal);
+                        reveal = "";
+                        if (role != null && (role.x() < getOffsetX() || role.y() < getOffsetY()
+                                || role.x() + 150 > getOffsetX() + getContentWidth() / getScale()
+                                || role.y() + 68 > getOffsetY() + getContentHeight() / getScale()))
+                            center();
                     }
                 });
     }
@@ -61,6 +71,8 @@ final class TemplateMap extends GraphView {
     void rebuild() {
         clearAllContentChildren();
         var t = ui.project.edits.draft;
+        if (!first && t.roles.containsKey(ui.selected) && !known.contains(ui.selected)) reveal = ui.selected;
+        known = java.util.Set.copyOf(t.roles.keySet());
         width = 400;
         height = 248;
         for (var r : t.roles.values()) {
@@ -68,12 +80,17 @@ final class TemplateMap extends GraphView {
             height = Math.max(height, r.y() + 72);
         }
         int root = width / 2;
-        for (var r : t.roles.values()) {
+        for (var entry : t.roles.entrySet()) {
+            var r = entry.getValue();
             int x = r.x() + 75, y = r.y();
             int mid = 80 + (y - 80) / 2;
             line(root, 80, root, mid);
             line(root, mid, x, mid);
-            line(x, mid, x, y);
+            if (t.searches.contains(entry.getKey())) {
+                int dir = y > mid ? 1 : -1;
+                for (int i = 0; i < Math.abs(y - mid); i += 9)
+                    line(x, mid + dir * i, x, mid + dir * Math.min(i + 4, Math.abs(y - mid)));
+            } else line(x, mid, x, y);
         }
         card(
                 SELF,
@@ -119,6 +136,7 @@ final class TemplateMap extends GraphView {
                 p.fields(key).stream()
                         .filter(m -> !m.state() && m.type() != LogicGraph.Op.BIND)
                         .count();
+        boolean reference = p.edits.draft.searches.contains(key);
         var item =
                 new UIElement()
                         .layout(
@@ -141,7 +159,7 @@ final class TemplateMap extends GraphView {
                                                 new ColorRectTexture(
                                                         ui.selected.equals(key)
                                                                 ? 0xff286c87
-                                                                : 0xff455364))));
+                                                                : reference ? 0xff60507b : 0xff455364))));
         item.addChild(new Label().setText(Component.literal(" " + type)));
         item.addChild(
                 new Label()
