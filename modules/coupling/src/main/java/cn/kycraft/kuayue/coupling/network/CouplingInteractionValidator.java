@@ -171,7 +171,9 @@ public final class CouplingInteractionValidator {
         UUID resolvedTrainId = carriage != null && carriage.train != null
                 ? carriage.train.id
                 : bestEntity.trainId;
-        int resolvedCarriageIndex = carriage != null ? carriage.id : bestEntity.carriageIndex;
+        int resolvedCarriageIndex = carriage != null && carriage.train != null ?
+                carriage.train.carriages.indexOf(carriage) :
+                bestEntity.carriageIndex;
         return new AimedCarriageHit(
                 resolvedTrainId,
                 resolvedCarriageIndex,

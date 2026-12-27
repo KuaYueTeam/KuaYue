@@ -48,14 +48,14 @@ public final class CouplingServerEvents {
             return;
         }
         Carriage carriage = event.getCarriage();
-        if (carriage == null || carriage.train == null) {
+        if (carriage == null || carriage.train == null || !carriage.train.carriages.contains(carriage)) {
             return;
         }
         CouplingDeviceSystem device = CouplingDeviceSystem.get(carriage.train);
         if (device == null) {
             return;
         }
-        int index = carriage.id;
+        int index = carriage.train.carriages.indexOf(carriage);
         if (index < 0 || index >= device.getCarriages().size()) {
             return;
         }
