@@ -109,6 +109,8 @@ public class SignalModule {
 
     public static final ItemReg<LineApproval> LINE_APPROVAL =
             ItemReg.of("line_approval", LineApproval::draft).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
+    public static final ItemReg<LineApproval> SEALED_LINE_APPROVAL =
+            ItemReg.of("sealed_line_approval", LineApproval::new).setParent(KuaYue.REGISTRY);
     public static final ItemReg<LineApproval> BLANK_LINE_CARD =
             ItemReg.of("blank_line_card", LineApproval::new).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
     public static final ItemReg<LineApproval> PENDING_LINE_CARD =
