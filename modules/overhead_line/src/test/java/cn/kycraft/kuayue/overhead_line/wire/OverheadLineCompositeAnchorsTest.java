@@ -134,6 +134,41 @@ class OverheadLineCompositeAnchorsTest {
     }
 
     @Test
+    void compositeContactAnchorsResolveToDropperStationsForPairedSpans() {
+        var remoteBlock = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(OverheadSupportType.A1.blockId());
+        var remoteState = remoteBlock.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, Direction.EAST);
+        var remoteTop = OverheadLineAnchors.resolveEdited(remoteBlock, REMOTE_POS, remoteState,
+                endpoint(REMOTE_POS, MESSENGER_BONE), OverheadSupportAdjustment.ZERO);
+        var remoteContact = OverheadLineAnchors.resolveEdited(remoteBlock, REMOTE_POS, remoteState,
+                endpoint(REMOTE_POS, CONTACT_BONE), OverheadSupportAdjustment.ZERO);
+        assertNotNull(remoteTop);
+        assertNotNull(remoteContact);
+        for (var type : OverheadSupportType.compositeTypes()) {
+            var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
+            var state = block.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, Direction.EAST);
+            for (String[] bones : new String[][]{
+                    {LEFT_PRIMARY, LEFT_CONTACT}, {RIGHT_PRIMARY, RIGHT_CONTACT}}) {
+                var localTop = OverheadLineAnchors.resolveEdited(block, C_POS, state,
+                        endpoint(C_POS, bones[0]), OverheadSupportAdjustments.ZERO);
+                var localContact = OverheadLineAnchors.resolveEdited(block, C_POS, state,
+                        endpoint(C_POS, bones[1]), OverheadSupportAdjustments.ZERO);
+                assertNotNull(localTop, type + " " + bones[0]);
+                assertNotNull(localContact, type + " " + bones[1]);
+                assertTrue(localTop.primary().y > localContact.primary().y, type + " messenger above contact");
+                var topSpan = OverheadLineAnchors.Span.between(localTop, remoteTop);
+                var bottomSpan = OverheadLineAnchors.Span.between(localContact, remoteContact);
+                assertNull(topSpan.pins().contactFrom());
+                assertNull(bottomSpan.pins().contactFrom());
+                assertEquals(localContact.primary(), bottomSpan.pins().from());
+                var stations = WireSpanSimulation.dropperStations(new WireSpanSimulation.Endpoints(
+                        topSpan.pins().from(), topSpan.pins().to(),
+                        bottomSpan.pins().from(), bottomSpan.pins().to()));
+                assertFalse(stations.isEmpty(), type + " paired spans must produce dropper stations");
+            }
+        }
+    }
+
+    @Test
     void recalculatorCoversSpansAttachedToBothHangers() {
         var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(OverheadSupportType.C.blockId());
         var state = block.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, Direction.EAST);
