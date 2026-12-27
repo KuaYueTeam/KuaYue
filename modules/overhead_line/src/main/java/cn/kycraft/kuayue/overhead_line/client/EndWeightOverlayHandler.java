@@ -63,12 +63,22 @@ public final class EndWeightOverlayHandler {
 
     public static boolean triggers(ItemStack stack) {
         return AllItems.WRENCH.isIn(stack)
-                || isWeightUnitItem(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+                || isHudItemId(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+    }
+
+    /** Item ids that reveal the read-only HUD in the main hand. */
+    public static boolean isHudItemId(@Nullable ResourceLocation id) {
+        return isWeightUnitItem(id) || isWireItem(id);
     }
 
     public static boolean isWeightUnitItem(@Nullable ResourceLocation id) {
         if (id == null || !KuaYue.MODID.equals(id.getNamespace())) return false;
         return "weight_unit".equals(id.getPath()) || "weight_unit_steel".equals(id.getPath());
+    }
+
+    public static boolean isWireItem(@Nullable ResourceLocation id) {
+        if (id == null || !KuaYue.MODID.equals(id.getNamespace())) return false;
+        return "overhead_line_wire".equals(id.getPath()) || "electronic_wire".equals(id.getPath());
     }
 
     public static List<Row> rows(EndWeight weight) {
