@@ -106,11 +106,12 @@ public final class OverheadLineRenderEvents {
                 continue;
             }
             try {
-                if (WIRES.get(link) instanceof InstalledWire installed && installed.material == plan.material()) {
+                if (WIRES.get(link) instanceof InstalledWire installed && installed.plan.material() == plan.material()) {
                     installed.span.tick(plan.pins());
+                    installed.plan = plan;
                 } else {
                     var span = new WireSpanSimulation(plan.pins(), plan.installation(), plan.material(), link.straight());
-                    WIRES.put(link, new InstalledWire(span, plan.material(), plan.installation()));
+                    WIRES.put(link, new InstalledWire(span, plan));
                 }
             } catch (IllegalArgumentException invalidPose) {
                 WIRES.remove(link);
@@ -239,16 +240,12 @@ public final class OverheadLineRenderEvents {
 
     private static final class InstalledWire implements RenderedWire {
         private final WireSpanSimulation span;
+        private OverheadLineWirePlan plan;
         private WireSpanSimulation.Geometry meshedGeometry;
         private List<RenderCurve> curves;
 
-        private final OverheadLineMaterial material;
-
-        private final WireSpanSimulation.Installation installation;
-
-        private InstalledWire(WireSpanSimulation span, OverheadLineMaterial material, WireSpanSimulation.Installation installation) {
-            this.installation = installation;
-            this.material = material;
+        private InstalledWire(WireSpanSimulation span, OverheadLineWirePlan plan) {
+            this.plan = plan;
             this.span = span;
         }
 
@@ -258,13 +255,18 @@ public final class OverheadLineRenderEvents {
             if (geometry != meshedGeometry) {
                 var meshes = new ArrayList<RenderCurve>(2 + geometry.droppers().size());
                 double wireDia = link.wireDia();
-                meshes.add(WireMeshGenerator.generate(geometry.primary(), material.color(), wireDia));
-                if (!geometry.contact().isEmpty()) {
-                    meshes.add(WireMeshGenerator.generate(geometry.contact(), OverheadLineMaterial.CONTACT.color(), wireDia));
-                    var droppers = installation.droppers();
-                    for (int i = 0; i < geometry.droppers().size(); i++) {
-                        meshes.add(WireMeshGenerator.generate(dropperPath(geometry.droppers().get(i), droppers.get(i)),
-                                OverheadLineMaterial.DROPPER.color(), wireDia));
+                for (var cable : plan.cables()) {
+                    if (cable.contact()) {
+                        // The contact cable only exists for a combined messenger+contact span.
+                        if (geometry.contact().isEmpty()) continue;
+                        meshes.add(WireMeshGenerator.generate(geometry.contact(), cable.material().color(), wireDia));
+                        var droppers = plan.installation().droppers();
+                        for (int i = 0; i < geometry.droppers().size(); i++) {
+                            meshes.add(WireMeshGenerator.generate(dropperPath(geometry.droppers().get(i), droppers.get(i)),
+                                    OverheadLineMaterial.DROPPER.color(), wireDia));
+                        }
+                    } else {
+                        meshes.add(WireMeshGenerator.generate(geometry.primary(), cable.material().color(), wireDia));
                     }
                 }
                 curves = meshes;
