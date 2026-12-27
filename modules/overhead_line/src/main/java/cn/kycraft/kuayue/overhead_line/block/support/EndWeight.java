@@ -61,7 +61,36 @@ public final class EndWeight {
         boolean electricallyIsolated();
     }
     public Mode mode() {
-        return Mode.values()[(groups[0].connected?1:0)+(groups[1].connected?1:0)];
+        return mode(groups[0].connected, groups[1].connected);
+    }
+
+    public static Mode mode(boolean contact, boolean messenger) {
+        return Mode.values()[(contact?1:0)+(messenger?1:0)];
+    }
+
+    /** A graph edge reduced to the wire kinds it can carry for each side. */
+    record Link(OverheadLineWireKind kind, boolean contact, boolean messenger) {}
+
+    /** Whether a single edge belongs to the requested side (0 contact, 1 messenger). */
+    static boolean connects(Link link, int group) {
+        return group == 0
+                ? link.kind() == OverheadLineWireKind.ELECTRONIC_WIRE && link.contact()
+                : link.kind() == OverheadLineWireKind.OVERHEAD_LINE_WIRE && link.messenger();
+    }
+
+    static boolean linked(Collection<Link> links, int group) {
+        for (Link link : links) if (connects(link, group)) return true;
+        return false;
+    }
+
+    /** Applies the per-side wiring state; a side without its own wire stays EMPTY. */
+    static boolean begin(Group g, Collection<Link> links, int group) {
+        g.connected = linked(links, group);
+        if (!g.connected) {
+            g.status = "EMPTY";
+            return false;
+        }
+        return true;
     }
 
     public static final class Group {
@@ -100,7 +129,7 @@ public final class EndWeight {
         return TRAY * (rodHeight(index, bottom) / ROD_HEIGHT);
     }
 
-    int capacity(int index) {
+    public int capacity(int index) {
         // Leave three pixels below the pulley and one for the tray.
         double space = outletHeight(index) - groups[index].bottom - 3.0 / 16 - TRAY;
         return Math.clamp((int)Math.floor(space / config.thickness()), 0, config.capacity());
@@ -322,7 +351,11 @@ public final class EndWeight {
     }
 
     private transient boolean refreshPending;
-    private record Edge(BlockPos to, Vec3 contact, Vec3 messenger, int drops, OverheadLineConnection link) {}
+    private record Edge(BlockPos to, Vec3 contact, Vec3 messenger, int drops, OverheadLineConnection link) {
+        Link wire() {
+            return new Link(link.kind(), contact != null, messenger != null);
+        }
+    }
     private static final Map<ServerLevel,Map<BlockPos,List<Edge>>> CACHE=new WeakHashMap<>();
     private static Map<BlockPos,List<Edge>> graph(ServerLevel level) {
         return CACHE.computeIfAbsent(level,l -> {
@@ -423,8 +456,10 @@ public final class EndWeight {
         g.status="EMPTY";
         var graph=graph(level);
         BlockPos at=be.getBlockPos(), prev=null;
-        g.connected=!graph.getOrDefault(at,List.of()).isEmpty();
-        if (!g.connected) { g.reference=0; g.yaw=0; return; }
+        var edges=graph.getOrDefault(at,List.of());
+        List<Link> wires=new ArrayList<>(edges.size());
+        for (Edge edge:edges) wires.add(edge.wire());
+        if (!begin(g,wires,i)) { g.reference=0; g.yaw=0; return; }
         boolean active=edit.setting(i==0?"activeC":"activeM")==1;
         g.connected=active;
         Set<BlockPos> visited=new HashSet<>();

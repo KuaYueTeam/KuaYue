@@ -198,5 +198,7 @@
     "block.kuayue.center_anchor": "Center Anchor",
     "block.kuayue.center_anchor.tooltip.summary": "Provides two separate _electrical wire_ anchors.",
     "block.kuayue.overhead_line_end_weight.tooltip.condition2": "When right-clicking with a counterweight",
-    "block.kuayue.overhead_line_end_weight.tooltip.behaviour2": "Aim at either side to load it. Sneak to add several or sneak-right-click empty-handed to remove one."
+    "block.kuayue.overhead_line_end_weight.tooltip.behaviour2": "Aim at either side to load it. Sneak to add several or sneak-right-click empty-handed to remove one.",
+    "gui.kuayue.end_weight_overlay.disconnected": "Not connected",
+    "gui.kuayue.end_weight_overlay.count": "x %s"
 }

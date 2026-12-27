@@ -16,5 +16,7 @@
     "kuayue.overhead_line.wire.duplicate": "この接続は既に存在します",
     "kuayue.overhead_line.wire.both_full": "両方の支持柱が接続数の上限に達しています。選び直してください",
     "kuayue.overhead_line.wire.first_full": "最初の支持柱が接続数の上限（%s）に達しています。選び直してください",
-    "kuayue.overhead_line.wire.second_full": "2つ目の支持柱が接続数の上限（%s）に達しています。別の支持柱を2つ目として選択してください"
+    "kuayue.overhead_line.wire.second_full": "2つ目の支持柱が接続数の上限（%s）に達しています。別の支持柱を2つ目として選択してください",
+    "gui.kuayue.end_weight_overlay.disconnected": "未接続",
+    "gui.kuayue.end_weight_overlay.count": "x %s"
 }
