@@ -32,9 +32,8 @@ final class SurveyCanvas {
     private final SurveyRails map;
     UUID highlight;
     boolean comparing;
-    Map<RouteService.Direction, UUID> candidates;
-    UUID candidateLine;
-    int candidatePass;
+    SurveyLinePreview candidates = SurveyLinePreview.EMPTY;
+    boolean markPoint;
 
     private final Map<String, List<Rail>> edges = new HashMap<>();
     private final List<Hit> hits = new ArrayList<>();
@@ -283,9 +282,27 @@ final class SurveyCanvas {
         if (size > 2) g.fill(x - size + 1, y - size + 1, x + size - 1, y + size - 1, BG);
     }
 
+    private boolean crowded(int x, int y) {
+        // Keep a number and its symbol together. Suppress the pair before the label can
+        // land closer to a neighbouring signal than to its own track.
+        for (var other : map.gates) {
+            var p = other.point().xyz();
+            int gap = Math.abs(y(p) - y);
+            if (Math.abs(x(p) - x) < 18 && gap > 0 && gap < 23) return true;
+        }
+        return false;
+    }
+
+    private void cursor(Point point, int color) {
+        int u = x(point.xyz()), v = y(point.xyz());
+        g.fill(u - 1, v - 10, u + 1, v - 5, color);
+        g.fill(u - 1, v + 5, u + 1, v + 10, color);
+    }
+
     private void gate(Gate gate) {
         int x = x(gate.point().xyz()), y = y(gate.point().xyz());
         if (x < -72 || x >= width + 72 || y < top - 72 || y >= bottom + 72) return;
+        if (!gate.boundary() && !gate.id().equals(highlight) && crowded(x, y)) return;
         var direction = map.tangent(gate.point()).scale(gate.forward() ? 1 : -1);
         int sign = direction.x >= 0 ? 1 : -1;
         var color = gate.id().equals(highlight) ? GOLD : gate.boundary() ? MAIN : MUTED;
@@ -348,8 +365,7 @@ final class SurveyCanvas {
         var directions = new HashMap<UUID, RouteService.Direction>();
         for (var r : d.routes) {
             if (r.pending() || r.draft != null && !r.draft.preview.isEmpty()) continue;
-            if (candidates != null && r.service.line().equals(candidateLine)
-                    && r.service.pass() == candidatePass) continue;
+            if (candidates.replaces(r)) continue;
             routes.put(r.id, r.path());
             directions.put(r.id, r.service.direction());
         }
@@ -358,18 +374,18 @@ final class SurveyCanvas {
             routes.put(row.id(), row.path());
             if (row.service() != null) directions.put(row.id(), row.service().direction());
         }
-        if (candidates != null) {
+        if (!candidates.changes().isEmpty()) {
             for (var stock : d.stocks) {
-                candidates.forEach((dir, id) -> {
+                candidates.changes().forEach((service, id) -> {
                     if (stock.id.equals(id)) {
                         routes.put(stock.id, stock.path);
-                        directions.put(stock.id, dir);
+                        directions.put(stock.id, service.direction());
                     }
                 });
             }
         }
         var current = view.active() != null ? view.active() : focus;
-        var undirected = new HashSet<UUID>();
+        var undirected = new HashSet<>(candidates.changes().values());
         for (var row : view.rows()) if (!row.directed()) undirected.add(row.id());
         for (var e : routes.entrySet())
             if (!e.getKey().equals(current))
@@ -390,7 +406,8 @@ final class SurveyCanvas {
         for (var stock : d.stocks)
             if (stock.id.equals(highlight) && !stock.pending) path(stock.path, GOLD, 3, false);
         path(view.addition(), GOLD, 2, false);
-        for (var r : d.routes) if (r.draft != null) path(r.draft.preview, GOLD, 2.5f, true);
+        for (var r : d.routes) if (r.draft != null) path(r.draft.preview, GOLD, 2.5f,
+                r.service.direction() != RouteService.Direction.BOTH);
         var draft = view.current();
         if (draft != null && !draft.complete() && !draft.path().isEmpty()) {
             for (boolean first : List.of(true, false)) {
@@ -491,11 +508,11 @@ final class SurveyCanvas {
         }
         if (signals) for (var gate : map.gates) if (!gate.boundary()) gate(gate);
         if (comparing && d.base != null && d.base.point != null && !d.base.pending)
-            dot(d.base.point, MAIN, 6);
-        if (selected != null && view.current() == null) dot(selected, GOLD, 4);
+            cursor(d.base.point, MAIN);
+        if (markPoint && selected != null && view.current() == null) cursor(selected, GOLD);
         if (!hits.isEmpty() && mx < w && my >= t && my < b) {
             var pick = hits().getFirst();
-            dot(pick, TEXT, 3);
+            if (stockAt(mx, my) == null && gateAt(mx, my) == null) dot(pick, TEXT, 3);
         }
     }
 }

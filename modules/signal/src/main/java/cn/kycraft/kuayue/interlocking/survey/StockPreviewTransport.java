@@ -34,7 +34,7 @@ final class StockPreviewTransport {
             for (var rail : session.addedRails().rails)
                 preview.add(leg(new SurveyRails.Leg(rail.edge(), rail.lo(), rail.hi())));
             root.put("Addition", preview);
-            if (session.replaceArea) root.put("PreviousArea", SurveyDocumentCodec.rails(data.sheet.map));
+            if (session.replaceArea) root.put("PreviousArea", encode(data.sheet));
         }
         root.putLong("Revision", data.revision);
         root.putLong("Session", session.dialogToken());
@@ -105,6 +105,6 @@ final class StockPreviewTransport {
                 root.getList("Addition", Tag.TAG_COMPOUND).stream()
                         .map(t -> leg((CompoundTag) t))
                         .toList(),
-                root.contains("PreviousArea") ? SurveyDocumentCodec.rails(root.getCompound("PreviousArea")) : null);
+                root.contains("PreviousArea") ? decode(root.getCompound("PreviousArea")) : null);
     }
 }

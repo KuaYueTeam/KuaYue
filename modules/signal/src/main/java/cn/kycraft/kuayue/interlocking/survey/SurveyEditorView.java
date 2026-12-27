@@ -15,7 +15,7 @@ record SurveyEditorView(
         String notice,
         String warning,
         List<Leg> addition,
-        SurveyRails previousArea) {
+        SurveyDocument previousArea) {
     SurveyEditorView(long session, long revision, SurveyDocument sheet, List<Row> rows,
             Point target, UUID active, String notice, String warning, List<Leg> addition) {
         this(session, revision, sheet, rows, target, active, notice, warning, addition, null);

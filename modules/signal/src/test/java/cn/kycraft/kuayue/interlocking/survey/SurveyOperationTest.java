@@ -150,6 +150,12 @@ class SurveyOperationTest {
         }
         var result = op.commit(d).document;
         assertTrue(d.routes.isEmpty());
+        var replacement = UUID.randomUUID();
+        var picks = SurveyLinePreview.of(result, d.selection.line, 0, Map.of(DOWN, replacement, UP, id));
+        assertEquals(Map.of(new RouteService(d.selection.line, DOWN, 0), replacement), picks.changes());
+        for (var saved : result.routes) assertEquals(saved.service.direction() == DOWN, picks.replaces(saved));
+        assertTrue(SurveyLinePreview.of(result, d.selection.line, 0, Map.of(DOWN, id)).changes().isEmpty());
+        assertEquals(1, SurveyLinePreview.of(result, d.selection.line, 1, Map.of(DOWN, id)).changes().size());
         var visible = StockPreview.of(result, d.selection.line, null, null, null, null);
         assertEquals(
                 2,
