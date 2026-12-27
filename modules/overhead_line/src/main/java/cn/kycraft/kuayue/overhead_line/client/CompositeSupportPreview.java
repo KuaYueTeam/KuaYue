@@ -11,6 +11,7 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
@@ -188,11 +189,7 @@ public final class CompositeSupportPreview implements AutoCloseable {
         RenderSystem.applyModelViewMatrix();
         try {
             var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-            var identity = new Matrix4f();
-            buffer.addVertex(identity, -1, -1, 0).setUv(0, 0).setColor(opacity, opacity, opacity, opacity);
-            buffer.addVertex(identity, -1, 1, 0).setUv(0, 1).setColor(opacity, opacity, opacity, opacity);
-            buffer.addVertex(identity, 1, 1, 0).setUv(1, 1).setColor(opacity, opacity, opacity, opacity);
-            buffer.addVertex(identity, 1, -1, 0).setUv(1, 0).setColor(opacity, opacity, opacity, opacity);
+            addCompositeQuad(buffer, new Matrix4f(), opacity);
             BufferUploader.drawWithShader(buffer.buildOrThrow());
         } finally {
             modelViewStack.popMatrix();
@@ -213,13 +210,25 @@ public final class CompositeSupportPreview implements AutoCloseable {
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
             var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-            var pose = graphics.pose().last().pose();
-            buffer.addVertex(pose, x, y, 0).setUv(0, 1).setColor(1, 1, 1, 1);
-            buffer.addVertex(pose, x, y + height, 0).setUv(0, 0).setColor(1, 1, 1, 1);
-            buffer.addVertex(pose, x + width, y + height, 0).setUv(1, 0).setColor(1, 1, 1, 1);
-            buffer.addVertex(pose, x + width, y, 0).setUv(1, 1).setColor(1, 1, 1, 1);
+            addOverlayQuad(buffer, graphics.pose().last().pose(), x, y, width, height);
             BufferUploader.drawWithShader(buffer.buildOrThrow());
         }
+    }
+
+    /** Full-screen composite quad in normalized device coordinates, premultiplied by the given opacity. */
+    static void addCompositeQuad(VertexConsumer buffer, Matrix4f transform, float opacity) {
+        buffer.addVertex(transform, -1, -1, 0).setUv(0, 0).setColor(opacity, opacity, opacity, opacity);
+        buffer.addVertex(transform, -1, 1, 0).setUv(0, 1).setColor(opacity, opacity, opacity, opacity);
+        buffer.addVertex(transform, 1, 1, 0).setUv(1, 1).setColor(opacity, opacity, opacity, opacity);
+        buffer.addVertex(transform, 1, -1, 0).setUv(1, 0).setColor(opacity, opacity, opacity, opacity);
+    }
+
+    /** Preview panel quad. Float color arguments keep full white; integer arguments would mean 1/255. */
+    static void addOverlayQuad(VertexConsumer buffer, Matrix4f pose, float x, float y, float width, float height) {
+        buffer.addVertex(pose, x, y, 0).setUv(0, 1).setColor(1f, 1f, 1f, 1f);
+        buffer.addVertex(pose, x, y + height, 0).setUv(0, 0).setColor(1f, 1f, 1f, 1f);
+        buffer.addVertex(pose, x + width, y + height, 0).setUv(1, 0).setColor(1f, 1f, 1f, 1f);
+        buffer.addVertex(pose, x + width, y, 0).setUv(1, 1).setColor(1f, 1f, 1f, 1f);
     }
 
     private static void bindFramebuffer(int framebuffer) {
