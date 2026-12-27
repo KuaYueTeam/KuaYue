@@ -54,10 +54,10 @@ import java.util.Set;
  *     sections reveal their pages (models), the title strip hosts a search box filtering pages
  *     by display name and parcel ID, and the left sidebar holds favorite page shortcuts;</li>
  *     <li>the title strip of the page views shows the current pack's display name and the
- *     previous/next buttons for sections and pages, with the view toggle and catalog button
- *     sitting to the left of all navigation buttons so the navigation buttons never move when
- *     the toggle is hidden; the current page's favorite button sits at the rightmost end of
- *     the title controls;</li>
+ *     previous/next buttons for pages, with the view toggle and catalog button sitting to the
+ *     left of the page navigation so the navigation buttons never move when the toggle is
+ *     hidden; the current page's favorite button sits at the rightmost end of the title
+ *     controls;</li>
  *     <li>in blueprint view the blue preview area hosts Lattice's
  *     {@link cn.kycraft.lattice.rendering.models.mc.backend.ui.ModelPreviewWidget} for the
  *     current parcel's primary schematic, while the creative grid slots are hidden; clicking a
@@ -231,10 +231,6 @@ public final class KuayueCreativeTabUi {
     private Rect favoriteButtonRect;
     private String catalogButtonLabel = "";
     @Nullable
-    private Rect prevSectionButtonRect;
-    @Nullable
-    private Rect nextSectionButtonRect;
-    @Nullable
     private Rect prevPageButtonRect;
     @Nullable
     private Rect nextPageButtonRect;
@@ -249,6 +245,7 @@ public final class KuayueCreativeTabUi {
     private boolean searchFocused;
     private int catalogScroll;
     private int catalogMaxScroll;
+    private int consumedMouseButtons;
     private boolean disposed;
 
     private KuayueCreativeTabUi(
@@ -412,24 +409,6 @@ public final class KuayueCreativeTabUi {
             graphics.renderTooltip(font, tooltip, mouseX, mouseY);
             return;
         }
-        if (prevSectionButtonRect != null && prevSectionButtonRect.contains(relX, relY)) {
-            graphics.renderTooltip(
-                    font,
-                    Component.translatable("gui.kuayue.creative_tab.prev_section"),
-                    mouseX,
-                    mouseY
-            );
-            return;
-        }
-        if (nextSectionButtonRect != null && nextSectionButtonRect.contains(relX, relY)) {
-            graphics.renderTooltip(
-                    font,
-                    Component.translatable("gui.kuayue.creative_tab.next_section"),
-                    mouseX,
-                    mouseY
-            );
-            return;
-        }
         if (prevPageButtonRect != null && prevPageButtonRect.contains(relX, relY)) {
             graphics.renderTooltip(
                     font,
@@ -491,11 +470,20 @@ public final class KuayueCreativeTabUi {
 
     /**
      * Routes a mouse click to the panel controls, the quick-acquire slot, and then the
-     * blueprint preview.
+     * blueprint preview. Consumed presses are remembered so the matching release is also
+     * consumed instead of falling through to the vanilla container screen.
      *
      * @return {@code true} when the UI consumed the click
      */
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        boolean handled = handleMouseClicked(mouseX, mouseY, button);
+        if (handled && button >= 0 && button < Integer.SIZE) {
+            consumedMouseButtons |= 1 << button;
+        }
+        return handled;
+    }
+
+    private boolean handleMouseClicked(double mouseX, double mouseY, int button) {
         int relX = Mth.floor(mouseX) - (panelLeft - MAIN_PANEL_LEFT);
         int relY = Mth.floor(mouseY) - panelTop;
         if (relX < 0 || relY < 0 || relX >= TEXTURE_WIDTH || relY >= PANEL_HEIGHT) {
@@ -522,18 +510,6 @@ public final class KuayueCreativeTabUi {
         if (modeButtonRect != null && modeButtonRect.contains(relX, relY)) {
             if (button == 0) {
                 toggleView();
-            }
-            return true;
-        }
-        if (prevSectionButtonRect != null && prevSectionButtonRect.contains(relX, relY)) {
-            if (button == 0) {
-                stepSection(-1);
-            }
-            return true;
-        }
-        if (nextSectionButtonRect != null && nextSectionButtonRect.contains(relX, relY)) {
-            if (button == 0) {
-                stepSection(1);
             }
             return true;
         }
@@ -566,12 +542,20 @@ public final class KuayueCreativeTabUi {
     }
 
     /**
-     * Routes a mouse release to the blueprint preview.
+     * Routes a mouse release to the blueprint preview and consumes releases matching presses
+     * this UI handled. Consuming the release prevents the vanilla container screen from
+     * treating clicks on the custom panel/quick slot as an outside click and dropping the
+     * carried stack.
      *
-     * @return {@code true} when the preview finished a rotate/pan drag, including block picking
+     * @return {@code true} when the UI consumed the release
      */
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        return preview.mouseReleased(mouseX, mouseY, button);
+        boolean previewHandled = preview.mouseReleased(mouseX, mouseY, button);
+        if (button >= 0 && button < Integer.SIZE && (consumedMouseButtons & (1 << button)) != 0) {
+            consumedMouseButtons &= ~(1 << button);
+            return true;
+        }
+        return previewHandled;
     }
 
     /**
@@ -1470,19 +1454,6 @@ public final class KuayueCreativeTabUi {
         refreshSelection();
     }
 
-    private void stepSection(int delta) {
-        List<Section> sections = tab.getSections();
-        if (sections.size() <= 1) {
-            return;
-        }
-        int current = Mth.clamp(state.kuayueos$sectionIndex(), 0, sections.size() - 1);
-        int next = Math.floorMod(current + delta, sections.size());
-        state.kuayueos$setSectionIndex(next);
-        state.kuayueos$setPageIndex(0);
-        refreshSelection();
-        syncMenuItems();
-    }
-
     private void stepPage(int delta) {
         Section section = currentSection();
         if (section == null) {
@@ -1543,8 +1514,6 @@ public final class KuayueCreativeTabUi {
             catalogButtonLabel = "";
             catalogButtonRect = null;
             favoriteButtonRect = null;
-            prevSectionButtonRect = null;
-            nextSectionButtonRect = null;
             prevPageButtonRect = null;
             nextPageButtonRect = null;
             titleText = truncate(
@@ -1560,12 +1529,10 @@ public final class KuayueCreativeTabUi {
             return;
         }
 
-        // Navigation buttons are anchored to the right edge, section buttons outermost and page
-        // buttons immediately to their left, so the view toggle appearing or disappearing on
-        // blueprint-less pages never moves any navigation button. The view toggle and the
-        // catalog button sit to the left of all navigation buttons. The current page's favorite
-        // button occupies the rightmost slot in front of the section navigation.
-        boolean multipleSections = sections.size() > 1;
+        // Controls are anchored to the right edge: the current page's favorite button occupies
+        // the rightmost slot, page navigation buttons sit immediately to its left, and the view
+        // toggle and catalog button sit to the left of the page navigation so the navigation
+        // buttons never move when the toggle appears or disappears on blueprint-less pages.
         boolean multiplePages = pages.size() > 1;
         int cursor = TITLE_CONTROLS_RIGHT;
         if (page != null) {
@@ -1579,16 +1546,6 @@ public final class KuayueCreativeTabUi {
             cursor = favoriteX - TITLE_BUTTON_GAP;
         } else {
             favoriteButtonRect = null;
-        }
-        if (multipleSections) {
-            int nextX = cursor - TITLE_ARROW_WIDTH;
-            int prevX = nextX - TITLE_ARROW_GAP - TITLE_ARROW_WIDTH;
-            prevSectionButtonRect = new Rect(prevX, TITLE_BUTTON_Y, TITLE_ARROW_WIDTH, TITLE_BUTTON_HEIGHT);
-            nextSectionButtonRect = new Rect(nextX, TITLE_BUTTON_Y, TITLE_ARROW_WIDTH, TITLE_BUTTON_HEIGHT);
-            cursor = prevX - TITLE_BUTTON_GAP;
-        } else {
-            prevSectionButtonRect = null;
-            nextSectionButtonRect = null;
         }
         if (multiplePages) {
             int nextX = cursor - TITLE_ARROW_WIDTH;
@@ -1917,30 +1874,6 @@ public final class KuayueCreativeTabUi {
                         modeButtonRect.height(),
                         modeButtonLabel,
                         modeButtonRect.contains(relX, relY)
-                );
-            }
-            if (prevSectionButtonRect != null) {
-                drawButton(
-                        graphics,
-                        font,
-                        x + prevSectionButtonRect.x(),
-                        y + prevSectionButtonRect.y(),
-                        prevSectionButtonRect.width(),
-                        prevSectionButtonRect.height(),
-                        "<",
-                        prevSectionButtonRect.contains(relX, relY)
-                );
-            }
-            if (nextSectionButtonRect != null) {
-                drawButton(
-                        graphics,
-                        font,
-                        x + nextSectionButtonRect.x(),
-                        y + nextSectionButtonRect.y(),
-                        nextSectionButtonRect.width(),
-                        nextSectionButtonRect.height(),
-                        ">",
-                        nextSectionButtonRect.contains(relX, relY)
                 );
             }
             if (prevPageButtonRect != null) {

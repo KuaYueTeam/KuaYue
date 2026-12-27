@@ -6,6 +6,7 @@ import cn.kycraft.kuayue.content.creative_tab.client.KuayueCreativeScreenState;
 import cn.kycraft.kuayue.content.creative_tab.client.KuayueCreativeTabUi;
 import cn.kycraft.lattice.rendering.models.mc.backend.ui.ModelPreviewWidget;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.SlotAccessor;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
@@ -14,6 +15,7 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.client.gui.CreativeTabsScreenPage;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -93,6 +95,28 @@ public abstract class CreativeModeInventoryScreenMixin
 
     @Unique
     private boolean kuayueos$catalogView = true;
+
+    /**
+     * Last selected section/page and view state of the Kuayue tab for the current client level.
+     * Kept in memory only, so reopening the creative inventory or switching away from and back
+     * to the tab restores the last opened page within the same play session, while a different
+     * level (leaving/rejoining the save or game) starts fresh.
+     */
+    @Unique
+    @Nullable
+    private static java.lang.ref.WeakReference<Level> kuayueos$sessionLevel;
+
+    @Unique
+    private static int kuayueos$sessionSectionIndex;
+
+    @Unique
+    private static int kuayueos$sessionPageIndex;
+
+    @Unique
+    private static boolean kuayueos$sessionBlueprintView = true;
+
+    @Unique
+    private static boolean kuayueos$sessionCatalogView = true;
 
     @Unique
     @Nullable
@@ -279,16 +303,17 @@ public abstract class CreativeModeInventoryScreenMixin
 
         boolean kuayue = selectedTab instanceof KuayueCreativeTab;
         if (kuayue) {
-            // Reset the section/page selection when entering a different KuaYue tab, but keep
-            // it across rebuilds of the same tab (for example when the screen is resized).
+            // Restore the last opened page when entering the KuaYue tab (new screen or coming
+            // back from another tab), but keep the live selection across rebuilds of the same
+            // tab (for example when the screen is resized).
             if (selectedTab != kuayueos$lastKuayueTab) {
-                kuayueos$sectionIndex = 0;
-                kuayueos$pageIndex = 0;
-                kuayueos$blueprintView = true;
-                kuayueos$catalogView = true;
+                kuayueos$restoreSessionState();
             }
             kuayueos$lastKuayueTab = selectedTab;
         } else {
+            if (kuayueos$lastKuayueTab != null) {
+                kuayueos$saveSessionState();
+            }
             kuayueos$lastKuayueTab = null;
         }
         int panelHeight = kuayue ? KuayueCreativeTabUi.PANEL_HEIGHT : kuayueos$VANILLA_PANEL_HEIGHT;
@@ -634,6 +659,9 @@ public abstract class CreativeModeInventoryScreenMixin
 
     @Inject(method = "removed", at = @At("TAIL"))
     private void kuayueos$onRemoved(CallbackInfo ci) {
+        if (kuayueos$lastKuayueTab != null) {
+            kuayueos$saveSessionState();
+        }
         if (kuayueos$ui != null) {
             kuayueos$ui.dispose();
             kuayueos$ui = null;
@@ -641,5 +669,35 @@ public abstract class CreativeModeInventoryScreenMixin
         kuayueos$setPreviewWidget(null);
         kuayueos$setPreviewOverlay(null);
         kuayueos$scrollDragging = false;
+    }
+
+    @Unique
+    private void kuayueos$restoreSessionState() {
+        Level level = Minecraft.getInstance().level;
+        Level sessionLevel = kuayueos$sessionLevel == null ? null : kuayueos$sessionLevel.get();
+        if (level != sessionLevel) {
+            kuayueos$sessionLevel = level == null ? null : new java.lang.ref.WeakReference<>(level);
+            kuayueos$sessionSectionIndex = 0;
+            kuayueos$sessionPageIndex = 0;
+            kuayueos$sessionBlueprintView = true;
+            kuayueos$sessionCatalogView = true;
+        }
+        kuayueos$sectionIndex = kuayueos$sessionSectionIndex;
+        kuayueos$pageIndex = kuayueos$sessionPageIndex;
+        kuayueos$blueprintView = kuayueos$sessionBlueprintView;
+        kuayueos$catalogView = kuayueos$sessionCatalogView;
+    }
+
+    @Unique
+    private void kuayueos$saveSessionState() {
+        Level level = Minecraft.getInstance().level;
+        if (level == null) {
+            return;
+        }
+        kuayueos$sessionLevel = new java.lang.ref.WeakReference<>(level);
+        kuayueos$sessionSectionIndex = kuayueos$sectionIndex;
+        kuayueos$sessionPageIndex = kuayueos$pageIndex;
+        kuayueos$sessionBlueprintView = kuayueos$blueprintView;
+        kuayueos$sessionCatalogView = kuayueos$catalogView;
     }
 }
