@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * A scratch pad for testing author drafts. Only explicit steps commit memory. Simulated field
  * equipment and test inputs stay local to this document, independent of world devices.
  */
-public final class DesignTrial implements RelayExchange.Endpoint {
+public final class DesignTrial implements AutomaticBlock.Interval {
     private final Map<String, Value> inputs = new ConcurrentHashMap<>(),
             memory = new ConcurrentHashMap<>();
     private final Map<ChannelKey, Value> externalMocks = new ConcurrentHashMap<>();
@@ -24,6 +24,8 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     private final Map<ChannelKey, TrialCounters> mockCounters = new ConcurrentHashMap<>();
 
     private RelayExchange virtual = new RelayExchange();
+    private final Map<UUID, UUID> lastTrialPeers = new HashMap<>();
+    private final Set<UUID> unplugged = new HashSet<>();
     private final Map<UUID, UUID> virtualPeers = new LinkedHashMap<>();
     private volatile List<String> lineEvents = List.of();
     private int suppressPublish;
@@ -53,7 +55,8 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                         ? Value.ON
                         : inputs().getOrDefault(owner + "/按下", Value.OFF);
             var observed = InterlockingProject.observedPort(port);
-            if (observed != null) return Value.of(inputs().containsKey(owner + "/" + observed));
+            if (observed != null)
+                return Value.of(InterlockingProject.inputKnown(observed, inputs().get(owner + "/" + observed)));
             return inputs().getOrDefault(
                     owner + "/" + port, memory().getOrDefault(owner + "/" + port, Value.UNKNOWN));
         }
@@ -78,7 +81,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                         Map.of(),
                         false,
                         List.of(),
-                        "");
+                        "", Map.of());
 
         private final long step;
         private final InterlockingProject station;
@@ -92,6 +95,9 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         private final boolean jointMode;
         private final List<String> lineEvents;
         private final String keyLog;
+        private final Map<ChannelKey, TrialCounters.View> counters;
+
+        TrialCounters.View counters(ChannelKey channel) { return counters.get(channel); }
 
         Snapshot(
                 long step,
@@ -105,7 +111,8 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 Map<UUID, UUID> virtualPeers,
                 boolean jointMode,
                 List<String> lineEvents,
-                String keyLog) {
+                String keyLog, Map<ChannelKey, TrialCounters.View> counters) {
+            this.counters = Map.copyOf(counters);
             this.step = step;
             this.station = station;
             this.inputs = Map.copyOf(inputs);
@@ -277,7 +284,46 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         return publishedSnapshot;
     }
 
+    private volatile boolean failed;
+    private boolean simulateAxles;
+
+    boolean failed() { return failed; }
+
+    // Keep the simulated relay, field and timer state across edits. Only the line wiring is
+    // derived from the old project. A bare graph trial has no simulated field.
+    void useProgram(InterlockingProject compiled) {
+        if (station == null || station == compiled) return;
+        station = compiled;
+        wiring = null;
+        circuits = List.of();
+    }
+
+    void failStep() {
+        failed = true;
+    }
+
+    void rebind(InterlockingProject restored) {
+        // A rejected edit restored equivalent source. Keep motor travel, timers and pending keys.
+        station = restored;
+        publishIfReady();
+    }
+
+    void prepareAxles() {
+        simulateAxles = true;
+        for (var channel : axleChannels()) counters(channel);
+        publishIfReady();
+    }
+
+    void editCounter(ChannelKey ch, java.util.function.Consumer<TrialCounters> action) {
+        var pair = mockCounters.get(ch);
+        if (pair == null) return;
+        action.accept(pair);
+        publishIfReady();
+    }
+
     private void publishSnapshot() {
+        var views = new HashMap<ChannelKey, TrialCounters.View>();
+        mockCounters.forEach((channel,pair) -> views.put(channel, pair.view(channel, step)));
         publishedSnapshot =
                 new Snapshot(
                         step,
@@ -291,11 +337,11 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                         virtualPeers,
                         jointMode,
                         lineEvents,
-                        keyLog);
+                        keyLog, views);
     }
 
     private void publishIfReady() {
-        if (suppressPublish == 0) publishSnapshot();
+        if (!failed && suppressPublish == 0) publishSnapshot();
     }
 
     List<String> lineEvents() {
@@ -321,6 +367,8 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 other = virtual.peer(local);
                 if (other == null) return;
                 virtual.unpair(local);
+                unplugged.add(local);
+                unplugged.add(other);
                 virtualPeers.remove(local);
                 virtualPeers.remove(other);
             } else {
@@ -335,12 +383,14 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 virtualPeers.put(other, local);
             }
             for (var id : List.of(local, other)) {
-                mockCounters.remove(axlePort(id));
+                var channel = axlePort(id);
+                if (channel != null) mockCounters.remove(channel);
                 externalMocks
                         .keySet()
                         .removeIf(ch -> ch.local() != null && ch.local().terminalId().equals(id));
             }
             clearExternalInputs();
+            if (simulateAxles) prepareAxles();
         } finally {
             suppressPublish--;
             publishIfReady();
@@ -348,16 +398,24 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     TrialCounters counters(ChannelKey channel) {
-        var peer = virtualPeer(channel.local().terminalId());
-        if (peer == null) return mockCounters.computeIfAbsent(channel, TrialCounters::new);
+        var peer = virtualPeers.get(channel.local().terminalId());
+        var existing = mockCounters.get(channel);
+        if (existing != null) return existing;
+        var ports = new HashMap<UUID, StationDesign.Profile>();
+        collectPorts(ports);
+        boolean dual = ports.getOrDefault(channel.local().terminalId(), StationDesign.Profile.EMPTY)
+                .automaticRequest();
+        if (peer == null) return mockCounters.computeIfAbsent(channel,
+                c -> new TrialCounters(c, UUID.randomUUID(), dual));
         var opposite = axlePort(peer);
         if (opposite == null) return null;
-        var counter = mockCounters.computeIfAbsent(channel, c -> new TrialCounters(c, peer));
+        var counter = mockCounters.computeIfAbsent(channel, c -> new TrialCounters(c, peer, dual));
         mockCounters.put(opposite, counter);
         return counter;
     }
 
     void leaveTrial() {
+        simulateAxles = false;
         suppressPublish++;
         try {
             clearExternalInputs();
@@ -374,7 +432,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     private void sampleTrial(InterlockingProject p) {
-        if (!inJointStep) loopbackLinePorts(p);
+        if (!inJointStep && !virtual.paired()) loopbackLinePorts(p);
         var nextLineEvents = new ArrayList<String>();
         if (virtual.paired()) {
             var before = virtual.snapshot().values();
@@ -397,13 +455,14 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         }
         lineEvents = nextLineEvents.isEmpty() ? List.of() : List.copyOf(nextLineEvents);
         if (mockCounters.isEmpty()) return;
-        var commands = new HashSet<TrialCounters>();
+        var commands = new HashMap<TrialCounters, Integer>();
         for (var e : p.edits.externalBindings.entrySet()) {
             var ch = e.getValue().channel();
             var counters = mockCounters.get(ch);
             if (counters == null || !e.getKey().endsWith("#axleHealthy")) continue;
             String owner = InterlockingProject.Page.parse(e.getKey()).owner();
-            if (memory.get(owner + "/@RST_CMD") == Value.ON) commands.add(counters);
+            if (memory.get(owner + "/@RST_CMD") == Value.ON)
+                commands.merge(counters, 1 << counters.end(ch), (a, b) -> a | b);
         }
         var sampled = new HashMap<TrialCounters, RelayExchange.AxleState>();
         mockCounters.forEach(
@@ -411,7 +470,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                         deliverAxle(
                                 ch,
                                 sampled.computeIfAbsent(
-                                        pair, c -> c.sample(step, commands.contains(c)))));
+                                        pair, c -> c.sample(step, commands.getOrDefault(c, 0)))));
     }
 
     public static final int TICKS_PER_SECOND = 20;
@@ -513,6 +572,20 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         return station != null;
     }
 
+    // A hot swap must still give the 64D line relays a sample without current.
+    void checkContinuity(Map<UUID, UUID> verified, Set<UUID> changed) {
+        for (var end : station.station.ends.values()) {
+            var terminal = station.station.terminal(end.gate());
+            if (terminal == null || station.station.profile(end.gate()).equipment()
+                    != StationDesign.BlockEquipment.D64) continue;
+            var id = terminal.id();
+            var peer = verified.get(id);
+            var last = peer == null ? lastTrialPeers.remove(id) : lastTrialPeers.put(id, peer);
+            if (last != null && (unplugged.contains(id) || !last.equals(peer))) changed.add(id);
+        }
+        unplugged.clear();
+    }
+
     void collectPorts(Map<UUID, StationDesign.Profile> ports) {
         if (station == null) return;
         for (var end : station.station.ends.values()) {
@@ -611,26 +684,38 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         publishIfReady();
     }
 
+    private LinePorts.Wiring wiring;
+    private List<AutomaticBlock> circuits = List.of();
+
+    private LinePorts.Wiring lineWiring() {
+        if (wiring == null) {
+            wiring = LinePorts.wiring(station, LinePorts.ownedTerminals(station));
+            circuits = wiring.links().stream().map(AutomaticBlock::new).toList();
+        }
+        return wiring;
+    }
+
+    @Override
+    public List<AutomaticBlock> circuits() {
+        return circuits;
+    }
+
     private void loopbackLinePorts(InterlockingProject p) {
-        var writes = new LinkedHashMap<ChannelKey, List<Value>>();
-        var owned = LinePorts.ownedTerminals(p);
-        var lineWrites = LinePorts.writes(p, owned);
-        if (lineWrites.isEmpty()) return;
-        var frame = new Frame(p, liveView);
-        for (var lw : lineWrites) {
-            var ch = lw.channel();
-            if (ch.local() == null || !ch.local().port().isLineSide()) continue;
-            var incoming = ch.opposite(ch.local().terminalId());
-            var val = frame.lookup(lw.page().owner(), lw.page().owner(), lw.page().member());
-            writes.computeIfAbsent(incoming, k -> new ArrayList<>()).add(val);
-        }
-        if (writes.isEmpty()) return;
-        for (var r : externalReads()) {
-            var vals = writes.get(r.channel());
-            if (vals == null || vals.isEmpty()) continue;
-            Value merged = RelayExchange.aggregate(vals, r.all(), r.initial(), r.requireLinked());
-            deliverExternal(r.id(), merged);
-        }
+        if (station == p && !lineWiring().links().isEmpty() && !lineTerminals().isEmpty())
+            RelayExchange.loopback(this);
+    }
+
+    @Override
+    public List<RelayExchange.LineTerminal> lineTerminals() {
+        if (station == null) return List.of();
+        var terminals = new ArrayList<RelayExchange.LineTerminal>();
+        station.plan.signals.forEach((id, gate) -> {
+            if (!gate.entry() || gate.terminal() == null || station.edits.blockCabinet) return;
+            var dim = LinePorts.dimension(station, station.plan.devices.get(id).area());
+            terminals.add(new RelayExchange.LineTerminal(
+                    new RelayExchange.Cut(dim, gate.cutId()), gate.terminal().id(), station.station.profile(id)));
+        });
+        return terminals;
     }
 
     @Override
@@ -655,7 +740,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             var ch = entry.getValue();
             list.add(
                     new RelayExchange.ReadSlot(
-                            entry.getKey().id(), ch, false, false, LinePorts.requireLinked(ch)));
+                            entry.getKey().id(), ch, false, false, true));
         }
         return list;
     }
@@ -682,8 +767,11 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 list.add(new RelayExchange.WriteContribution(binding.channel(), val));
             }
         }
-        for (var lw : LinePorts.writes(station, LinePorts.ownedTerminals(station))) {
-            var val = frame.lookup(lw.page().owner(), lw.page().owner(), lw.page().member());
+        for (var lw : lineWiring().writes()) {
+            var owner = lw.page().owner();
+            var val = LinePorts.occupancy(lw.channel().local().port())
+                            && frame.lookup(owner, owner, "接收有效") != Value.ON
+                    ? Value.UNKNOWN : frame.lookup(owner, owner, lw.page().member());
             list.add(new RelayExchange.WriteContribution(lw.channel(), val));
         }
         return list;
@@ -707,6 +795,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     public void reset() {
+        failed = false;
         suppressPublish++;
         try {
             field.reset();
@@ -734,6 +823,8 @@ public final class DesignTrial implements RelayExchange.Endpoint {
             leaveTrial();
             field.retain(replacement);
             station = replacement;
+            wiring = null;
+            circuits = List.of();
             pending.clear();
             inputs.keySet()
                     .removeIf(
@@ -758,7 +849,11 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         try {
             clearKeys();
             field.begin();
+            wiring = null;
+            circuits = List.of();
             memory.clear();
+            lastTrialPeers.clear();
+            unplugged.clear();
             pending.clear();
             requests.clear();
             clearExternalInputs();
@@ -798,13 +893,15 @@ public final class DesignTrial implements RelayExchange.Endpoint {
         feedback(owner, p.schema(owner).signalFeedback(lamps));
     }
 
+    /** 试验台与现场使用同一规则，未知输入按异常落下处理。 */
     public void occupation(String owner, Value occupied) {
         suppressPublish++;
         try {
-            set(owner, "占用", occupied);
-            set(owner, "空闲", occupied.inverse());
-            set(owner, "接收有效", Value.of(occupied != Value.UNKNOWN));
-            set(owner, "有效", Value.of(occupied != Value.UNKNOWN));
+            boolean valid = occupied == Value.ON || occupied == Value.OFF;
+            set(owner, "占用", Value.of(occupied != Value.OFF));
+            set(owner, "空闲", Value.of(occupied == Value.OFF));
+            set(owner, "接收有效", Value.of(valid));
+            set(owner, "有效", Value.of(valid));
         } finally {
             suppressPublish--;
             publishIfReady();
@@ -896,7 +993,11 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     public record CircuitSample(Map<String, Value> levels, Map<Integer, Value> digital) {}
 
     public CircuitSample sample(InterlockingProject p, String owner, String circuit) {
-        var frame = new Frame(p, publishedSnapshot);
+        return sample(p, owner, circuit, publishedSnapshot);
+    }
+
+    CircuitSample sample(InterlockingProject p, String owner, String circuit, Snapshot snapshot) {
+        var frame = new Frame(p, snapshot);
         var levels = new LinkedHashMap<String, Value>();
         for (String point : p.bus.taps(owner).keySet())
             if (point.startsWith("%" + circuit + ":"))
@@ -956,6 +1057,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
     }
 
     public Step advance(InterlockingProject p, String page, LogicGraph graph) {
+        if (failed) throw new IllegalStateException("请重置试算");
         suppressPublish++;
         try {
             sampleTrial(p);
@@ -1045,6 +1147,10 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                     List.copyOf(frame.issues),
                     Map.copyOf(trackCodes),
                     List.copyOf(changed), Map.copyOf(outputs));
+        } catch (RuntimeException | Error failure) {
+            // Do not expose partly sampled inputs or continue from partially advanced devices.
+            failed = true;
+            throw failure;
         } finally {
             suppressPublish--;
             publishIfReady();
@@ -1291,7 +1397,7 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                 var ch = LinePorts.repeaterChannel(project, k);
                 if (ch != null && state.externalMocks().containsKey(ch))
                     return state.externalMocks().get(ch);
-                return state.inputs().getOrDefault(k.id(), Value.OFF);
+                return state.inputs().getOrDefault(k.id(), Value.UNKNOWN);
             }
             if (m == null
                     && project.plan.external.contains(target)
@@ -1315,8 +1421,6 @@ public final class DesignTrial implements RelayExchange.Endpoint {
                     g.evalNode(outId, (n, p2) -> read(sc, n, p2), new HashMap<>(g.nodes.size() * 2 + 1));
             stack.remove(k);
             if (cyclic.contains(k)) outVal = Value.UNKNOWN;
-            if (outVal == Value.UNKNOWN && ("@red".equals(port) || "@local".equals(port)))
-                outVal = Value.ON;
             resultCache.put(k, outVal);
             return outVal;
         }

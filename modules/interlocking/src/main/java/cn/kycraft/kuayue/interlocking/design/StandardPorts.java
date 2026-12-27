@@ -7,6 +7,7 @@ import java.util.*;
  * anchor references only surveyed area/device UUIDs and functional roles.
  */
 public final class StandardPorts {
+    public static final int AXLE_RESET_WINDOW_TICKS = 13 * 20;
     private StandardPorts() {}
 
     public enum Role {
@@ -21,6 +22,7 @@ public final class StandardPorts {
         SGA,
         // Zones / Throats
         ZRA,
+        QJA,
         ZQA,
         ZDA,
         ZFA,
@@ -35,10 +37,16 @@ public final class StandardPorts {
         BSA,
         FUA,
         FLA,
-        YGA;
+        YGA,
+        YGFA,
+        ZFZA,
+        JFA,
+        FFA,
+        // Optional dedicated via button at the identifying section.
+        BA;
 
         public boolean maintained() {
-            return this == SINGLE_LOCK || this == YZSA || this == DSA || this == TCA;
+            return this == YGFA || this == ZFZA || this == SINGLE_LOCK || this == YZSA || this == DSA || this == TCA;
         }
     }
 
@@ -58,7 +66,7 @@ public final class StandardPorts {
                         "Z|"
                                 + z.area()
                                 + "|"
-                                + String.join(",", z.forkIds())
+                                + (z.zoneId().isEmpty() ? "" : z.zoneId() + ":") + String.join(",", z.forkIds())
                                 + "|"
                                 + z.role().name();
                 case BlockPort b -> "B|" + b.area() + "|" + b.gateId() + "|" + b.role().name();
@@ -79,11 +87,14 @@ public final class StandardPorts {
                 case "P" -> new PointPort(area, id, role);
                 case "T" -> new SectionPort(area, id, role);
                 case "Z" -> {
+                    int split = id.indexOf(':');
+                    String zone = split < 0 ? "" : id.substring(0, split);
+                    if (split >= 0) id = id.substring(split + 1);
                     var forks = new TreeSet<String>();
                     if (!id.isEmpty())
                         for (String fork : id.split(",", -1))
                             if (!fork.isEmpty()) forks.add(fork);
-                    yield new ZonePort(area, forks, role);
+                    yield new ZonePort(area, forks, role, zone);
                 }
                 case "B" -> new BlockPort(area, id, role);
                 default -> throw new IllegalArgumentException("Unknown StandardPortId kind: " + kind);
@@ -116,18 +127,26 @@ public final class StandardPorts {
             Objects.requireNonNull(area, "area");
             Objects.requireNonNull(sectionId, "sectionId");
             Objects.requireNonNull(role, "role");
-            if (role != Role.SGA)
+            if (role != Role.SGA && role != Role.BA)
                 throw new IllegalArgumentException("Invalid section role: " + role);
         }
     }
 
-    public record ZonePort(String area, Set<String> forkIds, Role role) implements StandardPortId {
+    public record ZonePort(String area, Set<String> forkIds, Role role, String zoneId) implements StandardPortId {
+        public ZonePort(String area, Set<String> forkIds, Role role) {
+            this(area, forkIds, role, "");
+        }
+
+        /** Select another contact on this exact throat. */
+        public ZonePort withRole(Role other) {
+            return new ZonePort(area, forkIds, other, zoneId);
+        }
         public ZonePort {
             Objects.requireNonNull(area, "area");
             Objects.requireNonNull(forkIds, "forkIds");
             Objects.requireNonNull(role, "role");
             if (switch (role) {
-                case ZRA, ZQA, ZDA, ZFA, YZSA, GDA, ZFDA, JCA, DSA, TCA, TGA -> false;
+                case ZRA, QJA, ZQA, ZDA, ZFA, YZSA, GDA, ZFDA, JCA, DSA, TCA, TGA -> false;
                 default -> true;
             }) throw new IllegalArgumentException("Invalid zone role: " + role);
             forkIds = sortedSet(forkIds);
@@ -143,6 +162,8 @@ public final class StandardPorts {
                     && role != Role.FUA
                     && role != Role.SGA
                     && role != Role.FLA
+                    && role != Role.YGFA && role != Role.ZFZA
+                    && role != Role.JFA && role != Role.FFA
                     && role != Role.YGA)
                 throw new IllegalArgumentException("Invalid block role: " + role);
         }
@@ -202,8 +223,12 @@ public final class StandardPorts {
         }
 
         public static boolean isSealConfirmPort(StandardPortId port) {
-            return (port instanceof SectionPort || port instanceof BlockPort)
-                    && port.role() == Role.SGA;
+            return port.role() == Role.YA || port.role() == Role.ZRA
+                    || port.role() == Role.YZSA || port.role() == Role.ZFZA
+                    || port instanceof BlockPort && (port.role() == Role.FLA
+                            || port.role() == Role.JFA || port.role() == Role.FFA)
+                    || (port instanceof SectionPort || port instanceof BlockPort)
+                            && port.role() == Role.SGA;
         }
 
         public static Resolution resolve(
@@ -266,7 +291,7 @@ public final class StandardPorts {
                         if (d.primaryPort() instanceof ZonePort p
                                 && p.area().equals(req.area())
                                 && p.role() == req.role()) {
-                            if (d.memberForks().equals(req.forkIds())) {
+                            if (p.zoneId().equals(req.zoneId()) && d.memberForks().equals(req.forkIds())) {
                                 if (exact != null)
                                     yield Resolution.mismatch("咽喉端口绑定重复: " + req.encode());
                                 exact = d;

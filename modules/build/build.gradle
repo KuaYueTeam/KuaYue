@@ -1,11 +1,9 @@
 plugins { id 'base' }
 
 // Keep the existing aggregate task paths while the distribution owns the mod archive.
-def modules = ['core', 'signal', 'interlocking', 'driving', 'coupling', 'train-parts',
-               'ui', 'scheduling', 'tech-tree', 'signage', 'provisions', 'update']
 tasks.named('check') {
     dependsOn ':distribution:check'
-    modules.each { dependsOn(":modules:$it:check") }
+    project(':distribution').releaseModules.each { dependsOn("${it.path}:check") }
 }
 tasks.named('assemble') { dependsOn ':distribution:assemble' }
 ['integrationTest', 'publishedJarCheck', 'runClient', 'runClientHeadless', 'runServer',

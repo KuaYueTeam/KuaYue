@@ -1,5 +1,10 @@
 package cn.kycraft.kuayue.content.scheduling.diagram;
 
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
+import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.lattice.core.ui.SharedFrames;
+import net.minecraft.nbt.CompoundTag;
+import cn.kycraft.kuayue.storage.SoftwareReg;
 import static cn.kycraft.kuayue.content.scheduling.diagram.Timetable.*;
 
 import cn.kycraft.kuayue.spi.ui.ClientUiHooks;
@@ -28,19 +33,25 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import java.io.*;
 import java.util.*;
 
-public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
+public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder, SharedPanel.Holder {
+    private final SharedPanel panel;
+    @Override public SharedPanel panel() { return panel; }
+
     private static final ResourceLocation ID = ResourceLocation.parse("kuayue:timetable");
-    private static final int PART = 24000;
+    private static final int PART = SharedFrames.PART;
+    private final SharedFrames.Receiver frames = new SharedFrames.Receiver(2 << 20, 4L << 20);
     private final Workstation pc;
     private final DiagramFile file;
-    private ByteArrayOutputStream writing;
+    private final Upload upload = new Upload();
     public DiagramFile.Workspace workspace;
     public String error = "";
-    public boolean pending;
+    public boolean pending, modified;
+    private long revision;
 
     private DiagramMenu(Workstation pc) {
+        panel = new SharedPanel(pc);
         this.pc = pc;
-        file = pc == null ? null : new DiagramFile(pc);
+        file = pc == null ? null : pc.shared(DiagramFile.class, () -> new DiagramFile(pc));
     }
 
     @Context
@@ -53,14 +64,14 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
         public void install() {
             bus.addListener(RegisterPayloadHandlersEvent.class, DiagramMenu::register);
             PlayerUIMenuType.register(ID, p -> new DiagramMenu(null));
-            Workstation.Programs.register(Workstation.Software.TIMETABLE, DiagramMenu::open);
+            SoftwareReg.of("timetable", "列车运行图编制", 6, DiagramMenu::open).setParent(KuaYue.REGISTRY);
         }
     }
 
     private static void open(ServerPlayer p, Workstation pc) {
         var holder = new DiagramMenu(pc);
         try {
-            byte[] data = holder.file.load();
+            byte[] data = holder.file.join();
             p.openMenu(
                             new SimpleMenuProvider(
                                     (id, inv, player) ->
@@ -68,7 +79,7 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
                                                     LDMenuTypes.PLAYER_UI.get(), id, inv, holder),
                                     Component.literal("列车运行图编制")),
                             buf -> buf.writeResourceLocation(ID))
-                    .ifPresent(id -> PacketDistributor.sendToPlayer(p, new View(id, data, "")));
+                    .ifPresent(id -> holder.sendView(p, id, data, ""));
         } catch (IOException e) {
             throw new IllegalArgumentException("读取运行图失败 " + e.getMessage());
         }
@@ -81,11 +92,16 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     @Override
     public ModularUI createUI(Player p) {
-        return ClientUiHooks.create(
+        var ui = ClientUiHooks.create(
                 this, p, () -> ModularUI.of(UI.of(new UIElement(), List.of(), size -> size), p));
+        if (pc == null) ui.ui.rootElement.addEventListener(
+                com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.TICK, e -> {
+                    if (frames.expire()) interrupted();
+                });
+        return ui;
     }
 
-    private record Write(int id, boolean first, boolean last, byte[] data)
+    record Write(int id, long revision, boolean edit, boolean first, boolean last, byte[] data)
             implements CustomPacketPayload {
         static final Type<Write> TYPE = new Type<>(ID.withSuffix("_write"));
 
@@ -94,7 +110,7 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
         }
     }
 
-    private record View(int id, byte[] bytes, String error) implements CustomPacketPayload {
+    private record View(int id, CompoundTag part) implements CustomPacketPayload {
         static final Type<View> TYPE = new Type<>(ID.withSuffix("_view"));
 
         public Type<View> type() {
@@ -118,6 +134,8 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
                 StreamCodec.of(
                         (b, r) -> {
                             b.writeVarInt(r.id);
+                            b.writeVarLong(r.revision);
+                            b.writeBoolean(r.edit);
                             b.writeBoolean(r.first);
                             b.writeBoolean(r.last);
                             b.writeByteArray(r.data);
@@ -125,6 +143,8 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
                         b ->
                                 new Write(
                                         b.readVarInt(),
+                                        b.readVarLong(),
+                                        b.readBoolean(),
                                         b.readBoolean(),
                                         b.readBoolean(),
                                         b.readByteArray(PART))),
@@ -141,37 +161,60 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
                 StreamCodec.of(
                         (b, r) -> {
                             b.writeVarInt(r.id);
-                            b.writeByteArray(r.bytes);
-                            b.writeUtf(r.error);
+                            b.writeNbt(r.part);
                         },
-                        b ->
-                                new View(
-                                        b.readVarInt(),
-                                        b.readByteArray(DiagramFile.MAX),
-                                        b.readUtf())),
-                (r, c) ->
-                        c.enqueueWork(
-                                () -> {
-                                    var h = current(c.player(), r.id);
-                                    if (h == null) return;
-                                    if (r.bytes.length != 0)
-                                        h.workspace = DiagramFile.decode(r.bytes);
-                                    h.pending = false;
-                                    h.error = r.error;
-                                }));
+                        b -> new View(b.readVarInt(), b.readNbt())),
+                (r, c) -> c.enqueueWork(() -> {
+                    var menu = current(c.player(), r.id);
+                    if (menu != null) menu.receive(r.part);
+                }));
+    }
+
+    private void receive(CompoundTag part) {
+        try {
+            var tag = frames.accept(part);
+            if (tag == null || tag.getLong("Revision") < revision) return;
+            var bytes = tag.getByteArray("Diagram");
+            var next = bytes.length == 0 ? workspace : DiagramFile.decode(bytes);
+            revision = tag.getLong("Revision");
+            modified = tag.getBoolean("Modified");
+            workspace = next;
+            pending = false;
+            error = tag.getString("Error");
+        } catch (IOException | IllegalArgumentException invalid) {
+            interrupted();
+        }
+    }
+
+    private void interrupted() {
+        pending = false;
+        error = "运行图传输中断，请重新打开";
+    }
+
+    /** Rebuild the shared working diagram without publishing a disk file. */
+    public void edit(Player p, List<Route> routes, Job job) {
+        submit(p, routes, job, true);
+    }
+
+    /** Discard the displayed revision only, preserving intervening changes by other users. */
+    public void discard(Player p) {
+        if (current(p, p.containerMenu.containerId) == this)
+            PacketDistributor.sendToServer(new Write(p.containerMenu.containerId, revision, true, true, true, new byte[0]));
     }
 
     public void save(Player p, List<Route> routes, Job job) {
-        var options = workspace.catalog();
-        var indices = routes.stream().map(options::indexOf).toList();
-        send(p, new DiagramFile.Submission(indices, job));
+        submit(p, routes, job, false);
+    }
+
+    private void submit(Player p, List<Route> routes, Job job, boolean edit) {
+        send(p, DiagramFile.Submission.from(workspace.catalog(), routes, job), edit);
     }
 
     public void saveStocks(Player p, StockLibrary stocks) {
-        send(p, new DiagramFile.Submission(stocks));
+        send(p, new DiagramFile.Submission(stocks), false);
     }
 
-    private void send(Player p, DiagramFile.Submission submission) {
+    private void send(Player p, DiagramFile.Submission submission, boolean edit) {
         if (current(p, p.containerMenu.containerId) != this) return;
         byte[] data = DiagramFile.encode(submission);
         error = "";
@@ -181,27 +224,71 @@ public final class DiagramMenu implements PlayerUIMenuType.PlayerUIHolder {
             PacketDistributor.sendToServer(
                     new Write(
                             p.containerMenu.containerId,
-                            start == 0,
+                            revision, edit, start == 0,
                             end == data.length,
                             Arrays.copyOfRange(data, start, end)));
         }
     }
 
+    private void sendView(ServerPlayer player, int id, byte[] reply, String message) {
+        var tag = new CompoundTag();
+        tag.putLong("Revision", file.revision());
+        tag.putBoolean("Modified", file.modified());
+        tag.putByteArray("Diagram", reply);
+        tag.putString("Error", message);
+        SharedFrames.encode(tag).send(part -> PacketDistributor.sendToPlayer(player, new View(id, part)));
+    }
+
+    /** Per-menu upload. A closed or replaced menu cannot complete another menu's partial file. */
+    static final class Upload {
+        private ByteArrayOutputStream writing;
+        private long revision;
+        private boolean editing;
+
+        byte[] accept(DiagramFile file, Write cmd, boolean spectator) throws IOException {
+            try {
+                if (spectator) {
+                    writing = null;
+                    if (!cmd.last) return null;
+                    throw new IllegalArgumentException("旁观者只读");
+                }
+                if (cmd.first) {
+                    writing = new ByteArrayOutputStream();
+                    revision = cmd.revision;
+                    editing = cmd.edit;
+                }
+                if (writing == null || revision != cmd.revision || editing != cmd.edit
+                        || cmd.data.length > DiagramFile.MAX - writing.size()) throw new IOException("写入中断");
+                writing.writeBytes(cmd.data);
+                if (!cmd.last) return null;
+                return file.submit(revision, writing.toByteArray(), editing);
+            } catch (IOException | RuntimeException failure) {
+                writing = null;
+                throw failure;
+            } finally {
+                if (cmd.last) writing = null;
+            }
+        }
+    }
+
     private void write(ServerPlayer p, Write cmd) {
         String message = "";
-        byte[] reply = new byte[0];
+        byte[] reply;
         try {
-            if (cmd.first) writing = new ByteArrayOutputStream();
-            if (writing == null || writing.size() + cmd.data.length > DiagramFile.MAX)
-                throw new IOException("写入中断");
-            writing.writeBytes(cmd.data);
-            if (!cmd.last) return;
-            reply = file.save(writing.toByteArray());
+            reply = upload.accept(file, cmd, p.isSpectator());
+            if (reply == null) return;
+            for (var other : p.serverLevel().players()) {
+                if (other == p) continue;
+                int id = other.containerMenu.containerId;
+                var viewer = current(other, id);
+                if (viewer != null && viewer.file == file)
+                    sendView(other, id, reply, "");
+            }
         } catch (IOException | RuntimeException e) {
+            reply = file.view();
             message = "未保存 · " + (e.getMessage() == null ? "运行图输入无效" : e.getMessage());
             p.sendSystemMessage(Component.literal(message));
         }
-        writing = null;
-        PacketDistributor.sendToPlayer(p, new View(cmd.id, reply, message));
+        sendView(p, cmd.id, reply, message);
     }
 }

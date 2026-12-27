@@ -160,6 +160,23 @@ class LkjGradeProfileTest {
         assertThrows(IllegalArgumentException.class, () -> grades.ahead(200, 1, 500, TrainGradeModel.lattice()));
     }
 
+    @Test void denseGradeWorkRemainsExactAcrossTheSparsePacketBoundary() {
+        var sections = new ArrayList<LkjRouteGrades.Segment>();
+        for (int i = 0; i < 500; i++) sections.add(slope(i, i + 1, i % 2 == 0 ? 10 : -10));
+        var grades = new LkjRouteGrades(sections);
+        var model = TrainGradeModel.lattice();
+        var exact = grades.aheadComplete(0, 1, 500, model);
+        assertEquals(500, exact.segments().size());
+        assertEquals(0, exact.work(0, 500).orElseThrow(), EPS);
+        var state = new LkjCurveState();
+        state.configure(LkjCurveTest.vehicle(.4), route(0, 500, 1, null, LkjCurveTest.CONTEXT), grades, model);
+        var input = LkjCurveIntegrationTest.roundTrip(state.snapshot(true));
+        assertEquals(LkjCurve.POINT_COUNT, input.runtime().samples().size());
+        assertEquals(state.pointZero(true).allowedSpeedKph(), input.runtime().samples().getFirst());
+        assertEquals(state.view(true).points().stream().map(LkjCurve.Point::allowedSpeedKph).toList(),
+                input.runtime().samples());
+    }
+
     @Test void fractionalLargeCoordinatesShareExactWireEndpointsWithoutMaskingGaps() {
         double origin = 1e12 + .1, end = origin + 123.4567;
         var state = new LkjCurveState();

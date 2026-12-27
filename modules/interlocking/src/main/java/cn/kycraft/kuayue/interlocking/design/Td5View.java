@@ -35,6 +35,7 @@ final class Td5View extends UIElement {
     private boolean dragging, grid, flipped, slant, testingLights;
     private InterlockingProject previous;
     private Td5Layout layout;
+    private DesignTrial.Snapshot lastFrame;
     private Map<String, Integer> levels = Map.of();
 
     Td5View(DesignLayout ui) {
@@ -84,6 +85,11 @@ final class Td5View extends UIElement {
                                                         -layout.columns() * WIDTH * .5f,
                                                         -layout.rows() * HEIGHT * .5f,
                                                         0);
+                                        var frame = ui.trial.snapshot();
+                                        if (!testingLights && lastFrame != frame) {
+                                            levels = frame.lights(ui.project, layout);
+                                            lastFrame = frame;
+                                        }
                                         paint.render(
                                                 g,
                                                 layout,
@@ -93,11 +99,9 @@ final class Td5View extends UIElement {
                                                 flipped,
                                                 ui.selected,
                                                 pressed,
-                                                ui.testing && !testingLights ? ui.trial : null,
+                                                ui.testing && !testingLights ? frame : null,
                                                 testingLights ? lamps : levels,
                                                 anchor);
-                                        if (ui.testing && !testingLights)
-                                            paint.proofs(g, layout, ui.project, ui.trial);
                                     } finally {
                                         g.pose().popPose();
                                     }
@@ -130,8 +134,6 @@ final class Td5View extends UIElement {
                     }
                     if (previous != ui.project || layout != ui.project.edits.panels.get(area))
                         refresh(false);
-                    if (layout != null && !testingLights && !ui.trialWorker.isRunning())
-                        levels = ui.trial.lights(ui.project, layout);
                 });
     }
 
@@ -261,12 +263,12 @@ final class Td5View extends UIElement {
     }
 
     void assemble() {
+        if (ui.afterStep(this::assemble)) return;
         if (ui.project == null || ui.root.current != ui.root.home || ui.busy() || ui.desk.preview())
             return;
         try {
             var result = Station6502.generate(ui.project, ui.library.builtins());
             ui.replace(result.project());
-            ui.awaitTrial();
             ui.trial.reset(ui.project);
             refresh(false);
             ui.root.modes.go(DesignModes.Mode.DESIGN);
@@ -291,6 +293,7 @@ final class Td5View extends UIElement {
     }
 
     void generate() {
+        if (ui.afterStep(this::generate)) return;
         if (ui.project == null || ui.root.current != ui.root.home || ui.busy() || ui.desk.preview())
             return;
         var project = ui.project;
@@ -323,7 +326,6 @@ final class Td5View extends UIElement {
         if (!panels.isEmpty()) {
             try {
                 ui.edit(() -> project.edits.panels.putAll(panels));
-                ui.awaitTrial();
                 ui.trial.retain(project);
                 if (!project.objects.containsKey(ui.selected)) ui.select(ui.primary());
                 if (!panels.containsKey(area))
@@ -372,6 +374,7 @@ final class Td5View extends UIElement {
     private void showSheet() {
         release();
         layout = previous == null ? null : previous.edits.panels.get(area);
+        lastFrame = null;
         levels = Map.of();
         fit();
         stopPen();
@@ -395,6 +398,24 @@ final class Td5View extends UIElement {
     void fit() {
         zoom = 1;
         dx = dy = 0;
+    }
+
+    void presentation(net.minecraft.nbt.CompoundTag v, boolean restore) {
+        if (restore) {
+            zoom = Math.clamp(v.getFloat("panel.zoom"), 1f, 12f);
+            dx = Math.clamp(v.getFloat("panel.dx"), -100000f, 100000f);
+            dy = Math.clamp(v.getFloat("panel.dy"), -100000f, 100000f);
+            grid = v.getBoolean("panel.grid");
+            flipped = v.getBoolean("panel.flipped");
+            slant = v.getBoolean("panel.slant");
+        } else {
+            v.putFloat("panel.zoom", zoom);
+            v.putFloat("panel.dx", dx);
+            v.putFloat("panel.dy", dy);
+            v.putBoolean("panel.grid", grid);
+            v.putBoolean("panel.flipped", flipped);
+            v.putBoolean("panel.slant", slant);
+        }
     }
 
     private float tilt() {
@@ -485,11 +506,12 @@ final class Td5View extends UIElement {
                     var fork = ui.project.plan.measured.get(site);
                     if (fork != null && !fork.exits().isEmpty()) {
                         if (ui.testing) {
+                            var frame = ui.trial.snapshot();
                             int exit =
                                     ui.project.provedExit(
                                             site,
                                             (drive, pin) ->
-                                                    ui.trial.get(drive, pin)
+                                                    frame.get(drive, pin)
                                                             == LogicGraph.Value.ON);
                             dialog.addContent(
                                     dialogLine(exit < 0 ? "无完整表示" : "开通 " + fork.outlet(exit)));
@@ -532,11 +554,8 @@ final class Td5View extends UIElement {
         else ui.select(id);
         if (element.role() == Role.BUTTON) {
             if (element.maintained() && ui.testing && !testingLights) {
-                ui.awaitTrial();
-                ui.trial.set(
-                        id,
-                        "按下",
-                        LogicGraph.Value.of(ui.trial.get(id, "按下") != LogicGraph.Value.ON));
+                ui.attempt(() -> ui.trial.set(id, "按下",
+                        LogicGraph.Value.of(ui.trial.get(id, "按下") != LogicGraph.Value.ON)));
                 return;
             }
             pressed = id;

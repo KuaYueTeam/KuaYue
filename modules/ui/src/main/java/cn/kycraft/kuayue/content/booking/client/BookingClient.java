@@ -22,6 +22,7 @@ public final class BookingClient {
         modEventBus.addListener(BookingClient::registerIconReload);
         if (preview) NeoForge.EVENT_BUS.addListener(BookingClient::registerCommand);
         TicketOfficeComputerView.register(NeoForge.EVENT_BUS);
+        NeoForge.EVENT_BUS.addListener(TicketOfficeComputerPanel::leaveViewer);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post event) ->
                 TicketOfficeComputerPanel.updatePlacement());
         if (preview) {

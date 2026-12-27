@@ -229,6 +229,11 @@ public final class SignalCollector implements TrainSignalProvider {
     }
 
     @Override
+    public String redundancyGroup() {
+        return "kuayue:" + kind.name();
+    }
+
+    @Override
     public Input sample() {
         var result =
                 new Input(

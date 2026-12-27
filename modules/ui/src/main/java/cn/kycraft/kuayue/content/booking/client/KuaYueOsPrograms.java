@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.storage.SoftwareReg;
 import com.google.gson.JsonParser;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.ResourceLocation;
@@ -40,6 +41,10 @@ public final class KuaYueOsPrograms {
     static List<KuaYueOsSession.Program> load(ResourceManager resources) {
         List<KuaYueOsSession.Program> programs = new ArrayList<>();
         programs.addAll(KuaYueOsSession.BUILT_INS);
+        for (var app : SoftwareReg.entries()) {
+            if (app.standalone()) programs.add(KuaYueOsSession.professional(
+                    app.id(), app.title(), app.icon(), app.order(), app.folder()));
+        }
         for (var file : resources.listResources("kuayue_os/programs", id -> id.getPath().endsWith(".json")).entrySet()) {
             try (var reader = file.getValue().openAsReader()) {
                 var json = JsonParser.parseReader(reader).getAsJsonObject();
@@ -48,7 +53,7 @@ public final class KuaYueOsPrograms {
                 var title = GsonHelper.getAsString(json, "title").strip();
                 if (title.isEmpty()) throw new IllegalArgumentException("Empty program title");
                 int order = GsonHelper.getAsInt(json, "order", 100);
-                var builtIn = KuaYueOsSession.BUILT_INS.stream()
+                var builtIn = programs.stream()
                         .filter(program -> program.id().equals(id)).findFirst();
                 if (builtIn.isPresent()) {
                     var program = builtIn.get();

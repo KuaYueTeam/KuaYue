@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
 import cn.kycraft.kuayue.interlocking.plan.*;
+import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable;
 
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
@@ -1007,5 +1008,107 @@ public class Station6502Test {
         assertTrue(error.getMessage().contains("制式"));
         var configured = raw(doc);
         assertFalse(Station6502.signalProblems(configured).isEmpty());
+    }
+
+    @Test
+    void automaticGuardCannotOverwriteAnExistingFollowerOrAnEditMadeDuringPreview() throws Exception {
+        var p = raw(sheet("清河列车进路"));
+        new StationDiff(p).apply();
+        var way = path(p, "X", "X3");
+        var route = p.station.data.routes.get(way.id());
+        for (String point : way.points().keySet())
+            if (p.edits.paired.containsKey(point)) p.bus.pair(point, "");
+        var suggestion = p.station.flanks.suggest(way).guards().entrySet().iterator().next();
+        var preview = new StationDiff(p);
+        route.followers().put(suggestion.getKey(), suggestion.getValue());
+        assertThrows(IllegalArgumentException.class, preview::apply);
+        var diff = new StationDiff(p);
+        var conflict = diff.changes.stream().filter(c -> c.subject().id().equals(way.id())
+                && c.subject().field().equals("防护道岔")).findFirst().orElseThrow();
+        assertEquals(StationDiff.Type.CONFLICT, conflict.type());
+        assertFalse(diff.selected.contains(conflict.key()));
+        diff.toggle(conflict);
+        assertThrows(IllegalArgumentException.class, diff::apply);
+        assertTrue(route.guards().isEmpty());
+        assertEquals(Map.of(suggestion.getKey(), suggestion.getValue()), route.followers());
+    }
+
+    @Test
+    void departureDelayFollowsMeasuredRouteAndDivergingFrogNumber() throws Exception {
+        var sheet = sheet("清河列车进路");
+        registerMainLines(sheet);
+        var p = raw(sheet);
+        new StationDiff(p).apply();
+        var main = path(p, "XII", "S");
+        var side = path(p, "S3", "XF");
+        for (int number : List.of(0, 12, 18, 30)) {
+            for (var id : p.plan.arms.keySet()) p.edits.frog.put(id, number);
+            assertFalse(p.shortDepartureRelease(main), p.name(main.id()));
+            assertFalse(p.shortDepartureRelease(path(p, "X", "X3")));
+            assertEquals(number == 12, p.shortDepartureRelease(side), "frog " + number);
+        }
+    }
+
+    /** Rewire one measured joint. A stock boundary carries its exit signal with it. */
+    public static InterlockingProject qingheWithJoint(String edge, double offset) throws Exception {
+        var doc = sheet("清河列车进路");
+        addJoint(doc, edge, offset);
+        return raw(doc);
+    }
+
+    private static void addJoint(SurveyDocument doc, String edge, double offset) {
+        var map = doc.map;
+        var rail = map.rails.stream().filter(r -> r.edge().equals(edge)).findFirst().orElseThrow();
+        var joints = new ArrayList<>(map.insulators);
+        var point = rail.point(offset);
+        joints.removeIf(j -> j.point().edge().equals(edge) && j.point().at() < rail.hi() / 2);
+        joints.add(new Insulator(point, UUID.randomUUID()));
+        var gates = new ArrayList<>(map.gates);
+        if (edge.equals("17_4"))
+            gates.replaceAll(g -> g.number().equals("SI")
+                    ? new Gate(point, g.forward(), g.kind(), g.id(), g.number(), g.configuration())
+                    : g);
+        doc.map = new SurveyRails(map.rails, gates, joints, map.turns, map.forks, map.divisions, map.axleCounters);
+    }
+
+    @Test
+    void aCrossingWithoutASharedQStillNeedsTheOtherPairNormal() throws Exception {
+        var doc = sheet("清河列车进路");
+        addJoint(doc, "9_15", 80);
+        addJoint(doc, "13_11", 80);
+        var p = raw(doc);
+        var problem = assertThrows(Station6502.Problem.class, () -> Station6502.generate(p, standard));
+        assertTrue(problem.getMessage().contains("共用 Q"), problem.getMessage());
+        var way = p.plan.ways.values().stream()
+                .filter(w -> w.from().equals(signal(p, "X")) && p.plan.terminal(w).equals(signal(p, "SII")))
+                .findFirst().orElseThrow();
+        var route = CbiInterlockingTable.generate(p).route(way.id()).orElseThrow();
+        assertEquals(2, route.flankPoints().size());
+        assertTrue(route.flankPoints().values().stream().allMatch(Boolean.TRUE::equals));
+    }
+
+    @Test
+    void onlyTraversedSafetyTrackInvalidatesDeparture() throws Exception {
+        var source = raw(sheet("清河调车与二方向"));
+        var departure = source.enabledRoutes.stream().map(source.plan.ways::get)
+                .filter(w -> w.to().equals(signal(source, "SF"))
+                        && source.plan.signals.get(w.from()).kind() == SignalKind.EXIT)
+                .findFirst().orElseThrow();
+        var side = source.plan.of(InterlockingPlan.Kind.TRACK).stream()
+                .filter(id -> source.enabledRoutes.stream().map(source.plan.ways::get)
+                        .noneMatch(w -> source.station.ends.containsKey(w.to()) && w.tracks().contains(id)))
+                .findFirst().orElseThrow();
+        source.station.data.safetyTracks.add(side);
+        assertEquals("", source.station.departureProblem(departure));
+        assertTrue(Station6502.generate(source, standard).project().check().isEmpty());
+        assertTrue(CbiInterlockingTable.generate(source)
+                .routes().containsKey(departure.id()));
+        source.station.data.safetyTracks.add(departure.tracks().getLast());
+        assertTrue(source.station.departureProblem(departure).contains("安全线"));
+        assertTrue(assertThrows(Station6502.Problem.class,
+                () -> Station6502.generate(source, standard)).getMessage().contains("安全线"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> CbiInterlockingTable.generate(source))
+                .getMessage().contains("安全线"));
     }
 }

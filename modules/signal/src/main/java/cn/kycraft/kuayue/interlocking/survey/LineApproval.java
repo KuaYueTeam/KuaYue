@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import cn.kycraft.kuayue.interlocking.signal.SignalModule;
 
 import net.minecraft.ChatFormatting;
@@ -30,10 +32,11 @@ public final class LineApproval extends Item {
         void open(Player player, ItemStack book, InteractionHand hand);
     }
 
-    private static volatile ClientOpener clientOpener;
+    private static final ModuleService<ClientOpener> clientOpener =
+            new ModuleService<>("线路卡核准");
 
     public static void setClientOpener(ClientOpener opener) {
-        clientOpener = opener;
+        clientOpener.bind(opener);
     }
 
     public LineApproval(Properties properties) {
@@ -76,7 +79,7 @@ public final class LineApproval extends Item {
     public InteractionResultHolder<ItemStack> use(
             Level level, Player player, InteractionHand hand) {
         var book = player.getItemInHand(hand);
-        if (level.isClientSide && clientOpener != null) clientOpener.open(player, book, hand);
+        if (level.isClientSide) clientOpener.require().open(player, book, hand);
         return InteractionResultHolder.sidedSuccess(book, level.isClientSide);
     }
 

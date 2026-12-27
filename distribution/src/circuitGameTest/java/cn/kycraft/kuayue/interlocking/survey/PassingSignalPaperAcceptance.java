@@ -69,18 +69,38 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         var type = cn.kycraft.kuayue.interlocking.signal.SignalModule.DIVISION_POINT.getEntry();
         loc.graph.removePoint(type, link.pointId());
         check(loc.graph.getPoint(type, link.pointId()) == null, "模拟重建后切点遗失");
-        copy.prepareSurvey(level, loc.graph);
+        copy.tick(level);
         check(loc.graph.getPoint(type, link.pointId()) != null, "重读后按原轨位恢复切点");
         BoundaryEditor.handle(player, new BoundaryEditor.Request(BoundaryEditor.Op.CLOSE,site,null,null));
         var first = survey(null, "", 10, 0);
         var original = StationSheet.of(first).snapshot();
         check(original.map.gates.size() == 1 && original.map.gates.getFirst().division(), "通过信号分管切图");
         check(original.map.insulators.size() == 1, "保留同址绝缘节");
+        var restoredCut = loc.graph.getPoint(type, link.pointId());
+        check(new BoundaryOwner(site, link.bindingId()).equals(restoredCut.owner), "恢复原切点归属");
+        check(target.boundaryOwner().sign().equals(site), "通过信号机记住管界标");
+        var archive = BoundaryArchive.get(level);
+        var broken = archive.save(new net.minecraft.nbt.CompoundTag(), level.registryAccess());
+        broken.putString("Bindings", "not-a-list");
+        var damaged = BoundaryArchive.load(broken, level.registryAccess());
+        check(damaged.links.damaged, "损坏档案不能充当空表");
         var tools = StockSurvey.get(player);
         tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
         player.setPos(rail.apply(10, 8).getCenter().add(0, 1, 0));
-        SurveyPaper.apply(player, rail.apply(10, 8), null);
-        tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+        try {
+            level.getDataStorage().set("kuayue_signal_boundaries", damaged);
+            damaged.links.tick(level);
+            SurveyPaper.apply(player, rail.apply(10, 8), null);
+            tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+            check(loc.graph.getPoint(type, link.pointId()) == restoredCut, "取消测绘保留切点");
+            player.setPos(rail.apply(10, 0).getCenter().add(0, 1, 0));
+            SurveyPaper.apply(player, rail.apply(10, 0), null);
+            tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+            check(target.managed(), "损坏档案不清除分管属性");
+        } finally {
+            level.getDataStorage().set("kuayue_signal_boundaries", archive);
+            player.setPos(rail.apply(10, 8).getCenter().add(0, 1, 0));
+        }
         check(original.equals(StationSheet.of(first).snapshot()), "取消追加不改图");
         SurveyPaper.apply(player, rail.apply(10, 8), null);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
@@ -102,7 +122,18 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         check(!links.remove(site, link.bindingId()), "重复解除不反向添加");
         check(loc.graph.getPoint(cn.kycraft.kuayue.interlocking.signal.SignalModule.DIVISION_POINT.getEntry(),link.pointId()) == null,
                 "移除自有轨道点");
+        // Simulate an old point arriving after its sign was removed during graph migration.
+        var oldOwner = target.boundaryOwner();
         level.destroyBlock(site, false);
+        check(!target.managed(), "正常拆除立即解绑");
+        links.tick(level);
+        check(!links.pending, "拆牌清理已完成");
+        target.boundaryOwner(oldOwner);
+        loc.graph.addPoint(type, restoredCut);
+        restoredCut.tick(loc.graph, true);
+        check(links.pending, "迁回的旧点触发归属检查");
+        links.tick(level);
+        check(loc.graph.getPoint(type, link.pointId()) == null, "无人测绘也自动清理旧切点");
         check(machine.signal() == target && !target.managed(), "拆牌不拆信号机");
         check(links.index.targets(site).isEmpty(), "拆牌清空绑定");
         System.out.println("SIGNAL BOUNDARY PASS: item / signal / joint / separate line / survey / detach");

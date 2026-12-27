@@ -192,11 +192,18 @@ class RelayPlantTest {
                                         PanelSurface.FRONT),
                                 30)
                         .isBlank());
+        var tiles = new RelayTile.DeskTile[w][h];
+        for (int x = 0; x < w; x++) for (int y = 0; y < h; y++) {
+            tiles[x][y] = new RelayTile.DeskTile();
+            assertEquals(RelayTile.make(plant,desk,x,y),tiles[x][y].update(plant,desk,x,y));
+        }
         var button = new InterlockingProject.Page(cap.element(), "按下");
         assertEquals(Value.ON, plant.sim.inputs.get(button));
         plant.tick(35);
         assertEquals(Value.ON, plant.sim.inputs.get(button));
         plant.tick(36);
+        for (int x = 0; x < w; x++) for (int y = 0; y < h; y++)
+            assertEquals(RelayTile.make(plant,desk,x,y),tiles[x][y].update(plant,desk,x,y));
         String dsa =
                 td.elements().entrySet().stream()
                         .filter(e -> e.getValue().name().contains("DSA"))
@@ -314,10 +321,15 @@ class RelayPlantTest {
                         face,
                         PanelSurface.width(b),
                         PanelSurface.height(b));
-        RelayPlant.Unit rack = null;
-        for (int i = 0; i <= socket.rack(); i++)
-            rack = plant.install(RelayPlant.Kind.RACK, pos.north(3 + i), face, 2, 3);
+        var racks = new ArrayList<RelayPlant.Unit>();
+        for (int i = 0; i <= Math.max(1, socket.rack()); i++)
+            racks.add(plant.install(RelayPlant.Kind.RACK, pos.north(3 + i), face, 2, 3));
+        var rack = racks.get(socket.rack());
         plant.link(rack, desk, false);
+        var other = racks.get(socket.rack() == 0 ? 1 : 0);
+        var bridge = new InterfaceCabinet6502.Bridge(UUID.randomUUID(), "接口柜", () -> plant);
+        bridge.bindToRack(plant, other);
+        assertNotEquals(plant.unitIslands.get(desk.id()), plant.sourceIsland(bridge.sourceUnitId()));
         plant.sim.insert(socket, true);
         plant.press(
                 desk,
@@ -328,22 +340,26 @@ class RelayPlantTest {
                 1);
         plant.tick(1);
         assertTrue(plant.sim.up.get(socket.index()));
-        assertEquals(1, plant.sim.panel.get(cap.element()));
+        assertEquals(1, plant.lights(desk).get(cap.element()));
+        assertFalse(plant.sim.panel(plant.sourceIsland(bridge.sourceUnitId())).containsKey(cap.element()));
         plant.link(rack, desk, true);
         plant.tick(2);
-        assertTrue(plant.sim.panel.isEmpty());
+        assertTrue(plant.lights(desk).isEmpty());
         assertFalse(plant.sim.up.get(socket.index()));
         plant.link(rack, desk, false);
         plant.tick(3);
-        assertEquals(1, plant.sim.panel.get(cap.element()));
+        assertTrue(plant.lights(desk).isEmpty(), "reconnection must not replay the disconnected source");
+        plant.pressTransient(desk.id(), cap.element(), 3, 6, true);
+        plant.tick(3);
+        assertEquals(1, plant.lights(desk).get(cap.element()));
         plant.sim.insert(socket, false);
         plant.tick(4);
-        assertTrue(plant.sim.panel.isEmpty());
+        assertTrue(plant.lights(desk).isEmpty());
         plant.sim.insert(socket, true);
         plant.tick(5);
-        assertEquals(1, plant.sim.panel.get(cap.element()));
-        plant.tick(7);
-        assertTrue(plant.sim.panel.isEmpty());
+        assertEquals(1, plant.lights(desk).get(cap.element()));
+        plant.tick(9);
+        assertTrue(plant.lights(desk).isEmpty());
     }
 
     @Test

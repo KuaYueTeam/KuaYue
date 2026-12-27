@@ -46,9 +46,9 @@ public record WorkWindow(
     public WorkWindow {
         check(from >= 0 && from < to, "请选择不同的起讫站");
         Objects.requireNonNull(side);
-        check(start >= 0 && start < DAY, "开始时刻请填 00:00:00 至 23:59:59");
+        check(start >= 0 && start < DAY_SECONDS, "开始时刻请填 00:00:00 至 23:59:59");
         check(
-                duration.railwaySeconds() > 0 && duration.railwaySeconds() <= DAY,
+                duration.railwaySeconds() > 0 && duration.railwaySeconds() <= DAY_SECONDS,
                 "单次天窗时长须大于零且不超过 24 小时");
         check(calendarBase >= 0 && calendarBase % CALENDAR_DAYS == 0, "天窗日历无效");
         days = List.copyOf(days);
@@ -78,10 +78,10 @@ public record WorkWindow(
     }
 
     public void occurrences(int page, int weekday, int left, int right, IntConsumer draw) {
-        int first = Math.floorDiv(left - end(), DAY) + 1;
-        int last = Math.floorDiv(right - 1 - start, DAY);
+        int first = Math.floorDiv(left - end(), DAY_SECONDS) + 1;
+        int last = Math.floorDiv(right - 1 - start, DAY_SECONDS);
         for (int day = first; day <= last; day++) {
-            if (applies(page + day, weekday)) draw.accept(day * DAY + start);
+            if (applies(page + day, weekday)) draw.accept(day * DAY_SECONDS + start);
         }
     }
 }

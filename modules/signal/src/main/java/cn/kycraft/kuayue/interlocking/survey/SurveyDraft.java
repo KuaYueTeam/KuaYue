@@ -23,7 +23,7 @@ final class SurveyDraft {
         this.route = route == null ? null : route.copy();
         mainline = route != null;
         this.path = List.copyOf(path);
-        pins = List.copyOf(stock.pins);
+        pins = mainline ? List.of() : List.copyOf(stock.pins);
         // Rebuild saved branch choices so an existing stock can undo and replace its last branch.
         if (!mainline && stock.pins.size() > 1) {
             var prior = original.map.track(stock.pins.getFirst());
@@ -72,7 +72,7 @@ final class SurveyDraft {
         return mainline
                 ? startChosen && original.map.boundaryAt(original.map.pointAt(first.edge(), first.from()))
                     && original.map.boundaryAt(original.map.pointAt(last.edge(), last.to()))
-                : original.map.atExit(first.edge(), first.from()) && original.map.atExit(last.edge(), last.to());
+                : original.map.betweenExits(path);
     }
 
     String select(Point point) {
@@ -167,9 +167,22 @@ final class SurveyDraft {
             var first = path.getFirst(); var last = path.getLast();
             plan.start = waypoint(original.map.pointAt(first.edge(), first.from()));
             plan.end = waypoint(original.map.pointAt(last.edge(), last.to()));
-            var via = waypoint(stock.point); via.stock = stock.id; via.name = stock.name; plan.via.add(via);
+            // The two throats can be picked in either order. Retain the player's branch
+            // choices in travel order, independently of the pins used to register the stock.
+            var selected = new TreeMap<Double, Waypoint>();
+            var via = waypoint(stock.point);
+            via.stock = stock.id;
+            via.name = stock.name;
+            selected.put(offsets(path, stock.point).getFirst(), via);
+            double end = length(path);
+            for (var pin : pins) {
+                double at = offsets(path, pin).getFirst();
+                if (at > EPS && at < end - EPS) selected.putIfAbsent(at, waypoint(pin));
+            }
+            plan.via.addAll(selected.values());
             saved.adopted = plan; saved.draft = null; saved.section = null;
-            RouteMileage.orient(saved, latest.map);
+            var measured = RouteMileage.orient(saved, latest.map);
+            if (measured.conflict()) throw new IllegalArgumentException(measured.problem());
             sheet.document.routes.removeIf(r -> route.id.equals(r.id)); sheet.document.routes.add(saved);
             sheet.document.selection = original.selection.copy(); sheet.document.selection.route = saved.id;
         }

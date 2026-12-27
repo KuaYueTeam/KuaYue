@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.dispatch;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
 
 import net.minecraft.server.level.ServerLevel;
@@ -64,15 +66,16 @@ public final class InterlockingDispatch {
         List<Station> stations(ServerLevel level);
     }
 
-    private static volatile Provider provider = level -> List.of();
+    private static final ModuleService<Provider> provider =
+            new ModuleService<>("联锁站场表示");
 
     private InterlockingDispatch() {}
 
     public static void registerProvider(Provider p) {
-        provider = Objects.requireNonNull(p);
+        provider.bind(p);
     }
 
     public static List<Station> stations(ServerLevel level) {
-        return provider.stations(level);
+        return provider.require().stations(level);
     }
 }

@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling.diagram;
 
+import cn.kycraft.kuayue.train.TrainNumber;
+
 import static cn.kycraft.kuayue.time.RailwayClock.SECONDS_PER_SIM_SECOND;
 
 import java.time.LocalDate;
@@ -12,14 +14,25 @@ import java.util.*;
 public final class Timetable {
     private Timetable() {}
 
-    public static final int DAY = 86400;
+    public static final int DAY_SECONDS = 86400;
     public static final int CALENDAR_DAYS = 31;
 
     public record Track(UUID id, String name) {}
 
-    public record Station(UUID id, String name, List<Track> tracks, int downTrack, int upTrack) {
+    /** A main track remains a main track even when another parallel path is used for the interval. */
+    public record Station(UUID id, String name, List<Track> tracks, int downTrack, int upTrack,
+            Set<UUID> mainTracks) {
+        public Station(UUID id, String name, List<Track> tracks, int downTrack, int upTrack) {
+            this(id, name, tracks, downTrack, upTrack, null);
+        }
+
         public Station {
             tracks = List.copyOf(tracks);
+            var mains = new LinkedHashSet<UUID>();
+            if (mainTracks != null) mains.addAll(mainTracks);
+            for (int track : new int[] {downTrack, upTrack})
+                if (track >= 0 && track < tracks.size()) mains.add(tracks.get(track).id());
+            mainTracks = Set.copyOf(mains);
         }
 
         public int main(boolean up) {
@@ -27,14 +40,41 @@ public final class Timetable {
         }
     }
 
-    /** Zero length denotes an unavailable direction, never an inferred reverse path. */
+    /** A measured physical path has the same centre-to-centre distance in either direction. */
     public record Section(double downMetres, double upMetres) {
         public double metres(boolean up) {
             return up ? upMetres : downMetres;
         }
     }
 
-    public record Line(UUID id, String name, List<Station> stations, List<Section> sections) {
+    /** The normal use of a path does not restrict the direction of a scheduled train. */
+    public enum Primary {
+        INCREASING("增里程"), DECREASING("减里程"), BOTH("双向正常");
+
+        public final String label;
+
+        Primary(String label) { this.label = label; }
+
+        /** The row order follows increasing mileage, even for a path surveyed in the opposite direction. */
+        public boolean reverse(boolean up) {
+            return this != BOTH && up != (this == DECREASING);
+        }
+    }
+
+    /** Stable survey identity, independent of the editable operating preference in the book. */
+    public record PhysicalPath(UUID id, Primary surveyed) {
+        public PhysicalPath {
+            Objects.requireNonNull(id);
+            Objects.requireNonNull(surveyed);
+        }
+    }
+
+    /** The card ID can be shared by several physical paths. */
+    public record Line(UUID id, String name, List<Station> stations, List<Section> sections, PhysicalPath path) {
+        public Line(UUID id, String name, List<Station> stations, List<Section> sections) {
+            this(id, name, stations, sections, null);
+        }
+
         public Line {
             stations = List.copyOf(stations);
             sections = List.copyOf(sections);
@@ -46,20 +86,44 @@ public final class Timetable {
             return sections.stream().allMatch(s -> s.metres(up) > 0);
         }
 
+        /** Identify the physical line even after its primary direction has been changed. */
+        public String pathName() {
+            return path == null ? name : name + switch (path.surveyed()) {
+                case INCREASING -> "·下行线";
+                case DECREASING -> "·上行线";
+                case BOTH -> "·单线";
+            };
+        }
+
         public String title() {
-            return name
-                    + "   "
-                    + stations.getFirst().name
-                    + " — "
-                    + stations.getLast().name
-                    + (available(true) ? available(false) ? "   上下行" : "   上行" : "   下行");
+            return pathName() + "   " + stations.getFirst().name + " — " + stations.getLast().name;
         }
     }
 
-    /** An imported snapshot. Route numbers are local to this ordered book, never scan indices. */
-    public record Route(String source, Line line) {
+    /** One imported path and its book-specific primary direction. */
+    public record Route(String source, Line line, Primary primary) {
+        public Route(String source, Line line) {
+            this(source, line, null);
+        }
+
+        public Route {
+            if (primary == null) primary = line.path() == null ? Primary.BOTH : line.path().surveyed();
+        }
+
+        /** Editing the primary direction does not change the selected survey snapshot. */
+        public int indexIn(List<Route> options) {
+            for (int i = 0; i < options.size(); i++)
+                if (options.get(i).line().equals(line)) return i;
+            return -1;
+        }
+
+        /** The selected traversal is reverse running on this physical line. */
+        public boolean reverse(boolean up) {
+            return line.path() != null && primary.reverse(up);
+        }
+
         public String label(int index) {
-            return (index + 1) + " " + line.name();
+            return (index + 1) + " " + line.pathName();
         }
     }
 
@@ -77,7 +141,7 @@ public final class Timetable {
 
     /** An exact timetable interval. Older diagrams used whole seconds at 20 TPS. */
     public record Interval(int railwaySeconds) {
-        public static final int MAX = DAY * SECONDS_PER_SIM_SECOND;
+        public static final int MAX = DAY_SECONDS * SECONDS_PER_SIM_SECOND;
 
         public Interval {
             check(railwaySeconds >= 0 && railwaySeconds <= MAX, "用时超出范围");
@@ -156,14 +220,13 @@ public final class Timetable {
         }
 
         public boolean runs(int start, int day, int firstWeekday) {
-            return day >= start
-                    && exceptions.getOrDefault(day, scheduled(start, day, firstWeekday));
+            return exceptions.getOrDefault(day, day >= start && scheduled(start, day, firstWeekday));
         }
 
         public Fixed toggle(int start, int day, int firstWeekday) {
             var changes = new HashMap<>(exceptions);
             boolean on = !runs(start, day, firstWeekday);
-            if (scheduled(start, day, firstWeekday) == on) changes.remove(day);
+            if ((day >= start && scheduled(start, day, firstWeekday)) == on) changes.remove(day);
             else changes.put(day, on);
             return new Fixed(period, weekdays, changes);
         }
@@ -171,6 +234,10 @@ public final class Timetable {
 
     /** One directed interval. The two row numbers are local to this particular survey. */
     public record Leg(int route, int from, int to, String number) {
+        public Leg {
+            number = TrainNumber.normalize(number);
+        }
+
         public boolean up() {
             return from > to;
         }
@@ -274,6 +341,7 @@ public final class Timetable {
         }
 
         public Request {
+            number = TrainNumber.normalize(number);
             stops = List.copyOf(stops);
             if (legs == null) {
                 // Single-line worksheets only stored the first route and the station rows.
@@ -292,7 +360,7 @@ public final class Timetable {
                     "请核对首段车次及径路");
             // The calendar records exact offsets from the diagram date. An old single request
             // may contain an extended hour, e.g. 24:10. Count its day exactly once.
-            days = days == null ? List.of(Math.floorDiv(departure, DAY)) : List.copyOf(days);
+            days = days == null ? List.of(Math.floorDiv(departure, DAY_SECONDS)) : List.copyOf(days);
             // A dated plan keeps its original dates even when the last run is suspended.
             // Recurring plans use the existing exception calendar as their only override.
             suspendedDays = suspendedDays == null ? Set.of() : Set.copyOf(suspendedDays);
@@ -306,11 +374,11 @@ public final class Timetable {
                 check(d > previous && d < CALENDAR_DAYS, number + " 开行日期超出范围或重复");
                 previous = d;
             }
-            check(departure >= 0 && departure / DAY == days.getFirst(), number + " 请核对首日开车时间");
+            check(departure >= 0 && departure / DAY_SECONDS == days.getFirst(), number + " 请核对首日开车时间");
         }
 
         public int departureOn(int day) {
-            return day * DAY + departure % DAY;
+            return day * DAY_SECONDS + departure % DAY_SECONDS;
         }
 
         public boolean runsOn(int day, int firstWeekday) {
@@ -480,7 +548,7 @@ public final class Timetable {
 
         /** Keep each service and possession attached to its snapshot when the selection changes. */
         public Job reindex(List<Route> before, List<Route> after) {
-            var mapping = before.stream().mapToInt(after::indexOf).toArray();
+            var mapping = before.stream().mapToInt(route -> route.indexIn(after)).toArray();
             var services =
                     trains.stream()
                             .filter(t -> t.legs.stream().allMatch(l -> mapping[l.route] >= 0))
@@ -499,7 +567,7 @@ public final class Timetable {
         }
 
         public LocalDate dateAt(int second) {
-            return LocalDate.parse(date).plusDays(Math.floorDiv(second, DAY));
+            return LocalDate.parse(date).plusDays(Math.floorDiv(second, DAY_SECONDS));
         }
 
         public boolean hasFixed() {
@@ -548,7 +616,7 @@ public final class Timetable {
 
     public record Entry(int requestIndex, int requestedDeparture, int windowDay) {
         public int day() {
-            return windowDay + Math.floorDiv(requestedDeparture, DAY);
+            return windowDay + Math.floorDiv(requestedDeparture, DAY_SECONDS);
         }
     }
 
@@ -618,7 +686,7 @@ public final class Timetable {
                     var c = run.calls.get(i);
                     if (t.station(routes, i).id().equals(station)
                             && t.stopped(i)
-                            && Math.floorDiv(c.departure, DAY) == day)
+                            && Math.floorDiv(c.departure, DAY_SECONDS) == day)
                         departures.add(new Boarding(run, i));
                 }
             }

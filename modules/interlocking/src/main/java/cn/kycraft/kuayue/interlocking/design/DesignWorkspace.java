@@ -165,6 +165,7 @@ final class DesignWorkspace extends Editor {
     }
 
     void openDocument(Document d) {
+        if (design.afterStep(() -> openDocument(d))) return;
         activateDrawing(null);
         d.view.getViewContainer().selectView(d.view);
         switchTo(d);
@@ -179,13 +180,13 @@ final class DesignWorkspace extends Editor {
         current.project = design.project;
         current.selected = design.selected;
 
-        design.awaitTrial();
         current = next;
         tabs = next.sheets;
         design.project = next.session.project() != null ? next.session.project() : next.project;
         design.selected = next.selected;
 
         design.trial = next.trial;
+        if (design.testing) design.trial.prepareAxles();
         design.resetContext();
     }
 
@@ -234,7 +235,6 @@ final class DesignWorkspace extends Editor {
 
     DesignWorkspace(DesignLayout design) {
         this.design = design;
-        design.awaitTrial();
         design.trial = home.trial;
         bottomWindow.getParentWindow().splitStyle(s -> s.percentage(77));
         bottomWindow.getLeftBottom().addViews(resources, nodes).selectView(resources);
@@ -253,16 +253,17 @@ final class DesignWorkspace extends Editor {
                         m.leaf("返回站场", () -> openDocument(home));
                         return;
                     }
-                    m.leaf("从所选扫描件新建", design::importAtlas);
-                    m.leaf("打开工程", design::browse);
-                    m.leaf("导出 CBI 画面到 VFS…", design::exportCbiScreen);
+                    m.leaf("从扫描件新建…", design.disk::importAtlas);
+                    m.leaf("打开工程", design.disk::browse);
+                    m.leaf("导出 CBI 画面…", design.disk::exportCbiScreen);
                     if (design.project != null) {
-                        m.leaf("保存", () -> design.save(false));
-                        m.leaf("另存为", () -> design.save(true));
-                        m.leaf("导出 CBI 联锁计划到 VFS…", design::exportCbiPlan);
-                        m.leaf("编译并出图", design::printStation);
+                        m.leaf("保存", () -> design.disk.save(false));
+                        m.leaf("另存为", () -> design.disk.save(true));
+                        m.leaf("导出 CBI 联锁计划…", design.disk::exportCbiPlan);
+                        m.leaf("打印 64D 闭塞柜室内图纸", design.disk::printBlockCabinet);
+                        m.leaf("编译并出图", design.disk::printStation);
                         m.crossLine();
-                        m.leaf("对比扫描件与底图…", design::update);
+                        m.leaf("对比扫描件与底图…", design.disk::update);
                         m.leaf("自动绘制 6502 控制台", design.panel::generate);
                         m.leaf("生成 6502 组合图", design.panel::assemble);
                         m.leaf("检查工程", design::check);
@@ -272,7 +273,7 @@ final class DesignWorkspace extends Editor {
                 "编辑",
                 m -> {
                     if (design.project == null) {
-                        m.leaf("打开工程", design::browse);
+                        m.leaf("打开工程", design.disk::browse);
                         return;
                     }
                     if (design.readOnly()) {
@@ -398,6 +399,7 @@ final class DesignWorkspace extends Editor {
     }
 
     void activateSelected() {
+        if (design.trials.occupied()) return;
         for (boolean hovered : List.of(true, false))
             for (var doc : documents) {
                 if (doc == home && selected(panel) && (!hovered || panel.isSelfOrChildHover())) {

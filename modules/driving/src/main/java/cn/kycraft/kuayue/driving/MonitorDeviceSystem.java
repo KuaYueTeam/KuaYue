@@ -26,12 +26,16 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
             TrainDeviceReg.Connection connection,
             CarriageEventBus.Port info) {
         void close() {
-            info.close();
-            connection.close();
+            try {
+                info.close();
+            } finally {
+                connection.close();
+            }
         }
     }
 
     private final Map<UUID, Binding> bindings = new HashMap<>();
+    private final Set<UUID> ready = new HashSet<>();
     private final DeviceIndicators indicators = new DeviceIndicators();
     private final Map<UUID, TrainDeviceReg<?>.Instance> devices = new LinkedHashMap<>();
     private final Map<UUID, MountedCabDevices.Mounted> mounted = new LinkedHashMap<>();
@@ -40,6 +44,34 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
 
     public MonitorDeviceSystem(CarriageDeviceManager manager) {
         this.manager = manager;
+    }
+
+    private boolean attempt(UUID id, String action, Runnable operation) {
+        try {
+            operation.run();
+            manager.store().failure("Device/" + id, action, null);
+            return true;
+        } catch (RuntimeException failure) {
+            manager.store().failure("Device/" + id, action, failure);
+            return false;
+        }
+    }
+
+    InstalledDevice.Status status(UUID id) {
+        if (!ready.contains(id)) return new InstalledDevice.Status(InstalledDevice.Lamp.FAULT,
+                "设备接线故障", Long.MIN_VALUE);
+        if (manager.store().failed("Device/" + id, "save") || manager.store().failed("Device/" + id, "handoff"))
+            return new InstalledDevice.Status(InstalledDevice.Lamp.FAULT, "设备保存故障", Long.MIN_VALUE);
+        var runtime = device(id);
+        if (runtime == null) return InstalledDevice.Status.offline();
+        try {
+            var value = runtime.status();
+            manager.store().failure("Device/" + id, "status", null);
+            return value;
+        } catch (RuntimeException failure) {
+            manager.store().failure("Device/" + id, "status", failure);
+            return new InstalledDevice.Status(InstalledDevice.Lamp.FAULT, "设备状态故障", Long.MIN_VALUE);
+        }
     }
 
     public InstalledDevice device(UUID id) {
@@ -110,13 +142,11 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
     }
 
     private void release(UUID id) {
+        ready.remove(id);
         var binding = bindings.remove(id);
         var instance = devices.remove(id);
-        try {
-            instance.runtime().removed();
-        } finally {
-            if (binding != null) binding.close();
-        }
+        if (instance != null) attempt(id, "remove", instance.runtime()::removed);
+        if (binding != null) attempt(id, "disconnect", binding::close);
     }
 
     public void flush(UUID id) {
@@ -151,7 +181,10 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
     @Override
     public void updateInputs(Level level) {
         if (level == null || level.isClientSide) return;
-        devices.values().forEach(d -> d.inputs(level.getGameTime()));
+        for (var id : List.copyOf(devices.keySet()))
+            if (ready.contains(id)
+                    && !attempt(id, "input", () -> devices.get(id).inputs(level.getGameTime())))
+                ready.remove(id);
     }
 
     void reconcile(MountedCabDevices.Observation observation) {
@@ -165,17 +198,17 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
                 release(id);
                 manager.store().remove("Device/" + id);
             }
-            var store = manager.store();
-            TrainDeviceReg<?>.Instance runtime =
-                    store.get(
-                            "Device/" + id,
-                            () -> {
-                                var saved = store.saved("Device/" + id);
-                                return TrainDeviceReg.find(entry.type())
-                                        .create(id, saved.isEmpty() ? entry.nbt() : saved);
-                            });
-            devices.put(id, runtime);
-            store.persist("Device/" + id, runtime.runtime()::save);
+            if (devices.containsKey(id)) continue;
+            attempt(id, "load", () -> {
+                var store = manager.store();
+                var key = "Device/" + id;
+                TrainDeviceReg<?>.Instance runtime = store.get(key, () -> {
+                    var saved = store.saved(key);
+                    return TrainDeviceReg.find(entry.type()).create(id, saved.isEmpty() ? entry.nbt() : saved);
+                });
+                devices.put(id, runtime);
+                store.persist(key, runtime.runtime()::save);
+            });
         }
         for (var id : Set.copyOf(mounted.keySet())) {
             if (present.contains(id)) continue;
@@ -193,56 +226,140 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
         for (var entry : observation.mounted()) {
             if (entry.type() == null) continue;
             var runtime = devices.get(entry.id());
-            if ((runtime.runtime() instanceof InstrumentRuntime) != instruments) continue;
-            var location = entry.location();
-            var old = bindings.get(entry.id());
-            var mount = new TrainDeviceReg.Mount(entry.id(), manager.trainManager(), location);
-            if (old == null
-                    || !old.location().carriageId().equals(location.carriageId())
-                    || !old.location().position().equals(location.position())) {
-                if (old != null) old.close();
-                bindings.put(
-                        entry.id(),
-                        new Binding(
-                                location,
-                                runtime.mount(mount),
-                                manager.information().attach(location, entry.id(), entry.title())));
-            } else if (!old.location().sameRouting(location)) {
-                old.info().relocate(location);
-                bindings.put(entry.id(), new Binding(location, old.connection(), old.info()));
+            if (runtime == null || (runtime.runtime() instanceof InstrumentRuntime) != instruments) continue;
+            var id = entry.id();
+            ready.remove(id);
+            if (attempt(id, "connect", () -> connect(id, entry.location(), entry.title()))) ready.add(id);
+        }
+    }
+
+    private void connect(UUID id, TrainDeviceLocation location, String title) {
+        var old = bindings.get(id);
+        var mount = new TrainDeviceReg.Mount(id, manager.trainManager(), location);
+        var runtime = devices.get(id);
+        if (old != null && old.location().equals(location) && old.info().active()) {
+            boolean moving = !old.location().sameRouting(location);
+            try {
                 runtime.refresh(mount);
-            } else {
-                // A sibling host may have come online or an existing bus port may have expired.
-                runtime.refresh(mount);
+                if (moving) {
+                    old.info().relocate(location);
+                    bindings.put(id, new Binding(location, old.connection(), old.info()));
+                }
+            } catch (RuntimeException failure) {
+                if (moving) {
+                    bindings.remove(id);
+                    old.close();
+                }
+                throw failure;
             }
+            return;
+        }
+        if (old != null) {
+            bindings.remove(id);
+            old.close();
+        }
+        var connection = runtime.mount(mount);
+        try {
+            bindings.put(id, new Binding(location, connection, manager.information().attach(location, id, title)));
+        } catch (RuntimeException failure) {
+            connection.close();
+            throw failure;
         }
     }
 
     public void flushAll() {
-        for (var id : List.copyOf(devices.keySet())) flush(id);
+        for (var id : List.copyOf(devices.keySet())) attempt(id, "handoff", () -> flush(id));
+    }
+
+    /** Collects a complete snapshot first. Only commit to matching physical slots on success. */
+    String prepareDisassembly() {
+        var snapshot = manager.store().write();
+        var errors = manager.store().errors();
+        for (var entry : mounted.values()) {
+            var key = "Device/" + entry.id();
+            if (!devices.containsKey(entry.id()) || errors.containsKey(key + "/save")
+                    || !snapshot.contains(key, Tag.TAG_COMPOUND)) return slot(entry);
+        }
+        for (var name : errors.keySet())
+            if (name.endsWith("/load") || name.endsWith("/save")) return name;
+        for (var entry : mounted.values()) {
+            var id = entry.id();
+            if (!attempt(id, "handoff", () -> entry.save(snapshot.getCompound("Device/" + id))))
+                return slot(entry);
+        }
+        return "";
+    }
+
+    private static String slot(MountedCabDevices.Mounted entry) {
+        return entry.title() + " (" + entry.localPos().toShortString() + ") 槽位 " + (entry.slot() + 1);
     }
 
     @Override
     public void updateMonitors(Level level) {
         if (level == null || level.isClientSide) return;
-        devices.values().forEach(d -> d.monitors(level.getGameTime()));
-        indicators.update(
-                manager.trainManager(), mounted.values(), this::device, level.getGameTime());
-        for (var entry : mounted.values()) {
-            var runtime = devices.get(entry.id());
-            if (level instanceof net.minecraft.server.level.ServerLevel server
-                    && runtime.runtime() instanceof DeviceRuntime device) device.carrierTick(server);
-            if (runtime.runtime().consumePersistenceDirty()) flush(entry.id());
-            var binding = bindings.get(entry.id());
-            if (binding != null && level.getGameTime() % 20 == 0) {
-                var state = runtime.runtime().status();
-                binding.info.emit(
-                        INDICATION,
-                        state.message().isBlank() ? state.lamp().name() : state.message(),
-                        level.getGameTime());
-            }
+        long tick = level.getGameTime();
+        for (var id : List.copyOf(devices.keySet())) {
+            if (!ready.contains(id)) continue;
+            if (!attempt(id, "monitor", () -> devices.get(id).monitors(tick))) ready.remove(id);
         }
+        var screens = new HashMap<UUID, ScreenLocation>();
+        for (var id : List.copyOf(ready)) {
+            if (!attempt(id, "update", () -> {
+                var runtime = devices.get(id).runtime();
+                if (level instanceof net.minecraft.server.level.ServerLevel server
+                        && runtime instanceof DeviceRuntime device) {
+                    if (device instanceof InstrumentRuntime) screens.put(id, locate(mounted.get(id)));
+                    if (device instanceof CirInstrument radio) {
+                        var at = screens.get(id);
+                        radio.carrierTick(at == null ? server : at.level(),
+                                at == null ? null : BlockPos.containing(at.center()));
+                    } else device.carrierTick(server);
+                }
+                if (runtime.consumePersistenceDirty()
+                        || manager.store().failed("Device/" + id, "handoff"))
+                    attempt(id, "handoff", () -> flush(id));
+                var binding = bindings.get(id);
+                if (binding != null && tick % 20 == 0) {
+                    var state = status(id);
+                    binding.info.emit(INDICATION,
+                            state.message().isBlank() ? state.lamp().name() : state.message(), tick);
+                }
+            })) ready.remove(id);
+        }
+        indicators.update(manager.trainManager(), mounted.values(), this::device, this::status, tick);
         manager.security().dispatch(manager.location(BlockPos.ZERO), level.getGameTime());
+        for (var id : screens.keySet()) {
+            if (!ready.contains(id) || !(device(id) instanceof InstrumentRuntime instrument)) continue;
+            attempt(id, "screen", () -> {
+                CabScreenSync stream;
+                if (instrument instanceof LkjInstrument lkj) stream = lkj.broadcast();
+                else if (instrument instanceof CirInstrument radio) stream = radio.broadcast();
+                else return;
+                var at = screens.get(id);
+                var entry = mounted.get(id);
+                if (at == null) stream.detach(instrument);
+                else stream.update(at.level(), at.entity(), at.pos(), at.center(),
+                        id, entry.type().id(), entry.slot(), instrument);
+            });
+        }
+    }
+
+    private record ScreenLocation(net.minecraft.server.level.ServerLevel level, int entity,
+            BlockPos pos, net.minecraft.world.phys.Vec3 center) {}
+
+    private ScreenLocation locate(MountedCabDevices.Mounted entry) {
+        if (entry == null || !(entry.level() instanceof net.minecraft.server.level.ServerLevel level)) return null;
+        var pos = entry.localPos();
+        var entity = entry.entity();
+        if (entity != null) return entity.isRemoved() ? null
+                : new ScreenLocation(level, entity.getId(), pos, entity.toGlobalVector(pos.getCenter(), 1));
+        for (var carrier : cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.carriers(
+                manager.trainManager())) {
+            if (!carrier.location(BlockPos.ZERO).carriageId().equals(entry.carriageId())) continue;
+            var absolute = carrier.origin().offset(pos);
+            return new ScreenLocation(level, -1, absolute, carrier.worldPosition(absolute));
+        }
+        return null;
     }
 
     @Override
@@ -250,29 +367,24 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
         for (var id : List.copyOf(bindings.keySet())) {
             var old = bindings.get(id);
             if (old == null) continue;
-            var nextLocation = manager.location(old.location().position());
-            old.info().relocate(nextLocation);
-            bindings.put(id, new Binding(nextLocation, old.connection(), old.info()));
-            var runtime = devices.get(id);
-            if (runtime != null) {
-                runtime.refresh(
-                        new TrainDeviceReg.Mount(id, manager.trainManager(), nextLocation));
-            }
+            ready.remove(id);
+            if (attempt(id, "connect", () -> connect(id,
+                    manager.location(old.location().position()), mounted.get(id).title()))) ready.add(id);
         }
     }
 
     @Override
     public void suspended() {
-        bindings.values().forEach(Binding::close);
-        bindings.clear();
+        ready.clear();
+        for (var id : List.copyOf(bindings.keySet()))
+            attempt(id, "disconnect", bindings.remove(id)::close);
     }
 
     @Override
     public void notifyDisassemble(Direction direction, BlockPos position) {
-        flushAll();
-        for (var id : List.copyOf(devices.keySet())) devices.get(id).runtime().close();
-        bindings.values().forEach(Binding::close);
-        bindings.clear();
+        for (var id : List.copyOf(devices.keySet()))
+            attempt(id, "close", devices.get(id).runtime()::close);
+        suspended();
         devices.clear();
         mounted.clear();
     }

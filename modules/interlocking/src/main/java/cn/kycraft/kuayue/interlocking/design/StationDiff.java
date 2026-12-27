@@ -50,6 +50,7 @@ public final class StationDiff {
     public final List<Change> changes = new ArrayList<>();
     public final Set<String> selected = new LinkedHashSet<>();
     private final Set<String> retained = new HashSet<>();
+    private final Map<String, StationDesign.Route> reviewedRoutes = new HashMap<>();
     private final InterlockingProject next;
     private final Map<String, Fact> proposed;
     private static final String ROUTE = "进路", PROTECT = "防护道岔";
@@ -301,7 +302,12 @@ public final class StationDiff {
             String local = "";
             if (guard && manual != null) {
                 if (b != null && encode(manual.guards()).equals(b.value)) continue;
-                if (a != null && !encode(manual.guards()).equals(a.value)) {
+                var conflict = guardConflict(id, manual);
+                if (!conflict.isEmpty()) {
+                    type = Type.CONFLICT;
+                    local = conflict;
+                } else if ((a != null && !encode(manual.guards()).equals(a.value))
+                        || (a == null && !manual.guards().isEmpty())) {
                     type = Type.CONFLICT;
                     local = show(next, manual.guards());
                 }
@@ -327,6 +333,7 @@ public final class StationDiff {
                     local = problem;
                 }
             }
+            if ((guard || route) && manual != null) reviewedRoutes.put(id, manual.copy());
             changes.add(new Change(key, type, a, b, local, guard || route));
             if (type != Type.CONFLICT) selected.add(key);
         }
@@ -407,8 +414,59 @@ public final class StationDiff {
         return pos;
     }
 
+    private String guardConflict(String id, StationDesign.Route manual) {
+        var way = next.plan.ways.get(id);
+        if (way == null) return "";
+        var guards = next.station.flanks.suggest(way).guards();
+        return next.station.roleConflict(way, new StationDesign.Route(guards, manual.followers()));
+    }
+
+    // Send only deviations from the preview defaults. The server calculates every fact itself.
+    private record Choices(Set<String> toggled, Set<String> kept) {}
+
+    byte[] choices() {
+        var toggled = new LinkedHashSet<String>();
+        for (var c : changes)
+            if (c.optional && (c.type != Type.CONFLICT) != selected.contains(c.key))
+                toggled.add(c.key);
+        return new com.google.gson.Gson().toJson(new Choices(toggled, retained))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    void applyChoices(byte[] data) {
+        readChoices(data);
+        apply();
+    }
+
+    void readChoices(byte[] data) {
+        if (data.length != 0) {
+            var choices = AuthoringCodec.decode("底图差异选择", () ->
+                    new com.google.gson.Gson().fromJson(
+                            new String(data, java.nio.charset.StandardCharsets.UTF_8), Choices.class));
+            if (choices == null || choices.toggled == null || choices.kept == null)
+                throw new IllegalArgumentException("请重新核对底图差异");
+            for (var c : changes) {
+                if (c.optional && choices.toggled.remove(c.key)) toggle(c);
+                else if (c.type == Type.CONFLICT && c.optional && choices.kept.remove(c.key)) keep(c);
+            }
+            if (!choices.toggled.isEmpty() || !choices.kept.isEmpty())
+                throw new IllegalArgumentException("底图差异已变化，请重新预览");
+        }
+    }
+
     public void apply() {
         var s = next.station;
+        // Recheck explicitly selected conflicts before applying any part of the transaction.
+        for (var c : changes) {
+            var field = c.subject();
+            if (!selected.contains(c.key) || !c.optional) continue;
+            var manual = s.data.routes.get(field.id);
+            if (!Objects.equals(manual, reviewedRoutes.get(field.id)))
+                throw new IllegalArgumentException(field.name + " 的道岔条件已改变，请重新核对差异");
+            if (manual == null || !PROTECT.equals(field.field)) continue;
+            String error = guardConflict(field.id, manual);
+            if (!error.isEmpty()) throw new IllegalArgumentException(error);
+        }
         var data = s.data;
         var baseline = new LinkedHashMap<>(proposed);
         for (var c : changes) {

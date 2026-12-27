@@ -28,6 +28,7 @@ public final class LkjWorkspace {
         JOIN,
         OUTPUT,
         EDIT,
+        RENUMBER,
         BRANCH,
         DELETE,
         UNDO,
@@ -96,8 +97,9 @@ public final class LkjWorkspace {
         }
     }
 
+    /** A request carries an opaque retry key. Only this machine assigns the shared operation number. */
     public record Request(
-            long sequence,
+            long requestId,
             long revision,
             Operation operation,
             UUID route,
@@ -211,15 +213,46 @@ public final class LkjWorkspace {
         return !queue.isEmpty();
     }
 
+    private final cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests recent =
+            new cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests();
+    private long lastRequest = -1;
+    private boolean dismissed;
+
+    /** The same result and dialog state are sent to every viewer, including late joiners. */
+    public long lastRequest() { return lastRequest; }
+
+    /** Whether the current operation's result has already been closed on the computer. */
+    public boolean dismissed() { return dismissed; }
+
+    /** Dismissing an old dialog must not close a newer one. */
+    public boolean dismiss(long operationNumber) {
+        if (card || operationNumber != sequence || dismissed) return false;
+        dismissed = true;
+        return true;
+    }
+
+    /** Order operations by arrival at this device. Duplicate deliveries do not reapply edits. */
     public void execute(Request request) {
-        if (request.sequence() <= sequence) return;
-        sequence = request.sequence();
+        if (!recent.add(request.requestId())) return;
+        lastRequest = request.requestId();
+        sequence++;
+        dismissed = false;
         operation = request.operation();
         chart = null;
         dutyRows = List.of();
         failed = false;
         conflict = false;
         try {
+            boolean editor = switch (request.operation()) {
+                case NEW, OPEN, SAVE, CHECK, COMPILE, IMPORT_OPTIONS, IMPORT, JOIN, OUTPUT, EDIT,
+                        RENUMBER, BRANCH, DELETE, UNDO -> true;
+                case DISK, WRITE_CARD, READ_CARD, DELETE_CARD, DELETE_DISK, ERASE_CARD,
+                        DUTY_FOLDERS, NOTICE_SHEETS, NOTICE_PATHS, NOTICE_FILES, NOTICE_CHART,
+                        DUTY_CATALOG, DUTY_SAVE, DUTY_DELETE, DUTY_WRITE, DUTY_READ, NOTICE_OPEN,
+                        NOTICE_SAVE, CANCEL -> false;
+            };
+            if (editor == card) throw new IllegalArgumentException(editor
+                    ? "请打开 DMKF2000 编制软件" : "请打开 IC 卡管理软件");
             if (changesProject(request.operation()) && request.revision() != revision) {
                 conflict = true;
                 throw new IllegalArgumentException("文档已更新，请核对最新内容后重试");
@@ -334,7 +367,8 @@ public final class LkjWorkspace {
     boolean writing;
     List<cn.kycraft.kuayue.interlocking.survey.SurveyDocument> surveySnapshot = List.of();
     List<LkjSurveyImport.ImportOption> importOptions = List.of();
-    final Deque<String> queue = new ArrayDeque<>();
+    private final Deque<WorkFiles.Entry> queue = new ArrayDeque<>();
+    private boolean completeSet;
     final Deque<LkjData.Project> undo = new ArrayDeque<>();
     private List<FileInfo> cachedDisk = List.of();
     private List<FileInfo> cachedCardFiles = List.of();
@@ -361,7 +395,7 @@ public final class LkjWorkspace {
                         directory,
                         project.stations(),
                         project.routes(),
-                        project.journeys());
+                        project.journeys(), project.surveyEdits());
     }
 
     void act(Request q) throws IOException {
@@ -371,6 +405,7 @@ public final class LkjWorkspace {
         var previousProject = project;
         switch (q.operation()) {
             case NEW -> {
+                LkjProjectService.checkPaths(v.get(1), directory);
                 project = LkjData.Project.empty(v.get(0));
                 projectPath = v.get(1);
                 project =
@@ -380,7 +415,7 @@ public final class LkjWorkspace {
                                 directory,
                                 project.stations(),
                                 project.routes(),
-                                project.journeys());
+                                project.journeys(), project.surveyEdits());
                 status = Component.translatable("workspace.kuayue.created");
             }
             case OPEN -> {
@@ -432,19 +467,18 @@ public final class LkjWorkspace {
                             Component.translatable(
                                     "workspace.kuayue.error.import_options_required"));
                 host.survey(); // The original item slot must still be bound.
-                project =
-                        LkjSurveyImport.append(
-                                project,
-                                surveySnapshot,
-                                UUID.fromString(v.get(0)),
-                                UUID.fromString(v.get(1)),
-                                v.get(2));
+                var up = UUID.fromString(v.get(0));
+                var down = UUID.fromString(v.get(1));
+                project = q.route() == null
+                        ? LkjSurveyImport.append(project, surveySnapshot, up, down, v.get(2))
+                        : LkjSurveyImport.refresh(project, surveySnapshot, up, down, q.route());
                 status = Component.translatable("workspace.kuayue.imported");
             }
             case JOIN ->
                     throw new Failure(
                             Component.translatable("workspace.kuayue.error.join_unsupported"));
             case OUTPUT -> {
+                LkjProjectService.checkPaths(projectPath, v.getFirst());
                 directory = v.get(0);
                 diskDirty = true;
                 project =
@@ -454,8 +488,14 @@ public final class LkjWorkspace {
                                 directory,
                                 project.stations(),
                                 project.routes(),
-                                project.journeys());
+                                project.journeys(), project.surveyEdits());
                 status = Component.translatable("workspace.kuayue.output_set");
+            }
+            case RENUMBER -> {
+                if (q.route() == null || v.size() != 2)
+                    throw new IllegalArgumentException("请选择交路并核对编号");
+                project = LkjProjectEdits.renumber(project, q.route(), v.getFirst(), v.getLast());
+                status = Component.translatable("workspace.kuayue.edited");
             }
             case EDIT -> {
                 var change = Objects.requireNonNull(q.record(), "Missing typed record command");
@@ -528,17 +568,36 @@ public final class LkjWorkspace {
                 if (v.isEmpty())
                     throw new Failure(
                             Component.translatable("workspace.kuayue.error.files_required"));
-                queue.addAll(v);
                 writing = q.operation() == Operation.WRITE_CARD;
+                var selected = new LinkedHashSet<>(v);
+                var snapshot = new WorkFiles();
+                var onCard = new WorkFiles();
+                for (var file : host.cardFiles()) onCard.put(file);
+                long size = 0;
+                for (var name : selected) {
+                    var file = writing
+                            ? new WorkFiles.Entry(name, volume.read(directory + "/" + name), RailwayClock.millis())
+                            : onCard.read(name).orElseThrow(() -> new IOException("卡内文件已改变：" + name));
+                    size += file.size();
+                    if (size > LkjCardFile.MAX_CARD_BYTES) throw new IOException("所选文件超过卡容量");
+                    snapshot.put(file);
+                    if (writing) onCard.put(file);
+                }
+                if (writing && onCard.size() > LkjCardFile.MAX_CARD_BYTES) throw new IOException("IC 卡容量不足");
+                completeSet = selected.containsAll(LkjDataCodec.FILES);
+                if (completeSet) verifySet(snapshot);
+                queue.addAll(snapshot.list());
                 completed = 0;
                 total = queue.size();
-                current = queue.peek();
+                current = queue.getFirst().name();
                 status =
                         Component.translatable(
                                 writing ? "workspace.kuayue.writing" : "workspace.kuayue.reading");
             }
             case DELETE_CARD -> {
-                for (var name : v) host.deleteCard(name);
+                var selection = new LinkedHashSet<>(v);
+                selection.forEach(WorkFiles::validName);
+                if (!selection.isEmpty()) host.deleteCardFiles(selection);
                 cardDirty = true;
                 status = Component.translatable("workspace.kuayue.card_deleted");
             }
@@ -675,7 +734,7 @@ public final class LkjWorkspace {
 
     private static boolean changesProject(Operation operation) {
         return switch (operation) {
-            case NEW, OPEN, SAVE, COMPILE, IMPORT, OUTPUT, EDIT, BRANCH, DELETE, UNDO -> true;
+            case NEW, OPEN, SAVE, COMPILE, IMPORT, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
             default -> false;
         };
     }
@@ -689,33 +748,36 @@ public final class LkjWorkspace {
         cachedCardSize = 0;
     }
 
+    private static void verifySet(WorkFiles files) throws IOException {
+        var loaded = LkjDataCodec.load(files);
+        if (!loaded.valid()) throw new IOException("线路文件不能装载：" + loaded.issues().getFirst().message());
+    }
+
     public void step() {
         if (queue.isEmpty()) return;
-        current = queue.peek();
+        var file = queue.getFirst();
+        current = file.name();
         try {
             host.validateCard();
-            if (writing) {
-                var bytes = volume.read(directory + "/" + current);
-                host.writeCard(new WorkFiles.Entry(current, bytes, RailwayClock.millis()));
-            } else {
-                var file =
-                        host.readCard(current)
-                                .orElseThrow(
-                                        () ->
-                                                new Failure(
-                                                        Component.translatable(
-                                                                "workspace.kuayue.error.missing_card_file")));
-                volume.write(directory + "/" + current, file.bytes());
-            }
+            if (writing) host.writeCard(file);
+            else volume.write(directory + "/" + current, file.bytes());
             completed++;
             queue.removeFirst();
             if (queue.isEmpty()) {
+                if (completeSet) {
+                    var stored = new WorkFiles();
+                    if (writing) for (var e : host.cardFiles()) stored.put(e);
+                    else for (String name : LkjDataCodec.FILES)
+                        stored.put(name, volume.read(directory + "/" + name));
+                    verifySet(stored);
+                }
                 if (writing) cardDirty = true;
                 else diskDirty = true;
             }
             status =
                     queue.isEmpty()
                             ? Component.translatable("workspace.kuayue.complete", completed, total)
+                                    .append(completeSet ? "，线路文件校验通过" : "")
                             : Component.translatable(
                                     "workspace.kuayue.progress", current, completed, total);
         } catch (Exception failure) {

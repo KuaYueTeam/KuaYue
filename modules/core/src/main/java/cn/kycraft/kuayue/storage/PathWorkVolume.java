@@ -9,7 +9,11 @@ import java.util.UUID;
 /** Directory-backed work disk. All file operations use Lattice VFS. */
 public final class PathWorkVolume extends VfsWorkVolume {
     public PathWorkVolume(UUID id, Path root) {
-        super(id, open(id, root));
+        this(id, root, () -> 0L);
+    }
+
+    PathWorkVolume(UUID id, Path root, java.util.function.LongSupplier capacity) {
+        super(id, open(id, root), capacity);
     }
 
     private static DirectoryVfs open(UUID id, Path root) {

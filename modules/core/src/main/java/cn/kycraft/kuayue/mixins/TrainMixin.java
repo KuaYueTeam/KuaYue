@@ -84,12 +84,28 @@ public abstract class TrainMixin implements ScheduleTracker {
         }
     }
 
-    @Inject(method = "disassemble", at = @At("HEAD"), remap = false)
+    @Inject(method = "disassemble", at = @At("HEAD"), cancellable = true, remap = false)
     private void kuayue$beforeDisassemble(
             Direction assemblyDirection,
             BlockPos pos,
             CallbackInfoReturnable<Boolean> cir) {
-        TrainDisassembleHook.beforeDisassemble((Train) (Object) this);
+        var train = (Train) (Object) this;
+        String reason = TrainDisassembleHook.beforeDisassemble(train);
+        if (reason.isEmpty()) return;
+        cir.setReturnValue(false);
+        var message = net.minecraft.network.chat.Component.literal("拆车取消，设备写回失败 " + reason);
+        var notified = new java.util.HashSet<java.util.UUID>();
+        for (var carriage : train.carriages)
+            carriage.forEachPresentEntity(entity -> {
+                for (var player : entity.level().players())
+                    if ((player.distanceToSqr(entity) < 64 * 64 || player.blockPosition().closerThan(pos, 32))
+                            && notified.add(player.getUUID())) player.displayClientMessage(message, false);
+            });
+    }
+
+    @Inject(method = "disassemble", at = @At("RETURN"), remap = false)
+    private void kuayue$afterDisassemble(CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ()) TrainCouplingHook.get().onDisassembled((Train) (Object) this);
     }
 
     @Inject(method = "write", at = @At("RETURN"), remap = false)

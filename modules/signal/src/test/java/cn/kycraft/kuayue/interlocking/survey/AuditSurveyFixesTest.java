@@ -405,11 +405,11 @@ class AuditSurveyFixesTest {
         var doc = new SurveyDocument();
         var encoded = SurveyDocumentCodec.encode(doc);
         assertEquals(5, SurveyDocumentCodec.VERSION);
-        assertEquals(5, encoded.getInt("Version"));
+        assertEquals(5, encoded.getInt("SchemaVersion"));
         assertEquals(doc, SurveyDocumentCodec.decode(encoded));
 
         var legacyV4 = new CompoundTag();
-        legacyV4.putInt("Version", 4);
+        legacyV4.putInt("SchemaVersion", 4);
         var visits = new ListTag();
         var legacyRoute = new CompoundTag();
         legacyRoute.putUUID("Id", UUID.randomUUID());
@@ -495,12 +495,9 @@ class AuditSurveyFixesTest {
             assertNotEquals(gateBId, gate.id());
             assertTrue(gate.number().startsWith("界"));
             assertNull(gate.configuration());
-            assertNotNull(gate.terminal(), "stripped anonymous boundary cut anchor must be kept");
-            assertEquals(expectedTermIds.get(gate.point().key()), gate.terminal().id());
-            assertEquals(gate.id(), gate.terminal().gate());
-            assertNull(gate.terminal().head());
-            assertFalse(gate.terminal().intoPositive());
-            assertEquals("", gate.terminal().directionName());
+            assertNull(gate.terminal(), "an interval cannot retain the station terminal");
+            assertEquals(gate.cutId(), gate.id());
+            assertNotEquals(expectedTermIds.get(gate.point().key()), gate.id());
         }
 
         // Inward station equipment remains intact.
@@ -702,5 +699,94 @@ class AuditSurveyFixesTest {
         assertEquals(
                 RouteMileage.MISSING_BOTH_MARKS,
                 RouteMileage.orientAll(solo).routeProblems().get(soloRoute.id));
+    }
+
+    @Test
+    void aNoticeCanUseAnIsolatedIntervalButCannotRestoreARejectedLine() {
+        var line = UUID.randomUUID();
+        var docs = singleTrackCorridor(line, true, true);
+        var interval = docs.get(1);
+        var rail = interval.map.rails.getFirst();
+        var manual = interval.routes.getFirst();
+        manual.service = new RouteService(line, DOWN, 0);
+        manual.mileage.add(SurveyFixtures.mark(rail.point(60), 10_060_000));
+        manual.mileage.add(SurveyFixtures.mark(rail.point(180), 10_180_000));
+        var solo = SurveySnapshots.forNotices(List.of(interval));
+        assertEquals(1, solo.size());
+        assertEquals(Optional.of(Set.of()), solo.getFirst().successors());
+        manual.mileage.add(SurveyFixtures.mark(rail.point(100), 10_800_000));
+        assertTrue(RouteMileage.orientAll(docs).result(interval, manual).conflict());
+        var charts = SurveySnapshots.forNotices(docs);
+        assertFalse(charts.stream().anyMatch(p -> p.document().stationId() == null
+                && p.source().service().direction() == DOWN));
+        assertTrue(charts.stream().anyMatch(p -> p.document().stationId() == null
+                && p.source().service().direction() == UP));
+        assertTrue(SurveySnapshots.forNotices(List.of(interval)).isEmpty());
+    }
+
+    @Test
+    void separatelyMonotoneScansCannotProduceAnInconsistentInterval() {
+        var docs = new ArrayList<>(singleTrackCorridor(UUID.randomUUID(), true, false));
+        var left = docs.get(1);
+        var right = left.copy();
+        right.id = UUID.randomUUID();
+        docs.add(right);
+        var m = left.map.rails.getFirst();
+        var a = new SurveyDocument.Route(new RouteService(left.lines.getFirst().id(), DOWN, 0));
+        var b = new SurveyDocument.Route(a.service);
+        a.mileage.add(SurveyFixtures.mark(m.point(60), 10_060_000));
+        a.mileage.add(SurveyFixtures.mark(m.point(110), 10_800_000));
+        b.mileage.add(SurveyFixtures.mark(m.point(160), 10_160_000));
+        b.mileage.add(SurveyFixtures.mark(m.point(230), 10_230_000));
+        left.routes.add(a);
+        right.routes.add(b);
+        assertTrue(RouteMileage.orientAll(docs).routeProblems().isEmpty());
+        var error = assertThrows(IllegalArgumentException.class, () -> SavedIntervalRoutes.parts(docs));
+        assertTrue(error.getMessage().contains(RouteMileage.CONFLICT_NON_MONOTONIC));
+    }
+
+    @Test
+    void calibratedMainLinesCheckBothSidesOfTheSameCutRegardlessOfAtlasOrder() {
+        for (boolean stationIncreasing : List.of(true, false)) {
+            var docs = singleTrackCorridor(UUID.randomUUID(), true, true);
+            var a = docs.getFirst();
+            var b = docs.get(1);
+            var ra = a.routes.getFirst();
+            var rb = b.routes.getFirst();
+            if (!stationIncreasing) {
+                for (var mark : ra.mileage) mark.millimetres = 21_000_000 - mark.millimetres;
+            }
+            var rail = b.map.rails.getFirst();
+            rb.mileage.add(SurveyFixtures.mark(rail.point(60), stationIncreasing ? 10_080_000 : 10_050_000));
+            rb.mileage.add(SurveyFixtures.mark(rail.point(90), stationIncreasing ? 10_050_000 : 10_080_000));
+            for (var pair : List.of(List.of(a, b), List.of(b, a))) {
+                var result = RouteMileage.orientAll(pair);
+                assertEquals(RouteMileage.CONFLICT_NEIGHBOR, result.routeProblems().get(ra.id));
+                assertEquals(RouteMileage.CONFLICT_NEIGHBOR, result.routeProblems().get(rb.id));
+                assertTrue(result.result(a, ra).conflict());
+                assertTrue(result.result(b, rb).conflict());
+                assertTrue(SurveySnapshots.resolved(pair).isEmpty());
+            }
+            // A separately numbered passage cannot contradict this passage.
+            rb.service = new RouteService(ra.service.line(), BOTH, 1);
+            assertTrue(RouteMileage.orientAll(List.of(a, b)).routeProblems().isEmpty());
+            rb.service = ra.service;
+            for (var mark : rb.mileage) mark.millimetres = 30_000_000 - mark.millimetres;
+            assertTrue(RouteMileage.orientAll(List.of(a, b)).routeProblems().isEmpty());
+            assertEquals(50, rb.adopted.start.point.at());
+        }
+    }
+
+    @Test
+    void opposingStationCalibrationsConflictAcrossAnUnmarkedInterval() {
+        var docs = singleTrackCorridor(UUID.randomUUID(), true, false);
+        var b = docs.getLast();
+        var rail = b.map.rails.getFirst();
+        var route = b.routes.getFirst();
+        route.mileage.add(SurveyFixtures.mark(rail.point(250), 12_000_000));
+        route.mileage.add(SurveyFixtures.mark(rail.point(300), 11_950_000));
+        var result = RouteMileage.orientAll(docs);
+        assertTrue(result.result(b, route).conflict());
+        assertTrue(result.result(docs.getFirst(), docs.getFirst().routes.getFirst()).conflict());
     }
 }

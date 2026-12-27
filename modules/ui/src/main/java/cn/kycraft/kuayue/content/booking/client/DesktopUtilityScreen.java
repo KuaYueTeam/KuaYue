@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.storage.VolumeFile;
 import cn.kycraft.kuayue.time.RailwayClock;
 
 import cn.kycraft.kuayue.content.booking.KuaYueFiles;
@@ -10,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.math.Size;
+import net.minecraft.nbt.*;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -41,7 +43,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             0xFF278480, 0xFF59C7DE, 0xFF294B8D, 0xFF5B8CEE, 0xFF814CA3, 0xFFE088B0};
     private static final List<String> PLACES = List.of(KuaYueFiles.ROOT, KuaYueFiles.DESKTOP, KuaYueFiles.DOCUMENTS, KuaYueFiles.RECYCLE);
     private enum Mode { BROWSER, TEXT, DRAW, WEB, CONTROL }
-    private enum Dialog { EMPTY_RECYCLE, CLEAR_CANVAS }
+    private enum Dialog { EMPTY_RECYCLE, CLEAR_CANVAS, REPLACE }
     @FunctionalInterface private interface FileAction { void run() throws IOException; }
 
     private final KuaYueOsSession os;
@@ -80,6 +82,8 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     private boolean dirty;
     private String notice = "";
     private Dialog dialog;
+    private Runnable replace;
+    private String replaceTarget;
     private TrsSkin.ButtonPress buttonPress;
     private float pointerX;
     private float pointerY;
@@ -91,6 +95,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
     private int layoutWidth = -1;
     private int layoutHeight = -1;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private boolean dragging;
     private double dragX;
     private double dragY;
@@ -123,6 +128,136 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         if (mode == Mode.WEB) {
             history.add(linkedBrowserWindow ? initialAddress : KuaYueLocalPages.HOME);
             synchronizeAddress();
+        }
+    }
+
+    @Override
+    public void presentation(CompoundTag view, boolean restore) {
+        if (mode == Mode.CONTROL) {
+            controlPanel.presentation(view, restore);
+            return;
+        }
+        if (!restore) {
+            view.putInt("menu", menu == null ? -1 : menuLabel);
+            if (mode == Mode.WEB || mode == Mode.BROWSER) {
+                view.putBoolean("addressFocus", addressFocused);
+                address.presentation(view, "address", false);
+            }
+            if (mode == Mode.WEB) {
+                var pages = new ListTag();
+                int start = Math.max(0, historyIndex - 63);
+                for (int i = start; i < Math.min(start + 128, history.size()); i++)
+                    pages.add(net.minecraft.nbt.StringTag.valueOf(history.get(i)));
+                view.put("history", pages);
+                view.putInt("current", historyIndex - start);
+                view.putInt("scroll", pageScroll);
+            }
+            if (mode == Mode.BROWSER && inlineRename != null) {
+                view.putString("renaming", inlineRename.id());
+                inlineRename.field.presentation(view, "rename", false);
+            }
+            return;
+        }
+        if (mode == Mode.WEB) {
+            var pages = view.getList("history", Tag.TAG_STRING);
+            int index = view.getInt("current");
+            if (index >= 0 && index < pages.size() && pages.size() <= 128
+                    && pages.getString(index).equals(history.get(historyIndex))) {
+                history.clear();
+                for (var page : pages) history.add(page.getAsString());
+                historyIndex = index;
+            }
+            pageScroll = Math.clamp(view.getInt("scroll"), 0, 100000);
+        }
+        if (mode == Mode.WEB || mode == Mode.BROWSER) {
+            addressFocused = view.getBoolean("addressFocus");
+            address.presentation(view, "address", true);
+        }
+        if (mode == Mode.BROWSER) {
+            var file = files.entry(view.getString("renaming"));
+            if (file == null || !files.children(folder).contains(file)) inlineRename = null;
+            else {
+                if (inlineRename == null || !file.id().equals(inlineRename.id())) inlineRename = new KuaYueFileRename(file);
+                inlineRename.field.presentation(view, "rename", true);
+            }
+        }
+        int label = view.getInt("menu");
+        if (menu != null && label == menuLabel) return;
+        if (label < 0) {
+            if (menuLabel >= 0) menu = null;
+            menuLabel = -1;
+        } else if (mode == Mode.BROWSER && label < EXPLORER_MENU.length)
+            openAppMenu(label, EXPLORER_MENU, explorerMenuItems(label));
+        else if (mode == Mode.TEXT && label < TEXT_MENU.length)
+            openAppMenu(label, TEXT_MENU, textMenuItems(label));
+        else if (mode == Mode.DRAW && label < DRAW_MENU.length)
+            openAppMenu(label, DRAW_MENU, drawMenuItems(label));
+        else if (mode == Mode.WEB && label < WEB_MENU.length)
+            openAppMenu(label, WEB_MENU, webMenuItems(label));
+    }
+
+    boolean hasOverlay() {
+        return inlineRename != null || menu != null || dialog != null || addressFocused;
+    }
+
+    void capture(CompoundTag window) {
+        if (mode == Mode.BROWSER) {
+            window.putString("Folder", folder);
+            window.putInt("Row", topRow);
+            var ids = new ListTag();
+            selectedEntries.forEach(id -> ids.add(StringTag.valueOf(id)));
+            window.put("Selection", ids);
+            window.putBoolean("Disks", diskManagement);
+        } else if (mode == Mode.WEB) {
+            window.putString("Page", history.get(historyIndex));
+        } else if (mode == Mode.TEXT || mode == Mode.DRAW) {
+            if (entryId != null) window.putString("Entry", entryId);
+            window.putBoolean("Dirty", dirty);
+            if (mode == Mode.TEXT) {
+                window.putString("Text", text.toString());
+                window.putInt("Cursor", cursor);
+                window.putInt("Anchor", textAnchor);
+                window.putInt("First", firstLine);
+            } else {
+                window.putByteArray("Image", pixels.clone());
+                window.putInt("Ink", ink);
+            }
+        }
+    }
+
+    void follow(CompoundTag window) {
+        if (mode == Mode.BROWSER) {
+            var path = window.getString("Folder");
+            if (files.entry(path) != null || KuaYueFiles.system(path)) folder = path;
+            address.set(files.location(folder));
+            topRow = Math.clamp(window.getInt("Row"), 0, files.children(folder).size());
+            selectedEntries.clear();
+            for (var id : window.getList("Selection", Tag.TAG_STRING))
+                if (files.entry(id.getAsString()) != null) selectedEntries.add(id.getAsString());
+            diskManagement = window.getBoolean("Disks");
+        } else if (mode == Mode.WEB) {
+            String next = window.getString("Page");
+            if (!next.isBlank() && !next.equals(history.get(historyIndex))) {
+                history.add(next);
+                historyIndex = history.size() - 1;
+                synchronizeAddress();
+            }
+        } else if (mode == Mode.TEXT || mode == Mode.DRAW) {
+            var entry = files.entry(window.getString("Entry"));
+            entryId = entry == null ? null : entry.id();
+            dirty = window.getBoolean("Dirty");
+            if (mode == Mode.TEXT) {
+                text.setLength(0);
+                text.append(window.getString("Text"));
+                cursor = Math.clamp(window.getInt("Cursor"), 0, text.length());
+                textAnchor = Math.clamp(window.getInt("Anchor"), 0, text.length());
+                firstLine = Math.clamp(window.getInt("First"), 0, text.length());
+            } else {
+                var image = window.getByteArray("Image");
+                if (image.length == pixels.length)
+                    for (int i = 0; i < image.length; i++) pixels[i] = (byte) Math.clamp(image[i], 0, COLORS.length - 1);
+                ink = Math.clamp(window.getInt("Ink"), 0, COLORS.length - 1);
+            }
         }
     }
 
@@ -749,11 +884,13 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
 
     private void paintDisks(GuiGraphics g) {
         long used = files.systemDiskUsedBytes();
-        long free = Math.max(0, KuaYueFiles.SYSTEM_DISK_CAPACITY - used);
+        long capacity = os.usesMonitor() ? cn.kycraft.kuayue.storage.ComputerDisks.capacityBytes()
+                : KuaYueFiles.SYSTEM_DISK_CAPACITY;
+        long free = Math.max(0, capacity - used);
         TrsSkin.rect(g, 121, 106, 342, 58, 0xFFE6EDF2);
         paintDriveIcon(g, 129, 118, KuaYueFiles.SYSTEM_DISK);
         TrsSkin.text(g, font, "本地磁盘 (C:)   就绪", 149, 115, TrsSkin.BLACK);
-        TrsSkin.text(g, font, "容量 %d GB   可用 %,d KB".formatted(KuaYueFiles.SYSTEM_DISK_CAPACITY / (1024L * 1024 * 1024), free / 1024), 149, 130, TrsSkin.BLACK);
+        TrsSkin.text(g, font, capacity == 0 ? "容量不限" : "容量 %,d MiB   可用 %,d KiB".formatted(capacity >> 20, free >> 10), 149, 130, TrsSkin.BLACK);
         TrsSkin.text(g, font, "文件占用 %,d B".formatted(used), 149, 145, TrsSkin.NAVY);
         button(g, "打开", 399, 136, 55, 19, true);
 
@@ -916,11 +1053,15 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         TrsSkin.windowChrome(g, 117, 117, 246, 111);
         TrsSkin.titleBar(g, 120, 120, 240, 18, true);
         String heading = switch (dialog) {
+            case REPLACE -> "替换同名文件";
             case EMPTY_RECYCLE -> "清空回收站";
             case CLEAR_CANVAS -> "清空画布";
         };
         TrsSkin.textIn(g, font, heading, 127, 120, 18, TrsSkin.WHITE);
-        TrsSkin.textCentered(g, font, dialog == Dialog.EMPTY_RECYCLE ? "永久删除回收站内的所有文件？" : "确认清空当前画布？",
+        if (dialog == Dialog.REPLACE) {
+            TrsSkin.textCentered(g, font, "是否覆盖目标文件？", W / 2f, 150, TrsSkin.BLACK);
+            TrsSkin.textCentered(g, font, font.plainSubstrByWidth(replaceTarget, 225), W / 2f, 167, TrsSkin.BLACK);
+        } else TrsSkin.textCentered(g, font, dialog == Dialog.EMPTY_RECYCLE ? "永久删除回收站内的所有文件？" : "确认清空当前画布？",
                 W / 2f, 157, TrsSkin.BLACK);
         button(g, "确定", 195, 192, 70, 19, true);
         button(g, "取消", 273, 192, 70, 19, true);
@@ -1036,10 +1177,22 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         }
     }
 
+    private void copyFile(String path, boolean intoComputer) {
+        replace = os.copyOrConfirm(path, intoComputer);
+        if (replace == null) {
+            notice = "正在复制 " + path;
+            return;
+        }
+        replaceTarget = (intoComputer ? "U 盘 → C:/" : "电脑 → E:/") + path;
+        menu = null;
+        dialog = Dialog.REPLACE;
+    }
+
     private void confirmDialog() {
         var action = dialog;
         dialog = null;
         switch (action) {
+            case REPLACE -> replace.run();
             case EMPTY_RECYCLE -> mutate(os::emptyRecycle);
             case CLEAR_CANVAS -> {
                 undoPixels = pixels.clone();
@@ -1089,19 +1242,19 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             actions.add(item("刷新", () -> mutate(files::reload)));
             if (selectedEntries.size() == 1 && isUsbFile(row)) {
                 String path = row.content();
-                if (path.endsWith(".cbi_screen")) actions.add(item("车务终端选用", () -> os.timetable("usb_board",path)));
+                if (VolumeFile.screen(path)) actions.add(item("车务终端选用", () -> os.timetable("usb_board",path)));
                 if (path.endsWith(".ky_timetable")) actions.add(item("导入调度中心", () -> os.timetable("import",path)));
-                actions.add(item("复制到电脑 (C:)", () -> { os.usbCopyIn(path); notice = "正在从 U 盘拷入 " + path; }));
+                actions.add(item("复制到电脑 (C:)", () -> copyFile(path, true)));
                 actions.add(item("从 U 盘删除", () -> { os.usbDelete(path); notice = "正在从 U 盘删除 " + path; }));
             } else if (selectedEntries.size() == 1 && isPcVfsFile(row)) {
                 String path = row.content();
-                if (path.endsWith(".cbi_screen")) actions.add(item("车务终端选用", () -> os.timetable("board",path)));
-                if (path.equals("运行图/列车运行图.json")) {
+                if (VolumeFile.screen(path)) actions.add(item("车务终端选用", () -> os.timetable("board",path)));
+                if (path.equals("运行图/列车运行图.nbt")) {
                     actions.add(item("发布到调度中心", () -> os.timetable("publish",path)));
                     actions.add(item("导出发布包",files.usbPresent() ? () -> os.timetable("package",path) : null));
                 }
                 actions.add(item("发送到 U 盘 (E:)", files.usbPresent()
-                        ? () -> { os.usbCopyOut(path); notice = "正在发送到 U 盘 " + path; }
+                        ? () -> copyFile(path, false)
                         : null));
             }
             if (canEjectUsb()) {
@@ -1441,7 +1594,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
         Runnable slot4;
         if (usbFile) {
             String path = sel.content();
-            slot3 = () -> { os.usbCopyIn(path); notice = "正在从 U 盘拷入 " + path; };
+            slot3 = () -> copyFile(path, true);
             slot4 = () -> { os.usbDelete(path); notice = "正在从 U 盘删除 " + path; };
         } else {
             slot3 = null;
@@ -1454,7 +1607,7 @@ final class DesktopUtilityScreen extends ModularUIScreen implements KuaYueOsSess
             slot4 = null;
             if (pcVfsFile && files.usbPresent()) {
                 String path = sel.content();
-                slot4 = () -> { os.usbCopyOut(path); notice = "正在发送到 U 盘 " + path; };
+                slot4 = () -> copyFile(path, false);
             } else if (trash && !contents().isEmpty()) slot4 = this::confirmEmptyRecycle;
             else if (editableSelection()) slot4 = () -> mutate(() -> files.copy(List.copyOf(selectedEntries), false));
         }

@@ -35,6 +35,13 @@ public final class LkjCurveCalculators {
     }
 
     private static LkjCurve.View envelope(LkjCurveInput.Configuration p, LkjCurveInput.Runtime runtime) {
+        if (!runtime.samples().isEmpty()) {
+            var points = new java.util.ArrayList<LkjCurve.Point>(LkjCurve.POINT_COUNT);
+            for (int i = 0; i < LkjCurve.POINT_COUNT; i++)
+                points.add(new LkjCurve.Point(LkjConfig.previewDistanceMeters() * i / (LkjCurve.POINT_COUNT - 1),
+                        runtime.samples().get(i), LkjCurve.Source.LINE, "envelope", 0));
+            return new LkjCurve.View(LkjCurve.Status.READY, points);
+        }
         // Context-only rules were resolved on the server, independently for every target.
         var braking = new LkjVehicleData.Braking(p.deceleration(), c -> runtime.correction(),
                 p.response() == null ? (s, t, c) -> 0 : p.response(), p.responseSpeed());

@@ -3,8 +3,9 @@ package cn.kycraft.kuayue.content.booking.client;
 import cn.kycraft.kuayue.content.booking.KuaYueFiles;
 import cn.kycraft.kuayue.content.booking.ComputerNetwork;
 
-import cn.kycraft.kuayue.storage.Workstation.Software;
+import cn.kycraft.kuayue.storage.SoftwareReg;
 
+import net.minecraft.nbt.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -22,9 +23,13 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
-/** Desktop state and installed applications for this client connection. */
+/** Renders the current computer session. Local preview windows have no physical monitor. */
 final class KuaYueOsSession {
     interface Window {
+        KuaYueDesktop.WindowBounds windowBounds();
+        default void geometryChanged() {}
+        default void presentation(CompoundTag view, boolean restore) {}
+        default void board(CompoundTag view) {}
         void paintWindow(GuiGraphics graphics, boolean active);
         boolean containsWindowPoint(double x, double y);
     }
@@ -36,20 +41,14 @@ final class KuaYueOsSession {
         Program(ResourceLocation id, String title, ResourceLocation icon, int order, Function<KuaYueOsSession, Screen> open) {
             this(id, title, icon, order, "TRS5.0", open);
         }
-        Software software() {
-            if (equals(EDITOR)) return Software.DMKF;
-            if (equals(CARD)) return Software.THINKER;
-            if (equals(DESIGN)) return Software.DESIGN;
-            if (equals(DMIS)) return Software.DMIS;
-            if (equals(STPC)) return Software.STPC;
-            if (equals(MAINT)) return Software.DMIS_MAINT;
-            if (equals(CBI)) return Software.CBI;
-            if (equals(TIMETABLE)) return Software.TIMETABLE;
-            return TICKET_PROGRAMS.contains(this) ? Software.TRS : null;
+        ResourceLocation software() {
+            if (TICKET_PROGRAMS.contains(this)) return TRS;
+            var app = SoftwareReg.find(id);
+            return app != null && app.standalone() ? id : null;
         }
 
         Presentation presentation() {
-            return equals(SCANNER) || software() != null && software() != Software.TRS
+            return equals(SCANNER) || software() != null && !TRS.equals(software())
                     ? Presentation.FULLSCREEN : Presentation.WORLD;
         }
         @Override public boolean equals(Object other) {
@@ -112,27 +111,20 @@ final class KuaYueOsSession {
                 order < -10 ? "" : "附件", os -> new DesktopUtilityScreen(os, os.program(key)));
     }
 
-    private static Program professional(String key, String name, int order) {
-        return new Program(ResourceLocation.parse("kuayue:" + key), name,
-                ResourceLocation.parse("kuayue:textures/gui/booking/" + key + ".png"),
-                order, "铁路工具", os -> { throw new IllegalStateException("Requires physical computer"); });
-    }
+    private static final ResourceLocation TRS = SoftwareReg.builtin("trs");
+    static final Program SCANNER = professional(SoftwareReg.builtin("scanner"), "扫描与打印",
+            SoftwareReg.builtin("textures/gui/booking/scanner.png"), 4, "铁路工具");
 
-    static final Program EDITOR = professional("dmkf", "DMKF2000", 1);
-    static final Program CARD = professional("thinker", "跨越 IC 卡管理", 2);
-    static final Program DESIGN = professional("design", "6502 联锁设计台", 3);
-    static final Program SCANNER = professional("scanner", "扫描与打印", 4);
-    static final Program STPC = professional("stpc", "车务终端", 8);
-    static final Program MAINT = professional("dmis_maint", "DMIS 系统维护", 9);
-    static final Program DMIS = professional("dmis", "DMIS 行调台", 7);
-    static final Program CBI = professional("cbi", "计算机联锁操表", 5);
-    static final Program TIMETABLE = professional("timetable", "列车运行图编制", 6);
+    static Program professional(ResourceLocation id, String title, ResourceLocation icon, int order, String folder) {
+        return new Program(id, title, icon, order, folder,
+                os -> { throw new IllegalStateException("Requires physical computer"); });
+    }
 
     private static final Set<Program> TICKET_PROGRAMS = Set.of(SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
             DATA_MAINTENANCE, GENERAL_QUERY, ROUTES, MONITOR, FLASH_REPORT, E_REPORTS, PLANS, TICKET_STOCK,
             FRONT_AUDIT, REVENUE, EMERGENCY);
 
-    static final List<Program> BUILT_INS = List.of(EDITOR, CARD, DESIGN, SCANNER, CBI, TIMETABLE, DMIS, STPC, MAINT, SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
+    static final List<Program> BUILT_INS = List.of(SCANNER, SALE, REFUND, RESERVATION, RESERVATION_ADMIN,
             DATA_MAINTENANCE, GENERAL_QUERY, ROUTES, MONITOR, FLASH_REPORT, E_REPORTS,
             PLANS, TICKET_STOCK, FRONT_AUDIT, REVENUE, EMERGENCY, COMPUTER, RECYCLE, FILE_MANAGER, NOTEPAD, PAINT, WEB, CONTROL_PANEL, CMD, MESSENGER, MAIL, MINEFIELD, SNAKE);
 
@@ -173,6 +165,7 @@ final class KuaYueOsSession {
     private String shortcutDragError = "";
     private static final String WINDOW_SUFFIX = "/window/";
     private int windowSequence;
+    private final Map<Screen, java.util.UUID> mounts = new java.util.WeakHashMap<>();
     private final LinkedHashMap<Program, Screen> windows = new LinkedHashMap<>();
     private final Set<Program> minimized = new HashSet<>();
     private final Set<Program> hiddenByShowDesktop = new HashSet<>();
@@ -195,6 +188,150 @@ final class KuaYueOsSession {
         }
     }
 
+    // Exchange the visible session only. Authentication, input events and actions stay with the operator.
+    CompoundTag capture() {
+        var tag = new CompoundTag();
+        tag.putBoolean("Booted", booted);
+        tag.putString("User", user);
+        var active = currentScreen();
+        if (active instanceof KuaYueOsScreen desktop) desktop.capture(tag);
+        if (user.isEmpty()) return tag;
+        var list = new ListTag();
+        for (var entry : windows.entrySet()) {
+            var window = new CompoundTag();
+            var program = entry.getKey();
+            window.putString("Id", program.id().toString());
+            window.putUUID("Mount", mounts.computeIfAbsent(entry.getValue(), k -> java.util.UUID.randomUUID()));
+            if (entry.getValue() instanceof Window w) {
+                w.windowBounds().capture(window);
+                var navigation = new CompoundTag();
+                w.presentation(navigation, false);
+                // The terminal's text buffer is a document. Keep it under the same stale-edit
+                // check as Notepad, independently of the bounded controls and scrollback.
+                if (navigation.contains("editor")) {
+                    window.put("Buffer", navigation.get("editor"));
+                    navigation.remove("editor");
+                }
+                if (!navigation.isEmpty()) window.put("Navigation", navigation);
+            }
+            window.putBoolean("Min", minimized.contains(program));
+            window.putBoolean("Active", active == entry.getValue());
+            if (entry.getValue() instanceof DesktopUtilityScreen utility) utility.capture(window);
+            list.add(window);
+        }
+        tag.put("Windows", list);
+        var selected = new ListTag();
+        selectedDesktopFiles.forEach(id -> selected.add(StringTag.valueOf(id)));
+        tag.put("Files", selected);
+        var apps = new ListTag();
+        selectedDesktopShortcuts.forEach(p -> apps.add(StringTag.valueOf(p.id().toString())));
+        tag.put("Shortcuts", apps);
+        return tag;
+    }
+
+    void follow(CompoundTag tag) throws IOException {
+        var next = tag.getString("User");
+        boolean changed = !user.equals(next) || booted != tag.getBoolean("Booted");
+        booted = tag.getBoolean("Booted");
+        if (changed) {
+            windows.clear();
+            hiddenByShowDesktop.clear();
+            minimized.clear();
+            files = next.isEmpty() ? null : new KuaYueFiles(monitor);
+            user = next;
+            Arrays.fill(shortcuts, null);
+            desktopFileSlots.clear();
+            updateDesktopFiles();
+            open(null);
+        }
+        Screen active = null;
+        var ordered = new LinkedHashMap<Program, Screen>();
+        minimized.clear();
+        if (!user.isEmpty()) for (var item : tag.getList("Windows", Tag.TAG_COMPOUND)) {
+            var window = (CompoundTag) item;
+            var id = ResourceLocation.tryParse(window.getString("Id"));
+            if (id == null) continue;
+            var app = programs.stream().filter(p -> p.id().equals(id) || supportsMultipleWindows(p)
+                    && id.getNamespace().equals(p.id().getNamespace()) && id.getPath().startsWith(windowPathPrefix(p)))
+                    .findFirst().orElse(null);
+            if (app == null || !available(app) || app.presentation() != Presentation.WORLD || !BUILT_INS.contains(app)) continue;
+            Program key = app;
+            if (!app.id().equals(id)) {
+                try {
+                    int n = Integer.parseInt(id.getPath().substring(windowPathPrefix(app).length()));
+                    if (n < 0) continue;
+                } catch (NumberFormatException invalid) { continue; }
+                key = new Program(id, app.title(), app.icon(), app.order(), app.folder(), app.open());
+            }
+            var screen = windows.get(key);
+            var mount = window.getUUID("Mount");
+            if (screen == null || !mount.equals(mounts.get(screen))) {
+                screen = app.equals(key) ? app.open().apply(this)
+                        : CMD.equals(app) ? new KuaYueNetworkScreen(this, key)
+                        : new DesktopUtilityScreen(this, key, app, null, ordered.size() % 4);
+                mounts.put(screen, mount);
+                if (monitor != null) monitor.initializeWindow(screen);
+            }
+            if (screen instanceof Window w) {
+                w.windowBounds().follow(window);
+                w.geometryChanged();
+            }
+            if (screen instanceof DesktopUtilityScreen utility) utility.follow(window);
+            if (screen instanceof Window w && window.contains("Navigation")) {
+                var navigation = window.getCompound("Navigation");
+                if (window.contains("Buffer")) {
+                    navigation = navigation.copy();
+                    navigation.put("editor", window.getList("Buffer", Tag.TAG_STRING));
+                }
+                w.presentation(navigation, true);
+            }
+            ordered.put(key, screen);
+            if (window.getBoolean("Min")) minimized.add(key);
+            else if (window.getBoolean("Active")) active = screen;
+        }
+        windows.clear();
+        windows.putAll(ordered);
+        if (active != null) {
+            if (currentScreen() != active) showScreen(active);
+        } else if (!(currentScreen() instanceof KuaYueOsScreen)) open(null);
+        if (currentScreen() instanceof KuaYueOsScreen desktop) desktop.follow(tag);
+        selectedDesktopFiles.clear();
+        for (var id : tag.getList("Files", Tag.TAG_STRING)) selectedDesktopFiles.add(id.getAsString());
+        selectedDesktopShortcuts.clear();
+        for (var id : tag.getList("Shortcuts", Tag.TAG_STRING))
+            programs.stream().filter(p -> p.id().toString().equals(id.getAsString())).findFirst().ifPresent(selectedDesktopShortcuts::add);
+    }
+
+    void resizeWindows(Screen current) {
+        if (monitor == null) return;
+        for (var screen : List.copyOf(windows.values()))
+            if (screen != current) monitor.initializeWindow(screen);
+    }
+
+    boolean physical() { return monitor != null; }
+
+    void gameInput(Screen window, String key, int... values) {
+        if (monitor != null) monitor.gameInput(window, key, values);
+    }
+
+    void boards(CompoundTag data) {
+        for (var window : windows.values()) {
+            var id = mountOf(window);
+            if (!id.isEmpty() && window instanceof Window w && data.contains(id, Tag.TAG_COMPOUND))
+                w.board(data.getCompound(id));
+        }
+    }
+
+    String mountOf(Screen screen) {
+        var id = mounts.get(screen);
+        return id == null ? "" : id.toString();
+    }
+
+    Screen windowAt(String mount) {
+        if (mount.isEmpty()) return null;
+        return windows.values().stream().filter(s -> mount.equals(mountOf(s))).findFirst().orElse(null);
+    }
+
     Screen currentScreen() {
         return monitor == null ? Minecraft.getInstance().screen : monitor.currentScreen();
     }
@@ -209,8 +346,9 @@ final class KuaYueOsSession {
         if (monitor != null) monitor.fileAction(op, path);
     }
 
-    void usbCopyIn(String path) { if (monitor != null) monitor.request("usb_copy_in", path); }
-    void usbCopyOut(String path) { if (monitor != null) monitor.request("usb_copy_out", path); }
+    Runnable copyOrConfirm(String path, boolean intoComputer) {
+        return monitor == null ? null : monitor.copyOrConfirm(path, intoComputer);
+    }
     void usbDelete(String path) { if (monitor != null) monitor.request("usb_delete", path); }
     void usbEject() { if (monitor != null) monitor.request("usb_eject", ""); }
 
@@ -240,7 +378,7 @@ final class KuaYueOsSession {
     boolean installed(Program program) {
         if (program.equals(SCANNER)) return monitor != null;
         if (program.software() != null) return monitor != null ? monitor.installed(program.software())
-                : program.software() == Software.TRS;
+                : TRS.equals(program.software());
         return !canUninstall(program) || settings.installed(program.id().toString());
     }
 
@@ -329,7 +467,8 @@ final class KuaYueOsSession {
     }
 
     private void openNewWindow(Program app, String address, String entry) {
-        var id = app.id().withPath(windowPathPrefix(app) + ++windowSequence);
+        int suffix = monitor == null ? ++windowSequence : java.util.concurrent.ThreadLocalRandom.current().nextInt(Integer.MAX_VALUE);
+        var id = app.id().withPath(windowPathPrefix(app) + suffix);
         String title = address == null ? app.title() : KuaYueLocalPages.lookup(address).title();
         var window = new Program(id, title, app.icon(), app.order(), app.folder(), app.open());
         if (CMD.equals(app)) {
@@ -378,10 +517,10 @@ final class KuaYueOsSession {
         if (entry.kind() == KuaYueFiles.Kind.RAIL && monitor != null) {
             var path = entry.content();
             if (path.startsWith(ComputerNetwork.SCANS)) monitor.choose(path);
-            else if (path.startsWith("运行图/")) open(TIMETABLE);
-            else if (path.startsWith("联锁设计/") || path.startsWith("组合模板/") || path.startsWith("组合交换/")) open(DESIGN);
-            else if (path.contains("2KDATA.")) open(CARD);
-            else open(EDITOR);
+            else if (path.startsWith("运行图/")) open(program(SoftwareReg.builtin("timetable")));
+            else if (path.startsWith("联锁设计/") || path.startsWith("组合模板/") || path.startsWith("组合交换/")) open(program(SoftwareReg.builtin("design")));
+            else if (path.contains("2KDATA.")) open(program(SoftwareReg.builtin("thinker")));
+            else open(program(SoftwareReg.builtin("dmkf")));
             return;
         }
         var app = switch (entry.kind()) {

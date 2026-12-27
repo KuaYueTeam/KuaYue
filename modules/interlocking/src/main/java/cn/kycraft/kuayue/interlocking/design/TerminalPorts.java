@@ -9,7 +9,35 @@ import java.util.*;
 
 /** Fixed pin assignments prevent an ordinary field contact from impersonating an outside line. */
 final class TerminalPorts {
-    private record Pin(String template, String member, Port port, Direction direction) {}
+    enum Stage { DRAFT, CHECK, COMPILE }
+
+    record Pin(String template, String member, Port port, Direction direction) {}
+
+    /** Local YX contacts only. No remote station, cable or live repeater is required to compile. */
+    static List<Pin> directionPins(Profile profile) {
+        if (!profile.directionCircuit()) return List.of();
+        var pins = new ArrayList<Pin>();
+        pins.add(new Pin("YX", "#fsj", Port.FSJ, Direction.TX));
+        pins.add(new Pin("YX", "#kxj", Port.KXJ, Direction.RX));
+        pins.add(new Pin("YX", "#send", Port.SEND, Direction.RX));
+        pins.add(new Pin("YX", "#receive", Port.RECEIVE, Direction.RX));
+        pins.add(new Pin("YX", "#supervision", Port.SUPERVISION, Direction.RX));
+        if (profile.reverseDeparture())
+            pins.add(new Pin("YX", "#allowChange", Port.ALLOW_CHANGE, Direction.TX));
+        pins.add(new Pin("YX", "#totalAux", Port.TOTAL_AUX, Direction.TX));
+        pins.add(new Pin("YX", "#receiveAux", Port.RECEIVE_AUX, Direction.TX));
+        pins.add(new Pin("YX", "#sendAux", Port.SEND_AUX, Direction.TX));
+        return pins;
+    }
+
+    private static boolean driven(InterlockingProject p, Page page) {
+        for (var driver : p.combinations.drivers.getOrDefault(page, List.of())) {
+            var output = p.graph(driver).output();
+            int slot = output.bindings.indexOf(page.member());
+            if (slot >= 0 && output.sources.get(slot) != 0) return true;
+        }
+        return false;
+    }
 
     private static List<Pin> expected(Profile profile) {
         var pins = new ArrayList<Pin>();
@@ -32,7 +60,8 @@ final class TerminalPorts {
         return pins;
     }
 
-    static void validate(InterlockingProject p, boolean compiled) {
+    static void validate(InterlockingProject p, Stage stage) {
+        var required = new LinkedHashMap<LocalPort, String>();
         var remaining = new HashMap<UUID, List<Pin>>();
         var profiles = new HashMap<UUID, Profile>();
         var dimensions = new HashMap<UUID, String>();
@@ -43,6 +72,11 @@ final class TerminalPorts {
             if (profile.equipment() != BlockEquipment.UNKNOWN && t != null) {
                 if (profiles.putIfAbsent(t.id(), profile) != null)
                     throw new IllegalArgumentException("重复端子或计轴头");
+                if (stage != Stage.DRAFT && !p.edits.blockCabinet && p.station.manages(end.area())
+                        && p.edits.panels.containsKey(end.area()) && !p.plan.external.contains(end.gate())) {
+                    for (var pin : directionPins(profile))
+                        required.put(new LocalPort(t.id(), pin.port(), pin.direction()), p.name(end.gate()));
+                }
                 for (var sheet : p.sheets)
                     if (sheet.id().toString().equals(end.area()))
                         dimensions.put(
@@ -66,6 +100,10 @@ final class TerminalPorts {
             var page = Page.parse(entry.getKey());
             String code = p.combinations.templateCode(page.owner());
             if (local == null) {
+                if (p.edits.blockCabinet && binding.subscribe() && binding.requireLinked()
+                        && !binding.publish() && ch.boundary().equals("cbi_64d:" + binding.terminalDevice())
+                        && ch.slot().equals("field:" + page.member().substring(1))
+                        && profiles.containsKey(UUID.fromString(binding.terminalDevice()))) continue;
                 if (code.startsWith("64D_") || code.startsWith("64F_") || code.equals("JZ"))
                     throw new IllegalArgumentException("闭塞端子不能改接公共输入");
                 continue;
@@ -76,23 +114,22 @@ final class TerminalPorts {
                 if (profile == null
                         || !ch.dimension().equals(dimensions.get(id))
                         || !p.combinations.inputs.containsKey(entry.getKey())
-                        || !binding.subscribe()
-                        || binding.publish()
                         || !binding.requireLinked()
-                        || local.direction() != Direction.RX
-                        || !validLineSideRx(profile, code, page.member(), local.port()))
+                        || binding.subscribe() != (local.direction() == Direction.RX)
+                        || binding.publish() != (local.direction() == Direction.TX)
+                        || !(directionPins(profile).contains(
+                                        new Pin(code, page.member(), local.port(), local.direction()))
+                                || binding.subscribe()
+                                        && validLineSideRx(profile, code, page.member(), local.port())))
                     throw new IllegalArgumentException(
                             "站口端子与组合接线不符 " + p.name(page.owner()) + " " + page.member());
+                String gate = required.remove(local);
+                if (binding.publish() && stage != Stage.DRAFT && !driven(p, page))
+                    throw new IllegalArgumentException(
+                            Objects.toString(gate, "") + " " + p.name(page.owner()) + " "
+                                    + local.port() + " 方向输出未接驱动");
                 continue;
             }
-            boolean driven =
-                    p.combinations.drivers.getOrDefault(page, List.of()).stream()
-                            .anyMatch(
-                                    driver -> {
-                                        var output = p.graph(driver).output();
-                                        int slot = output.bindings.indexOf(page.member());
-                                        return slot >= 0 && output.sources.get(slot) != 0;
-                                    });
             UUID id = local.terminalId();
             var pins = remaining.get(id);
             var assigned = owners.putIfAbsent(page.owner(), id);
@@ -101,11 +138,16 @@ final class TerminalPorts {
                     || !ch.dimension().equals(dimensions.get(id))
                     || !p.combinations.inputs.containsKey(entry.getKey())
                     || !pins.remove(new Pin(code, page.member(), local.port(), local.direction()))
-                    || binding.publish() != driven)
+                    || binding.publish() != driven(p, page))
                 throw new IllegalArgumentException(
                         "端子与本站组合接线不符 " + p.name(page.owner()) + " " + page.member());
         }
-        if ((compiled || !owners.isEmpty())
+        if (!required.isEmpty()) {
+            var missing = required.entrySet().iterator().next();
+            throw new IllegalArgumentException(
+                    missing.getValue() + " 缺少方向接点 " + missing.getKey().port());
+        }
+        if ((stage == Stage.COMPILE || !owners.isEmpty())
                 && remaining.values().stream().anyMatch(pins -> !pins.isEmpty()))
             throw new IllegalArgumentException("缺少闭塞外线或计轴接点");
     }
@@ -114,10 +156,14 @@ final class TerminalPorts {
             Profile profile, String code, String member, Port port) {
         if ("YX".equals(code) && "#approach".equals(member) && port == Port.JG1) return true;
         if ("LXZ".equals(code) && "#arrived".equals(member) && port == Port.LQ1) return true;
-        if ("YX".equals(code)
-                && "#depart".equals(member)
-                && port == Port.LQ1
-                && profile.equipment().automatic()) return true;
+        if ("YX".equals(code) && profile.equipment().automatic()) {
+            return switch (member) {
+                case "#depart" -> port == Port.LQ1;
+                case "#second" -> port == Port.CLEAR2;
+                case "#third" -> port == Port.CLEAR3;
+                default -> false;
+            };
+        }
         return profile.outside()
                 && (code.equals("64D_B1") || code.equals("64F_FB") || code.equals("64F_JB"))
                 && "#approach".equals(member)
@@ -127,13 +173,16 @@ final class TerminalPorts {
     static void validate(RelayPlan.Definition d) {
         var ports = new HashSet<LocalPort>();
         var axles = new HashSet<UUID>();
+        var direction = new HashSet<LocalPort>();
         for (var read : d.externalReads().values()) {
             var port = read.channel().local();
+            if (port != null && port.port().isLineSide()) direction.add(port);
             if (port != null && !port.port().isLineSide() && !ports.add(port))
                 throw new IllegalArgumentException("端子重复订阅");
         }
         for (var write : d.externalWrites()) {
             var port = write.channel().local();
+            if (port != null && port.port().isLineSide()) direction.add(port);
             if (port != null && !port.port().isLineSide()) ports.add(port);
         }
         for (var axle : d.axleBindings()) {
@@ -151,6 +200,17 @@ final class TerminalPorts {
                     throw new IllegalArgumentException("计轴输入来源冲突");
         }
         var allowed = new HashSet<LocalPort>();
+        // An interval-only machine can see the same gate but does not own its direction circuit.
+        for (var id : d.terminals()) {
+            var site = d.sites().get(id);
+            if (site == null || site.profile() == null || !site.profile().directionCircuit()
+                    || site.gate() == null || !site.gate().entry()) continue;
+            var terminal = site.gate().terminal();
+            if (terminal == null) throw new IllegalArgumentException("站口缺少方向端子");
+            for (var pin : directionPins(site.profile()))
+                if (!direction.contains(new LocalPort(terminal.id(), pin.port(), pin.direction())))
+                    throw new IllegalArgumentException("站口缺少方向接点 " + pin.port());
+        }
         for (var site : d.sites().values()) {
             if (site.profile() == null || !site.profile().outside()) continue;
             var gate = site.gate();

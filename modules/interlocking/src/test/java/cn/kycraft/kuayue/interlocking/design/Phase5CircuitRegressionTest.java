@@ -123,7 +123,7 @@ class Phase5CircuitRegressionTest {
     }
 
     @Test
-    void signalLightingFailSafeDegradesOnSecondaryFilamentBreak() throws Exception {
+    void sideRouteDropsSignalOnSecondaryLampFailure() throws Exception {
         var p = qinghe("清河列车进路");
         String x =
                 p.plan.signals.entrySet().stream()
@@ -146,8 +146,7 @@ class Phase5CircuitRegressionTest {
         assertEquals(ON, trial.get(x, "U2"));
         assertEquals(OFF, trial.get(x, "H"));
 
-        // Break U2 secondary filament while U1 remains intact: X must degrade to U1 only and never
-        // show L or U2!
+        // U2 has lost both filaments. U1 alone would signal a different route.
         trial.signal(p, x, List.of("U1"));
         var res = trial.advance(p, "", null);
         assertTrue(res.conflicts().isEmpty(), () -> res.conflicts().toString());
@@ -162,7 +161,8 @@ class Phase5CircuitRegressionTest {
         var modes = trial.preview(p, lampPage.id(), p.graph(lampPage)).lampModes();
         assertNotEquals("亮", modes.get("L"), "Must never display L when U2 is broken: " + modes);
         assertNotEquals("亮", modes.get("U2"), "Must stop driving U2 when U2 breaks: " + modes);
-        assertEquals("亮", modes.get("U1"), "Must degrade to U1 when U2 broken: " + modes);
+        assertEquals("灭", modes.get("U1"));
+        assertEquals("亮", modes.get("H"));
         assertEquals(List.of(), trial.cycles(p));
     }
 
@@ -371,5 +371,84 @@ class Phase5CircuitRegressionTest {
         assertTrue(
                 byId.get("DD").graphs.get("self/@FCJ").nodes.stream()
                         .anyMatch(n -> "@DCJ".equals(n.port)));
+    }
+
+    @Test
+    void aLostLockWireCannotReleaseThePoint() {
+        var m = new PointMachine();
+        var bits = List.of(OFF, ON, UNKNOWN, ON);
+        int mask = LogicExecution.pointMask(4, bits::get, i -> true);
+        assertEquals(4, mask);
+        m.command(mask);
+        m.tick();
+        assertTrue(m.locked());
+        assertFalse(m.moving());
+        assertEquals(10, LogicExecution.pointMask(4, bits::get, i -> i != 2));
+        assertEquals(12, LogicExecution.pointMask(4, i -> ON, i -> true));
+    }
+
+    @Test
+    void secondaryDepartureMustNotBecomeAMainDirectionOnLampFailure() throws Exception {
+        for (var pack : Station6502Test.standardPacks()) {
+            var base = pack.templates().get(pack.root());
+            if (!"DUAL_LIGHT".equals(base.id)) continue;
+            for (int aspects : List.of(2, 3, 4)) {
+                var t = ExitLamps6502.adapt(base, aspects == 2 ? List.of("L1", "L2", "H")
+                        : List.of("L1", "L2", "H", "U", "B"), aspects);
+                var graph = t.graphs.get(t.master + "/output");
+                var live = Set.of("@secondary", "@LXJ", "@lit", "@2DJ");
+                var broken = Set.of("@secondary", "@LXJ", "@lit");
+                var before = graph.preview((n, k) -> live.contains(k) ? ON : OFF);
+                var after = graph.preview((n, k) -> broken.contains(k) ? ON : OFF);
+                assertEquals("L1+L2", before.results().get(graph.output().id));
+                assertEquals("H", after.results().get(graph.output().id));
+            }
+            return;
+        }
+        fail("缺少双绿点灯组合");
+    }
+
+    @Test
+    void throughRelayRequiresDirectExitAndActualDepartureProof() throws Exception {
+        var templates = new HashMap<String, CombinationTemplate>();
+        for (var pack : Station6502Test.standardPacks()) {
+            var root = pack.templates().get(pack.root());
+            templates.put(root.id, root);
+        }
+        var exit = templates.get("LXZ");
+        var direct = exit.graphs.get("self/@directExit");
+        var through = templates.get("YX").graphs.get("self/@TXJ");
+        for (var line : List.of(ON, OFF, UNKNOWN)) {
+            for (var lamp : List.of(ON, OFF, UNKNOWN)) {
+                var proof = direct.preview((node, port) -> node.target.equals(exit.master)
+                        && port.equals("开放") ? lamp : line).values().get(direct.output().id);
+                var txj = through.preview((node, port) -> port.equals("@directExit") ? proof : ON)
+                        .values().get(through.output().id);
+                assertEquals(line == ON && lamp == ON, txj == ON);
+            }
+        }
+    }
+
+    @Test
+    void generatedPointContactsRequireEveryDriveLockInBothPositions() throws Exception {
+        var tested = new HashSet<String>();
+        for (var pack : Station6502Test.standardPacks()) {
+            var template = pack.templates().get(pack.root());
+            // The eleven-wire exercise has another DD with no point detector circuit.
+            if (!template.category.equals("6502 · 定型组合")) continue;
+            if (!Set.of("DD", "SDF").contains(template.id)) continue;
+            tested.add(template.id);
+            for (var port : List.of("@D11", "@R11")) {
+                var graph = template.graphs.get("self/" + port);
+                var locks = graph.nodes.stream().filter(n -> "@locked".equals(n.port)).toList();
+                assertEquals(template.id.equals("SDF") ? 2 : 1, locks.size());
+                assertEquals(ON, graph.preview((n, k) -> ON).values().get(graph.output().id));
+                for (var contact : locks)
+                    for (var loss : List.of(OFF, UNKNOWN))
+                        assertNotEquals(ON, graph.preview((n, k) -> n.id == contact.id ? loss : ON)
+                                .values().get(graph.output().id));
+            }
+        }
+        assertEquals(Set.of("DD", "SDF"), tested);
     }
 }

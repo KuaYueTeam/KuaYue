@@ -22,6 +22,11 @@ final class ButtonFlash {
                 });
     }
 
+    static boolean lit(int level, long now, long start) {
+        return level != 0 && (level % 2 != 0
+                || cn.kycraft.kuayue.interlocking.signal.SignalFlash.lit(Math.max(0, now - start)));
+    }
+
     long start(String id) {
         return starts.getOrDefault(id, 0L);
     }

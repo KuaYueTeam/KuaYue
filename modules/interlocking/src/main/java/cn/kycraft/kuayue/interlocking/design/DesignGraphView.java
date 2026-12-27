@@ -412,6 +412,30 @@ final class DesignGraphView extends GraphView {
                 });
     }
 
+    boolean viewportReady() {
+        return getGraph() != null && graphView.getContentWidth() > 1 && graphView.getContentHeight() > 1;
+    }
+
+    void viewport(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        float scale = graphView.getScale();
+        float width = graphView.getContentWidth(), height = graphView.getContentHeight();
+        String page = ui.page.id().toString();
+        if (!restore) {
+            view.putString("logic.page", page);
+            view.putFloat("logic.scale", scale);
+            view.putFloat("logic.centerX", graphView.getOffsetX() + width / (2 * scale));
+            view.putFloat("logic.centerY", graphView.getOffsetY() + height / (2 * scale));
+            return;
+        }
+        if (!page.equals(view.getString("logic.page"))) return;
+        fitIn = focusNode = 0;
+        scale = Math.clamp(view.getFloat("logic.scale"), .1f, 16f);
+        float x = Math.clamp(view.getFloat("logic.centerX"), -1000000f, 1000000f);
+        float y = Math.clamp(view.getFloat("logic.centerY"), -1000000f, 1000000f);
+        float dx = width / (2 * scale), dy = height / (2 * scale);
+        super.fitGraph(x - dx, y - dy, x + dx, y + dy, 0);
+    }
+
     void bind(boolean fit) {
         if (ui.graph == null) {
             clearGraph();
@@ -582,7 +606,7 @@ final class DesignGraphView extends GraphView {
             sources.get(b).set(index, output);
         }
         if (!sources.containsKey(ui.graph.output())
-                || sources.keySet().stream().anyMatch(n -> !ui.graph.nodes.contains(n))) {
+                || !new java.util.HashSet<>(ui.graph.nodes).containsAll(sources.keySet())) {
             bind(false);
             return;
         }

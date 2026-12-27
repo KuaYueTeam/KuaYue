@@ -113,4 +113,16 @@ class PlanTimeFieldTest {
         assertEquals(86400 + 600, normalDay1.seconds());
         assertEquals(java.util.List.of(1), normalDay1.dates());
     }
+
+    @Test
+    void anotherOperatorCanFinishTheSamePairOfDigits() {
+        var a = new PlanTimeField(0, false);
+        var b = new PlanTimeField(0, false);
+        a.enter();
+        a.character('1');
+        b.derive(a.seconds());
+        b.cursor(a.cursor());
+        b.character('3');
+        assertEquals(13 * 3600, b.seconds());
+    }
 }

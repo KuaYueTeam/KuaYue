@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal.client;
 
-import cn.kycraft.kuayue.content.scheduling.semaphore.SemaphoreModel;
-import cn.kycraft.kuayue.content.scheduling.semaphore.SignalInstallationDisplay;
+import cn.kycraft.kuayue.interlocking.signal.semaphore.SemaphoreModel;
+import cn.kycraft.kuayue.interlocking.signal.semaphore.SignalInstallationDisplay;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 import cn.kycraft.kuayue.interlocking.survey.PaperSymbolRenderer;
 

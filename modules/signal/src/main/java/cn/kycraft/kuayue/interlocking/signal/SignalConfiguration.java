@@ -29,6 +29,14 @@ public record SignalConfiguration(
         this(columns, highPost, alignTop, lift, yaw, false);
     }
 
+    /** Electrical fit ignores mast height, tilt, yaw, and cosmetic spacing. */
+    public boolean sameInstallation(SignalConfiguration other) {
+        return other != null && division == other.division && indicator == other.indicator
+                && (columns.equals(other.columns)
+                || columns.stream().flatMap(c -> c.lamps().stream()).toList()
+                        .equals(other.columns.stream().flatMap(c -> c.lamps().stream()).toList()));
+    }
+
     public SignalConfiguration withDivision(boolean value) {
         return new SignalConfiguration(columns, highPost, alignTop, lift, yaw, value, indicator);
     }

@@ -227,7 +227,11 @@ class CbiScreenAndInterfaceCabinetTest {
         }
 
         // NBT round-trip and multi-panel persistence in InterlockingProject.Edits alongside panels.
-        assertEquals(edited, CbiScreenCodec.decodeNbt(CbiScreenCodec.encodeNbt(edited)));
+        var encoded = CbiScreenCodec.encodeNbt(edited);
+        assertTrue(encoded.contains("SchemaVersion", net.minecraft.nbt.Tag.TAG_INT));
+        assertEquals(edited, CbiScreenCodec.decodeNbt(encoded));
+        encoded.putDouble("SchemaVersion", CbiScreenLayout.FORMAT_VERSION + 0.5);
+        assertThrows(IllegalArgumentException.class, () -> CbiScreenCodec.decodeNbt(encoded));
         var proj = buildQinghe6502();
         int originalPanels = proj.edits.panels.size();
         assertTrue(originalPanels > 0);
@@ -475,13 +479,13 @@ class CbiScreenAndInterfaceCabinetTest {
                         .orElseThrow();
         // Unconfirmed seal combo must return requiresConfirmation=true without firing.
         var unconfirmed =
-                cabinet.pressComboPorts(client, zraBinding.primaryPort(), sgaBinding.primaryPort(), 50, false);
+                cabinet.pressComboPorts(client, ((ZonePort) zraBinding.primaryPort()).withRole(Role.QJA), sgaBinding.primaryPort(), 50, false);
         assertFalse(unconfirmed.accepted());
         assertTrue(unconfirmed.requiresConfirmation());
 
         // Confirmed ZRA + SGA combo drives overlapping 10-tick pulse.
         var confirmed =
-                cabinet.pressComboPorts(client, zraBinding.primaryPort(), sgaBinding.primaryPort(), 50, true);
+                cabinet.pressComboPorts(client, ((ZonePort) zraBinding.primaryPort()).withRole(Role.QJA), sgaBinding.primaryPort(), 50, true);
         assertTrue(confirmed.accepted());
         plant.tick(55);
         assertEquals(ON, plant.sim.inputs.get(new Page(zraBinding.elementKey(), "按下")));
@@ -773,36 +777,14 @@ class CbiScreenAndInterfaceCabinetTest {
                         .primaryPort();
 
         // Unconfirmed combo must demand seal confirmation.
-        var needConfirm = cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], false);
+        var needConfirm = cabinet.pressComboPorts(client, ((ZonePort) zraPort).withRole(Role.QJA), t1Sga, clock[0], false);
         assertTrue(needConfirm.requiresConfirmation());
 
-        // 1. X is still open (double yellow): ZRA + t1 SGA MUST NOT unlock t1.
-        assertTrue(cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], true).accepted());
+        // The interface cabinet operates the local relays, even without red lamp proof.
+        assertTrue(cabinet.pressComboPorts(client, ((ZonePort) zraPort).withRole(Role.QJA), t1Sga, clock[0], true).accepted());
         for (int t = 0; t < 14; t++) stepOnce.run();
-        assertTrue(coilUp(plant, q1, "@QJJ"));
-        assertFalse(coilUp(plant, q1, "@SJ"));
-        assertTrue(coilUp(plant, q2, "@QJJ"));
-        assertFalse(coilUp(plant, q2, "@SJ"));
-
-        // 2. X goes dark (no red proof yet): ZRA + t1 SGA MUST STILL NOT unlock t1.
-        overrideX[0] = true;
-        p.schema(x).signalFeedback(Set.of()).forEach((pin, v) -> plant.sim.input(x, pin, Value.of(v)));
-        for (int t = 0; t < 4; t++) stepOnce.run();
-        assertTrue(cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], true).accepted());
-        for (int t = 0; t < 14; t++) stepOnce.run();
-        assertTrue(coilUp(plant, q1, "@QJJ"));
-        assertFalse(coilUp(plant, q1, "@SJ"));
-
-        // 3. Red proof arrives: ZRA + t1 SGA unlocks ONLY t1; t2 remains locked.
-        p.schema(x)
-                .signalFeedback(Set.of("H"))
-                .forEach((pin, v) -> plant.sim.input(x, pin, Value.of(v)));
-        for (int t = 0; t < 4; t++) stepOnce.run();
-        assertTrue(cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], true).accepted());
-        for (int t = 0; t < 14; t++) stepOnce.run();
-
         assertFalse(coilUp(plant, q1, "@QJJ"));
-        assertTrue(coilUp(plant, q1, "@SJ"), "Pressed section must unlock after red proof");
+        assertTrue(coilUp(plant, q1, "@SJ"), "Local CJ must release only the selected Q");
         assertTrue(coilUp(plant, q2, "@QJJ"), "Adjacent section QJJ must stay ON");
         assertFalse(coilUp(plant, q2, "@SJ"), "Adjacent section must stay locked");
     }

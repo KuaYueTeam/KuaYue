@@ -160,9 +160,17 @@ class LkjStatusIndicatorsTest {
                     LkjStatusIndicators.Palette.DARK,
                     LkjStatusIndicators.cells(owned, settings).get(index).palette(),
                     "position, A/B, and branch/siding numbers cannot invent an active lamp");
-        assertTrue(
-                LkjStatusIndicators.cells(LkjRouteView.empty(), settings).stream()
-                        .allMatch(c -> c.palette() == LkjStatusIndicators.Palette.DARK));
+    }
+
+    @Test
+    void missingHostLightsOnlyTheFaultUntilTheHostIsConnected() {
+        var settings = new LkjSettings();
+        var missing = LkjStatusIndicators.cells(LkjRouteView.empty(), settings);
+        assertEquals(LkjStatusIndicators.Palette.RED_YELLOW, missing.getFirst().palette());
+        assertTrue(missing.stream().skip(1).allMatch(c -> c.palette() == LkjStatusIndicators.Palette.DARK));
+        var owner = UUID.randomUUID();
+        var healthy = projection(UUID.randomUUID(), owner, owner, false);
+        assertEquals(LkjStatusIndicators.Palette.DARK, LkjStatusIndicators.cells(healthy, settings).getFirst().palette());
     }
 
     private static LkjRouteView projection(UUID host, UUID owner, UUID display, boolean shunting) {

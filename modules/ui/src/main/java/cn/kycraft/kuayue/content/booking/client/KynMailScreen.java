@@ -34,6 +34,7 @@ final class KynMailScreen extends Screen implements KuaYueOsSession.Window {
     private final KuaYueOsSession os;
     private final KuaYueOsSession.Program program;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private final KuaYueTextField recipient = new KuaYueTextField(OutlinkAddress.MAX_LENGTH);
     private final KuaYueTextField subject = new KuaYueTextField(80);
     private KuaYueDesktop.Viewport viewport;

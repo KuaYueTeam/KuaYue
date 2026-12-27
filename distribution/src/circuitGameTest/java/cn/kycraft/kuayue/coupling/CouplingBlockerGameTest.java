@@ -159,7 +159,19 @@ public final class CouplingBlockerGameTest {
                     0
             );
             reloaded.runtime.read(registries, runtimeTag);
-            CouplingDeviceSystem.getOrCreate(reloaded).read(couplingTag);
+            var coupling = CouplingDeviceSystem.getOrCreate(reloaded);
+            var stale = couplingTag.copy();
+            var rows = stale.getCompound("Data");
+            h.assertTrue(b0Id.equals(rows.getCompound("conductor1").getUUID("CarriageId")),
+                    "Saved coupling rows follow the reversed carriage order");
+            var first = rows.getCompound("conductor0");
+            rows.put("conductor0", rows.getCompound("conductor1"));
+            rows.put("conductor1", first);
+            coupling.read(stale);
+            h.assertTrue(coupling.getCarriages().isEmpty() && !coupling.isIndexedFor(reloaded),
+                    "Reject same-length coupling rows in a different carriage order");
+            coupling.read(couplingTag);
+            h.assertTrue(coupling.isIndexedFor(reloaded), "Restored coupling index matches the reloaded consist");
             ScheduleHandler.get().readScheduleHolder(reloaded, holderTag, registries);
             Create.RAILWAYS.addTrain(reloaded);
             registeredIds.add(reloaded.id);

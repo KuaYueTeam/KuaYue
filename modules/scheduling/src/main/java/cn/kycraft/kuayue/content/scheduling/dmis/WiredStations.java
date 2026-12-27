@@ -1,9 +1,11 @@
 package cn.kycraft.kuayue.content.scheduling.dmis;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchCentre.*;
 
-import cn.kycraft.kuayue.interlocking.dispatch.StationFeed;
-import cn.kycraft.kuayue.interlocking.dispatch.StationFeed.*;
+import cn.kycraft.kuayue.dispatch.StationFeed;
+import cn.kycraft.kuayue.dispatch.StationFeed.*;
 import cn.kycraft.kuayue.radio.*;
 import cn.kycraft.kuayue.storage.*;
 import cn.kycraft.kuayue.time.RailwayClock;
@@ -21,6 +23,43 @@ import java.util.*;
 final class WiredStations extends SavedData {
     private final Map<UUID, Terminal> desks = new LinkedHashMap<>();
 
+    static final int MAX_ARCHIVES = 128;
+    private final List<Terminal> detached = new ArrayList<>();
+
+    // Received centre copies can age out. Never silently evict the only copy of a local
+    // report, an outstanding handover, or an unreadable journal.
+    private boolean pruneOldest() {
+        var it = detached.iterator();
+        while (it.hasNext()) {
+            var saved = it.next();
+            if (saved.destination == null && saved.damaged == null
+                    && saved.waiting.isEmpty() && saved.local.isEmpty()) {
+                it.remove();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void archive(Terminal desk) {
+        archive(desk, false);
+    }
+
+    private void archive(Terminal desk, boolean replacing) {
+        if (!replacing && detached.size() >= MAX_ARCHIVES && !pruneOldest())
+            throw new IllegalArgumentException("车务终端归档已满，请先恢复旧终端处理本地日志或接收移交");
+        desk.cached = null;
+        desk.current = null;
+        desk.operator = "";
+        desk.sequence = -1;
+        detached.add(desk);
+    }
+
+    String alarm(UUID cabinet) {
+        return desks.values().stream().filter(t -> cabinet.equals(t.cabinet) && !t.alarm().isBlank())
+                .map(t -> t.board.name() + " " + t.alarm()).findFirst().orElse("");
+    }
+
     static WiredStations get(ServerLevel level) {
         return level.getDataStorage()
                 .computeIfAbsent(
@@ -28,7 +67,33 @@ final class WiredStations extends SavedData {
     }
 
     static final class Terminal {
-        UUID cabinet, disk, owner;
+        UUID cabinet, disk, owner, destination;
+        String radio = "", warning = "", gap = "";
+        Tag damaged;
+        transient String operator = "";
+        String detachedBy = "";
+
+        String alarm() {
+            if (damaged != null) return "行车日志损坏，原件已保留，暂停补传";
+            if (!warning.isEmpty()) return warning;
+            if (!gap.isEmpty()) return gap;
+            if (waiting.values().stream().anyMatch(e -> e.conflict)) return "报点冲突，请核对后重新上报";
+            return "";
+        }
+
+        GsmNetwork.Port selectedRadio(List<GsmNetwork.Port> choices) {
+            if (radio.isEmpty()) return choices.size() == 1 ? choices.getFirst() : null;
+            return choices.stream().filter(port -> radio.equals(port.number())).findFirst().orElse(null);
+        }
+
+        GsmNetwork.Port port(ServerLevel level, Workstation computer) {
+            return selectedRadio(GsmEquipment.terminals(level, computer));
+        }
+
+        boolean unresolved(List<GsmNetwork.Port> choices) {
+            return (!radio.isEmpty() || !choices.isEmpty()) && selectedRadio(choices) == null;
+        }
+
         BlockPos pos;
         Board board;
         long revision = -1;
@@ -40,14 +105,22 @@ final class WiredStations extends SavedData {
         Office received = new Office();
         Map<String, DeskConnection.Neighbour> neighbours = Map.of();
         transient DispatchCentre current;
-        transient long sequence = -1;
+        transient long sequence = -1, mailVersion = -1;
 
         boolean sync(DispatchCentre db) {
-            if (current == db && sequence == db.version()) return false;
-            current = db;
-            sequence = db.version();
             var office = db.station(board.site());
-            received = office.receivedCopy();
+            if (current == db && sequence == office.changes) return false;
+            if (current != db || mailVersion != office.mailVersion) {
+                received = office.receivedCopy();
+                mailVersion = office.mailVersion;
+            } else {
+                received.events.clear();
+                received.events.putAll(office.events);
+                received.messages.clear();
+                received.messages.addAll(office.messages);
+            }
+            current = db;
+            sequence = office.changes;
             neighbours = db.adjacent(board.site());
             return true;
         }
@@ -58,7 +131,7 @@ final class WiredStations extends SavedData {
         }
 
         String match(String ident, Event event, Office office) {
-            return match(ident, event, office, StationFeed.provider()::sameStock);
+            return match(ident, event, office, (area, stock, window) -> StationFeed.provider().sameStock(area, stock, window));
         }
 
         String match(String ident, Event event, Office office, StockMatcher sameStock) {
@@ -83,33 +156,117 @@ final class WiredStations extends SavedData {
         }
 
         void queueAuto(String ident, Event event) {
-            for (var existing : waiting.values())
-                if (existing.key.equals(event.key) && existing.changed > event.changed) return;
-            waiting.entrySet()
-                    .removeIf(
-                            en ->
-                                    en.getValue().key.equals(event.key)
-                                            && !en.getKey().equals(ident));
+            event.source = ident;
+            event.terminal = disk;
+            var manual = waiting.get(event.key);
+            if (manual != null && (manual.submission != null || manual != waiting.get(ident))) {
+                if (manual.source.equals(ident) && manual.sequence >= event.sequence) return;
+                mergeTelemetry(manual, event);
+                return;
+            }
+            var prior = waiting.get(ident);
+            if (prior != null && prior.sequence >= event.sequence) return;
             waiting.put(ident, event);
         }
 
+        private static void mergeTelemetry(Event manual, Event automatic) {
+            manual.source = automatic.source;
+            manual.sequence = automatic.sequence;
+            manual.entered = automatic.entered;
+            manual.left = automatic.left;
+            manual.stock = automatic.stock;
+            manual.preserve(automatic, ~manual.edits & ~Event.NOTE);
+        }
+
         void clearWaiting(String key) {
-            waiting.entrySet()
-                    .removeIf(en -> en.getKey().equals(key) || en.getValue().key.equals(key));
+            waiting.entrySet().removeIf(en -> en.getKey().equals(key) || en.getValue().key.equals(key));
         }
 
         void queueManual(Event event, boolean send) {
             local.removeIf(old -> old.key.equals(event.key));
+            if (!send) {
+                local.add(event);
+                return;
+            }
+            for (var old : waiting.values())
+                if (old.key.equals(event.key) && !old.source.isBlank()) {
+                    mergeTelemetry(event, old);
+                    break;
+                }
             clearWaiting(event.key);
-            if (!send) local.add(event);
-            else waiting.put(event.key, event);
+            waiting.put(event.key, event);
+        }
+
+        void collect(CompoundTag row) {
+            String ident = board.host() + "/" + board.area() + "/" + row.getUUID("Registration");
+            if (row.getBoolean("Check") || row.getBoolean("Cancelled")) {
+                for (var it = waiting.values().iterator(); it.hasNext();) {
+                    var e = it.next();
+                    if (!ident.equals(e.source)) continue;
+                    if (e.submission == null) it.remove();
+                    else e.conflict = true;
+                }
+                return;
+            }
+            if (row.getLong("Entered") == 0 && row.getLong("Arrived") == 0
+                    && row.getLong("Departed") == 0) return;
+            var event = new Event();
+            event.sequence = row.getLong("Sequence");
+            event.in = row.getString("Original");
+            event.out = row.getString("Number");
+            event.entered = row.getLong("Entered");
+            event.arrived = row.getLong("Arrived");
+            event.departed = row.getLong("Departed");
+            event.left = row.getLong("Left");
+            event.changed = Math.max(Math.max(event.entered, event.arrived), Math.max(event.left, event.departed));
+            event.operator = row.getString("Operator");
+            event.track = row.getString("Stock");
+            event.stock = row.getString("StockId");
+            event.through = row.getBoolean("Through");
+            event.key = match(ident, event, received);
+            var stored = received.events.get(event.key);
+            if (stored != null) {
+                event.preserve(stored, stored.edits);
+                event.version = stored.version;
+            }
+            queueAuto(ident, event);
+        }
+
+        boolean flush(DispatchCentre db, int budget, boolean linked) {
+            boolean changed = false;
+            var office = db.station(board.site());
+            for (var it = waiting.entrySet().iterator(); it.hasNext() && budget > 0;) {
+                var entry = it.next();
+                var e = entry.getValue();
+                if (e.conflict || !linked && !e.source.isEmpty()) continue;
+                budget--;
+                changed = true;
+                String source = e.source;
+                if (e.submission == null && !source.isBlank()) e.key = match(source, e, office);
+                var result = db.report(board.site(), e);
+                if (result == Result.CONFLICT) {
+                    e.conflict = true;
+                    continue;
+                }
+                if (!source.isBlank() && !e.key.equals(source)) {
+                    matches.put(source, e.key);
+                    var provisional = office.events.get(source);
+                    if (provisional != null && provisional.edits == 0) office.events.remove(source);
+                }
+                it.remove();
+            }
+            return changed;
         }
 
         Workstation pc(ServerLevel l) {
-            if (!l.hasChunkAt(pos)) return null;
+            if (!l.hasChunkAt(pos)) {
+                if (cached == null || !cached.connected())
+                    cached = cn.kycraft.kuayue.storage.StationLinks.get(l).station(l, pos, disk, cabinet);
+                return cached;
+            }
             if (cached == null || !cached.connected()) {
                 if (!(l.getBlockEntity(pos) instanceof Workstation.Terminal computer)) return null;
-                cached = computer.connect(Workstation.Software.STPC);
+                cached = computer.connect(SchedulingSoftware.STPC);
             }
             return cached != null
                             && disk.equals(cached.diskId())
@@ -160,7 +317,7 @@ final class WiredStations extends SavedData {
         while (it.hasNext()) {
             var desk = it.next();
             if (!rackId.equals(desk.cabinet)) continue;
-            if (desk.waiting.isEmpty()
+            if (desk.damaged == null && desk.waiting.isEmpty()
                     && desk.local.isEmpty()
                     && desk.matches.isEmpty()
                     && desk.received.mail.isEmpty()
@@ -176,15 +333,64 @@ final class WiredStations extends SavedData {
         if (changed) setDirty();
     }
 
+    // A release is addressed to one wired cabinet. Reopening at the origin revokes it.
+    void offer(Workstation pc, UUID destination) {
+        var source = local(pc);
+        if (source == null || !source.pos.equals(pc.position()) || source.damaged != null
+                || source.cabinet.equals(destination)
+                || pc.racks().stream().noneMatch(r -> r.id().equals(destination) && r.running(SERVICE)))
+            throw new IllegalArgumentException("请接入目标机柜并启动中心");
+        unbind(pc);
+        source.destination = destination;
+    }
+
+    List<Terminal> offers(Terminal target) {
+        return detached.stream().filter(t -> target.cabinet.equals(t.destination)
+                && t.disk.equals(target.disk) && t.pos.equals(target.pos)
+                && t.board.site().equals(target.board.site())).toList();
+    }
+
+    void accept(Terminal target, UUID from) {
+        var source = offers(target).stream().filter(t -> t.cabinet.equals(from)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("原站移交已失效"));
+        if (target != desks.get(target.disk) || source.damaged != null || target.damaged != null)
+            throw new IllegalArgumentException("请核对本站登记及日志");
+        // The receiving centre keeps its own releases and signatures. Manual points require
+        // review against the new centre. Automatic records can only be rematched by source.
+        for (var e : source.local) target.local.add(transferred(e));
+        for (var e : source.waiting.values()) {
+            if (!e.source.isBlank() && e.submission == null) {
+                e.key = e.source;
+                target.queueAuto(e.source, e);
+            } else {
+                var saved = transferred(e);
+                saved.conflict = true;
+                target.waiting.put(saved.key, saved);
+            }
+        }
+        source.local.clear();
+        source.waiting.clear();
+        source.destination = null;
+        setDirty();
+    }
+
+    private static Event transferred(Event e) {
+        e.key = UUID.randomUUID().toString();
+        e.source = "";
+        e.sequence = e.version = 0;
+        return e;
+    }
+
     String unbind(Workstation pc) {
         var bound = desks.get(pc.diskId());
         if (bound != null && !bound.pos.equals(pc.position()))
             throw new IllegalArgumentException("请从原车务终端解除绑定");
-        var removed = desks.remove(pc.diskId());
-        if (removed == null) throw new IllegalArgumentException("本站尚未绑定机柜");
+        if (bound == null) throw new IllegalArgumentException("本站尚未绑定机柜");
+        archive(bound);
+        desks.remove(pc.diskId());
         pc.clearSelectedRack();
         setDirty();
-        return removed.board.name();
+        return bound.board.name();
     }
 
     Terminal open(ServerLevel world, ServerRacks.Rack rack, Workstation pc, String file) {
@@ -228,11 +434,26 @@ final class WiredStations extends SavedData {
                         || !old.received.mail.isEmpty() || !old.received.events.isEmpty()
                         || !old.received.signed.isEmpty()))
             throw new IllegalArgumentException("原站记录尚在，请先从原终端解除绑定");
-        var d = old != null && old.board.site().equals(board.site()) ? old : new Terminal();
+        if (old != null && !old.cabinet.equals(rack.id()) && racks.find(old.cabinet) != null)
+            throw new IllegalArgumentException("请先从原中心解绑，原站资料将单独保留");
+        boolean changingSite = old != null && !old.board.site().equals(board.site());
+        var d = old != null && !changingSite ? old : detached.stream().filter(t -> t.disk.equals(pc.diskId())
+                && t.pos.equals(pc.position()) && t.cabinet.equals(rack.id())
+                && t.board.site().equals(board.site())).findFirst().orElseGet(Terminal::new);
+        // Reopening an archived entry frees its slot before archiving the previous site.
+        boolean restored = detached.remove(d);
+        if (changingSite) archive(old, restored);
+        d.destination = null;
+        boolean sameSource = d.board != null && d.board.host().equals(board.host())
+                && d.board.area().equals(board.area());
         if (d == old && !old.cabinet.equals(rack.id())) {
             // Matches refer to the old centre's visit keys. Re-evaluate provisional
             // automatic reports against the selected new centre before backfill.
             d.matches.clear();
+            d.received = new Office();
+            d.neighbours = Map.of();
+            d.current = null;
+            d.operator = "";
             for (var entry : d.waiting.entrySet())
                 if (entry.getKey().startsWith(d.board.host() + "/"))
                     entry.getValue().key = entry.getKey();
@@ -243,7 +464,7 @@ final class WiredStations extends SavedData {
         d.pos = pc.position();
         d.board = board;
         d.cached = pc;
-        d.revision = -1;
+        if (!sameSource) d.revision = -1;
         desks.put(d.disk, d);
         var db = getCentre(rack);
         db.station(board.site()).name = board.name();
@@ -282,11 +503,9 @@ final class WiredStations extends SavedData {
                                             ? "脱机"
                                             : "在线   "
                                                     + (local.linkedEndpoints().contains(b.device())
-                                                                            && world.hasChunkAt(
-                                                                                    b.device())
                                                                     ? "联锁接线正常"
                                                                     : "联锁中断")
-                                                    + (GsmEquipment.access(world, local) != null
+                                                    + (desk.port(world, local) != null
                                                             ? "   G网接入"
                                                             : "   G网未接"));
             result.add(new TerminalInfo(desk.disk, b.site(), b.name(), local != null, detail));
@@ -307,6 +526,7 @@ final class WiredStations extends SavedData {
             throw new IllegalArgumentException("未找到该车站终端");
         if (!orphaned && world != null && desk.online(world, rack) != null)
             throw new IllegalArgumentException("在线终端不可移除");
+        archive(desk);
         desks.remove(disk);
         setDirty();
         return desk.board.name();
@@ -322,6 +542,24 @@ final class WiredStations extends SavedData {
                     result.put(desk.board.site(), new Source(desk.board, pc));
             }
         return List.copyOf(result.values());
+    }
+
+    GsmNetwork.Port radio(ServerLevel level, ServerRacks.Rack rack, Set<UUID> sites) {
+        GsmNetwork.Port unique = null;
+        for (var t : desks.values()) {
+            if (t.damaged != null || !sites.contains(t.board.site())) continue;
+            var pc = t.online(level, rack);
+            if (pc == null) continue;
+            var choices = GsmEquipment.terminals(level, pc);
+            if (t.unresolved(choices)) throw new IllegalArgumentException(
+                    t.board.name() + " 请在车务终端核对 G 网接入终端");
+            var port = t.selectedRadio(choices);
+            if (port == null) continue;
+            if (unique != null && !unique.number().equals(port.number()))
+                throw new IllegalArgumentException("受令范围有多个 G 网接入终端，请核对受令站和本站选择");
+            unique = port;
+        }
+        return unique;
     }
 
     static boolean needsChoice(Workstation pc) {
@@ -354,93 +592,83 @@ final class WiredStations extends SavedData {
             if (pc == null) continue;
             var active = t.online(world, rack);
             var site = t.board.site();
+            if (t.damaged != null) continue;
             if (active != null && seen.add(t.cabinet + "/" + site)) {
                 var db = getCentre(rack);
                 if (db.receive(site, RailwayClock.millis())) rack.traffic(world.getGameTime());
             }
-            if (pc.linkedEndpoints().contains(t.board.device())
-                    && world.hasChunkAt(t.board.device())) {
-                var snap = StationFeed.provider().reports(world, t.board);
-                var rev = snap.getLong("Revision");
-                if (t.revision != rev) {
-                    for (Tag raw : snap.getList("Rows", Tag.TAG_COMPOUND)) {
-                        var row = (CompoundTag) raw;
-                        if (row.getBoolean("Check")
-                                || row.getLong("Entered") == 0
-                                        && row.getLong("Arrived") == 0
-                                        && row.getLong("Departed") == 0) continue;
-                        var event = new Event();
-                        String ident =
-                                t.board.host()
-                                        + "/"
-                                        + t.board.area()
-                                        + "/"
-                                        + row.getLong("Reported")
-                                        + "/"
-                                        + row.getString("Original");
-                        event.key = ident;
-                        event.in = row.getString("Original");
-                        event.out = row.getString("Number");
-                        event.entered = row.getLong("Entered");
-                        event.arrived = row.getLong("Arrived");
-                        event.departed = row.getLong("Departed");
-                        event.left = row.getLong("Left");
-                        event.changed =
-                                Math.max(
-                                        Math.max(event.entered, event.arrived),
-                                        Math.max(event.left, event.departed));
-                        event.operator = row.getString("Operator");
-                        event.track = row.getString("Stock");
-                        event.stock = row.getString("StockId");
-                        event.through = row.getString("State").equals("通过");
-                        event.key = t.match(ident, event, t.received);
-                        t.queueAuto(ident, event);
-                    }
-                    t.revision = rev;
+            if (active != null && t.sync(getCentre(rack))) setDirty();
+            boolean linked = pc.linkedEndpoints().contains(t.board.device());
+            if (linked) {
+                var snap = StationFeed.provider().reports(world, t.board, t.revision);
+                if (snap.contains("Error") && !t.gap.equals(snap.getString("Error"))) {
+                    // An acknowledgement must not revive a registration that might have been withdrawn
+                    // in the missing interval. A new, complete observation can still supersede it.
+                    for (var queued : t.waiting.values())
+                        if (!queued.source.isEmpty()) queued.conflict = true;
+                    t.gap = snap.getString("Error");
                     setDirty();
                 }
-            }
-            if (active == null) continue;
-            if (t.sync(getCentre(rack))) setDirty();
-            if (t.waiting.isEmpty()) continue;
-            var db = getCentre(rack);
-            var deduped = new LinkedHashMap<String, Event>();
-            for (var e : t.waiting.entrySet()) {
-                Event event = e.getValue();
-                if (!t.matches.containsKey(e.getKey())
-                        && e.getKey().startsWith(t.board.host() + "/")) {
-                    // Revalidate the provisional match on reconnect. The plan may have changed.
-                    event.key = t.match(e.getKey(), event, db.station(site));
-                    if (!event.key.equals(e.getKey())) {
-                        t.matches.put(e.getKey(), event.key);
-                        db.station(site).events.remove(e.getKey());
-                        t.local.removeIf(old -> old.key.equals(e.getKey()));
-                    }
+                if (snap.contains("Warning") && !t.warning.equals(snap.getString("Warning"))) {
+                    t.warning = snap.getString("Warning");
+                    setDirty();
                 }
-                event.key = t.matches.getOrDefault(e.getKey(), event.key);
-                var prior = deduped.get(event.key);
-                if (prior == null || event.changed >= prior.changed) deduped.put(event.key, event);
+                if (!snap.contains("Revision")) linked = false;
+                else {
+                    long rev = snap.getLong("Revision");
+                    if (t.revision != rev) {
+                        for (Tag raw : snap.getList("Rows", Tag.TAG_COMPOUND)) t.collect((CompoundTag) raw);
+                        t.revision = rev;
+                        setDirty();
+                    }
+                    if (snap.getBoolean("More")) continue;
+                }
             }
-            for (var event : deduped.values()) db.report(site, event);
-            t.waiting.clear();
-            rack.traffic(world.getGameTime());
-            setDirty();
+            if (active == null || t.waiting.isEmpty()) continue;
+            // Reconcile withdrawals before sending queued observations from an interrupted feed.
+            if (t.flush(getCentre(rack), 32, linked)) {
+                rack.traffic(world.getGameTime());
+                setDirty();
+            }
         }
     }
 
     static final class Radio implements StationFeed.Advice {
         private Terminal resolve(ServerLevel world, UUID host, String area) {
             Terminal found = null;
+            String number = null;
             for (var t : get(world).desks.values()) {
-                if (!t.board.host().equals(host) || !t.board.area().equals(area)) continue;
+                if (t.damaged != null || !t.board.host().equals(host) || !t.board.area().equals(area)) continue;
                 var pc = t.online(world, ServerRacks.get(world).find(t.cabinet));
-                if (pc == null
-                        || !pc.linkedEndpoints().contains(t.board.device())
-                        || GsmEquipment.access(world, pc) == null) continue;
-                if (found != null && !found.cabinet.equals(t.cabinet)) return null;
-                if (found == null) found = t;
+                if (pc == null || !pc.linkedEndpoints().contains(t.board.device())) continue;
+                var choices = GsmEquipment.terminals(world, pc);
+                if (t.unresolved(choices)) return null;
+                var port = t.selectedRadio(choices);
+                if (port == null) continue;
+                if (found != null && (!found.cabinet.equals(t.cabinet)
+                        || !found.board.site().equals(t.board.site())
+                        || !port.number().equals(number))) return null;
+                found = t;
+                number = port.number();
             }
             return found;
+        }
+
+        @Override
+        public boolean managed(ServerLevel level, UUID host, String area) {
+            var racks = ServerRacks.get(level);
+            return get(level).desks.values().stream().anyMatch(t -> host.equals(t.board.host())
+                    && area.equals(t.board.area()) && racks.find(t.cabinet) != null);
+        }
+
+        @Override
+        public void alarm(ServerLevel level, UUID host, String area, String message) {
+            var book = get(level);
+            for (var t : book.desks.values()) {
+                if (!host.equals(t.board.host()) || !area.equals(t.board.area()) || t.warning.equals(message)) continue;
+                t.warning = message;
+                book.setDirty();
+            }
         }
 
         @Override
@@ -461,16 +689,16 @@ final class WiredStations extends SavedData {
         public String target(ServerLevel level, UUID host, String area, String train) {
             var t = resolve(level, host, area);
             if (t == null) return "";
-            var port = GsmEquipment.access(level, t.pc(level));
+            var port = t.port(level, t.pc(level));
             return port == null
                     ? ""
                     : port.resolve(train)
-                            .map(number -> t.cabinet + "/" + port.channel() + "/" + number)
+                            .map(number -> t.cabinet + "/" + port.number() + "/" + port.channel() + "/" + number)
                             .orElse("");
         }
 
         @Override
-        public String text(
+        public Notice text(
                 ServerLevel level,
                 UUID host,
                 String area,
@@ -481,12 +709,13 @@ final class WiredStations extends SavedData {
                 boolean through,
                 String direction) {
             var t = resolve(level, host, area);
-            if (t == null) return "";
+            if (t == null) return Notice.NONE;
             var db = getCentre(ServerRacks.get(level).find(t.cabinet));
             var visit = db.station(t.board.site()).effective(train, RailwayClock.millis());
             if (visit == null || !StationFeed.provider().sameStock(area, visit.stock(), window))
-                return "";
-            return advice(visit, t.board.name(), train, track, entry, through, direction);
+                return Notice.NONE;
+            return new Notice(t.board.name(), advice(visit, t.board.name(), train, track, entry, through, direction),
+                    entry && through && visit.kind() == Kind.THROUGH);
         }
 
         @Override
@@ -495,7 +724,7 @@ final class WiredStations extends SavedData {
             if (t == null || body.isBlank()) return false;
             return RadioDispatch.get(level)
                     .advise(
-                            GsmEquipment.access(level, t.pc(level)),
+                            t.port(level, t.pc(level)),
                             t.cabinet,
                             train,
                             t.board.name(),
@@ -534,10 +763,17 @@ final class WiredStations extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider p) {
+        RailwayNbt.stamp(tag);
         var rows = new ListTag();
-        for (var t : desks.values()) {
+        for (var t : java.util.stream.Stream.concat(desks.values().stream(), detached.stream()).toList()) {
             var n = new CompoundTag();
+            n.putBoolean("Detached", t != desks.get(t.disk));
+            n.putString("DetachedBy", t.detachedBy);
+            if (t.destination != null) n.putUUID("Destination", t.destination);
+            n.putString("Warning", t.warning);
+            n.putString("Gap", t.gap);
             n.putUUID("Disk", t.disk);
+            n.putString("Radio", t.radio);
             n.putUUID("Rack", t.cabinet);
             if (t.owner != null) n.putUUID("Owner", t.owner);
             n.putLong("Pos", t.pos.asLong());
@@ -549,8 +785,7 @@ final class WiredStations extends SavedData {
             n.putByteArray("Drawing", t.board.drawing());
             n.putLong("Revision", t.revision);
             var data = new Journal(t.waiting, t.matches, t.local, t.received, t.neighbours);
-            n.putByteArray(
-                    "Events", JSON.toJson(data).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            n.put("Events", t.damaged != null ? t.damaged.copy() : RailwayNbt.fields(data));
             rows.add(n);
         }
         tag.put("Stations", rows);
@@ -564,12 +799,14 @@ final class WiredStations extends SavedData {
             Office received,
             Map<String, DeskConnection.Neighbour> neighbours) {}
 
-    private static WiredStations read(CompoundTag tag, HolderLookup.Provider p) {
+    static WiredStations read(CompoundTag tag, HolderLookup.Provider p) {
+        RailwayNbt.check(tag);
         var all = new WiredStations();
         for (var raw : tag.getList("Stations", Tag.TAG_COMPOUND)) {
             var n = (CompoundTag) raw;
             var t = new Terminal();
             t.disk = n.getUUID("Disk");
+            t.radio = n.getString("Radio");
             t.cabinet = n.getUUID("Rack");
             if (n.hasUUID("Owner")) t.owner = n.getUUID("Owner");
             t.pos = BlockPos.of(n.getLong("Pos"));
@@ -584,23 +821,30 @@ final class WiredStations extends SavedData {
             t.revision = n.getLong("Revision");
             Journal journal = null;
             try {
-                journal =
-                        JSON.fromJson(
-                                new String(
-                                        n.getByteArray("Events"),
-                                        java.nio.charset.StandardCharsets.UTF_8),
-                                Journal.class);
-            } catch (com.google.gson.JsonParseException ignored) {
+                journal = RailwayNbt.model(n.get("Events"), Journal.class);
+            } catch (RuntimeException invalid) {
+                // Preserve the exact damaged field below, including a non-compound tag.
             }
-            if (journal != null) {
+            t.warning = n.getString("Warning");
+            t.gap = n.getString("Gap");
+            t.detachedBy = n.getString("DetachedBy");
+            if (n.hasUUID("Destination")) t.destination = n.getUUID("Destination");
+            if (journal == null || journal.waiting == null || journal.matches == null || journal.local == null
+                    || journal.received == null || journal.waiting.containsValue(null) || journal.local.contains(null)
+                    || journal.received.mail == null || journal.received.events == null || journal.received.signed == null) {
+                t.damaged = n.contains("Events") ? n.get("Events").copy() : new CompoundTag();
+            } else {
                 if (journal.waiting != null) t.waiting.putAll(journal.waiting);
                 if (journal.matches != null) t.matches.putAll(journal.matches);
                 if (journal.local != null) t.local.addAll(journal.local);
                 if (journal.received != null) t.received = journal.received;
                 if (journal.neighbours != null) t.neighbours = journal.neighbours;
             }
-            all.desks.put(t.disk, t);
+            if (n.getBoolean("Detached")) all.detached.add(t);
+            else all.desks.put(t.disk, t);
         }
+        // Oversized old archives containing only protected entries can shrink by rebinding.
+        while (all.detached.size() > MAX_ARCHIVES && all.pruneOldest()) all.setDirty();
         return all;
     }
 }

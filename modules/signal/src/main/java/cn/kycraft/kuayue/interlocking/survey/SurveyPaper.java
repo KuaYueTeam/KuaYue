@@ -129,9 +129,6 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
         }
         if (loc == null) return;
         var sheet = StationSheet.of(stack);
-        if (session.tool == SurveyToolState.Tool.APPEND
-                || (session.tool == SurveyToolState.Tool.SURVEY && !sheet.measured()))
-            BoundaryLinks.get(level).prepareSurvey(level, loc.graph);
         String result;
         try {
             var device = target == null ? null : target.getEdgePoint();

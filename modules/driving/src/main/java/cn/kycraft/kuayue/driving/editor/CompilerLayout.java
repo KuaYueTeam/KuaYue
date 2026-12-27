@@ -68,8 +68,8 @@ final class CompilerLayout {
     private int route = 0, treeOffset;
     private UUID routeId, journeyId;
     private Kind activeKind;
-    private boolean checkPending, importPending, importSubmitted;
-    private String localStatus = "", lastError = "";
+    private long renderedOperation = -1;
+    private String localStatus = "";
     private boolean down, invalid;
     private String searchKind = I18n.get("screen.kuayue.compiler.track_gradient");
 
@@ -90,6 +90,42 @@ final class CompilerLayout {
     }
 
     UI build() {
+        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(net.minecraft.client.Minecraft.getInstance().player, root, () -> workspace.view != null && !recordRequest.pending(), () -> {
+            var v = new net.minecraft.nbt.CompoundTag();
+            v.putString("journey", journeyId == null ? "" : journeyId.toString());
+            v.putBoolean("down", down);
+            v.putInt("kind", activeKind == null ? -1 : activeKind.ordinal());
+            v.putInt("row", table.selected());
+            v.putInt("offset", table.offset());
+            v.putInt("tree", treeOffset);
+            var folds = new net.minecraft.nbt.ListTag();
+            collapsed.stream().sorted().forEach(id -> folds.add(net.minecraft.nbt.StringTag.valueOf(id.toString())));
+            v.put("collapsed", folds);
+            return v;
+        }, v -> {
+            String target = v.getString("journey");
+            if (!target.isEmpty() && (!target.equals(String.valueOf(journeyId)) || down != v.getBoolean("down")))
+                project().journeys().stream().filter(j -> j.id().toString().equals(target)).findFirst()
+                        .ifPresent(j -> selectJourney(j.id(), v.getBoolean("down")));
+            int kind = v.getInt("kind");
+            Kind next = kind < 0 || kind >= Kind.values().length ? null : Kind.values()[kind];
+            if (next != null && !Set.of(Kind.LIMIT, Kind.STATION, Kind.SIGNAL, Kind.CURVE).contains(next)) return;
+            if (next != activeKind) {
+                activeKind = next;
+                table.clearSelection();
+            }
+            int i = v.getInt("row");
+            if (i != table.selected()) {
+                if (i < 0) table.clearSelection();
+                else if (i < rows().size()) selectRow(i);
+            }
+            table.offset(v.getInt("offset"));
+            treeOffset = Math.clamp(v.getInt("tree"), 0, Math.max(0, treeLines().size() - 38));
+            var ids = new HashSet<String>();
+            for (var entry : v.getList("collapsed", net.minecraft.nbt.Tag.TAG_STRING)) ids.add(entry.getAsString());
+            collapsed.clear();
+            for (var j : project().journeys()) if (ids.contains(j.id().toString())) collapsed.add(j.id());
+        });
         root.layout(l -> l.widthPercent(100).heightPercent(100));
         desktop.setId("lkj_compiler");
         at(root, desktop, 0, 0, WIDTH, HEIGHT);
@@ -309,7 +345,7 @@ final class CompilerLayout {
                                                                 BLACK))));
         label(desktop, I18n.get("screen.kuayue.compiler.journey"), 229, 48, BLACK);
         input(routeField, "route_number", "", 257, 45, 27, 20, desktop);
-        routeField.setTextValidator(s -> s.matches("[0-9]{0,3}"));
+        routeField.setTextValidator(s -> s.matches("[0-9]{0,8}"));
         button(desktop, "route_up", "", 285, 45, 14, 10, true, () -> changeRoute(1))
                 .style(s -> s.overlayTexture(texture(p -> p.arrow(3, 3, true, BLACK))));
         button(desktop, "route_down", "", 285, 55, 14, 10, true, () -> changeRoute(-1))
@@ -518,18 +554,55 @@ final class CompilerLayout {
                 () -> unavailable(I18n.get("screen.kuayue.compiler.engineering_line_code")));
     }
 
-    private record TreeLine(UUID journeyId, int route, int direction) {}
+    private record TreeLine(UUID journeyId, UUID normalId, int direction, String text, boolean last) {}
 
     private List<TreeLine> treeLines() {
         var lines = new ArrayList<TreeLine>();
         for (var item : project().journeys()) {
-            lines.add(new TreeLine(item.id(), item.number(), -1));
-            if (!collapsed.contains(item.id())) {
-                lines.add(new TreeLine(item.id(), item.number(), 0));
-                lines.add(new TreeLine(item.id(), item.number(), 1));
-            }
+            if (item.reverse()) continue;
+            var reverse = project().reverseOf(item.id()).filter(j -> !j.inactive()).orElse(null);
+            String heading = item.number() + I18n.get("screen.kuayue.compiler.journey_53");
+            if (reverse != null)
+                heading += I18n.get("screen.kuayue.compiler.reverse_pair", reverse.number());
+            lines.add(new TreeLine(item.id(), item.id(), -1, heading, false));
+            if (collapsed.contains(item.id())) continue;
+            addEntries(lines, item, item.id(), reverse == null);
+            if (reverse != null) addEntries(lines, reverse, item.id(), true);
         }
         return lines;
+    }
+
+    private static void addEntries(List<TreeLine> lines, LkjData.Journey item, UUID normal, boolean last) {
+        for (int i = 0; i < 2; i++) {
+            var text = I18n.get("screen.kuayue.compiler." + (i == 0 ? "up" : "down"));
+            if (item.reverse()) text = I18n.get("screen.kuayue.compiler.reverse_entry", text);
+            lines.add(new TreeLine(item.id(), normal, i, text, last && i == 1));
+        }
+    }
+
+    private void journeyNumbers(UUID normalId) {
+        if (workspace.view == null || recordRequest.pending()) return;
+        var normal = project().journey(normalId).orElseThrow();
+        var pair = project().reverseOf(normalId).orElse(null);
+        long revision = workspace.view.revision();
+        var panel = modal(I18n.get("screen.kuayue.compiler.current_journey_properties"), 410, 210);
+        label(panel, I18n.get("screen.kuayue.compiler.normal_number"), 24, 52, BLACK);
+        var number = input(panel, "journey_number", Integer.toString(normal.number()), 200, 45, 180, 28);
+        label(panel, I18n.get("screen.kuayue.compiler.reverse_number"), 24, 91, BLACK);
+        var reverse = input(panel, "journey_reverse_number",
+                pair == null || pair.inactive() ? "" : Integer.toString(pair.number()), 200, 84, 180, 28);
+        reverse.setActive(pair != null);
+        label(panel, I18n.get("screen.kuayue.compiler." + (pair == null ? "no_pair" : "blank_pair")),
+                24, 126, SHADOW);
+        button(panel, "journey_numbers_ok", I18n.get("screen.kuayue.compiler.ok"), 170, 164, 100, 28, () -> {
+            if (recordRequest.submit(() -> workspace.renumber(normalId, revision,
+                    number.getValue().strip(), reverse.getValue().strip()))) {
+                localStatus = "";
+                dismissDialog();
+            }
+        });
+        button(panel, "journey_numbers_cancel", I18n.get("screen.kuayue.compiler.cancel"),
+                280, 164, 100, 28, this::dismissDialog);
     }
 
     private void tree() {
@@ -548,7 +621,7 @@ final class CompilerLayout {
                             p.fill(8, y + dy, 1, 1, TREE_GUIDE);
                         if (item.direction >= 0) {
                             // Last child: the vertical guide ends exactly at its branch center.
-                            int end = item.direction == 1 ? TREE_CENTER_Y + 1 : TREE_ROW_HEIGHT;
+                            int end = item.last ? TREE_CENTER_Y + 1 : TREE_ROW_HEIGHT;
                             for (int dy = 0; dy < end; dy += 2)
                                 p.fill(27, y + dy, 1, 1, TREE_GUIDE);
                             for (int dx = 29; dx < 38; dx += 2)
@@ -566,15 +639,10 @@ final class CompilerLayout {
                                         ? OfficeIcon.ACTIVE_BRANCH
                                         : OfficeIcon.BRANCH;
                         glyph.draw(p.g, item.direction < 0 ? 19 : 38, y);
-                        p.text(
-                                item.direction < 0
-                                        ? item.route + I18n.get("screen.kuayue.compiler.journey_53")
-                                        : item.direction == 0
-                                                ? I18n.get("screen.kuayue.compiler.up")
-                                                : I18n.get("screen.kuayue.compiler.down"),
-                                item.direction < 0 ? 40 : 59,
-                                y + 2,
-                                BLACK);
+                        int left = item.direction < 0 ? 40 : 59;
+                        if (CompilerPaint.textWidth(item.text) > 139 - left)
+                            p.center(item.text, left, y + 2, 140 - left, BLACK);
+                        else p.text(item.text, left, y + 2, BLACK);
                     }
                 });
         tree.setOverflowVisible(false);
@@ -587,7 +655,9 @@ final class CompilerLayout {
                     var lines = treeLines();
                     if (index >= 0 && index < lines.size()) {
                         var item = lines.get(index);
-                        if (item.direction < 0) {
+                        if (e.button == 1) journeyNumbers(item.normalId);
+                        else if (e.button != 0) return;
+                        else if (item.direction < 0) {
                             if (!collapsed.add(item.journeyId)) collapsed.remove(item.journeyId);
                         } else selectJourney(item.journeyId, item.direction == 1);
                     }
@@ -1028,10 +1098,11 @@ final class CompilerLayout {
             return;
         var row = rows().get(table.selected());
         var target = workspace.target(routeId, row);
+        boolean paired = row.kind() == Kind.ROUTE && project().reverseOf(journeyId).isPresent();
         confirm(
                 I18n.get("screen.kuayue.compiler.delete_record"),
-                I18n.get(
-                        "screen.kuayue.compiler.validation_will_locate_references_affected_by_this_deletion"),
+                I18n.get(paired ? "screen.kuayue.compiler.delete_pair_path"
+                        : "screen.kuayue.compiler.validation_will_locate_references_affected_by_this_deletion"),
                 () -> sendRecord(DELETE, target, java.util.Map.of()));
     }
 
@@ -1098,7 +1169,7 @@ final class CompilerLayout {
     }
 
     private void selectRoute(int value, boolean down) {
-        var matches = project().journeys().stream().filter(r -> r.number() == value).toList();
+        var matches = project().journeys().stream().filter(r -> !r.inactive() && r.number() == value).toList();
         if (matches.size() != 1) {
             if (matches.size() > 1)
                 message(
@@ -1114,6 +1185,7 @@ final class CompilerLayout {
         if (recordRequest.pending()) return;
         var journey = project().journey(id).orElse(null);
         if (journey == null) return;
+        if (journey.inactive()) journey = project().journey(journey.reverseOf()).orElseThrow();
         journeyId = journey.id();
         route = journey.number();
         routeId = journey.routeId(down ? LkjData.LineDirection.DOWN : LkjData.LineDirection.UP);
@@ -1143,7 +1215,7 @@ final class CompilerLayout {
         } catch (NumberFormatException ignored) {
             /* Restore the last usable route number. */
         }
-        selectRoute(Math.max(0, Math.min(999, number + delta)), down);
+        selectRoute(Math.max(0, Math.min(99_999_999, number + delta)), down);
     }
 
     private void selectRow(int value) {
@@ -1235,8 +1307,6 @@ final class CompilerLayout {
     private void send(LkjWorkspace.Operation op, UUID target, String... values) {
         if (recordRequest.pending()) return;
         localStatus = "";
-        boolean prevCheck = checkPending;
-        boolean prevImport = importSubmitted;
         try {
             if (op == EDIT || op == DELETE || op == UNDO) {
                 if (recordRequest.submit(() -> workspace.action(op, target, values))) {
@@ -1246,12 +1316,8 @@ final class CompilerLayout {
                 }
                 return;
             }
-            if (op == CHECK) checkPending = true;
-            if (op == IMPORT) importSubmitted = true;
             workspace.action(op, target, values);
         } catch (IllegalArgumentException invalid) {
-            checkPending = prevCheck;
-            importSubmitted = prevImport;
             localStatus = LkjWorkspace.failureText(invalid).getString();
         }
     }
@@ -1565,12 +1631,14 @@ final class CompilerLayout {
                 .orElse("");
     }
 
-    private static final class ImportDraft {
+    private final class ImportDraft {
+        final long revision = workspace.view.revision();
+        final UUID normal = project().journey(journeyId)
+                .map(j -> j.reverse() ? j.reverseOf() : j.id()).orElse(null);
         String upLine = "", downLine = "", start = "", end = "", up = "", down = "", name = "";
     }
 
     private void beginImport() {
-        importPending = true;
         send(IMPORT_OPTIONS, null);
     }
 
@@ -1784,6 +1852,17 @@ final class CompilerLayout {
         at(panel, error, 24, 444, 940, 24);
         String[] problem = {""};
         paint(error, p -> p.text(problem[0], 0, 0, 0xffb00000));
+        if (draft.normal != null && project().journey(draft.normal).isPresent()) {
+            button(panel, "import_update", I18n.get("screen.kuayue.compiler.update_pair",
+                    project().journey(draft.normal).orElseThrow().number()), 455, 510, 235, 32, () -> {
+                if (draft.up.isBlank() || draft.down.isBlank()) {
+                    problem[0] = I18n.get("screen.kuayue.compiler.select_complete_routes_in_both_directions");
+                    return;
+                }
+                if (recordRequest.submit(() -> workspace.refreshSurvey(draft.normal, draft.revision,
+                        draft.up, draft.down))) dismissDialog();
+            });
+        }
         button(
                 panel,
                 "import_confirm",
@@ -2037,7 +2116,7 @@ final class CompilerLayout {
         paint(hint, p -> p.text(hintText[0], 0, 0, 0xffa06000));
         label(panel, I18n.get("screen.kuayue.compiler.target_journey_number"), 24, 124, BLACK);
         var journeyField = input(panel, "branch_journey", journey[0], 620, 118, 120, 26);
-        journeyField.setTextValidator(text -> text.matches("[0-9]{0,3}"));
+        journeyField.setTextValidator(text -> text.matches("[0-9]{0,8}"));
         label(
                 panel,
                 I18n.get("screen.kuayue.compiler.target_direction_initially_the_current_direction"),
@@ -3094,23 +3173,27 @@ final class CompilerLayout {
     }
 
     void refresh() {
-        if (workspace.view != null && recordRequest.accept(workspace.view.sequence())) {
+        if (workspace.view != null && recordRequest.accept(workspace.completed())) {
             localStatus = "";
             properties.setDisplay(true);
         }
-        String state = status();
-        if (checkPending) {
-            checkPending = false;
-            message(I18n.get("screen.kuayue.compiler.validation_results"), state);
+        if (workspace.view != null) {
+            if (workspace.dismissed()) dialogs.hideResult();
+            if (renderedOperation == workspace.view.sequence()) return;
+            renderedOperation = workspace.view.sequence();
+            dialogs.hideResult();
         }
         boolean failed = workspace.view != null && workspace.view.failed();
         var operation = workspace.view == null ? null : workspace.view.operation();
-        if (failed && !state.equals(lastError)) {
-            lastError = state;
-            message(I18n.get("screen.kuayue.compiler.operation_result"), state);
+        if (!workspace.dismissed() && (failed || operation == CHECK)) {
+            message(I18n.get(failed ? "screen.kuayue.compiler.operation_result"
+                    : "screen.kuayue.compiler.validation_results"), workspace.view.status().getString());
+            dialogs.shareResult(workspace::dismiss);
         }
         if (!failed
                 && (operation == EDIT
+                        || operation == IMPORT
+                        || operation == RENUMBER
                         || operation == BRANCH
                         || operation == DELETE
                         || operation == UNDO)) {
@@ -3124,11 +3207,9 @@ final class CompilerLayout {
                     12,
                     SHADOW);
         }
-        if (importSubmitted) {
-            importSubmitted = false;
-            if (!failed && operation == IMPORT && !project().journeys().isEmpty())
-                selectJourney(project().journeys().getLast().id(), false);
-        }
+        if (!failed && operation == IMPORT && !project().journeys().isEmpty())
+                selectJourney(project().journeys().reversed().stream().filter(j -> !j.reverse())
+                        .findFirst().orElseThrow().id(), false);
         if (project().journeys().isEmpty()) {
             routeId = null;
             journeyId = null;
@@ -3145,7 +3226,7 @@ final class CompilerLayout {
                     12,
                     12,
                     SHADOW);
-        } else if (routeId == null
+        } else if (routeId == null || project().journey(journeyId).map(LkjData.Journey::inactive).orElse(false)
                 || project().routes().stream().noneMatch(r -> r.id().equals(routeId))) {
             if (!project().journeys().isEmpty()) {
                 var journey = project().journey(journeyId).orElse(project().journeys().getFirst());
@@ -3163,9 +3244,9 @@ final class CompilerLayout {
                                 routeField.setValue("" + route, false);
                             });
         }
-        if (importPending) {
-            importPending = false;
-            if (!failed) importDialog(new ImportDraft());
+        if (!failed && operation == IMPORT_OPTIONS && !workspace.dismissed()) {
+            importDialog(new ImportDraft());
+            dialogs.shareResult(workspace::dismiss);
         }
         table.offset(table.offset());
     }

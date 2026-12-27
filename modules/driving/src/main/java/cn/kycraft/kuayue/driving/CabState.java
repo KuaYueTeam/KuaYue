@@ -7,6 +7,7 @@ public final class CabState {
     public final DeviceInventory devices = new DeviceInventory(LAYOUT);
     public int power, direction = 1, brakeI, brakeD;
     public boolean engaged;
+    final CabPresentation.Desk desk = new CabPresentation.Desk();
 
     public boolean control(int handle, int value) {
         if (handle < 0 || handle > 3 || value < 0 || value > (handle == 1 ? 2 : 8)) return false;

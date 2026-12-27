@@ -64,8 +64,8 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
     private int layoutWidth = -1;
     private int layoutHeight = -1;
     private boolean maximized;
-    private float restoreX;
-    private float restoreY;
+    private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private double dragOffsetX;
     private double dragOffsetY;
     private float pointerX;
@@ -116,14 +116,8 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
         originY = Math.round((height - H * scale) / 2);
         if (os != null) {
             var viewport = KuaYueDesktop.viewport(width, height);
-            scale = viewport.appScale();
-            originX = viewport.appX();
-            originY = viewport.appY();
-            originX += 18 * viewport.scale();
-            if (maximized) {
-                maximized = false;
-                toggleMaximized();
-            }
+            bounds.layout(viewport, 18, 0);
+            geometryChanged();
         }
     }
 
@@ -540,21 +534,18 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
         return true;
     }
 
+    @Override public void geometryChanged() {
+        if (!bounds.ready()) return;
+        maximized = bounds.maximized();
+        originX = bounds.x();
+        originY = bounds.y();
+        scale = bounds.scaleY();
+        maximizedScaleX = bounds.scaleX();
+    }
+
     private void toggleMaximized() {
-        var viewport = KuaYueDesktop.viewport(width, height);
-        if (maximized) {
-            scale = viewport.appScale();
-            originX = viewport.clampAppX(restoreX, 3, W - 6);
-            originY = viewport.clampAppY(restoreY, 3);
-        } else {
-            restoreX = originX;
-            restoreY = originY;
-            scale = viewport.maximizedScale();
-            maximizedScaleX = viewport.scale();
-            originX = viewport.x();
-            originY = viewport.y();
-        }
-        maximized = !maximized;
+        bounds.toggleMaximized();
+        geometryChanged();
     }
 
     private boolean beginWindowDrag(double mouseX, double mouseY) {
@@ -574,6 +565,7 @@ final class TicketRefundScreen extends ModularUIScreen implements KuaYueOsSessio
         var viewport = KuaYueDesktop.viewport(width, height);
         originX = viewport.clampAppX(mouseX - dragOffsetX, 3, W - 6);
         originY = viewport.clampAppY(mouseY - dragOffsetY, 3);
+        bounds.remember(originX, originY);
         return true;
     }
 

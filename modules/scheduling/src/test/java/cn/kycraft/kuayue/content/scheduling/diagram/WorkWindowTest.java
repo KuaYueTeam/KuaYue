@@ -89,7 +89,7 @@ class WorkWindowTest {
 
     private static boolean hasWindow(Result r, LocalDate date) {
         var run = r.departures(0, date).getFirst();
-        assertEquals(0, Math.floorMod(run.calls().getFirst().departure(), DAY));
+        assertEquals(0, Math.floorMod(run.calls().getFirst().departure(), DAY_SECONDS));
         return r.forDate(date).conflicts().stream()
                 .anyMatch(
                         c ->
@@ -101,7 +101,7 @@ class WorkWindowTest {
     @Test
     void overnightWorkIncludesCalendarExceptionsAndThePreviousPage() {
         var repeat = new Fixed(7, 1 << 2, Map.of(38, true, 44, false));
-        var w = new WorkWindow(0, 2, BOTH, DAY - 60, new Interval(120), 0, List.of(0), repeat);
+        var w = new WorkWindow(0, 2, BOTH, DAY_SECONDS - 60, new Interval(120), 0, List.of(0), repeat);
         var train = request(0, false, 0).withFixed(new Fixed(1, 0, Map.of()));
         var r = plan(train, w);
         var base = LocalDate.parse(DATE);
@@ -119,7 +119,7 @@ class WorkWindowTest {
 
     @Test
     void specificWorkOnLaterPageDoesNotRepeatOrChangeTheFirstPage() {
-        var w = new WorkWindow(0, 1, BOTH, DAY - 10, new Interval(30), 31, List.of(1), null);
+        var w = new WorkWindow(0, 1, BOTH, DAY_SECONDS - 10, new Interval(30), 31, List.of(1), null);
         var r = plan(request(0, false, 0).withFixed(new Fixed(1, 0, Map.of())), w);
         assertTrue(TrainDiagram.from(r).closures().isEmpty());
         for (int day : List.of(2, 32, 33, 34, 64)) {
@@ -136,9 +136,9 @@ class WorkWindowTest {
 
     @Test
     void checkedBeforeSchedulingEvenWithAnEmptyDiagram() {
-        assertThrows(IllegalArgumentException.class, () -> down(DAY, 1));
+        assertThrows(IllegalArgumentException.class, () -> down(DAY_SECONDS, 1));
         assertThrows(IllegalArgumentException.class, () -> down(0, 0));
-        assertThrows(IllegalArgumentException.class, () -> down(0, DAY + 1));
+        assertThrows(IllegalArgumentException.class, () -> down(0, DAY_SECONDS + 1));
         var invalid = new WorkWindow(0, 3, BOTH, 0, new Interval(1), 0, List.of(0), null);
         assertThrows(
                 IllegalArgumentException.class,
@@ -147,7 +147,7 @@ class WorkWindowTest {
                                 "test", line(), new Job(DATE, RULES, List.of(), List.of(invalid))));
         var full =
                 new WorkWindow(
-                        0, 1, DOWN, 0, new Interval(DAY), 0, List.of(0), new Fixed(1, 0, Map.of()));
+                        0, 1, DOWN, 0, new Interval(DAY_SECONDS), 0, List.of(0), new Fixed(1, 0, Map.of()));
         var blocked = plan(request(0, false, 0), full);
         assertEquals(1, blocked.conflicts().size());
         assertEquals(0, blocked.runs().getFirst().calls().getFirst().departure());

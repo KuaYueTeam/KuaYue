@@ -94,7 +94,7 @@ public final class WireLocatorRenderer {
                     g.fill(x, top, x + width, top + 15, (color & 0xffffff) | 0x33000000);
                     g.fill(x, top, x + 2, top + 15, color);
                 }
-                String mode = !peer.loaded() ? "未加载" : peer.manual() ? "信号线" : "相邻自动";
+                String mode = !activeLoaded(peer) ? "未核实" : peer.manual() ? "信号线" : "相邻自动";
                 g.drawString(
                         font,
                         fit(font, peer.name(), width - 56),
@@ -140,7 +140,7 @@ public final class WireLocatorRenderer {
         }
         for (var peer : peers) if (peer != active) marker(g, bearing(peer), mid, y, MUTED, 1);
         marker(g, b, mid, y, color, 3);
-        String suffix = "   " + distance(b) + (activeLoaded(active) ? "" : "  未加载");
+        String suffix = "   " + distance(b) + (activeLoaded(active) ? "" : "  未核实");
         String prefix = pinned ? "已锁定  " : "";
         String info =
                 prefix

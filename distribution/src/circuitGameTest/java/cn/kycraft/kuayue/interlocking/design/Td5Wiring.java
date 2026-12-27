@@ -19,6 +19,7 @@ public final class Td5Wiring {
                 List.of(),
                 Set.of(),
                 java.util.Map.of(),
-                java.util.Map.of());
+                java.util.Map.of(),
+                new StationClearance(project));
     }
 }

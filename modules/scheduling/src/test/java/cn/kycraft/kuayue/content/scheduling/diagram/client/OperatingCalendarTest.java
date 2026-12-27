@@ -115,4 +115,38 @@ class OperatingCalendarTest {
         assertTrue(calendar.suspendedDays().isEmpty());
         assertEquals(List.of(6), calendar.dates());
     }
+
+    @org.junit.jupiter.api.Test
+    void oneExtraDayBeforeAnchorDoesNotRebaseThePattern() {
+        var calendar = new OperatingCalendar(java.time.LocalDate.of(2026, 12, 24), java.util.List.of(5),
+                new cn.kycraft.kuayue.content.scheduling.diagram.Timetable.Fixed(3, 0, java.util.Map.of()), 0);
+        calendar.toggle(4);
+        assertTrue(calendar.active(4));
+        assertTrue(calendar.active(5));
+        assertFalse(calendar.active(7));
+        assertTrue(calendar.active(8));
+        calendar.toggle(4);
+        assertFalse(calendar.active(4));
+        assertTrue(calendar.active(8));
+    }
+
+    @Test
+    void fixedScheduleExceptionsAndUnfinishedPeriodFollowTheDesktop() {
+        var start = LocalDate.of(2026, 12, 26);
+        var a = new OperatingCalendar(start, List.of(1, 4));
+        a.permanent();
+        a.fill(3);
+        a.toggle(34);
+        a.toggle(35);
+        a.editInterval("");
+        var tag = new net.minecraft.nbt.CompoundTag();
+        a.presentation(tag, false);
+        var b = new OperatingCalendar(start, List.of(0));
+        b.presentation(tag, true);
+        assertEquals(a.fixed(), b.fixed());
+        assertEquals("", b.intervalText());
+        for (int i = 0; i < 62; i++) assertEquals(a.active(i), b.active(i));
+        b.fill(2);
+        assertNotEquals(a.fixed(), b.fixed());
+    }
 }

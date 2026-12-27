@@ -1,26 +1,26 @@
 package cn.kycraft.kuayue.spi.coupling;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import com.simibubi.create.content.trains.entity.Train;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 
-import java.util.Objects;
 
 public interface TrainCouplingHook {
 
-    TrainCouplingHook NO_OP = new TrainCouplingHook() {};
-
     final class Holder {
-        private static volatile TrainCouplingHook instance = NO_OP;
+        private static final ModuleService<TrainCouplingHook> instance =
+                new ModuleService<>("列车连挂");
 
         private Holder() {}
 
         public static TrainCouplingHook get() {
-            return instance;
+            return instance.require();
         }
 
         public static void set(TrainCouplingHook hook) {
-            instance = Objects.requireNonNull(hook, "hook");
+            instance.bind(hook);
         }
     }
 
@@ -38,6 +38,9 @@ public interface TrainCouplingHook {
     default boolean onTrainCollision(Train train, Train other) {
         return false;
     }
+
+    /** Called on the game thread once Create has successfully disassembled this consist. */
+    default void onDisassembled(Train train) {}
 
     default void onTrainWrite(Train train, CompoundTag tag) {}
 

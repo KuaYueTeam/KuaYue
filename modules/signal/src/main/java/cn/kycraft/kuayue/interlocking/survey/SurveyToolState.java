@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import java.util.*;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -27,9 +29,10 @@ record SurveyToolState(UUID document, Tool tool, Action action, boolean editing,
         return tool == Tool.APPEND ? List.of(Action.FINISH, Action.CANCEL) : List.of(Action.values());
     }
 
-    private static volatile java.util.function.Consumer<SurveyToolState> clientReceiver = m -> {};
+    private static final ModuleService<java.util.function.Consumer<SurveyToolState>> clientReceiver =
+            new ModuleService<>("测绘仪读数");
     static void setClientReceiver(java.util.function.Consumer<SurveyToolState> receiver) {
-        clientReceiver = receiver == null ? m -> {} : receiver;
+        clientReceiver.bind(receiver);
     }
     static final Type<SurveyToolState> TYPE = new Type<>(ResourceLocation.parse("kuayue:survey_tools"));
     public Type<SurveyToolState> type() { return TYPE; }
@@ -51,7 +54,7 @@ record SurveyToolState(UUID document, Tool tool, Action action, boolean editing,
                         buf.readUtf(),
                         buf.readBoolean() ? buf.readUUID() : null,
                         buf.readUtf()))));
-        registrar.playToClient(TYPE, codec, (m,c) -> clientReceiver.accept(m));
+        registrar.playToClient(TYPE, codec, (m,c) -> clientReceiver.require().accept(m));
     }
     void send(ServerPlayer player) { PacketDistributor.sendToPlayer(player, this); }
 }

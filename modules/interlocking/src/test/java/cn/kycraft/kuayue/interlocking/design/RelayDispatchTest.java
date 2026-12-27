@@ -63,21 +63,28 @@ class RelayDispatchTest {
         sim.endpoints.put(s, 0);
         sim.input(s, "U", Value.ON);
         sim.input(s, "L", Value.OFF);
-        RelayField.feedbackIndicator(sim, s, levels);
+        var feed = plant.field.core.feeds.computeIfAbsent(s, k -> new LampFeed());
+        var fault = cn.kycraft.kuayue.interlocking.signal.Filaments.Fault.NORMAL;
+        feed.step(RouteIndicator.lens(1), 1, 0, true, false, fault);
+        InterlockingField.writeIndicatorFeedback(feed, (pin, value) -> sim.input(s, pin, value));
         sim.tick(1);
         assertEquals("", sim.fault);
-        assertFalse(sim.panel.containsKey(center));
+        assertFalse(sim.panel(0).containsKey(center));
         // This fixture wires only the indicator. Supply the main head command independently.
         sim.lamps.put(s, Map.of("U", "亮"));
+        // A visual snapshot alone (including a loaded one) cannot prove a signal.
+        assertEquals(DARK, RelayDispatch.sample(plant, s, levels).status());
+        energize(plant, s, "U");
         var pending = RelayDispatch.sample(plant, s, levels);
         assertEquals(PENDING, pending.status());
         assertEquals("X", pending.selected().orElseThrow().number());
         assertEquals(0, pending.lit());
         levels.put(RouteIndicator.lens(1), 30);
-        RelayField.feedbackIndicator(sim, s, levels);
+        feed.step(RouteIndicator.lens(1), 2, 15, true, false, fault);
+        InterlockingField.writeIndicatorFeedback(feed, (pin, value) -> sim.input(s, pin, value));
         sim.tick(2);
         assertEquals(Value.ON, sim.inputs.get(feedback));
-        assertFalse(sim.panel.containsKey(center));
+        assertFalse(sim.panel(0).containsKey(center));
         sim.lamps.put(s, Map.of("U", "亮", "L", "亮"));
         assertEquals(PENDING, RelayDispatch.sample(plant, s, levels).status());
         assertTrue(RelayDispatch.sample(plant, s, levels).selected().isEmpty());
@@ -96,15 +103,19 @@ class RelayDispatchTest {
         levels.clear();
         levels.put("L", 100);
         levels.put(RouteIndicator.lens(1), 0);
-        RelayField.feedbackIndicator(sim, s, levels);
+        for (int tick = 3; tick <= 7; tick++)
+            feed.step(RouteIndicator.lens(1), tick, 0, false, false, fault);
+        InterlockingField.writeIndicatorFeedback(feed, (pin, value) -> sim.input(s, pin, value));
         sim.tick(4);
         sim.lamps.put(s, Map.of("L", "亮"));
+        energize(plant, s, "L");
         var forward = RelayDispatch.sample(plant, s, levels);
         assertEquals(OPEN, forward.status());
         assertEquals("XF", forward.selected().orElseThrow().number());
         assertEquals(0, forward.lit());
-        assertFalse(sim.panel.containsKey(center));
+        assertFalse(sim.panel(0).containsKey(center));
         sim.lamps.put(s, Map.of("B", "亮"));
+        energize(plant, s, "B");
         assertEquals(SHUNT, RelayDispatch.sample(plant, s, Map.of("B", 100)).status());
         sim.disconnect(s);
         var lost = RelayDispatch.sample(plant, s, levels);
@@ -119,5 +130,13 @@ class RelayDispatchTest {
         var source = g.add(Op.READ, signal, port, 0, 0);
         g.wire(source.id, g.add(Op.RESULT, page.owner(), page.member(), 120, 0), 0);
         p.edits.graphs.put(page.id(), g);
+    }
+
+    private static void energize(RelayPlant plant, String signal, String lamp) {
+        var feed = plant.field.core.feeds.computeIfAbsent(signal, k -> new LampFeed());
+        for (int tick = 0; tick < 7; tick++)
+            for (var id : List.of("U", "L", "B"))
+                feed.step(id, tick, 0, lamp.equals(id), false,
+                        cn.kycraft.kuayue.interlocking.signal.Filaments.Fault.NORMAL);
     }
 }

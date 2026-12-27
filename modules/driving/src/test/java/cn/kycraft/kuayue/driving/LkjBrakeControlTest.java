@@ -161,7 +161,11 @@ class LkjBrakeControlTest {
         var head = curve.pointZero(true);
         assertNotNull(head);
         var limits = LkjBrakeControl.Limits.curve(curve, head, false);
-        assertEquals(head.allowedSpeedKph() - 1, limits.unload());
+        // Synthetic level track, no response time. v² = 2*a*100 m at 1 and 2 m/s².
+        // The LKJ selects the greatest feasible whole km/h. 50 fits, 51 requires 100.35 m.
+        assertEquals(50, limits.service());
+        assertEquals(49, limits.unload());
+        assertEquals(72, limits.emergency(), .01);
         var emergency =
                 new LkjCurve.Route(
                         0,
@@ -196,7 +200,7 @@ class LkjBrakeControlTest {
         assertEquals(75, brake.releaseSpeed());
         assertFalse(brake.releaseAllowed());
         restored.connect(new TrainCircuitSystem(null), rig.security, rig.location);
-        long tick = rig.tick + 100;
+        long tick = rig.tick + 1; // World paused with the train.
         rig.provider.emit(
                 TrainInputEvents.SPEED,
                 new TrainInputEvents.Speed(76 / 3.6, rig.frame, rig.reference, Map.of()),

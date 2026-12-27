@@ -8,7 +8,7 @@ import java.util.List;
 
 /** Calculates the current section exit only. All distances are on the installed journey. */
 final class LkjSignalControl {
-    private LkjCurve.Target stop;
+    private LkjCurve.Target stepOrder;
 
     record Restriction(LkjCurve.Target target, double end) {
         Restriction {
@@ -22,14 +22,14 @@ final class LkjSignalControl {
     List<Restriction> held() {
         var orders = new ArrayList<>(occupied);
         if (approach != null) orders.add(approach);
-        if (stop != null) orders.add(new Restriction(stop, stop.routePositionMeters()));
+        if (stepOrder != null) orders.add(new Restriction(stepOrder, stepOrder.routePositionMeters()));
         return orders;
     }
 
     void restore(List<Restriction> orders, double head) {
         reset();
         for (var order : orders) {
-            if (order.target.id().startsWith("cab/step/")) stop = order.target;
+            if (order.target.id().startsWith("cab/step/")) stepOrder = order.target;
             else if (head >= order.target.routePositionMeters()) occupied.add(order);
             else approach = order;
         }
@@ -39,7 +39,7 @@ final class LkjSignalControl {
     private final List<Restriction> occupied = new ArrayList<>();
 
     void reset() {
-        stop = null;
+        stepOrder = null;
         approach = null;
         occupied.clear();
     }
@@ -65,7 +65,25 @@ final class LkjSignalControl {
                         .min(Comparator.comparingDouble(LkjCurve.Target::speedKph))
                         .orElse(null);
         var current = target(code, runtime, vehicle, context, model);
-        return runtime.targets(current, underTrain);
+        // With a constant brake model, even the worst downhill stop from maximum speed
+        // bounds all targets that can affect the head. Unknown models use the full path.
+        double range = Double.POSITIVE_INFINITY;
+        var brake = vehicle.service();
+        if (brake.deceleration() instanceof LkjVehicleData.DirectBrake direct
+                && direct.bands().size() == 1 && direct.bands().getFirst().deceleration().linear() == 0
+                && direct.bands().getFirst().deceleration().quadratic() == 0
+                && brake.responseTime() instanceof LkjVehicleData.PolynomialResponse response
+                && response.seconds().equals(new LkjVehicleData.Polynomial(0, 0, 0))) {
+            double worst = 0;
+            for (var segment : runtime.grades().segments())
+                worst = Math.min(worst, model.contribution(segment.uphillGradePermille()));
+            double a = direct.bands().getFirst().deceleration().constant()
+                    * brake.correction().applyAsDouble(context) + worst;
+            double v = vehicle.maximumSpeedKph() / 3.6;
+            if (a > 0) range = Math.max(4000, LkjConfig.previewDistanceMeters()
+                    + v * v / (2 * a) + context.additionalDistanceMeters());
+        }
+        return runtime.targets(current, underTrain, range);
     }
 
     private LkjCurve.Target target(
@@ -76,13 +94,13 @@ final class LkjSignalControl {
             TrainGradeModel model) {
         double head = runtime.position();
         if (code == LkjCabSignal.NONE || code == LkjCabSignal.B)
-            return approach != null ? approach.target : stop;
+            return approach != null ? approach.target : stepOrder;
         approach = null;
         // Do not move an unpassed stop order to the next signal on code loss or overrun.
-        if (stop != null && code == LkjCabSignal.HU && head >= stop.routePositionMeters())
-            return stop;
-        stop = null;
-        if (code == LkjCabSignal.H) return stop = new LkjCurve.Target("cab/step/H", head, 0, true);
+        if (stepOrder != null && stepOrder.speedKph() == 0 && code == LkjCabSignal.HU && head >= stepOrder.routePositionMeters())
+            return stepOrder;
+        stepOrder = null;
+        if (code == LkjCabSignal.H) return stepOrder = new LkjCurve.Target("cab/step/H", head, 0, true);
         if (code == LkjCabSignal.L || code == LkjCabSignal.LS) return null;
         var signals = runtime.signals();
         int index = 0;
@@ -91,10 +109,10 @@ final class LkjSignalControl {
         if (index == signals.size()) return null;
         var exit = signals.get(index);
         if (code == LkjCabSignal.HU)
-            return stop = new LkjCurve.Target("cab/step/" + exit.id(), exit.at(), 0, true);
+            return stepOrder = new LkjCurve.Target("cab/step/" + exit.id(), exit.at(), 0, true);
 
         if (code == LkjCabSignal.HB)
-            return new LkjCurve.Target(
+            return stepOrder = new LkjCurve.Target(
                     "cab/step/" + exit.id(),
                     exit.at(),
                     Math.min(
@@ -125,7 +143,7 @@ final class LkjSignalControl {
             if (length > 0) {
                 double work =
                         runtime.grades()
-                                .aheadBounded(from, 1, length, model)
+                                .aheadComplete(from, 1, length, model)
                                 .work(0, length)
                                 .orElseThrow();
                 speed =
@@ -140,6 +158,6 @@ final class LkjSignalControl {
             } else speed = Math.min(speed, cap);
             to = from;
         }
-        return new LkjCurve.Target("cab/step/" + exit.id(), exit.at(), speed, true);
+        return stepOrder = new LkjCurve.Target("cab/step/" + exit.id(), exit.at(), speed, true);
     }
 }

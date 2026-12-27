@@ -9,7 +9,7 @@ import cn.kycraft.kuayue.interlocking.design.WireIndex;
 import cn.kycraft.kuayue.storage.DeviceLinkEndpoint;
 import cn.kycraft.kuayue.storage.DeviceLinks;
 import cn.kycraft.kuayue.storage.UsbDrives;
-import cn.kycraft.kuayue.storage.WorkVolume;
+import cn.kycraft.kuayue.interlocking.design.CbiPlanMenu;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -43,7 +43,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
-import java.io.IOException;
+
 import java.util.*;
 
 /**
@@ -134,8 +134,7 @@ public final class CbiEquipment {
             if (UsbDrives.isUsb(stack)) {
                 if (player instanceof ServerPlayer sp
                         && level.getBlockEntity(pos) instanceof CbiInterlockingBlockEntity be) {
-                    String msg = be.loadPlanFromUsb(sp, stack);
-                    sp.displayClientMessage(Component.literal(msg), false);
+                    CbiPlanMenu.open(sp, be, hand);
                 }
                 return ItemInteractionResult.sidedSuccess(level.isClientSide);
             }
@@ -149,9 +148,10 @@ public final class CbiEquipment {
                     && level.getBlockEntity(pos) instanceof CbiInterlockingBlockEntity be) {
                 var plant = be.plant();
                 if (plant == null) {
-                    sp.displayClientMessage(
-                            Component.literal("CBI 联锁机尚未装机，请手持存有 .cbi_plan 的 U 盘右击装载"),
-                            true);
+                    String status = CbiWorld.get(sp.serverLevel()).loadFailure(pos)
+                            .map(reason -> "CBI 联锁机未投用，原装机记录已保留 · " + reason)
+                            .orElse("CBI 联锁机尚未装机，请手持存有 .cbi_plan 的 U 盘右击装载");
+                    sp.displayClientMessage(Component.literal(status), true);
                 } else {
                     sp.displayClientMessage(
                             Component.literal(
@@ -165,7 +165,10 @@ public final class CbiEquipment {
                                             + plant.field.conflict()
                                                     .map(key -> "现场输出冲突 " + CbiField.label(plant.plan, key)
                                                             + (plant.commissioned ? "，请检查接线" : "，检查接线后重新装载计划"))
-                                                    .orElse(plant.hostOnline() ? "在线" : "离线")),
+                                                    .orElseGet(() -> (plant.hostOnline() ? "在线" : "离线")
+                                                            + plant.field.control.duplicate()
+                                                                    .map(key -> " · 重复接线 " + CbiField.label(plant.plan, key))
+                                                                    .orElse(""))),
                             true);
                 }
             }
@@ -179,7 +182,7 @@ public final class CbiEquipment {
                 if (level.getBlockEntity(pos) instanceof CbiInterlockingBlockEntity be) {
                     DeviceLinks.unlinkAll(level, pos, be.linkedPositions());
                 }
-                WireIndex.update(server, pos, Set.of());
+                WireIndex.removeHost(server, pos);
                 CbiWorld.get(server).removeAt(pos);
             }
             super.onRemove(state, level, pos, next, moved);
@@ -189,8 +192,7 @@ public final class CbiEquipment {
     public static final class CbiInterlockingBlockEntity extends BlockEntity
             implements DeviceLinkEndpoint, InterlockingHostEndpoint {
         private final Set<BlockPos> linkedDevices = new LinkedHashSet<>();
-        private final Set<BlockPos> linkedFrames = new LinkedHashSet<>();
-        private int usbPlanIndex;
+
 
         public CbiInterlockingBlockEntity(BlockPos pos, BlockState state) {
             super(BLOCK_ENTITY_TYPE, pos, state);
@@ -201,94 +203,70 @@ public final class CbiEquipment {
             return CbiWorld.get(server).plantAt(worldPosition);
         }
 
-        /** Loads (or cycles through) {@code cbi_plans/*.cbi_plan} files from a USB drive VFS. */
-        public String loadPlanFromUsb(ServerPlayer player, ItemStack usbStack) {
-            var server = player.getServer();
-            if (server == null || !(level instanceof ServerLevel serverLevel)) {
-                return "无法访问服务端存储";
-            }
-            try {
-                WorkVolume volume = UsbDrives.open(server, usbStack);
-                var files = CbiPlanCodec.listInVolume(volume);
-                if (files.isEmpty()) {
-                    return "U 盘未找到 cbi_plans/*.cbi_plan 联锁计划文件";
-                }
-                int idx = Math.floorMod(usbPlanIndex, files.size());
-                String selected = files.get(idx);
-                CbiPlan plan = CbiPlanCodec.readFromVolume(volume, selected);
-                CbiWorld.get(serverLevel).install(serverLevel, worldPosition, plan);
-                usbPlanIndex = (idx + 1) % files.size();
-                // Automatic neighbours are live contacts, not manually installed wires.
-                setChanged();
-                String prefix = files.size() > 1 ? "[" + (idx + 1) + "/" + files.size() + "] " : "";
-                return prefix
-                        + "已装载 CBI 联锁计划: "
-                        + plan.stationName()
-                        + " | 进路 "
-                        + plan.table().routes().size()
-                        + " 条 | 端口 "
-                        + plan.portBindings().size()
-                        + " 个 | 文件 "
-                        + selected;
-            } catch (IOException | RuntimeException ex) {
-                return "装载 CBI 计划失败: " + ex.getMessage();
-            }
+        public String installPlan(CbiPlan plan, String selected) {
+            if (!(level instanceof ServerLevel serverLevel)) throw new IllegalStateException("联锁机已断开");
+            var installed = CbiWorld.get(serverLevel).install(serverLevel, worldPosition, plan);
+            setChanged();
+            return "已装载 CBI 联锁计划 " + plan.stationName()
+                    + " | 进路 " + plan.table().routes().size()
+                    + " 条 | 端口 " + plan.portBindings().size() + " 个 | 文件 " + selected
+                    + installed.field.control.duplicate()
+                            .map(key -> " · 重复接线 " + CbiField.label(plan, key)).orElse("");
         }
 
         @Override
         public void onLoad() {
             super.onLoad();
-            if (level instanceof ServerLevel server) WireIndex.update(server, worldPosition, linkedFrames);
+            publishLinks();
+        }
+
+        private void publishLinks() {
+            if (level instanceof ServerLevel server) {
+                var id = WireIndex.registerHost(server, this);
+                cn.kycraft.kuayue.storage.StationLinks.get(server).put(worldPosition,
+                        new cn.kycraft.kuayue.storage.StationLinks.Node(id, linkRole(), linkedDevices, null, false, 0));
+            }
         }
 
         /** Explicit wire ends. Adjacent frames are discovered separately, even without a plan. */
         public Set<BlockPos> wiredFrames() {
-            return Collections.unmodifiableSet(linkedFrames);
+            return level instanceof ServerLevel server ? WireIndex.wired(server, worldPosition) : Set.of();
         }
 
         /** Toggle a manual frame wire and keep the installed plan and reverse lookup in sync. */
         public boolean linkFrame(BlockPos framePos) {
             if (!(level instanceof ServerLevel serverLevel)
                     || !isDistributionFrame(serverLevel, framePos)) return false;
+            publishLinks();
+            WireIndex.ensureFrame(serverLevel, framePos);
             BlockPos imm = framePos.immutable();
+            var linkedFrames = new LinkedHashSet<>(wiredFrames());
             boolean added = linkedFrames.add(imm);
             if (!added) linkedFrames.remove(imm);
-            updateFrames(serverLevel);
+            updateFrames(serverLevel, linkedFrames);
             return added;
         }
 
         /** Remove a wire whose frame has been dismantled without touching neighbouring contacts. */
         public void forgetFrame(BlockPos pos) {
-            if (level instanceof ServerLevel server && linkedFrames.remove(pos)) updateFrames(server);
+            var remaining = new LinkedHashSet<>(wiredFrames());
+            if (level instanceof ServerLevel server && remaining.remove(pos)) updateFrames(server, remaining);
         }
 
-        private void updateFrames(ServerLevel server) {
+        private void updateFrames(ServerLevel server, Set<BlockPos> linkedFrames) {
+            WireIndex.update(server, worldPosition, linkedFrames);
             var plant = plant();
             if (plant != null && !hasActiveFrame(server)) plant.setFieldConnected(false);
-            WireIndex.update(server, worldPosition, linkedFrames);
             setChanged();
         }
 
-        /** Present manual and automatic frame contacts, excluding broken or unloaded blocks. */
+        /** Both manual and horizontal frame contacts survive a sleeping chunk. */
         public Set<BlockPos> activeFrames() {
-            var result = new LinkedHashSet<BlockPos>();
-            for (var pos : linkedFrames) if (isDistributionFrame(level,pos)) result.add(pos);
-            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                var pos = worldPosition.relative(dir);
-                if (isDistributionFrame(level,pos)) result.add(pos);
-            }
-            return result;
+            return level instanceof ServerLevel server ? WireIndex.frames(server, worldPosition) : Set.of();
         }
 
         public boolean hasActiveFrame(ServerLevel serverLevel) {
-            if (serverLevel == null) return false;
-            for (var framePos : linkedFrames) {
-                if (isDistributionFrame(serverLevel, framePos)) return true;
-            }
-            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                if (isDistributionFrame(serverLevel, worldPosition.relative(dir))) return true;
-            }
-            return false;
+            return serverLevel != null && !WireIndex.frames(serverLevel, worldPosition).isEmpty();
         }
 
         public static boolean isDistributionFrame(Level level, BlockPos pos) {
@@ -321,6 +299,7 @@ public final class CbiEquipment {
             BlockPos imm = otherPos.immutable();
             boolean created = linkedDevices.add(imm);
             if (!created) linkedDevices.remove(imm);
+            publishLinks();
             setChanged();
             return created;
         }
@@ -328,6 +307,7 @@ public final class CbiEquipment {
         @Override
         public void unlink(BlockPos otherPos) {
             if (otherPos != null && linkedDevices.remove(otherPos)) {
+                publishLinks();
                 setChanged();
             }
         }
@@ -426,6 +406,18 @@ public final class CbiEquipment {
         }
 
         @Override
+        public ActionResult pollRouteResult(UUID desk) {
+            var p = plant();
+            return p == null ? null : p.pollRouteResult(desk);
+        }
+
+        @Override
+        public void discardRouteResult(UUID desk) {
+            var p = plant();
+            if (p != null) p.discardRouteResult(desk);
+        }
+
+        @Override
         public void clientDisconnected(UUID clientSourceId) {
             var p = plant();
             if (p != null) p.clientDisconnected(clientSourceId);
@@ -434,21 +426,15 @@ public final class CbiEquipment {
         @Override
         protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registry) {
             super.saveAdditional(tag, registry);
-            tag.putInt("UsbIndex", usbPlanIndex);
             tag.putLongArray(
                     "LinkedDevices", linkedDevices.stream().mapToLong(BlockPos::asLong).toArray());
-            tag.putLongArray(
-                    "LinkedFrames", linkedFrames.stream().mapToLong(BlockPos::asLong).toArray());
         }
 
         @Override
         protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registry) {
             super.loadAdditional(tag, registry);
-            usbPlanIndex = tag.getInt("UsbIndex");
             linkedDevices.clear();
             for (long raw : tag.getLongArray("LinkedDevices")) linkedDevices.add(BlockPos.of(raw));
-            linkedFrames.clear();
-            for (long raw : tag.getLongArray("LinkedFrames")) linkedFrames.add(BlockPos.of(raw));
         }
     }
 }

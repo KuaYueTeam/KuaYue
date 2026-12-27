@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
 
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.signal.*;
 import cn.kycraft.kuayue.interlocking.signal.circuit.*;
 import cn.kycraft.kuayue.interlocking.signal.turnout.*;
@@ -39,9 +40,11 @@ final class RelayField {
                 default -> {}
             }
         }
-        for (var section : p.indications.sections()) {
-            if (section.lockedPage() != null || section.unlockingPage() != null)
-                protectedSections.add(section.sectionId());
+        // The Q circuit owns the section even without a console, a status page or a code output.
+        for (var page : p.coils.keySet()) {
+            if (!page.member().equals("@SJ") && !page.member().equals("@QJJ")) continue;
+            var section = p.host(page.owner());
+            if (p.terminals.contains(section)) protectedSections.add(section);
         }
     }
 
@@ -95,7 +98,7 @@ final class RelayField {
         var local = channel.local();
         if (local == null) return FieldControl.blockDrive(channel);
         if (local.terminalId().toString().equals(write.terminalDevice())) return write.terminalDevice();
-        if (LinePorts.JG_PORTS.contains(local.port()) || LinePorts.LQ_PORTS.contains(local.port()))
+        if (LinePorts.intervalOutput(local.port()))
             return local.terminalId() + "/" + local.port();
         return null;
     }
@@ -104,6 +107,7 @@ final class RelayField {
         rescan = false;
         if (control.conflict().isPresent()) {
             plant.dropFieldCommands();
+            sim.interruptPickup();
             core.brightness.clear();
             for (String key : List.copyOf(bound.keySet())) core.reset(key);
             for (String key : plant.bindings.keySet()) {
@@ -116,8 +120,7 @@ final class RelayField {
             sim.outputs.clear();
             sim.selections.clear();
             sim.departures.clear();
-            sim.panel.clear();
-            sim.ringing.clear();
+            sim.clearPanels();
             sim.up.clear();
             sim.wake();
             plant.refresh = true;
@@ -155,21 +158,8 @@ final class RelayField {
         core.clear(key);
     }
 
-    private void sampleSignal(
-            String key, ConfiguredSignal signal, long now, boolean wired, boolean updateLamps) {
-        if (!control.canWrite(key, signal)) {
-            // A feedback-only signal has no lamp authority. Unknown input is safer than
-            // presenting another machine's display as proof of this machine's route.
-            sim.clearOwnerInputs(key);
-            return;
-        }
-        if (!updateLamps) {
-            if (wired) {
-                core.restoreSignalSnapshot(
-                        key, p.schemas.get(key), (k, v) -> sim.input(key, k, v));
-            }
-            return;
-        }
+    private void driveSignal(String key, ConfiguredSignal signal, long now, boolean wired) {
+        if (!control.canWrite(key, signal)) return;
         int count = sim.plan.indicators.getOrDefault(key, List.of()).size();
         int selected = wired ? sim.selections.getOrDefault(key, 0) : 0;
         var command = wired ? sim.lamps.getOrDefault(key, Map.of()) : Map.<String, String>of();
@@ -184,56 +174,44 @@ final class RelayField {
                 count,
                 selected,
                 (k, v) -> sim.input(key, k, v));
+        control.publishDetector(key, signal, core.feeds.get(key));
         lightChanged = core.lightChanged;
     }
 
-    boolean proved(String key, String lens, int level) {
-        return core.proved(key, lens, level);
+    boolean proved(String key, String lens) {
+        return core.proved(key, lens);
     }
 
     Map<String, Integer> signalLevels(String key) {
         return core.signalLevels(key);
     }
 
-    static void feedbackIndicator(RelayRuntime sim, String key, Map<String, Integer> levels) {
-        InterlockingField.writeIndicatorFeedback(levels, (k, v) -> sim.input(key, k, v));
-    }
-
-    static boolean stepIndicator(Map<String, Integer> levels, int count, int selected) {
-        return InterlockingField.stepIndicator(levels, count, selected);
-    }
-
-    static boolean stepIndicator(
-            Map<String, Integer> levels, int count, int selected, Filaments faults) {
-        return InterlockingField.stepIndicator(levels, count, selected, faults);
-    }
-
-    void sample(long now) {
-        sample(now, true);
-    }
-
-    void sampleSignals(long now) {
-        bound.forEach(
-                (key, endpoint) -> {
-                    if (endpoint instanceof ConfiguredSignal s) {
-                        core.changing.add(key);
-                        sampleSignal(key, s, now, sim.endpoints.containsKey(key), true);
-                    }
-                });
+    /** Advance each head once, using this tick's settled relay command. Contacts feed the next solve. */
+    void driveSignals(long now) {
+        bound.forEach((key, endpoint) -> {
+            if (endpoint instanceof ConfiguredSignal signal)
+                driveSignal(key, signal, now, sim.endpoints.containsKey(key));
+        });
     }
 
     private boolean configurationMatches(String key, ConfiguredSignal signal) {
         var site = p.sites.get(key);
         var gate = site == null ? null : site.gate();
-        return gate == null
+        return signal.installationValid() && (gate == null
                 || gate.configuration() == null
-                || gate.configuration().equals(signal.configuration());
+                || gate.configuration().sameInstallation(signal.configuration()));
     }
 
-    void sample(long now, boolean updateLamps) {
+    void sample(boolean restoring) {
         lightChanged = false;
         core.lightChanged = false;
         List<String> mismatchedSignals = null;
+        for (String key : missing) {
+            var site = p.sites.get(key);
+            if (site != null && site.device().kind() == InterlockingPlan.Kind.TRACK
+                    && sim.endpoints.containsKey(key))
+                InterlockingField.readTrackFeedback(null, (pin, value) -> sim.input(key, pin, value));
+        }
         for (var entry : bound.entrySet()) {
             String key = entry.getKey();
             Object endpoint = entry.getValue();
@@ -252,7 +230,26 @@ final class RelayField {
                     mismatchedSignals.add(key);
                     continue;
                 }
-                sampleSignal(key, s, now, wired, updateLamps);
+                if (!control.canWrite(key, s)) {
+                    var feed = control.detector(s);
+                    if (!wired || feed == null || !s.installationValid()) sim.clearOwnerInputs(key);
+                    else {
+                        var live = feed.provedLamps();
+                        live.removeIf(lens -> !p.schemas.get(key).lamps().contains(lens) || !s.filaments.get(lens).available());
+                        p.schemas.get(key).provedAspect(live, feed.flashingYellow(), feed.requestedAspect())
+                                .forEach((pin, state) -> sim.input(key, pin, Value.of(state)));
+                        InterlockingField.writeIndicatorFeedback(feed, (pin, state) -> sim.input(key, pin, state));
+                    }
+                } else if (wired && restoring) {
+                    core.restoreSignalSnapshot(key, p.schemas.get(key), (k, v) -> sim.input(key, k, v));
+                    sim.input(key, "主灯丝断丝", Value.OFF);
+                } else if (wired) {
+                    boolean broken = InterlockingField.mainFilamentBroken(s,
+                            sim.lamps.getOrDefault(key, Map.of()),
+                            sim.plan.indicators.getOrDefault(key, List.of()).size(),
+                            sim.selections.getOrDefault(key, 0));
+                    sim.input(key, "主灯丝断丝", Value.of(broken));
+                }
             }
             if (!wired) {
                 if (endpoint instanceof LogicalTurnout.Drive t && control.canWrite(key, t))
@@ -260,16 +257,12 @@ final class RelayField {
                 continue;
             }
             if (endpoint instanceof TrackCircuitSegment t) {
-                boolean occupied = InterlockingField.readTrackOccupied(t);
-                sim.input(key, "占用", Value.of(occupied));
-                sim.input(key, "空闲", Value.of(!occupied));
-                sim.input(key, "接收有效", Value.ON);
-                sim.input(key, "有效", Value.ON);
+                InterlockingField.readTrackFeedback(t, (pin, value) -> sim.input(key, pin, value));
             }
             if (endpoint instanceof LogicalTurnout.Drive t) {
                 boolean flip = p.sites.get(key).inverted();
-                InterlockingField.readPointFeedback(
-                        t, flip, (pin, state) -> sim.input(key, pin, Value.of(state)));
+                InterlockingField.readPointFeedback(t, flip)
+                        .feedback((pin, state) -> sim.input(key, pin, Value.of(state)));
             }
         }
         if (mismatchedSignals != null) {
@@ -284,10 +277,6 @@ final class RelayField {
                 lightChanged = true;
             }
         }
-    }
-
-    static String swap(String pin) {
-        return InterlockingField.swap(pin);
     }
 
     static int command(InterlockingProject p, String key, int mask) {

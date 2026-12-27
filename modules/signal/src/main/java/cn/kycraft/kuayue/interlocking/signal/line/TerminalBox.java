@@ -7,6 +7,7 @@ import cn.kycraft.kuayue.interlocking.signal.line.TerminalLines.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -36,7 +37,6 @@ public final class TerminalBox extends Block {
                         instanceof TerminalBox)) return;
         var s = event.getItemStack();
         if (s.isEmpty() || s.getItem() instanceof Module
-                || s.is(Items.REDSTONE_TORCH)
                 || com.simibubi.create.AllItems.WRENCH.isIn(s))
             event.setUseBlock(net.neoforged.neoforge.common.util.TriState.TRUE);
     }
@@ -128,7 +128,7 @@ public final class TerminalBox extends Block {
                 ItemStack stack, TooltipContext ctx, List<Component> lines, TooltipFlag flag) {
             lines.add(Component.literal("选进站机 → 可选计轴头 → 放置或点已有箱"));
             lines.add(Component.literal("空手右击查看切排，潜行空手右击填写本排方向名称。"));
-            lines.add(Component.literal("持模块插入，潜行使用备用槽。扳手拆排，红石火把确认区间无车。"));
+            lines.add(Component.literal("空手选排，潜行操作备用槽。计轴复零请在盘面确认。"));
         }
 
         @Override
@@ -213,7 +213,12 @@ public final class TerminalBox extends Block {
         }
     }
 
-    private final Map<Player, UUID> selected = new WeakHashMap<>();
+    private record Selection(UUID row, long revision) {}
+    private final Map<Player, Map<GlobalPos, Selection>> selected = new WeakHashMap<>();
+
+    private static Selection selection(Row row) {
+        return new Selection(row.id(), row.change());
+    }
 
     private void action(ServerLevel server, BlockPos pos, Player p, ItemStack stack) {
         var db = TerminalLines.get(server);
@@ -222,33 +227,28 @@ public final class TerminalBox extends Block {
             tell(p, "请手持端子箱选进站机后点此箱");
             return;
         }
-        var r =
-                rows.stream()
-                        .filter(a -> a.id().equals(selected.get(p)))
-                        .findFirst()
-                        .orElse(rows.getFirst());
+        var box = GlobalPos.of(server.dimension(), pos.immutable());
+        var choices = selected.computeIfAbsent(p, ignored -> new HashMap<>());
+        var last = choices.get(box);
+        var r = rows.stream().filter(a -> selection(a).equals(last)).findFirst().orElse(null);
         boolean spare = p.isShiftKeyDown();
+        if (r == null) {
+            if ((spare || !stack.isEmpty()) && (last != null || rows.size() > 1)) {
+                tell(p, "请先空手右键重新选择端子排");
+                return;
+            }
+            r = rows.getFirst();
+        } else if (stack.isEmpty() && !spare) {
+            r = rows.get((rows.indexOf(r) + 1) % rows.size());
+        }
         var current = spare ? r.spare : r.card;
         if (!p.mayBuild() || !server.mayInteract(p, pos)) return;
         if (stack.isEmpty() && spare) {
-            selected.put(p, r.id());
+            choices.put(box, selection(r));
             if (p instanceof net.minecraft.server.level.ServerPlayer player) TerminalLabels.open(player, r);
             return;
         }
-        if (stack.isEmpty()) {
-            if (selected.get(p) != null && selected.get(p).equals(r.id()))
-                r = rows.get((rows.indexOf(r) + 1) % rows.size());
-        } else if (stack.is(Items.REDSTONE_TORCH)) {
-            if (!spare) {
-                tell(p, "核实无车后潜行持火把确认。确认后在控制盘按 FLA");
-                return;
-            }
-            if (!db.confirm(r, server.getGameTime())) {
-                tell(p, "计轴、线路或无车检查失败，未确认");
-                return;
-            }
-            tell(p, "已确认区间无车，10 秒内按 FLA 发起双柜复零");
-        } else if (com.simibubi.create.AllItems.WRENCH.isIn(stack)) {
+        if (com.simibubi.create.AllItems.WRENCH.isIn(stack)) {
             if (current != null) {
                 give(p, Module.item(current));
                 if (spare) r.spare = null;
@@ -256,6 +256,7 @@ public final class TerminalBox extends Block {
                 if (spare) db.setDirty();
                 else db.changed(r);
             } else if (spare && r.card == null) {
+                choices.put(box, selection(r));
                 db.remove(r);
                 tell(p, "已拆除端子排");
                 return;
@@ -277,7 +278,7 @@ public final class TerminalBox extends Block {
             if (spare) db.setDirty();
             else db.changed(r);
         }
-        selected.put(p, r.id());
+        choices.put(box, selection(r));
         tell(
                 p,
                 (rows.indexOf(r) + 1)

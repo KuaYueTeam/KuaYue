@@ -28,6 +28,12 @@ import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -49,24 +55,194 @@ public final class QingheTurnoutGameTest {
     private final Vec3 east = new Vec3(1, 0, 0), up = new Vec3(0, 1, 0);
 
     @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void onlyServerThreadOwnsRailwayStore(GameTestHelper helper) throws Exception {
+        var manager = cn.kycraft.lattice.Lattice.getBean(
+                cn.kycraft.lattice.create.content.train.graph.RailwayManager.class);
+        var data = manager.getData();
+        var source = new TrackGraph();
+        var target = new TrackGraph();
+        var detached = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            source.transferAll(target);
+            try {
+                manager.getData();
+                return false;
+            } catch (IllegalStateException expected) {
+                return true;
+            }
+        });
+        check(detached.get(5, java.util.concurrent.TimeUnit.SECONDS), "非服务器线程读到存档");
+        check(!data.extraData.containsKey(source.id) && !data.extraData.containsKey(target.id),
+                "非服务器图写入了存档");
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 600)
     public static void qingheReceive(GameTestHelper helper) {
-        exercise(helper, false);
+        exercise(helper, Scenario.RECEIVE);
     }
 
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 600)
     public static void qingheDisconnected(GameTestHelper helper) {
-        exercise(helper, true);
+        exercise(helper, Scenario.DISCONNECTED);
     }
 
-    private static void exercise(GameTestHelper helper, boolean disconnected) {
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 600)
+    public static void qingheDoubleYellowLoss(GameTestHelper helper) {
+        exercise(helper, Scenario.SECOND_YELLOW);
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(batch = "relay_drawing", templateNamespace = "kuayue", template = "circuit_probe",
+            timeoutTicks = 240)
+    public static void fieldTesterReadsOnlyTheClickedMachine(GameTestHelper helper) throws Exception {
+        var level = helper.getLevel();
+        var program = Station6502.generate(station(),
+                TemplateLibrary.builtin(level.getServer().getResourceManager()).values()).project();
+        var plan = new RelayPlan(program);
+        var world = RelayWorld.get(level);
+        var here = new RelayPlant(UUID.randomUUID(), "现场甲", "minecraft:overworld", plan);
+        var other = new RelayPlant(UUID.randomUUID(), "图纸乙", "minecraft:overworld", plan);
+        world.plants.put(here.id, here);
+        world.plants.put(other.id, other);
+        var pos = helper.absolutePos(new BlockPos(1, 1, 1));
+        var player = cn.kycraft.kuayue.GameTestPlayers.player(helper, "tester", pos.south());
+        var hand = InteractionHand.MAIN_HAND;
+        var paper = new ItemStack(RelayEquipment.indoor);
+        CustomData.update(DataComponents.CUSTOM_DATA, paper, tag -> tag.putUUID("Station", other.id));
+        var meter = BuiltInRegistries.ITEM.get(ResourceLocation.parse("kuayue:vehicle_tester")).getDefaultInstance();
+        var rack = RelayEquipment.blocks.get(Kind.RACK);
+        var hit = new BlockHitResult(pos.getCenter(), Direction.SOUTH, pos, false);
+        try {
+            player.setItemInHand(hand, paper);
+            paper.use(level, player, hand);
+            int menu = player.containerMenu.containerId;
+            var drawing = RelayMenu.dispatch(player, new RelayMenu.Action(menu, ""));
+            check(drawing != null && drawing.getString("Name").equals("图纸乙")
+                    && drawing.contains("Design") && drawing.contains("Definition"), "纸图缺设计");
+            for (var key : List.of("Up", "Installed", "Panels", "Status", "Error"))
+                check(!drawing.contains(key), "纸图泄漏现场状态 " + key);
+            check(RelayMenu.dispatch(player, new RelayMenu.Action(menu, "?")) == null, "纸图轮询");
+            player.setItemInHand(hand, meter);
+            check(RelayMenu.dispatch(player, new RelayMenu.Action(menu, "")) == null, "丢弃图纸后仍可读");
+            player.closeContainer();
+            var unit = here.install(Kind.RACK, pos, Direction.SOUTH, 2, 3);
+            for (int x = 0; x < 2; x++) for (int y = 0; y < 3; y++)
+                level.setBlockAndUpdate(unit.at(x,y), rack.defaultBlockState());
+            check(meter.is(RelayEquipment.TESTERS), "调试仪物品标签");
+            check(player.gameMode.useItemOn(player, level, meter, hand, hit).consumesAction(),
+                    "调试仪右键未交给柜体");
+            int live = player.containerMenu.containerId;
+            var view = RelayMenu.dispatch(player, new RelayMenu.Action(live, ""));
+            check(view != null && view.getString("Name").equals("现场甲")
+                    && view.getString("Mode").equals("tester") && view.contains("Up")
+                    && view.contains("Installed") && view.contains("Status"), "调试仪未读取现场");
+            check(RelayMenu.dispatch(player, new RelayMenu.Action(menu, "?")) == null, "旧会话");
+            var terminal = plan.terminals.getFirst();
+            check(RelayMenu.dispatch(player, new RelayMenu.Action(live, "+" + terminal)) == null
+                    && here.bindings.isEmpty(), "调试仪接线");
+            var poll = new RelayMenu.Action(live, "?");
+            check(RelayMenu.dispatch(player, poll) != null, "现场轮询");
+            var socket = here.insert(unit, plan.rackSockets.get(unit.number()).getFirst().type());
+            long now = level.getGameTime();
+            here.tick(now);
+            var refreshed = RelayMenu.dispatch(player, poll);
+            check(here.indicationsChanged(now) && !here.indicationsChanged(now + 1), "现场变化时刻");
+            check(refreshed != null && !refreshed.contains("Design") && !refreshed.contains("Definition")
+                    && refreshed.contains("Status") && refreshed.contains("Panels") && refreshed.contains("Error")
+                    && java.util.BitSet.valueOf(refreshed.getLongArray("Installed")).get(socket.index()),
+                    "现场刷新未显示刚插入的继电器");
+            player.setPos(pos.getCenter().add(10, 0, 0));
+            check(RelayMenu.dispatch(player, poll) == null, "超距仍能读取");
+            player.setPos(pos.getCenter());
+            player.setItemInHand(hand, paper);
+            check(RelayMenu.dispatch(player, poll) == null, "收起调试仪后仍能读取");
+            player.setItemInHand(hand, meter);
+            level.removeBlock(pos, false);
+            check(RelayMenu.dispatch(player, poll) == null, "拆除后仍能读取");
+            level.setBlockAndUpdate(pos, rack.defaultBlockState());
+            here.install(Kind.RACK, pos, Direction.SOUTH, 2, 3);
+            check(RelayMenu.dispatch(player, poll) == null, "原调试会话跟随同址换装的柜体");
+        } finally {
+            player.closeContainer();
+            world.plants.remove(here.id);
+            world.plants.remove(other.id);
+        }
+        helper.succeed();
+    }
+
+    /** A sleeping CBI keeps ticking. Manual wire ends never migrate to a replacement frame. */
+    @PrefixGameTestTemplate(false)
+    // The stored survey shares Qinghe's physical identities. Run in a separate batch so that
+    // this host cannot issue stop commands during the independent reception tests.
+    @GameTest(batch = "remote_interlocking", templateNamespace = "kuayue", template = "circuit_probe",
+            timeoutTicks = 300)
+    public static void sleepingCbiAndFrameReplacement(GameTestHelper helper) throws Exception {
+        var level = helper.getLevel();
+        var frame = helper.absolutePos(new BlockPos(1, 1, 1));
+        var host = frame.east(1024).atY(level.getMaxBuildHeight() - 8);
+        var model = BuiltInRegistries.BLOCK.get(CbiEquipment.DISTRIBUTION_FRAME_ID).defaultBlockState();
+        var plan = CbiPlan.compile(station(), "清河");
+        check(level.isEmptyBlock(host) && level.isEmptyBlock(frame), "测试位置被占用");
+        level.setBlockAndUpdate(host, CbiEquipment.BLOCK.defaultBlockState());
+        level.setBlockAndUpdate(frame, model);
+        try {
+            var device = (CbiEquipment.CbiInterlockingBlockEntity) level.getBlockEntity(host);
+            check(device != null && device.linkFrame(frame), "远处分线盘接线失败");
+            var cbi = CbiWorld.get(level).install(level, host, plan);
+            // getChunk's temporary ticket expires. No force-load ticket is held by this test.
+            helper.runAfterDelay(80, () -> {
+                try {
+                    check(!level.hasChunkAt(host), "联锁机区块未卸载");
+                    check(cbi.hostOnline(), "远处联锁机随区块停机");
+                    long tick = cbi.engine.tickCount();
+                    helper.runAfterDelay(8, () -> {
+                        try {
+                            check(!level.hasChunkAt(host) && cbi.engine.tickCount() > tick,
+                                    "休眠区块中的联锁没有继续运行");
+                            level.removeBlock(frame, false);
+                            level.setBlockAndUpdate(frame, model);
+                            FieldControl.refresh(level, level.getGameTime());
+                            check(!cbi.hostOnline() && WireIndex.wired(level, host).isEmpty(),
+                                    "远处同址换盘继承旧接线");
+                            check(!level.hasChunkAt(host), "拆线意外常载了远处主机");
+                            level.getChunkAt(host);
+                            var restored = (CbiEquipment.CbiInterlockingBlockEntity) level.getBlockEntity(host);
+                            check(restored != null && restored.activeFrames().isEmpty(), "主机加载后旧线复活");
+                            check(restored.linkFrame(frame), "新分线盘无法接线");
+                            FieldControl.refresh(level, level.getGameTime());
+                            check(cbi.hostOnline(), "重接后主机未恢复");
+                            helper.succeed();
+                        } finally {
+                            level.removeBlock(host, false);
+                            level.removeBlock(frame, false);
+                        }
+                    });
+                } catch (RuntimeException | Error failure) {
+                    level.removeBlock(host, false);
+                    level.removeBlock(frame, false);
+                    throw failure;
+                }
+            });
+        } catch (RuntimeException | Error failure) {
+            level.removeBlock(host, false);
+            level.removeBlock(frame, false);
+            throw failure;
+        }
+    }
+
+    private enum Scenario { RECEIVE, DISCONNECTED, SECOND_YELLOW }
+
+    private static void exercise(GameTestHelper helper, Scenario scenario) {
         var t = new QingheTurnoutGameTest();
         t.level = helper.getLevel();
         t.contenderHost = helper.absolutePos(new BlockPos(6, 1, 1));
         try {
-            t.run(disconnected);
-            if (!disconnected) {
+            t.run(scenario);
+            if (scenario == Scenario.RECEIVE) {
                 t.alarm();
                 t.wheelFaults();
             }
@@ -77,7 +253,11 @@ public final class QingheTurnoutGameTest {
         } finally {
             try {
                 Files.write(
-                        Path.of(disconnected ? "qinghe-disconnected.tsv" : "qinghe-turnout.tsv"),
+                        Path.of(switch (scenario) {
+                            case RECEIVE -> "qinghe-turnout.tsv";
+                            case DISCONNECTED -> "qinghe-disconnected.tsv";
+                            case SECOND_YELLOW -> "qinghe-lamp-loss.tsv";
+                        }),
                         t.log);
             } catch (Exception ignored) {
             }
@@ -196,14 +376,14 @@ public final class QingheTurnoutGameTest {
             }
             plant.tick(t);
             check(plant.sim.fault.isEmpty(), plant.sim.fault);
-            if (plant.bellDue(t)) chimes.add(t);
+            if (plant.bellDue(desk, t)) chimes.add(t);
             check(x.levels().getOrDefault("H", 0) >= 30, "副灯丝未接替主灯丝 " + t);
-            check(!plant.sim.panel.containsKey(east), "跨咽喉误报 " + t);
+            check(!plant.lights(desk).containsKey(east), "跨咽喉误报 " + t);
             check(
-                    plant.sim.panel.getOrDefault(west, 0) == (t >= 1320 && t < 1361 ? 2 : 0),
+                    plant.lights(desk).getOrDefault(west, 0) == (t >= 1320 && t < 1361 ? 2 : 0),
                     "DSJ 缓吸或复原 " + t);
             check(
-                    plant.sim.ringing.contains(key)
+                    plant.bells(desk).contains(key)
                             == (t >= 1320 && t < 1334 || t >= 1361 && t < 1370),
                     "断丝电铃 " + t);
         }
@@ -314,18 +494,17 @@ public final class QingheTurnoutGameTest {
             level.setBlockAndUpdate(frame, BuiltInRegistries.BLOCK
                     .get(CbiEquipment.DISTRIBUTION_FRAME_ID).defaultBlockState());
             check(host.activeFrames().contains(frame), "第二台未自动发现邻接分线盘");
-            CbiWorld.tickLevel(level, tick + 1);
-            check(!second.hostOnline() && second.field.conflict().isPresent(),
-                    "第二台接线冲突后仍在线 " + second.field.conflict());
+            // Complete both field connections before the next drive cycle. The two machines
+            // may contradict each other once driven, so do not assume a winning lamp aspect.
+            FieldControl.refresh(level, tick + 1);
+            check(second.hostOnline() && second.field.duplicate().isPresent(),
+                    "第二台应继续在线并提示重复接线");
             firstStillSafe.run();
-
-            try {
-                world.install(level, other, plan);
-                throw new AssertionError("已有分线盘时重复装载接管了现场");
-            } catch (IllegalStateException expected) {
-                check(expected.getMessage().contains("现场"), expected.getMessage());
-            }
-            check(world.plantAt(other) == second, "拒绝装载后第二台计划被替换");
+            var replacement = world.install(level, other, plan);
+            FieldControl.refresh(level, tick + 2);
+            check(world.plantAt(other) == replacement && replacement.hostOnline()
+                            && replacement.field.duplicate().isPresent(),
+                    "已有分线盘时应允许重复装机并提示");
             firstStillSafe.run();
         } finally {
             level.removeBlock(other, false);
@@ -349,9 +528,14 @@ public final class QingheTurnoutGameTest {
         var index = new FieldIndex(plan.dimension());
         var motor = drives.get("17").rootDrive().motor;
         var start = route.startPort().signalId();
+        var point = plan.table().points().values().stream().filter(e -> e.name().equals("17号岔"))
+                .findFirst().orElseThrow();
+        var zone = plan.table().zones().stream().filter(z -> z.forkIds().contains(point.forkId()))
+                .findFirst().orElseThrow();
+        var ca = new StandardPorts.PointPort(point.area(),point.forkId(),StandardPorts.Role.CA);
         int opened = -1;
         boolean moved = false, entered = false, stopped = false;
-        for (int tick = 0; tick < 500; tick++) {
+        for (int tick = 0; tick < 780; tick++) {
             graph.tickPoints(true);
             index.segments.values().forEach(TrackCircuitSegment::onEarlyGlobalTick);
             bogey.earlyTick(level);
@@ -361,8 +545,25 @@ public final class QingheTurnoutGameTest {
                 check(!car.blocked && !car.train.derailed, "CBI 接车轮对受阻");
             }
             bogey.tick(level);
-            if (tick == 70 || tick == 105) {
-                var port = tick == 70 ? route.startPort() : route.terminalPort();
+            if (tick == 70 || tick == 200) {
+                var prefix = zone.port(tick == 70 ? StandardPorts.Role.ZFA : StandardPorts.Role.ZDA);
+                var result = cbi.pressComboPorts(console,prefix,ca,tick,false);
+                check(result.accepted(), "CBI 总定总反未受理 " + result.message());
+            }
+            if (tick == 190 || tick == 320) {
+                boolean normal = tick == 320;
+                var position = normal ? TurnoutLogic.Position.NORMAL : TurnoutLogic.Position.REVERSE;
+                var returned = cbi.telemetrySnapshot().points().stream()
+                        .filter(v -> v.forkId().equals(point.forkId())).findFirst().orElseThrow();
+                check(motor.proof() == position && !motor.moving(), "17 号岔实际未到位 " + motor.proof());
+                check(returned.online() && returned.valid() == LogicGraph.Value.ON
+                                && returned.position().name().equals(position.name()),
+                        "操表道岔反馈不符 " + returned);
+                System.out.println("QINGHE CBI 17 " + position + " motor and telemetry proved");
+                moved = false;
+            }
+            if (tick == 350 || tick == 385) {
+                var port = tick == 350 ? route.startPort() : route.terminalPort();
                 check(cbi.pressPort(console, port, tick, false).accepted(), "CBI 操表拒绝 " + port);
             }
             CbiWorld.tickLevel(level, tick);
@@ -398,6 +599,11 @@ public final class QingheTurnoutGameTest {
         }
         check(opened >= 0, "CBI 未开放 " + cbi.engine.lastReason() + " " + x.levels());
         check(entered && stopped, "CBI 压入未关闭 " + x.levels());
+        var cancel = cbi.pressComboPorts(console,zone.port(StandardPorts.Role.ZQA),route.startPort(),780,false);
+        var active = cbi.engine.activeRoute(route.id()).orElseThrow();
+        check(!cancel.accepted() && active.enteredRoute
+                        && active.phase == cn.kycraft.kuayue.interlocking.cbi.CbiRuntimeEngine.RoutePhase.RELEASING,
+                "列车压入后应拒绝整条取消并保持分段解锁 " + cancel);
         check(cbi.engine.isSectionLocked(route.sections().getFirst()), "CBI 车下解锁");
         System.out.println("QINGHE CBI X -> S3, 17 locked, UU at " + opened + ", wheel shunt -> H");
     }
@@ -425,7 +631,8 @@ public final class QingheTurnoutGameTest {
         return p;
     }
 
-    private void run(boolean disconnected) throws Exception {
+    private void run(Scenario scenario) throws Exception {
+        boolean disconnected = scenario == Scenario.DISCONNECTED;
         var wired = Station6502.generate(station(),
                 TemplateLibrary.builtin(level.getServer().getResourceManager()).values()).project();
         var p = DesignFiles.decode(DesignFiles.encode(wired));
@@ -477,11 +684,16 @@ public final class QingheTurnoutGameTest {
                         .filter(i -> p.name(i).equals("17号岔"))
                         .findFirst()
                         .orElseThrow();
+        var xId = p.plan.signals.keySet().stream()
+                .filter(k -> p.plan.signals.get(k).number().equals("X")).findFirst().orElseThrow();
+        var lxj = plan.list.stream().filter(socket -> socket.page().member().equals("@LXJ")
+                && plan.host(socket.page().owner()).equals(xId)).toList();
+        check(!lxj.isEmpty(),"X 未装 LXJ");
         var trackHistory = new LinkedHashSet<UUID>();
         boolean releasedThroat = false;
         int green = -1;
         boolean moved = false, locked = false;
-        log.add("tick\tinput\t17command\tphase\tstroke\tproof\tlocks\tX\tcontact\toccupied\tpanel");
+        log.add("tick\tinput\t17command\tphase\tstroke\tproof\tlocks\tX\tcontact\toccupied\tpanel\tX-LXJ");
         for (int t = 0; t < (disconnected ? 320 : 1200); t++) {
             if (disconnected && t == 50)
                 graph.removePoint(LogicalTurnout.type(), drives.get("11").id);
@@ -493,7 +705,10 @@ public final class QingheTurnoutGameTest {
             if (!button.isEmpty()) press(button, t);
             index.segments.values().forEach(TrackCircuitSegment::onEarlyGlobalTick);
             collector.earlyTick(level);
-            if (green >= 0 && t > green + 20 && a.getPosition(graph).x < 660) {
+            if (scenario == Scenario.SECOND_YELLOW && green >= 0) {
+                if (t == green + 20) x.filaments.set("U2", Filaments.Fault.BOTH);
+                if (t == green + 80) x.filaments.set("U2", Filaments.Fault.NORMAL);
+            } else if (green >= 0 && t > green + 20 && a.getPosition(graph).x < 660) {
                 car.travel(level, graph, 1, null, null, 3);
                 LogicalTurnout.finishTravel();
                 check(!car.blocked && !train.derailed, "轮对受阻 " + a.getPosition(graph));
@@ -509,6 +724,8 @@ public final class QingheTurnoutGameTest {
                             .toList();
             if (m.stroke() > 0 && m.stroke() < PointMachine.END) moved = true;
             var lights = x.levels();
+            boolean lxjUp = lxj.stream().anyMatch(socket -> plant.sim.up.get(socket.index()));
+            if (disconnected) check(!lxjUp, "11 号缺失时 X-LXJ 错误吸起");
             if (disconnected)
                 check(
                         lights.getOrDefault("U1", 0) < 30 && lights.getOrDefault("U2", 0) < 30,
@@ -516,6 +733,7 @@ public final class QingheTurnoutGameTest {
             if (green < 0
                     && lights.getOrDefault("U1", 0) >= 30
                     && lights.getOrDefault("U2", 0) >= 30) {
+                check(lxjUp,"双黄亮灯前 X-LXJ 未吸起");
                 green = t;
                 locked = locks.containsAll(List.of("9", "11", "13", "15", "17"));
                 check(moved && locked && m.proof() == TurnoutLogic.Position.REVERSE, "越过锁闭检查");
@@ -551,8 +769,24 @@ public final class QingheTurnoutGameTest {
                             + "\t"
                             + occupied
                             + "\t"
-                            + plant.sim.panel.size();
-            log.add(row);
+                            + plant.lights(desk).size();
+            log.add(row + "\t" + lxjUp);
+            if (scenario == Scenario.SECOND_YELLOW && green >= 0 && t >= green + 20) {
+                String id = p.plan.signals.keySet().stream()
+                        .filter(k -> p.plan.signals.get(k).number().equals("X")).findFirst().orElseThrow();
+                var modes = plant.sim.lamps.getOrDefault(id, Map.of());
+                check(!"亮".equals(modes.get("U1")) || "亮".equals(modes.get("U2")),
+                        "失去第二黄后改送单黄 " + row);
+                check(m.locked(), "断丝丢失进路锁闭 " + row);
+                if (t >= green + 60)
+                    check(lights.getOrDefault("H", 0) == 100 && lights.getOrDefault("U1", 0) == 0
+                            && lights.getOrDefault("U2", 0) == 0, "断丝未关闭或修复后自行重开 " + row);
+                if (t >= green + 140) {
+                    check(!lxjUp,"断丝关闭后 X-LXJ 未落下");
+                    System.out.println("QINGHE second yellow loss, route lock and repair passed");
+                    return;
+                }
+            }
             if (t % 100 == 0 || t == green)
                 System.out.println((disconnected ? "CONTROL " : "QINGHE ") + row);
             if (green < 0 && t > 350) throw new IllegalStateException("未开放 " + row);

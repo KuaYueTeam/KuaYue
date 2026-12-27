@@ -173,7 +173,7 @@ public final class LkjDisplayData {
         b.writeEnum(v.panels.page());
         b.writeVarInt(v.panels.focus());
         writeValues(b, v.panels.values());
-        b.writeUtf(v.panels.message(), 128);
+        b.writeUtf(LkjRouteView.clip(v.panels.message(), 128), 128);
         b.writeVarInt(v.panels.flags());
         v.panels.notices().write(b);
         var confirmation = v.panels.confirmation();
@@ -185,15 +185,18 @@ public final class LkjDisplayData {
         packet.history.write(b);
     }
 
+    // Maintenance values plus the read-only performance source.
+    private static final int MAX_PANEL_VALUES = LkjPerformance.SIZE + 1;
+
     private static void writeValues(RegistryFriendlyByteBuf b, List<String> values) {
-        if (values.size() > 16) throw new IllegalArgumentException("device fields");
+        if (values.size() > MAX_PANEL_VALUES) throw new IllegalArgumentException("device fields");
         b.writeVarInt(values.size());
         values.forEach(s -> b.writeUtf(s, 32));
     }
 
     private static List<String> readValues(RegistryFriendlyByteBuf b) {
         int count = b.readVarInt();
-        if (count < 0 || count > 16) throw new IllegalArgumentException("device fields");
+        if (count < 0 || count > MAX_PANEL_VALUES) throw new IllegalArgumentException("device fields");
         var values = new ArrayList<String>();
         for (int i = 0; i < count; i++) values.add(b.readUtf(32));
         return List.copyOf(values);

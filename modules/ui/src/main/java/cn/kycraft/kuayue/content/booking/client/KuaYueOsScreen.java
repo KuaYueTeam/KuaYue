@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.math.Size;
 import net.minecraft.network.chat.Component;
+import net.minecraft.nbt.*;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.ResourceLocation;
@@ -407,7 +408,9 @@ final class KuaYueOsScreen extends ModularUIScreen {
         boolean diskReady = diskElapsed >= bootMode.diskTicks - 20;
         paintPostLine(g, "Keyboard and video ........ OK", 130, textColor);
         paintPostLine(g, "Storage controller ....... OK", 144, textColor);
-        String diskSize = (KuaYueFiles.SYSTEM_DISK_CAPACITY / (1024L * 1024 * 1024)) + " GB";
+        long capacity = session.usesMonitor() ? cn.kycraft.kuayue.storage.ComputerDisks.capacityBytes()
+                : KuaYueFiles.SYSTEM_DISK_CAPACITY;
+        String diskSize = capacity == 0 ? "Unlimited" : (capacity >> 20) + " MiB";
         String diskStatus = diskReady ? "OK" : "Testing" + ".".repeat(1 + diskElapsed / 12 % 3);
         paintPostLine(g, "Hard Disk C: : " + diskSize + "   " + diskStatus, 172, textColor);
         if (diskReady) {
@@ -703,6 +706,63 @@ final class KuaYueOsScreen extends ModularUIScreen {
 
     private boolean within(float px, float py, int x, int y, int w, int h) {
         return px >= x && px < x + w && py >= y && py < y + h;
+    }
+
+    boolean hasOverlay() {
+        return shellDialog != null || startOpen || desktopMenu != null;
+    }
+
+    void capture(CompoundTag tag) {
+        tag.putBoolean("Start", startOpen);
+        tag.putBoolean("Programs", programsOpen);
+        tag.putBoolean("Create", page == Page.CREATE);
+        if (page != Page.DESKTOP) return;
+        var shell = new CompoundTag();
+        if (programsOpen) {
+            shell.putInt("programOffset", programOffset);
+            shell.putInt("folder", folderIndex);
+            shell.putInt("folderOffset", folderOffset);
+        }
+        if (shellDialog == ShellDialog.RUN || shellDialog == ShellDialog.CALENDAR
+                || shellDialog == ShellDialog.VERSION || shellDialog == ShellDialog.SYSTEM_PROPERTIES) {
+            shell.putString("dialog", shellDialog.name());
+            shell.putString("return", session.mountOf(shellReturn));
+            if (shellDialog == ShellDialog.RUN) runInput.presentation(shell, "run", false);
+            if (shellDialog == ShellDialog.CALENDAR) calendar.presentation(shell, false);
+        }
+        tag.put("Shell", shell);
+    }
+
+    void follow(CompoundTag tag) {
+        startOpen = tag.getBoolean("Start");
+        programsOpen = tag.getBoolean("Programs");
+        if (page == Page.DESKTOP && tag.contains("Shell")) {
+            var shell = tag.getCompound("Shell");
+            programOffset = Math.clamp(shell.getInt("programOffset"), 0,
+                    Math.max(0, programEntries.size() - visibleProgramRows()));
+            int folder = shell.contains("folder") ? shell.getInt("folder") : -1;
+            if (programsOpen && folder >= 0 && folder < programEntries.size() && programEntries.get(folder).isFolder()) {
+                openFolder(folder);
+                folderOffset = Math.clamp(shell.getInt("folderOffset"), 0,
+                        Math.max(0, folderPrograms().size() - visibleRows(folderPrograms().size())));
+            } else closeFolder();
+            if (shellDialog != ShellDialog.PERSONALIZATION && shellDialog != ShellDialog.EMPTY_RECYCLE) {
+                shellDialog = switch (shell.getString("dialog")) {
+                    case "RUN" -> ShellDialog.RUN;
+                    case "CALENDAR" -> ShellDialog.CALENDAR;
+                    case "VERSION" -> ShellDialog.VERSION;
+                    case "SYSTEM_PROPERTIES" -> ShellDialog.SYSTEM_PROPERTIES;
+                    default -> null;
+                };
+                shellReturn = session.windowAt(shell.getString("return"));
+                if (shellDialog == ShellDialog.RUN) runInput.presentation(shell, "run", true);
+                if (shellDialog == ShellDialog.CALENDAR) calendar.presentation(shell, true);
+            }
+        }
+        if ((page == Page.CREATE || page == Page.LOGIN) && (page == Page.CREATE) != tag.getBoolean("Create")) {
+            clearPasswords();
+            page = tag.getBoolean("Create") ? Page.CREATE : Page.LOGIN;
+        }
     }
 
     private void prepareLogon() {

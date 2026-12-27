@@ -119,6 +119,59 @@ public final class TurnoutGroupGameTest {
 
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 160)
+    public static void trainOnLongEdge(GameTestHelper helper) {
+        var g = new TrackGraph();
+        var l = helper.getLevel();
+        var origin = helper.absolutePos(new BlockPos(3, 5, 3));
+        var pos = origin.getBottomCenter();
+        Create.RAILWAYS.putGraphWithDefaultGroup(g);
+        try {
+            var stem = node(g, l, pos.add(-160, 0, 0));
+            var site = node(g, l, pos);
+            var exit = node(g, l, pos.add(160, 0, 0));
+            g.connectNodes(l, stem, site, null);
+            g.connectNodes(l, site, exit, null);
+            g.connectNodes(l, site, node(g, l, pos.add(40, 0, 10)), null);
+            var point = LogicalTurnout.install(g, SwitchGeometry.find(g, site), 0, origin, UUID.randomUUID());
+            var entry = g.getConnectionsFrom(g.locateNode(stem)).get(g.locateNode(site));
+            var lead = carriage(g, entry, 156);
+            var tail = carriage(g, entry, 76);
+            var train = new Train(UUID.randomUUID(), UUID.randomUUID(), g, List.of(lead, tail),
+                    List.of(78), true, 0);
+            Create.RAILWAYS.trains.put(train.id, train);
+            try {
+                for (int step : new int[] {10, -10, 10, 80, -80}) {
+                    if (step < 0) tail.travel(l, g, step, lead.getTrailingPoint(), null, 2);
+                    lead.travel(l, g, step, null, tail.getLeadingPoint(), 0);
+                    if (step > 0) tail.travel(l, g, step, lead.getTrailingPoint(), null, 2);
+                    LogicalTurnout.finishTravel();
+                    require(!train.derailed && !lead.blocked && !tail.blocked, "长编组通过或折返失败");
+                    for (int t = 0; t < 80; t++) g.tickPoints(true);
+                    boolean spanning = lead.getLeadingPoint().edge != tail.getTrailingPoint().edge;
+                    require(point.isPassing(train.id) == spanning, "跨岔记录异常 " + step + " " + spanning);
+                }
+                require(point.isPassing(train.id), "停车期间丢失过车记录");
+                var tag = new CompoundTag();
+                var palette = new DimensionPalette();
+                point.write(tag, l.registryAccess(), palette);
+                var saved = LogicalTurnout.type().create();
+                saved.read(tag, l.registryAccess(), false, palette);
+                saved.prunePassing(g);
+                require(saved.isPassing(train.id), "读档丢失过车记录");
+            } finally {
+                Create.RAILWAYS.trains.remove(train.id);
+            }
+            point.prunePassing(g);
+            require(!point.isPassing(train.id), "拆解后过车记录未清除");
+            System.out.println("TURNOUT long train, reversal, reload, stop and removal passed");
+            helper.succeed();
+        } finally {
+            Create.RAILWAYS.removeGraphAndGroup(g);
+        }
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 160)
     public static void curvedExits(GameTestHelper helper) {
         var origin = helper.absolutePos(new BlockPos(3, 5, 3));
         for (var face : Direction.Plane.HORIZONTAL) {
@@ -321,6 +374,14 @@ public final class TurnoutGroupGameTest {
             c.group().write(tag, l.registryAccess(), palette);
             var recovered = LogicalTurnout.type().create();
             recovered.read(tag, l.registryAccess(), false, palette);
+            var invalid = tag.copy();
+            var units = invalid.getList("Drives", Tag.TAG_COMPOUND);
+            var extra = units.getCompound(0).copy();
+            extra.putInt("Slot", 4);
+            units.add(extra);
+            var isolated = LogicalTurnout.type().create();
+            isolated.read(invalid, l.registryAccess(), false, palette);
+            require(isolated.drive(4) == null && isolated.fitted() == 15, "越界机位影响正常组");
             require(
                     recovered.fitted() == 15
                             && recovered.rootDrive().followers.equals(c.followers)

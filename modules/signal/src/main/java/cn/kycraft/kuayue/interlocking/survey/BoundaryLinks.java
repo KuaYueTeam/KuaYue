@@ -17,6 +17,9 @@ import java.util.*;
 /** One index per dimension. No chunk tickets or block entity ticks are needed. */
 final class BoundaryLinks {
     final MultiTrackTargetingBehaviour<Link> index;
+    boolean pending = true;
+    boolean damaged;
+    private final Set<Link> retries = new LinkedHashSet<>();
 
     BoundaryLinks(Runnable changed) {
         index = new MultiTrackTargetingBehaviour<>(changed);
@@ -149,13 +152,14 @@ final class BoundaryLinks {
         return true;
     }
 
-    private static boolean install(Link link, TrackGraphLocation loc) {
+    private static boolean install(BlockPos sign, Link link, TrackGraphLocation loc) {
+        var attachment = new BoundaryOwner(sign.immutable(), link.bindingId());
         if (!link.owned()) {
             if (link.installation() == null || link.device() == null) return false;
             var p = signal(link, loc);
             if (p == null) return false;
-            if (!p.managed()) {
-                p.managed(true);
+            if (!attachment.equals(p.boundaryOwner())) {
+                p.boundaryOwner(attachment);
                 Create.RAILWAYS.markTracksDirty();
             }
             return true;
@@ -165,9 +169,16 @@ final class BoundaryLinks {
         if (!canInstallDivision(e, loc.position, link.pointId)) return false;
         for (var p : e.getEdgeData().getPoints()) {
             if (Math.abs(p.getLocationOn(e) - loc.position) > SurveyRails.EPS) continue;
-            if (p instanceof DivisionPoint && link.pointId.equals(p.id)) return true;
+            if (p instanceof DivisionPoint division && link.pointId.equals(p.id)) {
+                if (!attachment.equals(division.owner)) {
+                    division.owner = attachment;
+                    loc.graph.markDirty();
+                }
+                return true;
+            }
         }
         var point = type.create();
+        point.owner = attachment;
         point.setId(link.pointId);
         point.setLocation(loc.edge, loc.position);
         loc.graph.addPoint(type, point);
@@ -180,18 +191,21 @@ final class BoundaryLinks {
                 || index.targets(owner).stream()
                         .anyMatch(t -> t.bindingId().equals(link.bindingId()))) return false;
         var loc = locate(link);
-        if (loc == null || !install(link, loc)) return false;
+        if (loc == null || !install(owner, link, loc)) return false;
         return index.bind(owner, link);
     }
 
     boolean remove(BlockPos owner, UUID binding) {
         for (var link : index.targets(owner)) {
             if (!link.bindingId.equals(binding)) continue;
+            pending = true;
+            retries.remove(link);
+            var attachment = new BoundaryOwner(owner, binding);
             if (!link.owned()) {
                 var loc = locate(link);
                 var p = loc == null ? null : signal(link, loc);
-                if (p != null) {
-                    p.managed(false);
+                if (p != null && (p.boundaryOwner() == null || attachment.equals(p.boundaryOwner()))) {
+                    p.boundaryOwner(null);
                     Create.RAILWAYS.markTracksDirty();
                 }
             }
@@ -199,9 +213,12 @@ final class BoundaryLinks {
                     owner,
                     binding,
                     target -> {
-                        for (var graph : Create.RAILWAYS.trackNetworks.values())
-                            graph.removePoint(
-                                    SignalModule.DIVISION_POINT.getEntry(), target.pointId);
+                        var type = SignalModule.DIVISION_POINT.getEntry();
+                        for (var graph : Create.RAILWAYS.trackNetworks.values()) {
+                            var point = graph.getPoint(type, target.pointId);
+                            if (point != null && (point.owner == null || attachment.equals(point.owner)))
+                                graph.removePoint(type, target.pointId);
+                        }
                     });
         }
         return false;
@@ -209,6 +226,9 @@ final class BoundaryLinks {
 
     /** Return the current name, or null if the original device is unavailable. */
     String refresh(Link link) {
+        BlockPos sign = index.owner(link.address());
+        if (sign == null || !index.targets(sign).contains(link)) return null;
+        var attachment = new BoundaryOwner(sign, link.bindingId());
         for (var graph : Create.RAILWAYS.trackNetworks.values()) {
             TrackEdgePoint point =
                     link.owned()
@@ -221,21 +241,51 @@ final class BoundaryLinks {
             if (e == null) return null;
             if (point instanceof PassingSignal passing) {
                 if (!matches(link, passing, e)) return null;
-                if (passing.managed()) return Link.signalName(passing.number());
+                if (attachment.equals(passing.boundaryOwner())) return Link.signalName(passing.number());
                 break;
             }
+            if (point instanceof DivisionPoint division && !attachment.equals(division.owner)) break;
             return link.address().equals(CreateSurveyRails.point(e, point.getLocationOn(e)).key())
                     ? link.title()
                     : null;
         }
         var loc = locate(link);
-        if (loc == null || !install(link, loc)) return null;
+        if (loc == null || !install(sign, link, loc)) return null;
         return link.owned() ? link.title() : Link.signalName(signal(link, loc).number());
     }
 
-    void prepareSurvey(ServerLevel level, TrackGraph graph) {
-        // A signal can migrate while a player removes its sign. Its saved managed flag is only
-        // a cache. Reconcile it against the world index before traversing the surveyed graph.
+    // An unloaded sign is still authoritative. A loaded position containing a different
+    // block confirms removal even if an external edit skipped the block's removal hook.
+    private static boolean missing(ServerLevel level, BlockPos sign) {
+        return level.hasChunkAt(sign) && !(level.getBlockState(sign).getBlock() instanceof BoundarySign);
+    }
+
+    void tick(ServerLevel level) {
+        boolean checkOwners = level.getGameTime() % 20 == 0;
+        if (!pending && !checkOwners) return;
+        for (var pos : index.owners()) {
+            if (!missing(level, pos)) continue;
+            for (var link : index.targets(pos)) remove(pos, link.bindingId());
+        }
+        if (pending) {
+            pending = false;
+            for (var graph : Create.RAILWAYS.trackNetworks.values()) reconcile(level, graph);
+            retries.clear();
+            for (var pos : index.owners())
+                for (var link : index.targets(pos))
+                    if (refresh(link) == null) retries.add(link);
+        } else if (!retries.isEmpty() && level.getGameTime() % 100 == 0) {
+            retries.removeIf(link -> refresh(link) != null);
+        }
+    }
+
+    private boolean canDiscard(ServerLevel level, BoundaryOwner attachment) {
+        if (!damaged) return true;
+        // A malformed archive cannot prove detachment. Only confirmed sign removal can.
+        return attachment != null && missing(level, attachment.sign());
+    }
+
+    private void reconcile(ServerLevel level, TrackGraph graph) {
         for (var p : graph.getPoints(SignalModule.PASSING_SIGNAL.getEdgePoint().getEntry())) {
             if (!p.managed()) continue;
             var e = graph.getConnection(p.edgeLocation.map(graph::locateNode));
@@ -244,7 +294,8 @@ final class BoundaryLinks {
             if (owner != null
                     && index.targets(owner).stream().anyMatch(t -> !t.owned() && matches(t, p, e)))
                 continue;
-            p.managed(false);
+            if (!canDiscard(level, p.boundaryOwner())) continue;
+            p.boundaryOwner(null);
             Create.RAILWAYS.markTracksDirty();
         }
         var divisionType = SignalModule.DIVISION_POINT.getEntry();
@@ -257,9 +308,8 @@ final class BoundaryLinks {
                     && index.targets(owner).stream()
                             .anyMatch(t -> t.owned() && t.pointId.equals(p.id)))
                 continue;
-            orphans.add(p.id);
+            if (canDiscard(level, p.owner)) orphans.add(p.id);
         }
         for (var id : orphans) graph.removePoint(divisionType, id);
-        for (var pos : index.owners()) for (var link : index.targets(pos)) refresh(link);
     }
 }

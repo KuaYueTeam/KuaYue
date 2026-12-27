@@ -165,10 +165,12 @@ final class DesignModes {
 
     private void mode(Mode next) {
         if (active == Mode.TEST && next != Mode.TEST) {
-            ui.awaitTrial();
             ui.trial.leaveTrial();
         }
-        if (next == Mode.TEST) previous = active;
+        if (next == Mode.TEST) {
+            previous = active;
+            ui.trial.prepareAxles();
+        }
         active = next;
         ui.testing = next == Mode.TEST;
         ui.library.running = false;
@@ -178,9 +180,10 @@ final class DesignModes {
     }
 
     void go(Mode next) {
+        if (ui.afterStep(() -> go(next))) return;
         if (ui.busy() || navigating || ui.desk.preview() && next != Mode.STATION) return;
         if (ui.project == null && root.current == root.home) {
-            ui.browse();
+            ui.disk.browse();
             return;
         }
         if (active == next) {

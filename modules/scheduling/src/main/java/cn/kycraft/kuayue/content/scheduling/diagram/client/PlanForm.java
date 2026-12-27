@@ -19,6 +19,102 @@ final class PlanForm {
     private final TimetableDesk desk;
     private final DeskPaint p;
     private final String title;
+    String shared = "";
+
+    int target() { return edit; }
+
+    // The stock editor can be opened from an unsaved train and then open a detail
+    // dialog. Carry both parent drafts so Back works even after a late join.
+    void capture(net.minecraft.nbt.CompoundTag view) {
+        view.putInt("form.target", edit);
+        presentation(view, false);
+        PlanForm library = stocks != null ? this : parent != null && parent.stocks != null ? parent : null;
+        if (library == null) return;
+        library.stocks.presentation(view, false);
+        var train = library.parent;
+        view.putInt("stock.train", train == null ? -2 : train.edit);
+        if (train != null) {
+            var draft = new net.minecraft.nbt.CompoundTag();
+            train.presentation(draft, false);
+            for (var key : draft.getAllKeys()) view.put("parent." + key, draft.get(key));
+        }
+    }
+
+    static PlanForm restoreStocks(TimetableDesk desk, net.minecraft.nbt.CompoundTag view) {
+        int edit = view.getInt("stock.train");
+        PlanForm train = null;
+        if (edit != -2) {
+            if (desk.job == null || desk.routes.isEmpty() || edit < -1 || edit >= desk.job.trains().size()) return null;
+            train = train(desk, edit);
+            var draft = new net.minecraft.nbt.CompoundTag();
+            for (var key : view.getAllKeys())
+                if (key.startsWith("parent.")) draft.put(key.substring(7), view.get(key));
+            train.presentation(draft, true);
+        }
+        var library = stocks(desk, train);
+        library.stocks.presentation(view, true);
+        String type = view.getString("form");
+        if (type.equals("stocks")) return library;
+        boolean adding = type.equals("stock.add");
+        if (!adding && library.stocks.selected() == null) return library;
+        var detail = library.detail(adding, adding ? null : library.stocks.selected());
+        detail.presentation(view, true);
+        return detail;
+    }
+
+    void presentation(net.minecraft.nbt.CompoundTag tag, boolean restore) {
+        if (!restore) {
+            tag.putString("form.focus", focus);
+            tag.putIntArray("form.choice", choices == null ? pendingChoice : choices.position(comboX, comboY));
+            tag.putBoolean("form.replace", replace);
+            tag.putInt("form.focusedRow", focusedRow);
+            if (times.containsKey(focus)) tag.putIntArray("form.cursor", times.get(focus).cursor());
+            if (path != null) path.capture(tag);
+            if (calendar != null) calendar.presentation(tag, false);
+            if (side != null) tag.putIntArray("form.range", new int[] {route, start, end, side.ordinal()});
+            tag.putInt("form.first", first);
+            tag.putBoolean("form.passenger", passenger);
+            tag.putBoolean("form.origin", origin);
+            tag.putBoolean("form.terminal", terminal);
+            values.forEach((k, v) -> { if (!k.startsWith("#")) tag.putString("form.v." + k, v); });
+            times.forEach((k, v) -> { if (!k.startsWith("#")) tag.putInt("form.t." + k, v.seconds()); });
+        } else {
+            choices = null;
+            pendingChoice = tag.getIntArray("form.choice");
+            if (path != null && path.restore(tag)) bindVisits();
+            if (calendar != null) calendar.presentation(tag, true);
+            if (side != null) {
+                int[] range = tag.getIntArray("form.range");
+                if (range.length == 4 && range[0] >= 0 && range[0] < desk.routes.size() && range[1] >= 0
+                        && range[2] > range[1] && range[2] < desk.line(range[0]).stations().size()
+                        && range[3] >= 0 && range[3] < WorkWindow.Side.values().length) {
+                    route = range[0];
+                    start = range[1];
+                    end = range[2];
+                    side = WorkWindow.Side.values()[range[3]];
+                }
+            }
+            replace = tag.getBoolean("form.replace");
+            focusedRow = Math.clamp(tag.getInt("form.focusedRow"), -1, Math.max(-1, size - 1));
+            String field = tag.getString("form.focus");
+            if (field.isEmpty() || values.containsKey(field) || times.containsKey(field)) focus = field;
+            first = Math.clamp(tag.getInt("form.first"), 0, Math.max(0, size - 1));
+            if (tag.contains("form.passenger")) {
+                passenger = tag.getBoolean("form.passenger");
+                origin = tag.getBoolean("form.origin");
+                terminal = tag.getBoolean("form.terminal");
+            }
+            values.replaceAll((k, v) -> !k.startsWith("#") && tag.contains("form.v." + k)
+                    ? tag.getString("form.v." + k) : v);
+            times.forEach((k, v) -> {
+                if (k.startsWith("#")) return;
+                int seconds = tag.getInt("form.t." + k);
+                if (tag.contains("form.t." + k) && seconds != v.seconds() && seconds >= 0 && seconds <= Interval.MAX)
+                    v.derive(seconds);
+            });
+            if (times.containsKey(focus)) times.get(focus).cursor(tag.getIntArray("form.cursor"));
+        }
+    }
     private final int height;
     private int width = 650;
     private final Map<String, String> values = new LinkedHashMap<>();
@@ -33,11 +129,15 @@ final class PlanForm {
     private PlanForm parent;
     private StockEditor stocks;
     private PlanChoices choices;
+    private int[] pendingChoice = new int[0];
     private boolean up, passenger, origin, terminal;
     private TrainPath path;
     private static final String PERIOD = "重复周期";
     private OperatingCalendar calendar;
     private Result lookup;
+    private LocalDate boardingDate;
+    private UUID boardingStation;
+    private List<Boarding> boardings;
     private WorkTimes workTimes;
     private WorkWindow.Side side;
 
@@ -71,7 +171,7 @@ final class PlanForm {
         var departure =
                 result.firstDate(run)
                         + "  "
-                        + TrainDiagram.clock(Math.floorMod(entry.requestedDeparture(), DAY), true)
+                        + TrainDiagram.clock(Math.floorMod(entry.requestedDeparture(), DAY_SECONDS), true)
                         + (train.origin() ? " 始发" : " 接入");
         f.body =
                 () -> {
@@ -109,7 +209,15 @@ final class PlanForm {
     static PlanForm lines(TimetableDesk desk, List<Route> catalog, String problem) {
         var f = new PlanForm(desk, "导入测绘径路", 411);
         var selected = new LinkedHashSet<Integer>();
-        for (var route : desk.routes) selected.add(catalog.indexOf(route));
+        var rows = new ArrayList<>(catalog);
+        for (var route : desk.routes) {
+            int index = route.indexIn(catalog);
+            if (index >= 0) {
+                rows.set(index, route);
+                selected.add(index);
+            }
+        }
+        var modes = Arrays.stream(Primary.values()).map(v -> v.label).toList();
         var labels = catalog.stream().map(PlanForm::description).toList();
         f.size = catalog.size();
         f.body =
@@ -118,7 +226,7 @@ final class PlanForm {
                     p.well(12, 32, 626, 288, WHITE);
                     String detail = problem;
                     for (int i = f.first; i < Math.min(f.first + f.rows(), f.size); i++) {
-                        var choice = catalog.get(i);
+                        var choice = rows.get(i);
                         int y = 36 + (i - f.first) * 28;
                         boolean hover = p.hover(15, y, 620, 28);
                         if (hover) {
@@ -130,11 +238,18 @@ final class PlanForm {
                         }
                         int index = i;
                         p.check("", 21, y + 6, 14, selected.contains(i), false, null);
-                        p.text(labels.get(i), 45, y + 7, BLACK, 580);
+                        p.text(labels.get(i), 45, y + 7, BLACK, 434);
+                        p.text("主行别", 483, y + 7, DARK);
+                        if (choice.line().path() == null) p.text("需重导测绘图", 532, y + 7, DARK);
+                        else f.combo(choice.primary().label, 531, y + 2, 100, () ->
+                                f.list(100, modes, choice.primary().ordinal(), value -> {
+                                    rows.set(index, new Route(choice.source(), choice.line(), Primary.values()[value]));
+                                    selected.add(index);
+                                }));
                         p.hit(
                                 15,
                                 y,
-                                620,
+                                462,
                                 28,
                                 () -> {
                                     if (!selected.remove(index)) selected.add(index);
@@ -145,7 +260,7 @@ final class PlanForm {
                     if (f.error.isEmpty())
                         p.text("已选 " + selected.size() + " / " + catalog.size() + " 条径路", 17, 378);
                 };
-        f.accept = () -> desk.importRoutes(selected.stream().map(catalog::get).toList());
+        f.accept = () -> desk.importRoutes(selected.stream().map(rows::get).toList());
         return f;
     }
 
@@ -195,7 +310,7 @@ final class PlanForm {
         var stations = List.copyOf(stationsById.values());
         var origin = result.line(result.runs().get(selected)).stations().get(initial.row());
         f.start = stations.indexOf(stationsById.get(origin.id()));
-        f.end = result.windowDay() + Math.floorDiv(initial.departure(), DAY);
+        f.end = result.windowDay() + Math.floorDiv(initial.departure(), DAY_SECONDS);
         f.lookup = result;
         f.body =
                 () -> {
@@ -238,15 +353,21 @@ final class PlanForm {
                                 f.end++;
                                 f.first = 0;
                             });
+                    var station = stations.get(f.start);
                     try {
-                        f.lookup = f.lookup.forDate(date);
+                        if (!date.equals(f.boardingDate) || !station.id().equals(f.boardingStation)) {
+                            var page = f.lookup.forDate(date);
+                            f.boardings = page.boardings(station.id(), date);
+                            f.lookup = page;
+                            f.boardingDate = date;
+                            f.boardingStation = station.id();
+                        }
                         f.error = "";
                     } catch (IllegalArgumentException problem) {
                         f.error = problem.getMessage();
                         return;
                     }
-                    var station = stations.get(f.start);
-                    var runs = f.lookup.boardings(station.id(), date);
+                    var runs = f.boardings;
                     f.size = runs.size();
                     p.well(13, 75, 624, 321, WHITE);
                     p.bevel(14, 76, 622, 27, false);
@@ -294,7 +415,7 @@ final class PlanForm {
                                 over ? WHITE : NAVY);
                         p.center(
                                 request.station(desk.routes, run.calls().size() - 1).name()
-                                        + (desk.routes.size() > 1 ? " · " + line.name() : ""),
+                                        + (desk.routes.size() > 1 ? " · " + line.pathName() : ""),
                                 456,
                                 y,
                                 179,
@@ -318,6 +439,7 @@ final class PlanForm {
 
     static PlanForm conflicts(TimetableDesk desk, List<Conflict> items) {
         var f = new PlanForm(desk, "运行图冲突检查", 549);
+        f.shared = "conflicts";
         f.size = items.size();
         f.body =
                 () -> {
@@ -346,7 +468,7 @@ final class PlanForm {
                             var leg = train.legs().get(at.call());
                             place += "—" + train.station(desk.routes, at.call() + 1).name();
                             if (desk.routes.size() > 1)
-                                place = desk.line(leg.route()).name() + " · " + place;
+                                place = desk.line(leg.route()).pathName() + " · " + place;
                         }
                         p.center(desk.dateTime(c.time()), 15, y, 110, 21, BLACK);
                         p.center(c.kind().label, 125, y, 81, 21, 0xffa02000);
@@ -354,6 +476,7 @@ final class PlanForm {
                         String detail =
                                 switch (c.kind()) {
                                     case WORK -> "与天窗重叠 " + elapsed(c.actual());
+                                    case OPPOSING -> "相向占用重叠 " + elapsed(c.actual());
                                     case PASS -> "后车提前 " + elapsed(-c.actual()) + " 到达";
                                     default ->
                                             (c.actual() < 0 ? "间隔 -" : "间隔 ")
@@ -393,6 +516,7 @@ final class PlanForm {
     static PlanForm works(TimetableDesk desk) {
         if (desk.job.works().isEmpty()) return work(desk, -1);
         var f = new PlanForm(desk, "施工天窗", 423);
+        f.shared = "works";
         f.size = desk.job.works().size();
         f.body =
                 () -> {
@@ -408,7 +532,7 @@ final class PlanForm {
                         var w = desk.job.works().get(i);
                         f.route = w.route();
                         p.center(
-                                (desk.routes.size() > 1 ? f.line().name() + " · " : "")
+                                (desk.routes.size() > 1 ? f.line().pathName() + " · " : "")
                                         + f.station(w.from())
                                         + "—"
                                         + f.station(w.to()),
@@ -459,6 +583,8 @@ final class PlanForm {
 
     static PlanForm work(TimetableDesk desk, int edit) {
         var f = new PlanForm(desk, edit < 0 ? "新增施工天窗" : "修改施工天窗", 439);
+        f.shared = "work";
+        f.edit = edit;
         WorkWindow old = edit < 0 ? null : desk.job.works().get(edit);
         f.route = old == null ? desk.activeRoute() : old.route();
         f.start = old == null ? 0 : old.from();
@@ -515,7 +641,7 @@ final class PlanForm {
                     f.timeField("开始", 21, 137, 110);
                     f.timeField("结束", 229, 137, 110);
                     f.timeField("时长", 436, 137, 110);
-                    if (f.workTimes.start.seconds() + f.workTimes.duration.seconds() >= DAY)
+                    if (f.workTimes.start.seconds() + f.workTimes.duration.seconds() >= DAY_SECONDS)
                         p.text("次日结束", 311, 168, NAVY);
                     f.drawCalendar("施工开始日", 208);
                     if (edit >= 0 && f.error.isEmpty())
@@ -538,7 +664,7 @@ final class PlanForm {
         f.accept =
                 () -> {
                     var list = new ArrayList<>(desk.job.works());
-                    if (f.workTimes.end.seconds() >= DAY)
+                    if (f.workTimes.end.seconds() >= DAY_SECONDS)
                         throw new IllegalArgumentException("结束时刻请填 00:00:00 至 23:59:59");
                     var value =
                             new WorkWindow(
@@ -606,6 +732,7 @@ final class PlanForm {
 
     static PlanForm rules(TimetableDesk desk) {
         var f = new PlanForm(desk, "编图参数", 293);
+        f.shared = "rules";
         f.route = desk.activeRoute();
         var r = desk.job.rules();
         f.values.put("日期", desk.job.date());
@@ -667,6 +794,7 @@ final class PlanForm {
 
     static PlanForm plans(TimetableDesk desk) {
         var f = new PlanForm(desk, "车次计划", 369);
+        f.shared = "plans";
         var plans = desk.job.trains();
         f.size = plans.size();
         f.body =
@@ -735,6 +863,7 @@ final class PlanForm {
 
     static PlanForm train(TimetableDesk desk, int edit) {
         var f = new PlanForm(desk, edit < 0 ? "增加车次" : "修改车次及开行日", 754);
+        f.shared = "train";
         var trains = desk.job.trains();
         Request old = edit < 0 ? null : trains.get(edit);
         var v = old != null ? old.stock() : desk.stocks().forNewTrain(trains);
@@ -753,7 +882,7 @@ final class PlanForm {
         f.origin = old == null || old.origin();
         f.terminal = old == null || old.terminal();
         f.values.put("车次", old == null ? "" : old.number());
-        f.times.put("开车", new PlanTimeField(old == null ? 0 : old.departure() % DAY, false));
+        f.times.put("开车", new PlanTimeField(old == null ? 0 : old.departure() % DAY_SECONDS, false));
         f.useStock(v);
         f.bindVisits();
         f.focus("车次");
@@ -812,6 +941,7 @@ final class PlanForm {
 
     static PlanForm stocks(TimetableDesk desk, PlanForm train) {
         var f = new PlanForm(desk, "车型库", 442);
+        f.shared = "stocks";
         f.parent = train;
         var editor = new StockEditor(desk.stocks(), train == null ? null : train.draftStock());
         f.stocks = editor;
@@ -838,7 +968,12 @@ final class PlanForm {
     }
 
     private void stockDetail(boolean add, Stock source) {
+        desk.resume(detail(add, source));
+    }
+
+    private PlanForm detail(boolean add, Stock source) {
         var detail = new PlanForm(desk, add ? "新增车型" : "修改车型", 192);
+        detail.shared = add ? "stock.add" : "stock.edit";
         detail.parent = this;
         detail.useStock(source);
         detail.focus("车型");
@@ -849,7 +984,7 @@ final class PlanForm {
                     error = "";
                     detail.close();
                 };
-        desk.resume(detail);
+        return detail;
     }
 
     void saveFailed(String message) {
@@ -889,7 +1024,9 @@ final class PlanForm {
     }
 
     private String viaLabel(TrainPath.Exit exit) {
-        return desk.routes.get(exit.route()).label(exit.route()) + (exit.up() ? " 上" : " 下");
+        var selected = desk.routes.get(exit.route());
+        return (selected.reverse(exit.up()) ? "反 " : "") + selected.label(exit.route())
+                + (exit.up() ? " 上" : " 下");
     }
 
     private void combo(String label, int x, int y, int width, Runnable open) {
@@ -911,6 +1048,15 @@ final class PlanForm {
                 };
         p.hit(editable ? x + width - 20 : x, y, editable ? 20 : width, 24, show);
         if (editable) openStockList = show;
+        // The fixed form coordinates identify the control across different monitor scales.
+        // Rebuild its list locally. A selection callback still requires an actual input.
+        if (pendingChoice.length == 4 && pendingChoice[0] == left && pendingChoice[1] == top) {
+            comboX = left;
+            comboY = top;
+            open.run();
+            if (choices != null) choices.restore(pendingChoice);
+            pendingChoice = new int[0];
+        }
     }
 
     private int formX, formY, comboX, comboY;
@@ -1065,12 +1211,12 @@ final class PlanForm {
     record NormalizedDeparture(int seconds, List<Integer> dates) {}
 
     static NormalizedDeparture normalizeDeparture(int t, List<Integer> dates) {
-        if (t >= DAY) {
+        if (t >= DAY_SECONDS) {
             if (dates.size() > 1 || dates.getFirst() != 0)
                 throw new IllegalArgumentException("已指定日期，开车请填 00:00 至 23:59:59");
-            dates = List.of(t / DAY);
+            dates = List.of(t / DAY_SECONDS);
         }
-        return new NormalizedDeparture(dates.getFirst() * DAY + t % DAY, dates);
+        return new NormalizedDeparture(dates.getFirst() * DAY_SECONDS + t % DAY_SECONDS, dates);
     }
 
     private void commit() {
@@ -1248,6 +1394,7 @@ final class PlanForm {
         }
         p.button("取消", width() - 113, height - 40, 92, 26, this::close);
         if (popup != null) popup.run();
+        if (pendingChoice.length != 0) pendingChoice = new int[0];
         if (choices != null) choices.draw(p, () -> choices = null);
         p.translate(0, 0);
     }

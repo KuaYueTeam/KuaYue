@@ -255,6 +255,57 @@ public final class LkjProjectEdits {
         return value.isBlank() ? null : signal(r, value);
     }
 
+    private static final int MAX_NUMBER = 99_999_999;
+
+    /** Allocate after the current high water mark without renumbering any existing entry. */
+    public static int nextNumber(Project p) {
+        int max = p.journeys().stream().mapToInt(Journey::number).max().orElse(0);
+        return availableAfter(p, max);
+    }
+
+    /** Prefer the adjacent number but never take another journey's number. */
+    public static int availableAfter(Project p, int number) {
+        var used = new HashSet<Integer>();
+        for (var j : p.journeys()) used.add(j.number());
+        int next = number;
+        do {
+            next = next >= MAX_NUMBER ? 1 : next + 1;
+            if (!used.contains(next) && next != number) return next;
+        } while (next != number);
+        throw new IllegalArgumentException("没有可用的交路号");
+    }
+
+    private static int parseNumber(String text) {
+        if (!text.strip().matches("[0-9]{1,8}") || Integer.parseInt(text.strip()) == 0)
+            throw new IllegalArgumentException("交路号须为 1 至 8 位正整数");
+        return Integer.parseInt(text.strip());
+    }
+
+    /** Both numbers change atomically. Blank disables export but keeps reverse edits and UUIDs. */
+    public static Project renumber(Project p, UUID normalId, String normal, String reverse) {
+        var base = p.journey(normalId).filter(j -> !j.reverse()).orElseThrow(
+                () -> new IllegalArgumentException("请重新选择正向交路"));
+        var pair = p.reverseOf(normalId).orElse(null);
+        int a = parseNumber(normal);
+        int b = reverse.isBlank() ? 0 : parseNumber(reverse);
+        if (pair == null && b != 0) throw new IllegalArgumentException("本交路无独立的反向径路");
+        if (a == b) throw new IllegalArgumentException("正反向交路号不能相同");
+        for (var j : p.journeys()) {
+            if (j == base || j == pair || j.inactive()) continue;
+            if (j.number() == a || j.number() == b)
+                throw new IllegalArgumentException("交路号 " + j.number() + " 已使用");
+        }
+        var numbers = new HashMap<UUID, Integer>();
+        numbers.put(base.id(), a);
+        if (pair != null) numbers.put(pair.id(), b);
+        var journeys = p.journeys().stream().map(j -> !numbers.containsKey(j.id()) ? j
+                : new Journey(j.id(), numbers.get(j.id()), j.name(), j.upRouteId(), j.downRouteId(),
+                        j.reverseOf())).toList();
+        var routes = p.routes().stream().map(r -> numbers.containsKey(r.journeyId())
+                && r.number() != numbers.get(r.journeyId()) ? r.withNumber(numbers.get(r.journeyId())) : r).toList();
+        return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys, p.surveyEdits());
+    }
+
     public static Project edit(Project p, UUID route, Kind kind, int index, Map<String, String> fields) {
         return edit(p, route, new LkjRecordSchema.Edit(kind, index,
                 LkjRecordSchema.parse(kind, fields)));
@@ -265,11 +316,9 @@ public final class LkjProjectEdits {
         int index = operation.index();
         var v = operation.draft();
         if (kind == Kind.ROUTE) {
-            int number =
-                    v.text("number").isBlank()
-                            ? p.journeys().stream().mapToInt(Journey::number).max().orElse(0) + 1
-                            : v.integer("number");
             Route old = index < 0 ? null : p.routes().get(index);
+            int number = v.text("number").isBlank() ? (old == null ? nextNumber(p) : old.number())
+                    : parseNumber(v.text("number"));
             UUID id = old == null ? UUID.randomUUID() : old.id();
             var b = old == null ? new Builder(id) : new Builder(old);
             b.number = number;
@@ -277,16 +326,36 @@ public final class LkjProjectEdits {
             b.length = v.number("length");
             b.direction = v.enumeration("direction", Direction.class);
             var routes = new ArrayList<>(p.routes());
-            if (old == null) routes.add(b.build());
-            else routes.set(index, b.build());
             var journeys = new ArrayList<>(p.journeys());
-            if (old == null) journeys.add(new Journey(b.journeyId, number, b.name, null, id));
-            else {
-                var journey = p.journeyFor(old.id()).orElseThrow();
-                journeys.set(journeys.indexOf(journey), new Journey(journey.id(), number, b.name,
-                        journey.upRouteId(), journey.downRouteId()));
+            if (old == null) {
+                if (journeys.stream().anyMatch(j -> j.number() == number))
+                    throw new IllegalArgumentException("交路号 " + number + " 已使用");
+                // A hand-written entry has no survey yet. Its reverse is independently editable.
+                var reverse = new Builder(UUID.randomUUID());
+                reverse.lineId = b.lineId;
+                reverse.lineDirection = LineDirection.UP;
+                reverse.number = availableAfter(p, number);
+                reverse.name = b.name;
+                reverse.length = b.length;
+                routes.add(reverse.build());
+                routes.add(b.build());
+                journeys.add(new Journey(b.journeyId, number, b.name, null, id));
+                journeys.add(new Journey(reverse.journeyId, reverse.number, b.name,
+                        reverse.id, null, b.journeyId));
+                return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys, p.surveyEdits());
             }
-            return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys);
+            var replacement = b.build();
+            routes.set(index, replacement);
+            var journey = p.journeyFor(old.id()).orElseThrow();
+            journeys.set(journeys.indexOf(journey), new Journey(journey.id(), number, b.name,
+                    journey.upRouteId(), journey.downRouteId(), journey.reverseOf()));
+            var edited = new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys,
+                    LkjSurveyEdits.changed(p, old, replacement));
+            var normal = journey.reverse() ? p.journey(journey.reverseOf()).orElseThrow() : journey;
+            var pair = p.reverseOf(normal.id()).orElse(null);
+            String reverse = pair == null || pair.inactive() ? "" : Integer.toString(pair.number());
+            return renumber(edited, normal.id(), Integer.toString(journey.reverse() ? normal.number() : number),
+                    journey.reverse() ? Integer.toString(number) : reverse);
         }
         var r = find(p, route);
         var b = new Builder(r);
@@ -478,13 +547,28 @@ public final class LkjProjectEdits {
             }
             default -> throw new IllegalArgumentException("记录类型无效");
         }
-        return project(p, stations, replace(p.routes(), route, b.build()));
+        return project(p, stations, r, b.build());
     }
 
+    /** Deleting a main entry removes its sidings and paired return path, even when unnumbered. */
     public static Project delete(Project p, UUID route, Kind kind, int index) {
         if (kind == Kind.ROUTE) {
-            var routes = new ArrayList<>(p.routes());
-            var removed = routes.remove(index);
+            var removed = p.routes().get(index);
+            var ids = new HashSet<UUID>();
+            ids.add(removed.id());
+            var owner = p.journey(removed.journeyId()).orElse(null);
+            if (owner != null && removed.id().equals(owner.routeId(removed.lineDirection()))) {
+                // A directional entry owns its siding paths. The paired direction follows
+                // the same physical track, even when the reverse is currently unnumbered.
+                var pair = p.reverseOf(owner.id()).orElse(null);
+                for (var path : p.routes()) {
+                    if (path.journeyId().equals(owner.id()) && path.lineDirection() == removed.lineDirection()
+                            || pair != null && path.journeyId().equals(pair.id())
+                                    && path.lineDirection() == removed.lineDirection().opposite())
+                        ids.add(path.id());
+                }
+            }
+            var routes = p.routes().stream().filter(r -> !ids.contains(r.id())).toList();
             var journeys =
                     p.journeys().stream()
                             .map(
@@ -493,12 +577,12 @@ public final class LkjProjectEdits {
                                                     j.id(),
                                                     j.number(),
                                                     j.name(),
-                                                    removed.id().equals(j.upRouteId())
+                                                    ids.contains(j.upRouteId())
                                                             ? null
                                                             : j.upRouteId(),
-                                                    removed.id().equals(j.downRouteId())
+                                                    ids.contains(j.downRouteId())
                                                             ? null
-                                                            : j.downRouteId()))
+                                                            : j.downRouteId(), j.reverseOf()))
                             .filter(j -> j.upRouteId() != null || j.downRouteId() != null)
                             .toList();
             var cleanedRoutes = new ArrayList<Route>(routes.size());
@@ -508,7 +592,7 @@ public final class LkjProjectEdits {
                 for (var c : r.connections()) {
                     var kept = new ArrayList<Choice>(c.choices().size());
                     for (var ch : c.choices()) {
-                        if (removed.id().equals(ch.routeId())) removedChoices.add(ch.id());
+                        if (ids.contains(ch.routeId())) removedChoices.add(ch.id());
                         else kept.add(ch);
                     }
                     UUID nextDefault =
@@ -528,7 +612,7 @@ public final class LkjProjectEdits {
                         r.combinations().stream()
                                 .filter(
                                         comb ->
-                                                !removed.id().equals(comb.routeId())
+                                                !ids.contains(comb.routeId())
                                                         && !removedChoices.contains(
                                                                 comb.branchChoiceId())
                                                         && !removedChoices.contains(
@@ -538,7 +622,7 @@ public final class LkjProjectEdits {
                         r.tracks().stream()
                                 .map(
                                         t ->
-                                                removed.id().equals(t.pathRouteId())
+                                                ids.contains(t.pathRouteId())
                                                         ? new Track(
                                                                 t.id(),
                                                                 t.stockId(),
@@ -569,7 +653,8 @@ public final class LkjProjectEdits {
                 cleanedRoutes.add(b.build());
             }
             return new Project(
-                    p.id(), p.name(), p.outputDirectory(), p.stations(), cleanedRoutes, journeys);
+                    p.id(), p.name(), p.outputDirectory(), p.stations(), cleanedRoutes, journeys,
+                    p.surveyEdits().stream().filter(e -> !ids.contains(e.route())).toList());
         }
         if (kind == Kind.BRANCH) {
             // The listed branch index addresses one row of this snapshot; deleting it goes through
@@ -641,7 +726,7 @@ public final class LkjProjectEdits {
             }
             default -> throw new IllegalArgumentException();
         }
-        return project(p, p.stations(), replace(p.routes(), route, b.build()));
+        return project(p, p.stations(), target, b.build());
     }
 
     /** A stock-managed branch may only be changed through the 支 protocol. */
@@ -672,12 +757,10 @@ public final class LkjProjectEdits {
                 .orElseThrow(() -> new IllegalArgumentException("请先选择交路"));
     }
 
-    private static List<Route> replace(List<Route> routes, UUID id, Route value) {
-        return routes.stream().map(r -> r.id().equals(id) ? value : r).toList();
-    }
-
-    private static Project project(Project p, List<Station> s, List<Route> r) {
-        return new Project(p.id(), p.name(), p.outputDirectory(), s, r, p.journeys());
+    private static Project project(Project p, List<Station> stations, Route before, Route after) {
+        var routes = p.routes().stream().map(r -> r.id().equals(before.id()) ? after : r).toList();
+        return new Project(p.id(), p.name(), p.outputDirectory(), stations, routes, p.journeys(),
+                LkjSurveyEdits.changed(p, before, after));
     }
 
     private static final class Builder {

@@ -1,23 +1,22 @@
 package cn.kycraft.kuayue.content.scheduling.dmis;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchCentre.*;
 import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchCentreTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.content.scheduling.diagram.Timetable;
-import cn.kycraft.kuayue.interlocking.dispatch.StationFeed;
+import cn.kycraft.kuayue.dispatch.StationFeed;
 import cn.kycraft.kuayue.storage.ServerRacks;
-import cn.kycraft.kuayue.storage.Workstation;
 import cn.kycraft.kuayue.time.RailwayClock;
 
-import com.google.gson.JsonParser;
 
 import net.minecraft.core.BlockPos;
 
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,7 +31,7 @@ class DispatchDayLifecycleTest {
     }
 
     private static Visit signVisit(DispatchCentre db, DispatchPlan day, UUID site, long time) {
-        assertEquals(1, db.issue(day, Set.of(site), time, time + DAY, "调度", time));
+        assertEquals(1, db.issue(day, Set.of(site), time, time + DAY_MILLIS, "调度", time));
         assertTrue(db.receive(site, time + 10));
         var batch = db.station(site).lastPlan();
         db.sign(site, batch.id, "车站", time + 20);
@@ -46,8 +45,8 @@ class DispatchDayLifecycleTest {
             var day = db.day(DATE);
             var train = day.trains.getFirst();
             var site = day.sites.get(1).id();
-            long from = T + DAY - 3600000;
-            long until = T + DAY + 6 * 3600000;
+            long from = T + DAY_MILLIS - 3600000;
+            long until = T + DAY_MILLIS + 6 * 3600000;
             assertEquals(1, db.issue(day, Set.of(site), from, until, "调度", from));
             db.receive(site, from + 1);
             db.sign(site, db.station(site).lastPlan().id, "乙站", from + 2);
@@ -69,7 +68,7 @@ class DispatchDayLifecycleTest {
             var restored = DispatchCentre.read(db.snapshot());
             var next = restored.day(DATE.plusDays(1));
             assertTrue(next.trains.stream().noneMatch(t -> t.runKey.equals(train.runKey)));
-            restored.issue(next, Set.of(site), T + DAY, until, "行调", T + DAY + 10);
+            restored.issue(next, Set.of(site), T + DAY_MILLIS, until, "行调", T + DAY_MILLIS + 10);
             var latest = restored.station(site).lastPlan();
             assertFalse(latest != null && latest.entries.containsKey(visitKey));
         }
@@ -93,11 +92,12 @@ class DispatchDayLifecycleTest {
         handle.setAccessible(true);
         var desk = (DeskConnection) ((sun.misc.Unsafe) handle.get(null))
                 .allocateInstance(DeskConnection.class);
-        set(desk, "app", Workstation.Software.STPC);
+        set(desk, "app", SchedulingSoftware.STPC);
         set(desk, "station", terminal);
         set(desk, "stations", stations);
         set(desk, "rack", rack);
         set(desk, "pc", pc);
+        set(desk, "pages", DeskConnection.Pages.on(pc));
         set(desk, "user", "值班员");
         assertFalse(desk.wired());
         return desk;
@@ -138,8 +138,22 @@ class DispatchDayLifecycleTest {
                         RailwayClock.displaySecond(visit.arr() + 1000),
                         RailwayClock.displaySecond(visit.dep()), "修正到达", "true"),
                 visit.dep() + 30000);
-        db.report(site, desk.station.waiting.get(visit.key()));
+        assertTrue(desk.station.waiting.containsKey(visit.key()));
+        var field = DeskConnection.class.getDeclaredField("stations");
+        field.setAccessible(true);
+        var stations = (WiredStations)field.get(desk);
+        var disk = stations.save(new net.minecraft.nbt.CompoundTag(),null);
+        var terminal = WiredStations.read(RailwayNbt.read(RailwayNbt.write(disk)),null).local(desk.pc);
+        assertNotNull(terminal);
+        assertEquals(visit,terminal.received.signed.get(visit.key()));
+        assertTrue(terminal.flush(db,1,true));
+        assertTrue(terminal.waiting.isEmpty());
+        assertFalse(terminal.flush(db,1,true));
         var restored = DispatchCentre.read(db.snapshot());
+        assertTrue(terminal.sync(restored));
+        assertFalse(terminal.sync(restored));
+        assertEquals(automatic.arrived + 1000, terminal.received.events.get(visit.key()).arrived);
+        assertEquals(automatic.arrived + 1000,restored.day(DATE).trains.getFirst().calls.get(1).actualArrived);
         var corrected = restored.station(site).events.get(visit.key());
         assertAll(
                 () -> assertEquals(automatic.entered, corrected.entered),
@@ -156,22 +170,20 @@ class DispatchDayLifecycleTest {
     @Test
     void currentSignedVisitRemainsInJournalAfterHistoryLimit() throws Exception {
         var db = new DispatchCentre();
-        var data = JsonParser.parseString(new String(file(18000, 60), StandardCharsets.UTF_8))
-                .getAsJsonObject();
+        var data = RailwayNbt.read(file(18000, 60));
         var first = RailwayClock.date().minusDays(256);
         long start = midnight(first.toString());
-        data.getAsJsonObject("job").addProperty("date", first.toString());
-        var request = data.getAsJsonObject("job").getAsJsonArray("trains")
-                .get(0).getAsJsonObject();
-        request.add("fixed", JSON.toJsonTree(new Timetable.Fixed(1, 0, Map.of())));
-        var version = db.publish(data.toString().getBytes(StandardCharsets.UTF_8), "编图", T);
+        data.getCompound("Data").getCompound("job").putString("date", first.toString());
+        var request = data.getCompound("Data").getCompound("job").getList("trains",10).getCompound(0);
+        request.put("fixed", RailwayNbt.fields(new Timetable.Fixed(1, 0, Map.of())));
+        var version = db.publish(RailwayNbt.write(data), "编图", T);
         db.enable(version, first, "维护", start);
         var site = db.day(first).sites.get(1).id();
         String[] oldestKey = new String[1];
 
         for (int i = 0; i <= 256; i++) {
             var day = db.day(first.plusDays(i));
-            var visit = signVisit(db, day, site, start + DAY * i);
+            var visit = signVisit(db, day, site, start + DAY_MILLIS * i);
             if (i == 0) oldestKey[0] = visit.key();
             if (i == 256) {
                 var desk = offlineDesk(db, site);

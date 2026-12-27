@@ -16,9 +16,8 @@ record LkjSpeedRestriction(LkjCurve.Point point, boolean special) {
     /** Only the restriction setting the present cap can change the control margins. */
     static boolean special(LkjCurve.Point head, LkjRuntime runtime, LkjNotices notices) {
         if (!platform(head) || runtime == null) return false;
-        if (head.source() == LkjCurve.Source.TARGET)
-            return head.sourceId().startsWith("cab/side/") || head.sourceId().startsWith("notice/");
-        if (head.source() != LkjCurve.Source.LINE) return false;
+        if (head.source() == LkjCurve.Source.TARGET
+                && (head.sourceId().startsWith("cab/side/") || head.sourceId().startsWith("notice/"))) return true;
         double position = runtime.position(), tail = position - runtime.trainLength();
         if (notices.occupied(tail, position) == head.allowedSpeedKph()) return true;
         for (var piece : runtime.pieces()) {

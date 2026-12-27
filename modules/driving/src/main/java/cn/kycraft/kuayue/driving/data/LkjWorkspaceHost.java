@@ -29,6 +29,11 @@ public interface LkjWorkspaceHost {
 
     void deleteCard(String name) throws IOException;
 
+    /** Delete a deduplicated selection. File-backed hosts commit it in a single replacement. */
+    default void deleteCardFiles(java.util.Set<String> selection) throws IOException {
+        for (String name : selection) deleteCard(name);
+    }
+
     default DutyCard readDuty() throws IOException {
         throw new IOException("无读卡器");
     }

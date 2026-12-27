@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.content.booking.KuaYueMinefield;
+
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -10,9 +12,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import static cn.kycraft.kuayue.content.booking.client.KuaYueMinefield.Cover.*;
-import static cn.kycraft.kuayue.content.booking.client.KuaYueMinefield.Difficulty.*;
-import static cn.kycraft.kuayue.content.booking.client.KuaYueMinefield.Option.*;
+import static cn.kycraft.kuayue.content.booking.KuaYueMinefield.Cover.*;
+import static cn.kycraft.kuayue.content.booking.KuaYueMinefield.Difficulty.*;
+import static cn.kycraft.kuayue.content.booking.KuaYueMinefield.Option.*;
 
 /**
  * 扫雷, drawn exactly like the Windows 2000 build: a menu bar, a sunken panel with two seven
@@ -50,6 +52,7 @@ final class KuaYueMinefieldScreen extends Screen implements KuaYueOsSession.Wind
     private final KuaYueOsSession os;
     private final KuaYueOsSession.Program program;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private final List<KuaYueTextField> custom = List.of(new KuaYueTextField(2), new KuaYueTextField(2), new KuaYueTextField(3));
     private KuaYueMinefield game;
     private KuaYueDesktop.Viewport laidOutViewport;
@@ -99,12 +102,49 @@ final class KuaYueMinefieldScreen extends Screen implements KuaYueOsSession.Wind
         bounds.layout(laidOutViewport, 0, 0, gameWidth(), gameHeight());
     }
 
+    @Override public void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        if (!restore) {
+            var layout = game.layout();
+            view.putIntArray("mine.layout", new int[]{layout.difficulty().ordinal(), layout.columns(), layout.rows(), layout.mines()});
+            view.putString("menu", menuKind == null ? "" : menuKind.name());
+            view.putString("dialog", dialog == null ? "" : dialog.name());
+            view.putInt("field", field);
+            view.putString("error", dialogError);
+        } else {
+            var next = java.util.Arrays.stream(Dialog.values()).filter(d -> d.name().equals(view.getString("dialog")))
+                    .findFirst().orElse(null);
+            if (next != dialog) openDialog(next);
+            var kind = java.util.Arrays.stream(Menu.values()).filter(m -> m.name().equals(view.getString("menu")))
+                    .findFirst().orElse(null);
+            if (kind == null || dialog != null) closeMenu();
+            else if (menuKind != kind && font != null) openMenu(kind);
+            field = Math.clamp(view.getInt("field"), 0, custom.size() - 1);
+            dialogError = view.getString("error");
+        }
+        if (dialog == Dialog.CUSTOM_BOARD)
+            for (int i = 0; i < custom.size(); i++) custom.get(i).presentation(view, "custom" + i, restore);
+    }
+
+    @Override public void board(net.minecraft.nbt.CompoundTag view) {
+        var next = KuaYueMinefield.read(view);
+        boolean resize = !game.layout().equals(next.layout());
+        boolean finished = game.finished();
+        game = next;
+        if (resize) {
+            clearCapture();
+            layoutWindow();
+        }
+        if (view.getBoolean("Actor")) finish(finished);
+    }
+
     private void restart(KuaYueMinefield.Layout layout) {
         boolean resize = !layout.equals(game.layout());
-        game = new KuaYueMinefield(layout);
+        if (os.physical()) os.gameInput(this, "board", layout.difficulty().ordinal(),
+                layout.columns(), layout.rows(), layout.mines());
+        else game = new KuaYueMinefield(layout);
         closeMenu();
         clearCapture();
-        if (resize) layoutWindow();
+        if (resize && !os.physical()) layoutWindow();
         if (!layout.equals(os.settings.minefieldLayout())) save(() -> os.settings.setMinefieldLayout(layout));
     }
 
@@ -393,7 +433,10 @@ final class KuaYueMinefieldScreen extends Screen implements KuaYueOsSession.Wind
         boolean enabled = !os.settings.minefieldOption(option);
         save(() -> {
             os.settings.setMinefieldOption(option, enabled);
-            if (option == QUESTIONS && !enabled) game.clearQuestions();
+            if (option == QUESTIONS && !enabled) {
+                if (os.physical()) os.gameInput(this, "clearQuestions");
+                else game.clearQuestions();
+            }
         });
     }
 
@@ -660,10 +703,20 @@ final class KuaYueMinefieldScreen extends Screen implements KuaYueOsSession.Wind
     }
 
     private void releaseCell(int button) {
+        if (os.physical()) {
+            if (chording || button == 0 || button == 1 && pointerCell == originCell)
+                os.gameInput(this, chording ? "chord" : button == 0 ? "open" : "mark",
+                        pointerCell, os.settings.minefieldOption(QUESTIONS) ? 1 : 0);
+            return;
+        }
         boolean finished = game.finished();
         if (chording) game.chord(pointerCell);
         else if (button == 0) game.reveal(pointerCell);
         else if (button == 1 && pointerCell == originCell) game.mark(pointerCell, os.settings.minefieldOption(QUESTIONS));
+        finish(finished);
+    }
+
+    private void finish(boolean finished) {
         if (finished || !game.finished()) return;
         boolean won = game.status() == KuaYueMinefield.Status.WON;
         if (os.settings.minefieldOption(SOUNDS)) (won ? KuaYueOsSound.CHIMES : KuaYueOsSound.CHORD).play();

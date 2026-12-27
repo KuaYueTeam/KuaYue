@@ -2,8 +2,6 @@ package cn.kycraft.kuayue.driving;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.kycraft.kuayue.driving.data.LkjDataCodec;
-import cn.kycraft.kuayue.storage.WorkFiles;
 
 import net.minecraft.nbt.CompoundTag;
 
@@ -15,12 +13,14 @@ class CabinetModulePersistenceTest {
     @Test
     void hostBoardFactoryPreservesIdentityAndOpaqueFileBytes() {
         UUID id = UUID.randomUUID();
-        var files = new WorkFiles();
+        var board = (HostDevice) BuiltinDevices.HOST.factory().apply(id, new CompoundTag());
         byte[] bytes = {0, 1, 2, 3, -1};
-        files.put("2KDATA.ZMB", bytes);
-        var data = new CompoundTag();
-        data.put("Files", LkjDataCodec.writeFileArea(files));
+        board.host().fileArea().put("2KDATA.ZMB", bytes);
+        board.host().filesChanged();
+        var data = board.save();
+        assertEquals(1, data.getInt("SchemaVersion"));
         var first = (HostDevice) BuiltinDevices.HOST.factory().apply(id, data);
+        assertArrayEquals(bytes, first.host().fileArea().read("2KDATA.ZMB").orElseThrow().bytes());
         var moved = (HostDevice) BuiltinDevices.HOST.factory().apply(id, first.save());
         assertEquals(id, moved.host().id());
         assertArrayEquals(bytes, moved.host().fileArea().read("2KDATA.ZMB").orElseThrow().bytes());

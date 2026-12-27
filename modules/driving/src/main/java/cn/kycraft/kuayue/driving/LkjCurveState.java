@@ -67,7 +67,7 @@ public final class LkjCurveState {
         LkjGradeProfile profile;
         try {
             profile = required == 0 ? new LkjGradeProfile(List.of())
-                    : compiledGrades.aheadBounded(route.currentPositionMeters(), route.direction(), required, model);
+                    : compiledGrades.aheadComplete(route.currentPositionMeters(), route.direction(), required, model);
         } catch (IllegalArgumentException invalid) { return new Resolved(LkjCurve.Status.DATA_UNSUPPORTED, null); }
         if (profile.work(0, required).isEmpty()) return new Resolved(LkjCurve.Status.GRADE_UNAVAILABLE, null);
         resolvedFrom = route;
@@ -82,14 +82,16 @@ public final class LkjCurveState {
     private LkjCurve.Route inputRoute;
     private ResourceLocation inputCalculator;
     private LkjCurveInput input;
+    private double inputPreview;
 
-    /** Network path computes only sparse parameters and grade segments, never dense samples. */
+    /** Use sparse inputs unless the complete envelope exceeds the target packet budget. */
     public LkjCurveInput snapshot(boolean connected) {
         var resolved = resolve(connected);
         if (resolved.status() != LkjCurve.Status.READY) return LkjCurveInput.unavailable(resolved.status());
         if (calculatorId == null) return LkjCurveInput.unavailable(LkjCurve.Status.CALCULATOR_UNAVAILABLE);
         if (input == null || inputVehicle != vehicleData || !Objects.equals(inputRoute, resolved.route())
-                || !calculatorId.equals(inputCalculator)) {
+                || !calculatorId.equals(inputCalculator) || inputPreview != LkjConfig.previewDistanceMeters()) {
+            inputPreview = LkjConfig.previewDistanceMeters();
             input = LkjCurveInput.from(calculatorId, vehicleData, resolved.route());
             inputVehicle = vehicleData;
             inputRoute = resolved.route();

@@ -1,12 +1,14 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import com.google.gson.*;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Stable authoring file DTOs. Runtime objects and undo snapshots have independent contracts. */
 final class AuthoringCodec {
@@ -14,58 +16,74 @@ final class AuthoringCodec {
     private static final int VERSION = 1;
     private static final int EDITS_VERSION = 5;
 
+    static <T> T decode(String kind, Supplier<T> reader) {
+        try {
+            return reader.get();
+        } catch (JsonParseException | NullPointerException invalid) {
+            throw new IllegalArgumentException(kind + "格式错误或缺少必填项", invalid);
+        }
+    }
+
     record BuiltinTemplate(String format, int version, TemplateData data) {}
 
     static TemplateData template(java.io.Reader reader) {
-        var file = JSON.fromJson(reader, BuiltinTemplate.class);
-        version(file.format, file.version, "kuayue:template");
-        return file.data;
+        return decode("内置组合模板", () -> {
+            var file = JSON.fromJson(reader, BuiltinTemplate.class);
+            version(file.format, file.version, "kuayue:template");
+            if (file.data == null) throw new IllegalArgumentException("内置组合模板缺少 data");
+            return file.data;
+        });
     }
 
-    record EditsFile(String format, int version, EditsData data) {}
-
-    record TemplateFile(
-            String format, int version, String root, Map<String, TemplateData> templates) {}
+    record TemplateFile(String root, Map<String, TemplateData> templates) {}
 
     static byte[] edits(InterlockingProject.Edits edits) {
-        return JSON.toJson(
-                        new EditsFile(
-                                "kuayue:interlocking-edits",
-                                EDITS_VERSION,
-                                EditsData.from(edits)))
-                .getBytes(StandardCharsets.UTF_8);
+        return RailwayNbt.write(editTag(edits));
+    }
+
+    static net.minecraft.nbt.CompoundTag editTag(InterlockingProject.Edits edits) {
+        var root = new net.minecraft.nbt.CompoundTag();
+        RailwayNbt.stamp(root, EDITS_VERSION);
+        root.putString("Format", "kuayue:interlocking-edits");
+        root.put("Data", RailwayNbt.fields(EditsData.from(edits)));
+        return root;
     }
 
     static InterlockingProject.Edits edits(byte[] bytes) {
-        var file = JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), EditsFile.class);
-        version(file.format, file.version, "kuayue:interlocking-edits", EDITS_VERSION);
-        return file.data.toModel();
+        return edits(RailwayNbt.read(bytes));
+    }
+
+    static InterlockingProject.Edits edits(net.minecraft.nbt.CompoundTag root) {
+        return decode("联锁工程", () -> {
+            if (!"kuayue:interlocking-edits".equals(root.getString("Format"))
+                    || !RailwayNbt.isVersion(root, EDITS_VERSION))
+                throw new IllegalArgumentException("Unsupported authoring format or version");
+            return RailwayNbt.model(root.get("Data"), EditsData.class).toModel();
+        });
+    }
+
+    static net.minecraft.nbt.CompoundTag templateTag(CombinationTemplate.Pack pack) {
+        return RailwayNbt.document("kuayue:combination",
+                new TemplateFile(pack.root(), map(pack.templates(), TemplateData::from)));
     }
 
     static byte[] template(CombinationTemplate.Pack pack) {
-        return JSON.toJson(
-                        new TemplateFile(
-                                "kuayue:combination",
-                                VERSION,
-                                pack.root(),
-                                map(pack.templates(), TemplateData::from)))
-                .getBytes(StandardCharsets.UTF_8);
+        return RailwayNbt.write(templateTag(pack));
     }
 
     static CombinationTemplate.Pack template(byte[] bytes) {
-        var file = JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), TemplateFile.class);
-        version(file.format, file.version, "kuayue:combination");
-        return new CombinationTemplate.Pack(file.root, map(file.templates, TemplateData::toModel))
-                .checked();
+        return template(RailwayNbt.read(bytes));
+    }
+
+    static CombinationTemplate.Pack template(net.minecraft.nbt.CompoundTag tag) {
+        return decode("组合模板", () -> {
+            var file = RailwayNbt.decode(tag, "kuayue:combination", TemplateFile.class);
+            return new CombinationTemplate.Pack(file.root, map(file.templates, TemplateData::toModel)).checked();
+        });
     }
 
     private static void version(String actual, int version, String expected) {
-        version(actual, version, expected, VERSION);
-    }
-
-    private static void version(
-            String actual, int version, String expected, int expectedVersion) {
-        if (!expected.equals(actual) || version != expectedVersion)
+        if (!expected.equals(actual) || version != VERSION)
             throw new IllegalArgumentException("Unsupported authoring format or version");
     }
 
@@ -274,6 +292,7 @@ final class AuthoringCodec {
         StationDesign.Data toModel() {
             var g = new StationDesign.Data();
             g.managedAreas.addAll(managedAreas);
+            if (routes == null && !managedAreas.isEmpty()) throw new IllegalArgumentException("工程缺少进路表");
             g.routes = routes == null ? null : new LinkedHashMap<>(routes);
             g.profiles.putAll(profiles);
             g.lines.putAll(lines);
@@ -345,6 +364,9 @@ final class AuthoringCodec {
     }
 
     record EditsData(
+            Map<String, EditsData> parked,
+            Map<String, String> generatedAreas,
+            boolean blockCabinet,
             TemplateData draft,
             Map<String, Td5Layout> panels,
             Map<String, CbiScreenCodec.ScreenData> cbiScreens,
@@ -374,6 +396,9 @@ final class AuthoringCodec {
             Map<String, GraphData> graphs) {
         static EditsData from(InterlockingProject.Edits g) {
             return new EditsData(
+                    g.parked.isEmpty() ? null : map(g.parked, EditsData::from),
+                    g.generatedAreas.isEmpty() ? null : g.generatedAreas,
+                    g.blockCabinet,
                     g.draft == null ? null : TemplateData.from(g.draft),
                     g.panels,
                     map(g.cbiScreens, CbiScreenCodec.ScreenData::from),
@@ -405,6 +430,9 @@ final class AuthoringCodec {
 
         InterlockingProject.Edits toModel() {
             var g = new InterlockingProject.Edits();
+            if (generatedAreas != null) g.generatedAreas.putAll(generatedAreas);
+            if (parked != null) g.parked.putAll(map(parked, EditsData::toModel));
+            g.blockCabinet = blockCabinet;
             g.draft = draft == null ? null : draft.toModel();
             g.panels.putAll(panels);
             if (cbiScreens != null) {
@@ -417,11 +445,12 @@ final class AuthoringCodec {
             g.templates.putAll(map(templates, TemplateData::toModel));
             g.instances.putAll(instances);
             g.inputs.putAll(inputs);
-            Objects.requireNonNull(externalBindings, "externalBindings");
+            if (externalBindings == null)
+                throw new IllegalArgumentException("联锁工程缺少外线表 externalBindings");
             externalBindings.forEach(
                     (k, v) -> {
-                        Objects.requireNonNull(k, "external binding key");
-                        Objects.requireNonNull(v, "external binding");
+                        if (k == null || v == null)
+                            throw new IllegalArgumentException("联锁工程外线表条目无效 " + k);
                         g.externalBindings.put(
                                 k,
                                 new InterlockingProject.ExternalBinding(

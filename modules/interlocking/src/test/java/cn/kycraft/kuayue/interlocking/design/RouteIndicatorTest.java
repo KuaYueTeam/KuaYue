@@ -45,21 +45,23 @@ class RouteIndicatorTest {
     void unlitLensesStayFittedAndNeverReplaceShuntingFeedback() {
         var levels = new HashMap<String, Integer>();
         levels.put("B", 0);
-        assertTrue(RelayField.stepIndicator(levels, 3, 1));
+        var contacts = new LampFeed();
+        var faults = new cn.kycraft.kuayue.interlocking.signal.Filaments();
+        assertTrue(InterlockingField.stepIndicator(levels, 3, 1, faults, contacts, 0));
         assertEquals(15, levels.get(RouteIndicator.lens(0)));
         assertFalse(RelayField.ok(levels.get(RouteIndicator.lens(0))));
-        assertTrue(RelayField.stepIndicator(levels, 3, 1));
+        assertTrue(InterlockingField.stepIndicator(levels, 3, 1, faults, contacts, 0));
         assertTrue(RelayField.ok(levels.get(RouteIndicator.lens(0))));
-        for (int t = 0; t < 7; t++) RelayField.stepIndicator(levels, 3, 1);
+        for (int t = 0; t < 7; t++) InterlockingField.stepIndicator(levels, 3, 1, faults, contacts, 0);
         assertEquals(100, levels.get(RouteIndicator.lens(0)));
         assertEquals(0, levels.get("B"));
-        for (int t = 0; t < 7; t++) RelayField.stepIndicator(levels, 3, 0);
-        assertFalse(RelayField.stepIndicator(levels, 3, 0));
+        for (int t = 0; t < 7; t++) InterlockingField.stepIndicator(levels, 3, 0, faults, contacts, 0);
+        assertFalse(InterlockingField.stepIndicator(levels, 3, 0, faults, contacts, 0));
         assertEquals(7, RouteIndicator.fitted(levels));
         assertTrue(levels.values().stream().allMatch(v -> v == 0));
-        assertTrue(RelayField.stepIndicator(levels, 1, 0));
+        assertTrue(InterlockingField.stepIndicator(levels, 1, 0, faults, contacts, 0));
         assertEquals(2, RouteIndicator.fitted(levels));
-        assertTrue(RelayField.stepIndicator(levels, 0, 0));
+        assertTrue(InterlockingField.stepIndicator(levels, 0, 0, faults, contacts, 0));
         assertEquals(Map.of("B", 0), levels);
     }
 

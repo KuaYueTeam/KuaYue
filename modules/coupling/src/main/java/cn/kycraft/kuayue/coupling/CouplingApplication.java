@@ -11,7 +11,6 @@ import cn.kycraft.kuayue.coupling.event.TrainCrashEvent;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
 import cn.kycraft.kuayue.coupling.schedule.ScheduleHandler;
 import cn.kycraft.kuayue.spi.coupling.TrainCouplingHook;
-import cn.kycraft.kuayue.spi.coupling.TrainDisassembleHook;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.Train;
 import io.micronaut.context.annotation.Context;
@@ -108,8 +107,12 @@ public class CouplingApplication {
             public void onScheduleAssigned(Train train, int carriageIndex) {
                 ScheduleHandler.get().onScheduleAssigned(train, carriageIndex);
             }
+
+            @Override
+            public void onDisassembled(Train train) {
+                ScheduleHandler.get().clearTrain(train);
+            }
         });
-        TrainDisassembleHook.register(train -> ScheduleHandler.get().clearTrain(train));
         LOGGER.info("KuaYue coupling module initialized.");
     }
 }

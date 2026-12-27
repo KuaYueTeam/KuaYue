@@ -50,17 +50,24 @@ final class TrialPanel {
         return new UIElement().layout(l -> l.flexDirection(FlexDirection.ROW).gapAll(3));
     }
 
+    private final Button single = new Button();
+
+    void controls() {
+        single.setActive(!ui.library.running && !ui.trials.occupied() && !ui.trial.failed());
+        run.setActive(!ui.trial.failed());
+    }
+
     void install() {
         var panel = ui.root.modes.monitor;
         panel.layout(l -> l.paddingAll(4).gapAll(4));
         var buttons = line();
         buttons.addChild(step.layout(l -> l.width(58).marginTop(4)));
         buttons.addChild(
-                new Button()
+                single
                         .setText("下一拍", false)
                         .setOnClick(
                                 e -> {
-                                    if (ready()) ui.advance();
+                                    if (ready()) ui.trials.advance();
                                 })
                         .layout(l -> l.width(51).height(17)));
         run.setOnClick(
@@ -97,11 +104,11 @@ final class TrialPanel {
     }
 
     private void reset(boolean all) {
-        if (!ready()) return;
+        if (!ready() || ui.afterStep(() -> reset(all))) return;
         ui.library.running = false;
-        ui.awaitTrial();
-        if (all) ui.trial.reset(ui.project);
+        if (all || ui.trial.failed()) ui.trial.reset(ui.project);
         else ui.trial.resetMemory();
+        ui.trial.prepareAxles();
         ui.root.current.trialLog.clear();
         history.clearAllScrollViewChildren();
         ui.evaluate();
@@ -144,8 +151,7 @@ final class TrialPanel {
     }
 
     private void edit(Runnable action) {
-        if (!ready()) return;
-        ui.awaitTrial();
+        if (!ready() || ui.afterStep(() -> edit(action)) || ui.trial.failed()) return;
         action.run();
         ui.evaluate();
         ui.dirtyInspector = true;
@@ -278,13 +284,9 @@ final class TrialPanel {
     private void section(DesignTrial.Snapshot snap, String id) {
         var row = line();
         option(row, "空闲", GREEN, on(snap, id, "空闲"), () -> ui.trial.occupation(id, Value.OFF));
-        option(row, "占用", RED, on(snap, id, "占用"), () -> ui.trial.occupation(id, Value.ON));
-        option(
-                row,
-                "未知",
-                GRAY,
-                snap.get(id, "占用") == Value.UNKNOWN,
-                () -> ui.trial.occupation(id, Value.UNKNOWN));
+        boolean abnormal = !on(snap, id, "接收有效");
+        option(row, "占用", RED, !abnormal && on(snap, id, "占用"), () -> ui.trial.occupation(id, Value.ON));
+        option(row, "异常", RED, abnormal, () -> ui.trial.occupation(id, Value.UNKNOWN));
         add(row);
     }
 
@@ -374,24 +376,24 @@ final class TrialPanel {
             if (port != null && shown.add(port.terminalId())) trialLeads(snap, port.terminalId());
             if (port != null && port.port() == ChannelKey.Port.AXLE) {
                 if (!page.member().equals("#axleHealthy")) continue;
-                var counters = trial.counters(ch);
+                var counters = snap.counters(ch);
                 if (counters == null) {
                     caption("对方未装计轴监测", AMBER);
                     continue;
                 }
-                var state = counters.evaluate();
+                var state = counters.state();
                 caption(state.healthy() ? "计轴 · 净轴 " + state.netAxles() : "计轴 · 待确认或故障", BLUE);
                 for (int k = 0; k < 2; k++) {
-                    int end = k ^ counters.end(ch);
+                    int end = k ^ counters.end();
                     int index = end * 2;
                     caption((k == 0 ? "本端 " : "模拟对端 ") + counters.totals(end), GRAY);
                     var actions = line();
                     for (var n : new long[] {1, 2, 6, 8, 120})
-                        option(actions, "入" + n, AMBER, false, () -> counters.pass(index, n));
+                        option(actions, "入" + n, AMBER, false, () -> trial.editCounter(ch, c -> c.pass(index, n)));
                     add(actions);
                     var out = line();
                     for (var n : new long[] {1, 2, 6, 8})
-                        option(out, "出" + n, GREEN, false, () -> counters.pass(index + 1, n));
+                        option(out, "出" + n, GREEN, false, () -> trial.editCounter(ch, c -> c.pass(index + 1, n)));
                     add(out);
                 }
                 var row = line();
@@ -399,9 +401,11 @@ final class TrialPanel {
                         row,
                         "确认无车后按 FLA",
                         GREEN,
-                        counters.confirmed(snap.step()),
-                        () -> counters.confirm(trial.step()));
-                option(row, "模拟故障", RED, false, counters::fault);
+                        counters.confirmed(),
+                        () -> trial.editCounter(ch, c -> c.confirm(trial.step(), c.end(ch))));
+                if (counters.dual() && snap.virtualPeer(port.terminalId()) == null)
+                    option(row, "模拟对站确认并复零", GREEN, false, () -> trial.editCounter(ch, c -> c.simulatePeer(trial.step())));
+                option(row, "模拟故障", RED, false, () -> trial.editCounter(ch, TrialCounters::fault));
                 add(row);
                 continue;
             }
@@ -428,7 +432,7 @@ final class TrialPanel {
         if (session != ui.trial || snap.step() == 0) refreshLog();
         step.setText(Component.literal("第 " + snap.step() + " 拍"));
         run.setText(ui.library.running ? "暂停" : "连续运行", false);
-        if (!ui.trialWorker.isRunning()) {
+        if (!ui.trials.occupied() && !ui.trial.failed()) {
             var status = ui.trial.waiting();
             focus = status == null ? "" : status.device();
             waiting.setDisplay(status != null);

@@ -18,6 +18,7 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
     private final TrackTargetingBehaviour<? extends ConfiguredSignal> target;
     public final SignalConfiguration.Preset preset;
     private SignalConfiguration configuration;
+    private net.minecraft.nbt.Tag invalidInstallation;
     private String number = "";
     private boolean numberCommitted;
     private java.util.Map<String, Integer> levels = java.util.Map.of();
@@ -68,13 +69,14 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
         if (!preset.exit() && value.indicator() != SignalConfiguration.AUTO)
             throw new IllegalArgumentException("仅出站信号机允许安装进路表示器");
         configuration = java.util.Objects.requireNonNull(value);
+        invalidInstallation = null;
         String clean = signalNumber == null ? "" : signalNumber.strip();
         number = clean.length() > 32 ? clean.substring(0, 32) : clean;
         numberCommitted = true;
         var signal = target.getEdgePoint();
         if (signal != null) {
             var previous = signal.configuration();
-            boolean layoutChanged = !configuration.equals(previous);
+            boolean layoutChanged = !signal.installationValid() || !configuration.sameInstallation(previous);
             signal.configuration(configuration);
             signal.number(number);
             if (Create.RAILWAYS != null) Create.RAILWAYS.markTracksDirty();
@@ -94,23 +96,20 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
         var world = getWorld();
         if (world == null || world.isClientSide) return;
         var signal = target.getEdgePoint();
-        var actual = signal == null ? java.util.Map.<String, Integer>of() : signal.levels();
-        if (!levels.equals(actual)) {
-            levels = actual;
-            if (world instanceof ServerLevel serverLevel) {
-                PacketDistributor.sendToPlayersTrackingChunk(
-                        serverLevel,
-                        new ChunkPos(blockEntity.getBlockPos()),
-                        new SignalConfigurationPackets.Levels(blockEntity.getBlockPos(), levels));
-            }
-        }
         if (signal != null) {
             boolean dirty = false;
-            if (!configuration.equals(signal.configuration())) {
+            if (invalidInstallation != null && signal.installationValid()) {
+                signal.invalidateInstallation(invalidInstallation);
+                dirty = true;
+                if (world instanceof ServerLevel serverLevel)
+                    NeoForge.EVENT_BUS.post(new SignalConfigurationChangedEvent(
+                            serverLevel, signal, signal.configuration(), configuration));
+            } else if (invalidInstallation == null && signal.installationValid()
+                    && !configuration.equals(signal.configuration())) {
                 var previous = signal.configuration();
                 signal.configuration(configuration);
                 dirty = true;
-                if (world instanceof ServerLevel serverLevel) {
+                if (!configuration.sameInstallation(previous) && world instanceof ServerLevel serverLevel) {
                     NeoForge.EVENT_BUS.post(
                             new SignalConfigurationChangedEvent(
                                     serverLevel, signal, previous, configuration));
@@ -130,6 +129,16 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
             }
             if (dirty && Create.RAILWAYS != null) Create.RAILWAYS.markTracksDirty();
         }
+        var actual = signal == null ? java.util.Map.<String, Integer>of() : signal.levels();
+        if (!levels.equals(actual)) {
+            levels = actual;
+            if (world instanceof ServerLevel serverLevel) {
+                PacketDistributor.sendToPlayersTrackingChunk(
+                        serverLevel,
+                        new ChunkPos(blockEntity.getBlockPos()),
+                        new SignalConfigurationPackets.Levels(blockEntity.getBlockPos(), levels));
+            }
+        }
     }
 
     @Override
@@ -140,7 +149,8 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
             levels.forEach(state::putInt);
             tag.put("Levels", state);
         }
-        tag.put("Installation", SignalConfigurationCodec.write(configuration));
+        tag.put("Installation", invalidInstallation == null
+                ? SignalConfigurationCodec.write(configuration) : invalidInstallation.copy());
         if (!number.isEmpty()) tag.putString("SignalNumber", number);
     }
 
@@ -153,11 +163,14 @@ public final class SignalConfigurationBehaviour extends BlockEntityBehaviour {
             for (String key : state.getAllKeys()) values.put(key, state.getInt(key));
             levels = java.util.Map.copyOf(values);
         }
-        configuration =
-                tag.contains("Installation")
-                        ? SignalConfigurationCodec.read(
-                                tag.getCompound("Installation"), preset.configuration())
-                        : preset.configuration();
+        invalidInstallation = null;
+        configuration = preset.configuration();
+        if (tag.contains("Installation")) {
+            var raw = tag.get("Installation");
+            var parsed = SignalConfigurationCodec.decode(raw);
+            if (parsed.isPresent()) configuration = parsed.get();
+            else invalidInstallation = raw.copy();
+        }
         if (tag.contains("SignalNumber")) {
             String rawNum = tag.getString("SignalNumber");
             number = rawNum.length() > 32 ? rawNum.substring(0, 32) : rawNum;

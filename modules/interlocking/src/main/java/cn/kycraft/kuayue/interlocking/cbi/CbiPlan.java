@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.cbi;
 
 import cn.kycraft.kuayue.interlocking.design.ChannelKey;
+import cn.kycraft.kuayue.interlocking.design.ChannelKey.Port;
 import cn.kycraft.kuayue.interlocking.design.FieldIndex;
 import cn.kycraft.kuayue.interlocking.design.InterlockingProject;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.PortBindingDescriptor;
@@ -126,7 +127,7 @@ public record CbiPlan(
      * TD5 panel layout or 6502 combination compilation.
      */
     public static CbiPlan compile(InterlockingProject project, String stationName) {
-        return compile(project, stationName, CbiConditionHooks.EMPTY);
+        return compile(project, stationName, null);
     }
 
     public static CbiPlan compile(
@@ -145,10 +146,13 @@ public record CbiPlan(
                         ? (project.sheets.isEmpty() ? "CBI 车站" : project.sheets.getFirst().name())
                         : stationName;
 
+        var conditions = hooks == null ? CbiConditionHooks.fromOutputs(project, table) : hooks;
         var sites = new LinkedHashMap<String, Site>();
         for (var dev : project.plan.devices.values()) {
-            if (!project.plan.managedAreas.contains(dev.area())
-                    || project.plan.external.contains(dev.id())) continue;
+            var head = table.signals().get(dev.id());
+            boolean observer = head != null && head.indicationOnly();
+            if (!observer && (!project.plan.managedAreas.contains(dev.area())
+                    || project.plan.external.contains(dev.id()))) continue;
             var gate = project.plan.signals.get(dev.id());
             var ends = project.plan.jointEnds(dev.id());
             var joint = project.plan.jointLocations.get(dev.id());
@@ -156,7 +160,7 @@ public record CbiPlan(
             boolean inverted =
                     dev.kind() == InterlockingPlan.Kind.POINTS && project.inverted(dev.id());
             var profile =
-                    gate != null && gate.entry()
+                    !observer && gate != null && gate.entry()
                             ? project.station.profile(dev.id())
                             : StationDesign.Profile.EMPTY;
             sites.put(dev.id(), new Site(dev, gate, ends, joint, slot, inverted, profile));
@@ -165,26 +169,10 @@ public record CbiPlan(
         var externalPorts = new ArrayList<ChannelKey>();
         for (var bg : table.blockGates().values()) {
             if (bg.terminalId() == null) continue;
-            externalPorts.add(
-                    ChannelKey.terminal(
-                            dim, bg.terminalId(), ChannelKey.Port.POS, ChannelKey.Direction.TX));
-            externalPorts.add(
-                    ChannelKey.terminal(
-                            dim, bg.terminalId(), ChannelKey.Port.POS, ChannelKey.Direction.RX));
-            externalPorts.add(
-                    ChannelKey.terminal(
-                            dim, bg.terminalId(), ChannelKey.Port.NEG, ChannelKey.Direction.TX));
-            externalPorts.add(
-                    ChannelKey.terminal(
-                            dim, bg.terminalId(), ChannelKey.Port.NEG, ChannelKey.Direction.RX));
-            if (bg.profile().axle()) {
-                externalPorts.add(
-                        ChannelKey.terminal(
-                                dim,
-                                bg.terminalId(),
-                                ChannelKey.Port.AXLE,
-                                ChannelKey.Direction.RX));
-            }
+            for (var port : lineInputs(bg))
+                externalPorts.add(ChannelKey.terminal(dim, bg.terminalId(), port, ChannelKey.Direction.RX));
+            for (var port : lineOutputs(bg))
+                externalPorts.add(ChannelKey.terminal(dim, bg.terminalId(), port, ChannelKey.Direction.TX));
         }
 
         return compile(
@@ -192,8 +180,33 @@ public record CbiPlan(
                 dim,
                 project.plan.managedAreas,
                 table,
-                hooks == null ? CbiConditionHooks.EMPTY : hooks,
+                conditions,
                 sites,
                 externalPorts);
+    }
+
+    static List<Port> lineInputs(CbiInterlockingTable.BlockGateEntry bg) {
+        var ports = new ArrayList<Port>();
+        if (bg.approachSections().isEmpty()) ports.add(Port.JG1);
+        var profile = bg.profile();
+        if (profile.equipment().automatic()) {
+            ports.add(Port.LQ1);
+            ports.add(Port.CLEAR2);
+            if (profile.equipment() == StationDesign.BlockEquipment.AUTO_FOUR) ports.add(Port.CLEAR3);
+            if (profile.directionCircuit())
+                ports.addAll(List.of(Port.KXJ, Port.SEND, Port.RECEIVE, Port.SUPERVISION));
+        }
+        return ports;
+    }
+
+    static List<Port> lineOutputs(CbiInterlockingTable.BlockGateEntry bg) {
+        if (!bg.profile().equipment().automatic()) return List.of();
+        var ports = new ArrayList<Port>();
+        for (var port : Port.values()) if (!port.indication().isEmpty()) ports.add(port);
+        if (bg.profile().directionCircuit()) {
+            ports.addAll(List.of(Port.FAJ, Port.FSJ, Port.TOTAL_AUX, Port.RECEIVE_AUX, Port.SEND_AUX));
+            if (bg.profile().reverseDeparture()) ports.add(Port.ALLOW_CHANGE);
+        } else ports.add(Port.DIR);
+        return ports;
     }
 }

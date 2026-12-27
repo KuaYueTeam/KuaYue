@@ -134,4 +134,32 @@ class ServerRacksTest {
             unregister.run();
         }
     }
+
+    @Test
+    void duplicateIdentitiesAndOverlappingCabinetsAreQuarantinedTogether() {
+        var racks = new ServerRacks();
+        var pos = new BlockPos(9, 10, 11);
+        racks.place(pos, UUID.randomUUID(), null);
+        racks.place(pos.east(), UUID.randomUUID(), null);
+        var good = racks.place(pos.west(), UUID.randomUUID(), null);
+        var tag = racks.save(new CompoundTag(), null);
+        var rows = tag.getList("Racks", 10);
+        var repeated = rows.getCompound(0).copy();
+        repeated.putLong("Base", pos.above(10).asLong());
+        var overlap = rows.getCompound(1).copy();
+        overlap.putUUID("Id", UUID.randomUUID());
+        overlap.putLong("Base", pos.east().above().asLong());
+        rows.add(repeated);
+        rows.add(overlap);
+        for (int i = 0; i < 2; i++) {
+            var loaded = ServerRacks.load(tag, null);
+            assertEquals(4, loaded.conflicts());
+            assertNull(loaded.at(pos));
+            assertNull(loaded.at(pos.east()));
+            assertNull(loaded.find(repeated.getUUID("Id")));
+            assertSame(loaded.find(good.id()), loaded.at(pos.west().above()));
+            tag = loaded.save(new CompoundTag(), null);
+            assertTrue(tag.getList("Quarantined", 10).contains(repeated));
+        }
+    }
 }

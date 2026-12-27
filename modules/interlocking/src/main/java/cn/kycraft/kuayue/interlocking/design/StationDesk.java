@@ -349,7 +349,9 @@ final class StationDesk {
                         diff.selected.contains(c.key()) ? "✓" : "□",
                         18,
                         () -> {
+                            if (ui.disk.waiting()) return;
                             diff.toggle(c);
+                            ui.disk.shareChoices(diff);
                             refresh();
                         });
             cell(r, c.type().title, c.type().color, 1);
@@ -377,13 +379,11 @@ final class StationDesk {
                 "应用变更",
                 () -> {
                     if (ui.update != null) {
-                        diff.apply();
-                        ui.applySurvey();
+                        ui.disk.applySurvey();
                     } else {
                         ui.edit(diff::apply);
                         reset();
                         ui.status("站场变更已应用");
-                        ui.awaitTrial();
                         ui.trial.reset(p());
                         if (!p().objects.containsKey(ui.selected)) ui.select(ui.primary());
                     }
@@ -391,7 +391,7 @@ final class StationDesk {
         ui.button(
                 "取消预览",
                 () -> {
-                    if (ui.update != null) ui.cancelSurvey();
+                    if (ui.update != null) ui.disk.cancelSurvey();
                     else {
                         reset();
                         refresh();
@@ -404,7 +404,9 @@ final class StationDesk {
                     ui.button(
                             diff.keeping(c) ? "保留人工 ✓" : "保留人工",
                             () -> {
+                                if (ui.disk.waiting()) return;
                                 diff.keep(c);
+                                ui.disk.shareChoices(diff);
                                 refresh();
                             });
                 ui.label(c.subject().name() + " · " + c.subject().field());
@@ -440,7 +442,7 @@ final class StationDesk {
         ui.label("本端端子 · " + (t == null ? "未安装" : t.id().toString().substring(0, 8)));
         if (t != null) {
             ui.label("本排方向名称 · " + (t.directionName().isBlank() ? "未填" : t.directionName()));
-            ui.button("查询端子现场状态", () -> ui.diagnose(t.id()));
+            ui.button("查询端子现场状态", () -> ui.disk.diagnose(t.id()));
             for (var binding : p().edits.externalBindings.entrySet()) {
                 var local = binding.getValue().channel().local();
                 if (local == null || !local.terminalId().equals(t.id())) continue;
@@ -727,6 +729,14 @@ final class StationDesk {
         for (var stock : s.stockUse.keySet())
             if (!Collections.disjoint(p.members(stock), w.tracks()))
                 ui.label(p.name(stock) + " · " + s.stockUse.get(stock));
+        String departure = s.departureProblem(w);
+        if (!departure.isEmpty()) ui.label(departure);
+        for (var check : new StationClearance(p).forRoute(w)) {
+            String bypass = check.isolator().isEmpty() ? "" : " 或 " + p.name(check.isolator())
+                    + (check.isolateNormal() ? "定位" : "反位") + "隔开";
+            ui.label("超限绝缘 · " + p.name(check.track()) + " 空闲" + bypass);
+        }
+        var crossing = s.flanks.crossingGuards(w);
         var conflict = s.pairConflict(w);
         if (!conflict.isEmpty()) ui.label(conflict);
         for (var group : p.edits.groups.entrySet())
@@ -735,9 +745,12 @@ final class StationDesk {
         for (boolean guard : List.of(true, false)) {
             var map = guard ? r.guards() : r.followers();
             ui.label(guard ? "防护道岔" : "带动道岔");
+            if (guard) for (String point : crossing)
+                ui.label(p.name(point) + " · 交叉渡线定位防护");
             for (var item : map.entrySet()) {
                 String k = item.getKey();
                 boolean reverse = item.getValue();
+                if (guard && !reverse && crossing.contains(k)) continue;
                 ui.button(
                         p.name(k) + (reverse ? " · 反位" : " · 定位"),
                         () -> {
@@ -854,8 +867,10 @@ final class StationDesk {
                 ui.status("请选择进路外道岔");
                 return true;
             }
-            var r = p.station.data.routes.get(ui.selected);
-            var map = pick.equals("防护") ? r.guards() : r.followers();
+            if (p.station.flanks.crossingGuards(w).contains(id)) {
+                ui.status("交叉渡线要求该道岔防护在定位");
+                return true;
+            }
             boolean reverse =
                     p.station.flanks.candidates(w).stream()
                             .anyMatch(c -> id.equals(c.point()) && c.reverse());

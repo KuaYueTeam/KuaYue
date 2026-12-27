@@ -9,7 +9,7 @@ import cn.kycraft.kuayue.interlocking.survey.SurveyDocumentCodec;
 final class DesignWorkspaceCodec {
     static Snapshot read(CompoundTag tag) {
         var project =
-                tag.contains("Project") ? DesignFiles.decode(tag.getCompound("Project")) : null;
+                tag.contains("Project") ? DesignFiles.workspace(tag.getCompound("Project")) : null;
         if (project != null && tag.contains("Imports")) {
             var sheets =
                     tag.getList("Imports", Tag.TAG_COMPOUND).stream()
@@ -42,7 +42,7 @@ final class DesignWorkspaceCodec {
         var files = new ListTag();
         view.files().forEach(name -> files.add(StringTag.valueOf(name)));
         tag.put("Files", files);
-        if (view.project() != null) tag.put("Project", DesignFiles.encode(view.project()));
+        if (view.project() != null) tag.put("Project", DesignFiles.encodeProject(view.project()));
         // Candidate pages are ephemeral menu data. Never embed them in the project or a drawing.
         if (view.project() != null
                 && view.project().available.size() > view.project().sheets.size()) {

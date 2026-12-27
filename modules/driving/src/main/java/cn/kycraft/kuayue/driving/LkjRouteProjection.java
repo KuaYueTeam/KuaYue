@@ -104,6 +104,19 @@ public final class LkjRouteProjection {
         }
         boolean uniqueWindows = branchWindows <= 1 && sidingWindows <= 1;
         var next = runtime.nextSignal();
+        if (features.size() > MAX_FEATURES) {
+            // Keep the current signal even in a station crowded with overlapping symbols.
+            features.sort(Comparator.comparingInt((Feature feature) -> switch (feature.kind()) {
+                case SIGNAL_ENTRY, SIGNAL_EXIT, SIGNAL_BLOCK, SIGNAL_CHAIN ->
+                        next != null && next.at() - origin == feature.from()
+                                && next.number().equals(feature.label()) ? 0 : 2;
+                case MILEAGE -> 1;
+                case STATION, BOUNDARY, TURNOUT_ENTRY, TURNOUT_EXIT, NEUTRAL, NEUTRAL_MARKER -> 3;
+                case GRADE, CURVE_LEFT, CURVE_RIGHT -> 4;
+                default -> 5;
+            }).thenComparingDouble(feature -> Math.abs(feature.from())));
+            features.subList(MAX_FEATURES, features.size()).clear();
+        }
         return new LkjRouteView(
                 true,
                 authority,

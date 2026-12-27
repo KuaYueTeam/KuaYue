@@ -38,7 +38,7 @@ public final class DesignOperations {
         p.edits.paired.entrySet().removeIf(e -> e.getKey().equals(id) || e.getValue().equals(id));
         p.edits.normal.remove(id);
         p.edits.frog.remove(id);
-        p.edits.removed.remove(id);
+        p.edits.removed.removeIf(page -> page.startsWith(id + "/"));
         p.edits.enemies.removeIf(pair -> pair.startsWith(id + "/") || pair.endsWith("/" + id));
         p.edits.definitions.keySet().removeIf(k -> k.startsWith(id + "/"));
         p.edits.graphs.keySet().removeIf(k -> k.startsWith(id + "/"));

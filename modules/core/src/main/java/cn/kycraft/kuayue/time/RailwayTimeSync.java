@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.time;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.HolderLookup;
@@ -11,7 +13,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.minecraft.world.level.Level;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -32,7 +37,8 @@ public final class RailwayTimeSync {
     private static final DateTimeFormatter ELAPSED =
             DateTimeFormatter.ofPattern("HH:mm:ss.S", Locale.ROOT);
     private static volatile Anchor anchor;
-    private static volatile Long remoteOffset;
+    private static long clientTick = Long.MIN_VALUE;
+    private static long remoteTime = Long.MIN_VALUE;
 
     // Overworld gameTime is itself saved. Persist only the offset, including manual corrections.
     private static final class Anchor extends SavedData {
@@ -57,6 +63,7 @@ public final class RailwayTimeSync {
 
         @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+            RailwayNbt.stamp(tag);
             tag.putLong("mcDayOffset", offset);
             return tag;
         }
@@ -92,7 +99,7 @@ public final class RailwayTimeSync {
 
         // Keep the planned times and actual reports intact. This is not a simulation step.
         saved.rebase(tick, after);
-        broadcast(saved.offset, after);
+        broadcast(after);
         String to = STAMP.format(RailwayClock.dateTime(after));
         String direction = after < before ? "回拨" : "推进";
         String amount =
@@ -105,40 +112,52 @@ public final class RailwayTimeSync {
         return 1;
     }
 
-    @SubscribeEvent
-    public static void start(ServerStartedEvent event) {
-        var level = event.getServer().overworld();
+    // The overworld's saved-data storage is available here, before spawn chunks and
+    // KuaYue's world services are loaded. Both dedicated and integrated servers use it.
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void load(LevelEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD)
+            return;
         anchor =
                 level.getDataStorage()
                         .computeIfAbsent(
                                 new SavedData.Factory<>(
                                         () -> Anchor.initial(level),
-                                        (tag, registries) ->
-                                                tag.contains("mcDayOffset")
+                                        (tag, registries) -> {
+                                            RailwayNbt.check(tag);
+                                            return tag.contains("mcDayOffset")
                                                         ? new Anchor(tag.getLong("mcDayOffset"))
-                                                        : Anchor.initial(level)),
+                                                        : Anchor.initial(level);
+                                        }),
                                 "kuayue_railway_clock");
-        remoteOffset = null;
+        resetClient();
         RailwayClock.publish(RailwayClock.at(anchor.offset, level.getGameTime()));
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void start(ServerStartingEvent event) {
+        if (anchor == null || !RailwayClock.ready())
+            throw new IllegalStateException("铁路钟尚未初始化，无法启动世界");
     }
 
     @SubscribeEvent
     public static void stop(ServerStoppedEvent event) {
         anchor = null;
-        remoteOffset = null;
-        RailwayClock.publish(Long.MIN_VALUE);
+        resetClient();
     }
 
     @SubscribeEvent
     public static void tick(ServerTickEvent.Post event) {
         if (anchor == null) return;
-        RailwayClock.publish(
-                RailwayClock.at(anchor.offset, event.getServer().overworld().getGameTime()));
+        long tick = event.getServer().overworld().getGameTime();
+        long now = RailwayClock.at(anchor.offset, tick);
+        if (tick % 100 == 0) broadcast(now);
+        else RailwayClock.publish(now);
     }
 
-    private static void broadcast(long offset, long now) {
+    private static void broadcast(long now) {
         RailwayClock.publish(now);
-        PacketDistributor.sendToAllPlayers(new Stamp(offset, now));
+        PacketDistributor.sendToAllPlayers(new Stamp(now));
     }
 
     @SubscribeEvent
@@ -147,31 +166,33 @@ public final class RailwayTimeSync {
         if (saved != null && event.getEntity() instanceof ServerPlayer player) {
             long now = RailwayClock.at(saved.offset, player.server.overworld().getGameTime());
             RailwayClock.publish(now);
-            PacketDistributor.sendToPlayer(player, new Stamp(saved.offset, now));
+            PacketDistributor.sendToPlayer(player, new Stamp(now));
         }
     }
 
-    static void applyRemoteStamp(long offset, long millis) {
-        // An integrated client already shares the server clock. A remote
-        // client must also accept a deliberate small backward correction.
-        if (anchor == null) {
-            remoteOffset = offset;
-            RailwayClock.publish(millis);
-        }
+    static void applyRemoteStamp(long millis, long localTick) {
+        if (anchor != null) return;
+        remoteTime = millis;
+        clientTick = localTick;
+        RailwayClock.publish(millis);
     }
 
     static void advanceClient(long gameTick) {
-        var offset = remoteOffset;
-        if (anchor == null && offset != null)
-            RailwayClock.publish(RailwayClock.at(offset, gameTick));
+        if (anchor != null || remoteTime == Long.MIN_VALUE) return;
+        // Never interpret the server's tick origin as a client tick. A level replacement
+        // or vanilla time-correction packet can also change the local tick abruptly.
+        if (clientTick != Long.MIN_VALUE && gameTick >= clientTick && gameTick - clientTick <= 100)
+            remoteTime = RailwayClock.at(remoteTime, gameTick - clientTick);
+        clientTick = gameTick;
+        RailwayClock.publish(remoteTime);
     }
 
     static void resetClient() {
-        remoteOffset = null;
+        remoteTime = clientTick = Long.MIN_VALUE;
         if (anchor == null) RailwayClock.publish(Long.MIN_VALUE);
     }
 
-    private record Stamp(long offset, long millis) implements CustomPacketPayload {
+    private record Stamp(long millis) implements CustomPacketPayload {
         static final Type<Stamp> TYPE = new Type<>(ResourceLocation.parse("kuayue:railway_time"));
 
         public Type<Stamp> type() {
@@ -185,11 +206,8 @@ public final class RailwayTimeSync {
                 .playToClient(
                         Stamp.TYPE,
                         StreamCodec.of(
-                                (b, s) -> {
-                                    b.writeLong(s.offset());
-                                    b.writeLong(s.millis());
-                                },
-                                b -> new Stamp(b.readLong(), b.readLong())),
-                        (s, ctx) -> applyRemoteStamp(s.offset(), s.millis()));
+                                (b, s) -> b.writeLong(s.millis()),
+                                b -> new Stamp(b.readLong())),
+                        (s, ctx) -> applyRemoteStamp(s.millis(), ctx.player().level().getGameTime()));
     }
 }

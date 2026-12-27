@@ -73,7 +73,6 @@ public final class LkjCurve {
             finite(currentPositionMeters);
             speed(lineSpeedKph);
             targets = List.copyOf(targets);
-            if (targets.size() > MAX_TARGETS) throw new IllegalArgumentException("too many targets");
             var ids = new HashSet<String>();
             for (Target target : targets)
                 if (!ids.add(target.id())) throw new IllegalArgumentException("duplicate target id");
@@ -184,6 +183,7 @@ public final class LkjCurve {
                                   double targetKph, double distance, double upperKph, double gradeWork) {
         double upper = Math.min(upperKph, vehicle.maximumSpeedKph());
         if (upper <= targetKph) return upper;
+        if (distance == 0 && gradeWork == 0) return targetKph;
         if (intervalFeasible(vehicle, mode, context, upper, targetKph, distance, gradeWork)) return upper;
         for (double candidate = Math.ceil(upper) - 1; candidate > targetKph; candidate--)
             if (intervalFeasible(vehicle, mode, context, candidate, targetKph, distance, gradeWork)) return candidate;

@@ -23,7 +23,7 @@ public final class CabUiWrapper extends UIElement {
     private final Map<UUID, Window> windows = new LinkedHashMap<>();
     private final CabControlLayout controls;
     private final CircuitSwitchPanel circuit;
-    private Window focused, moving;
+    private Window focused, moving, topWindow;
     private final UIElement bag = new UIElement().addClass("panel_bg");
     private boolean bagOpen;
 
@@ -41,7 +41,7 @@ public final class CabUiWrapper extends UIElement {
 
     private boolean cardSlot(double x, double y) {
         if (bagOpen) return false;
-        for (var window : windows.values().stream().sorted(Comparator.comparing(w -> w != focused)).toList()) {
+        for (var window : windows.values().stream().sorted(Comparator.comparing(w -> w != topWindow)).toList()) {
             float u = (float)(x - window.panel.getPositionX()) / scale;
             float v = (float)(y - window.panel.getPositionY()) / scale;
             if (u < 0 || v < 0 || u >= window.windowWidth() || v >= window.windowHeight()) continue;
@@ -95,6 +95,7 @@ public final class CabUiWrapper extends UIElement {
         final InstrumentViews.View view;
         CabPackets.Instrument snapshot;
         float x, y;
+        int sent = -1;
 
         Window(CabPackets.Instrument item) {
             id = item.id();
@@ -122,7 +123,7 @@ public final class CabUiWrapper extends UIElement {
                                                 1,
                                                 windowWidth() - 2,
                                                 TITLE - 1,
-                                                focused == this ? 0xff434b59 : 0xff30353e);
+                                                topWindow == this ? 0xff434b59 : 0xff30353e);
                                         DevicePaint.border(
                                                 g, 0, 0, windowWidth(), windowHeight(), 0xff68717e);
                                         DevicePaint.text(g, view.title(), 5, 2, 9, 0xffeeeeee);
@@ -136,11 +137,12 @@ public final class CabUiWrapper extends UIElement {
                         if (e.button != 0) return;
                         focus();
                         focused = this;
-                        raise();
+                        if (!id.equals(menu.view.desk().front())) send(id, "window_front", 0, 0);
                         float x = (e.x - panel.getPositionX()) / scale,
                                 y = (e.y - panel.getPositionY()) / scale;
                         if (y < TITLE) {
                             moving = this;
+                            sent = -1;
                             grabX = e.x - panel.getPositionX();
                             grabY = e.y - panel.getPositionY();
                             panel.startDrag(panel, IGuiTexture.EMPTY);
@@ -164,7 +166,6 @@ public final class CabUiWrapper extends UIElement {
         }
 
         void raise() {
-            int z = 1;
             for (var w : windows.values()) if (w != this) w.panel.style(s -> s.zIndex(DEPTH));
             panel.style(s -> s.zIndex(2 * DEPTH));
         }
@@ -223,7 +224,13 @@ public final class CabUiWrapper extends UIElement {
                 UIEvents.DRAG_SOURCE_UPDATE,
                 e -> {
                     if (moving != null) {
-                        place(moving, e.x - getPositionX() - grabX, e.y - getPositionY() - grabY);
+                        float x = e.x - getPositionX() - grabX - MARGIN;
+                        float y = e.y - getPositionY() - grabY - MARGIN;
+                        int pair = CabPresentation.pack(x / Math.max(1, rangeX(moving)), y / Math.max(1, rangeY(moving)));
+                        if (moving.sent != pair) {
+                            moving.sent = pair;
+                            send(moving.id, "window_move", pair, 0);
+                        }
                         e.stopPropagation();
                     }
                 },
@@ -281,8 +288,9 @@ public final class CabUiWrapper extends UIElement {
                 }
             }
             installed = next;
-            arrange(true);
+            arrange();
         }
+        if (!menu.view.desk().equals(shown)) present();
         for (var item : menu.view.instruments()) {
             var window = windows.get(item.id());
             if (window != null && !item.equals(window.snapshot)) {
@@ -297,10 +305,10 @@ public final class CabUiWrapper extends UIElement {
         width = size.width;
         height = size.height;
         bag.layout(l -> l.left((width - 178) / 2).top((height - 96) / 2));
-        arrange(false);
+        arrange();
     }
 
-    private void arrange(boolean initial) {
+    private void arrange() {
         int total = windows.values().stream().mapToInt(Window::windowWidth).sum();
         int tallest = windows.values().stream().mapToInt(Window::windowHeight).max().orElse(200);
         scale =
@@ -326,12 +334,36 @@ public final class CabUiWrapper extends UIElement {
                         (width - total * scale - Math.max(0, windows.size() - 1) * MARGIN) / 2);
         for (var w : windows.values()) {
             w.panel.layout(l -> l.width(w.windowWidth() * scale).height(w.windowHeight() * scale));
-            place(w, initial ? x : w.x, initial ? MARGIN : w.y);
+            place(w, x, MARGIN);
             x += w.windowWidth() * scale + MARGIN;
         }
         if (focused == null && !windows.isEmpty()) focused = windows.values().iterator().next();
-        if (focused != null) focused.raise();
+        present();
         moving = null;
+    }
+
+    private CabPresentation shown;
+
+    private float rangeX(Window w) {
+        return Math.max(0, width - 2 * MARGIN - w.windowWidth() * scale);
+    }
+
+    private float rangeY(Window w) {
+        return Math.max(0, height - 2 * MARGIN - (w.windowHeight() + CabControlLayout.HEIGHT) * scale);
+    }
+
+    private void present() {
+        shown = menu.view.desk();
+        for (var w : windows.values()) {
+            Integer pair = shown.windows().get(w.id);
+            if (pair != null) place(w, MARGIN + CabPresentation.x(pair) * rangeX(w),
+                    MARGIN + CabPresentation.y(pair) * rangeY(w));
+        }
+        var front = windows.get(shown.front());
+        if (front == null && !windows.isEmpty()) front = windows.values().iterator().next();
+        topWindow = front;
+        if (front != null) front.raise();
+        circuit.present(shown);
     }
 
     private void place(Window window, float x, float y) {
@@ -359,6 +391,6 @@ public final class CabUiWrapper extends UIElement {
                         action,
                         value,
                         epoch,
-                        ++menu.nextRequest));
+                        cn.kycraft.lattice.core.ui.SharedAttachment.requestKey()));
     }
 }

@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.driving.client;
 
 import cn.kycraft.kuayue.driving.CircuitPanelState;
+import cn.kycraft.kuayue.driving.CabPresentation;
 
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
@@ -22,7 +23,8 @@ public final class CircuitSwitchPanel extends UIElement {
     private boolean expanded;
     private int page;
     private float screenWidth, screenHeight, scale = 1, x, y, grabX, grabY;
-    private boolean moving, positioned;
+    private boolean moving;
+    private int sent = -1;
 
     public CircuitSwitchPanel(Supplier<CircuitPanelState> state, BiConsumer<String, Integer> send) {
         this.state = state;
@@ -51,10 +53,10 @@ public final class CircuitSwitchPanel extends UIElement {
                     float lx = (e.x - getPositionX()) / scale;
                     float ly = (e.y - getPositionY()) / scale;
                     if (!expanded || (ly < 18 && lx >= WIDTH - 24)) {
-                        expanded = !expanded;
-                        place();
+                        send.accept("window_toggle", 0);
                     } else if (ly < 18) {
                         moving = true;
+                        sent = -1;
                         grabX = e.x - x;
                         grabY = e.y - y;
                         startDrag(this, IGuiTexture.EMPTY);
@@ -65,9 +67,13 @@ public final class CircuitSwitchPanel extends UIElement {
                 UIEvents.DRAG_SOURCE_UPDATE,
                 e -> {
                     if (!moving) return;
-                    x = e.x - grabX;
-                    y = e.y - grabY;
-                    place();
+                    int pair = CabPresentation.pack(
+                            (e.x - grabX - 2) / Math.max(1, screenWidth - WIDTH * scale - 4),
+                            (e.y - grabY - 2) / Math.max(1, screenHeight - HEIGHT * scale - 4));
+                    if (sent != pair) {
+                        sent = pair;
+                        send.accept("window_switches", pair);
+                    }
                     e.stopPropagation();
                 });
         addEventListener(UIEvents.DRAG_END, e -> moving = false);
@@ -78,10 +84,18 @@ public final class CircuitSwitchPanel extends UIElement {
         screenWidth = width;
         screenHeight = height - controllerHeight;
         this.scale = scale;
-        if (!positioned) {
-            x = width - 76 * scale;
-            y = Math.max(4, screenHeight - 22 * scale);
-            positioned = true;
+    }
+
+    void present(CabPresentation desk) {
+        expanded = desk.expanded();
+        page = desk.page();
+        int pair = desk.switches();
+        if (expanded && pair >= 0) {
+            x = 2 + CabPresentation.x(pair) * Math.max(0, screenWidth - WIDTH * scale - 4);
+            y = 2 + CabPresentation.y(pair) * Math.max(0, screenHeight - HEIGHT * scale - 4);
+        } else {
+            x = screenWidth - (expanded ? WIDTH + 4 : 76) * scale;
+            y = screenHeight - (expanded ? HEIGHT + 4 : 22) * scale;
         }
         place();
     }
@@ -104,7 +118,7 @@ public final class CircuitSwitchPanel extends UIElement {
         button(g, "Lattice", 10, 40, 108, v.latticeTraction(), v.connected());
         button(g, "原始牵引", 126, 40, 108, !v.latticeTraction(), v.connected());
         fill(g, 10, 68, WIDTH - 20, 1, 0xff53606b);
-        button(g, v.master() ? "本端：主控" : "本端：非主控", 10, 77, 146, v.master(), v.connected());
+        button(g, v.master() ? "本端主控 · 转补机" : "本端非主控 · 转主控", 10, 77, 146, v.master(), v.connected());
         button(g, "紧急复位", 164, 77, 70, v.emergency(), v.connected());
         fill(g, 10, 105, WIDTH - 20, 1, 0xff53606b);
         String bandLabel =
@@ -143,7 +157,7 @@ public final class CircuitSwitchPanel extends UIElement {
             button(
                     g,
                     device.host()
-                            ? (device.selected() ? "已绑定" : "绑定")
+                            ? (device.selected() ? "已选" : "载频")
                             : device.bypassed() ? "旁路" : "投入",
                     184,
                     top,
@@ -172,16 +186,19 @@ public final class CircuitSwitchPanel extends UIElement {
             if (x >= 164 && x < 234) send.accept("tcs_reset", 0);
         } else if (y >= 127 && y < 149) {
             if (!v.hasSignalBand()) return;
-            if (x >= 10 && x < 118) send.accept("tcs_signal_band", 0);
-            if (x >= 126 && x < 234) send.accept("tcs_signal_band", 1);
+            var target = v.devices().stream().filter(d -> d.host() && d.selected()).findFirst();
+            if (target.isEmpty()) return;
+            String action = "tcs_signal_band:" + target.get().id();
+            if (x >= 10 && x < 118) send.accept(action, 0);
+            if (x >= 126 && x < 234) send.accept(action, 1);
         } else if (y >= 159 && y < 174) {
-            if (x >= 165 && x < 190) page = Math.max(0, page - 1);
-            if (x >= 210 && x < 234 && (page + 1) * ROWS < v.devices().size()) page++;
+            if (x >= 165 && x < 190) send.accept("window_page", -1);
+            if (x >= 210 && x < 234) send.accept("window_page", 1);
         } else if (x >= 10 && x < 234 && y >= 177 && y < 177 + ROWS * 17) {
             int index = page * ROWS + (int) (y - 177) / 17;
             if (index < v.devices().size()) {
                 var device = v.devices().get(index);
-                if (device.host()) send.accept("lkj_bind:" + device.id(), 1);
+                if (device.host()) send.accept("tcs_band_host:" + device.id(), 1);
                 else if (x >= 184)
                     send.accept("tcs_bypass:" + device.id(), device.bypassed() ? 0 : 1);
                 else if (device.source()) send.accept("tcs_source:" + device.id(), 1);

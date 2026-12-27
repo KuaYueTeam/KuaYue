@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.design.StandardPorts.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -7,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import cn.kycraft.kuayue.interlocking.cbi.CbiPlanCodec;
 import cn.kycraft.kuayue.interlocking.design.CbiOperatorPackets.Op;
 import cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation;
-import cn.kycraft.kuayue.interlocking.dispatch.StationMonitor;
+import cn.kycraft.kuayue.dispatch.StationMonitor;
 import cn.kycraft.kuayue.interlocking.survey.SurveyDocument;
 import cn.kycraft.kuayue.storage.PathWorkVolume;
 import cn.kycraft.kuayue.storage.WorkVolume;
@@ -44,7 +46,8 @@ class CbiWorkstationTest {
         assertTrue(CbiScreenLayout.validPair(prefix, new PointPort("A", "p1", Role.CA)));
         assertFalse(CbiScreenLayout.validPair(prefix, new PointPort("A", "p3", Role.CA)));
         assertFalse(CbiScreenLayout.validPair(prefix, new PointPort("B", "p1", Role.CA)));
-        var release = new ZonePort("A", prefix.forkIds(), Role.ZRA);
+        var release = new ZonePort("A", prefix.forkIds(), Role.QJA);
+        assertFalse(CbiScreenLayout.validPair(release.withRole(Role.ZRA), new SectionPort("A", "t", Role.SGA)));
         assertTrue(CbiScreenLayout.validPair(release, new SectionPort("A", "t", Role.SGA)));
         assertFalse(CbiScreenLayout.validPair(release, new BlockPort("A", "t", Role.SGA)));
         assertTrue(CbiScreenLayout.isPrefixRole(Role.ZQA));
@@ -108,6 +111,14 @@ class CbiWorkstationTest {
             var loaded = CbiPlanCodec.readFromVolume(disk, CbiPlanCodec.pathFor("清河"));
             assertFalse(loaded.table().routes().isEmpty());
             assertTrue(app.current().edits.panels.isEmpty());
+            for (String id : List.copyOf(local.station.data.routes.keySet())) local.station.delete(id);
+            local.normalize();
+            var empty = app.execute(Operation.EXPORT_CBI_PLAN, "清河", DesignFiles.edits(local.edits));
+            assertFalse(empty.error(), empty.message());
+            assertTrue(CbiPlanCodec.readFromVolume(disk, CbiPlanCodec.pathFor("清河")).table().routes().isEmpty());
+            var invalid = RailwayNbt.read(DesignFiles.edits(local.edits));
+            invalid.getCompound("Data").getCompound("station").remove("routes");
+            assertThrows(IllegalArgumentException.class, () -> DesignFiles.decodeEdits(RailwayNbt.write(invalid)));
         }
     }
 }

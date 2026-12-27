@@ -24,13 +24,13 @@ class MultiDayTest {
                         THROUGH.getFirst(),
                         new Stop(1, 0, 20, new Standard(40, 0, 0)),
                         THROUGH.getLast());
-        var request = train("K711", DAY - 50 * 72, calls).withDays(List.of(0, 2, 6));
+        var request = train("K711", DAY_SECONDS - 50 * 72, calls).withDays(List.of(0, 2, 6));
         var r = plan(request);
         assertEquals(3, r.runs().size());
         var run = r.runs().getFirst();
         assertEquals(BASE, r.firstDate(run));
-        assertEquals(DAY - 720, run.calls().get(1).arrival());
-        assertEquals(DAY + 720, run.calls().get(1).departure());
+        assertEquals(DAY_SECONDS - 720, run.calls().get(1).arrival());
+        assertEquals(DAY_SECONDS + 720, run.calls().get(1).departure());
         assertEquals(List.of(run), r.departures(1, BASE.plusDays(1)));
         assertTrue(r.departures(0, BASE.plusDays(1)).isEmpty());
         assertTrue(r.departures(1, BASE.plusDays(2)).isEmpty());
@@ -58,11 +58,11 @@ class MultiDayTest {
 
     @Test
     void datesBelongToEachRequestAndNoDoubleCountingOf24HourNotation() {
-        var night = train("K711", DAY + 600, THROUGH);
+        var night = train("K711", DAY_SECONDS + 600, THROUGH);
         var morning = train("K711", 3600, THROUGH).withDays(List.of(0, 2));
         var r = plan(morning, night);
         assertEquals(3, r.runs().size());
-        assertEquals(DAY + 600, r.runs().getLast().entry().requestedDeparture());
+        assertEquals(DAY_SECONDS + 600, r.runs().getLast().entry().requestedDeparture());
         assertEquals(night, r.request(r.runs().getLast()));
         assertTrue(r.departures(1, BASE).isEmpty());
         assertThrows(
@@ -74,10 +74,10 @@ class MultiDayTest {
 
     @Test
     void precedingNightStillReservesItsSectionAndLaterDatesRemainIndependent() {
-        var earlier = train("A", DAY - 10 * 72, THROUGH);
-        var next = train("B", DAY, THROUGH).withDays(List.of(1, 2));
+        var earlier = train("A", DAY_SECONDS - 10 * 72, THROUGH);
+        var next = train("B", DAY_SECONDS, THROUGH).withDays(List.of(1, 2));
         var r = plan(next, earlier);
-        assertEquals(DAY, r.runs().getFirst().calls().getFirst().departure());
+        assertEquals(DAY_SECONDS, r.runs().getFirst().calls().getFirst().departure());
         assertTrue(r.conflicts().stream().anyMatch(c -> c.kind() == Conflict.Kind.ARRIVAL));
         assertTrue(
                 r.conflicts().stream()
@@ -92,12 +92,12 @@ class MultiDayTest {
 
     @Test
     void conflictCannotPushAServiceToTheNextDate() {
-        var earlier = train("A", DAY - 10 * 72, THROUGH);
-        var later = train("B", DAY - 72, THROUGH);
-        var r = plan(earlier, later, train("B", DAY + 36000, THROUGH));
+        var earlier = train("A", DAY_SECONDS - 10 * 72, THROUGH);
+        var later = train("B", DAY_SECONDS - 72, THROUGH);
+        var r = plan(earlier, later, train("B", DAY_SECONDS + 36000, THROUGH));
         assertFalse(r.conflicts().isEmpty());
         assertEquals(BASE, r.firstDate(r.runs().get(1)));
         assertEquals(BASE.plusDays(1), r.firstDate(r.runs().getLast()));
-        assertEquals(DAY - 72, r.runs().get(1).calls().getFirst().departure());
+        assertEquals(DAY_SECONDS - 72, r.runs().get(1).calls().getFirst().departure());
     }
 }

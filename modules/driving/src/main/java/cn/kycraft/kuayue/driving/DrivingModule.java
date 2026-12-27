@@ -21,8 +21,10 @@ public final class DrivingModule {
     @PostConstruct
     public void init() {
         modContainer.registerConfig(ModConfig.Type.SERVER, LkjConfig.SPEC, "kuayue-lkj-server.toml");
+        cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu.registerSoftware();
         CabModule.register(modEventBus);
         forgeEventBus.addListener(this::insulatedPassage);
+        forgeEventBus.addListener(CarriageScale::block);
     }
 
     private void insulatedPassage(InsulatorPassageEvent event) {

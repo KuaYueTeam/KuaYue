@@ -11,7 +11,7 @@ import java.util.*;
 /** Assemblies in the project, also used on a combination template test bench. */
 public final class BusModel {
     final InterlockingProject p;
-    public final BusTopology topology;
+    public BusTopology topology;
     public final Map<String, String> parents = new LinkedHashMap<>();
     public final Map<End, End> neighbors = new LinkedHashMap<>();
     public final Set<String> issues = new LinkedHashSet<>();

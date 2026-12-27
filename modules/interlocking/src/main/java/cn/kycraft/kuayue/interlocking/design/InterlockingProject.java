@@ -102,6 +102,11 @@ public final class InterlockingProject {
     }
 
     public static final class Edits {
+        // An indoor-only print uses the same B1/B2 circuits but no station outputs.
+        boolean blockCabinet;
+        // Generated devices without an outdoor host (e.g. zone power) still belong to one sheet.
+        final Map<String, String> generatedAreas = new LinkedHashMap<>();
+        final Map<String, Edits> parked = new LinkedHashMap<>();
         public CombinationTemplate draft;
         public final Map<String, Td5Layout> panels = new LinkedHashMap<>();
         public final Map<String, CbiScreenLayout> cbiScreens = new LinkedHashMap<>();
@@ -133,6 +138,9 @@ public final class InterlockingProject {
 
         public Edits copy() {
             var e = new Edits();
+            e.blockCabinet = blockCabinet;
+            e.generatedAreas.putAll(generatedAreas);
+            parked.forEach((id, draft) -> e.parked.put(id, draft.copy()));
             e.draft = draft == null ? null : draft.copy();
             panels.forEach((k, v) -> e.panels.put(k, v.copy()));
             cbiScreens.forEach((k, v) -> e.cbiScreens.put(k, v.copy()));
@@ -287,24 +295,27 @@ public final class InterlockingProject {
         if (next.size() != ids.size()) throw new IllegalArgumentException("管辖图幅未导入");
         if (next.equals(sheets)) return;
         var old = plan;
-        plan = InterlockingPlan.build(next, ids);
+        var replacement = InterlockingPlan.build(next, ids);
+        var added = new LinkedHashSet<>(replacement.managedAreas);
+        added.removeAll(old.managedAreas);
+        if (edits.station.routes != null) {
+            for (String area : old.managedAreas)
+                if (!replacement.managedAreas.contains(area)) DesignScope.park(this, area);
+            added.removeIf(area -> DesignScope.restore(edits, area));
+        }
+        plan = replacement;
+        bus.topology = new BusTopology(plan);
         sheets = next;
-        var data = edits.station;
-        if (data.routes == null) return;
-        data.routes.keySet().removeIf(k -> old.ways.containsKey(k) && !plan.ways.containsKey(k));
-        edits.normal.keySet().removeIf(k -> old.arms.containsKey(k) && !plan.arms.containsKey(k));
-        data.profiles.keySet().removeIf(k -> !plan.signals.containsKey(k));
-        data.lines.keySet().removeIf(k -> !plan.signals.containsKey(k));
-        edits.panels.keySet().removeIf(k -> !plan.managedAreas.contains(k));
-        edits.basic.values().removeIf(k -> old.ways.containsKey(k) && !plan.ways.containsKey(k));
-        edits.names
-                .keySet()
-                .removeIf(k -> old.devices.containsKey(k) && !plan.devices.containsKey(k));
+        if (edits.station.routes == null || added.isEmpty()) return;
         var expanded = new StationDesign(this, true);
         for (var w : plan.ways.values())
-            if (!w.block() && !old.managedAreas.contains(w.area()) && expanded.allowed(w))
-                data.routes.putIfAbsent(w.id(), expanded.flanks.suggest(w));
-        data.baseline.entrySet().removeIf(en -> !plan.devices.containsKey(en.getKey()));
+            if (!w.block() && added.contains(w.area()) && expanded.allowed(w))
+                edits.station.routes.putIfAbsent(w.id(), expanded.flanks.suggest(w));
+        StationDiff.facts(this, expanded).forEach((key,fact) -> {
+            var device = plan.devices.get(fact.id());
+            if (device != null && added.contains(device.area()))
+                edits.station.baseline.putIfAbsent(key, fact);
+        });
     }
 
     private static Set<UUID> resolveManaged(
@@ -326,7 +337,32 @@ public final class InterlockingProject {
         return valid.isEmpty() ? Set.of() : Set.of(valid.iterator().next());
     }
 
+    /** The short artificial-release circuit is only for a confirmed ordinary side departure. */
+    public boolean shortDepartureRelease(Way way) {
+        if (way.block() || !station.ends.containsKey(way.to())
+                || station.ends.containsKey(way.from()) || mainLineRank(way, true) == 0) return false;
+        // A missing survey cannot establish that this is a side track.
+        if (sheets.stream().filter(s -> way.area().equals(String.valueOf(s.id())))
+                .flatMap(s -> s.routes().stream()).noneMatch(r ->
+                        !r.pending() && !r.editing() && !r.automatic() && !r.path().isEmpty()))
+            return false;
+        for (var id : way.points().keySet()) {
+            var f = station.flanks.forks.get(id);
+            if (f == null) return false;
+            var straight = StationFlanks.straight(f.toe(), List.of(f.normal(), f.reverse()));
+            if (!way.spans().contains(straight.span())) {
+                int number = edits.frog.getOrDefault(id, 0);
+                if (number <= 0 || number >= 18) return false;
+            }
+        }
+        return true;
+    }
+
     private int mainLineRank(Way way) {
+        return mainLineRank(way, false);
+    }
+
+    private int mainLineRank(Way way, boolean surveyedOnly) {
         if (way == null || way.spans().isEmpty()) return 1;
         var doc =
                 sheets.stream()
@@ -335,7 +371,8 @@ public final class InterlockingProject {
                         .orElse(null);
         if (doc == null) return 1;
         for (var r : doc.routes()) {
-            if (r.pending() || r.editing() || r.path().isEmpty()) continue;
+            if (r.pending() || r.editing() || r.path().isEmpty() || (surveyedOnly && r.automatic()))
+                continue;
             boolean allCovered = true;
             for (var spanId : way.spans()) {
                 var range = plan.spanRange(spanId);
@@ -647,7 +684,7 @@ public final class InterlockingProject {
         Member m = definition(page);
         if (m == null || m.device() && (hidden || !id.equals("output")))
             throw new IllegalArgumentException("设备输出不可隐藏或改 ID");
-        define(page, new Member(m.key, id, name, m.type, hidden));
+        define(page, new Member(m.key, id, name, m.type, hidden, m.relay));
     }
 
     private void define(Page page, Member m) {
@@ -961,9 +998,15 @@ public final class InterlockingProject {
     static String observedPort(String port) {
         return switch (port) {
             case "按下已知" -> "按下";
-            case "占用已知" -> "占用";
+            case "占用已知" -> RailwayPorts.RX_VALID;
             default -> null;
         };
+    }
+
+    // 异常时占用接点也闭合，只有接收有效才能证明分路状态已知。
+    static boolean inputKnown(String source, LogicGraph.Value value) {
+        if (RailwayPorts.RX_VALID.equals(source)) return value == LogicGraph.Value.ON;
+        return value != null && value != LogicGraph.Value.UNKNOWN;
     }
 
     boolean derivedInput(String id, String port) {
@@ -1009,7 +1052,7 @@ public final class InterlockingProject {
         if (objects.get(id).kind() == Kind.SIGNAL) {
             list.addAll(ObjectSchema.ASPECTS);
             var gate = plan.signals.get(id);
-            if (plan.external.contains(id) && gate != null && gate.entry() && gate.terminal() != null)
+            if (plan.external.contains(id) && gate != null && gate.entry())
                 list.add(LinePorts.DIR_FEEDBACK);
             list.addAll(lamps(id));
             int fitted = RouteIndicator.mounted(departure(id).directions());
@@ -1153,7 +1196,7 @@ public final class InterlockingProject {
         errors.addAll(combinations.missing);
         errors.addAll(bus.issues);
         try {
-            TerminalPorts.validate(this, false);
+            TerminalPorts.validate(this, TerminalPorts.Stage.CHECK);
         } catch (IllegalArgumentException invalid) {
             errors.add(invalid.getMessage());
         }
@@ -1178,6 +1221,10 @@ public final class InterlockingProject {
         for (String id : enabledRoutes) {
             var w = plan.ways.get(id);
             var route = station.data.routes.get(id);
+            var circuit = station.circuitProblem(w);
+            if (!circuit.isEmpty()) errors.add(name(id) + " · " + circuit);
+            var departure = station.departureProblem(w);
+            if (!departure.isEmpty()) errors.add(name(id) + " · " + departure);
             var conflict = station.pairConflict(w);
             if (!conflict.isEmpty()) errors.add(name(id) + " · " + conflict);
             if (!station.allowed(w)) errors.add(name(id) + " · 站端未允许反向运行");

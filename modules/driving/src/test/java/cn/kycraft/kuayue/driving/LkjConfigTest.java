@@ -77,6 +77,7 @@ class LkjConfigTest {
             rig.cycle(0);
             assertTrue(rig.host.runtime().joint(java.util.UUID.randomUUID(), rig.tick, 1).accepted());
             assertEquals(500, rig.host.runtime().position());
+            rig.host.memory().runtime = LkjRuntimeTest.runtime(480, 500, false);
             rig.request(rig.displayA, LkjHostEvents.Action.START, java.util.List.of(), 0);
             rig.cycle(0);
             values.set("manualCorrectionWindowMeters", 19D);

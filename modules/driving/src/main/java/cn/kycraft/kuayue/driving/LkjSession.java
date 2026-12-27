@@ -23,6 +23,11 @@ public final class LkjSession {
     public long epoch;
     public Page page = Page.MAIN;
 
+    String navigationTarget() {
+        if (panels.active() || maintenance.view().active() || page == Page.MAIN) return null;
+        return selecting ? page + "/" + focus : page.name();
+    }
+
     public String context() {
         return page
                 + ":"

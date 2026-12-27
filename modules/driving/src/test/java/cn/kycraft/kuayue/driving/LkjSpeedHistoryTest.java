@@ -122,6 +122,16 @@ class LkjSpeedHistoryTest {
         assertEquals(first.getLast(), restored.memory().history.view());
         rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
         rig.cycle(20);
+        assertFalse(rig.results.getLast().accepted());
+        assertEquals(52, first.getLast().distance());
+        rig.cycle(0);
+        rig.request(rig.displayA, LkjHostEvents.Action.ENTER_SHUNTING, List.of(), 0);
+        rig.cycle(0);
+        rig.request(rig.displayA, LkjHostEvents.Action.EXIT_SHUNTING, List.of(), 0);
+        rig.cycle(0);
+        rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
+        rig.cycle(0);
+        assertTrue(rig.results.getLast().accepted());
         assertEquals(LkjSpeedHistory.EMPTY, first.getLast());
         assertEquals(first, second);
     }

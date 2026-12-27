@@ -50,7 +50,7 @@ class LkjDutyTest {
                 false);
     }
 
-    private static DutyCard issue(LkjRuntime rt, IckglNotice... orders) {
+    static DutyCard issue(LkjRuntime rt, IckglNotice... orders) {
         var r = rt.data().routes().getFirst();
         return new DutyCard(
                 UUID.randomUUID(),
@@ -91,6 +91,37 @@ class LkjDutyTest {
             assertEquals(issue, LkjCardFile.readDuty(path));
             LkjCardFile.erase(path);
             assertNull(LkjCardFile.readDuty(path));
+        }
+    }
+
+    @Test
+    void pairedOrdersFollowPhysicalTrackWhenChangingJourneyAtStation() throws Exception {
+        var p = cn.kycraft.kuayue.interlocking.survey.LkjReverseJourneyTest.fixture();
+        var files = LkjDataCodec.compile(p);
+        var data = LkjDataCodec.load(files).data();
+        int station = data.stations().getFirst().number();
+        var issue = new DutyCard.Duty("K712", "000123", "1", 11, station, LkjData.LineDirection.UP,
+                true, false, "800", "12", "100");
+        // The imported UP and DOWN lines receive independent physical line numbers 1 and 2.
+        var order = new IckglNotice(42, 2, IckglNotice.Direction.DOWN,
+                new IckglNotice.Point(new BigDecimal("10.090"), false, ""),
+                new IckglNotice.Point(new BigDecimal("10.040"), false, ""),
+                BigDecimal.ZERO, START, END, 55, 45, true);
+        try (var fs = new InMemoryVfs("test:paired-duty")) {
+            var volume = new VfsWorkVolume(UUID.randomUUID(), fs);
+            volume.publish("output", files);
+            var desk = new DutyDesk(volume);
+            desk.catalog("output", issue, false);
+            var card = desk.issue("output", issue, List.of(order, order.edit(18, "正向"), order.edit(2, "上行")));
+            assertEquals(List.of(order), card.notices().stream().map(DutyCard.Entry::notice).toList());
+            var notices = new LkjNotices(DutyCard.read(card.save()));
+            var rt = new LkjRuntime(data);
+            for (int number : List.of(11, 12, 11)) {
+                assertTrue(rt.configure(number, station, 60, LkjData.LineDirection.UP).accepted());
+                assertTrue(rt.start(0, 0).accepted());
+                rt.notices(notices, true, START);
+                assertEquals(number == 12 ? 1 : 0, notices.view().current().size());
+            }
         }
     }
 

@@ -15,10 +15,17 @@ public final class DeviceType extends DeviceReg<DeviceRuntime> {
             TrainDeviceReg.bind(this)
                     .connect(
                             (mount, runtime) -> {
-                                runtime.connect(
-                                        new DeviceRuntime.Context(
-                                                mount.carriage(), mount.location()));
-                                return runtime::detach;
+                                try {
+                                    runtime.connect(new DeviceRuntime.Context(mount.carriage(), mount.location()));
+                                    return runtime::detach;
+                                } catch (RuntimeException failure) {
+                                    try {
+                                        runtime.detach();
+                                    } catch (RuntimeException cleanup) {
+                                        failure.addSuppressed(cleanup);
+                                    }
+                                    throw failure;
+                                }
                             })
                     .refresh(
                             (mount, runtime) ->
@@ -49,6 +56,17 @@ public final class DeviceType extends DeviceReg<DeviceRuntime> {
     DeviceType(ResourceLocation id, String title, Role role, int units,
                BiFunction<UUID, CompoundTag, DeviceRuntime> factory, boolean worldTick) {
         super(id, title, role, units, factory, worldTick);
+    }
+
+    private java.util.function.UnaryOperator<CompoundTag> disconnected = java.util.function.UnaryOperator.identity();
+
+    DeviceType onPowerLoss(java.util.function.UnaryOperator<CompoundTag> filter) {
+        disconnected = filter;
+        return this;
+    }
+
+    CompoundTag itemState(CompoundTag installed) {
+        return disconnected.apply(installed);
     }
 
     public TrainDeviceReg<DeviceRuntime> train() {

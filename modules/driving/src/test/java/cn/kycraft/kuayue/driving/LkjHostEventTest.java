@@ -21,7 +21,7 @@ class LkjHostEventTest {
         return files(List.of(new LkjData.SpeedLimit(0, 1000, 100)));
     }
 
-    private static WorkFiles files(List<LkjData.SpeedLimit> limits) throws Exception {
+    static WorkFiles files(List<LkjData.SpeedLimit> limits) throws Exception {
         UUID a = UUID.randomUUID(), b = UUID.randomUUID(), route = UUID.randomUUID();
         var r =
                 new LkjData.Route(
@@ -267,6 +267,10 @@ class LkjHostEventTest {
         assertFalse(rig.host.runtime().positioned());
         assertEquals("车辆参考已变化，请重新开车定位", rig.host.displayStatus());
         assertEquals(start, rig.host.runtime().position());
+        rig.cycle(new TrainInputEvents.Speed(20, next,
+                new TrainInputEvents.CabReference(rig.a, next, -1), Map.of()));
+        assertFalse(rig.host.runtime().positioned());
+        assertFalse(rig.host.memory().speedFault, "Speed pulses were continuous across the frame change");
     }
 
     @Test
@@ -408,8 +412,12 @@ class LkjHostEventTest {
         settings.set(LkjSettings.Field.LENGTH, "200"); // Longer tail covers the restriction again.
         rig.request(rig.displayA, LkjHostEvents.Action.SETTINGS, settings.values(), 0);
         rig.cycle(20);
-        assertTrue(rig.results.getLast().accepted());
+        assertFalse(rig.results.getLast().accepted());
         assertEquals(262, rig.host.runtime().position());
+        assertEquals(110, rig.host.runtime().trainLength());
+        rig.request(rig.displayA, LkjHostEvents.Action.SETTINGS, settings.values(), 0);
+        rig.cycle(0);
+        assertTrue(rig.results.getLast().accepted());
         assertEquals(220, rig.host.runtime().trainLength());
         assertEquals(35, rig.host.curveInput().runtime().lineSpeedKph());
 
@@ -418,14 +426,14 @@ class LkjHostEventTest {
         assertEquals(220, tag.getCompound("Runtime").getDouble("Length"));
         var restored = new LkjMonitorHost(rig.host.id(), tag);
         assertEquals(220, restored.runtimeSnapshot().trainLengthMeters());
-        assertEquals(162, restored.runtime().distanceTravelled());
+        assertEquals(162.5, restored.runtime().distanceTravelled());
         assertEquals(35, restored.runtime().occupiedLimit());
         restored.runtime().speed(1000, 20); // First sample after restore has no catch-up distance.
-        for (int tick = 1001; tick <= 1108; tick++) restored.runtime().speed(tick, 20);
-        assertEquals(370, restored.runtime().position());
+        for (int tick = 1001; tick <= 1107; tick++) restored.runtime().speed(tick, 20);
+        assertEquals(369.5, restored.runtime().position());
         assertEquals(35, restored.runtime().occupiedLimit());
-        restored.runtime().speed(1109, 20);
-        assertEquals(371, restored.runtime().position());
+        restored.runtime().speed(1108, 20);
+        assertEquals(370.5, restored.runtime().position());
         assertEquals(100, restored.runtime().occupiedLimit());
     }
 
@@ -475,6 +483,11 @@ class LkjHostEventTest {
         assertEquals(LkjMonitorHost.FAULT, rig.host.output());
         rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
         rig.cycle(0);
+        assertFalse(rig.results.getLast().accepted());
+        rig.request(rig.displayA, LkjHostEvents.Action.SETTINGS, rig.host.state().settings.values(), 0);
+        rig.cycle(0);
+        rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
+        rig.cycle(0);
         assertEquals(LkjMonitorHost.CLEAR, rig.host.output());
         assertTrue(rig.circuit.resolution(rig.location).emergency());
         rig.circuit.resetEmergency(rig.location);
@@ -498,13 +511,15 @@ class LkjHostEventTest {
                 new byte[] {1, 2, 3}, restored.fileArea().read("2KDATA.DAT").orElseThrow().bytes());
         rig.request(rig.displayA, LkjHostEvents.Action.RESTART, List.of(), 0);
         rig.cycle(0);
+        assertFalse(rig.results.getLast().accepted());
+        assertTrue(rig.results.getLast().reason().contains("线路装载失败"));
         assertFalse(rig.host.filesValid());
         assertNull(rig.host.runtime());
         assertEquals(LkjMonitorHost.FAULT, rig.host.output());
     }
 
     @Test
-    void validSavedPositionSurvivesPhysicalReconnectWithoutOfflineIntegration() throws Exception {
+    void elapsedWorldTimeWithoutSpeedRequiresFreshAlignment() throws Exception {
         Rig rig = new Rig();
         rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
         rig.cycle(0);
@@ -521,7 +536,9 @@ class LkjHostEventTest {
         rig.provider.emit(TrainInputEvents.SPEED, new TrainInputEvents.Speed(10, rig.frame, rig.reference, Map.of()), tick);
         rig.security.sample(tick);
         restored.tick(tick);
-        assertTrue(restored.runtime().positioned());
+        assertFalse(restored.runtime().positioned());
+        assertTrue(restored.displayStatus().contains("速度信号故障"));
+        assertEquals(LkjMonitorHost.FAULT, restored.output());
         assertEquals(at, restored.runtime().position(), "Offline time must not be integrated");
     }
 
@@ -536,7 +553,7 @@ class LkjHostEventTest {
         assertTrue(saved.getCompound("Runtime").getBoolean("Positioned"));
         rig.host.detach();
         // The restored train's TSS runs before its physical contraption devices are available.
-        rig.security.sample(++rig.tick);
+        rig.security.sample(rig.tick);
         var restored = new LkjMonitorHost(rig.host.id(), saved);
         restored.connect(new TrainCircuitSystem(null), rig.security, rig.location);
         double at = restored.runtime().position();

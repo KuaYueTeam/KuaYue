@@ -33,6 +33,11 @@ public record RailwaySnapshot(List<Area> areas) {
         public Stock {
             path = List.copyOf(path);
         }
+
+        /** Only a located stock can supply a track or an alternative route to onboard and timetable data. */
+        public boolean hasUsablePath() {
+            return !pending && !path.isEmpty();
+        }
     }
 
     public record Mark(Location location, long millimetres) {}

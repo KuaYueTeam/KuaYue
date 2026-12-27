@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -13,10 +15,11 @@ import java.util.*;
 import java.util.function.Consumer;
 
 public final class EquipmentPackets {
-    private static volatile Consumer<Indicators> indicatorHandler = p -> {};
+    private static final ModuleService<Consumer<Indicators>> indicatorHandler =
+            new ModuleService<>("车载指示灯");
 
     public static void setIndicatorHandler(Consumer<Indicators> handler) {
-        indicatorHandler = handler;
+        indicatorHandler.bind(handler);
     }
 
     public record Slot(
@@ -134,7 +137,7 @@ public final class EquipmentPackets {
         registrar.playToClient(
                 Indicators.TYPE,
                 StreamCodec.of(EquipmentPackets::writeIndicators, EquipmentPackets::readIndicators),
-                (p, c) -> indicatorHandler.accept(p));
+                (p, c) -> indicatorHandler.require().accept(p));
         registrar.playToServer(
                 Action.TYPE,
                 StreamCodec.of(

@@ -23,7 +23,6 @@ class DeviceMenusTest {
             s.key("query", state);
             s.key("" + (i + 1), state);
             assertEquals(pages[i], s.panels.view().page());
-            assertFalse(new CabState().engaged);
             s.key("cancel", state);
             assertFalse(s.panels.active());
         }
@@ -84,7 +83,6 @@ class DeviceMenusTest {
         for (int i = 0; i < 30; i++) cir.key("left");
         assertEquals("0", cir.view().values().get(4));
         assertEquals(LkjSession.Page.SETTINGS, s.page);
-        assertFalse(new CabState().engaged);
         cir.key("cancel");
         cir.key("cancel");
         assertEquals(CirSession.Page.MAIN, cir.view().page());
@@ -96,8 +94,8 @@ class DeviceMenusTest {
         s.key("settings");
         s.key("7");
         s.key("confirm");
-        assertEquals(CirSession.Page.MAINTENANCE, s.view().page());
-        assertTrue(s.view().message().contains("界面预览"));
+        assertEquals(CirSession.Page.PASSWORD, s.view().page());
+        assertTrue(s.view().message().contains("密码输入错误"));
         s.key("confirm");
         s.key("cancel");
         s.key("1");
@@ -112,7 +110,7 @@ class DeviceMenusTest {
         var c = new CirSession();
         c.key("settings");
         c.key("7");
-        c.key("confirm");
+        for (var digit : "123456".split("")) c.key(digit);
         c.key("confirm");
         c.focus(9);
         c.key("right");
@@ -260,6 +258,5 @@ class DeviceMenusTest {
         assertFalse(s.panels.active());
         s.key("query", state);
         assertEquals(LkjSession.Page.QUERY, s.page);
-        assertFalse(new CabState().engaged);
     }
 }

@@ -66,7 +66,6 @@ final class RelayKernel {
     final int[] pageObservedOf;
     final int[] pageCoilIdx;
     final int[] pageExprRoot;
-    final boolean[] pageDefaultOnIfUnknown;
     final byte[] pageExtInitial; // 0 = requireLinked/none, VAL_OFF, VAL_ON
     final int[] pageSocketStart;
     final int[] pageSocketLen;
@@ -871,7 +870,6 @@ final class RelayKernel {
         pageObservedOf = new int[pageCount];
         pageCoilIdx = new int[pageCount];
         pageExprRoot = new int[pageCount];
-        pageDefaultOnIfUnknown = new boolean[pageCount];
         pageExtInitial = new byte[pageCount];
         pageSocketStart = new int[pageCount];
         pageSocketLen = new int[pageCount];
@@ -951,8 +949,6 @@ final class RelayKernel {
             } else if (logicExprByPage.containsKey(pid)) {
                 pageKind[pid] = KIND_LOGIC;
                 pageExprRoot[pid] = logicExprByPage.get(pid);
-                pageDefaultOnIfUnknown[pid] =
-                        "@red".equals(p.member()) || "@local".equals(p.member());
             } else if (pageTapId[pid] >= 0 || CircuitBoard.isTap(p.member())) {
                 pageKind[pid] = KIND_TAP;
             } else {

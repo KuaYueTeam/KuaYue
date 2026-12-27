@@ -1,9 +1,8 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.dispatch.StationObservation;
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.Point2D;
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.TrackEnd;
-import cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
-import cn.kycraft.kuayue.interlocking.design.StationTelemetry.PointPosition;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.PointSnapshot;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Span;
@@ -129,17 +128,6 @@ final class CbiTrackDiagram {
     }
 
     static boolean connected(TrackEnd end, String area, Map<String, PointSnapshot> points) {
-        if (end == null) return true;
-        for (var entry : end.reverse().entrySet()) {
-            var point = points.get(entry.getKey());
-            if (point == null
-                    || !point.area().equals(area)
-                    || !point.online()
-                    || point.valid() != Value.ON) return false;
-            boolean reverse = entry.getValue() != point.inverted();
-            if (point.position() != (reverse ? PointPosition.REVERSE : PointPosition.NORMAL))
-                return false;
-        }
-        return true;
+        return end == null || StationObservation.connected(end.reverse(), area, points);
     }
 }

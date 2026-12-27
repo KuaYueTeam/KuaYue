@@ -33,7 +33,7 @@ class ThroughServiceTest {
                 "K101",
                 true,
                 FAST,
-                DAY - 120 * 72,
+                DAY_SECONDS - 120 * 72,
                 List.of(
                         new Stop(0, 0, 0),
                         new Stop(1, 0, dwell),
@@ -63,9 +63,9 @@ class ThroughServiceTest {
         assertEquals(11, result.runs().size());
         var first = result.runs().getFirst();
         assertEquals(4, first.calls().size());
-        assertEquals(DAY, first.calls().get(1).arrival());
-        assertEquals(DAY + 720, first.calls().get(1).departure());
-        assertEquals(DAY + (10 + 220) * 72, first.calls().getLast().arrival());
+        assertEquals(DAY_SECONDS, first.calls().get(1).arrival());
+        assertEquals(DAY_SECONDS + 720, first.calls().get(1).departure());
+        assertEquals(DAY_SECONDS + (10 + 220) * 72, first.calls().getLast().arrival());
         assertEquals(1, result.boardings(t.station(routes, 1).id(), BASE.plusDays(31)).size());
         var boarding = result.boardings(t.station(routes, 1).id(), BASE.plusDays(31)).getFirst();
         assertEquals(30, boarding.run().entry().day());
@@ -76,7 +76,7 @@ class ThroughServiceTest {
         assertEquals(1, points.get(1).row());
         assertEquals(5, points.get(1).outgoing().row());
         assertEquals(1, points.get(1).outgoing().track());
-        var axis = new TrainDiagram.Axis(100, DAY, 0.1);
+        var axis = new TrainDiagram.Axis(100, DAY_SECONDS, 0.1);
         assertTrue(
                 graph.read(axis, 100, 100, p -> p.row() * 100, 0).label().startsWith("K101  乙 到达"));
         assertTrue(
@@ -102,7 +102,7 @@ class ThroughServiceTest {
         var routes = junction();
         var t = through(0);
         var regular = plan(routes, t);
-        assertEquals(DAY + (320 - 120) * 72, regular.runs().getFirst().calls().getLast().arrival());
+        assertEquals(DAY_SECONDS + (320 - 120) * 72, regular.runs().getFirst().calls().getLast().arrival());
         var blocked =
                 new WorkWindow(
                         1,
@@ -132,7 +132,7 @@ class ThroughServiceTest {
                                 "K201",
                                 true,
                                 FAST,
-                                DAY - 10 * 72,
+                                DAY_SECONDS - 10 * 72,
                                 List.of(new Stop(2, 0, 0), new Stop(1, 0, 0)),
                                 false,
                                 true)

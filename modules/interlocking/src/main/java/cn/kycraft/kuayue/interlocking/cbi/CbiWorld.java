@@ -1,8 +1,11 @@
 package cn.kycraft.kuayue.interlocking.cbi;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import cn.kycraft.kuayue.interlocking.design.FieldControl;
 import cn.kycraft.kuayue.interlocking.design.RelayExchange;
 
+import cn.kycraft.kuayue.interlocking.design.WireIndex;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.*;
@@ -17,21 +20,32 @@ public final class CbiWorld extends SavedData {
     private static final String DATA_NAME = "kuayue_cbi_plants";
     private final Map<BlockPos, CbiPlant> machines = new LinkedHashMap<>();
 
+    // An unreadable installation (for example, a different plan version) still occupies
+    // its physical host. Keep both original tags outside the running machine set.
+    private record Unavailable(CompoundTag plant, CompoundTag binding, String reason) {}
+
+    private final Map<BlockPos, Unavailable> unavailable = new LinkedHashMap<>();
+
+    Optional<String> loadFailure(BlockPos pos) {
+        return Optional.ofNullable(unavailable.get(pos)).map(Unavailable::reason);
+    }
+
     public static CbiWorld get(ServerLevel level) {
         return level.getDataStorage()
                 .computeIfAbsent(new Factory<>(CbiWorld::new, CbiWorld::load), DATA_NAME);
     }
 
     public static CbiWorld load(CompoundTag tag, HolderLookup.Provider registry) {
+        RailwayNbt.check(tag);
         var world = new CbiWorld();
-        var positions = new HashMap<UUID, BlockPos>();
+        var bindings = new HashMap<UUID, CompoundTag>();
         var invalid = new HashSet<UUID>();
         var ids = new HashMap<BlockPos, UUID>();
         for (var el : tag.getList("Blocks", Tag.TAG_COMPOUND)) {
             var bt = (CompoundTag) el;
             var pos = BlockPos.of(bt.getLong("Pos"));
             var id = bt.getUUID("Plant");
-            if (positions.putIfAbsent(id, pos) != null) invalid.add(id);
+            if (bindings.putIfAbsent(id, bt) != null) invalid.add(id);
             var previous = ids.putIfAbsent(pos, id);
             if (previous != null) {
                 invalid.add(previous);
@@ -44,15 +58,22 @@ public final class CbiWorld extends SavedData {
             var rec = (CompoundTag) el;
             if (rec.hasUUID("Id") && !seen.add(rec.getUUID("Id"))) invalid.add(rec.getUUID("Id"));
         }
+        var logger = org.slf4j.LoggerFactory.getLogger(CbiWorld.class);
         for (var el : records) {
+            var rec = (CompoundTag) el;
+            var id = rec.hasUUID("Id") ? rec.getUUID("Id") : null;
+            var binding = bindings.get(id);
+            if (binding == null || invalid.contains(id)) {
+                logger.error("CBI 装机编号或机位不唯一 {}", id);
+                continue;
+            }
+            var pos = BlockPos.of(binding.getLong("Pos"));
             try {
-                var plant = CbiPlant.load((CompoundTag) el);
-                var pos = positions.get(plant.id);
-                if (pos == null || invalid.contains(plant.id))
-                    throw new IllegalArgumentException("CBI 装机编号或机位不唯一 " + plant.id);
-                world.machines.put(pos, plant);
+                world.machines.put(pos, CbiPlant.load(rec));
             } catch (RuntimeException ex) {
-                org.slf4j.LoggerFactory.getLogger(CbiWorld.class).error("Failed to load CBI plant", ex);
+                String reason = Objects.toString(ex.getMessage(), ex.getClass().getSimpleName());
+                world.unavailable.put(pos, new Unavailable(rec.copy(), binding.copy(), reason));
+                logger.error("CBI 联锁机 {} 位于 {}，装机读取失败，原记录已保留", id, pos, ex);
             }
         }
         return world;
@@ -60,6 +81,7 @@ public final class CbiWorld extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registry) {
+        RailwayNbt.stamp(tag);
         var list = new ListTag();
         var bindings = new ListTag();
         machines.forEach((pos, plant) -> {
@@ -69,6 +91,10 @@ public final class CbiWorld extends SavedData {
             bt.putUUID("Plant", plant.id);
             bindings.add(bt);
         });
+        for (var failed : unavailable.values()) {
+            list.add(failed.plant().copy());
+            bindings.add(failed.binding().copy());
+        }
         tag.put("Plants", list);
         tag.put("Blocks", bindings);
         return tag;
@@ -76,6 +102,15 @@ public final class CbiWorld extends SavedData {
 
     public static void markRescan(ServerLevel level) {
         if (level != null) for (var plant : get(level).machines.values()) plant.field.rescan = true;
+    }
+
+    /** Live local distribution frames, recomputed on the server for each block exchange. */
+    public Map<CbiPlant, Set<BlockPos>> cabinetFrames(ServerLevel level) {
+        var frames = new LinkedHashMap<CbiPlant, Set<BlockPos>>();
+        machines.forEach((pos, plant) -> {
+            if (plant.hostOnline()) frames.put(plant, WireIndex.frames(level, pos));
+        });
+        return frames;
     }
 
     public CbiPlant plantAt(BlockPos pos) {
@@ -104,15 +139,13 @@ public final class CbiWorld extends SavedData {
         var plant = new CbiPlant(previous == null ? UUID.randomUUID() : previous.id, dimension, plan);
         if (wiring != null) {
             var next = wiring.apply(plant.field);
-            network.check(next).ifPresent(key -> {
-                throw new IllegalStateException("现场输出冲突 " + CbiField.label(plan, key));
-            });
             network.replace(previous == null ? null : previous.field.control, next);
             plant.commissioned = true;
             // No operator command before the first actual sample.
         }
         if (previous != null) shutdown(previous);
         machines.put(pos.immutable(), plant);
+        unavailable.remove(pos);
         setDirty();
         return plant;
     }
@@ -124,24 +157,26 @@ public final class CbiWorld extends SavedData {
 
     public void removeAt(BlockPos pos) {
         var plant = machines.remove(pos);
-        if (plant != null) {
-            shutdown(plant);
-            setDirty();
-        }
+        if (plant != null) shutdown(plant);
+        if (unavailable.remove(pos) != null || plant != null) setDirty();
     }
 
-    /** Commission once. Loss of a loaded frame or host never authorizes another machine to take over. */
+    /** A missing contact withdraws only this machine. Sleeping chunks retain their wiring. */
     public void scan(ServerLevel level, long now, FieldControl.Scan scan) {
         machines.forEach((pos, plant) -> {
-            boolean connected = level.hasChunkAt(pos)
-                    && level.getBlockEntity(pos) instanceof CbiEquipment.CbiInterlockingBlockEntity host
-                    && host.hasActiveFrame(level);
+            boolean connected = !WireIndex.frames(level, pos).isEmpty();
             plant.setFieldConnected(connected);
             var field = plant.field;
+            if (!connected) {
+                if (field.control.granted()) {
+                    field.shutdown(plant.engine);
+                    field.rescan = true;
+                }
+                return;
+            }
             if (!plant.commissioned) {
-                // Failed automatic connections require deliberate reinstallation, even after a reload.
-                if (!connected || field.conflict().isPresent()) return;
-            } else if (!field.rescan && !(now % 200 == 0
+                if (field.conflict().isPresent()) return;
+            } else if (!field.rescan && !(FieldControl.retry(now, plant.id)
                     && (!field.missing().isEmpty() || field.conflict().isPresent()))) return;
             var next = field.proposal(plant.plan, scan.index());
             scan.add(next, plant.commissioned, () -> {

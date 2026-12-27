@@ -48,7 +48,7 @@ class DispatchTimeTest {
                 IllegalArgumentException.class,
                 () -> DispatchTime.departure("12/31 00:03", now, arrival));
         long noon = now + 12 * 3_600_000L;
-        assertEquals(now + DispatchCentre.DAY, DispatchTime.departure("00:03", noon, noon));
+        assertEquals(now + DispatchCentre.DAY_MILLIS, DispatchTime.departure("00:03", noon, noon));
     }
 
     @Test

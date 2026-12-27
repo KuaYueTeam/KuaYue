@@ -728,14 +728,15 @@ public final class TrainConsistOperations {
             return false;
         }
 
-        int oldLocoSize = loco.carriages.size();
-        int oldAttachedSize = attached.carriages.size();
-        CouplingDeviceSystem locoData = CouplingDeviceSystem.getOrCreate(loco);
+        // Apply the server's structural update even if the client is still waiting for device data.
+        CouplingDeviceSystem locoData = CouplingDeviceSystem.get(loco);
         CouplingDeviceSystem attachedData = CouplingDeviceSystem.get(attached);
+        boolean migrateDevices = locoData != null && attachedData != null
+                && locoData.isIndexedFor(loco) && attachedData.isIndexedFor(attached);
 
         List<ReverseStep> reversePlan = null;
         if (shouldReverseCarriages) {
-            reversePlan = prepareReversePlan(loco, attached, attachedData, true);
+            reversePlan = prepareReversePlan(loco, attached, migrateDevices ? attachedData : null, true);
             if (reversePlan == null) {
                 return false;
             }
@@ -782,9 +783,7 @@ public final class TrainConsistOperations {
             accessor.kuayue$setStress(new double[loco.carriageSpacing.size()]);
         }
         updateDoubleEnded(loco, attached, shouldReverseCarriages);
-        if (locoData != null && attachedData != null
-                && locoData.getCarriages().size() == oldLocoSize
-                && attachedData.getCarriages().size() == oldAttachedSize) {
+        if (migrateDevices) {
             mergeCouplingDevices(
                     loco.id,
                     locoData,
@@ -831,17 +830,19 @@ public final class TrainConsistOperations {
             return null;
         }
 
-        int preSplitCount = original.carriages.size();
         CouplingDeviceSystem originalData = CouplingDeviceSystem.get(original);
         boolean enforceIndexedDevices = !isClientSide && original instanceof TrainDeviceProvider;
-        if (enforceIndexedDevices) {
-            if (originalData == null || !originalData.isIndexedFor(original)) {
+        if (enforceIndexedDevices && (originalData == null || !originalData.isIndexedFor(original))) {
+            try {
                 originalData = TrainConductorScanner.ensureTrainIndexed(original);
-            }
-            if (originalData == null || !originalData.isIndexedFor(original)
-                    || CouplingDeviceSystem.reliableCarriageIds(original) == null) {
+            } catch (IllegalStateException unavailable) {
+                LOGGER.warn("Cannot prepare coupling data for {}", original.id, unavailable);
                 return null;
             }
+        }
+        boolean migrateDevices = originalData != null && originalData.isIndexedFor(original);
+        if (enforceIndexedDevices && !migrateDevices) {
+            return null;
         }
 
         if (original.getCurrentStation() != null) {
@@ -883,7 +884,7 @@ public final class TrainConsistOperations {
         recomputeDoubleEnded(newTrain);
 
         CouplingDeviceSystem splitData = CouplingDeviceSystem.getOrCreate(newTrain);
-        if (originalData != null && splitData != null && originalData.getCarriages().size() == preSplitCount) {
+        if (migrateDevices && splitData != null) {
             boolean divided = divideCouplingDevices(
                     original.id,
                     newTrain.id,

@@ -47,7 +47,7 @@ public final class LkjMaintenance {
             b.writeBoolean(download);
             b.writeVarInt(rows.size());
             for (var r : rows) {
-                b.writeUtf(r.name, 128);
+                b.writeUtf(LkjRouteView.clip(r.name, 128), 128);
                 b.writeVarInt(r.size);
                 b.writeLong(r.modified);
                 b.writeBoolean(r.selected);
@@ -59,13 +59,13 @@ public final class LkjMaintenance {
             b.writeBoolean(running);
             b.writeBoolean(confirmation);
             b.writeBoolean(reloadPending);
-            b.writeUtf(message, 256);
+            b.writeUtf(LkjRouteView.clip(message, 256), 256);
             b.writeUtf(card, 128);
             b.writeVarInt(focus);
             b.writeBoolean(choosingFiles);
             b.writeBoolean(confirmAccept);
             b.writeBoolean(transferVisible);
-            b.writeUtf(currentFile, 128);
+            b.writeUtf(LkjRouteView.clip(currentFile, 128), 128);
             b.writeBoolean(currentFileComplete);
         }
 
@@ -134,7 +134,46 @@ public final class LkjMaintenance {
     }
 
     private MinecraftServer server;
-    private WorkFiles device;
+    private WorkFiles device, openedArea;
+    private List<WorkFiles.Entry> expected = List.of();
+    private Map<String, WorkFiles.Entry> transfer = Map.of();
+    private static final int PAGE_ROWS = 23;
+
+    int offset() {
+        return Math.max(0, cursor - PAGE_ROWS + 1);
+    }
+
+    boolean busy() {
+        return running || awaitingRestart;
+    }
+
+    private void checkTarget(WorkFiles area) {
+        requireOperation();
+        if (openedArea != area || !targetValid.getAsBoolean())
+            throw new IllegalStateException("目标设备已卸载或重绑");
+        if (!expected.equals(area.list())) throw new IllegalStateException("主机文件已变化，请重新选择");
+    }
+
+    private void checkCard(MinecraftServer server) throws java.io.IOException {
+        if (card == null) throw new IllegalStateException("请插入 LKJ 卡");
+        card.validate(server);
+        if (!download) return;
+        var current = LkjCardService.open(server, card).list();
+        if (rows.size() == current.size()) {
+            boolean same = true;
+            for (int i = 0; i < rows.size(); i++) {
+                var a = rows.get(i);
+                var b = current.get(i);
+                if (!a.name().equals(b.name()) || a.modified() != b.modified()
+                        || !Arrays.equals(a.bytes(), b.bytes())) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return;
+        }
+        throw new IllegalStateException("卡内文件已变化，请重新选择");
+    }
     private Runnable changed;
 
     public static void tickAll(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
@@ -167,6 +206,21 @@ public final class LkjMaintenance {
             changed = null;
             targetValid = () -> false;
         }
+    }
+
+    void unbound() {
+        if (running) return;
+        observersClosed();
+        rows = expected = List.of();
+        transfer = Map.of();
+        queue = List.of();
+        done.clear();
+        selected.clear();
+        openedArea = null;
+        operationError = () -> "主机已更换";
+        cursor = completed = 0;
+        reloadPending = transferVisible = false;
+        currentFile = message = "";
     }
 
     private UUID ownerId;
@@ -203,6 +257,10 @@ public final class LkjMaintenance {
 
     public void open(ServerPlayer player, WorkFiles device, Workstation.Reader reader) {
         if (active) return; // A second observer cannot replace the shared workflow or its card.
+        if (openedArea != device) reloadPending = false;
+        openedArea = device;
+        expected = device.list();
+        targetValid = () -> true;
         active = true;
         ownerId = player == null ? null : player.getUUID();
         observersGone = false;
@@ -263,6 +321,11 @@ public final class LkjMaintenance {
             }
             return;
         }
+        if (openedArea != device) {
+            unbound();
+            message = "主机已更换，请重新选择";
+            return;
+        }
         if (!confirmation.isEmpty()) {
             Boolean decision = confirmationDecision(action, value);
             if (decision == null) return;
@@ -271,8 +334,9 @@ public final class LkjMaintenance {
             message = "";
             if (!decision) return;
             try {
-                requireOperation();
+                checkTarget(device);
                 if (operation.equals("erase")) {
+                    checkCard(player.getServer());
                     if (card == null) throw new IllegalArgumentException("请插入 LKJ 卡");
                     LkjCardService.erase(player.getServer(), card);
                 }
@@ -287,7 +351,8 @@ public final class LkjMaintenance {
                     return;
                 }
                 selected.clear();
-                refresh(player.getServer(), device);
+                expected = device.list();
+                refresh(player == null ? null : player.getServer(), device);
             } catch (Exception ex) {
                 message = "操作失败：" + safe(ex);
             }
@@ -309,10 +374,11 @@ public final class LkjMaintenance {
             action = BUTTON_ACTIONS[focus];
         }
         if (navigate(action, value)) return;
-        var server = player.getServer();
+        var server = player == null ? null : player.getServer();
         switch (action) {
             case "1", "2" -> {
                 download = action.equals("2");
+                expected = device.list();
                 source(download, List.of());
                 refresh(server, device);
             }
@@ -328,6 +394,16 @@ public final class LkjMaintenance {
                     message = "未选择文件";
                     break;
                 }
+                try {
+                    checkTarget(device);
+                    checkCard(server);
+                } catch (Exception errorReading) {
+                    message = safe(errorReading);
+                    return;
+                }
+                var entries = new HashMap<String, WorkFiles.Entry>();
+                for (var row : rows) if (selected.contains(row.name())) entries.put(row.name(), row);
+                transfer = Map.copyOf(entries);
                 queue = List.copyOf(selected);
                 done.clear();
                 completed = 0;
@@ -364,7 +440,8 @@ public final class LkjMaintenance {
                 focus = 2;
             }
             case "row" -> {
-                if (value >= 0 && value < rows.size()) {
+                if (value >= 0 && value < PAGE_ROWS && value + offset() < rows.size()) {
+                    value += offset();
                     choosingFiles = true;
                     focus = 2;
                     cursor = value;
@@ -451,8 +528,10 @@ public final class LkjMaintenance {
                     download
                             ? LkjCardService.open(server, Objects.requireNonNull(card)).list()
                             : device.list();
+            cursor = Math.min(cursor, Math.max(0, rows.size() - 1));
         } catch (Exception ex) {
             rows = List.of();
+            cursor = 0;
             message = "读卡错误！";
         }
     }
@@ -465,23 +544,16 @@ public final class LkjMaintenance {
         currentFile = name;
         currentFileComplete = false;
         try {
-            requireOperation();
-            if (!targetValid.getAsBoolean()) throw new IllegalStateException("目标设备已卸载或重绑");
+            checkTarget(device);
             if (card == null) throw new IllegalStateException("尚未绑定卡片");
             card.validate(server);
+            var entry = Objects.requireNonNull(transfer.get(name), "转储文件已失效");
             if (download) {
-                var entry =
-                        LkjCardService.open(server, card)
-                                .read(name)
-                                .orElseThrow(() -> new IllegalStateException("卡内文件已移除"));
                 device.put(entry);
+                expected = device.list();
                 changed.run();
                 reloadPending = true;
-            } else
-                LkjCardService.writeFile(
-                        server,
-                        card,
-                        device.read(name).orElseThrow(() -> new IllegalStateException("设备文件已移除")));
+            } else LkjCardService.writeFile(server, card, entry);
             done.add(name);
             completed++;
             currentFileComplete = true;
@@ -500,7 +572,7 @@ public final class LkjMaintenance {
         return new View(
                 active,
                 download,
-                rows.stream()
+                rows.subList(offset(), Math.min(rows.size(), offset() + PAGE_ROWS)).stream()
                         .map(
                                 r ->
                                         new Row(
@@ -510,7 +582,7 @@ public final class LkjMaintenance {
                                                 selected.contains(r.name()),
                                                 done.contains(r.name())))
                         .toList(),
-                cursor,
+                cursor - offset(),
                 completed,
                 queue.size(),
                 running,

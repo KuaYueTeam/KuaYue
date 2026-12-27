@@ -314,14 +314,18 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
 
     @Override
     protected void writeData(CompoundTag data) {
+        // Resolving the physical cars can remap this table. Finish that before writing any rows.
+        var cars = manager != null && manager.getTrain() != null ? manager.carriages() : null;
         writeCarriages(data);
-        if (manager == null || manager.getTrain() == null) return;
-        var cars = manager.carriages();
-        if (cars.size() != carriages.size()) return;
-        // Save one canonical copy on the carriage. Sync packets still include the port snapshot.
-        for (int i = 0; i < cars.size(); ++i)
-            if (cars.get(i).getSystem(CarriagePorts.TYPE) == carriages.get(i).ports)
-                data.getCompound("conductor" + i).remove("EndPorts");
+        if (cars == null) return;
+        for (int i = 0; i < carriages.size(); ++i) {
+            var row = data.getCompound("conductor" + i);
+            if (i < indexedCarriageIds.size()) row.putUUID("CarriageId", indexedCarriageIds.get(i));
+            else row.putBoolean("Unindexed", true);
+            // The physical carriage owns live ports. Sync packets still include the snapshot.
+            if (cars.size() == carriages.size() && cars.get(i).getSystem(CarriagePorts.TYPE) == carriages.get(i).ports)
+                row.remove("EndPorts");
+        }
     }
 
     @Override
@@ -368,7 +372,7 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
             identityState = IdentityState.UNRELIABLE;
             return;
         }
-        if (mapping != null) {
+        if (mapping != null && !indexedCarriageIds.equals(mapping.after())) {
             applyConsistMapping(mapping);
             markSyncDirty();
             return;
@@ -405,7 +409,8 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
         List<UUID> before = mapping.before();
         List<UUID> after = mapping.after();
         int[] newToOld = mapping.newToOldIndex();
-        if (before.size() != carriages.size() || newToOld.length != after.size()) {
+        if (before.size() != carriages.size() || newToOld.length != after.size()
+                || (manager != null && !indexedCarriageIds.equals(before))) {
             invalidateIndex();
             return;
         }
@@ -578,6 +583,19 @@ public class CouplingDeviceSystem extends TrainDeviceSystem implements TrainDevi
         int maxCarriages = (manager != null && manager.getTrain() != null && manager.getTrain().carriages != null)
                 ? manager.getTrain().carriages.size()
                 : Integer.MAX_VALUE;
+
+        // Never attach a saved index to different cars, even when the consist length still matches.
+        if (manager != null && manager.getTrain() != null) {
+            var ids = reliableCarriageIds(manager.getTrain());
+            for (int row = 0; row < maxCarriages && nbt.contains("conductor" + row); row++) {
+                var tag = nbt.getCompound("conductor" + row);
+                if (tag.getBoolean("Unindexed") || tag.contains("CarriageId")
+                        && (!tag.hasUUID("CarriageId") || ids == null || !tag.getUUID("CarriageId").equals(ids.get(row)))) {
+                    invalidateIndex();
+                    return;
+                }
+            }
+        }
 
         int i = 0;
         List<CompoundTag> rawTags = new ArrayList<>();

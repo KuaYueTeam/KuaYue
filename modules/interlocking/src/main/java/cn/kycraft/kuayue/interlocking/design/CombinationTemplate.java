@@ -121,21 +121,72 @@ public final class CombinationTemplate {
         return key;
     }
 
+    /** Bring a self-contained set of instances into a project without changing the
+     * definitions of either side. Only conflicting IDs and their parents need new IDs. */
+    static void mergeLibrary(Edits edits, Map<String, CombinationTemplate> originals) {
+        if (originals.isEmpty()) return;
+        var incoming = edits.templates;
+        var aliases = new HashMap<String, String>();
+        // A parent that references a relocated dependency must also be isolated.
+        boolean changed;
+        do {
+            changed = false;
+            for (var t : incoming.values()) {
+                var other = originals.get(t.uuid);
+                if (other == null || aliases.containsKey(t.uuid)) continue;
+                if (t.roles.values().stream().noneMatch(r -> aliases.containsKey(r.template()))
+                        && CombinationTemplate.sameDefinition(t, other)) continue;
+                aliases.put(t.uuid, UUID.randomUUID().toString());
+                changed = true;
+            }
+        } while (changed);
+        var result = new LinkedHashMap<String, CombinationTemplate>();
+        originals.forEach((id, t) -> result.put(id, t.copy()));
+        for (var t : incoming.values()) {
+            t.uuid = aliases.getOrDefault(t.uuid, t.uuid);
+            t.roles.replaceAll((slot, r) -> aliases.containsKey(r.template())
+                    ? new Role(r.id(), r.name(), r.kind(), aliases.get(r.template()), r.x(), r.y())
+                    : r);
+            result.put(t.uuid, t);
+        }
+        incoming.clear();
+        incoming.putAll(result);
+        edits.instances.replaceAll((id,i) -> new Instance(
+                aliases.getOrDefault(i.template(), i.template()), i.children()));
+    }
+
+    static boolean sameDefinition(CombinationTemplate a, CombinationTemplate b) {
+        return a == b || JSON.toJsonTree(AuthoringCodec.TemplateData.from(a))
+                .equals(JSON.toJsonTree(AuthoringCodec.TemplateData.from(b)));
+    }
+
     public static Pack collect(String root, Map<String, CombinationTemplate> library) {
         var found = new LinkedHashMap<String, CombinationTemplate>();
-        visit(root, library, found, new LinkedHashSet<>());
+        record Frame(String key, boolean finished) {}
+        var pending = new ArrayDeque<Frame>();
+        var path = new HashSet<String>();
+        pending.push(new Frame(root, false));
+        while (!pending.isEmpty()) {
+            var frame = pending.pop();
+            var key = frame.key();
+            if (found.containsKey(key)) continue;
+            var t = library.get(key);
+            if (t == null || !key.equals(t.uuid)) throw new IllegalArgumentException("缺少子模板 " + key);
+            if (frame.finished()) {
+                path.remove(key);
+                found.put(key, t);
+                continue;
+            }
+            if (!path.add(key)) throw new IllegalArgumentException("组合模板循环嵌套 " + t.name);
+            var children = new ArrayList<String>();
+            validate(key, t, children);
+            pending.push(new Frame(key, true));
+            for (String child : children.reversed()) pending.push(new Frame(child, false));
+        }
         return new Pack(root, found);
     }
 
-    private static void visit(
-            String key,
-            Map<String, CombinationTemplate> all,
-            Map<String, CombinationTemplate> found,
-            Set<String> path) {
-        if (found.containsKey(key)) return;
-        var t = all.get(key);
-        if (t == null || !key.equals(t.uuid)) throw new IllegalArgumentException("缺少子模板 " + key);
-        if (!path.add(key)) throw new IllegalArgumentException("组合模板循环嵌套 " + t.name);
+    private static void validate(String key, CombinationTemplate t, List<String> children) {
         UUID.fromString(key);
         t.board.validate(t);
         if (!t.parentRole.isEmpty()
@@ -159,7 +210,7 @@ public final class CombinationTemplate {
                         || !r.template.isEmpty()
                         || !t.searches.contains(e.getKey()))
                     throw new IllegalArgumentException("引用接口不能嵌套子模板");
-            } else if (r.kind == Kind.COMBINATION) visit(r.template, all, found, path);
+            } else if (r.kind == Kind.COMBINATION) children.add(r.template);
             else if (!r.template.isEmpty()) throw new IllegalArgumentException("子模板类型不匹配");
         }
         for (var e : t.graphs.entrySet()) {
@@ -201,8 +252,6 @@ public final class CombinationTemplate {
             for (var address : set)
                 if (!SELF.equals(Page.parse(address).owner()))
                     throw new IllegalArgumentException("角色仅允许覆盖 output 图");
-        path.remove(key);
-        found.put(key, t);
     }
 
     private boolean local(String key) {

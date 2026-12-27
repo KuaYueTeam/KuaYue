@@ -1,8 +1,9 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.lattice.core.ui.SharedFrames;
 import cn.kycraft.kuayue.storage.UsbDrives;
 import cn.kycraft.kuayue.storage.Workstation;
-import cn.kycraft.kuayue.storage.Workstation.Software;
+import cn.kycraft.kuayue.storage.SoftwareReg;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
@@ -27,12 +28,8 @@ public final class ComputerNetwork {
         @Override public Type<Snapshot> type() { return TYPE; }
     }
 
-    private record Upload(UUID disk, UUID version, ByteArrayOutputStream bytes) {}
-    private static final Map<ServerPlayer, Upload> UPLOADS = new WeakHashMap<>();
     public static final String SCANS = OfficeDevice.SCANS;
     public static final int MAX_DESKTOP = 8 << 20;
-    public static final int CHUNK = 24000;
-    private static final int MAX_INDEX_BYTES = 450000;
 
     static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
@@ -51,24 +48,96 @@ public final class ComputerNetwork {
         return t;
     }
 
-    private static ListTag encodeIndex(List<String> paths, boolean skipSystem) throws IOException {
+    static ListTag index(List<String> paths, boolean usb) {
         var names = new ListTag();
-        int size = 0;
-        for (var path : paths) {
-            if (skipSystem && path.startsWith("系统/")) continue;
-            size += 4 + path.length() * 3;
-            if (size > MAX_INDEX_BYTES) throw new IOException("文件索引太大");
-            names.add(StringTag.valueOf(path));
-        }
+        for (var path : paths) if (usb || !path.startsWith("系统/")) names.add(StringTag.valueOf(path));
         return names;
+    }
+
+    private static void send(ServerPlayer player, CompoundTag tag) {
+        SharedFrames.encode(tag).send(part -> {
+            // The first full desktop can itself be fragmented. Supply a return route even before
+            // the receiver has a panel, so it can request another copy without applying a prefix.
+            if (part != tag && tag.getString("Op").equals("open")) {
+                part.putLong("Pos", tag.getLong("Pos"));
+                part.putUUID("Disk", tag.getUUID("Disk"));
+                part.putUUID("Opening", tag.getUUID("View"));
+            }
+            PacketDistributor.sendToPlayer(player, new Snapshot(part));
+        });
+    }
+
+    private static List<ServerPlayer> viewers(OfficeDevice pc) {
+        var players = new ArrayList<ServerPlayer>();
+        for (var id : pc.desk.viewers()) {
+            if (pc.getLevel().getPlayerByUUID(id) instanceof ServerPlayer p && pc.nearby(p)) players.add(p);
+            else pc.desk.leave(id);
+        }
+        return players;
+    }
+
+    private static void scene(ServerPlayer player, OfficeDevice pc, String op) {
+        var tag = header(pc.getBlockPos(), pc.disk, op, "");
+        pc.desk.write(player.getUUID(), tag);
+        send(player, tag);
+    }
+
+    private static void openApp(ServerPlayer player, OfficeDevice pc, String program) {
+        if (!player.containerMenu.equals(player.inventoryMenu)) return;
+        scene(player, pc, "foreground");
+        if (program.equals("SCANNER")) return;
+        var app = SoftwareReg.parse(program).id();
+        var host = pc.connect(app);
+        if (host == null) throw new IllegalArgumentException("请先安装软件");
+        Workstation.Programs.launch(app, player, host);
+        if (player.containerMenu != player.inventoryMenu)
+            pc.desk.menu(player.getUUID(), player.containerMenu.containerId);
+    }
+
+    static void launch(ServerPlayer player, OfficeDevice pc, String program) {
+        if (player.isSpectator() || !pc.desk.watching(player.getUUID()) || !pc.desk.foreground().isEmpty()) return;
+        if (!program.equals("SCANNER")) {
+            var app = SoftwareReg.parse(program);
+            if (!app.standalone()) throw new IllegalArgumentException("请从桌面打开具体业务窗口");
+            if (!pc.installed.contains(app.id())) throw new IllegalArgumentException("请先安装软件");
+        }
+        pc.desk.foreground(program);
+        try {
+            openApp(player, pc, program);
+        } catch (RuntimeException failure) {
+            pc.desk.foreground("");
+            scene(player, pc, "restore");
+            throw failure;
+        }
+        for (var other : viewers(pc)) {
+            if (other == player) continue;
+            try { openApp(other, pc, program); }
+            catch (RuntimeException failure) { show(other, pc, "error", failure.getMessage()); }
+        }
+    }
+
+    private static void resume(ServerPlayer player, OfficeDevice pc, long expected) {
+        if (!pc.desk.watching(player.getUUID()) || expected != pc.desk.application() || pc.desk.foreground().isEmpty()) return;
+        if (pc.desk.menu(player.getUUID()) >= 0 && player.containerMenu != player.inventoryMenu) return;
+        pc.closeProgram();
+        scheduleGame(pc);
+        for (var other : viewers(pc)) {
+            int menu = pc.desk.menu(other.getUUID());
+            if (menu >= 0 && other.containerMenu != other.inventoryMenu && other.containerMenu.containerId == menu)
+                other.closeContainer();
+            pc.desk.menu(other.getUUID(), -1);
+            show(other, pc, "resume", "");
+        }
     }
 
     static void show(ServerPlayer player, OfficeDevice pc, String op, String value) {
         if (!pc.nearby(player)) return;
+        if (op.equals("open")) pc.desk.enter(player.getUUID());
+        else if (!op.equals("install") && !pc.desk.watching(player.getUUID())) return;
         try {
             var tag = header(pc.getBlockPos(), pc.disk, op, value);
             if (!op.equals("install")) {
-                for (var program : pc.installed) tag.putBoolean(program.key(), true);
+                for (var program : pc.installed) tag.putBoolean(SoftwareReg.key(program), true);
                 tag.putString("Selected", pc.selected);
                 tag.putBoolean("Printer", pc.peripheral(false) != null);
                 tag.putBoolean("Reader", pc.peripheral(true) != null);
@@ -78,78 +147,163 @@ public final class ComputerNetwork {
                                         pc.getLevel(), pc.getBlockPos(), pc)
                                 .size());
                 var paths = pc.volume().paths();
-                tag.put("Files", encodeIndex(paths, true));
-
-                boolean hasUsb = pc.hasUsb();
-                tag.putBoolean("UsbPresent", hasUsb);
-                if (hasUsb) {
-                    UUID usbId = pc.usbId();
-                    if (usbId != null) tag.putString("UsbId", UsbDrives.shortId(usbId));
-                    var usb = pc.usbVolume();
-                    tag.put("UsbFiles", usb == null ? new ListTag() : encodeIndex(usb.paths(), false));
-                }
+                tag.putLong("Used", pc.volume().usedBytes());
+                var usb = pc.usbVolume();
+                tag.putBoolean("UsbPresent", usb != null);
+                if (usb != null) tag.putUUID(UsbDrives.DISK_KEY, usb.id());
+                var usbPaths = usb == null ? List.<String>of() : usb.paths();
 
                 var desktop = paths.contains(OfficeDevice.SHELL) ? pc.volume().read(OfficeDevice.SHELL) : new byte[0];
                 if (desktop.length > MAX_DESKTOP) throw new IOException("桌面文件过大");
-                for (int i = 0; i < desktop.length; i += CHUNK) {
-                    var chunk = header(pc.getBlockPos(), pc.disk, "chunk", "");
-                    chunk.putBoolean("First", i == 0);
-                    chunk.putByteArray("Data", Arrays.copyOfRange(desktop, i, Math.min(desktop.length, i + CHUNK)));
-                    PacketDistributor.sendToPlayer(player, new Snapshot(chunk));
-                }
-                tag.putInt("Bytes", desktop.length);
+                tag.put("Files", index(paths, false));
+                tag.put("UsbFiles", index(usbPaths, true));
+                tag.putByteArray("Shell", desktop);
+                pc.desk.write(player.getUUID(), tag);
             }
-            PacketDistributor.sendToPlayer(player, new Snapshot(tag));
+            send(player, tag);
+            if (op.equals("open") && !pc.desk.foreground().isEmpty()) openApp(player, pc, pc.desk.foreground());
+            if (op.equals("update"))
+                for (var other : viewers(pc)) if (other != player) show(other, pc, "sync", value);
         } catch (IOException | RuntimeException e) {
             player.sendSystemMessage(Component.literal("打开硬盘失败 · " + e.getMessage()));
         }
     }
 
-    private static void handle(ServerPlayer player, CompoundTag tag) {
+    static void gameTick(OfficeDevice pc) {
+        if (!pc.desk.foreground().isEmpty()) return;
+        if (pc.desk.games.tick()) boards(pc, null, null);
+        scheduleGame(pc);
+    }
+
+    private static void scheduleGame(OfficeDevice pc) {
+        if (pc.desk.games.running() && pc.desk.foreground().isEmpty() && pc.getLevel() != null)
+            pc.getLevel().scheduleTick(pc.getBlockPos(), pc.getBlockState().getBlock(), 1);
+    }
+
+    private static void boards(OfficeDevice pc, ServerPlayer actor, java.util.UUID window) {
+        for (var other : viewers(pc)) {
+            var state = header(pc.getBlockPos(), pc.disk, "boards", "");
+            pc.desk.header(other.getUUID(), state);
+            pc.desk.games.write(state);
+            if (other == actor) state.getCompound(window.toString()).putBoolean("Actor", true);
+            send(other, state);
+        }
+    }
+
+    static void handle(ServerPlayer player, CompoundTag tag) {
         var pos = BlockPos.of(tag.getLong("Pos"));
         if (!tag.hasUUID("Disk") || !player.level().hasChunkAt(pos)
                 || !(player.level().getBlockEntity(pos) instanceof OfficeDevice pc)
                 || !pc.computer() || !pc.nearby(player) || !pc.disk.equals(tag.getUUID("Disk"))) return;
-        String value = tag.getString("Value");
+        var view = pc.desk.view(player.getUUID());
         try {
-            switch (tag.getString("Op")) {
+            if (!tag.getString("Op").equals("install")) {
+                if (view == null || !tag.hasUUID("View") || !view.attachment.id().equals(tag.getUUID("View"))) return;
+                if ("retryOpen".equals(tag.getString("Op"))) {
+                    show(player, pc, "open", "");
+                    return;
+                }
+                tag = view.read(tag.getUUID("View"), tag.getLong("Request"), tag.getCompound("Input"));
+                if (tag == null) return;
+                if ("install".equals(tag.getString("Op"))) return;
+            }
+            String value = tag.getString("Value");
+            String op = tag.getString("Op");
+            if (op.equals("leave")) { pc.desk.leave(player.getUUID()); return; }
+            if (op.equals("refresh")) { show(player, pc, "sync", ""); return; }
+            if (player.isSpectator()) {
+                if (view != null) scene(player, pc, "restore");
+                return;
+            }
+            if (!op.equals("install") && (tag.getLong("Application") != pc.desk.application()
+                    || !pc.desk.foreground().isEmpty() && !op.equals("resume")
+                            && !(pc.desk.foreground().equals("SCANNER")
+                                && Set.of("scan", "print", "select", "scan_name", "scan_page").contains(op)))) {
+                scene(player, pc, "restore");
+                return;
+            }
+            if (op.startsWith("usb_") || op.equals("import") || op.equals("package"))
+                UsbDrives.requireCurrent(UsbDrives.readIdentity(tag), pc.usbId());
+            switch (op) {
+                case "game" -> {
+                    if (tag.hasUUID("Window") && pc.desk.games.input(tag.getUUID("Window"), value, tag.getIntArray("Args"))) {
+                        boards(pc, player, tag.getUUID("Window"));
+                        scheduleGame(pc);
+                    }
+                    return;
+                }
+                case "operate" -> {
+                    var commands = tag.getList("Commands", Tag.TAG_COMPOUND);
+                    pc.desk.apply(commands);
+                    scheduleGame(pc);
+                    for (var other : viewers(pc)) {
+                        var patch = header(pos, pc.disk, "patch", "");
+                        pc.desk.header(other.getUUID(), patch);
+                        patch.put("Commands", commands);
+                        pc.desk.games.write(patch);
+                        send(other, patch);
+                    }
+                    return;
+                }
+                case "pointer" -> {
+                    var point = header(pos, pc.disk, "pointer", player.getGameProfile().getName());
+                    point.putInt("X", Math.clamp(tag.getInt("X"), -1, 479));
+                    point.putInt("Y", Math.clamp(tag.getInt("Y"), -1, 359));
+                    for (var other : viewers(pc)) if (other != player) {
+                        var copy = point.copy();
+                        copy.putUUID("View", pc.desk.view(other.getUUID()).attachment.id());
+                        send(other, copy);
+                    }
+                    return;
+                }
                 case "install" -> {
-                    var program = Software.valueOf(value);
-                    if (!player.isHolding(stack -> stack.getItem() instanceof ComputerHardware.Floppy f && f.program == program))
+                    var program = SoftwareReg.parse(value);
+                    if (!player.isHolding(stack -> stack.is(program.floppy().getEntry())))
                         throw new IllegalArgumentException("请保持手持对应的软件软盘");
-                    pc.installed.add(program);
+                    pc.installed.add(program.id());
                     pc.setChanged();
-                    player.displayClientMessage(Component.literal(program.title + " 已安装"), true);
+                    for (var other : viewers(pc)) show(other, pc, "sync", "");
+                    player.displayClientMessage(Component.literal(program.title() + " 已安装"), true);
                     return;
                 }
                 case "publish", "package", "import", "board", "usb_board" -> {
-                    boolean usb = tag.getString("Op").equals("import");
-                    var host = pc.connect(tag.getString("Op").endsWith("board") ? Software.STPC : usb?Software.DMIS_MAINT:Software.TIMETABLE);
-                    if (host == null || !host.valid(player)) throw new IllegalArgumentException("缺少对应软件");
-                    String result = Workstation.Programs.publish(player, host, tag.getString("Op"),value);
+                    String result = Workstation.Programs.publish(player, pc, op, value);
                     if (!result.isEmpty()) show(player,pc,"update",result);
                     return;
                 }
-                case "launch" -> {
-                    var app = Software.valueOf(value);
-                    var host = pc.connect(app);
-                    if (host == null) throw new IllegalArgumentException("请先安装软件");
-                    Workstation.Programs.launch(app, player, host);
+                case "launch" -> { launch(player, pc, value); return; }
+                case "files" -> {
+                    var volume = pc.volume();
+                    byte[] current = volume.paths().contains(OfficeDevice.SHELL) ? volume.read(OfficeDevice.SHELL) : new byte[0];
+                    var updated = DesktopFiles.apply(current, tag.getList("Changes", Tag.TAG_COMPOUND));
+                    volume.write(OfficeDevice.SHELL, updated);
+                    for (var other : viewers(pc)) show(other, pc, "sync", "");
                     return;
                 }
-                case "desktop" -> { saveDesktop(player, pc, tag); return; }
+                case "scan_name", "scan_page" -> {
+                    pc.desk.scanner(op.equals("scan_name") ? value : null,
+                            op.equals("scan_page") ? tag.getInt("Page") : null);
+                    for (var other : viewers(pc)) {
+                        var state = header(pos, pc.disk, "scanner", "");
+                        pc.desk.header(other.getUUID(), state);
+                        send(other, state);
+                    }
+                    return;
+                }
                 case "scan" -> pc.scan(value.strip());
                 case "select" -> pc.select(value);
                 case "print" -> pc.printScan();
-                case "usb_copy_in" -> pc.copyFromUsb(value);
-                case "usb_copy_out" -> pc.copyToUsb(value);
+                case "usb_copy_in" -> pc.copyFromUsb(value, tag.getBoolean("Replace"));
+                case "usb_copy_out" -> pc.copyToUsb(value, tag.getBoolean("Replace"));
                 case "usb_delete" -> pc.deleteFromUsb(value);
                 case "usb_eject" -> {
                     if (!pc.ejectUsb(player)) throw new IllegalArgumentException("当前未插入 U 盘");
                 }
-                case "resume" -> { show(player, pc, "resume", ""); return; }
+                case "resume" -> { resume(player, pc, tag.getLong("Application")); return; }
                 default -> { return; }
             }
+            if (pc.desk.foreground().equals("SCANNER") && (op.equals("scan") || op.equals("select")))
+                pc.desk.scanner(null, -1);
             show(player, pc, "update", switch (tag.getString("Op")) {
                 case "scan" -> "扫描完成";
                 case "print" -> "已出图，请取走成品";
@@ -160,27 +314,9 @@ public final class ComputerNetwork {
                 default -> "已选择扫描件";
             });
         } catch (IOException | RuntimeException error) {
-            UPLOADS.remove(player);
+            if (view != null) view.commands.reset();
             show(player, pc, "error", Objects.toString(error.getMessage(), "电脑操作失败"));
         }
     }
 
-    private static void saveDesktop(ServerPlayer player, OfficeDevice pc, CompoundTag tag) throws IOException {
-        var version = tag.getUUID("Version");
-        if (tag.getBoolean("First")) UPLOADS.put(player, new Upload(pc.disk, version, new ByteArrayOutputStream()));
-        var upload = UPLOADS.get(player);
-        var chunk = tag.getByteArray("Data");
-        if (upload == null || !upload.disk.equals(pc.disk) || !upload.version.equals(version)
-                || chunk.length > CHUNK || upload.bytes.size() + chunk.length > MAX_DESKTOP)
-            throw new IOException("桌面写入已中断");
-        upload.bytes.writeBytes(chunk);
-        if (!tag.getBoolean("Last")) return;
-        UPLOADS.remove(player);
-        var volume = pc.volume();
-        var old = volume.paths().contains(OfficeDevice.SHELL) ? volume.read(OfficeDevice.SHELL) : new byte[0];
-        if (!UUID.nameUUIDFromBytes(old).equals(version)) throw new IOException("其他用户已修改桌面，已重新加载");
-        var data = upload.bytes.toByteArray();
-        KuaYueFiles.validateDesktop(data);
-        volume.write(OfficeDevice.SHELL, data);
-    }
 }

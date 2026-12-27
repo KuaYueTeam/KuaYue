@@ -150,6 +150,16 @@ final class LkjPanelLayout {
             input(g, value(v, i), ix, y, i == 3 ? 73 : 94, 26, edit && v.focus() == i);
             if (i == 3) LkjDisplay.arrow(g, ix + 73, y, 21, 26);
         }
+        fit(g, "0自动 1手动", 150, 359, 112, 19, BLACK);
+        input(g, value(v, 12), 265, 355, 42, 26, edit && v.focus() == 12);
+        fit(g, value(v, 16), 381, 359, 250, 19, BLACK);
+        fit(g, "加速度", 150, 391, 80, 19, BLACK);
+        fit(g, "制动减速度", 381, 391, 100, 19, BLACK);
+        input(g, value(v, 13), 233, 387, 94, 26, edit && v.focus() == 13);
+        input(g, value(v, 14), 483, 387, 94, 26, edit && v.focus() == 14);
+        fit(g, "单位 0.01 m/s²", 150, 441, 155, 19, BLACK);
+        fit(g, "最少相同路数", 310, 441, 120, 19, BLACK);
+        input(g, value(v, 15), 433, 438, 85, 26, edit && v.focus() == 15);
         if (edit) {
             button(g, "取消", 530, 438, 62, 26, false);
             button(g, "确定", 605, 438, 62, 26, true);
@@ -407,6 +417,10 @@ final class LkjPanelLayout {
                         return;
                     }
                 if (v.page() == LkjPanels.Page.MAINTENANCE) {
+                    if (inside(x, y, 265, 355, 42, 26)) send.accept("panel_focus", 12);
+                    if (inside(x, y, 233, 387, 94, 26)) send.accept("panel_focus", 13);
+                    if (inside(x, y, 483, 387, 94, 26)) send.accept("panel_focus", 14);
+                    if (inside(x, y, 433, 438, 85, 26)) send.accept("panel_focus", 15);
                     if (inside(x, y, 530, 438, 62, 26)) send.accept("cancel", 0);
                     if (inside(x, y, 605, 438, 62, 26)) send.accept("confirm", 0);
                 }

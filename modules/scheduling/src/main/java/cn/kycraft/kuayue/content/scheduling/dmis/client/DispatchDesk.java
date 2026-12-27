@@ -7,7 +7,7 @@ import static org.lwjgl.glfw.GLFW.*;
 
 import cn.kycraft.kuayue.client.ui.DeskPaint;
 import cn.kycraft.kuayue.content.scheduling.dmis.*;
-import cn.kycraft.kuayue.interlocking.dispatch.client.StationMonitorClient;
+import cn.kycraft.kuayue.dispatch.client.StationMonitorClient;
 import cn.kycraft.kuayue.spi.ui.ClientUiHooks;
 
 import com.lowdragmc.lowdraglib2.gui.ui.*;
@@ -28,7 +28,6 @@ public final class DispatchDesk {
     final Player player;
     final DeskPaint p = new DeskPaint("dmis");
     final Graph chart = new Graph(this);
-    final Territory territory = new Territory(this);
     final DeskMenus menus = new DeskMenus(this);
     final Forms forms = new Forms(this);
     final UIElement root =
@@ -36,10 +35,10 @@ public final class DispatchDesk {
     private final UIElement desktop = new UIElement();
     private UIElement live;
     DispatchPlan book;
-    private StationDesk stationDesk;
+    StationDesk stationDesk;
     private boolean shiftPrompt;
     int w, h, ox, oy, button;
-    boolean stations, minimized, restored;
+    boolean minimized, restored;
     int wx = 40, wy = 60, ww, wh;
     float scale;
     String message = "";
@@ -47,8 +46,7 @@ public final class DispatchDesk {
     int lastX, lastY;
     boolean twice;
     Consumer<Boolean> drag;
-    byte[] undo;
-    int undoTrain = -1;
+    boolean adjusting;
 
     DispatchDesk(DmisMenu menu, Player p) {
         this.menu = menu;
@@ -62,6 +60,59 @@ public final class DispatchDesk {
 
     ModularUI build() {
         desktop.layout(l -> l.widthPercent(100).heightPercent(100));
+        // STPC can show the journal before its station diagram arrives. The diagram
+        // subscribes independently once it has something to restore into.
+        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, desktop,
+                () -> stationDesk != null && stationDesk.surface != null && stationDesk.surface.ready(),
+                () -> {
+                    var view = new net.minecraft.nbt.CompoundTag();
+                    stationDesk.surface.presentation(view, false);
+                    return view;
+                }, view -> stationDesk.surface.presentation(view, true));
+        Runnable changed = cn.kycraft.kuayue.spi.ui.SharedPanel.bind(player, desktop,
+                () -> book != null && menu.network != null && !menu.network.selecting && !monitorOnly()
+                        && (menu.network.mode.equals("DMIS") || stationDesk != null), () -> {
+            var v = new net.minecraft.nbt.CompoundTag();
+            v.putBoolean("minimized", minimized);
+            v.putBoolean("restored", restored);
+            v.putInt("wx", wx);
+            v.putInt("wy", wy);
+            v.putInt("ww", ww);
+            v.putInt("wh", wh);
+            v.putDouble("chart.scale", chart.scale);
+            v.putDouble("chart.spacing", chart.spacing);
+            v.putInt("chart.origin", chart.origin);
+            v.putInt("chart.scroll", chart.scroll);
+            v.putInt("chart.toolPage", chart.toolPage);
+            v.putInt("chart.direction", chart.direction);
+            v.putInt("chart.kind", chart.kind);
+            forms.presentation(v, false);
+            if (stationDesk == null) menus.chartMenu(v, false);
+            v.putBoolean("live", live != null);
+            if (stationDesk == null) chart.presentation(v, false);
+            if (stationDesk != null) stationDesk.presentation(v, false);
+            return v;
+        }, v -> {
+            minimized = v.getBoolean("minimized");
+            restored = v.getBoolean("restored");
+            wx = Math.clamp(v.getInt("wx"), 0, 32767);
+            wy = Math.clamp(v.getInt("wy"), 0, 32767);
+            ww = Math.clamp(v.getInt("ww"), 0, 32767);
+            wh = Math.clamp(v.getInt("wh"), 0, 32767);
+            chart.scale = Math.clamp(v.getDouble("chart.scale"), 0.1, 12);
+            chart.spacing = Math.clamp(v.getDouble("chart.spacing"), 12, 512);
+            chart.origin = Math.clamp(v.getInt("chart.origin"), -10000000, 10000000);
+            chart.scroll = Math.clamp(v.getInt("chart.scroll"), 0, 1000000);
+            chart.toolPage = Math.clamp(v.getInt("chart.toolPage"), 0, 4);
+            chart.direction = Math.clamp(v.getInt("chart.direction"), 0, 2);
+            chart.kind = Math.clamp(v.getInt("chart.kind"), 0, 2);
+            if (stationDesk == null) chart.presentation(v, true);
+            if (stationDesk != null) stationDesk.presentation(v, true);
+            forms.presentation(v, true);
+            if (stationDesk == null && !forms.open()) menus.chartMenu(v, true);
+            if (v.getBoolean("live")) showMonitor();
+            else if (live != null) leaveMonitor();
+        });
         desktop.addChild(root);
         root.setId("dmis_desk");
         root.layout(l -> l.widthPercent(100).heightPercent(100));
@@ -84,7 +135,9 @@ public final class DispatchDesk {
                 UIEvents.MOUSE_MOVE,
                 e -> {
                     pointer(e);
+                    int before = menus.openBranch();
                     move();
+                    if (before != menus.openBranch()) changed.run();
                 });
         root.addEventListener(
                 UIEvents.MOUSE_WHEEL,
@@ -152,21 +205,19 @@ public final class DispatchDesk {
         if (live != null) return;
         menus.close();
         release();
-        live =
-                StationMonitorClient.view(
-                        player,
-                        () -> {
-                            if (monitorOnly()) {
-                                player.closeContainer();
-                                return;
-                            }
-                            desktop.removeChild(live);
-                            live = null;
-                            root.setDisplay(true);
-                            root.focus();
-                        });
+        var back = monitorOnly()
+                ? new StationMonitorClient.Back("退出调监", player::closeContainer)
+                : new StationMonitorClient.Back("切换到运行图", this::leaveMonitor);
+        live = StationMonitorClient.view(player, back);
         root.setDisplay(false);
         desktop.addChild(live);
+    }
+
+    private void leaveMonitor() {
+        desktop.removeChild(live);
+        live = null;
+        root.setDisplay(true);
+        root.focus();
     }
 
     private void pointer(UIEvent e) {
@@ -182,11 +233,11 @@ public final class DispatchDesk {
     }
 
     List<String> rows() {
-        return book.online() ? names : ROWS;
+        return names;
     }
 
     List<String> receivers() {
-        return book.online() ? names : Territory.NAMES;
+        return names;
     }
 
     List<String> trackNames() {
@@ -194,15 +245,14 @@ public final class DispatchDesk {
     }
 
     int firstStation() {
-        return book.online() ? 0 : MAIN;
+        return 0;
     }
 
     int currentMinute() {
-        return menu.network == null ? CLOCK : minuteOf(menu.network.time);
+        return menu.network == null ? 0 : minuteOf(menu.network.time);
     }
 
     String date(int minute) {
-        if (!book.online()) return PlanWindows.date(minute);
         return java.time.LocalDate.parse(book.date)
                 .plusDays(Math.floorDiv(minute, 1440))
                 .format(java.time.format.DateTimeFormatter.ofPattern("MM/dd/yyyy"));
@@ -248,7 +298,7 @@ public final class DispatchDesk {
                                     .flatMap(site -> site.tracks().stream())
                                     .distinct()
                                     .toList()
-                            : TRACKS;
+                            : List.of();
             chart.bind(initial);
         }
         if (book == null) {
@@ -278,8 +328,7 @@ public final class DispatchDesk {
         } else if (menu.network != null && !menu.network.mode.equals("DMIS")) {
             if (stationDesk == null) stationDesk = new StationDesk(this);
             stationDesk.paint();
-        } else if (stations) territory.draw();
-        else {
+        } else {
             p.bevel(0, 0, w, h, false);
             p.fill(4, 4, w - 8, 18, NAVY);
             p.icon(5, 5, 16);
@@ -287,11 +336,12 @@ public final class DispatchDesk {
                     "* - ["
                             + book.section
                             + "]["
-                            + (book.online() ? book.date : "2004年11月7日")
+                            + book.date
                             + " 第"
                             + (book.shift == 0 ? "一" : "二")
                             + "班][调度员 "
                             + book.operator
+                            + (book.shadow.isEmpty() ? "" : " 跟班 " + book.shadow)
                             + "]";
             p.text(title, 25, 6, WHITE);
             p.captionButton(w - 56, 6, 0, () -> minimized = true);
@@ -366,8 +416,9 @@ public final class DispatchDesk {
             forms.dialog.draw();
         }
         menus.popup();
-        if (!menu.error.isBlank() || System.currentTimeMillis() < noticeUntil) {
-            String msg = !menu.error.isBlank() ? menu.error : message;
+        String alarm = menu.network == null ? "" : menu.network.alarm;
+        if (!menu.error.isBlank() || System.currentTimeMillis() < noticeUntil || !alarm.isBlank()) {
+            String msg = !menu.error.isBlank() ? menu.error : System.currentTimeMillis() < noticeUntil ? message : alarm;
             int len = Math.min(w - 20, p.width(msg) + 22);
             p.fill(7, h - 48, len, 20, 0xffffffd8);
             p.box(7, h - 48, len, 20, BLACK);
@@ -386,21 +437,14 @@ public final class DispatchDesk {
 
     private void status() {
         int y = h - 21;
-        int seconds = (int) ((System.currentTimeMillis() - started) / 1000) + 21;
-        String clock =
-                "2004年11月6日 "
-                        + time(CLOCK + seconds / 60)
-                        + ":"
-                        + (seconds % 60 < 10 ? "0" : "")
-                        + seconds % 60;
-        if (menu.network != null) clock = stamp(menu.network.time, "yyyy年M月d日 HH:mm:ss");
+        String clock = stamp(menu.network.time, "yyyy年M月d日 HH:mm:ss");
         String[] fields = {
             "调度员",
             "手动调整状态",
             chart.state(),
             menu.pending > 0
                     ? "保存中"
-                    : menu.network == null ? "本机计划" : menu.network.readOnly ? "复示" : "中心计划",
+                    : menu.network != null && menu.network.readOnly ? "复示" : "中心计划",
             clock,
             chart.selection()
         };
@@ -436,8 +480,7 @@ public final class DispatchDesk {
                         return;
                     }
                     if (p.click(p.mx, p.my) || stationDesk != null) return;
-                    if (stations) territory.press();
-                    else if (!minimized) chart.press();
+                    if (!minimized) chart.press();
                 });
     }
 
@@ -464,19 +507,22 @@ public final class DispatchDesk {
             return;
         }
         if (stationDesk != null) stationDesk.wheel(n);
-        else if (stations) territory.wheel(n, ctrl);
         else if (ctrl) chart.zoom(n < 0 ? 1.25 : .8);
         else if (shift || p.my <= chart.top) chart.scrollX(n * 30);
         else chart.scrollY(70 * n);
     }
 
     boolean key(int code, int mods) {
+        if (code == GLFW_KEY_R && (mods & GLFW_MOD_CONTROL) != 0 && !forms.open()
+                && !menu.error.isBlank()) {
+            menu.reload();
+            return true;
+        }
         if (book == null) return false;
         if (stationDesk != null && !forms.open() && !menus.active()) return stationDesk.key(code);
         if (code == GLFW_KEY_ESCAPE) {
             if (menus.active()) menus.close();
             else if (forms.open()) forms.cancel();
-            else if (stations) stations = false;
             else if (!chart.escape()) action("退出");
             return true;
         }
@@ -484,7 +530,6 @@ public final class DispatchDesk {
             safe(() -> forms.key(code, mods));
             return true;
         }
-        if (stations) return territory.key(code, mods);
         String item =
                 switch (code) {
                     case GLFW_KEY_F2 -> "计划线";
@@ -518,10 +563,6 @@ public final class DispatchDesk {
         menus.close();
         safe(
                 () -> {
-                    if (stations) {
-                        territory.act(op);
-                        return;
-                    }
                     if (chart.draft != null && !Set.of("结束画线", "放大", "缩小", "退出").contains(op)) {
                         notice("请先结束画线");
                         return;
@@ -548,10 +589,12 @@ public final class DispatchDesk {
             notice("运行图已更新，请重新核对");
             return;
         }
-        menu.save(player);
+        menu.save(player, adjusting);
+        adjusting = false;
     }
 
     boolean flag(String key) {
+        if (key.equals("自动接受车站报点") && menu.network != null) return menu.network.automatic;
         return book.options.contains(key);
     }
 
@@ -561,24 +604,20 @@ public final class DispatchDesk {
     }
 
     void toggle(String key) {
+        if (key.equals("自动接受车站报点") && menu.network != null) {
+            menu.command("acceptance", Boolean.toString(!flag(key)));
+            return;
+        }
         set(key, !flag(key));
         save();
     }
 
     void checkpoint() {
-        undo = PlanFile.encode(book);
-        undoTrain = book.trains.indexOf(chart.selected);
+        adjusting = true;
     }
 
     void back() {
-        if (undo == null) {
-            notice("没有可回退的调整");
-            return;
-        }
-        book.trains = PlanFile.decode(undo).trains;
-        undo = null;
-        chart.clear();
-        if (undoTrain >= 0) chart.selected = book.trains.get(undoTrain);
-        save();
+        if (menu.plan != book || menu.pending != 0) throw new IllegalArgumentException("请等待运行图更新");
+        menu.command("undo");
     }
 }
