@@ -9,7 +9,7 @@ trap 'for tsv in distribution/build/"$folder"/qinghe-*.tsv; do if [[ -f $tsv ]];
 run_group() {
     local switch=$1 log=$logs/$1.log
     shift
-    env "$switch=1" bash ./gradlew -PkuayueCircuitGameTests "-PkuayueGameTestFolder=$folder" :distribution:runGameTestServer "$@" 2>&1 | tee "$log"
+    env "$switch=1" python3 .github/ci/gradle_retry.py -- bash ./gradlew -PkuayueCircuitGameTests "-PkuayueGameTestFolder=$folder" :distribution:runGameTestServer "$@" 2>&1 | tee "$log"
     grep -Eq 'All [1-9][0-9]* required tests passed' "$log" || {
         echo "No passing required GameTest suite for $switch" >&2
         return 1
