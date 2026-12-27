@@ -323,8 +323,14 @@ public final class StationSheet {
         var point = snap.rebind(CreateSurveyRails.point(loc), edge.getDirectionAt(loc.position));
         if (point == null) return "所点钢轨在已保存的底图范围外";
         selectVisitAt(point);
+        return annotate(action, point, text, look, validBoundary(snap, point, device));
+    }
+
+    // Point and membership have already been resolved on the server for this sheet.
+    String annotate(Mark action, Point point, String text, Vec3 look, boolean boundary) {
+        var snap = map();
         if (action == Mark.START || action == Mark.END)
-            if (!validBoundary(snap, point, device))
+            if (!boundary)
                 return "请点进站信号机或管界点设置正线" + (action == Mark.START ? "起点" : "终点");
         if (action == Mark.REBIND) {
             var matches =
@@ -335,15 +341,14 @@ public final class StationSheet {
                                                     && (text.isBlank()
                                                             || text.equals(m.name)
                                                             || m.id != null
-                                                                    && text.equalsIgnoreCase(
-                                                                            PaperNetwork.shortId(
-                                                                                    m.id))))
+                                                                    && (text.equalsIgnoreCase(m.id.toString())
+                                                                            || text.equalsIgnoreCase(PaperNetwork.shortId(m.id)))))
                             .toList();
             if (matches.size() != 1) return "请填写待重绑选点的名称或编号";
             var mark = matches.getFirst();
             boolean endpoint =
                     document.routes.stream().anyMatch(r -> mark == r.start() || mark == r.end());
-            if (endpoint && (!validBoundary(snap, point, device)))
+            if (endpoint && !boundary)
                 return "请点替代的进站信号机或管界点";
             locate(mark, point, snap);
             if (mark instanceof Stock stock) {

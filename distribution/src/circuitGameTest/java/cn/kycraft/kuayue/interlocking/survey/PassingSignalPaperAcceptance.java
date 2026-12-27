@@ -93,6 +93,7 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
             SurveyPaper.apply(player, rail.apply(10, 8), null);
             tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
             check(loc.graph.getPoint(type, link.pointId()) == restoredCut, "取消测绘保留切点");
+            tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
             player.setPos(rail.apply(10, 0).getCenter().add(0, 1, 0));
             SurveyPaper.apply(player, rail.apply(10, 0), null);
             tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
@@ -102,6 +103,7 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
             player.setPos(rail.apply(10, 8).getCenter().add(0, 1, 0));
         }
         check(original.equals(StationSheet.of(first).snapshot()), "取消追加不改图");
+        tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
         SurveyPaper.apply(player, rail.apply(10, 8), null);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         var saved = StationSheet.of(first).snapshot();
@@ -151,13 +153,15 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         tools.answer(player, "answer", "Ⅰ股", tools.dialogToken());
         check(StationSheet.of(sheet).document.stocks.size() == 1, "当前工具完成股道登记");
-        tools.context(player);
-        tools.answer(
-                player,
-                "answer",
-                StationSheet.of(sheet).document.selection.line + "/down",
-                tools.dialogToken());
         toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(50, 0), false);
+        check(tools.editor && tools.target != null, "现场选股道后在同一张图中选择行别");
+        var data = PaperArchive.get(sheet);
+        var point = SurveyTarget.of(data.sheet.map, tools.target);
+        SurveyEditorActions.handle(player, tools,
+                "row\t" + point.rail() + "\t" + point.metres() + "\t" + data.sheet.selection.line + "\tdown\t0",
+                data.revision);
+        check(tools.draft != null && tools.draft.mainline, "图上选定下行股道");
+        tools.closeEditor();
         toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(10, 0), false);
         toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(90, 0), false);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);

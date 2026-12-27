@@ -32,6 +32,59 @@ import java.util.*;
 public class MaintainerGameRegression {
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe")
+    public static void surveySealScanAndRevise(GameTestHelper h) throws Exception {
+        var player = new FakePlayer(h.getLevel(), new GameProfile(UUID.randomUUID(), "survey-desk"));
+        var work = new ItemStack(SignalModule.STATION_PLAN.getEntry());
+        var sheet = new StationSheet();
+        sheet.id();
+        var track = new Rail("desk", "a", "b", 0, 10, List.of(new Vec3(0, 64, 0), new Vec3(10, 64, 0)));
+        sheet.document.map = new SurveyRails(List.of(track), List.of(), Set.of());
+        sheet.station("星河", "XH");
+        sheet.save(work);
+        player.setItemInHand(InteractionHand.MAIN_HAND, work);
+        var session = StockSurvey.get(player);
+        session.openEditor(null);
+        SurveyEditorActions.handle(player, session, "stock\t0\t4", PaperArchive.get(work).revision);
+        h.assertTrue(session.draft != null, "select from physical drawing");
+        session.closeEditor();
+        var desk = new PaperMenu(player, PaperMenu.Kind.DESK);
+        desk.slot(1).set(new ItemStack(Items.PAPER));
+        desk.action(player, "seal", "");
+        var sealed = desk.slot(2).remove(1);
+        var original = StationSheet.of(sealed).snapshot();
+        h.assertTrue(original.sealed && !PaperArchive.id(work).equals(PaperArchive.id(sealed))
+                && original.id.equals(sheet.id()) && original.station.equals(sheet.document.station)
+                && original.stocks.isEmpty() && session.draft != null, "snapshot excludes live operation");
+        var scanner = new SurveyScan();
+        byte[] scan = scanner.scan(work);
+        session.openEditor(null);
+        SurveyEditorActions.handle(player, session, "name\tIG", PaperArchive.get(work).revision);
+        h.assertTrue(StationSheet.of(work).document.stocks.size() == 1, "work can be edited after sealing");
+        var print = scanner.print(scan, new ItemStack(Items.PAPER));
+        h.assertTrue(StationSheet.of(print).document.equals(original)
+                && !PaperArchive.id(print).equals(PaperArchive.id(work)), "scan and print stay fixed");
+        player.setItemInHand(InteractionHand.MAIN_HAND, sealed);
+        var readOnly = StockSurvey.get(player);
+        readOnly.openEditor(null);
+        SurveyEditorActions.handle(player, readOnly, "station\t改名\tGM", PaperArchive.get(sealed).revision);
+        desk = new PaperMenu(player, PaperMenu.Kind.DESK);
+        desk.action(player, "clear", "");
+        h.assertTrue(StationSheet.of(sealed).document.equals(original), "sealed original is read-only");
+        desk.slot(1).set(new ItemStack(Items.PAPER));
+        desk.action(player, "revise", "");
+        var revised = desk.slot(2).remove(1);
+        var revision = StationSheet.of(revised);
+        h.assertTrue(!revision.document.sealed && original.id.equals(revision.id())
+                && original.station.equals(revision.document.station)
+                && !PaperArchive.id(revised).equals(PaperArchive.id(sealed)), "independent revision, same station and sheet");
+        revision.station("修订", "XD");
+        revision.save(revised);
+        h.assertTrue(StationSheet.of(sealed).document.equals(original), "revising never changes original");
+        h.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe")
     public static void blankPaperCopy(GameTestHelper h) {
         var player = new FakePlayer(h.getLevel(), new GameProfile(UUID.randomUUID(), "audit-copy"));
         player.setItemInHand(
@@ -285,7 +338,7 @@ public class MaintainerGameRegression {
         session.tool = SurveyToolState.Tool.STOCK;
         session.select(player, sheet, rail.point(5));
         var draft = session.draft;
-        session.context(player);
+        session.selectTool(SurveyToolState.Tool.MAINLINE.ordinal());
         h.assertTrue(
                 session.draft == draft && session.tool == SurveyToolState.Tool.STOCK,
                 "server rejects a context replacement while the draft exists");

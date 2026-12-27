@@ -47,7 +47,7 @@ final class SurveyPreviewGeometry {
 
     static Vec3 lineOffset(Vec3 canonicalTangent, StockPreview.Role role, boolean overlap) {
         var side = unit(canonicalTangent.cross(UP), new Vec3(0, 0, 1));
-        return new Vec3(0, .20, 0).add(overlap ? side.scale(role == StockPreview.Role.MAINLINE ? -.11 : .11) : Vec3.ZERO);
+        return new Vec3(0, .20, 0).add(overlap ? side.scale(role == StockPreview.Role.MAINLINE || role == StockPreview.Role.ACTIVE ? -.11 : .11) : Vec3.ZERO);
     }
 
     /** Labels repeat by physical distance, with separate along-track slots for overlapping roles. */
@@ -55,7 +55,7 @@ final class SurveyPreviewGeometry {
         if (length <= 0) return List.of();
         double width = Math.min(wordWidth, length * .4);
         double spacing = Math.max(10, width * 2 + 4);
-        double phase = role == StockPreview.Role.MAINLINE ? .25 : .75;
+        double phase = role == StockPreview.Role.MAINLINE || role == StockPreview.Role.ACTIVE ? .25 : .75;
         if (length < spacing) return List.of(length * phase);
         var centres = new ArrayList<Double>();
         for (double at = spacing * phase; at + width / 2 <= length; at += spacing) centres.add(at);

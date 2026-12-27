@@ -57,6 +57,22 @@ class SurveyDraftTest {
         session.answer(null,"dismiss","",session.dialogToken());assertSame(draft,session.draft);
         assertEquals(SurveyToolState.Action.SELECT,session.action);
     }
+    @Test void fieldMainlineAlwaysAsksForServiceEvenWithAPreviousDirection() {
+        var d = LkjStockImportTest.papers(180).getFirst();
+        d.selection.line = d.lines.getFirst().id();
+        d.selection.direction = RouteService.Direction.UP;
+        var session = new StockSurvey(d.id);
+        session.selectTool(SurveyToolState.Tool.MAINLINE.ordinal());
+        var location = at(d, "s0", 90);
+        var before = d.copy();
+        session.select(null, new StationSheet(d), location);
+        assertTrue(session.editor);
+        assertEquals(location, session.target);
+        assertNull(session.draft);
+        assertTrue(session.operation.rows().isEmpty());
+        assertEquals(before, d);
+    }
+
     @Test void mainlineConnectsChosenStockWithoutChoosingParallelShortestStock() {
         var d=LkjStockImportTest.papers(180).getFirst();d.selection.line=d.lines.getFirst().id();d.selection.direction=RouteService.Direction.DOWN;
         var draft=SurveyDraft.mainline(d,at(d,"s0",90));var before=d.copy();
@@ -105,12 +121,18 @@ class SurveyDraftTest {
     @Test void serverRefusesContextReplacementWhileAStockDraftExists() {
         var d=fork();var session=new StockSurvey(d.id);session.tool=SurveyToolState.Tool.STOCK;
         var draft=SurveyDraft.stock(d,at(d,"stem",5));session.draft=draft;
-        session.context(null);
-        assertSame(draft,session.draft);assertEquals(SurveyToolState.Tool.STOCK,session.tool);
+        session.selectTool(SurveyToolState.Tool.MAINLINE.ordinal());
         assertEquals(0,session.dialogToken());
+        session.openEditor(null);
+        assertTrue(session.editor);
+        assertSame(draft,session.draft);
+        session.closeEditor();
+        assertFalse(session.editor);
+        assertSame(draft,session.draft);assertEquals(SurveyToolState.Tool.STOCK,session.tool);
+        assertNull(session.target);
     }
 
-    @Test void toolbarLeftClickOnlySelectsAndRightClickExecutesTheExplicitAction() {
+    @Test void selectingAnActionDoesNotExecuteItUntilConfirmed() {
         var d=fork();var session=new StockSurvey(d.id);session.tool=SurveyToolState.Tool.STOCK;
         session.draft=SurveyDraft.stock(d,at(d,"stem",5));var draft=session.draft;
         session.selectAction(SurveyToolState.Action.FINISH.ordinal(),false,null);

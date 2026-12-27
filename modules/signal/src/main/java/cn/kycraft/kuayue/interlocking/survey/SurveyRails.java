@@ -363,7 +363,7 @@ public final class SurveyRails {
         return true;
     }
 
-    private Point along(List<Leg> path, double distance) {
+    Point along(List<Leg> path, double distance) {
         for (var leg : path) {
             if (distance <= leg.length() + EPS)
                 return pointAt(
@@ -705,6 +705,31 @@ public final class SurveyRails {
     }
 
     /** Complete the chosen side of a mainline only while each saved continuation is unique. */
+    static boolean overlaps(List<Leg> old, Leg next) {
+        return old.stream().anyMatch(l -> l.edge().equals(next.edge())
+                && Math.min(Math.max(l.from(), l.to()), Math.max(next.from(), next.to()))
+                    - Math.max(Math.min(l.from(), l.to()), Math.min(next.from(), next.to())) > 1e-5);
+    }
+
+    /** Walk out of both stock exits, stopping at the next choice or entry signal. */
+    List<Branch> approaches(List<Leg> path) {
+        if (path.isEmpty()) return List.of();
+        var result = new ArrayList<Branch>();
+        for (boolean backwards : List.of(false, true)) {
+            var oriented = backwards ? reverse(path) : path;
+            var last = oriented.getLast();
+            var tip = pointAt(last.edge, last.to);
+            if (tip == null || boundaryAt(tip)) continue;
+            var adj = split(List.of(tip));
+            for (var step : adj.getOrDefault(rail(tip).vertex(tip.at), List.of())) {
+                if (!continues(last, step.leg) || overlaps(path, step.leg)) continue;
+                var tail = extendUnique(List.of(step.leg));
+                result.add(new Branch(backwards, tip, tail));
+            }
+        }
+        return result;
+    }
+
     List<Leg> extendUnique(List<Leg> path) {
         if (path.isEmpty()) return path;
         var result = new ArrayList<>(path);
@@ -717,32 +742,7 @@ public final class SurveyRails {
             var choices =
                     adjacency.getOrDefault(rail(tip).vertex(tip.at), List.of()).stream()
                             .filter(s -> continues(prior, s.leg))
-                            .filter(
-                                    s ->
-                                            result.stream()
-                                                    .noneMatch(
-                                                            l ->
-                                                                    l.edge.equals(s.leg.edge)
-                                                                            && Math.min(
-                                                                                                    Math
-                                                                                                            .max(
-                                                                                                                    l.from,
-                                                                                                                    l.to),
-                                                                                                    Math
-                                                                                                            .max(
-                                                                                                                    s.leg.from,
-                                                                                                                    s.leg.to))
-                                                                                            - Math
-                                                                                                    .max(
-                                                                                                            Math
-                                                                                                                    .min(
-                                                                                                                            l.from,
-                                                                                                                            l.to),
-                                                                                                            Math
-                                                                                                                    .min(
-                                                                                                                            s.leg.from,
-                                                                                                                            s.leg.to))
-                                                                                    > EPS))
+                            .filter(s -> !overlaps(result, s.leg))
                             .toList();
             if (choices.size() != 1) break;
             last = choices.getFirst().leg;

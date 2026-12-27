@@ -91,6 +91,7 @@ public final class PaperArchive extends ScopedNbtSavedData<PaperArchive.Document
         if (sheet.isEmpty() && id(item) == null) return;
         var doc = edit(item);
         if (doc.sheet.equals(sheet)) return;
+        if (doc.sheet.sealed) throw new IllegalArgumentException("已封装，请在制图台创建修订稿");
         doc.sheet = sheet.copy();
         doc.changed();
     }

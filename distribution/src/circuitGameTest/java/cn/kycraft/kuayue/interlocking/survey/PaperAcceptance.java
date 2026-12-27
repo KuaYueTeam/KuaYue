@@ -196,7 +196,7 @@ public class PaperAcceptance {
         player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
         var tool =
                 switch (mode) {
-                    case SURVEY -> SurveyToolState.Tool.SURVEY;
+                    case SURVEY -> SurveyToolState.Tool.VIEW;
                     case TRACK -> SurveyToolState.Tool.STOCK;
                     case ROUTE -> SurveyToolState.Tool.MAINLINE;
                     case MILEAGE -> SurveyToolState.Tool.MILEAGE;
@@ -204,19 +204,27 @@ public class PaperAcceptance {
         var session = StockSurvey.get(player);
         if (session.draft != null && session.tool != tool)
             throw new IllegalStateException("先完成或取消当前测绘草稿");
-        while (session.tool != tool) session.cycle(1);
+        if (session.editor) session.closeEditor();
+        session.selectTool(tool.ordinal());
         player.setPos(pos.getX() + .5, pos.getY() + 1.1, pos.getZ() + .5);
         player.setYRot(-90);
         player.setShiftKeyDown(sneak);
         var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
-        if (!handheld && (mode == Mode.TRACK || mode == Mode.ROUTE))
-            fieldMenu(sheet, mode, pos, sneak);
+        if (!handheld && mode != Mode.SURVEY)
+            fieldMenu(sheet, mode, pos, sneak || mode == Mode.MILEAGE);
         else sheet.onItemUseFirst(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
         player.setShiftKeyDown(false);
     }
 
     void at(ItemStack s, Mode mode, BlockPos pos, String op, String arg) {
         click(s, mode, pos, mode == Mode.ROUTE || mode == Mode.TRACK);
+        if (mode == Mode.SURVEY && op.equals("station")) {
+            var session = StockSurvey.get(player);
+            check(session.editor, "从已测绘的图打开编辑器");
+            SurveyEditorActions.handle(player, session, "station\t" + arg.replace('\n', '\t'), PaperArchive.get(s).revision);
+            session.closeEditor();
+            return;
+        }
         check(
                 player.containerMenu
                         instanceof com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu,

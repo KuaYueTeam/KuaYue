@@ -467,6 +467,8 @@ public final class SurveyDocumentCodec {
         if (!d.dimension.isEmpty()) t.putString("Dimension", d.dimension);
         if (d.map != null) t.put("Map", rails(d.map));
         if (d.seed != null) t.put("Seed", point(d.seed));
+        if (d.sealed) t.putBoolean("Sealed", true);
+        if (!d.extensions.isEmpty()) t.put("Extensions", list(d.extensions, SurveyDocumentCodec::point));
         var s = d.selection;
         uuid(t, "ActiveLine", s.line);
         uuid(t, "ActiveVisit", s.route);
@@ -511,6 +513,8 @@ public final class SurveyDocumentCodec {
         d.dimension = t.getString("Dimension");
         d.map = t.contains("Map") ? rails(t.getCompound("Map")) : null;
         d.seed = t.contains("Seed") ? point(t.getCompound("Seed")) : null;
+        d.extensions.addAll(list(t, "Extensions", SurveyDocumentCodec::point));
+        d.sealed = t.getBoolean("Sealed");
         var s = d.selection;
         s.line = uuid(t, "ActiveLine");
         s.route = uuid(t, "ActiveVisit");

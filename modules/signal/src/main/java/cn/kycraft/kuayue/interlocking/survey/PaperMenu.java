@@ -102,7 +102,7 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
                         AtlasPages.store(owner, page, items);
                     } else if (kind == Kind.PLAN) {
                         var sheet = StationSheet.of(owner);
-                        if (sheet.register(slots.getItem(0))) {
+                        if (!sheet.document.sealed && sheet.register(slots.getItem(0))) {
                             resume(player, sheet);
                             sheet.save(owner);
                         }
@@ -253,6 +253,10 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
             return;
         }
         if (arg.length() > 80) return;
+        if (sheet.document.sealed && (kind != Kind.DESK || !Set.of("copy", "revise").contains(action))) {
+            player.displayClientMessage(Component.literal("原图已封装，请先创建修订稿"), true);
+            return;
+        }
         if (kind == Kind.DESK && action.equals("clear") && sheet.measured()) {
             StockSurvey.stop(player);
             owner.remove(cn.kycraft.lattice.core.saved.SavedSystem.ITEM_SAVE_ID.getEntry());
@@ -273,11 +277,27 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
             return;
         }
         if (kind == Kind.DESK) {
-            if (!Set.of("merge", "marks", "copy").contains(action)
+            if (!Set.of("merge", "marks", "copy", "seal", "revise").contains(action)
                     || !slots.getItem(1).is(Items.PAPER)
                     || !slots.getItem(2).isEmpty()) return;
             ItemStack output;
-            if (!action.equals("copy")) {
+            if (action.equals("seal") || action.equals("revise")) {
+                boolean seal = action.equals("seal");
+                if (!sheet.measured() || seal == sheet.document.sealed) return;
+                var doc = PaperArchive.get(owner);
+                try {
+                    if (seal) SurveyCapture.refresh(doc);
+                    var result = seal ? doc.sheet.freeze() : doc.sheet.copyForRevision();
+                    output = owner.copyWithCount(1);
+                    output.remove(cn.kycraft.lattice.core.saved.SavedSystem.ITEM_SAVE_ID.getEntry());
+                    PaperArchive.store(output, result);
+                    if (StockSurvey.active(player, owner))
+                        player.displayClientMessage(Component.literal("只封装已保存的资料，草稿保留在原图"), true);
+                } catch (IllegalArgumentException ex) {
+                    player.displayClientMessage(Component.literal(ex.getMessage()), true);
+                    return;
+                }
+            } else if (!action.equals("copy")) {
                 if (!SurveyPaper.isSheet(slots.getItem(0))
                         || !SurveyPaper.available(player, slots.getItem(0))) return;
                 try {

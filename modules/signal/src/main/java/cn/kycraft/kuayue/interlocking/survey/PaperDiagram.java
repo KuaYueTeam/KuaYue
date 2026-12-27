@@ -191,10 +191,10 @@ public final class PaperDiagram {
                             .orElse("");
             if (network != null) line = network.lines.getOrDefault(r.service.line(), line);
             String name = line + " " + r.service.direction().title;
-            double next = 0;
+            double next = SurveyRails.length(path) / 2;
             for (var leg : path) {
                 var rail = part(snap, leg);
-                while (next < leg.length()) {
+                if (next < leg.length()) {
                     if (rail != null)
                         labels.add(
                                 new Caption(
@@ -205,7 +205,7 @@ public final class PaperDiagram {
                                         name,
                                         0xffaaaa,
                                         LabelKind.LINE));
-                    next += 40;
+                    break;
                 }
                 next -= leg.length();
             }

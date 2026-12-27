@@ -17,6 +17,7 @@ final class SheetMerge {
         if (geometry) {
             result.document.map = union(base.map(), incoming.map());
             addSeed(result.document, incoming.document.seed);
+            incoming.document.extensions.forEach(seed -> addSeed(result.document, seed));
         }
         String mismatch = mismatch(base, incoming);
         if (!geometry && !mismatch.isEmpty()) throw new IllegalArgumentException(mismatch);
@@ -152,14 +153,16 @@ final class SheetMerge {
     }
 
     private static void addSeed(SurveyDocument target, SurveyRails.Point point) {
-        if (point != null && target.seed == null) target.seed = point;
+        if (point == null || point.equals(target.seed)) return;
+        if (target.seed == null) target.seed = point;
+        else if (!target.extensions.contains(point)) target.extensions.add(point);
     }
 
     /** Appending a survey has no incoming annotations. Preserve the identity and edits of the first drawing. */
     static StationSheet append(SurveyDocument original, SurveyRails captured, SurveyRails.Point seed, String dimension) {
         if (original.map == null || original.map.rails.isEmpty())
             throw new IllegalArgumentException("请先测绘第一处钢轨");
-        if (!original.dimension.equals(dimension)) throw new IllegalArgumentException("请在原图所在维度追加测绘");
+        if (!original.dimension.equals(dimension)) throw new IllegalArgumentException("请在原图所在维度扩展范围");
         if (captured.rails.isEmpty()) throw new IllegalArgumentException("此处没有可测钢轨");
         if (captured.rails.stream().allMatch(r -> covered(r, original.map.rails)))
             throw new IllegalArgumentException("这段钢轨已在图内");
@@ -198,7 +201,7 @@ final class SheetMerge {
         }
     }
 
-    private static SurveyRails union(SurveyRails a, SurveyRails b) {
+    static SurveyRails union(SurveyRails a, SurveyRails b) {
         var replaced = new HashSet<SurveyRails.Rail>();
         for (var rail : a.rails) if (covered(rail, b.rails)) replaced.add(rail);
         validateSubdivision(a, b, replaced);

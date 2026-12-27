@@ -12,6 +12,22 @@ public final class SurveyDocument {
     String stationCode = "", name = "", dimension = "";
     SurveyRails map;
     Point seed;
+    final List<Point> extensions = new ArrayList<>();
+    boolean sealed;
+
+    SurveyDocument copyForRevision() {
+        var result = copy();
+        result.sealed = false;
+        return result;
+    }
+
+    SurveyDocument freeze() {
+        var snapshot = copy();
+        snapshot.sealed = true;
+        snapshot.base = null;
+        snapshot.routes.forEach(RouteEdits::cancelPreview);
+        return snapshot;
+    }
     Selection selection = new Selection();
     final List<Line> lines = new ArrayList<>();
     final List<Stock> stocks = new ArrayList<>();
@@ -106,6 +122,8 @@ public final class SurveyDocument {
         d.dimension = dimension;
         d.map = map;
         d.seed = seed;
+        d.extensions.addAll(extensions);
+        d.sealed = sealed;
         d.selection = selection.copy();
         d.lines.addAll(lines);
         stocks.forEach(s -> d.stocks.add(s.copy()));
@@ -127,6 +145,7 @@ public final class SurveyDocument {
                 && name.equals(d.name)
                 && dimension.equals(d.dimension)
                 && Objects.equals(map, d.map)
+                && sealed == d.sealed && extensions.equals(d.extensions)
                 && Objects.equals(seed, d.seed)
                 && selection.equals(d.selection)
                 && lines.equals(d.lines)
@@ -144,7 +163,7 @@ public final class SurveyDocument {
                 name,
                 dimension,
                 map,
-                seed,
+                seed, sealed, extensions,
                 selection,
                 lines,
                 stocks,

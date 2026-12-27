@@ -17,7 +17,7 @@ import java.util.*;
 @EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
 public final class SurveyPreviewText {
     private static final Map<Object, Integer> reading = new HashMap<>();
-    private static final float FONT_SCALE = .045f;
+    private static final float FONT_SCALE = .032f;
     private record LabelKey(UUID path, int repetition) {}
     private record Glyph(String text, Vec3 position, SurveyPreviewGeometry.Frame frame) {}
     private SurveyPreviewText() {}
@@ -39,7 +39,8 @@ public final class SurveyPreviewText {
                 double centre = centres.get(i);
                 var key = new LabelKey(path.source().id(), i);
                 var sample = path.geometry().at(centre);
-                if (sample == null || sample.position().distanceToSqr(eye) > 60 * 60) continue;
+                if (sample == null || sample.position().distanceToSqr(eye) > 42 * 42
+                        || sample.position().distanceToSqr(eye) < 2.5 * 2.5) continue;
                 used.add(key);
                 int sign = SurveyPreviewGeometry.readingDirection(sample.tangent(), eye.subtract(sample.position()), reading.getOrDefault(key, 1));
                 reading.put(key, sign);

@@ -67,11 +67,13 @@ final class PaperLayout {
             caption("纸", 73, 25);
             caption("成果", 137, 25);
             for (int i = 0; i < 3; i++) at(new ItemSlot(menu.slot(i)), 18 + 60 * i, 39, 18, 18);
-            button("清空手中图", "clear", 7, 111, 75);
+            button("清空手中图", "clear", 7, 120, 75);
+            button("封装副本", "seal", 85, 120, 59);
+            button("修订稿", "revise", 147, 120, 60);
             button("复制", "copy", 7, 65, 48);
             button("合并底图", "merge", 59, 65, 70);
             button("转录标注", "marks", 133, 65, 74);
-            at(notes, 7, 87, 211, 22);
+            at(notes, 7, 86, 211, 31);
         } else {
             boolean atlas = menu.kind == PaperMenu.Kind.ATLAS;
             if (player.level().isClientSide) {
@@ -268,7 +270,8 @@ final class PaperLayout {
                         .withStyle(ChatFormatting.DARK_GRAY));
         title.textStyle(t -> t.textShadow(false));
         if (menu.kind == PaperMenu.Kind.DESK) {
-            note("手持目标图。转录时放入来源图和纸。", false);
+            note(s.document.sealed ? "已封装 · 加纸复制或创建修订稿" : "工作图 · 加纸封装副本，原图继续跟随现场", false);
+            note("合并和转录另需来源图。只使用已保存的内容。", false);
             return;
         }
         if (menu.kind == PaperMenu.Kind.FIELD) {
