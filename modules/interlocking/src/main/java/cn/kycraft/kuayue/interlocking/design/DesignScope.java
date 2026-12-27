@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 import java.util.*;
 import java.util.function.Predicate;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
@@ -71,6 +72,42 @@ final class DesignScope {
             if (!ids.contains(instance.template()))
                 ids.addAll(CombinationTemplate.collect(instance.template(), library).templates().keySet());
         return ids;
+    }
+
+    // These four defaults use counters shared by all sheets in the compiler. Keep the
+    // drawing's existing labels when the managed set changes, including suspended sheets.
+    // The compiler's device identity, ordering and the player's own names stay untouched.
+    private static final Set<Kind> NUMBERED = EnumSet.of(Kind.POINTS, Kind.TRACK, Kind.JOINT, Kind.AXLE_COUNTER);
+
+    static void keepNumbers(InterlockingProject project, InterlockingPlan next) {
+        var edits = project.edits;
+        var used = new HashSet<>(edits.names.values());
+        edits.parked.values().forEach(sheet -> used.addAll(sheet.names.values()));
+        for (var d : project.plan.devices.values()) {
+            if (!NUMBERED.contains(d.kind()) || edits.names.containsKey(d.id())) continue;
+            used.add(d.title());
+            var replacement = next.devices.get(d.id());
+            if (replacement == null || !replacement.title().equals(d.title()))
+                edits.names.put(d.id(), d.title());
+        }
+        var counters = new EnumMap<Kind, Integer>(Kind.class);
+        for (var d : next.devices.values()) {
+            if (!NUMBERED.contains(d.kind()) || project.plan.devices.containsKey(d.id())
+                    || edits.names.containsKey(d.id()) || (edits.parked.containsKey(d.area()) && edits.parked.get(d.area()).names.containsKey(d.id()))
+                    || used.add(d.title())) continue;
+            String label;
+            do {
+                int n = counters.merge(d.kind(), 1, Integer::sum);
+                label = switch (d.kind()) {
+                    case POINTS -> n + "号岔";
+                    case TRACK -> n + "G";
+                    case JOINT -> "J" + n;
+                    case AXLE_COUNTER -> "JZ" + n;
+                    default -> throw new IllegalStateException();
+                };
+            } while (!used.add(label));
+            edits.names.put(d.id(), label);
+        }
     }
 
     static void park(InterlockingProject project, String area) {

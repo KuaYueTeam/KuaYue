@@ -84,6 +84,14 @@ final class ObjectTree extends TreeList<TreeNode<ObjectTree.Entry, Void>> {
                 if (browser.folders && parent(p, id) != null) continue;
                 ids.computeIfAbsent(browser.group(id), k -> new ArrayList<>()).add(id);
             }
+            var areas = ids.get(Kind.AREA.name());
+            if (!browser.folders && areas != null) {
+                var order = p.station.data.managedAreas.stream().map(UUID::toString).toList();
+                areas.sort(Comparator.comparingInt(id -> {
+                    int rank = order.indexOf(id);
+                    return rank < 0 ? Integer.MAX_VALUE : rank;
+                }));
+            }
             groups.forEach(
                     (key, title) -> {
                         var objects = ids.getOrDefault(key, List.of());

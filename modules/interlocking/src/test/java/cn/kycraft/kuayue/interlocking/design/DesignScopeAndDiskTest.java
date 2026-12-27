@@ -67,6 +67,51 @@ class DesignScopeAndDiskTest {
     }
 
     @Test
+    void addingParkingAndReopeningSheetsKeepEquipmentNumbers() throws Exception {
+        var all = new ArrayList<>(List.of(qinghe("甲站", 0, "A_"), qinghe("乙站", 300, "B_"),
+                qinghe("丙站", 600, "C_")));
+        all.sort(Comparator.comparing(SurveyDocument::id));
+        var a = all.get(0);
+        var b = all.get(1);
+        var c = all.get(2);
+        // The compiler visits the previously unmanaged sheet first by UUID.
+        var p = configured(all, List.of(c.id()));
+        String manual = p.plan.of(Kind.POINTS).iterator().next();
+        DesignOperations.rename(p, manual, "手编岔");
+        var names = new HashMap<String, String>();
+        checkNumbers(p, names);
+        p.station.data.managedAreas.add(a.id());
+        p.normalize();
+        checkNumbers(p, names);
+        p.station.data.managedAreas.remove(c.id());
+        p.normalize();
+        checkNumbers(p, names);
+        p.station.data.managedAreas.add(b.id());
+        p.normalize();
+        checkNumbers(p, names);
+        var reopened = DesignFiles.decode(DesignFiles.encodeProject(p));
+        checkNumbers(reopened, names);
+        reopened.station.data.managedAreas.add(c.id());
+        reopened.normalize();
+        checkNumbers(reopened, names);
+        assertEquals("手编岔", reopened.name(manual));
+        var finalProject = DesignFiles.decode(DesignFiles.encodeProject(reopened));
+        checkNumbers(finalProject, names);
+        assertTrue(names.keySet().stream().allMatch(finalProject.objects::containsKey));
+    }
+
+    private static void checkNumbers(InterlockingProject p, Map<String, String> names) {
+        for (var k : List.of(Kind.POINTS, Kind.TRACK, Kind.JOINT, Kind.AXLE_COUNTER)) {
+            var used = new HashSet<String>();
+            for (var id : p.plan.of(k)) {
+                assertTrue(used.add(p.name(id)), () -> "Duplicate " + p.name(id));
+                names.putIfAbsent(id, p.name(id));
+                assertEquals(names.get(id), p.name(id), k + " " + id);
+            }
+        }
+    }
+
+    @Test
     void reorderKeepsDeletedRouteAndPreviouslyAcceptedSurveyFacts() throws Exception {
         var a = qinghe("甲站", 0, "A_");
         var b = qinghe("乙站", 300, "B_");

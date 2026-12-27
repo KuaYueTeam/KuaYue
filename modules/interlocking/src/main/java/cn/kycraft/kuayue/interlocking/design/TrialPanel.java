@@ -32,11 +32,16 @@ final class TrialPanel {
     private final Label pending = new Label();
     private String focus = "";
     private boolean raw;
+    private Event selectedEvent;
+
+    boolean waitingFor(String id) {
+        return session == ui.trial && waiting.isDisplayed() && id.equals(focus);
+    }
     static final int GREEN = 0xff6cd29c,
             AMBER = 0xffffc16a,
             RED = 0xffff7970,
             BLUE = 0xff86caff,
-            GRAY = 0xffa8acb8;
+            GRAY = 0xffd4d7df;
     private String details = "";
     private DesignTrial session;
 
@@ -80,23 +85,19 @@ final class TrialPanel {
                     }
                 });
         buttons.addChild(run.setText("连续运行", false).layout(l -> l.width(60).height(17)));
-        buttons.addChild(new UIElement().layout(l -> l.width(10)));
-        buttons.addChild(
-                new Button()
-                        .setText("复位记忆", false)
-                        .setOnClick(e -> reset(false))
-                        .layout(l -> l.width(59).height(17)));
-        buttons.addChild(
-                new Button()
-                        .setText("重置试算", false)
-                        .setOnClick(e -> reset(true))
-                        .layout(l -> l.width(59).height(17)));
-        waiting.setOnClick(
-                e -> {
-                    if (ready() && !focus.isEmpty()) ui.select(focus);
-                });
-        buttons.addChild(waiting.layout(l -> l.height(17).paddingHorizontal(2)));
-        buttons.addChild(pending.layout(l -> l.flex(1).marginTop(4)));
+        pending.textStyle(st -> st.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
+        buttons.addChild(pending.layout(l -> l.minWidth(0).flex(1).marginTop(4)).setOverflowVisible(false));
+        waiting.textStyle(st -> st.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
+        waiting.text.layout(l -> l.flex(1).minWidth(0));
+        waiting.setOnClick(e -> {
+            if (ready() && ui.project.objects.containsKey(focus)) locate(focus);
+        });
+        buttons.addChild(waiting.layout(l -> l.flex(2.5f).minWidth(0).maxWidth(192).height(17).paddingHorizontal(2)));
+        buttons.addChild(new UIElement().layout(l -> l.width(8)));
+        buttons.addChild(DesignTools.control("复位记忆", false, () -> reset(false))
+                .layout(l -> l.width(55).height(17)));
+        buttons.addChild(DesignTools.control("重置试算", false, () -> reset(true))
+                .layout(l -> l.width(55).height(17)));
         panel.addChildren(
                 buttons.layout(l -> l.height(17).widthPercent(100)),
                 history.layout(l -> l.flex(1).widthPercent(100)));
@@ -113,13 +114,30 @@ final class TrialPanel {
         else ui.trial.resetMemory();
         ui.trial.prepareAxles();
         ui.root.current.trialLog.clear();
+        selectedEvent = null;
         history.clearAllScrollViewChildren();
         ui.status("");
         ui.evaluate();
         ui.dirtyInspector = true;
     }
 
-    record Event(long step, String group, String device, String text, int color) {}
+    record Event(long step, String group, String device, String text, int color, List<String> items) {}
+
+    private void locate(String id) {
+        ui.select(id);
+        if (!ui.root.panelSelected() && ui.flow == null && ui.root.drawing == null) ui.frame();
+    }
+
+    private void showItems(Event event) {
+        var rows = new ScrollerView();
+        for (var item : event.items) {
+            var text = new Label().setText(Component.literal(item));
+            text.textStyle(s -> s.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
+            ui.row(rows, text.setOverflowVisible(false), 15);
+        }
+        ui.decision("第 " + event.step + " 拍 · 初始请求",
+                rows.layout(l -> l.widthPercent(100).height(186)), 336, "", null, null);
+    }
 
     private UIElement eventRow(Event event) {
         var row = line();
@@ -129,12 +147,14 @@ final class TrialPanel {
         text.textStyle(s -> s.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
         row.addChildren(when.layout(l -> l.width(58)),
                 group.layout(l -> l.width(32)), text.layout(l -> l.flex(1).minWidth(0)));
-        if (!event.device.isEmpty()) {
-            DesignLayout.highlightRow(row, () -> event.device.equals(ui.selected));
+        if (!event.items.isEmpty() || !event.device.isEmpty()) {
+            DesignLayout.highlightRow(row, () -> selectedEvent == event && event.device.equals(ui.selected));
             row.addEventListener(UIEvents.MOUSE_DOWN, e -> {
-                if (e.button == 0 && ready() && ui.project.objects.containsKey(event.device)) {
-                    ui.select(event.device);
-                    if (!ui.root.panelSelected() && ui.flow == null && ui.root.drawing == null) ui.frame();
+                if (e.button != 0 || !ready()) return;
+                if (!event.items.isEmpty()) showItems(event);
+                else if (ui.project.objects.containsKey(event.device)) {
+                    selectedEvent = event;
+                    locate(event.device);
                 }
             });
         }
@@ -143,25 +163,32 @@ final class TrialPanel {
 
     private void refreshLog() {
         session = ui.trial;
+        selectedEvent = null;
         history.clearAllScrollViewChildren();
         for (var entry : ui.root.current.trialLog) history.addScrollViewChild(eventRow(entry));
     }
 
     private void log(String group, String device, String text, int color) {
+        log(group, device, text, color, List.of());
+    }
+
+    private void log(String group, String device, String text, int color, List<String> details) {
         if (session != ui.trial) refreshLog();
         var items = ui.root.current.trialLog;
-        var event = new Event(ui.trial.step(), group, device, text, color);
+        var event = new Event(ui.trial.step(), group, device, text, color, List.copyOf(details));
         items.addFirst(event);
         history.addScrollViewChildAt(eventRow(event), 0);
         // Bound the number of live widgets, including bursts of line events in a single step.
         if (items.size() > 128) {
-            items.removeLast();
+            if (items.removeLast() == selectedEvent) selectedEvent = null;
             history.removeScrollViewChild(history.viewContainer.getChildren().getLast());
         }
     }
 
     void record(DesignTrial.Step result) {
-        if (ui.trial.step() == 1) log("请求", "", "初始请求  " + result.actions().size() + " 项", GRAY);
+        if (ui.trial.step() == 1)
+            log("请求", "", "初始请求  " + result.actions().size() + " 项"
+                    + (result.actions().isEmpty() ? "" : "  ›"), GRAY, result.actions());
         else for (String change : result.changedRequests()) log("请求", "", change, GRAY);
         for (var event : ui.trial.lineEvents()) log("外线", "", event, BLUE);
         if (!ui.trial.keyLog().isEmpty()) log("按钮", "", ui.trial.keyLog(), AMBER);
@@ -427,11 +454,12 @@ final class TrialPanel {
                     var peer = snap.virtualPeer(port.terminalId());
                     String side = k == 0 ? "本端" : peer == null ? "模拟对端"
                             : DesignTrial.terminalLabel(p, peer);
+                    if (k > 0) ui.row(ui.inspector, new UIElement(), 6);
                     caption(side + "   " + counters.totals(end), k == 0 ? BLUE : AMBER);
                     var actions = line();
                     for (var n : new long[] {1, 2, 6, 8, 120}) {
-                        if (n == 120) actions.addChild(new UIElement().layout(l -> l.width(5)));
-                        option(actions, "入" + n, AMBER, false, side + "  入 " + n,
+                        if (n == 120) actions.addChild(new UIElement().layout(l -> l.width(11)));
+                        option(actions, "入" + n, n == 120 ? RED : AMBER, false, side + "  入 " + n,
                                 () -> trial.editCounter(ch, c -> c.pass(index, n)));
                     }
                     add(actions);
@@ -480,7 +508,10 @@ final class TrialPanel {
         if (session != ui.trial || ui.root.current.trialLog.isEmpty() && !history.viewContainer.getChildren().isEmpty()) refreshLog();
         step.setText(Component.literal("第 " + snap.step() + " 拍"));
         run.setText(ui.library.running ? "暂停" : "连续运行", false);
-        if (!ui.trials.occupied() && !ui.trial.failed()) {
+        if (ui.trial.failed()) {
+            focus = "";
+            waiting.setDisplay(false);
+        } else if (!ui.trials.occupied()) {
             var status = ui.trial.waiting();
             focus = status == null ? "" : status.device();
             waiting.setDisplay(status != null);
@@ -491,6 +522,7 @@ final class TrialPanel {
                 Component.literal(queue.isEmpty() ? (ui.library.running ? "" : "已暂停") : queue)
                         .withColor(queue.isEmpty() ? GRAY : BLUE));
         if (!details.equals(id)) {
+            if (selectedEvent != null && !selectedEvent.device.equals(id)) selectedEvent = null;
             raw = false;
             details = id;
         }
@@ -530,7 +562,7 @@ final class TrialPanel {
                     ui.trial.follow(id);
                     manual(id, "恢复跟随");
                 }));
-            else caption("设备跟随 · 点选反馈接管", GREEN);
+            else caption("设备跟随", GREEN);
             switch (kind) {
                 case SIGNAL -> signal(snap, id, request);
                 case POINTS -> points(snap, id);

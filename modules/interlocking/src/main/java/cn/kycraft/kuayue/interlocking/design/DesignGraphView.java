@@ -589,11 +589,9 @@ final class DesignGraphView extends GraphView {
             var target = ui.graph.get(focusNode);
             focusNode = 0;
             if (target != null) {
-                float width = graphView.getContentWidth();
-                float height = graphView.getContentHeight();
-                float x = origin(target).x() + LogicPlacement.width(target) * .5f - width * .45f;
-                float y = origin(target).y() + Math.min(LogicPlacement.height(target), height * .8f) * .5f - height * .5f;
-                fitGraph(x, y, x + width, y + height, 0);
+                var frame = LogicPlacement.frame(ui.graph, target, placement,
+                        graphView.getContentWidth(), graphView.getContentHeight());
+                fitGraph(frame.left(), frame.top(), frame.left() + frame.width(), frame.top() + frame.height(), 0);
                 ui.graphCameraChanged.run();
             } else if (focus.isDisplayed() && !targets.isEmpty())
                 focus(targets.values().iterator().next());

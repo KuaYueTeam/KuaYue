@@ -40,9 +40,6 @@ final class ObjectInspector {
         if (w != null) {
 
             ui.label(String.format(Locale.ROOT, "%.1f m    %d 个区段", w.length(), w.tracks().size()));
-            if (!w.block()) {
-                ui.button("删除进路", ui::deleteRoute);
-            }
             var others =
                     p.plan.ways.values().stream()
                             .filter(
@@ -190,8 +187,8 @@ final class ObjectInspector {
         if (conflicts.isEmpty()) ui.label("无冲突");
         conflicts.forEach(
                 (to, why) -> {
-                    ui.label(p.name(to));
-                    for (String reason : why) ui.label("  " + reason);
+                    ui.routeLabel(to, p.name(to));
+                    for (String reason : why) ui.routeLabel(to, "  " + reason);
                 });
         var choices = p.enabledRoutes.stream().filter(a -> !a.equals(id)).toList();
         if (!choices.isEmpty()) {

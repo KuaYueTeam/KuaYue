@@ -43,7 +43,7 @@ final class DesignModes {
     private String routeStart = "";
     private final Map<Mode, Float> proportions = new EnumMap<>(Mode.class);
     private Mode fitted;
-    private Float beforePreview;
+    private Float beforePreview, beforeShelf;
     private com.lowdragmc.lowdraglib2.editor.ui.ViewContainer collapsedInspector;
     private boolean panelTool;
 
@@ -67,6 +67,14 @@ final class DesignModes {
         var parent = root.bottomWindow.getParentWindow();
         if (parent == null || parent.getSplitView() == null) return;
         var split = parent.getSplitView();
+        var shelf = root.resources.getViewContainer();
+        boolean showingShelf = shelf != null && !shelf.isCollapse()
+                && shelf == root.bottomWindow.getLeftBottom() && shelf.isViewSelected(root.resources);
+        if (beforeShelf != null && (!showingShelf || fitted != active || ui.desk.preview())) {
+            float restore = beforeShelf;
+            beforeShelf = null;
+            if (Math.abs(split.getPercentage() - 67) < .1f) parent.splitStyle(s -> s.percentage(restore));
+        }
         if (active == Mode.STATION && ui.desk.preview()) {
             tools();
             if (beforePreview == null) {
@@ -80,7 +88,13 @@ final class DesignModes {
             beforePreview = null;
             parent.splitStyle(s -> s.percentage(restore));
         }
-        if (fitted == active) return;
+        if (fitted == active) {
+            if (showingShelf && beforeShelf == null && split.getPercentage() > 68f) {
+                beforeShelf = split.getPercentage();
+                parent.splitStyle(s -> s.percentage(67));
+            }
+            return;
+        }
         if (fitted != null) proportions.put(fitted, split.getPercentage());
         fitted = active;
         float defaultShare = switch (active) {
@@ -120,7 +134,10 @@ final class DesignModes {
             tabs.put(mode, b);
             root.topPlaceholder.addChild(b);
         }
-        root.topPlaceholder.addChild(ui.title.layout(l -> l.marginLeft(6).marginTop(2).flex(1)));
+        ui.title.textStyle(s -> s.adaptiveWidth(false)
+                .textWrap(com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap.HOVER_ROLL));
+        root.topPlaceholder.addChild(ui.title.layout(l -> l.marginLeft(6).marginTop(2).flex(1).minWidth(0))
+                .setOverflowVisible(false));
         root.resources.getViewContainer().addViews(routes, monitor).selectView(root.resources);
         routes.addChild(fixed.layout(l -> l.widthPercent(100).flexShrink(0)));
         routes.addChild(list.layout(l -> l.widthPercent(100).flex(1)));
@@ -132,6 +149,20 @@ final class DesignModes {
     void shortcuts(UIElement window) {
         // LDLib dispatches KEY_DOWN to the nearest focusable ancestor after a canvas click.
         window.setFocusable(true);
+        // A modal can remove its focused button with no next mouse event. LDLib still
+        // sends keys to that detached subtree until a live element requests focus.
+        window.addEventListener(UIEvents.TICK, e -> {
+            var screen = window.getModularUI();
+            if (screen == null) return;
+            var focused = screen.getFocusedElement();
+            if (focused != null && focused.getModularUI() == screen) return;
+            for (var child : root.getChildren().reversed())
+                if (child instanceof Dialog && child.isDisplayed()) {
+                    child.focus();
+                    return;
+                }
+            window.focus();
+        });
         window.addEventListener(
                 UIEvents.KEY_DOWN,
                 e -> {
@@ -266,8 +297,13 @@ final class DesignModes {
         paint();
     }
 
-    void go(Mode next) {
-        if (ui.afterStep(() -> go(next))) return;
+    void go(Mode next) { go(next, false); }
+
+    // Only the station document is shared. Never follow a colleague into a private template.
+    void followHome(Mode next) { go(next, true); }
+
+    private void go(Mode next, boolean homeOnly) {
+        if (ui.afterStep(() -> go(next, homeOnly))) return;
         if (ui.busy() || navigating || ui.desk.preview() && next != Mode.STATION) return;
         if (ui.project == null && root.current == root.home) {
             ui.disk.browse();
@@ -288,6 +324,7 @@ final class DesignModes {
                             || saved.view.getViewContainer() == null
                             || !saved.view.getViewContainer().hasView(saved.view))) saved = null;
             if (next == Mode.TEST && saved != null && saved.doc != root.current) saved = null;
+            if (homeOnly && saved != null && saved.doc != root.home) saved = null;
             var doc =
                     next == Mode.STATION || next == Mode.PANEL
                             ? root.home
@@ -348,6 +385,10 @@ final class DesignModes {
         if (navigating || observed == v || v == null) return;
         observed = v;
         if (v == root.panel) ui.panel.refresh(false);
+        if (v == root.station && ui.project != null && !ui.testing && !ui.desk.preview()
+                && (ui.project.combinations.instances.containsKey(ui.selected)
+                || ui.project.edits.buses.containsKey(ui.selected)))
+            ui.select(ui.primary());
         if (!ui.testing) {
             var next =
                     v == root.panel ? Mode.PANEL : v == root.station ? Mode.STATION : Mode.DESIGN;
@@ -370,9 +411,28 @@ final class DesignModes {
         else root.nodes.getViewContainer().selectView(root.nodes);
     }
 
+    private UIElement selectedRow;
+    private boolean scrollPending;
+    private float listHeight;
+
+    void trackRow(UIElement row) {
+        selectedRow = row;
+        scrollPending = true;
+    }
+
+    void revealSelectedRow() {
+        if (ui.dirtyTree || selectedRow == null || active != Mode.STATION) return;
+        float h = list.viewPort.getContentHeight();
+        if (h > 0 && (scrollPending || Math.abs(h - listHeight) >= 1)) {
+            scrollPending = !ObjectBrowser.revealRow(list, selectedRow);
+            listHeight = h;
+        }
+    }
+
     void refresh() {
         if (ui.project == null || active != Mode.STATION || ui.project.edits.draft != null) return;
         var p = ui.project;
+        selectedRow = null;
         list.clearAllScrollViewChildren();
         fixed.clearAllChildren();
         if (ui.desk.table(list, fixed)) {
@@ -403,19 +463,23 @@ final class DesignModes {
         label(header, "经由道岔", 0xffa1c9ea, 2);
         label(header, "区段", 0xffa1c9ea, 2);
         fixed.addChild(header.layout(l -> l.widthPercent(100).height(17).flexShrink(0)));
-        for (var w : all) {
+        for (var w : ui.desk.bySheet(all, way -> way.area())) {
             if (!routeStart.isEmpty() && !w.from().equals(routeStart)) continue;
-            if (!w.block() && !p.enabledRoutes.contains(w.id())) continue;
+            boolean candidate = ui.desk.candidate(w.id());
+            if (!w.block() && !p.enabledRoutes.contains(w.id()) && !candidate) continue;
             if (!p.station.data.managedAreas.isEmpty() && !p.station.manages(w.area())) continue;
             var row = line();
             int fg = 0xffe3e7ef;
-            DesignLayout.highlightRow(row, () -> !ui.desk.drawingRoute() && ui.selected.equals(w.id()));
+            boolean selected = candidate || !ui.desk.drawingRoute() && ui.selected.equals(w.id());
+            if (selected) trackRow(row);
+            DesignLayout.highlightRow(row, () -> selected);
             row.addChild(
                     new Label()
                             .setText(
                                     Component.literal(
                                                     w.block()
                                                             ? "分区"
+                                                            : !p.enabledRoutes.contains(w.id()) ? "候选"
                                                             : p.basic(w.id()) ? "基本" : "经由")
                                             .withColor(fg))
                             .layout(l -> l.width(60)));
@@ -440,7 +504,7 @@ final class DesignModes {
             row.addEventListener(
                     UIEvents.MOUSE_DOWN,
                     e -> {
-                        if (e.button == 0) ui.pickObject(w.id());
+                        if (e.button == 0 && !candidate) ui.pickObject(w.id());
                     });
             ui.row(list, row, 15);
         }

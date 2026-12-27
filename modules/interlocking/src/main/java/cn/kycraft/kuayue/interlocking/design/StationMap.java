@@ -335,6 +335,8 @@ final class StationMap extends UIElement {
                 ? Set.<String>of() : project.spanIds(interest);
         var route = editor.desk.active() && !pen && !editor.desk.preview()
                 ? project.station.data.routes.get(editor.selected) : null;
+        var compare = route != null && !editor.desk.picking() && !editor.selected.equals(editor.hovered)
+                && plan.ways.containsKey(editor.hovered) ? project.spanIds(editor.hovered) : Set.<String>of();
         var flanks = new HashMap<String, Integer>();
         if (route != null) {
             for (var m : List.of(route.guards(), route.followers())) {
@@ -354,7 +356,7 @@ final class StationMap extends UIElement {
         for (var s : spans()) {
             if (busId.isEmpty() && !editor.desk.inArea(s.area())) continue;
             boolean branch = editor.desk.normalBranch(s.id());
-            boolean selected = branch || flanks.containsKey(s.id()) || lit.contains(s.id())
+            boolean selected = branch || flanks.containsKey(s.id()) || lit.contains(s.id()) || compare.contains(s.id())
                     || selectedDevices.contains(s.track()) || editor.desk.preview() && editor.desk.inPreview(s.id());
             boolean occupied = editor.testing && (value(s.track(), "接收有效") != LogicGraph.Value.ON
                     || value(s.track(), "占用") != LogicGraph.Value.OFF);
@@ -372,6 +374,7 @@ final class StationMap extends UIElement {
                         occupied
                                 ? TrialPanel.RED
                                 : branch ? 0xff62ebff
+                                : compare.contains(s.id()) ? (lit.contains(s.id()) ? 0xffffe3a6 : 0xffed9ed2)
                                 : flanks.containsKey(s.id()) && !lit.contains(s.id()) ? flanks.get(s.id())
                                 : editor.desk.color(s.id(), selected ? 0xff6dc5ff : 0xff8ca3b0));
             }
@@ -569,7 +572,8 @@ final class StationMap extends UIElement {
         g.fill(x - 2, y - 2, x + 3, y + 3, color);
         g.fill(left, top, left + width, top + 14, 0xff172b36);
         boolean focused = editor.selected.equals(id) || editor.hovered.equals(id);
-        g.renderOutline(left, top, width, 14, focused ? color : 0xff3c5564);
+        g.renderOutline(left, top, width, 14, focused ? color
+                : editor.trialPanel.waitingFor(id) ? TrialPanel.AMBER : 0xff3c5564);
         text(g, label, left + 3, top + 3, color);
         int start = left + nameWidth + 6;
         if (signal) {

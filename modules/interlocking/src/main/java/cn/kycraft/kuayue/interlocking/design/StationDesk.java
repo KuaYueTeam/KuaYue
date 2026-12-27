@@ -36,12 +36,14 @@ final class StationDesk {
     private List<Way> choices = List.of();
     private Set<String> highlight = Set.of();
     private StationDiff diff;
+    private List<StationDiff.Change> review = List.of();
     private StationDiff.Change focusedChange;
     private boolean expanded;
     private final Map<String, Integer> colors = new HashMap<>();
     private String filter = "";
     private String stock = "";
-    private List<String> impacts = List.of();
+    private record Impact(String route, String text) {}
+    private List<Impact> impacts = List.of();
 
     String stockFilter() {
         return stock;
@@ -67,6 +69,7 @@ final class StationDesk {
 
     void reset() {
         diff = null;
+        review = List.of();
         focusedChange = null;
         colors.clear();
         table = p() != null && p().station.areas.isEmpty() ? "进路" : "区间";
@@ -169,6 +172,10 @@ final class StationDesk {
         return active() && tool != Tool.SELECT;
     }
 
+    boolean candidate(String id) {
+        return id.equals(candidate);
+    }
+
     boolean drawingRoute() {
         return active() && tool == Tool.ROUTE;
     }
@@ -235,6 +242,7 @@ final class StationDesk {
 
     private void row(ScrollerView list, String id, String a, String b, String c, int color) {
         var line = line();
+        if (id.equals(ui.selected)) ui.root.modes.trackRow(line);
         DesignLayout.highlightRow(line, () -> id.equals(ui.selected));
         cell(line, a, color, 2);
         cell(line, b, 0xffd4deea, 3);
@@ -251,6 +259,16 @@ final class StationDesk {
                     if (ui.hovered.equals(id)) ui.hovered = "";
                 });
         ui.row(list, line, 16);
+    }
+
+    // Presentation order only. Never reorder the compiled plan or the map geometry.
+    <T> Collection<T> bySheet(Collection<T> rows, Function<T, String> area) {
+        var order = p().station.data.managedAreas;
+        if (order.size() < 2) return rows;
+        var rank = new HashMap<String, Integer>();
+        for (int i = 0; i < order.size(); i++) rank.put(order.get(i).toString(), i);
+        return rows.stream().sorted(Comparator.comparingInt(
+                item -> rank.getOrDefault(area.apply(item), Integer.MAX_VALUE))).toList();
     }
 
     boolean table(ScrollerView list, UIElement fixed) {
@@ -274,7 +292,7 @@ final class StationDesk {
         }
         fixed.addChild(tabs.layout(l -> l.widthPercent(100).height(19).flexShrink(0)));
         if (table.equals("进路")) return false;
-        for (var d : p.plan.devices.values()) {
+        for (var d : bySheet(p.plan.devices.values(), Device::area)) {
             String id = d.id();
             if (!s.data.managedAreas.isEmpty() && !s.manages(d.area())) continue;
             int fg = id.equals(ui.selected) ? 0xffffffff : 0xffdae3ed;
@@ -368,10 +386,16 @@ final class StationDesk {
         }
         reset();
         diff = d;
+        // Show direct device changes first and collocate derived rows of the same field.
+        // Keep StationDiff's selection and apply order independent of presentation.
+        review = d.changes.stream().sorted(Comparator
+                .comparing((StationDiff.Change c) -> drawing().plan.ways.containsKey(c.subject().id())
+                        || p().plan.ways.containsKey(c.subject().id()))
+                .thenComparing(c -> c.subject().field())).toList();
         filter = "";
         ui.status("站场差异 · " + diff.changes.size() + " 项");
         if (ui.update != null) ui.canvas.reset();
-        if (!d.changes.isEmpty()) focusChange(d.changes.getFirst());
+        if (!review.isEmpty()) focusChange(review.getFirst());
         for (var c : d.changes) {
             String id = c.subject().id();
             colors.put(id, c.type().color);
@@ -449,7 +473,7 @@ final class StationDesk {
     private void diffFilter(String kind, ScrollerView list) {
         filter = kind;
         list.verticalScroller.setValue(0f);
-        diff.changes.stream().filter(c -> filter.isEmpty() || filter.equals(c.type().title))
+        review.stream().filter(c -> filter.isEmpty() || filter.equals(c.type().title))
                 .findFirst().ifPresent(this::focusChange);
         refresh();
     }
@@ -466,7 +490,13 @@ final class StationDesk {
     // Remove shared context only at field boundaries. The inspector keeps the complete values.
     static Compared compareFields(String oldValue, String newValue) {
         if (oldValue.equals(newValue)) return new Compared(oldValue, newValue);
-        String[] a = oldValue.split(" ", -1), b = newValue.split(" ", -1);
+        var fields = changedPart(oldValue, newValue, " ");
+        if (fields.oldValue().contains(" ") || fields.newValue().contains(" ")) return fields;
+        return changedPart(fields.oldValue(), fields.newValue(), "、");
+    }
+
+    private static Compared changedPart(String oldValue, String newValue, String separator) {
+        String[] a = oldValue.split(separator, -1), b = newValue.split(separator, -1);
         int first = 0, left = a.length, right = b.length;
         while (first < Math.min(left, right) && a[first].equals(b[first])) ++first;
         while (left > first && right > first && a[left - 1].equals(b[right - 1])) {
@@ -480,8 +510,8 @@ final class StationDesk {
                 ++right;
             }
         }
-        return new Compared(String.join(" ", Arrays.copyOfRange(a, first, left)),
-                String.join(" ", Arrays.copyOfRange(b, first, right)));
+        return new Compared(String.join(separator, Arrays.copyOfRange(a, first, left)),
+                String.join(separator, Arrays.copyOfRange(b, first, right)));
     }
 
     private void diffTable(ScrollerView list, UIElement fixed) {
@@ -497,7 +527,8 @@ final class StationDesk {
         bar.addChild(new UIElement().layout(l -> l.flex(1)));
         action(bar, "取消预览", 56, this::cancelDiff);
         long count = diff.changes.stream().filter(c -> diff.selected.contains(c.key()) || diff.keeping(c)).count();
-        action(bar, count == 0 && ui.update != null ? "更新底图" : "应用 " + count + " 项", 69, this::applyDiff);
+        if (count > 0 || ui.update != null)
+            action(bar, count == 0 ? "更新底图" : "应用 " + count + " 项", 69, this::applyDiff);
         fixed.addChild(bar.layout(l -> l.height(18).widthPercent(100)));
         var header = line();
         header.addChild(new UIElement().layout(l -> l.width(18)));
@@ -506,9 +537,10 @@ final class StationDesk {
         cell(header, "原值", 0xffb5c7dc, 4);
         cell(header, "新值", 0xffb5c7dc, 4);
         fixed.addChild(header.layout(l -> l.height(14).widthPercent(100)));
-        for (var c : diff.changes) {
+        for (var c : review) {
             if (!filter.isEmpty() && !filter.equals(c.type().title)) continue;
             var r = line();
+            if (c.equals(focusedChange)) ui.root.modes.trackRow(r);
             DesignLayout.highlightRow(r, () -> c.equals(focusedChange));
             if (c.optional())
                 action(r, diff.selected.contains(c.key()) ? "✓" : "□", 18, () -> {
@@ -588,6 +620,7 @@ final class StationDesk {
         var rows = new ScrollerView();
         var members = new HashSet<String>();
         int size = 0;
+        boolean changed = false;
         var after = settings(next);
         for (var end : group.ends()) {
             String gate = end.gate();
@@ -596,6 +629,7 @@ final class StationDesk {
             boolean first = true;
             for (int i = 0; i < before.size(); i++) {
                 if (before.get(i).equals(after.get(i))) continue;
+                changed = true;
                 var r = line();
                 cell(r, first ? p().name(gate) : "", 0xf3f7ff, 2);
                 cell(r, before.get(i), 0xc2cbd6, 3);
@@ -616,7 +650,7 @@ final class StationDesk {
         previewRows = rows;
         groupPreview = members;
         ui.decision(group.name(), rows.layout(l -> l.height(height).widthPercent(100)), 336,
-                "应用到整组", () -> ui.edit(() -> s.configureGroup(group, next)), null);
+                "应用到整组", changed ? () -> ui.edit(() -> s.configureGroup(group, next)) : null, null);
     }
 
     private void end(String id) {
@@ -806,21 +840,23 @@ final class StationDesk {
                 if (index < 0) {
                     ui.button("纳入管辖 · " + sheet.name(), () -> ui.edit(() -> list.add(sheet.id())));
                 } else {
-                    ui.button(
-                            (index + 1) + " · " + sheet.name(),
-                            () -> ui.select(sheet.id().toString()));
+                    var controls = line();
+                    String key = sheet.id().toString();
+                    String title = (index + 1) + " · " + sheet.name();
+                    int room = ui.panelWidth(ui.inspector) - (list.size() > 1 ? 80 : 12);
+                    var name = DesignTools.control(DesignLayout.clip(title, Math.max(18, room)),
+                            key.equals(id), () -> ui.select(key)).layout(l -> l.flex(1).height(16));
+                    name.style(style -> style.tooltips(Component.literal(title)));
+                    controls.addChild(name);
                     if (index > 0)
-                        ui.button(
-                                "上移 · " + sheet.name(),
-                                () -> ui.edit(() -> Collections.swap(list, index, index - 1)));
+                        action(controls, "上移", 26, () -> ui.edit(() -> Collections.swap(list, index, index - 1)));
                     if (list.size() > 1)
-                        ui.button(
-                                "移出管辖 · " + sheet.name(),
-                                () -> ui.edit(() -> list.remove(sheet.id())));
+                        action(controls, "移出", 26, () -> ui.edit(() -> list.remove(sheet.id())));
+                    ui.row(ui.inspector, controls, 19);
                 }
             }
             ui.label("站端线路");
-            for (var e : s.ends.values())
+            for (var e : bySheet(s.ends.values(), end -> end.area()))
                 if (s.manages(e.area()))
                     ui.button(
                             p.name(e.gate()) + " · " + s.profile(e.gate()).equipment().title,
@@ -882,7 +918,7 @@ final class StationDesk {
         var before = p().conflicts(route);
         ui.edit(action);
         var after = p().conflicts(route);
-        var changes = new ArrayList<String>();
+        var changes = new ArrayList<Impact>();
         changedReasons(changes, "＋ ", after, before);
         changedReasons(changes, "− ", before, after);
         impacts = changes;
@@ -890,7 +926,7 @@ final class StationDesk {
     }
 
     private void changedReasons(
-            List<String> lines,
+            List<Impact> lines,
             String sign,
             Map<String, List<String>> now,
             Map<String, List<String>> previous) {
@@ -898,7 +934,7 @@ final class StationDesk {
                 (other, reasons) -> {
                     for (String reason : reasons)
                         if (!previous.getOrDefault(other, List.of()).contains(reason))
-                            lines.add(sign + p().name(other) + " · " + reason);
+                            lines.add(new Impact(other, sign + p().name(other) + " · " + reason));
                 });
     }
 
@@ -985,7 +1021,7 @@ final class StationDesk {
         }
         if (!impacts.isEmpty()) {
             ui.label("本次修改 · 敌对原因变化");
-            impacts.forEach(ui::label);
+            impacts.forEach(impact -> ui.routeLabel(impact.route(), impact.text()));
         }
         for (var c : s.flanks.candidates(w))
             if (!c.certain() && !r.guards().containsKey(c.point()))

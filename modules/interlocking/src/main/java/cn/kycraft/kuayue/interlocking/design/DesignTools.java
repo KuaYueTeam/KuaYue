@@ -107,10 +107,10 @@ final class DesignTools {
             if (next.flow && !next.readOnly) {
                 item("整理节点", () -> ui.flow.align());
             } else if (next.readOnly) {
-                item("另存到本机库", () -> ui.library.save(true));
+                item("另存本机副本", () -> ui.library.save(true));
             } else if (next.template) {
                 item("添加角色", () -> ui.library.role(null, 0, 0));
-                item("保存模板", () -> ui.library.save(false));
+                item(ui.library.saveLabel(), () -> ui.library.save(false));
             } else {
                 item("新建总线", ui.wiring::create);
                 item("新建组合", () -> ui.create(Kind.COMBINATION));

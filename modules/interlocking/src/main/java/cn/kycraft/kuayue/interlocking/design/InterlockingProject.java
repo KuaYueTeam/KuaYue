@@ -299,6 +299,7 @@ public final class InterlockingProject {
         var added = new LinkedHashSet<>(replacement.managedAreas);
         added.removeAll(old.managedAreas);
         if (edits.station.routes != null) {
+            DesignScope.keepNumbers(this, replacement);
             for (String area : old.managedAreas)
                 if (!replacement.managedAreas.contains(area)) DesignScope.park(this, area);
             added.removeIf(area -> DesignScope.restore(edits, area));

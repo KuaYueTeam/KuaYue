@@ -18,6 +18,10 @@ class DesignGesturesTest {
         assertEquals(new StationDesk.Compared("X", "X HT"), StationDesk.compareFields(
                 "进站 X [2,4] 440m", oldValue));
         assertEquals(new StationDesk.Compared("长岭镇", "长岭"), StationDesk.compareFields("长岭镇", "长岭"));
+        assertEquals(new StationDesk.Compared("3号岔定", "3号岔反"), StationDesk.compareFields(
+                "1号岔定、3号岔定、5号岔反 1G、2G", "1号岔定、3号岔反、5号岔反 1G、2G"));
+        assertEquals(new StationDesk.Compared("1G", "1G、2G"), StationDesk.compareFields(
+                "1G、3G", "1G、2G、3G"));
         assertEquals(new StationDesk.Compared(oldValue, oldValue), StationDesk.compareFields(oldValue, oldValue));
     }
 
@@ -70,6 +74,38 @@ class DesignGesturesTest {
         assertEquals(List.of(gate.id), result.sources);
         gate.x = 170;
         assertTrue(LogicPlacement.display(g).isEmpty());
+    }
+
+    @Test
+    void framingShowsAnAdjacentConnectedNodeButNeverChasesADistantSink() {
+        var graph = new LogicGraph();
+        var read = graph.add(READ, "X", "开", 0, 0);
+        var extra = graph.addState(read, "关");
+        var gate = graph.add(AND, "", "", 249, 0);
+        gate.sources.set(0, extra);
+        graph.add(OR, "", "", -120, 0);
+        var frame = LogicPlacement.frame(graph, read, Map.of(), 360, 220);
+        assertTrue(frame.left() <= 0);
+        assertTrue(frame.left() + frame.width() >= gate.x + LogicPlacement.width(gate));
+        assertTrue(frame.width() <= 360 * 1.26);
+        var far = Map.of(gate.id, new LogicPlacement.Point(249, 2400));
+        var jump = LogicPlacement.frame(graph, read, far, 360, 220);
+        assertEquals(360f, jump.width());
+        assertTrue(jump.top() <= 0 && jump.top() + jump.height() >= LogicPlacement.height(read));
+    }
+
+    @Test
+    void templateSiblingsLeaveRoomForConnectorsAndHonorAnExplicitDrop() {
+        var t = new CombinationTemplate();
+        for (int i = 0; i < 6; i++) {
+            var slot = LogicPlacement.roleSlot(t, 0, 0);
+            assertEquals(i < 4 ? 148 : 248, slot.y());
+            assertTrue(t.roles.values().stream().noneMatch(r ->
+                    Math.abs(slot.x() - r.x()) < 150 && Math.abs(slot.y() - r.y()) < 68));
+            t.addRole(new CombinationTemplate.Role("R" + i, "角色",
+                    cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.POINTS, "", slot.x(), slot.y()));
+        }
+        assertEquals(new LogicPlacement.Point(53, 177), LogicPlacement.roleSlot(t, 53, 177));
     }
 
     @Test

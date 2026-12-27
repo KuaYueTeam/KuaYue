@@ -331,14 +331,6 @@ final class CircuitCanvas extends UIElement {
                 if (p.definition(page) != null) ui.button("打开成员图", () -> ui.openPage(page));
             }
             ui.button(
-                    "删除节点",
-                    () ->
-                            change(
-                                    a -> {
-                                        a.removeNode(a.logic.get(n.id));
-                                        selected = 0;
-                                    }));
-            ui.button(
                     "返回电路",
                     () -> {
                         selected = 0;
@@ -346,7 +338,7 @@ final class CircuitCanvas extends UIElement {
                     });
             return true;
         }
-        ui.label("Circuit · " + title);
+        ui.label((c.bundle ? "线束 · " : "电路 · ") + title);
         if (c.bundle) {
             for (var entry : b.terminals.entrySet()) {
                 var t = entry.getValue();
@@ -402,9 +394,23 @@ final class CircuitCanvas extends UIElement {
                                                                                         right)))));
             ui.row(ui.inspector, row, 18);
         }
-        if (!c.bundle || !p.bus.parents.containsKey(owner))
-            ui.button("移除此电路", () -> ui.edit(() -> p.bus.edit(owner).circuits.remove(title)));
         return false;
+    }
+
+    // The drawing belongs to the document, not to the inspector's changing node selection.
+    boolean removable() {
+        var c = circuit();
+        return c != null && !ui.testing && !ui.readOnly()
+                && (!c.bundle || !ui.project.bus.parents.containsKey(owner));
+    }
+
+    void removeDrawing() {
+        if (!removable() || ui.root.drawing == null || ui.root.drawing.circuit != this) return;
+        String verb = circuit().bundle ? "移除线束" : "移除电路";
+        ui.confirm(ui.project.name(owner) + " · " + title, verb, () -> {
+            if (removable() && ui.root.drawing != null && ui.root.drawing.circuit == this)
+                ui.edit(() -> ui.project.bus.edit(owner).circuits.remove(title));
+        });
     }
 
     private void position(Circuit c) {
@@ -683,7 +689,10 @@ final class CircuitCanvas extends UIElement {
                 m.leaf(
                         "拔下输入",
                         () -> change(c -> c.logic.wire(0, c.logic.get(hit.node), hit.socket)));
-            m.leaf("删除节点", () -> change(c -> c.removeNode(c.logic.get(hit.node))));
+            m.leaf("删除节点", () -> change(c -> {
+                c.removeNode(c.logic.get(hit.node));
+                if (selected == hit.node) selected = 0;
+            }));
         }
         ui.browser.menu(event, m);
     }

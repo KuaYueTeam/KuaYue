@@ -80,17 +80,28 @@ final class TemplateMap extends GraphView {
             height = Math.max(height, r.y() + 72);
         }
         int root = width / 2;
+        int firstRow = t.roles.values().stream().mapToInt(Role::y).min().orElse(148);
+        int mid = 80 + Math.max(4, (firstRow - 80) / 2);
         for (var entry : t.roles.entrySet()) {
             var r = entry.getValue();
             int x = r.x() + 75, y = r.y();
-            int mid = 80 + (y - 80) / 2;
-            line(root, 80, root, mid);
-            line(root, mid, x, mid);
-            if (t.searches.contains(entry.getKey())) {
-                int dir = y > mid ? 1 : -1;
-                for (int i = 0; i < Math.abs(y - mid); i += 9)
-                    line(x, mid + dir * i, x, mid + dir * Math.min(i + 4, Math.abs(y - mid)));
-            } else line(x, mid, x, y);
+            boolean reference = t.searches.contains(entry.getKey());
+            line(root, 80, root, mid, false);
+            // Cards in a second row are still siblings. Route around an earlier card
+            // instead of implying that the connection originates in its lower edge.
+            int lane = x;
+            for (var other : t.roles.values()) {
+                if (other.y() >= y || other.y() + 68 < mid) continue;
+                if (x >= other.x() && x <= other.x() + 150)
+                    lane = x < root ? r.x() + 169 : r.x() - 19;
+            }
+            line(root, mid, lane, mid, false);
+            if (lane != x) {
+                int bend = Math.max(mid, y - 16);
+                line(lane, mid, lane, bend, reference);
+                line(lane, bend, x, bend, reference);
+                line(x, bend, x, y, reference);
+            } else line(x, mid, x, y, reference);
         }
         card(
                 SELF,
@@ -115,7 +126,20 @@ final class TemplateMap extends GraphView {
                                 r.y()));
     }
 
-    private void line(int x, int y, int x2, int y2) {
+    private void line(int x, int y, int x2, int y2, boolean reference) {
+        if (!reference) {
+            segment(x, y, x2, y2, 0xff91a9ba);
+            return;
+        }
+        int dx = Integer.signum(x2 - x), dy = Integer.signum(y2 - y);
+        int length = Math.abs(x2 - x) + Math.abs(y2 - y);
+        for (int i = 0; i < length; i += 9) {
+            int end = Math.min(i + 4, length);
+            segment(x + dx * i, y + dy * i, x + dx * end, y + dy * end, 0xffcfaaef);
+        }
+    }
+
+    private void segment(int x, int y, int x2, int y2, int color) {
         addContentChild(
                 new UIElement()
                         .layout(
@@ -125,7 +149,7 @@ final class TemplateMap extends GraphView {
                                                 .top(Math.min(y, y2))
                                                 .width(Math.abs(x2 - x) + 1)
                                                 .height(Math.abs(y2 - y) + 1))
-                        .style(s -> s.backgroundTexture(new ColorRectTexture(0xff91a9ba)))
+                        .style(s -> s.backgroundTexture(new ColorRectTexture(color)))
                         .setAllowHitTest(false));
     }
 

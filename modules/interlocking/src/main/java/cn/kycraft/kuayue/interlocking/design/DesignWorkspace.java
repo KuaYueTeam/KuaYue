@@ -44,6 +44,7 @@ final class DesignWorkspace extends Editor {
         InterlockingProject project;
         final DesignEditSession session = new DesignEditSession();
         String selected = "";
+        String removedSelection = "";
         final DesignTrial trial = new DesignTrial();
         final java.util.Deque<TrialPanel.Event> trialLog = new java.util.ArrayDeque<>();
 
@@ -313,8 +314,8 @@ final class DesignWorkspace extends Editor {
                 "工程",
                 m -> {
                     if (current != home) {
-                        if (!design.readOnly() && !TemplatePanel.DETACHED.equals(current.source)) m.leaf("保存模板", () -> design.library.save(false));
-                        m.leaf("另存到本机库", () -> design.library.save(true));
+                        if (!design.readOnly() && !TemplatePanel.DETACHED.equals(current.source)) m.leaf(design.library.saveLabel(), () -> design.library.save(false));
+                        m.leaf("另存本机副本…", () -> design.library.save(true));
                         m.leaf("返回站场", () -> openDocument(home));
                         return;
                     }
@@ -346,7 +347,7 @@ final class DesignWorkspace extends Editor {
                         return;
                     }
                     if (design.readOnly()) {
-                        m.leaf("另存到本机库", () -> design.library.save(true));
+                        m.leaf("另存本机副本…", () -> design.library.save(true));
                         return;
                     }
                     m.leaf("撤销", design::undo);
@@ -366,8 +367,6 @@ final class DesignWorkspace extends Editor {
                         return;
                     }
                     m.leaf("重命名", design::rename);
-                    if (design.project.plan.of(Kind.ROUTE).contains(design.selected))
-                        m.leaf("删除进路", design::deleteRoute);
                     m.branch(
                             "新建",
                             a -> {
@@ -382,6 +381,10 @@ final class DesignWorkspace extends Editor {
                                 a.leaf("State", () -> design.createMember(true));
                             });
                     m.leaf("查看引用", design::references);
+                    if (design.project.plan.of(Kind.ROUTE).contains(design.selected))
+                        m.leaf("删除进路…", design::deleteRoute);
+                    if (drawing != null && drawing.circuit != null && drawing.circuit.removable())
+                        m.leaf("移除 " + drawing.key.member() + "…", drawing.circuit::removeDrawing);
                     if (design.project.edits.groups.containsKey(design.selected))
                         m.leaf("移除所选对象", design::removeGroup);
                     if (design.page != null) m.leaf("恢复此页默认图", design::restore);
@@ -404,7 +407,7 @@ final class DesignWorkspace extends Editor {
                     if (design.project != null) design.wiring.menu(m);
                     if (current != home) {
                         m.leaf("添加角色", () -> design.library.role(null, 0, 0));
-                        if (!design.readOnly()) m.leaf("保存模板", () -> design.library.save(false));
+                        if (!design.readOnly()) m.leaf(design.library.saveLabel(), () -> design.library.save(false));
                     }
                     m.leaf("刷新模板库", design.library::reload);
                 });

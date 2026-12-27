@@ -584,11 +584,11 @@ final class Td5View extends UIElement {
                 }
             return;
         }
+        ui.select(id);
         if (testingLights)
             lamps.compute(
                     id,
                     (k, v) -> ((v == null ? 0 : v) + 1) % (element.role() == Role.BAND ? 5 : 3));
-        else ui.select(id);
         if (element.role() == Role.BUTTON) {
             if (element.maintained() && ui.testing && !testingLights) {
                 ui.attempt(() -> ui.trial.set(id, "按下",

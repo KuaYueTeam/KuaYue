@@ -204,7 +204,14 @@ final class ObjectBrowser {
                 });
     }
 
+    private float previousHeight;
+
     void highlight() {
+        float now = ui.tree.viewPort.getContentHeight();
+        if (now > 0 && Math.abs(previousHeight - now) >= 1) {
+            previousHeight = now;
+            if (pendingReveal.isEmpty()) pendingReveal = ui.desk.preview() ? ui.desk.focused() : ui.selected;
+        }
         var mod = ui.tree.getModularUI();
         if (active != null
                 && mod != null
@@ -222,27 +229,21 @@ final class ObjectBrowser {
             }
         }
         if (active == null || pendingReveal.isEmpty() || ui.dirtyTree) return;
-        var item = active.find(pendingReveal);
-        if (item == null) {
-            pendingReveal = "";
-            return;
-        }
-        if (item.getSizeHeight() <= 0 || ui.tree.viewPort.getContentHeight() <= 0) return;
-        pendingReveal = "";
-        var viewport = ui.tree.viewPort;
-        float span = ui.tree.getContainerHeight() - viewport.getContentHeight();
-        if (span > 0
-                && (item.getPositionY() < viewport.getContentY()
-                        || item.getPositionY() + item.getSizeHeight()
-                                > viewport.getContentY() + viewport.getContentHeight()))
-            ui.tree.verticalScroller.setValue(
-                    Math.clamp(
-                            (item.getPositionY()
-                                            - ui.tree.viewContainer.getPositionY()
-                                            - viewport.getContentHeight() / 2)
-                                    / span,
-                            0f,
-                            1f));
+        if (revealRow(ui.tree, active.find(pendingReveal))) pendingReveal = "";
+    }
+
+    // Compatible with LDLib versions before ScrollerView.scrollToChildDelayed.
+    static boolean revealRow(ScrollerView list, UIElement item) {
+        if (item == null || !list.isAncestorOf(item)) return true;
+        var viewport = list.viewPort;
+        float height = viewport.getContentHeight();
+        if (item.getSizeHeight() <= 0 || height <= 0) return false;
+        float span = list.getContainerHeight() - height;
+        if (span > 0 && (item.getPositionY() < viewport.getContentY()
+                || item.getPositionY() + item.getSizeHeight() > viewport.getContentY() + height))
+            list.verticalScroller.setValue(Math.clamp((item.getPositionY() - list.viewContainer.getPositionY()
+                    - (height - item.getSizeHeight()) / 2) / span, 0f, 1f));
+        return true;
     }
 
     private UIElement horizontal() {

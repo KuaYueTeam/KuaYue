@@ -198,7 +198,7 @@ final class TemplatePanel {
         var m =
                 TreeBuilder.Menu.start()
                         .leaf("打开模板", () -> ui.attempt(() -> open(pack, src)))
-                        .leaf("另存为本机副本…", () -> copy(pack))
+                        .leaf("另存本机副本…", () -> copy(pack))
                         .leaf(
                                 "导出到交换文件",
                                 () ->
@@ -289,7 +289,7 @@ final class TemplatePanel {
 
     private void copy(Pack pack) {
         ui.prompt(
-                "复制到本机库",
+                "另存本机副本",
                 pack.main().name + " 副本",
                 name -> {
                     if (!open(pack.duplicate(name), PERSONAL)) return;
@@ -322,6 +322,11 @@ final class TemplatePanel {
         root.documents.add(doc);
         root.openDocument(doc);
         return root.current == doc;
+    }
+
+    String saveLabel() {
+        if (DETACHED.equals(ui.root.current.source)) return "另存本机副本";
+        return PROJECT.equals(ui.root.current.source) ? "更新工程库" : "保存到本机库";
     }
 
     void save(boolean as) {
@@ -380,7 +385,7 @@ final class TemplatePanel {
                     if (t.roles.values().stream().anyMatch(r -> r.id().equals(key)))
                         throw new IllegalArgumentException("角色 ID 重复");
                     String[] role = {""};
-                    int n = t.roles.size();
+                    var slot = LogicPlacement.roleSlot(t, 0, 0);
                     ui.edit(
                             () ->
                                     role[0] =
@@ -390,8 +395,7 @@ final class TemplatePanel {
                                                             sample == null ? key : sample.name,
                                                             Kind.COMBINATION,
                                                             "",
-                                                            22 + n % 2 * 205,
-                                                            148 + n / 2 * 100),
+                                                            slot.x(), slot.y()),
                                                     sample == null
                                                             ? new CombinationInterface()
                                                             : CombinationInterface.sample(sample)));
@@ -405,7 +409,7 @@ final class TemplatePanel {
         var p = ui.project;
         if (p == null || p.edits.draft == null) return;
         if (ui.readOnly()) {
-            ui.status("请先复制到本机库");
+            ui.status("请先另存本机副本");
             return;
         }
         var t = p.edits.draft;
@@ -441,14 +445,14 @@ final class TemplatePanel {
                                                     .findFirst()
                                                     .orElseThrow()
                                             : Kind.COMBINATION;
+                            var slot = LogicPlacement.roleSlot(t, x, y);
                             var r =
                                     new Role(
                                             DesignLayout.required(id),
                                             DesignLayout.required(name),
                                             k,
                                             pack == null ? "" : pack.root(),
-                                            x == 0 ? 22 + (n % 2) * 205 : Math.max(0, x),
-                                            y == 0 ? 148 + (n / 2) * 100 : Math.max(94, y));
+                                            slot.x(), slot.y());
                             if (t.roles.values().stream().anyMatch(a -> a.id().equals(r.id())))
                                 throw new IllegalArgumentException("角色 ID 重复");
                             if (pack != null && pack.templates().containsKey(t.uuid))
@@ -481,7 +485,7 @@ final class TemplatePanel {
             var t = p.edits.draft;
             if (ui.readOnly()) {
                 ui.label("只读 · " + t.name);
-                ui.button("复制到本机库", () -> copy(CombinationTemplate.export(p)));
+                ui.button("另存本机副本", () -> copy(CombinationTemplate.export(p)));
             } else if (key.equals(SELF)) {
                 property("模板 ID", t.id, v -> t.id = v);
                 property("模板名称", t.name, v -> t.name = v);

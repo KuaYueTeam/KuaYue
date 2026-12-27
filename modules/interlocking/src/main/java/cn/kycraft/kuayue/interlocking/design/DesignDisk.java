@@ -9,6 +9,8 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 
 import java.util.UUID;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -23,6 +25,28 @@ final class DesignDisk {
     String currentFile = "";
     private String scanTitle = "";
     private long document = -1;
+
+    // Existing status messages only. These are local replies, never proof of field installation.
+    private Object outputRevision;
+    private final LinkedHashMap<Operation, String> outputs = new LinkedHashMap<>();
+
+    List<String> receipts() {
+        if (ui.root.current != ui.root.home || ui.update != null
+                || outputRevision != ui.session().revision()) return List.of();
+        return List.copyOf(outputs.values());
+    }
+
+    private void output(Operation op, Runnable transmit) {
+        var owner = ui.session();
+        var revision = owner.revision();
+        outputs.remove(op);
+        requests.send(op, owner, transmit, result -> {
+            if (owner != ui.root.home.session || owner.revision() != revision || result.message().isBlank()) return;
+            if (outputRevision != revision) outputs.clear();
+            outputRevision = revision;
+            outputs.put(op, result.message());
+        });
+    }
 
     DesignDisk(DesignLayout ui) {
         this.ui = ui;
@@ -99,8 +123,8 @@ final class DesignDisk {
                         edits.cbiScreens.keySet().removeIf(k -> !k.equals(id));
                         if (id != null && edits.cbiScreens.isEmpty())
                             throw new IllegalArgumentException("画面已变更，请重新选择");
-                        requests.send(EXPORT_CBI_SCREEN, ui.session(),
-                                () -> DesignMenu.request(ui.player, EXPORT_CBI_SCREEN, name, edits), null);
+                        output(EXPORT_CBI_SCREEN,
+                                () -> DesignMenu.request(ui.player, EXPORT_CBI_SCREEN, name, edits));
                     });
                 }).layout(l -> l.widthPercent(100).height(18).flexShrink(0)));
         choice.accept(null, "按当前测绘图重新生成");
@@ -143,7 +167,7 @@ final class DesignDisk {
         DesignModes.Mode mode;
         try { mode = DesignModes.Mode.valueOf(parts[0]); }
         catch (IllegalArgumentException invalid) { return; }
-        if (ui.root.modes.active() != mode) ui.root.modes.go(mode);
+        if (ui.root.modes.active() != mode) ui.root.modes.followHome(mode);
         String tab = parts[2];
         if (tab.equals("P") && !ui.root.panelSelected()) ui.root.openPanel();
         else if (tab.equals("S") && (ui.root.panelSelected() || ui.page != null || ui.root.drawing != null))
@@ -215,7 +239,8 @@ final class DesignDisk {
                 scanTitle = frame.scanTitle();
                 currentFile = result.name();
                 if (result.applied()) ui.applyProject(result.project());
-                else if (same) ui.refreshProject(result.project(), frame.dirty());
+                else if (same) ui.refreshProject(result.project(), frame.dirty(), delivery.request() != null
+                        && (delivery.request().operation() == UNDO || delivery.request().operation() == REDO));
                 else {
                     ui.root.releaseProjectTemplates();
                     ui.openProject(result.project(), frame.dirty());
@@ -308,6 +333,9 @@ final class DesignDisk {
                     sentRevision = owner.revision();
                     if (afterSuccess != null && owner == ui.session()) afterSuccess.run();
                 });
+            } else if (op == PRINT || op == PRINT_BLOCK_CABINET
+                    || op == EXPORT_CBI_PLAN || op == EXPORT_CBI_SCREEN) {
+                output(op, request);
             } else {
                 requests.send(op, owner, request, result -> {
                     if (result.imported() && afterSuccess != null) afterSuccess.run();

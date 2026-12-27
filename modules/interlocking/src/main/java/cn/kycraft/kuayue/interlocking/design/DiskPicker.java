@@ -74,7 +74,7 @@ final class DiskPicker {
     }
 
     void show(UIElement root) {
-        dialog.overlay.layout(l -> l.width(416));
+        dialog.overlay.layout(l -> l.widthPercent(96).maxWidth(416));
         dialog.addContent(new UIElement().layout(l -> l.widthPercent(100).height(136)
                 .flexDirection(FlexDirection.ROW).gapAll(5)).addChildren(
                 folders.layout(l -> l.width(154).heightPercent(100)),

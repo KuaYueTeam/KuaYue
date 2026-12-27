@@ -4,6 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.DesignApplication.Operation.
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
 import cn.kycraft.kuayue.client.ui.ComputerSkin;
+import cn.kycraft.kuayue.client.ui.ComputerWorkspace;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
@@ -23,6 +24,8 @@ final class DesignLayout {
     final Button backToRoute = new Button();
     final ScrollerView tree = new ScrollerView(), inspector = new ScrollerView();
     final Selector<String> dropdown = new Selector<>();
+    private static final String CHECK_PASSED = "编辑检查通过，未连接现场";
+    private Object checkedRevision;
     final Label info = new Label(), heading = new Label(), title = new Label();
     final TrialPanel trialPanel = new TrialPanel(this);
     final TemplatePanel library = new TemplatePanel(this);
@@ -65,7 +68,7 @@ final class DesignLayout {
 
     private ModularUI build() {
         var window = new EditorWindow(() -> root = new DesignWorkspace(this));
-        // Let LDLib lay out the editor and its dock targets inside the glass at native scale.
+        // Let LDLib lay out the editor and its dock targets in the same units as the survey editor.
         int rim = 8;
         var monitor = new UIElement();
         monitor.layout(
@@ -132,6 +135,15 @@ final class DesignLayout {
                 }, view -> flow.viewport(view, true));
         monitor.addChild(window);
         root.modes.shortcuts(window);
+        info.setAllowHitTest(true);
+        info.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> {
+            var replies = new ArrayList<Component>();
+            if (root.home == root.current && update == null && checkedRevision == session().revision())
+                replies.add(Component.literal(CHECK_PASSED));
+            for (var line : disk.receipts()) replies.add(Component.literal(line));
+            if (!replies.isEmpty()) e.hoverTooltips = new com.lowdragmc.lowdraglib2.gui.ui.event.HoverTooltips(
+                    replies, null, null, null);
+        });
         library.install();
         trialPanel.install();
         var nav = root.inventory;
@@ -172,9 +184,9 @@ final class DesignLayout {
         nav.addChildren(filters,
                 tree.layout(l -> l.flex(1).widthPercent(100)));
         root.addEventListener(UIEvents.TICK, e -> tick());
-        return ModularUI.of(
+        return new ComputerWorkspace(
                         UI.of(monitor, com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager.GDP),
-                        player)
+                        player, true)
                 .shouldCloseOnKeyInventory(false);
     }
 
@@ -224,9 +236,10 @@ final class DesignLayout {
                 status("工程已变化，请重新核对");
             else attempt(action);
         };
-        dialog.addButton(new Button().setText(verb, false)
-                .setOnClick(e -> invoke.accept(accept)));
-        dialog.addButton(new Button().setText("取消", false).setOnClick(e -> dialog.close()));
+        if (accept != null)
+            dialog.addButton(new Button().setText(verb, false)
+                    .setOnClick(e -> invoke.accept(accept)));
+        dialog.addButton(new Button().setText(accept == null ? "关闭" : "取消", false).setOnClick(e -> dialog.close()));
         if (save != null) dialog.addButton(DesignTools.control("保存并继续", true, () -> invoke.accept(save))
                 .layout(l -> l.width(63).height(15)));
         dialog.show(root);
@@ -325,7 +338,7 @@ final class DesignLayout {
 
     // The computer owns home history. A new snapshot of the same document must not
     // re-open the project: keep valid drawings, their cameras and the selected object.
-    void refreshProject(InterlockingProject next, boolean dirty) {
+    void refreshProject(InterlockingProject next, boolean dirty, boolean history) {
         var home = root.home;
         home.session.open(next, dirty);
         home.project = next;
@@ -339,7 +352,13 @@ final class DesignLayout {
         update = null;
         desk.reset();
         if (testing) trial.prepareAxles();
-        if (!project.objects.containsKey(selected)) select(primary());
+        if (history && project.objects.containsKey(home.removedSelection)) {
+            select(home.removedSelection);
+        } else if (!project.objects.containsKey(selected)) {
+            String lost = selected;
+            select(primary());
+            if (history) home.removedSelection = lost;
+        }
         var prior = canvas.viewport();
         canvas.reset();
         canvas.restore(prior);
@@ -384,6 +403,7 @@ final class DesignLayout {
         trials.resume();
         if (project != null) {
             browser.highlight();
+            root.modes.revealSelectedRow();
             int width = panelWidth(inspector);
             if (inspectorWidth != width && width > 80) {
                 inspectorWidth = width;
@@ -391,12 +411,13 @@ final class DesignLayout {
             }
         }
         if (dirtyTree || dirtyInspector) library.refreshMap();
-        if (dirtyTree || dirtyInspector)
-            title.setText(
-                    Component.literal(
-                            project == null ? "" : (root.current != root.home
-                                    ? root.current.source + "   /   " + project.edits.draft.name
-                                    : disk.projectName()) + (modified() ? " *" : "")));
+        if (dirtyTree || dirtyInspector) {
+            String heading = root.home.data() == null ? "" : disk.projectName() + (root.home.isModified() ? " *" : "");
+            if (project != null && root.current != root.home)
+                heading = (heading.isEmpty() ? "" : heading + "    /    ") + root.current.source
+                        + " · " + project.edits.draft.name + (modified() ? " *" : "");
+            title.setText(Component.literal(heading));
+        }
         if (dirtyTree) {
             library.refresh();
             dirtyTree = false;
@@ -450,7 +471,7 @@ final class DesignLayout {
         info.setText(Component.literal(clip(s, Math.max(180, (int) root.getSizeWidth() - 12))));
     }
 
-    private static String clip(String text, int width) {
+    static String clip(String text, int width) {
         return Minecraft.getInstance().font.plainSubstrByWidth(text, width);
     }
 
@@ -500,6 +521,18 @@ final class DesignLayout {
         if (!clip(s, panelWidth(inspector)).equals(s))
             l.style(st -> st.tooltips(Component.literal(s)));
         row(inspector, l, 14);
+    }
+
+    void routeLabel(String id, String text) {
+        var label = new Label().setText(Component.literal(clip(text, panelWidth(inspector))));
+        if (!clip(text, panelWidth(inspector)).equals(text))
+            label.style(st -> st.tooltips(Component.literal(text)));
+        label.setAllowHitTest(true);
+        label.addEventListener(UIEvents.MOUSE_ENTER, e -> hovered = id);
+        label.addEventListener(UIEvents.MOUSE_LEAVE, e -> {
+            if (hovered.equals(id)) hovered = "";
+        });
+        row(inspector, label, 14);
     }
 
     void button(String s, Runnable action) {
@@ -586,7 +619,7 @@ final class DesignLayout {
 
     private void writable() {
         if (busy()) throw new IllegalArgumentException("请先完成工作盘操作");
-        if (readOnly()) throw new IllegalArgumentException("只读模板，请另存到本机库");
+        if (readOnly()) throw new IllegalArgumentException("只读模板，请另存本机副本");
     }
 
     void edit(Runnable action) {
@@ -737,6 +770,7 @@ final class DesignLayout {
             browser.showHidden = false;
             inspector.verticalScroller.setValue(0f);
         }
+        root.current.removedSelection = "";
         selected = id;
         browser.reveal(id);
         showFiles = false;
@@ -828,7 +862,8 @@ final class DesignLayout {
         if (flow != null) flow.sync();
         report = project.check();
         dirtyInspector = true;
-        status(report.isEmpty() ? "编辑检查通过，未连接现场" : "请核对 " + report.size() + " 项");
+        if (root.home == root.current) checkedRevision = report.isEmpty() ? session().revision() : null;
+        status(report.isEmpty() ? CHECK_PASSED : "请核对 " + report.size() + " 项");
     }
 
     private void tree() {
@@ -918,6 +953,8 @@ final class DesignLayout {
                     String[] createdId = {""};
                     edit(() -> createdId[0] = project.addGroup(kind, s));
                     var created = createdId[0];
+                    if (kind == Kind.TRACKS || kind == Kind.ROUTES || kind == Kind.SIGNAL_SECTION)
+                        root.modes.go(DesignModes.Mode.STATION);
                     filter(kind);
                     select(created);
                 });
@@ -981,7 +1018,7 @@ final class DesignLayout {
 
     void deleteRoute() {
         String id = selected;
-        attempt(
+        confirm(project.name(id), "删除进路",
                 () -> {
                     String start = project.plan.ways.get(id).from();
                     edit(() -> DesignOperations.removeRoute(project, id));
