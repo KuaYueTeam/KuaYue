@@ -202,7 +202,17 @@ final class DesignDisk {
         var request = delivery.request();
         if (request != null) request.complete(result);
         if (!result.message().isEmpty()) ui.status(result.message());
-        if (result.error()) ui.panel.error("工程读写失败", result.message());
+        if (result.error()) {
+            String title = request == null ? "联锁设计" : switch (request.operation()) {
+                case PRINT, PRINT_BLOCK_CABINET -> "打印失败";
+                case EXPORT_CBI_PLAN, EXPORT_CBI_SCREEN, EXPORT_TEMPLATE -> "导出失败";
+                case STORE_TEMPLATE, DELETE_TEMPLATE, IMPORT_TEMPLATE -> "模板操作失败";
+                case IMPORT, UPDATE, APPLY, CANCEL -> "测绘图处理失败";
+                case EDIT, UNDO, REDO, UNDO_SURVEY, REDO_SURVEY -> "修改失败";
+                default -> "工程读写失败";
+            };
+            ui.panel.error(title, result.message());
+        }
         ui.dirtyTree = ui.dirtyInspector = true;
     }
 

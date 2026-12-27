@@ -41,6 +41,33 @@ final class DesignModes {
     private boolean navigating;
     private View observed;
     private String routeStart = "";
+    private final Map<Mode, Float> proportions = new EnumMap<>(Mode.class);
+    private Mode fitted;
+
+    // Keep the user's splitter positions per workspace. An explicit click on a collapsed
+    // shelf must still reveal it, including shelves moved to a different dock.
+    void layoutTools() {
+        var parent = root.bottomWindow.getParentWindow();
+        if (parent == null || parent.getSplitView() == null) return;
+        var split = parent.getSplitView();
+        if (fitted == active) return;
+        if (fitted != null) proportions.put(fitted, split.getPercentage());
+        fitted = active;
+        float defaultShare = switch (active) {
+            case PANEL -> 95;
+            case DESIGN -> 72;
+            case TEST -> 75;
+            case STATION -> 74;
+        };
+        parent.splitStyle(s -> s.percentage(proportions.getOrDefault(active, defaultShare)));
+    }
+
+    void revealShelf() {
+        var parent = root.bottomWindow.getParentWindow();
+        if (parent != null && parent.getSplitView() != null
+                && parent.getSplitView().getPercentage() > 85)
+            parent.splitStyle(s -> s.percentage(73));
+    }
 
     private record Bookmark(
             DesignWorkspace.Document doc,
@@ -67,6 +94,7 @@ final class DesignModes {
         root.resources.getViewContainer().addViews(routes, monitor).selectView(root.resources);
         routes.addChild(fixed.layout(l -> l.widthPercent(100).flexShrink(0)));
         routes.addChild(list.layout(l -> l.widthPercent(100).flex(1)));
+        root.bottomWindow.addEventListener(UIEvents.MOUSE_DOWN, e -> revealShelf(), true);
         paint();
     }
 
@@ -75,10 +103,14 @@ final class DesignModes {
         window.addEventListener(
                 UIEvents.KEY_DOWN,
                 e -> {
-                    if ((e.modifiers & GLFW.GLFW_MOD_CONTROL) == 0 && !Screen.hasControlDown())
-                        return;
                     for (var element = e.target; element != null; element = element.getParent())
-                        if (element instanceof Dialog) return;
+                        if (element instanceof Dialog || element instanceof TextField) return;
+                    if (e.keyCode == GLFW.GLFW_KEY_ESCAPE && (ui.desk.cancelTool() || ui.panel.cancelTool())) {
+                        e.hasHandler = true;
+                        e.stopPropagation();
+                        return;
+                    }
+                    if ((e.modifiers & GLFW.GLFW_MOD_CONTROL) == 0 && !Screen.hasControlDown()) return;
                     int offset =
                             switch (e.keyCode) {
                                 case GLFW.GLFW_KEY_PAGE_DOWN -> 1;
@@ -95,6 +127,10 @@ final class DesignModes {
                     }
                 },
                 true);
+    }
+
+    void showTabs(boolean show) {
+        for (var tab : tabs.values()) if (tab.isDisplayed() != show) tab.setDisplay(show);
     }
 
     Mode active() {
@@ -164,6 +200,8 @@ final class DesignModes {
     }
 
     private void mode(Mode next) {
+        ui.desk.cancelTool();
+        ui.panel.cancelTool();
         if (active == Mode.TEST && next != Mode.TEST) {
             ui.trial.leaveTrial();
         }
@@ -213,7 +251,7 @@ final class DesignModes {
                 saved = null;
                 root.openPanel();
             } else if (saved != null) {
-                saved.view.getViewContainer().selectView(saved.view);
+                root.focus(saved.view);
                 root.activateSelected();
             } else if (next == Mode.STATION) {
                 root.openDocument(root.home);
@@ -249,7 +287,7 @@ final class DesignModes {
             observed = view();
             tools();
             ui.evaluate();
-            ui.status(next == Mode.TEST ? "试算 · 道岔与灯光自动跟随，区段占用手动设置" : next.title);
+            ui.status("");
         } finally {
             navigating = false;
         }
@@ -322,20 +360,7 @@ final class DesignModes {
             if (!p.station.data.managedAreas.isEmpty() && !p.station.manages(w.area())) continue;
             var row = line();
             int fg = 0xffe3e7ef;
-            row.style(
-                    s ->
-                            s.backgroundTexture(
-                                    (g, mx, my, x, y, width, h, t) -> {
-                                        if (ui.selected.equals(w.id()) || row.isSelfOrChildHover())
-                                            g.fill(
-                                                    (int) x,
-                                                    (int) y,
-                                                    (int) (x + width),
-                                                    (int) (y + h),
-                                                    ui.selected.equals(w.id())
-                                                            ? 0xff375368
-                                                            : 0xff454450);
-                                    }));
+            DesignLayout.highlightRow(row, () -> ui.selected.equals(w.id()));
             row.addChild(
                     new Label()
                             .setText(
@@ -366,7 +391,7 @@ final class DesignModes {
             row.addEventListener(
                     UIEvents.MOUSE_DOWN,
                     e -> {
-                        if (e.button == 0) ui.select(w.id());
+                        if (e.button == 0) ui.pickObject(w.id());
                     });
             ui.row(list, row, 15);
         }

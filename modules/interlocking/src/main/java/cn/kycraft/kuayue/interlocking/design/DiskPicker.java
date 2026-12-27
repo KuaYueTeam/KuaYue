@@ -40,7 +40,9 @@ final class DiskPicker {
                 dialog.close();
                 action.accept(item);
             });
-            button.style(s -> s.tooltips(Component.literal(text)));
+            button.textStyle(s -> s.adaptiveWidth(false)
+                    .textWrap(com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap.HOVER_ROLL));
+            button.text.layout(l -> l.flex(1).minWidth(0));
             rows.addScrollViewChild(button.layout(l -> l.widthPercent(100).height(18).flexShrink(0)));
         }
         if (items.isEmpty()) rows.addScrollViewChild(new Label().setText(Component.literal("没有可选文件")));
@@ -55,7 +57,7 @@ final class DiskPicker {
 
     static void open(UIElement root, String title, List<String> index, Consumer<VolumeFile> action) {
         choose(root, title + " · 选择文件夹", directories(index,false), VolumeFile::label,
-                dir -> choose(root, dir.label(), files(index, dir), f -> VolumeFile.leaf(f.path()),
+                dir -> choose(root, title + " · " + dir.label(), files(index, dir), f -> VolumeFile.leaf(f.path()),
                         action, () -> open(root,title,index,action)), null);
     }
 

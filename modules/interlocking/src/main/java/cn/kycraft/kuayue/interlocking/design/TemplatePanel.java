@@ -180,7 +180,7 @@ final class TemplatePanel {
         var m =
                 TreeBuilder.Menu.start()
                         .leaf("打开模板", () -> ui.attempt(() -> open(pack, src)))
-                        .leaf("复制到本机库", () -> copy(pack))
+                        .leaf("另存为本机副本…", () -> copy(pack))
                         .leaf(
                                 "导出到交换文件",
                                 () ->

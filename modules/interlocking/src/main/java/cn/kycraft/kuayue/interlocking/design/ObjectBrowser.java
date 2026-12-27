@@ -41,7 +41,7 @@ final class ObjectBrowser {
                 true);
     }
 
-    private String lastHover = "";
+    private String pendingReveal = "";
     boolean folders, states, showHidden, showInputs;
 
     ObjectBrowser(DesignLayout ui) {
@@ -58,7 +58,7 @@ final class ObjectBrowser {
         expanded.add(Kind.POINTS.name());
         if (!folders) expanded.add("");
         if (ui.project != null) expanded.addAll(ui.project.edits.folders.keySet());
-        lastHover = "";
+        pendingReveal = "";
         ui.hovered = "";
         states = false;
         showInputs = false;
@@ -166,6 +166,7 @@ final class ObjectBrowser {
     }
 
     void reveal(String id) {
+        pendingReveal = id;
         if (ui.project.edits.draft != null) {
             unfold(CombinationTemplate.SELF);
             return;
@@ -189,7 +190,6 @@ final class ObjectBrowser {
     }
 
     void tree() {
-        lastHover = "";
         if (!mapHovered()) ui.hovered = "";
         active = new ObjectTree(ui, this);
         ui.tree.addScrollViewChild(active);
@@ -221,21 +221,14 @@ final class ObjectBrowser {
                 scroll.setValue(Math.clamp(scroll.getValue() + (y < 12 ? -9 : 9) / span, 0f, 1f));
             }
         }
-        if (active == null || ui.hovered.isEmpty() || !mapHovered()) {
-            lastHover = "";
-            return;
-        }
-        var item = active.find(ui.hovered);
+        if (active == null || pendingReveal.isEmpty() || ui.dirtyTree) return;
+        var item = active.find(pendingReveal);
         if (item == null) {
-            if (!lastHover.equals(ui.hovered)
-                    && ui.filter.isEmpty()
-                    && ui.project.objects.containsKey(ui.hovered)) {
-                reveal(ui.hovered);
-                ui.dirtyTree = true;
-            }
-            lastHover = ui.hovered;
+            pendingReveal = "";
             return;
         }
+        if (item.getSizeHeight() <= 0 || ui.tree.viewPort.getContentHeight() <= 0) return;
+        pendingReveal = "";
         var viewport = ui.tree.viewPort;
         float span = ui.tree.getContainerHeight() - viewport.getContentHeight();
         if (span > 0

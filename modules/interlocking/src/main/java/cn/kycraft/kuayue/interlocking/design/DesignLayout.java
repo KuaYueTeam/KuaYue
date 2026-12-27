@@ -135,7 +135,6 @@ final class DesignLayout {
         trialPanel.install();
         var nav = root.inventory;
         nav.layout(l -> l.paddingAll(3).gapAll(3));
-        desk.install(root.station);
         root.station.addChild(canvas.layout(l -> l.flex(1).widthPercent(100)));
         root.details.layout(l -> l.paddingAll(3).gapAll(3));
         backToRoute
@@ -162,11 +161,14 @@ final class DesignLayout {
         search.setTextResponder(
                 s -> {
                     filter = s.strip();
+                    tree.verticalScroller.setValue(0f);
                     dirtyTree = true;
                 });
-        nav.addChildren(
-                dropdown.layout(l -> l.widthPercent(100).height(16)),
-                search.layout(l -> l.widthPercent(100).height(16)),
+        var filters = new UIElement().layout(l -> l.widthPercent(100).height(17).gapAll(2)
+                .flexDirection(dev.vfyjxf.taffy.style.FlexDirection.ROW));
+        filters.addChildren(dropdown.layout(l -> l.width(75).height(16)),
+                search.layout(l -> l.flex(1).height(16)));
+        nav.addChildren(filters,
                 tree.layout(l -> l.flex(1).widthPercent(100)));
         root.addEventListener(UIEvents.TICK, e -> tick());
         return ModularUI.of(
@@ -221,6 +223,19 @@ final class DesignLayout {
         if (graph == null && root.current.map != null) root.current.map.center();
         else if (graph == null) canvas.reset();
         else flow.fitGraphChildren(12);
+    }
+
+    void frame() {
+        if (project == null) return;
+        if (root.panelSelected()) {
+            panel.fit();
+        } else if (flow != null && node != null) {
+            flow.locate(node);
+        } else if (root.drawing != null && root.drawing.map != null) {
+            root.drawing.map.frame(selected);
+        } else if (root.drawing == null && root.current == root.home && flow == null) {
+            canvas.frame(desk.preview() ? desk.focused() : selected);
+        } else fit();
     }
 
     void toggleTest() {
@@ -293,6 +308,8 @@ final class DesignLayout {
         report = null;
     }
 
+    private int inspectorWidth;
+
     private void tick() {
         disk.start();
         trials.drain();
@@ -301,8 +318,16 @@ final class DesignLayout {
             root.modes.follow();
         }
         disk.tick();
+        root.refreshWorkspace();
         trials.resume();
-        if (project != null) browser.highlight();
+        if (project != null) {
+            browser.highlight();
+            int width = panelWidth(inspector);
+            if (inspectorWidth != width && width > 80) {
+                inspectorWidth = width;
+                dirtyInspector = true;
+            }
+        }
         if (dirtyTree || dirtyInspector) library.refreshMap();
         if (dirtyTree || dirtyInspector)
             title.setText(
@@ -381,6 +406,14 @@ final class DesignLayout {
         } catch (IllegalArgumentException ex) {
             status(ex.getMessage());
         }
+    }
+
+    static void highlightRow(UIElement row, BooleanSupplier selected) {
+        row.style(s -> s.backgroundTexture((g, mx, my, x, y, w, h, tick) -> {
+            boolean active = selected.getAsBoolean();
+            if (active || row.isSelfOrChildHover())
+                g.fill((int)x, (int)y, (int)(x + w), (int)(y + h), active ? 0xff335f80 : 0xff454450);
+        }));
     }
 
     void row(ScrollerView list, UIElement item, int h) {
@@ -672,8 +705,19 @@ final class DesignLayout {
                         : project.name(page.owner()) + " · " + project.definition(page).name());
     }
 
+    // Tree and schedule rows use the same tool and target rules as the drawing.
+    void pickObject(String id) {
+        attempt(() -> {
+            if (!desk.pick(id, "")) select(id);
+        });
+    }
+
     void mapPick(String id) {
         if (update != null) return;
+        if (desk.active() && desk.tool() != StationDesk.Tool.ROUTE) {
+            select(id);
+            return;
+        }
         if (!start.isEmpty() && project.plan.signals.containsKey(id)) {
             var alternatives =
                     project.plan.ways.values().stream()
@@ -701,7 +745,10 @@ final class DesignLayout {
         select(id);
         if (project.plan.signals.containsKey(id)) {
             start = id;
-            if (desk.active()) desk.fromSignal();
+            if (desk.active()) {
+                desk.tool(StationDesk.Tool.ROUTE);
+                desk.fromSignal();
+            }
         }
     }
 
@@ -746,7 +793,6 @@ final class DesignLayout {
                                 panelWidth(inspector))));
         if (library.showPreview()) return;
         if (project == null) {
-            label("选择文件夹后打开工程");
             return;
         }
         if (desk.preview()) {
@@ -761,7 +807,7 @@ final class DesignLayout {
                         report = null;
                         dirtyInspector = true;
                     });
-            label(report.isEmpty() ? "未发现差异或错误" : "共 " + report.size() + " 项");
+            label(report.isEmpty() ? "编辑检查通过" : "共 " + report.size() + " 项");
             for (String line : report) {
                 do {
                     String part = clip(line, panelWidth(inspector));

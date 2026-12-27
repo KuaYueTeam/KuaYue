@@ -33,6 +33,9 @@ final class StationMap extends UIElement {
 
     private record Hit(String id, int left, int top, int right, int bottom) {}
 
+    private record Annotation(String id, Kind kind, String text, int x, int y, int color) {}
+
+    private final DrawingLabels labels = new DrawingLabels();
     private final List<Hit> hits = new ArrayList<>();
     private double minX, minZ, sx, sz;
 
@@ -75,17 +78,7 @@ final class StationMap extends UIElement {
                                     g.pose().pushPose();
                                     g.pose().translate(x, y, 0);
                                     g.fill(0, 0, W, H, 0xff101b24);
-                                    if (editor.project != null) {
-                                        map(g);
-                                    } else {
-                                        text(g, "联锁设计", W / 2 - 25, H / 2 - 18, 0xffbbdcec);
-                                        text(
-                                                g,
-                                                "导入铁路路网图，或从左侧打开站点工程",
-                                                W / 2 - 95,
-                                                H / 2 + 5,
-                                                0xff85a4ba);
-                                    }
+                                    if (editor.project != null) map(g);
                                     g.pose().popPose();
                                 }));
         addEventListener(
@@ -192,12 +185,43 @@ final class StationMap extends UIElement {
         }
     }
 
+    void frame(String id) {
+        if (editor.project == null || id == null || id.isEmpty()) return;
+        var bus = editor.project.edits.buses.get(busId);
+        if (bus != null && bus.children.containsKey(id)) id = bus.children.get(id).host;
+        var point = positions.get(id);
+        if (point != null) {
+            zoom = Math.max(zoom, 2.2f);
+            dx = (float) (W * .5 - (point.x - minX) * sx * zoom);
+            dy = (float) (H * .5 - (point.z - minZ) * sz * zoom);
+            return;
+        }
+        var ids = editor.desk.drawing().spanIds(id);
+        var xs = new DoubleSummaryStatistics();
+        var zs = new DoubleSummaryStatistics();
+        for (var span : spans()) {
+            if (!ids.contains(span.id())) continue;
+            for (var v : span.line()) {
+                xs.accept(v.x);
+                zs.accept(v.z);
+            }
+        }
+        if (xs.getCount() == 0) return;
+        zoom = (float) Math.clamp(Math.min(
+                (W - 76) / Math.max(1, (xs.getMax() - xs.getMin()) * sx),
+                (H - 64) / Math.max(1, (zs.getMax() - zs.getMin()) * sz)), .16, 6);
+        dx = (float) (W * .5 - ((xs.getMax() + xs.getMin()) * .5 - minX) * sx * zoom);
+        dy = (float) (H * .5 - ((zs.getMax() + zs.getMin()) * .5 - minZ) * sz * zoom);
+    }
+
     private void press(UIEvent e) {
-        if (editor.project == null || editor.busy()) return;
+        if (editor.project == null || editor.disk.waiting() && !editor.desk.preview()) return;
+        if (e.button == 1 && editor.desk.cancelTool()) return;
         startX = lastX = x(e);
         startY = lastY = y(e);
         down = true;
-        dragId = e.button == 0 && !editor.testing ? hit(startX, startY) : "";
+        dragId = e.button == 0 && !editor.testing && !editor.desk.picking()
+                && !editor.desk.preview() ? hit(startX, startY) : "";
         selecting = e.button == 0 && net.minecraft.client.gui.screens.Screen.hasShiftDown();
         moved = false;
     }
@@ -261,14 +285,16 @@ final class StationMap extends UIElement {
 
     private String hit(double x, double y) {
         hitSpan = "";
-        for (var h : hits.reversed())
+        boolean branch = editor.desk.choosingBranch();
+        if (!branch) for (var h : hits.reversed())
             if (x >= h.left && x <= h.right && y >= h.top && y <= h.bottom) {
                 return h.id;
             }
-        double best = 6;
+        double best = branch ? 10 : 6;
         String track = null;
         for (var s : editor.project.plan.spans.values())
-            if (!busId.isEmpty() || editor.desk.inArea(s.area()))
+            if ((!busId.isEmpty() || editor.desk.inArea(s.area()))
+                    && (!branch || editor.desk.normalBranch(s.id())))
                 for (int i = 1; i < s.line().size(); i++) {
                     var a = s.line().get(i - 1);
                     var b = s.line().get(i);
@@ -299,16 +325,23 @@ final class StationMap extends UIElement {
     private void map(GuiGraphics g) {
         var project = editor.project;
         var plan = project.plan;
-        var lit = project.spanIds(editor.hovered.isEmpty() ? editor.selected : editor.hovered);
+        String interest = editor.hovered.isEmpty() || editor.desk.picking() ? editor.selected : editor.hovered;
+        var lit = editor.desk.preview() || project.station.areas.containsKey(interest)
+                ? Set.<String>of() : project.spanIds(interest);
         hits.clear();
+        labels.start(W, H);
+        var captions = new ArrayList<Annotation>();
+        var instruments = new ArrayList<Annotation>();
         for (var s : spans()) {
             if (busId.isEmpty() && !editor.desk.inArea(s.area())) continue;
-            boolean selected = lit.contains(s.id()) || selectedDevices.contains(s.track());
+            boolean branch = editor.desk.normalBranch(s.id());
+            boolean selected = branch || lit.contains(s.id()) || selectedDevices.contains(s.track());
             boolean occupied = editor.testing && (value(s.track(), "接收有效") != LogicGraph.Value.ON
                     || value(s.track(), "占用") != LogicGraph.Value.OFF);
             for (int i = 1; i < s.line().size(); i++) {
                 var a = s.line().get(i - 1);
                 var b = s.line().get(i);
+                labels.rail(px(a), py(a), px(b), py(b));
                 line(
                         g,
                         px(a),
@@ -318,7 +351,8 @@ final class StationMap extends UIElement {
                         occupied || selected ? 3 : 1.2f,
                         occupied
                                 ? TrialPanel.RED
-                                : editor.desk.color(s.id(), selected ? 0xfff7c863 : 0xff8ca3b0));
+                                : branch ? 0xff62ebff
+                                : editor.desk.color(s.id(), selected ? 0xff6dc5ff : 0xff8ca3b0));
             }
         }
         for (var e : positions.entrySet()) {
@@ -335,11 +369,14 @@ final class StationMap extends UIElement {
                     editor.hovered.equals(id)
                             ? 0xff62ebff
                             : editor.selected.equals(id) || selectedDevices.contains(id)
-                                    ? 0xffffcf5c
+                                    ? 0xff75c9ff
                                     : plan.external.contains(id) ? 0xff9bb6c8 : 0xffcbe9ee;
             color = editor.desk.color(id, color);
+            if (dev.kind() == Kind.POINTS && editor.desk.picking() && editor.desk.acceptsPoint(id))
+                g.renderOutline(x - 5, y - 5, 11, 11, 0xff62ebff);
             if (editor.testing && (dev.kind() == Kind.SIGNAL || dev.kind() == Kind.POINTS)) {
-                instrument(g, id, dev.kind(), x, y, color);
+                instruments.add(new Annotation(id, dev.kind(), "", x, y, color));
+                hits.add(new Hit(id, x - 4, y - 4, x + 4, y + 4));
                 continue;
             }
             if (dev.kind() == Kind.SIGNAL)
@@ -367,28 +404,29 @@ final class StationMap extends UIElement {
                                 ? editor.desk.color(id, 0xff67d6ad)
                                 : color);
             hits.add(new Hit(id, x - 4, y - 4, x + 4, y + 4));
-            if (editor.testing && dev.kind() == Kind.JOINT) continue;
-            var label = owner.name(id);
-            int w = Minecraft.getInstance().font.width(label);
-            int left = Math.clamp(x - w / 2, 1, Math.max(1, W - w - 1));
-            for (int offset : new int[] {-23, 15, -36, 28, -49, 41}) {
-                int top = y + offset;
-                if (top < 1
-                        || top + 10 >= H
-                        || hits.stream()
-                                .anyMatch(
-                                        h ->
-                                                h.right >= left - 2
-                                                        && h.left <= left + w + 2
-                                                        && h.top <= top + 10
-                                                        && h.bottom >= top)) continue;
-                hits.add(new Hit(id, left, top, left + w, top + 10));
-                text(g, label, left, top, color);
-                break;
-            }
+            boolean selected = editor.selected.equals(id);
+            if (!selected && dev.kind() == Kind.JOINT
+                    && (editor.testing || !busId.isEmpty() || zoom < 1.35f)) continue;
+            if (!selected && !busId.isEmpty() && zoom < 1.25f && dev.kind() == Kind.STOCK) continue;
+            String label = owner.name(id);
+            if (dev.kind() == Kind.SIGNAL) label = signalName(label);
+            if (dev.kind() == Kind.POINTS) label = label.replace("号岔", "");
+            captions.add(new Annotation(id, dev.kind(), label, x, y, color));
         }
+        for (var h : hits) labels.reserve(h.left, h.top, h.right + 1, h.bottom + 1);
+        for (var a : instruments) instrument(g, a.id, a.kind, a.x, a.y, a.color);
+        captions.sort(Comparator.comparingInt(a -> editor.selected.equals(a.id) ? 0
+                : a.kind == Kind.SIGNAL ? 1 : a.kind == Kind.POINTS ? 2 : 3));
         var bus = project.edits.buses.get(busId);
         if (bus != null) assembly(g, bus);
+        for (var a : captions) {
+            int w = Minecraft.getInstance().font.width(a.text);
+            var slot = labels.place(a.x, a.y, w, 10, editor.selected.equals(a.id) ? 4 : 2, 2);
+            if (slot == null) continue;
+            int left = slot.left(), top = slot.top();
+            hits.add(new Hit(a.id, left, top, left + w, top + 10));
+            text(g, a.text, left, top + 1, a.color);
+        }
         if (down && selecting && moved) {
             int x = (int) Math.min(startX, lastX), y = (int) Math.min(startY, lastY);
             int w = (int) Math.abs(startX - lastX), h = (int) Math.abs(startY - lastY);
@@ -397,10 +435,17 @@ final class StationMap extends UIElement {
         }
     }
 
+    private static String signalName(String label) {
+        for (String prefix : List.of("进站-", "出站-", "通过-"))
+            if (label.startsWith(prefix)) return label.substring(prefix.length());
+        return label;
+    }
+
     private void assembly(GuiGraphics g, StationBus bus) {
         var p = editor.project;
         var font = Minecraft.getInstance().font;
         var focus = editor.hovered.isEmpty() ? editor.selected : editor.hovered;
+        if (editor.testing && zoom < 1.5f && !bus.children.containsKey(editor.selected)) return;
         Map<String, List<String>> groups = new LinkedHashMap<>();
         bus.children.forEach(
                 (id, m) -> groups.computeIfAbsent(m.site, k -> new ArrayList<>()).add(id));
@@ -409,42 +454,29 @@ final class StationMap extends UIElement {
                 (a, b) -> {
                     if (a.owner().equals(focus)) adjacent.add(b.owner());
                 });
-        for (var e : groups.entrySet()) {
+        var ordered = new ArrayList<>(groups.entrySet());
+        ordered.sort(Comparator.comparingInt(e -> e.getValue().contains(editor.selected) ? 0 : 1));
+        for (var e : ordered) {
+            if (editor.testing && zoom < 1.5f && !e.getValue().contains(editor.selected)) continue;
             var legs = p.bus.topology.legs(e.getKey());
             if (legs.isEmpty()) continue;
             p.bus.topology.orderEnd(bus, e.getKey(), e.getValue());
             var pos = legs.values().iterator().next().at();
             int x = px(pos), y = py(pos);
             int width = 0;
-            var labels = new LinkedHashMap<String, String>();
+            var names = new LinkedHashMap<String, String>();
             for (String id : e.getValue()) {
                 var i = p.edits.instances.get(id);
                 String label = i == null ? p.name(id) : p.combinations.template(i.template()).id;
-                labels.put(id, label);
+                if (label.equals("INDICATION_BREAK")) label = "光带分界";
+                names.put(id, label);
                 width += font.width(label) + 10;
             }
-            int left = Math.clamp(x - width / 2, 2, Math.max(2, W - width - 2)), top = y - 7;
-            for (int off :
-                    editor.testing
-                            ? new int[] {18, 36, -52, 54, -70, 72, -88}
-                            : new int[] {0, -22, 22, -42, 42, -62, 62, -82, 82}) {
-                int a = y + off - 7;
-                boolean free = true;
-                for (var h : hits)
-                    if (h.right > left - 2
-                            && h.left < left + width + 2
-                            && h.top < a + 16
-                            && h.bottom > a - 2) {
-                        free = false;
-                        break;
-                    }
-                if (free && a >= 0 && a + 14 <= H) {
-                    top = a;
-                    break;
-                }
-            }
-            if (top != y - 7) line(g, x, y, x, top + 7, 1, 0xff88a7bb);
-            for (var pair : labels.entrySet()) {
+            var slot = labels.place(x, y, width - 2, 15, 5, 6);
+            if (slot == null) continue;
+            int left = slot.left(), top = slot.top();
+            line(g, x, y, Math.clamp(x, left, left + width - 2), top + 7, 1, 0xff617f91);
+            for (var pair : names.entrySet()) {
                 var id = pair.getKey();
                 int w = font.width(pair.getValue()) + 8;
                 int color =
@@ -467,30 +499,6 @@ final class StationMap extends UIElement {
             if (bus.children.containsKey(editor.hovered)) attributes(g, editor.hovered);
             return;
         }
-        if (bus.children.containsKey(focus)) {
-            var m = bus.children.get(focus);
-            var b = p.bus.board(focus);
-            if (b == null) return;
-            StringBuilder s = new StringBuilder(p.name(m.host) + " · " + p.name(focus));
-            for (var leg : p.bus.topology.directions(m)) {
-                var t = b.terminals.get(m.terminal(leg));
-                s.append("   ")
-                        .append(t == null ? "?" : t.name())
-                        .append(" ")
-                        .append(editor.wiring.toward(focus, leg));
-            }
-            text(g, font.plainSubstrByWidth(s.toString(), W - 12), 6, 7, 0xff99ebff);
-            int j = 0;
-            for (var bundle : bus.bundles.entrySet())
-                text(
-                        g,
-                        font.plainSubstrByWidth(
-                                bundle.getKey() + "   " + String.join("  ", bundle.getValue()),
-                                W - 12),
-                        6,
-                        H - 14 - 12 * j++,
-                        0xffa2cee6);
-        }
     }
 
     private LogicGraph.Value value(String owner, String port) {
@@ -501,35 +509,23 @@ final class StationMap extends UIElement {
         return value(owner, port) == LogicGraph.Value.ON;
     }
 
-    private boolean free(int left, int top, int width, int height) {
-        if (top < 2 || top + height > H - 2) return false;
-        for (var h : hits)
-            if (h.right >= left - 2
-                    && h.left < left + width + 2
-                    && h.bottom >= top - 2
-                    && h.top < top + height + 2) return false;
-        return true;
-    }
-
     private void instrument(GuiGraphics g, String id, Kind kind, int x, int y, int color) {
         var p = editor.project;
         var font = Minecraft.getInstance().font;
         boolean signal = kind == Kind.SIGNAL;
         var lamps = signal ? p.lamps(id) : List.<String>of();
         String label = p.name(id);
-        if (signal) label = label.replaceFirst("^(进站|出站|通过)-", "");
+        if (signal) label = signalName(label);
         else label = label.replace("号岔", "");
         int nameWidth = font.width(label);
         int count = signal ? p.departure(id).directions() : 0;
         int width = nameWidth + 10 + (signal ? lamps.size() * 9 : 25) + (count > 0 ? 21 : 0);
-        int left = Math.clamp(x - width / 2, 2, Math.max(2, W - width - 2));
-        int top = y - 26;
-        for (int offset : new int[] {-26, -44, 10, -62, 28, 46}) {
-            if (free(left, y + offset, width, 14)) {
-                top = y + offset;
-                break;
-            }
+        var slot = labels.place(x, y, width, 14, 6, 7);
+        if (slot == null) {
+            g.renderOutline(x - 3, y - 3, 7, 7, color);
+            return;
         }
+        int left = slot.left(), top = slot.top();
         int center = left + width / 2;
         line(g, x, y, center, top + 7, 1, 0xff516579);
         g.fill(x - 2, y - 2, x + 3, y + 3, color);
@@ -623,7 +619,6 @@ final class StationMap extends UIElement {
                     }
             }
         }
-        hits.add(new Hit(id, x - 4, y - 4, x + 4, y + 4));
         hits.add(new Hit(id, left, top, left + width, top + 14));
     }
 

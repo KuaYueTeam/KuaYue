@@ -53,6 +53,19 @@ public final class StationDiff {
     private final Map<String, StationDesign.Route> reviewedRoutes = new HashMap<>();
     private final InterlockingProject next;
     private final Map<String, Fact> proposed;
+    // Earlier drawings serialized the housing breaks with Set iteration order. Only normalize
+    // that field. Lamp order, breaks at different positions and the rest of the mast still matter.
+    private static final java.util.regex.Pattern BREAKS =
+            java.util.regex.Pattern.compile("breaks=\\[([1-7](?:, [1-7])+)\\]");
+
+    static boolean sameFact(Fact before, Fact after) {
+        if (before.value.equals(after.value)) return true;
+        if (!"信号机".equals(before.field)) return false;
+        return BREAKS.matcher(before.value).replaceAll(m -> "breaks=[" +
+                Arrays.stream(m.group(1).split(", ")).sorted().collect(Collectors.joining(", ")) + "]")
+                .equals(after.value);
+    }
+
     private static final String ROUTE = "进路", PROTECT = "防护道岔";
 
     private static String name(InterlockingProject p, String id) {
@@ -287,7 +300,7 @@ public final class StationDiff {
         keys.addAll(proposed.keySet());
         for (String key : keys) {
             Fact a = old.get(key), b = proposed.get(key);
-            if (a != null && b != null && a.value.equals(b.value)) continue;
+            if (a != null && b != null && sameFact(a, b)) continue;
             Fact f = b == null ? a : b;
             String id = f.id;
             boolean route = ROUTE.equals(f.field);

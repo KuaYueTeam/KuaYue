@@ -149,15 +149,35 @@ final class Td5View extends UIElement {
         }
     }
 
-    private Button tool(String name, Runnable action) {
-        var b = new Button().setText(name, false).setOnClick(e -> ui.attempt(action));
-        b.layout(
-                l ->
-                        l.height(16)
-                                .width(Minecraft.getInstance().font.width(name) + 12)
-                                .paddingAll(1)
-                                .flexShrink(0));
-        return b;
+    String tools() {
+        return (layout == null ? "-" : "+") + (grid ? "g" : "") + (flipped ? "f" : "")
+                + (slant ? "s" : "") + (testingLights ? "l" : "") + (drawing.isEmpty() ? "" : "d");
+    }
+
+    void tools(DesignTools.Toggle add) {
+        if (layout == null) return;
+        if (!ui.testing) {
+            add.add("选取", drawing.isEmpty() && !testingLights, this::cancelTool);
+            add.add("画光带", !drawing.isEmpty(), this::pen);
+            add.add("试灯", testingLights, () -> {
+                boolean on = !testingLights;
+                cancelTool();
+                testingLights = on;
+                caption();
+            });
+        }
+        add.add("格线", grid, () -> grid = !grid);
+        add.add("对侧", flipped, () -> { flipped = !flipped; fit(); });
+        add.add("斜视", slant, () -> { slant = !slant; fit(); });
+    }
+
+    boolean cancelTool() {
+        if (!testingLights && drawing.isEmpty()) return false;
+        stopPen();
+        testingLights = false;
+        lamps.clear();
+        caption();
+        return true;
     }
 
     void install(View view) {
@@ -187,35 +207,9 @@ final class Td5View extends UIElement {
                     area = k;
                     showSheet();
                 });
-        bar.addChildren(
-                sheets,
-                tool("自动绘制", this::generate),
-                tool("生成组合图", this::assemble),
-                tool("居中", this::fit),
-                tool("格线", () -> grid = !grid),
-                tool(
-                        "对侧",
-                        () -> {
-                            flipped = !flipped;
-                            fit();
-                        }),
-                tool(
-                        "斜视",
-                        () -> {
-                            slant = !slant;
-                            fit();
-                        }),
-                tool(
-                        "试灯",
-                        () -> {
-                            testingLights = !testingLights;
-                            stopPen();
-                            lamps.clear();
-                            caption();
-                        }),
-                tool("画光带", this::pen));
-        info.layout(l -> l.widthPercent(100).height(14).paddingLeft(4));
-        view.addChildren(bar, this, info);
+        info.layout(l -> l.flex(1).height(14).paddingLeft(4).paddingTop(3));
+        bar.addChildren(sheets, info);
+        view.addChildren(bar, this);
     }
 
     private static UIElement dialogLine(String text) {
@@ -264,7 +258,7 @@ final class Td5View extends UIElement {
 
     void assemble() {
         if (ui.afterStep(this::assemble)) return;
-        if (ui.project == null || ui.root.current != ui.root.home || ui.busy() || ui.desk.preview())
+        if (ui.testing || ui.project == null || ui.root.current != ui.root.home || ui.busy() || ui.desk.preview())
             return;
         try {
             var result = Station6502.generate(ui.project, ui.library.builtins());
@@ -294,7 +288,7 @@ final class Td5View extends UIElement {
 
     void generate() {
         if (ui.afterStep(this::generate)) return;
-        if (ui.project == null || ui.root.current != ui.root.home || ui.busy() || ui.desk.preview())
+        if (ui.testing || ui.project == null || ui.root.current != ui.root.home || ui.busy() || ui.desk.preview())
             return;
         var project = ui.project;
         var panels = new LinkedHashMap<String, Td5Layout>();
@@ -377,7 +371,7 @@ final class Td5View extends UIElement {
         lastFrame = null;
         levels = Map.of();
         fit();
-        stopPen();
+        cancelTool();
         caption();
     }
 
@@ -542,7 +536,7 @@ final class Td5View extends UIElement {
                                             .replace("~", "右");
                         dialog.addContent(dialogLine(dir));
                     }
-                    dialog.addButton(tool("关闭", dialog::close));
+                    dialog.addButton(DesignTools.control("关闭", false, dialog::close));
                     dialog.show(ui.root);
                 }
             return;
@@ -589,7 +583,7 @@ final class Td5View extends UIElement {
             caption();
             return;
         }
-        testingLights = false;
+        cancelTool();
         var el = layout.elements().get(ui.selected);
         if (el != null && el.role() == Role.BAND) {
             drawing = ui.selected;

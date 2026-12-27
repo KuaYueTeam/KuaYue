@@ -4,6 +4,11 @@ import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import com.lowdragmc.lowdraglib2.editor.ui.Editor;
 import com.lowdragmc.lowdraglib2.editor.ui.View;
+import com.lowdragmc.lowdraglib2.editor.ui.ViewContainer;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
+import org.appliedenergistics.yoga.YogaEdge;
 import com.lowdragmc.lowdraglib2.editor.ui.menu.MenuTab;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.*;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
@@ -19,7 +24,12 @@ import java.util.function.Consumer;
 final class DesignWorkspace extends Editor {
     private final DesignLayout design;
     final DesignModes modes;
-    final View inventory = new View("工程目录");
+    final View palette = new View("工具");
+    final View inventory = new View("对象");
+    private final UIElement start = new UIElement();
+    private boolean showLibrary;
+    private ViewContainer documentArea;
+    private final DesignTools tools;
     final View panel = new View("6502 控制台");
     final View station = new View("站场图");
     final View details = new View("属性");
@@ -146,7 +156,7 @@ final class DesignWorkspace extends Editor {
                             current.view.getViewContainer().addView(d);
                             return d;
                         });
-        tab.getViewContainer().selectView(tab);
+        focus(tab);
         activateDrawing(tab);
         if (name.isEmpty()) design.select(owner);
     }
@@ -167,7 +177,7 @@ final class DesignWorkspace extends Editor {
     void openDocument(Document d) {
         if (design.afterStep(() -> openDocument(d))) return;
         activateDrawing(null);
-        d.view.getViewContainer().selectView(d.view);
+        focus(d.view);
         switchTo(d);
         design.activate(null);
         showTools(null);
@@ -236,36 +246,60 @@ final class DesignWorkspace extends Editor {
     DesignWorkspace(DesignLayout design) {
         this.design = design;
         design.trial = home.trial;
-        bottomWindow.getParentWindow().splitStyle(s -> s.percentage(77));
+        bottomWindow.getParentWindow().splitStyle(s -> s.percentage(73));
         bottomWindow.getLeftBottom().addViews(resources, nodes).selectView(resources);
-        rootWindow.splitStyle(s -> s.percentage(76));
-        centerWindow.getParentWindow().splitStyle(s -> s.percentage(24));
-        leftWindow.getLeftTop().addView(inventory);
-        rightWindow.getRightTop().addView(details);
+        rootWindow.splitStyle(s -> s.percentage(74));
+        centerWindow.getParentWindow().splitStyle(s -> s.percentage(16));
+        leftWindow.getLeftTop().addView(palette);
+        tools = new DesignTools(design);
+        tools.install(palette);
+        var right = rightWindow.splitStyle(s -> s.percentage(37)).splitNew(YogaEdge.TOP);
+        right.getFirst().setImmortal(true).getLeftTop().addView(inventory);
+        right.getSecond().setImmortal(true).getLeftTop().addView(details);
         centerWindow.getLeftTop().addViews(station, panel).selectView(station);
+        documentArea = station.getViewContainer();
+        mainView.addEventListener(UIEvents.MOUSE_DOWN, e -> {
+            if (e.target == null) return;
+            var pane = e.target.getFirstAncestorOfType(ViewContainer.class);
+            if (pane != null && isDocumentArea(pane)) documentArea = pane;
+        }, true);
+        start.layout(l -> l.flex(1).widthPercent(100).gapAll(4)
+                .alignItems(dev.vfyjxf.taffy.style.AlignItems.CENTER));
+        start.style(s -> s.backgroundTexture(new ColorRectTexture(0xff101b24)));
+        start.addChildren(new UIElement().layout(l -> l.flex(1)),
+                entry("从扫描件新建…", design.disk::importAtlas),
+                entry("打开工程…", design.disk::browse),
+                new UIElement().layout(l -> l.height(5)),
+                entry("组合模板库", this::browseTemplates),
+                new UIElement().layout(l -> l.flex(1)));
+        mainView.addChild(start);
         design.panel.install(panel);
         menu(
                 "工程",
                 m -> {
                     if (current != home) {
-                        m.leaf("保存模板", () -> design.library.save(false));
+                        if (!design.readOnly()) m.leaf("保存模板", () -> design.library.save(false));
                         m.leaf("另存到本机库", () -> design.library.save(true));
                         m.leaf("返回站场", () -> openDocument(home));
                         return;
                     }
                     m.leaf("从扫描件新建…", design.disk::importAtlas);
                     m.leaf("打开工程", design.disk::browse);
-                    m.leaf("导出 CBI 画面…", design.disk::exportCbiScreen);
+                    if (design.project == null) m.leaf("导出 CBI 操表画面…", design.disk::exportCbiScreen);
                     if (design.project != null) {
                         m.leaf("保存", () -> design.disk.save(false));
                         m.leaf("另存为", () -> design.disk.save(true));
+                        m.crossLine();
+                        m.leaf("导出 CBI 操表画面…", design.disk::exportCbiScreen);
                         m.leaf("导出 CBI 联锁计划…", design.disk::exportCbiPlan);
                         m.leaf("打印 64D 闭塞柜室内图纸", design.disk::printBlockCabinet);
                         m.leaf("编译并出图", design.disk::printStation);
                         m.crossLine();
                         m.leaf("对比扫描件与底图…", design.disk::update);
-                        m.leaf("自动绘制 6502 控制台", design.panel::generate);
-                        m.leaf("生成 6502 组合图", design.panel::assemble);
+                        if (!design.testing && !design.desk.preview()) {
+                            m.leaf("自动绘制 6502 控制台", design.panel::generate);
+                            m.leaf("生成 6502 组合图", design.panel::assemble);
+                        }
                         m.leaf("检查工程", design::check);
                     }
                 });
@@ -321,10 +355,10 @@ final class DesignWorkspace extends Editor {
                 "视图",
                 m -> {
                     m.leaf("站场图", () -> openDocument(home));
-                    m.leaf("组合模板库", () -> resources.getViewContainer().selectView(resources));
+                    m.leaf("组合模板库", this::browseTemplates);
                     m.leaf("图形居中", design::fit);
                     if (design.project != null) {
-
+                        m.leaf("聚焦选中", design::frame);
                         m.leaf(design.testing ? "退出试算" : "试算", design::toggleTest);
                     }
                 });
@@ -335,11 +369,13 @@ final class DesignWorkspace extends Editor {
                     if (design.project != null) design.wiring.menu(m);
                     if (current != home) {
                         m.leaf("添加角色", () -> design.library.role(null, 0, 0));
-                        m.leaf("保存模板", () -> design.library.save(false));
+                        if (!design.readOnly()) m.leaf("保存模板", () -> design.library.save(false));
                     }
                     m.leaf("刷新模板库", design.library::reload);
                 });
         modes = new DesignModes(design, this);
+        rootWindow.setDisplay(false);
+        modes.showTabs(false);
         addChild(
                 design.info
                         .layout(l -> l.height(15).paddingLeft(5).paddingTop(3))
@@ -348,6 +384,52 @@ final class DesignWorkspace extends Editor {
                                         s.backgroundTexture(
                                                 com.lowdragmc.lowdraglib2.gui.ui.styletemplate
                                                         .Sprites.RECT_SOLID)));
+    }
+
+    private Button entry(String title, Runnable action) {
+        var b = DesignTools.control(title, false, () -> design.attempt(action));
+        b.layout(l -> l.width(150).height(23));
+        return b;
+    }
+
+    void browseTemplates() {
+        showLibrary = true;
+        modes.revealShelf();
+        var container = resources.getViewContainer();
+        if (container != null) container.selectView(resources);
+    }
+
+    void showNodes() {
+        var container = nodes.getViewContainer();
+        if (container != null) container.selectView(nodes);
+    }
+
+    private boolean isDocumentArea(ViewContainer pane) {
+        if (pane.hasView(panel)) return true;
+        for (var doc : documents)
+            if (pane.hasView(doc.view)
+                    || doc.drawings.values().stream().anyMatch(pane::hasView)
+                    || doc.sheets.values().stream().anyMatch(pane::hasView)) return true;
+        return false;
+    }
+
+    void focus(View view) {
+        documentArea = view.getViewContainer();
+        documentArea.selectView(view);
+    }
+
+    void refreshWorkspace() {
+        boolean homeScreen = design.project == null && !showLibrary;
+        if (design.project != null) showLibrary = false;
+        if (start.isDisplayed() != homeScreen) {
+            rootWindow.setDisplay(!homeScreen);
+            start.setDisplay(homeScreen);
+        }
+        modes.showTabs(design.project != null);
+        if (!homeScreen) {
+            tools.refresh();
+            modes.layoutTools();
+        }
     }
 
     private void menu(String name, Consumer<TreeBuilder.Menu> body) {
@@ -369,7 +451,7 @@ final class DesignWorkspace extends Editor {
 
     void open(InterlockingProject.Page page) {
         activateDrawing(null);
-        if (page == null) current.view.getViewContainer().selectView(current.view);
+        if (page == null) focus(current.view);
         else {
             var tab = tabs.get(page);
             if (tab == null) {
@@ -377,13 +459,13 @@ final class DesignWorkspace extends Editor {
                 tabs.put(page, tab);
                 current.view.getViewContainer().addView(tab);
             }
-            tab.getViewContainer().selectView(tab);
+            focus(tab);
         }
         design.activate(tabs.get(page));
     }
 
-    private static boolean selected(View v) {
-        return v.getViewContainer() != null && v.getViewContainer().isViewSelected(v);
+    private boolean selected(View v) {
+        return documentArea != null && v != null && documentArea.isViewSelected(v);
     }
 
     boolean panelSelected() {
@@ -394,40 +476,45 @@ final class DesignWorkspace extends Editor {
         switchTo(home);
         activateDrawing(null);
         design.activate(null);
-        panel.getViewContainer().selectView(panel);
+        focus(panel);
         design.panel.refresh(false);
     }
 
     void activateSelected() {
         if (design.trials.occupied()) return;
-        for (boolean hovered : List.of(true, false))
-            for (var doc : documents) {
-                if (doc == home && selected(panel) && (!hovered || panel.isSelfOrChildHover())) {
-                    switchTo(home);
-                    activateDrawing(null);
-                    design.activate(null);
+        if (design.desk.preview()) {
+            if (!selected(station)) focus(station);
+            return;
+        }
+        if (documentArea == null || !isDocumentArea(documentArea))
+            documentArea = current.view.getViewContainer();
+        if (selected(panel)) {
+            switchTo(home);
+            activateDrawing(null);
+            design.activate(null);
+            return;
+        }
+        for (var doc : documents) {
+            if (selected(doc.view)) {
+                switchTo(doc);
+                activateDrawing(null);
+                design.activate(null);
+                return;
+            }
+            for (var d : doc.drawings.values())
+                if (selected(d)) {
+                    switchTo(doc);
+                    activateDrawing(d);
                     return;
                 }
-                if (selected(doc.view) && (!hovered || doc.view.isSelfOrChildHover())) {
+            for (var tab : doc.sheets.values())
+                if (selected(tab)) {
                     switchTo(doc);
                     activateDrawing(null);
-                    design.activate(null);
+                    design.activate(tab);
                     return;
                 }
-                for (var d : doc.drawings.values())
-                    if (selected(d) && (!hovered || d.isSelfOrChildHover())) {
-                        switchTo(doc);
-                        activateDrawing(d);
-                        return;
-                    }
-                for (var tab : doc.sheets.values())
-                    if (selected(tab) && (!hovered || tab.isSelfOrChildHover())) {
-                        switchTo(doc);
-                        activateDrawing(null);
-                        design.activate(tab);
-                        return;
-                    }
-            }
+        }
     }
 
     void refreshTabs(boolean close) {

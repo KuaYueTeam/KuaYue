@@ -106,7 +106,8 @@ public record SignalConfiguration(
 
         public Column {
             lamps = List.copyOf(lamps);
-            breaks = Set.copyOf(breaks);
+            // Housing boundaries follow the order of the lamps, including in saved survey comparisons.
+            breaks = Collections.unmodifiableSortedSet(new TreeSet<>(breaks));
             if (lamps.isEmpty() || lamps.size() > MAX_LAMPS)
                 throw new IllegalArgumentException("每柱需要 1—8 个灯位");
             for (int i : breaks)

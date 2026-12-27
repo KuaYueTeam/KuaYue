@@ -6,6 +6,7 @@ import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.*;
 import cn.kycraft.kuayue.interlocking.survey.SurveyRails.SignalKind;
 
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.*;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 
@@ -19,10 +20,23 @@ import java.util.function.*;
 /** The station drawing, table and inspector operate on the same selection. */
 final class StationDesk {
     private final DesignLayout ui;
-    private String table = "区间", pick = "", candidate = "", focus = "";
+    enum Tool {
+        SELECT("选取"), ROUTE("画进路"), NORMAL("指定定位"), PAIR("双动配对"),
+        GUARD("防护道岔"), FOLLOW("带动道岔");
+
+        final String title;
+
+        Tool(String title) {
+            this.title = title;
+        }
+    }
+
+    private Tool tool = Tool.SELECT;
+    private String table = "区间", candidate = "", focus = "";
     private List<Way> choices = List.of();
     private Set<String> highlight = Set.of();
     private StationDiff diff;
+    private StationDiff.Change focusedChange;
     private final Map<String, Integer> colors = new HashMap<>();
     private String filter = "";
     private String stock = "";
@@ -52,6 +66,7 @@ final class StationDesk {
 
     void reset() {
         diff = null;
+        focusedChange = null;
         colors.clear();
         table = p() != null && p().station.areas.isEmpty() ? "进路" : "区间";
         clearSelection();
@@ -70,7 +85,8 @@ final class StationDesk {
     }
 
     void clearSelection() {
-        stock = pick = candidate = focus = "";
+        stock = candidate = focus = "";
+        tool = Tool.SELECT;
         impacts = List.of();
         choices = List.of();
         highlight = Set.of();
@@ -81,7 +97,7 @@ final class StationDesk {
         String previous = stock;
         clearSelection();
         var p = p();
-        if (p.station.ends.containsKey(id)) table = "区间";
+        if (p.station.ends.containsKey(id) && !table.equals("信号显示")) table = "区间";
         if (p.plan.arms.containsKey(id)) {
             table = "道岔";
             var other = p.edits.paired.get(id);
@@ -123,42 +139,84 @@ final class StationDesk {
                         .layout(l -> l.width(width).height(15).paddingAll(0)));
     }
 
-    void install(UIElement station) {
-        var tools = line().layout(l -> l.widthPercent(100).height(18));
-        action(
-                tools,
-                "本站",
-                36,
-                () -> {
-                    if (p() != null && !ui.busy()) ui.select(ui.primary());
-                });
-        action(
-                tools,
-                "查看差异",
-                58,
-                () -> {
-                    if (p() != null && !ui.busy() && !preview()) open(new StationDiff(p()));
-                });
-        action(tools, "自动绘制控制盘", 80, ui.panel::generate);
-        action(tools, "生成组合图", 66, ui.panel::assemble);
-        station.addChild(tools);
+    void compare() {
+        if (!ui.busy() && !preview()) open(new StationDiff(p()));
+    }
+
+    String focused() {
+        return focus;
+    }
+
+    Tool tool() {
+        return tool;
+    }
+
+    boolean picking() {
+        return active() && tool != Tool.SELECT;
+    }
+
+    boolean cancelTool() {
+        if (tool == Tool.SELECT && choices.isEmpty()) return false;
+        clearSelection();
+        ui.start = "";
+        ui.status("");
+        refresh();
+        return true;
+    }
+
+    void tool(Tool next) {
+        if (!active() || preview() || ui.busy()) return;
+        if (next == tool) next = Tool.SELECT;
+        clearSelection();
+        ui.start = "";
+        tool = next;
+        if (tool == Tool.ROUTE) {
+            table = "进路";
+            if (p().plan.signals.containsKey(ui.selected)) ui.start = ui.selected;
+        } else if (tool == Tool.PAIR || tool == Tool.NORMAL) {
+            table = "道岔";
+        } else if (tool == Tool.GUARD || tool == Tool.FOLLOW) {
+            table = "进路";
+        }
+        ui.status("");
+        refresh();
+    }
+
+    boolean acceptsPoint(String id) {
+        if (tool == Tool.PAIR) return !id.equals(ui.selected) && !p().edits.paired.containsKey(id);
+        if (tool == Tool.NORMAL) return !choosingBranch() && p().station.flanks.forks.containsKey(id);
+        if (tool != Tool.GUARD && tool != Tool.FOLLOW) return false;
+        var w = p().plan.ways.get(ui.selected);
+        return w != null && !w.points().containsKey(id)
+                && !p().station.flanks.crossingGuards(w).contains(id);
+    }
+
+    boolean choosingBranch() {
+        return tool == Tool.NORMAL && p().station.flanks.forks.containsKey(ui.selected);
+    }
+
+    boolean normalBranch(String span) {
+        if (tool != Tool.NORMAL) return false;
+        var fork = p().station.flanks.forks.get(ui.selected);
+        return fork != null && (fork.normal().span().equals(span) || fork.reverse().span().equals(span));
     }
 
     private void cell(UIElement row, String value, int color, int flex) {
         var l = new Label().setText(Component.literal(value).withColor(color));
-        l.style(s -> s.tooltips(Component.literal(value)));
-        row.addChild(l.layout(a -> a.flex(flex)));
+        l.textStyle(s -> s.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
+        row.addChild(l.layout(a -> a.flex(flex).minWidth(0)));
     }
 
     private void row(ScrollerView list, String id, String a, String b, String c, int color) {
         var line = line();
+        DesignLayout.highlightRow(line, () -> id.equals(ui.selected));
         cell(line, a, color, 2);
         cell(line, b, 0xffd4deea, 3);
         cell(line, c, color, 3);
         line.addEventListener(
                 UIEvents.MOUSE_DOWN,
                 e -> {
-                    if (e.button == 0) ui.select(id);
+                    if (e.button == 0) ui.pickObject(id);
                 });
         line.addEventListener(UIEvents.MOUSE_ENTER, e -> ui.hovered = id);
         line.addEventListener(
@@ -173,15 +231,12 @@ final class StationDesk {
         var p = p();
         var s = p.station;
         if (diff != null) {
-            diffTable(list);
+            diffTable(list, fixed);
             return true;
         }
         var tabs = line();
         for (var name : List.of("区间", "道岔", "股道", "进路", "信号显示")) {
-            action(
-                    tabs,
-                    (table.equals(name) ? "· " : "") + name,
-                    name.length() * 11 + 18,
+            tabs.addChild(DesignTools.control(name, table.equals(name),
                     () -> {
                         table = name;
                         if (name.equals("进路") && p.plan.of(Kind.STOCK).contains(ui.selected))
@@ -189,14 +244,14 @@ final class StationDesk {
                         list.verticalScroller.setValue(0f);
                         ui.start = "";
                         ui.root.modes.refresh();
-                    });
+                    }).layout(l -> l.width(name.length() * 11 + 18).height(15)));
         }
         fixed.addChild(tabs.layout(l -> l.widthPercent(100).height(19).flexShrink(0)));
         if (table.equals("进路")) return false;
         for (var d : p.plan.devices.values()) {
             String id = d.id();
             if (!s.data.managedAreas.isEmpty() && !s.manages(d.area())) continue;
-            int fg = id.equals(ui.selected) ? 0xffffce6e : 0xffdae3ed;
+            int fg = id.equals(ui.selected) ? 0xffffffff : 0xffdae3ed;
             switch (table) {
                 case "区间" -> {
                     var end = s.ends.get(id);
@@ -288,6 +343,7 @@ final class StationDesk {
         filter = "";
         ui.status("站场差异 · " + diff.changes.size() + " 项");
         if (ui.update != null) ui.canvas.reset();
+        if (!d.changes.isEmpty()) focusChange(d.changes.getFirst());
         for (var c : d.changes) {
             String id = c.subject().id();
             colors.put(id, c.type().color);
@@ -303,103 +359,117 @@ final class StationDesk {
 
     int color(String id, int fallback) {
         if (!active()) return fallback;
+        if (diff != null) {
+            if (highlight.contains(id) || id.equals(focus)) return 0xff70ceff;
+            return colors.containsKey(id) && focus.isEmpty() ? colors.get(id) : fallback;
+        }
         if (highlight.contains(id)
                 || id.equals(focus)
                 || id.equals(p().edits.paired.get(ui.selected))) return 0xffffca57;
-        if (colors.containsKey(id)) return colors.get(id);
         if (p().plan.ways.containsKey(ui.selected)) {
             var w = p().plan.ways.get(ui.selected);
             if (w.from().equals(id)
                     || p().plan.terminal(w).equals(id)
-                    || w.points().containsKey(id)) return 0xffffca57;
+                    || w.points().containsKey(id)) return 0xff75c9ff;
         }
         if (diff == null && p().station.ends.containsKey(id) && !p().station.problem(id).isEmpty())
             return 0xffedaa4b;
         return fallback;
     }
 
-    private void diffTable(ScrollerView list) {
+    private void focusChange(StationDiff.Change change) {
+        focusedChange = change;
+        focus = change.subject().id();
+        highlight = drawing().plan.devices.containsKey(focus)
+                ? drawing().spanIds(focus) : p().spanIds(focus);
+        ui.inspector.verticalScroller.setValue(0f);
+        ui.dirtyInspector = true;
+    }
+
+    private void applyDiff() {
+        if (ui.update != null) {
+            ui.disk.applySurvey();
+            return;
+        }
+        ui.edit(diff::apply);
+        reset();
+        ui.status("站场变更已应用");
+        ui.trial.reset(p());
+        if (!p().objects.containsKey(ui.selected)) ui.select(ui.primary());
+        refresh();
+    }
+
+    private void cancelDiff() {
+        if (ui.update != null) ui.disk.cancelSurvey();
+        else {
+            reset();
+            refresh();
+        }
+    }
+
+    private void diffFilter(String kind, ScrollerView list) {
+        filter = kind;
+        list.verticalScroller.setValue(0f);
+        diff.changes.stream().filter(c -> filter.isEmpty() || filter.equals(c.type().title))
+                .findFirst().ifPresent(this::focusChange);
+        refresh();
+    }
+
+    private static String diffValue(StationDiff.Fact f) {
+        if (f == null) return "—";
+        String display = f.display();
+        String prefix = f.name() + " ";
+        return display.startsWith(prefix) ? display.substring(prefix.length()) : display;
+    }
+
+    private void diffTable(ScrollerView list, UIElement fixed) {
         var bar = line();
-        action(
-                bar,
-                "全部",
-                37,
-                () -> {
-                    filter = "";
-                    refresh();
-                });
+        bar.addChild(DesignTools.control("全部", filter.isEmpty(), () -> diffFilter("", list))
+                .layout(l -> l.width(36).height(15)));
         for (var t : StationDiff.Type.values()) {
             var count = diff.changes.stream().filter(c -> c.type() == t).count();
-            action(
-                    bar,
-                    t.title + " " + count,
-                    54,
-                    () -> {
-                        filter = t.title;
-                        refresh();
-                    });
+            if (count == 0) continue;
+            bar.addChild(DesignTools.control(t.title + " " + count, t.title.equals(filter),
+                    () -> diffFilter(t.title, list)).layout(l -> l.width(49).height(15)));
         }
-        ui.row(list, bar, 18);
+        bar.addChild(new UIElement().layout(l -> l.flex(1)));
+        action(bar, "取消预览", 56, this::cancelDiff);
+        action(bar, "应用变更", 56, this::applyDiff);
+        fixed.addChild(bar.layout(l -> l.height(18).widthPercent(100)));
+        var header = line();
+        header.addChild(new UIElement().layout(l -> l.width(18)));
+        cell(header, "变化", 0xffb5c7dc, 1);
+        cell(header, "对象", 0xffb5c7dc, 3);
+        cell(header, "原值", 0xffb5c7dc, 4);
+        cell(header, "新值", 0xffb5c7dc, 4);
+        fixed.addChild(header.layout(l -> l.height(14).widthPercent(100)));
         for (var c : diff.changes) {
             if (!filter.isEmpty() && !filter.equals(c.type().title)) continue;
             var r = line();
+            DesignLayout.highlightRow(r, () -> c.equals(focusedChange));
             if (c.optional())
-                action(
-                        r,
-                        diff.selected.contains(c.key()) ? "✓" : "□",
-                        18,
-                        () -> {
-                            if (ui.disk.waiting()) return;
-                            diff.toggle(c);
-                            ui.disk.shareChoices(diff);
-                            refresh();
-                        });
+                action(r, diff.selected.contains(c.key()) ? "✓" : "□", 18, () -> {
+                    if (ui.disk.waiting()) return;
+                    diff.toggle(c);
+                    ui.disk.shareChoices(diff);
+                    refresh();
+                });
+            else r.addChild(new UIElement().layout(l -> l.width(18)));
             cell(r, c.type().title, c.type().color, 1);
-            cell(r, c.description(), c.type().color, 7);
-            r.addEventListener(
-                    UIEvents.MOUSE_DOWN,
-                    e -> {
-                        if (e.button == 0) {
-                            focus = c.subject().id();
-                            highlight =
-                                    drawing().plan.devices.containsKey(focus)
-                                            ? drawing().spanIds(focus)
-                                            : p().spanIds(focus);
-                            ui.status(c.description());
-                            ui.dirtyInspector = true;
-                        }
-                    });
+            cell(r, c.subject().name() + " · " + c.subject().field(), 0xffe9eef5, 3);
+            cell(r, diffValue(c.before()), 0xffd2dbe4, 4);
+            cell(r, diffValue(c.after()), c.type().color, 4);
+            r.addEventListener(UIEvents.MOUSE_DOWN, e -> {
+                if (e.button == 0) focusChange(c);
+            });
             ui.row(list, r, 17);
         }
     }
 
     void diffInspector() {
-        ui.label("站场差异 · " + diff.changes.size() + " 项");
-        ui.button(
-                "应用变更",
-                () -> {
-                    if (ui.update != null) {
-                        ui.disk.applySurvey();
-                    } else {
-                        ui.edit(diff::apply);
-                        reset();
-                        ui.status("站场变更已应用");
-                        ui.trial.reset(p());
-                        if (!p().objects.containsKey(ui.selected)) ui.select(ui.primary());
-                    }
-                });
-        ui.button(
-                "取消预览",
-                () -> {
-                    if (ui.update != null) ui.disk.cancelSurvey();
-                    else {
-                        reset();
-                        refresh();
-                    }
-                });
-
+        ui.heading.setText(Component.literal("站场差异 · " + diff.changes.size() + " 项"));
         for (var c : diff.changes)
-            if (c.subject().id().equals(focus)) {
+            if (c.equals(focusedChange)) {
                 if (c.type() == StationDiff.Type.CONFLICT && c.optional())
                     ui.button(
                             diff.keeping(c) ? "保留人工 ✓" : "保留人工",
@@ -618,7 +688,7 @@ final class StationDesk {
                     ui.button(
                             p.name(e.gate()) + " · " + s.profile(e.gate()).equipment().title,
                             () -> ui.select(e.gate()));
-            ui.button("查看设计差异", () -> open(new StationDiff(p)));
+            return true;
         }
         if (!candidate.isEmpty()) {
             previewChoices();
@@ -636,29 +706,11 @@ final class StationDesk {
         }
         if (s.ends.containsKey(id)) end(id);
         if (p.plan.arms.containsKey(id)) {
-            if (s.flanks.forks.containsKey(id))
-                ui.button(
-                        pick.equals("定位") ? "取消选定位" : "图上指定定位",
-                        () -> {
-                            pick = pick.equals("定位") ? "" : "定位";
-                            refresh();
-                            ui.status(pick.isEmpty() ? "已取消" : "点选岔后的定位分支");
-                        });
             if (p.edits.paired.containsKey(id))
-                ui.button(
-                        "解除双动",
-                        () -> {
-                            ui.edit(() -> p.bus.pair(id, ""));
-                            ui.select(id);
-                        });
-            else
-                ui.button(
-                        pick.equals("配对") ? "取消配对" : "图上选择另一端",
-                        () -> {
-                            pick = pick.equals("配对") ? "" : "配对";
-                            refresh();
-                            ui.status(pick.isEmpty() ? "已取消" : "点选另一台转辙机");
-                        });
+                ui.button("解除双动", () -> {
+                    ui.edit(() -> p.bus.pair(id, ""));
+                    ui.select(id);
+                });
         }
         if (p.plan.signals.containsKey(id)) {
             ui.label("实装 · " + String.join(" ", p.lamps(id)));
@@ -793,16 +845,7 @@ final class StationDesk {
                                                             null)));
                 }
             }
-            String mode = guard ? "防护" : "带动";
-            ui.button(
-                    pick.equals(mode) ? "取消选岔" : "＋ " + mode + "道岔",
-                    () -> {
-                        pick = pick.equals(mode) ? "" : mode;
-                        ui.status(pick.isEmpty() ? "已取消" : "在站场图上点选进路外道岔");
-                        refresh();
-                    });
         }
-        if (!pick.isEmpty()) ui.label("点选进路外道岔");
         if (!impacts.isEmpty()) {
             ui.label("本次修改 · 敌对原因变化");
             impacts.forEach(ui::label);
@@ -828,10 +871,32 @@ final class StationDesk {
 
     boolean pick(String id, String span) {
         if (!active()) return false;
-        if (preview()) return true;
+        if (preview()) {
+            for (var change : diff.changes)
+                if (change.subject().id().equals(id) && (filter.isEmpty() || filter.equals(change.type().title))) {
+                    focusChange(change);
+                    break;
+                }
+            return true;
+        }
         var p = p();
-        if (pick.equals("配对")) {
-            if (!p.plan.arms.containsKey(id)) {
+        if (tool == Tool.ROUTE && choices.isEmpty()) {
+            if (p.enabledRoutes.contains(id)) ui.select(id);
+            else if (p.plan.signals.containsKey(id)) ui.mapPick(id);
+            return true;
+        }
+        if ((tool == Tool.PAIR || tool == Tool.NORMAL) && !p.plan.arms.containsKey(ui.selected)
+                || (tool == Tool.GUARD || tool == Tool.FOLLOW) && !p.enabledRoutes.contains(ui.selected)) {
+            boolean point = tool == Tool.PAIR || tool == Tool.NORMAL;
+            if (point ? p.plan.arms.containsKey(id) && acceptsPoint(id) : p.enabledRoutes.contains(id)) {
+                Tool operation = tool;
+                ui.select(id);
+                tool = operation;
+            }
+            return true;
+        }
+        if (tool == Tool.PAIR) {
+            if (!p.plan.arms.containsKey(id) || !acceptsPoint(id)) {
                 ui.status("请点选道岔");
                 return true;
             }
@@ -840,7 +905,7 @@ final class StationDesk {
             ui.status(p.name(ui.selected) + "、" + p.name(id) + " 已配对");
             return true;
         }
-        if (pick.equals("定位")) {
+        if (tool == Tool.NORMAL) {
             String point = ui.selected;
             var fork = p.station.flanks.forks.get(point);
             if (fork == null
@@ -861,7 +926,7 @@ final class StationDesk {
             ui.status(p.name(point) + " 已指定定位");
             return true;
         }
-        if (!pick.isEmpty() && p.enabledRoutes.contains(ui.selected)) {
+        if ((tool == Tool.GUARD || tool == Tool.FOLLOW) && p.enabledRoutes.contains(ui.selected)) {
             var w = p.plan.ways.get(ui.selected);
             if (!p.plan.arms.containsKey(id) || w.points().containsKey(id)) {
                 ui.status("请选择进路外道岔");
@@ -881,14 +946,14 @@ final class StationDesk {
                                     p(),
                                     ui.selected,
                                     id,
-                                    pick.equals("防护")
+                                    tool == Tool.GUARD
                                             ? DesignOperations.RoutePoints.GUARDS
                                             : DesignOperations.RoutePoints.FOLLOWERS,
                                     reverse));
             focus = id;
             highlight = approach(w, id);
-            ui.status(p.name(w.id()) + " · " + pick + " " + p.name(id) + (reverse ? " 反位" : " 定位"));
-            pick = "";
+            ui.status(p.name(w.id()) + " · " + tool.title + " " + p.name(id) + (reverse ? " 反位" : " 定位"));
+            tool = Tool.SELECT;
             refresh();
             return true;
         }
@@ -899,10 +964,10 @@ final class StationDesk {
                             .toList();
             if (hit.size() == 1) {
                 preview(hit.getFirst());
-                return true;
             }
+            return true;
         }
-        if (!span.isEmpty() && choices.isEmpty()) {
+        if (!span.isEmpty() && choices.isEmpty() && table.equals("区间")) {
             var gates =
                     p.station.ends.keySet().stream()
                             .filter(
@@ -936,7 +1001,7 @@ final class StationDesk {
     private void preview(Way w) {
         candidate = w.id();
         highlight = Set.copyOf(w.spans());
-        ui.status("点击经由位置或在右侧选择路径");
+        ui.status("");
         refresh();
     }
 

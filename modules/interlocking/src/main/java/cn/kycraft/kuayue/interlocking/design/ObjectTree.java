@@ -218,8 +218,9 @@ final class ObjectTree extends TreeList<TreeNode<ObjectTree.Entry, Void>> {
             if (isNodeExpanded(node)) collapseNode(node);
             else expandNode(node);
         } else if (item.pending()) ui.status("拖入匹配的对象，Ctrl 拖放为引用");
-        else if (p.edits.buses.containsKey(item.id)) ui.root.drawing(item.id, "");
-        else ui.select(item.id);
+        else if (p.edits.buses.containsKey(item.id) && !ui.desk.picking() && !ui.desk.preview())
+            ui.root.drawing(item.id, "");
+        else ui.pickObject(item.id);
     }
 
     UIElement role(String owner, String slot) {
