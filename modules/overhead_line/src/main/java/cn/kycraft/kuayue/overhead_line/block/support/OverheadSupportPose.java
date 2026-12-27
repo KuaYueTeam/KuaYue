@@ -21,6 +21,7 @@ public final class OverheadSupportPose {
     private static final Map<OverheadSupportType, Model> GEOMETRY = new EnumMap<>(OverheadSupportType.class);
     private record Key(OverheadSupportType type, OverheadSupportAdjustment adjustment) {}
     private record Goals(Vec3 messenger, Vec3 contact) {}
+    private record ArmBone(int arm, String base) {}
     private static final Map<Key, Goals> GOALS = new LinkedHashMap<>(32, .75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Key, Goals> eldest) { return size() > 256; }
     };
@@ -44,6 +45,8 @@ public final class OverheadSupportPose {
 
     /** Loads shipped geometry only: no texture atlas, Minecraft client or GPU allocation. */
     public static synchronized Model geometry(OverheadSupportType type) {
+        if (type == null || type.isComposite())
+            throw new IllegalArgumentException("Composite support has one geometry per arm: " + type);
         return GEOMETRY.computeIfAbsent(type, key -> {
             String path = "assets/" + key.model().getNamespace() + "/" + key.model().getPath();
             try (var stream = OverheadSupportPose.class.getClassLoader().getResourceAsStream(path)) {
@@ -55,8 +58,12 @@ public final class OverheadSupportPose {
 
     /** Standalone canonical SOUTH-facing placement at the block origin, without the block center. */
     public static Matrix4f placement(OverheadSupportAdjustment value) {
+        return placement(value, 0f);
+    }
+
+    public static Matrix4f placement(OverheadSupportAdjustment value, float lateralOffset) {
         return OverheadModelLayer.rotateY(new Matrix4f(), value.rotationY() - 90)
-                .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ())
+                .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ() + lateralOffset)
                 .mul(modelScale());
     }
 
@@ -64,14 +71,21 @@ public final class OverheadSupportPose {
      * model's local frame, so they follow both the block facing and the overall rotation instead of
      * fixed world axes. */
     public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value) {
+        return placement(stateYaw, value, 0f);
+    }
+
+    /** Per-arm placement: the fixed lateral mount offset shares the arm's local +Z axis. */
+    public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value, float lateralOffset) {
         return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f, 0, .5f),
                 -stateYaw + value.rotationY())
-                .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ())
+                .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ() + lateralOffset)
                 .mul(modelScale());
     }
 
     /** Solve at the origin, then place once; the second target inherits the solved upstream frame. */
     public static void pose(ModelInstance instance, OverheadSupportType type, OverheadSupportAdjustment value) {
+        if (type.isComposite())
+            throw new IllegalArgumentException("Composite support needs one pose per arm: " + type);
         var skeleton = instance.getSkeletonInstance();
         var rig = instance.getModel().getSkeleton().getIkRig();
         if (rig == null || rig.chains().size() != type.chainCount())
@@ -119,24 +133,59 @@ public final class OverheadSupportPose {
 
     public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustment value,
                                         BlockPos pos, int stateYaw, String bone) {
+        if (type.isComposite())
+            return anchor(type, OverheadSupportAdjustments.of(value), pos, stateYaw, bone);
+        return anchorArm(type, 0f, value, pos, stateYaw, bone);
+    }
+
+    /** Resolves a named anchor of either C/C2 hanger using that hanger's own adjustment. */
+    public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustments values,
+                                        BlockPos pos, int stateYaw, String bone) {
+        if (type == null || values == null || bone == null) return Optional.empty();
+        if (!type.isComposite())
+            return anchorArm(type, 0f, values.arm(0), pos, stateYaw, bone);
+        var parsed = parseArmBone(type, bone);
+        if (parsed == null) return Optional.empty();
+        var arm = type.arm(parsed.arm());
+        return anchorArm(arm.rigType(), arm.lateralOffset(), values.arm(parsed.arm()), pos, stateYaw, parsed.base());
+    }
+
+    private static ArmBone parseArmBone(OverheadSupportType type, String bone) {
+        int arm = 0;
+        String base = bone;
+        if (bone.endsWith(OverheadSupportType.LEFT_SUFFIX)) {
+            arm = 0;
+            base = bone.substring(0, bone.length() - OverheadSupportType.LEFT_SUFFIX.length());
+        } else if (bone.endsWith(OverheadSupportType.RIGHT_SUFFIX)) {
+            arm = 1;
+            base = bone.substring(0, bone.length() - OverheadSupportType.RIGHT_SUFFIX.length());
+        }
+        if (arm >= type.armCount() || base.isEmpty()) return null;
+        return new ArmBone(arm, base);
+    }
+
+    private static Optional<Vec3> anchorArm(OverheadSupportType rigType, float lateralOffset,
+                                            OverheadSupportAdjustment value, BlockPos pos, int stateYaw, String bone) {
         if (bone == null) return Optional.empty();
-        boolean primary = bone.equals("overheadlinewirepoint") || type.isPrimaryGoalBone(bone);
+        boolean primary = bone.equals("overheadlinewirepoint") || rigType.isPrimaryGoalBone(bone);
         boolean contact = !primary && (bone.equals("contactwirepoint") || bone.equals("electronicwire")
-                || bone.equals("electronicwire1") || bone.equals(type.secondaryGoal()));
+                || bone.equals("electronicwire1") || bone.equals(rigType.secondaryGoal()));
         if (!primary && !contact) return Optional.empty();
         Goals goals;
         synchronized (GOALS) {
-            goals = GOALS.computeIfAbsent(new Key(type, value), key -> {
-                try (var instance = ModelInstance.forSimulation(geometry(type), new Transform())) {
-                    pose(instance, type, value);
-                    return new Goals(vec(goalPosition(instance, type.primaryGoal())),
-                            vec(goalPosition(instance, type.secondaryGoal())));
+            goals = GOALS.computeIfAbsent(new Key(rigType, value), key -> {
+                try (var instance = ModelInstance.forSimulation(geometry(rigType), new Transform())) {
+                    pose(instance, rigType, value);
+                    return new Goals(vec(goalPosition(instance, rigType.primaryGoal())),
+                            vec(goalPosition(instance, rigType.secondaryGoal())));
                 }
             });
         }
         Vec3 local = primary ? goals.messenger : goals.contact;
-        var point = placement(stateYaw, value).transformPosition((float) local.x, (float) local.y, (float) local.z, new Vector3f());
+        var point = placement(stateYaw, value, lateralOffset)
+                .transformPosition((float) local.x, (float) local.y, (float) local.z, new Vector3f());
         return Optional.of(Vec3.atLowerCornerOf(pos).add(point.x, point.y, point.z));
     }
+
     private static Vec3 vec(Vector3f point) { return new Vec3(point.x, point.y, point.z); }
 }

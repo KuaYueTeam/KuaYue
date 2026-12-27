@@ -41,7 +41,7 @@ public final class OverheadSupportEditService {
         var type = OverheadSupportType.find(entity.getBlockState());
         if (type == null || !type.blockId().equals(BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()))) return;
         PacketDistributor.sendToPlayer(player, new OverheadSupportEditNetwork.Open(pos, player.level().dimension().location(),
-                type.blockId(), entity.supportAdjustment(), entity.getBlockState()));
+                type.blockId(), entity.supportAdjustments(), entity.getBlockState()));
     }
     public static void apply(ServerPlayer player, OverheadSupportEditNetwork.Apply request) {
         Prepared prepared;
@@ -50,8 +50,14 @@ public final class OverheadSupportEditService {
         String error = prepared.error();
         if (!prepared.failed()) {
             var level = player.serverLevel();
-            prepared.entity().applySupportAdjustment(request.adjustment());
-            if (!OverheadLineSync.replaceAll(level, prepared.replacements())) error = "wire_unavailable";
+            var previous = prepared.entity().supportAdjustments();
+            prepared.entity().applySupportAdjustments(request.adjustments());
+            if (!OverheadLineSync.replaceAll(level, prepared.replacements())) {
+                // Restore the committed BE snapshot atomically if the wire batch cannot be stored.
+                if (!previous.equals(prepared.entity().supportAdjustments()))
+                    prepared.entity().applySupportAdjustments(previous);
+                error = "wire_unavailable";
+            }
         }
         PacketDistributor.sendToPlayer(player, new OverheadSupportEditNetwork.Result(request.requestId(), error == null,
                 error == null ? "applied" : error));
@@ -63,7 +69,7 @@ public final class OverheadSupportEditService {
                 || !entity.getBlockState().equals(request.state())) return Prepared.rejected("changed");
         var type = OverheadSupportType.find(entity.getBlockState());
         if (type == null || !type.blockId().equals(BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()))
-                || !type.accepts(request.variant(), request.adjustment())) return Prepared.rejected("invalid_parameters");
+                || !type.accepts(request.variant(), request.adjustments())) return Prepared.rejected("invalid_parameters");
         var support = (ModelledOverheadSupportBlock) entity.getBlockState().getBlock();
         var level = player.serverLevel();
         var data = OverheadLineSavedData.STORAGE.get(level.dimension());
@@ -73,7 +79,7 @@ public final class OverheadSupportEditService {
                 .toList();
         var outcome = OverheadLineRecalculator.recalculate(links, request.pos(),
                 endpoint -> OverheadLineAnchors.resolveEdited(support, request.pos(), entity.getBlockState(),
-                        endpoint, request.adjustment()),
+                        endpoint, request.adjustments()),
                 endpoint -> OverheadLineAnchors.resolveServer(level, endpoint));
         if (outcome.failed()) return Prepared.rejected(outcome.error());
         return new Prepared(null, entity, outcome.replacements());

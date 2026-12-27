@@ -3,6 +3,8 @@ package cn.kycraft.kuayue.overhead_line.wire;
 import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustments;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
@@ -38,10 +40,22 @@ public final class OverheadLineAnchors {
     /** Ordered, physical slots only. Aliases are never enumerated as additional attachment points. */
     public static List<OverheadLineEndpoint> installationCandidates(Level level, BlockPos pos,
                                                                    OverheadLineWireKind kind) {
+        return installationCandidates(level, pos, kind, null);
+    }
+
+    /**
+     * Composite C/C2 supports expose one anchor per hanger; candidates are ordered nearest the
+     * player's eye first so the first clicked hanger matches the 1.0 flavour.
+     */
+    public static List<OverheadLineEndpoint> installationCandidates(Level level, BlockPos pos,
+                                                                   OverheadLineWireKind kind,
+                                                                   @Nullable Vec3 eye) {
         var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
         if (chunk == null) return List.of();
         var state = chunk.getBlockState(pos);
         if (!WireCompatibility.accepts(state, kind)) return List.of();
+        var type = OverheadSupportType.find(state);
+        if (type != null && type.isComposite()) return compositeCandidates(level, state, pos, kind, eye);
         var candidates = new ArrayList<OverheadLineEndpoint>(2);
         var first = forInstallation(level, pos, kind);
         if (kind == OverheadLineWireKind.ELECTRONIC_WIRE && !exclusiveElectronicSlots(state)) {
@@ -59,6 +73,57 @@ public final class OverheadLineAnchors {
             }
         }
         return List.copyOf(candidates);
+    }
+
+    private static List<OverheadLineEndpoint> compositeCandidates(Level level, BlockState state, BlockPos pos,
+                                                                  OverheadLineWireKind kind, @Nullable Vec3 eye) {
+        var type = OverheadSupportType.find(state);
+        if (type == null || !type.isComposite()) return List.of();
+        String base = kind == OverheadLineWireKind.OVERHEAD_LINE_WIRE ? MESSENGER_BONE : CONTACT_BONE;
+        var candidates = new ArrayList<OverheadLineEndpoint>(type.armCount());
+        var points = new ArrayList<Vec3>(type.armCount());
+        for (int arm = 0; arm < type.armCount(); arm++) {
+            var endpoint = new OverheadLineEndpoint(level.dimension(), pos,
+                    OverheadSupportType.armBone(base, arm), null);
+            var resolved = resolve(level, state, endpoint, kind);
+            if (resolved == null) continue;
+            candidates.add(endpoint);
+            points.add(resolved.primary());
+        }
+        return orderByEye(candidates, points, eye);
+    }
+
+    /** Stable nearest-first ordering; ties and a missing eye preserve the declared arm order. */
+    static List<OverheadLineEndpoint> orderByEye(List<OverheadLineEndpoint> candidates,
+                                                  List<Vec3> anchorPoints, @Nullable Vec3 eye) {
+        if (candidates.size() != anchorPoints.size())
+            throw new IllegalArgumentException("Candidate and anchor point counts must match");
+        if (eye == null || candidates.size() < 2) return List.copyOf(candidates);
+        var order = new ArrayList<Integer>(candidates.size());
+        for (int i = 0; i < candidates.size(); i++) order.add(i);
+        order.sort((a, b) -> {
+            int compared = Double.compare(anchorPoints.get(a).distanceToSqr(eye),
+                    anchorPoints.get(b).distanceToSqr(eye));
+            return compared != 0 ? compared : Integer.compare(a, b);
+        });
+        return order.stream().map(candidates::get).toList();
+    }
+
+    /**
+     * Keeps a first-click selected hanger on the second click while it is still a valid free
+     * candidate; otherwise falls back to the first free candidate in the supplied order.
+     */
+    public static OverheadLineEndpoint retainOrAvailable(@Nullable OverheadLineEndpoint selected,
+                                                          List<OverheadLineEndpoint> candidates,
+                                                          OverheadLineWireKind kind,
+                                                          OverheadLineSavedData data,
+                                                          boolean exclusive) {
+        if (candidates.isEmpty()) throw new IllegalArgumentException("No installation candidates");
+        OverheadLineEndpoint chosen = selected != null && candidates.contains(selected) ? selected : null;
+        if (chosen != null && (!exclusive || !data.isAnchorOccupied(chosen, kind))) return chosen;
+        var available = firstAvailable(candidates, kind, data, exclusive);
+        if (available != null) return available;
+        return chosen != null ? chosen : candidates.getFirst();
     }
 
     /** The declared policy survives a missing/broken marker instead of silently allowing overlaps. */
@@ -125,6 +190,14 @@ public final class OverheadLineAnchors {
     public static @Nullable Resolved resolveEdited(ModelledOverheadSupportBlock support, BlockPos pos,
                                                    BlockState state, OverheadLineEndpoint endpoint,
                                                    OverheadSupportAdjustment adjustment) {
+        return resolveEdited(support, pos, state, endpoint,
+                new OverheadSupportAdjustments(adjustment, OverheadSupportAdjustment.ZERO));
+    }
+
+    /** Resolves one edited hanger by its named arm; other hangers use the other adjustment. */
+    public static @Nullable Resolved resolveEdited(ModelledOverheadSupportBlock support, BlockPos pos,
+                                                   BlockState state, OverheadLineEndpoint endpoint,
+                                                   OverheadSupportAdjustments adjustment) {
         if (!endpoint.named()) return null;
         if (contactOnly(state, endpoint)) {
             return support.resolveEditedAnchor(pos, state, endpoint.contactBone(), adjustment)

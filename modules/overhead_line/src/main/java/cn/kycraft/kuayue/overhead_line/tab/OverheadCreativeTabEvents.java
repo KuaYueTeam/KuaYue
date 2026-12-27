@@ -29,6 +29,8 @@ public final class OverheadCreativeTabEvents {
             "electronic_wire",
             "overhead_line_support_a1",
             "overhead_line_support_a2",
+            "overhead_line_support_c",
+            "overhead_line_support_c2",
             "overhead_line_support_b",
             "overhead_line_support_b2",
             "overhead_line_end_weight",

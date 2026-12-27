@@ -10,6 +10,7 @@ import cn.kycraft.kuayue.overhead_line.network.HangerEditService;
 import cn.kycraft.kuayue.overhead_line.network.OverheadSupportEditService;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustments;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.InteractionResult;
@@ -176,16 +177,23 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     /** Resolves an exact native bone name using the registered pose and block state. */
     public Optional<Vec3> resolveBoneAnchor(BlockPos pos, BlockState state, String boneName) {
         if (OverheadSupportType.find(state) != null)
-            return resolveEditedAnchor(pos, state, boneName, OverheadSupportAdjustment.ZERO);
+            return resolveEditedAnchor(pos, state, boneName, OverheadSupportAdjustments.ZERO);
         return resolveBoneAnchor(pos, state, boneName, OverheadModelPose.Adjustment.IDENTITY);
     }
 
     /** Uses the same root and editable bone deformation as the world model and the GUI. */
     public Optional<Vec3> resolveBoneAnchor(BlockGetter level, BlockPos pos, BlockState state, String boneName) {
+        var supportType = OverheadSupportType.find(state);
+        if (supportType != null) {
+            var adjustments = OverheadSupportAdjustments.ZERO;
+            if (level != null && level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity
+                    && !entity.isRemoved() && entity.getBlockState().is(this)) {
+                adjustments = entity.supportAdjustments();
+            }
+            return resolveEditedAnchor(pos, state, boneName, adjustments);
+        }
         if (level != null && level.getBlockEntity(pos) instanceof OverheadModelBlockEntity entity
                 && !entity.isRemoved() && entity.getBlockState().is(this)) {
-            if (OverheadSupportType.find(state) != null)
-                return resolveEditedAnchor(pos, state, boneName, entity.supportAdjustment());
             if (entity.weight() != null) {
                 return OverheadModelBoneOrigins.origin(model, boneName)
                         .map(point -> entity.weight().outletPoint(point))
@@ -198,8 +206,15 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     public Optional<Vec3> resolveEditedAnchor(BlockPos pos, BlockState state, String bone,
                                                OverheadSupportAdjustment adjustment) {
+        return resolveEditedAnchor(pos, state, bone,
+                new OverheadSupportAdjustments(adjustment, OverheadSupportAdjustment.ZERO));
+    }
+
+    public Optional<Vec3> resolveEditedAnchor(BlockPos pos, BlockState state, String bone,
+                                               OverheadSupportAdjustments adjustments) {
         var type = OverheadSupportType.find(state);
-        return type == null ? Optional.empty() : OverheadSupportPose.anchor(type, adjustment, pos, modelYaw(state), bone);
+        return type == null ? Optional.empty()
+                : OverheadSupportPose.anchor(type, adjustments, pos, modelYaw(state), bone);
     }
 
     @Override
@@ -213,7 +228,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     public Optional<Vec3> resolveEditedAnchor(BlockPos pos, BlockState state, String boneName,
                                              OverheadModelPose.Adjustment root, HangerAdjustment edit) {
         if (OverheadSupportType.find(state) != null)
-            return resolveEditedAnchor(pos, state, boneName, OverheadSupportAdjustment.ZERO);
+            return resolveEditedAnchor(pos, state, boneName, OverheadSupportAdjustments.ZERO);
         var effective = new OverheadModelPose.Adjustment(root.translation().add(0, edit.lift(), 0),
                 root.yawDegrees(), root.scale());
         HangerRig rig = HangerRig.forModel(model);

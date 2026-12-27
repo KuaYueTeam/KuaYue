@@ -56,7 +56,8 @@ public abstract class Allwires extends Item {
         if (!canInstall(used)) return InteractionResult.FAIL;
 
         if (level instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player) {
-            var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind);
+            var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind,
+                    player.getEyePosition());
             if (candidates.isEmpty()) {
                 showMessage(player, "missing_anchor");
                 return InteractionResult.FAIL;
@@ -93,26 +94,28 @@ public abstract class Allwires extends Item {
             return;
         }
 
-        var firstCandidates = OverheadLineAnchors.installationCandidates(level, first.blockPos(), kind);
+        var firstCandidates = OverheadLineAnchors.installationCandidates(level, first.blockPos(), kind,
+                player.getEyePosition());
         if (firstCandidates.isEmpty()) {
             firstSelections.remove(player);
             showMessage(player, "first_invalid");
             return;
         }
-        var currentCandidates = OverheadLineAnchors.installationCandidates(level, current.blockPos(), kind);
+        var currentCandidates = OverheadLineAnchors.installationCandidates(level, current.blockPos(), kind,
+                player.getEyePosition());
         if (currentCandidates.isEmpty()) {
             showMessage(player, "missing_anchor");
             return;
         }
         boolean electronic = kind == OverheadLineWireKind.ELECTRONIC_WIRE;
-        var availableFirst = OverheadLineAnchors.firstAvailable(firstCandidates, kind, data,
-                electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, first.blockPos()));
-        var availableCurrent = OverheadLineAnchors.firstAvailable(currentCandidates, kind, data,
-                electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos()));
-        // When all slots are occupied, let the authoritative add below return the normal
-        // duplicate/capacity outcome; do not consume items or change existing connections.
-        first = availableFirst != null ? availableFirst : firstCandidates.getFirst();
-        current = availableCurrent != null ? availableCurrent : currentCandidates.getFirst();
+        boolean firstExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, first.blockPos());
+        boolean currentExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos());
+        // Keep the hanger chosen by the first click on a composite support while that exact arm
+        // remains a free candidate; otherwise fall back to the nearest available candidate. When
+        // all slots are occupied, let the authoritative add below return the normal duplicate or
+        // capacity outcome without consuming items or changing existing connections.
+        first = OverheadLineAnchors.retainOrAvailable(first, firstCandidates, kind, data, firstExclusive);
+        current = OverheadLineAnchors.retainOrAvailable(current, currentCandidates, kind, data, currentExclusive);
         var firstSupport = OverheadLineAnchors.resolveLoaded(level, first, kind);
         var currentSupport = OverheadLineAnchors.resolveLoaded(level, current, kind);
         if (firstSupport == null || currentSupport == null) return;

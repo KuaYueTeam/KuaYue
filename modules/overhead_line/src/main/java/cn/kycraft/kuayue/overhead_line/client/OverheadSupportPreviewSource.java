@@ -4,9 +4,10 @@ import cn.kycraft.lattice.rendering.models.mc.api.McModelAssemblies;
 import cn.kycraft.kuayue.overhead_line.block.decorating.OverheadPillarBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelLayer;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
-import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustments;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.lattice.rendering.models.mc.backend.UmlPreviewSource;
 import cn.kycraft.lattice.rendering.models.mc.dynamic.fsm.LatticeModelPipelines;
@@ -47,22 +48,33 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     static final ModelBounds PILLAR_BOUNDS = new ModelBounds(-.5, 0, .5, .5, 2, 1.5);
     private final OverheadSupportType type;
     private final int stateYaw;
-    private final UmlPreviewSource source;
+    private final int armFilter;
+    private final ArmLayer[] arms;
     private final List<PillarLayer> pillarLayers;
     private final ModelBounds pillarBounds;
     private final Map<ResourceLocation, UmlPreviewSource> pillarSources = new LinkedHashMap<>();
+    private volatile boolean renderPillars = true;
     public OverheadSupportPreviewSource() { this(OverheadSupportType.A1); }
     public OverheadSupportPreviewSource(OverheadSupportType type) {
-        this(type, null);
+        this(type, null, -1);
     }
     public OverheadSupportPreviewSource(OverheadSupportType type, BlockState state) {
+        this(type, state, -1);
+    }
+    /** For composite C/C2 previews: render only one hanger arm while keeping the shared framing. */
+    public OverheadSupportPreviewSource(OverheadSupportType type, BlockState state, int armFilter) {
         this.type = type;
+        if (type.isComposite() && (armFilter < -1 || armFilter >= type.armCount()))
+            throw new IllegalArgumentException("Unknown preview hanger " + armFilter);
+        this.armFilter = type.isComposite() ? armFilter : -1;
         // The standalone demo uses SOUTH; a placed support must use its actual block heading.
         this.stateYaw = state == null ? 90 : ((ModelledOverheadSupportBlock) state.getBlock()).modelYaw(state);
-        source = new UmlPreviewSource(() -> {
-            var publication = LatticeModelPipelines.publishedSource(new McModelAssemblies.Reference(type.model(), null));
-            return publication == null ? null : publication.pipeline().getModel(publication.key());
-        });
+        armCountCheck(type);
+        arms = new ArmLayer[type.armCount()];
+        for (int index = 0; index < arms.length; index++) {
+            var arm = type.arm(index);
+            arms[index] = new ArmLayer(type, index, arm.rigType(), arm.lateralOffset(), stateYaw);
+        }
         pillarLayers = pillarLayers(stateYaw);
         pillarBounds = pillarBoundsOf(pillarLayers);
         for (var layer : pillarLayers) {
@@ -71,6 +83,11 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
                 return publication == null ? null : publication.pipeline().getModel(publication.key());
             }));
         }
+    }
+
+    private static void armCountCheck(OverheadSupportType type) {
+        if (type.armCount() < 1 || type.armCount() > 2)
+            throw new IllegalStateException("Unsupported arm count for " + type);
     }
 
     /** The canonical SOUTH-facing reference layout. */
@@ -162,23 +179,69 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     }
     private final AABBOutline messenger = glueBox();
     private final AABBOutline contact = glueBox();
-    private final float[] values = new float[8];
-    private ModelInstance posedInstance;
     private ModelBounds framing;
-    private boolean dirty = true;
-    private boolean logged;
     private boolean closed;
 
+    private static final class ArmLayer {
+        final int index;
+        final OverheadSupportType rigType;
+        final float lateralOffset;
+        final UmlPreviewSource source;
+        OverheadSupportAdjustment value = OverheadSupportAdjustment.ZERO;
+        ModelInstance posedInstance;
+        boolean dirty = true;
+        boolean logged;
+
+        ArmLayer(OverheadSupportType owner, int index, OverheadSupportType rigType, float lateralOffset, int stateYaw) {
+            this.index = index;
+            this.rigType = rigType;
+            this.lateralOffset = lateralOffset;
+            source = new UmlPreviewSource(() -> {
+                var publication = LatticeModelPipelines.publishedSource(
+                        new McModelAssemblies.Reference(rigType.model(), null));
+                return publication == null ? null : publication.pipeline().getModel(publication.key());
+            });
+        }
+    }
+
     public void setValues(float[] next) {
-        if (next.length != values.length) throw new IllegalArgumentException("Expected eight support controls");
+        if (next.length != 8) throw new IllegalArgumentException("Expected eight support controls");
         for (float value : next) if (!Float.isFinite(value)) throw new IllegalArgumentException("Non-finite control");
-        for (int i = 0; i < 4; i++) if (values[i] != next[i]) dirty = true;
-        System.arraycopy(next, 0, values, 0, values.length);
+        int target = type.isComposite() && armFilter >= 0 ? armFilter : 0;
+        setArmValues(target, next);
+    }
+
+    /** Sets both hanger drafts; single-arm supports use arm 0 only. */
+    public void setAdjustments(OverheadSupportAdjustments next) {
+        if (next == null) throw new IllegalArgumentException("Missing support adjustments");
+        setArmAdjustment(0, next.arm0());
+        if (type.isComposite()) setArmAdjustment(1, next.arm1());
+    }
+
+    public void setArmValues(int arm, float[] next) {
+        if (next.length != 8) throw new IllegalArgumentException("Expected eight support controls");
+        for (float value : next) if (!Float.isFinite(value)) throw new IllegalArgumentException("Non-finite control");
+        if (arm < 0 || arm >= arms.length) throw new IllegalArgumentException("Unknown hanger " + arm);
+        setArmAdjustment(arm, OverheadSupportAdjustment.of(next));
+    }
+
+    private void setArmAdjustment(int arm, OverheadSupportAdjustment next) {
+        if (arm < 0 || arm >= arms.length) throw new IllegalArgumentException("Unknown hanger " + arm);
+        var layer = arms[arm];
+        if (!layer.value.equals(next)) {
+            layer.value = next;
+            layer.dirty = true;
+        }
+    }
+
+    /** For composite previews, controls whether the fixed reference pillars belong to this frame. */
+    public void setRenderPillars(boolean value) {
+        renderPillars = value;
     }
 
     /** Standalone SOUTH-facing placement; actual edits use the target block's heading below. */
     static Matrix4f placement(float[] values) { return placement(90, values); }
-    private static Matrix4f placement(int stateYaw, float[] values) {
+    static Matrix4f placement(int stateYaw, float[] values) {
         // Reuse the world's T(center) * Ry(-stateYaw + editYaw) * T(offsetXYZ + baseX) * S, removing
         // only its block center. Offsets and the base X preset stay in the model's local frame.
         return new Matrix4f().translation(-.5f, 0, -.5f)
@@ -188,75 +251,120 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     static Vector3f goalPosition(ModelInstance instance, String name) { return OverheadSupportPose.goalPosition(instance, name); }
 
     /** The same root used by the snapshot, exposed without requiring a GPU render. */
-    Matrix4f previewPlacement() { return placement(stateYaw, values); }
+    Matrix4f previewPlacement() { return armPlacement(type.isComposite() && armFilter >= 0 ? armFilter : 0); }
+
+    /** Model-local placement of one hanger arm including its fixed lateral mount offset. */
+    Matrix4f armPlacement(int arm) {
+        var layer = arms[arm];
+        return new Matrix4f().translation(-.5f, 0, -.5f)
+                .mul(OverheadSupportPose.placement(stateYaw, layer.value, layer.lateralOffset));
+    }
 
     /** Keep the former initial model view while aligning the preview axes to the placed block. */
     float initialYaw(float canonicalYaw) {
         return canonicalYaw + (float) Math.toRadians(stateYaw - 90);
     }
 
+    private static ModelBounds meshBounds(OverheadSupportType rigType) {
+        var model = OverheadSupportPose.geometry(rigType);
+        ModelBounds bounds = null;
+        for (var vertex : model.getVertices()) {
+            var point = vertex.getPosition();
+            var single = new ModelBounds(point.x, point.y, point.z, point.x, point.y, point.z);
+            bounds = bounds == null ? single : bounds.union(single);
+        }
+        return bounds == null ? new ModelBounds(-.5, 0, -.5, .5, 1, .5) : bounds;
+    }
+
     @Override
     public Snapshot snapshot(LayerLayout layout, float partialTick) {
         if (closed) return null;
-        var instance = source.prepareInstance();
-        if (instance == null) return null;
-        if (dirty || posedInstance != instance) {
-            pose(instance, type, values);
-            posedInstance = instance;
-            dirty = false;
-            if (!logged) {
-                logged = true;
-                LOGGER.info("Overhead support demo IK evaluated: model={}, chains={}, {}={}, {}={}, results={}",
-                        type.model(), instance.getSkeletonInstance().ikResults().size(), type.primaryGoal(),
-                        goalPosition(instance, type.primaryGoal()), type.secondaryGoal(),
-                        goalPosition(instance, type.secondaryGoal()), instance.getSkeletonInstance().ikResults());
+        var supportParts = new ArrayList<Part>();
+        var armFrames = new ArrayList<ArmFrame>();
+        ModelBounds mesh = null;
+        for (var arm : arms) {
+            if (type.isComposite() && armFilter >= 0 && arm.index != armFilter) continue;
+            var instance = arm.source.prepareInstance();
+            if (instance == null) return null;
+            if (arm.dirty || arm.posedInstance != instance) {
+                OverheadSupportPose.pose(instance, arm.rigType, arm.value);
+                arm.posedInstance = instance;
+                arm.dirty = false;
+                if (!arm.logged) {
+                    arm.logged = true;
+                    LOGGER.info("Overhead support demo IK evaluated: model={}, chains={}, {}={}, {}={}, results={}",
+                            arm.rigType.model(), instance.getSkeletonInstance().ikResults().size(),
+                            arm.rigType.primaryGoal(), goalPosition(instance, arm.rigType.primaryGoal()),
+                            arm.rigType.secondaryGoal(), goalPosition(instance, arm.rigType.secondaryGoal()),
+                            instance.getSkeletonInstance().ikResults());
+                }
+                OverheadSupportPose.freeze(instance);
             }
-            OverheadSupportPose.freeze(instance);
+            var frame = arm.source.snapshot(layout, partialTick);
+            if (frame == null) return null;
+            if (!type.isComposite()) mesh = frame.bounds();
+            armFrames.add(new ArmFrame(arm, frame));
         }
-        var frame = source.snapshot(layout, partialTick);
-        if (frame == null) return null;
-        var root = previewPlacement();
-        var pillarFrames = new LinkedHashMap<ResourceLocation, Snapshot>();
-        var pillarBounds = this.pillarBounds;
-        var parts = new ArrayList<Part>();
-        for (var pillar : pillarLayers) {
-            var pillarFrame = pillarFrames.get(pillar.model());
-            if (pillarFrame == null) {
-                var pillarSource = pillarSources.get(pillar.model());
-                if (pillarSource == null) return null;
-                pillarFrame = pillarSource.snapshot(layout, partialTick);
-                if (pillarFrame == null) return null;
-                pillarFrames.put(pillar.model(), pillarFrame);
+        if (type.isComposite()) {
+            for (var arm : arms) {
+                var armMesh = meshBounds(arm.rigType);
+                mesh = mesh == null ? armMesh : mesh.union(armMesh);
             }
-            var localBounds = pillarFrame.bounds().transform(pillar.root());
-            pillarBounds = pillarBounds.union(localBounds);
-            var pillarRoot = pillar.root();
-            var renderFrame = pillarFrame;
-            parts.add(new Part(pillar.id(), pillar.layer(), localBounds, context -> {
+        }
+        if (mesh == null) return null;
+        var pillarParts = new ArrayList<Part>();
+        var pillarBounds = this.pillarBounds;
+        if (renderPillars) {
+            var pillarFrames = new LinkedHashMap<ResourceLocation, Snapshot>();
+            for (var pillar : pillarLayers) {
+                var pillarFrame = pillarFrames.get(pillar.model());
+                if (pillarFrame == null) {
+                    var pillarSource = pillarSources.get(pillar.model());
+                    if (pillarSource == null) return null;
+                    pillarFrame = pillarSource.snapshot(layout, partialTick);
+                    if (pillarFrame == null) return null;
+                    pillarFrames.put(pillar.model(), pillarFrame);
+                }
+                var localBounds = pillarFrame.bounds().transform(pillar.root());
+                if (!type.isComposite()) pillarBounds = pillarBounds.union(localBounds);
+                var pillarRoot = pillar.root();
+                var renderFrame = pillarFrame;
+                pillarParts.add(new Part(pillar.id(), pillar.layer(), localBounds, context -> {
+                    context.pose().pushPose();
+                    try {
+                        context.pose().mulPose(pillarRoot);
+                        renderFrame.render(context);
+                    } finally {
+                        context.pose().popPose();
+                    }
+                }));
+            }
+        }
+        if (framing == null) framing = initialFraming(mesh, pillarBounds);
+        var parts = new ArrayList<Part>(pillarParts.size() + armFrames.size());
+        parts.addAll(pillarParts);
+        for (var entry : armFrames) {
+            var arm = entry.arm();
+            var frame = entry.frame();
+            var root = armPlacement(arm.index);
+            String id = "overhead-support-" + type.name() + (type.isComposite() ? "-arm" + arm.index : "");
+            parts.add(new Part(id, arm.index, framing, context -> {
                 context.pose().pushPose();
                 try {
-                    context.pose().mulPose(pillarRoot);
-                    renderFrame.render(context);
+                    context.pose().mulPose(root);
+                    frame.render(context);
+                    // Actual evaluated group origins; the same root and camera apply to both boxes.
+                    renderGoal(messenger, goalPosition(arm.posedInstance, arm.rigType.primaryGoal()), context);
+                    renderGoal(contact, goalPosition(arm.posedInstance, arm.rigType.secondaryGoal()), context);
                 } finally {
                     context.pose().popPose();
                 }
             }));
         }
-        if (framing == null) framing = initialFraming(frame.bounds(), pillarBounds);
-        parts.add(new Part("overhead-support-" + type.name(), 0, framing, context -> {
-            context.pose().pushPose();
-            try {
-                context.pose().mulPose(root);
-                frame.render(context);
-                // Actual evaluated group origins; the same root and camera apply to both boxes.
-                renderGoal(messenger, goalPosition(instance, type.primaryGoal()), context);
-                renderGoal(contact, goalPosition(instance, type.secondaryGoal()), context);
-            } finally {
-                context.pose().popPose();
-            }
-        }));
         return new Snapshot(framing, parts);
     }
+
+    private record ArmFrame(ArmLayer arm, Snapshot frame) {}
 
     private static AABBOutline glueBox() {
         var outline = new ExactGlueOutline();
@@ -303,13 +411,13 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         if (closed) return;
         closed = true;
         try {
-            source.close();
+            for (var arm : arms) arm.source.close();
         } finally {
             try {
                 for (var pillarSource : pillarSources.values()) pillarSource.close();
             } finally {
                 pillarSources.clear();
-                posedInstance = null;
+                for (var arm : arms) arm.posedInstance = null;
                 framing = null;
             }
         }

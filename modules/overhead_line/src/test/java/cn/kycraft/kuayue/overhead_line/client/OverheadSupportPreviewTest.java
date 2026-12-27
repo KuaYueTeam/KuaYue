@@ -56,7 +56,7 @@ class OverheadSupportPreviewTest {
 
     @Test
     void previewOffsetsMatchWorldForBothTypesAllHeadingsAndRotatedEdits() {
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH}) {
                 for (float rotation : new float[]{0, 37, 90, -135}) {
                     for (int control : new int[]{4, 5, 6}) {
@@ -74,7 +74,7 @@ class OverheadSupportPreviewTest {
         float canonicalYaw = 1f + (float) Math.PI;
         var canonical = new Matrix4f().rotateX(.55f).rotateY(canonicalYaw)
                 .mul(OverheadSupportPreviewSource.placement(new float[8]));
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
             for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH}) {
                 var state = block.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, facing);
@@ -123,7 +123,7 @@ class OverheadSupportPreviewTest {
 
     @Test
     void packagedModelSolvesAndBothAnchorsMoveInBlocks() throws Exception {
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             String path = "assets/kuayue/" + type.model().getPath();
             try (var stream = getClass().getClassLoader().getResourceAsStream(path)) {
                 assertNotNull(stream, "resource compiler must package the bbmodel: " + path);
@@ -182,7 +182,7 @@ class OverheadSupportPreviewTest {
 
     @Test
     void packagedSupportBoundsAndDefaultAnchorsAreReasonable() {
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             var model = OverheadSupportPose.geometry(type);
             float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
             float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
@@ -238,7 +238,7 @@ class OverheadSupportPreviewTest {
         var pos = new net.minecraft.core.BlockPos(3, 64, -5);
         var expected = new net.minecraft.world.phys.AABB(0, 0, 0, 1, 1, 1);
         var edit = new OverheadSupportAdjustment(0, 0, 0, 0, .2f, -.1f, .3f, 37);
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
             var extremes = new OverheadSupportAdjustment(type.min(0), type.max(1), type.max(2), type.min(3),
                     1f, 1f, 1f, 180f);
@@ -288,7 +288,7 @@ class OverheadSupportPreviewTest {
         assertEquals(0, placed.z - previous.z, 1e-5f);
         assertEquals(.23f, OverheadSupportPose.MODEL_BASE_X_OFFSET, 1e-6f);
         var pos = new net.minecraft.core.BlockPos(4, 64, -7);
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
                 OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.ZERO);
                 var goal = OverheadSupportPose.goalPosition(instance, type.primaryGoal());
@@ -308,7 +308,7 @@ class OverheadSupportPreviewTest {
     @Test
     void previewRootAppliesSharedScaleAndGoalBoxesFollowAnchors() {
         assertEquals(.15f, OverheadSupportPreviewSource.GOAL_SIZE, 0.000001f);
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             var values = new float[]{.1f, -.2f, .05f, -.05f, .3f, -.2f, .5f, 37};
             var adjustment = OverheadSupportAdjustment.of(values);
             var pos = new net.minecraft.core.BlockPos(12, 64, -9);
@@ -344,7 +344,7 @@ class OverheadSupportPreviewTest {
     void presetBaseXOffsetMatchesPreviewWorldAndAnchorsForEveryFacing() {
         var point = new Vector3f(.3f, .4f, -.2f);
         var pos = new net.minecraft.core.BlockPos(9, 64, -13);
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
             for (float rotation : new float[]{0, 37, 90, -135}) {
                 var zero = new OverheadSupportAdjustment(0, 0, 0, 0, 0, 0, 0, rotation);
@@ -436,7 +436,7 @@ class OverheadSupportPreviewTest {
         var expectedModel = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
                 "kuayue", "models/block/overhead_line/overhead_square_pillar_concrete_punching_middle.json");
         var supportBounds = new ModelBounds(-.5, 0, -.5, .5, 1, .5);
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             var supportBlock = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
             for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH}) {
                 var state = supportBlock.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, facing);
@@ -488,7 +488,7 @@ class OverheadSupportPreviewTest {
 
     @Test
     void concretePillarRootsDoNotFollowSliderAdjustmentsOrScale() {
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             var supportBlock = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
             for (var facing : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH}) {
                 var state = supportBlock.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, facing);

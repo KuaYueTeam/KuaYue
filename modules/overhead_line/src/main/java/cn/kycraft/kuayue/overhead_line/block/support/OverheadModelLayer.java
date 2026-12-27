@@ -4,16 +4,23 @@ import cn.kycraft.kuayue.overhead_line.block.decorating.OverheadStateModel;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 import java.util.List;
 import java.util.Objects;
 
 /** One actual rendered model and its model-local to block-local transform. */
-public record OverheadModelLayer(ResourceLocation model, Matrix4f transform) {
+public record OverheadModelLayer(ResourceLocation model, Matrix4f transform,
+                                 @Nullable OverheadSupportType rigType,
+                                 @Nullable OverheadSupportAdjustment adjustment) {
     public OverheadModelLayer {
         Objects.requireNonNull(model, "model");
         transform = new Matrix4f(Objects.requireNonNull(transform, "transform"));
+    }
+
+    public OverheadModelLayer(ResourceLocation model, Matrix4f transform) {
+        this(model, transform, null, null);
     }
 
     @Override

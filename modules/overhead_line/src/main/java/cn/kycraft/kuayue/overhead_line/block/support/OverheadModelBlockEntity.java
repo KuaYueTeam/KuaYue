@@ -19,7 +19,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
 
     private OverheadModelPose.Adjustment modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
     private HangerAdjustment hangerAdjustment = HangerAdjustment.IDENTITY;
-    private OverheadSupportAdjustment supportAdjustment = OverheadSupportAdjustment.ZERO;
+    private OverheadSupportAdjustments supportAdjustments = OverheadSupportAdjustments.ZERO;
     private long hangerCommitRevision;
 
     private Runnable releaseClientModel;
@@ -55,14 +55,29 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         }
     }
 
-    public OverheadSupportAdjustment supportAdjustment() { return supportAdjustment; }
+    /** Primary (for C/C2: left) hanger adjustment. */
+    public OverheadSupportAdjustment supportAdjustment() { return supportAdjustments.arm(0); }
+
+    /** Both hanger adjustments; single-arm supports keep arm 1 at ZERO. */
+    public OverheadSupportAdjustments supportAdjustments() { return supportAdjustments; }
 
     public void applySupportAdjustment(OverheadSupportAdjustment adjustment) {
         var type = OverheadSupportType.find(getBlockState());
         if (type == null || !type.accepts(type.blockId(), adjustment))
             throw new IllegalArgumentException("Invalid support adjustment");
-        if (level != null && level.isClientSide || adjustment.equals(supportAdjustment)) return;
-        supportAdjustment = adjustment;
+        applySupportAdjustments(type.isComposite()
+                ? supportAdjustments.withArm(0, adjustment)
+                : new OverheadSupportAdjustments(adjustment, OverheadSupportAdjustment.ZERO));
+    }
+
+    public void applySupportAdjustments(OverheadSupportAdjustments adjustment) {
+        var type = OverheadSupportType.find(getBlockState());
+        if (type == null || !type.accepts(type.blockId(), adjustment))
+            throw new IllegalArgumentException("Invalid support adjustment");
+        var normalized = type.isComposite() ? adjustment
+                : new OverheadSupportAdjustments(adjustment.arm0(), OverheadSupportAdjustment.ZERO);
+        if (level != null && level.isClientSide || normalized.equals(supportAdjustments)) return;
+        supportAdjustments = normalized;
         hangerCommitRevision = Math.max(1, hangerCommitRevision + 1);
         setChanged();
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
@@ -118,13 +133,13 @@ public final class OverheadModelBlockEntity extends BlockEntity {
 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        var oldSupport = supportAdjustment;
+        var oldSupport = supportAdjustments;
         var oldRoot = modelAdjustment;
         var oldEdit = hangerAdjustment;
         long oldCommit = hangerCommitRevision;
         super.loadAdditional(tag, registries);
         if (weight != null) weight.load(tag);
-        supportAdjustment = OverheadSupportAdjustment.load(tag.getCompound("SupportAdjustment"), OverheadSupportType.find(getBlockState()));
+        supportAdjustments = OverheadSupportAdjustments.loadFrom(tag, OverheadSupportType.find(getBlockState()));
         hangerCommitRevision = Math.max(0, tag.getLong("HangerCommitRevision"));
         modelAdjustment = OverheadModelPose.Adjustment.IDENTITY;
         hangerAdjustment = tag.contains("HangerAdjustment", Tag.TAG_COMPOUND)
@@ -143,7 +158,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         if (weight != null && level != null && level.isClientSide) WeightCell.publish(this, false);
         if (level != null && level.isClientSide
                 && (oldCommit != hangerCommitRevision || !oldRoot.equals(modelAdjustment)
-                || !oldEdit.equals(hangerAdjustment) || !oldSupport.equals(supportAdjustment))) {
+                || !oldEdit.equals(hangerAdjustment) || !oldSupport.equals(supportAdjustments))) {
             hangerCommitListener.accept(level, worldPosition);
         }
     }
@@ -163,7 +178,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
         value.putDouble("ScaleY", scale.y);
         value.putDouble("ScaleZ", scale.z);
         tag.put(ADJUSTMENT_KEY, value);
-        tag.put("SupportAdjustment", supportAdjustment.save());
+        supportAdjustments.saveInto(tag, OverheadSupportType.find(getBlockState()));
         tag.put("HangerAdjustment", hangerAdjustment.save());
         tag.putLong("HangerCommitRevision", hangerCommitRevision);
     }

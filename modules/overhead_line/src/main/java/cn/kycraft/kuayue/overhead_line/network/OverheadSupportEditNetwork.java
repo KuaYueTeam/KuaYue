@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.overhead_line.network;
 
 import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -26,7 +27,7 @@ public final class OverheadSupportEditNetwork {
         openClient = open; resultClient = result;
     }
     @SubscribeEvent public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1")
+        event.registrar("2") // v2 sends both hanger adjustments (C/C2 double-arm supports).
                 .playToClient(Open.TYPE, Open.CODEC, (data, context) -> context.enqueueWork(() -> openClient.accept(data)))
                 .playToClient(Result.TYPE, Result.CODEC, (data, context) -> context.enqueueWork(() -> resultClient.accept(data)))
                 .playToServer(Apply.TYPE, Apply.CODEC, (data, context) -> context.enqueueWork(() -> {
@@ -34,30 +35,32 @@ public final class OverheadSupportEditNetwork {
                 }));
     }
     public record Open(BlockPos pos, ResourceLocation dimension, ResourceLocation variant,
-                       OverheadSupportAdjustment adjustment, BlockState state) implements CustomPacketPayload {
+                       OverheadSupportAdjustments adjustments, BlockState state) implements CustomPacketPayload {
         public static final Type<Open> TYPE = new Type<>(id("support_open"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             public Open decode(RegistryFriendlyByteBuf b) {
-                return new Open(b.readBlockPos(), b.readResourceLocation(), b.readResourceLocation(), read(b), Block.stateById(b.readVarInt()));
+                return new Open(b.readBlockPos(), b.readResourceLocation(), b.readResourceLocation(),
+                        readSet(b), Block.stateById(b.readVarInt()));
             }
             public void encode(RegistryFriendlyByteBuf b, Open v) {
                 b.writeBlockPos(v.pos); b.writeResourceLocation(v.dimension); b.writeResourceLocation(v.variant);
-                write(b, v.adjustment); b.writeVarInt(Block.getId(v.state));
+                writeSet(b, v.adjustments); b.writeVarInt(Block.getId(v.state));
             }
         };
         public Type<Open> type() { return TYPE; }
     }
     public record Apply(BlockPos pos, ResourceLocation dimension, ResourceLocation variant,
-                        OverheadSupportAdjustment adjustment, BlockState state, UUID requestId) implements CustomPacketPayload {
+                        OverheadSupportAdjustments adjustments, BlockState state,
+                        UUID requestId) implements CustomPacketPayload {
         public static final Type<Apply> TYPE = new Type<>(id("support_apply"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Apply> CODEC = new StreamCodec<>() {
             public Apply decode(RegistryFriendlyByteBuf b) {
-                return new Apply(b.readBlockPos(), b.readResourceLocation(), b.readResourceLocation(), read(b),
-                        Block.stateById(b.readVarInt()), b.readUUID());
+                return new Apply(b.readBlockPos(), b.readResourceLocation(), b.readResourceLocation(),
+                        readSet(b), Block.stateById(b.readVarInt()), b.readUUID());
             }
             public void encode(RegistryFriendlyByteBuf b, Apply v) {
                 b.writeBlockPos(v.pos); b.writeResourceLocation(v.dimension); b.writeResourceLocation(v.variant);
-                write(b, v.adjustment); b.writeVarInt(Block.getId(v.state)); b.writeUUID(v.requestId);
+                writeSet(b, v.adjustments); b.writeVarInt(Block.getId(v.state)); b.writeUUID(v.requestId);
             }
         };
         public Type<Apply> type() { return TYPE; }
@@ -71,10 +74,17 @@ public final class OverheadSupportEditNetwork {
         public Type<Result> type() { return TYPE; }
     }
     private static ResourceLocation id(String name) { return ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, name); }
+    private static OverheadSupportAdjustments readSet(RegistryFriendlyByteBuf b) {
+        return new OverheadSupportAdjustments(read(b), read(b));
+    }
     private static OverheadSupportAdjustment read(RegistryFriendlyByteBuf b) {
         var values = new float[8];
         for (int i = 0; i < 8; i++) values[i] = b.readFloat();
         return OverheadSupportAdjustment.of(values);
+    }
+    private static void writeSet(RegistryFriendlyByteBuf b, OverheadSupportAdjustments value) {
+        write(b, value.arm0());
+        write(b, value.arm1());
     }
     private static void write(RegistryFriendlyByteBuf b, OverheadSupportAdjustment value) {
         for (float v : value.values()) b.writeFloat(v);

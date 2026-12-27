@@ -53,10 +53,28 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
             return;
         }
         var supportType = OverheadSupportType.find(entity.getBlockState());
-        List<OverheadModelLayer> modelLayers = supportType == null ? OverheadModelLayer.forState(
-                entity.getBlockState(), entity.effectiveModelAdjustment()) : List.of(new OverheadModelLayer(supportType.model(),
-                OverheadSupportPose.placement(((ModelledOverheadSupportBlock) entity.getBlockState().getBlock())
-                        .modelYaw(entity.getBlockState()), entity.supportAdjustment())));
+        List<OverheadModelLayer> modelLayers;
+        if (supportType == null) {
+            modelLayers = OverheadModelLayer.forState(entity.getBlockState(), entity.effectiveModelAdjustment());
+        } else if (supportType.isComposite()) {
+            var block = (ModelledOverheadSupportBlock) entity.getBlockState().getBlock();
+            var adjustments = entity.supportAdjustments();
+            var layers = new java.util.ArrayList<OverheadModelLayer>(supportType.armCount());
+            for (int arm = 0; arm < supportType.armCount(); arm++) {
+                var hanger = supportType.arm(arm);
+                var adjustment = adjustments.arm(arm);
+                layers.add(new OverheadModelLayer(hanger.rigType().model(),
+                        OverheadSupportPose.placement(block.modelYaw(entity.getBlockState()), adjustment,
+                                hanger.lateralOffset()), hanger.rigType(), adjustment));
+            }
+            modelLayers = layers;
+        } else {
+            var block = (ModelledOverheadSupportBlock) entity.getBlockState().getBlock();
+            modelLayers = List.of(new OverheadModelLayer(supportType.model(),
+                    OverheadSupportPose.placement(block.modelYaw(entity.getBlockState()),
+                            entity.supportAdjustment()),
+                    supportType, entity.supportAdjustment()));
+        }
         if (!modelLayers.isEmpty() && entity.weight() != null && entity.getLevel() != null)
             modelLayers = entity.weight().layers(modelLayers.getFirst().transform(),
                     entity.getLevel().getGameTime() + (double)partialTick);
@@ -88,11 +106,14 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
                 skeleton.enableFloatingOrigin(new Vector3d(pos.getX(), pos.getY(), pos.getZ()));
                 transformChanged = true;
             }
-            if (supportType != null && (transformChanged || !entity.supportAdjustment().equals(layer.supportEdit)
+            var poseType = modelLayer.rigType() != null ? modelLayer.rigType() : supportType;
+            var poseAdjustment = modelLayer.adjustment() != null ? modelLayer.adjustment()
+                    : entity.supportAdjustment();
+            if (poseType != null && (transformChanged || !poseAdjustment.equals(layer.supportEdit)
                     || !transform.equals(layer.transform))) {
-                OverheadSupportPose.pose(mounted, supportType, entity.supportAdjustment());
+                OverheadSupportPose.pose(mounted, poseType, poseAdjustment);
                 OverheadSupportPose.freeze(mounted);
-                layer.supportEdit = entity.supportAdjustment();
+                layer.supportEdit = poseAdjustment;
                 transformChanged = true;
             }
             if (transformChanged || !transform.equals(layer.transform)) {

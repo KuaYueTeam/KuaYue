@@ -2,9 +2,13 @@ package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.lattice.rendering.models.mc.backend.GuiModelPreview;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustments;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportDraft;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.network.OverheadSupportEditNetwork;
+import net.minecraft.client.gui.GuiGraphics;
 import net.neoforged.neoforge.network.PacketDistributor;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.UUID;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
@@ -37,7 +41,10 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
     // Shift the initial view left by 15% of the viewport to center the support's visual mass.
     private static final float DEFAULT_PAN_X = -.15f;
     private static final float PITCH_LIMIT = (float) (Math.PI / 2);
-    private static final EnumMap<OverheadSupportType, float[]> PREFERENCES = new EnumMap<>(OverheadSupportType.class);
+    /** Inactive hanger preview opacity in the editor; world rendering stays fully opaque. */
+    static final float INACTIVE_HANGER_OPACITY = .35f;
+    private static final EnumMap<OverheadSupportType, OverheadSupportAdjustments> PREFERENCES =
+            new EnumMap<>(OverheadSupportType.class);
     private static float[] savedValues = new float[8];
     private final Editor editor;
     private boolean initialized;
@@ -46,9 +53,12 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
     private int dragButton = -1;
     private UUID pending;
 
-    public OverheadSupportDemoScreen() { this(new Editor(OverheadSupportType.A1, savedValues, null)); }
+    public OverheadSupportDemoScreen() {
+        this(new Editor(OverheadSupportType.A1,
+                OverheadSupportAdjustments.of(OverheadSupportAdjustment.of(savedValues)), null));
+    }
     public OverheadSupportDemoScreen(OverheadSupportEditNetwork.Open target) {
-        this(new Editor(OverheadSupportType.fromId(target.variant()), target.adjustment().values(), target));
+        this(new Editor(OverheadSupportType.fromId(target.variant()), target.adjustments(), target));
     }
 
     private OverheadSupportDemoScreen(Editor editor) {
@@ -68,20 +78,18 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
             return;
         }
         pending = UUID.randomUUID();
-        editor.buttons[0].setActive(false);
-        editor.buttons[1].setActive(false);
+        editor.setApplying(true);
         editor.status.setText(tr("applying"));
         var target = editor.target;
-        PacketDistributor.sendToServer(new OverheadSupportEditNetwork.Apply(target.pos(), target.dimension(), target.variant(),
-                OverheadSupportAdjustment.of(editor.values()), target.state(), pending));
+        PacketDistributor.sendToServer(new OverheadSupportEditNetwork.Apply(target.pos(), target.dimension(),
+                target.variant(), editor.draft.adjustments(), target.state(), pending));
     }
 
     public void acceptResult(OverheadSupportEditNetwork.Result result) {
         if (!result.requestId().equals(pending)) return;
         pending = null;
         if (result.accepted()) { onClose(); return; }
-        editor.buttons[0].setActive(true);
-        editor.buttons[1].setActive(true);
+        editor.setApplying(false);
         editor.status.setText(tr("rejected." + result.message()));
     }
 
@@ -102,7 +110,14 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
             field.lss("font-size", width < 420 ? 7 : 8, INLINE);
         }
         // Account for both the button padding and its text element's horizontal margins.
-        for (var button : editor.buttons) fitText(button.text, fontSize + 1, (panelWidth - 2) / 2 - 12);
+        for (int i = 0; i < editor.buttons.length; i++) {
+            float columns = editor.draft.composite() && (i == 2 || i == 3) ? 3 : 2;
+            fitText(editor.buttons[i].text, fontSize + 1, (panelWidth - (columns - 1) * 2) / columns - 12);
+        }
+        editor.buttonFontSize = fontSize + 1;
+        editor.preferenceButtonWidth = (panelWidth - 4) / 3 - 12;
+        if (editor.switchHanger != null)
+            fitText(editor.switchHanger.text, editor.buttonFontSize, editor.preferenceButtonWidth);
         fitText(editor.previewTitle, 9, panelWidth - 16);
         fitText(editor.parameterTitle, 9, panelWidth);
         fitText(editor.hint, 8, panelWidth);
@@ -185,7 +200,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         if (released) return;
         released = true;
         try { detachUi(); }
-        finally { try { editor.preview.close(); } finally { super.removed(); } }
+        finally { try { editor.close(); } finally { super.removed(); } }
     }
 
     private static Component tr(String key, Object... args) {
@@ -234,6 +249,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
     private static final class Editor {
         private final OverheadSupportType type;
         private final OverheadSupportEditNetwork.Open target;
+        private final OverheadSupportDraft draft;
         private final SteppedScroller[] sliders = new SteppedScroller[8];
         private final TextElement[] captions = new TextElement[8];
         private final TextField[] fields = new TextField[8];
@@ -242,10 +258,11 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         private final TextElement previewTitle;
         private final TextElement parameterTitle = label("title");
         private final TextElement hint = label("camera_hint");
-        private final OverheadSupportPreviewSource source;
-        private final GuiModelPreview preview;
+        private final OverheadSupportPreviewSource[] sources;
+        private final GuiModelPreview[] previews;
         private final PreviewElement viewport = new PreviewElement(this);
         private final Button[] buttons = new Button[4];
+        private final Button switchHanger;
         private final Button resetViewButton = resetIcon(tr("reset_view"));
         private final UIElement root;
         private final ModularUI ui;
@@ -256,20 +273,36 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         private float zoom = DEFAULT_ZOOM;
         private float panX = DEFAULT_PAN_X;
         private float panY;
+        private float preferenceButtonWidth;
+        private float buttonFontSize = 9;
 
-        private Editor(OverheadSupportType type, float[] initial, OverheadSupportEditNetwork.Open target) {
+        private Editor(OverheadSupportType type, OverheadSupportAdjustments initial,
+                       OverheadSupportEditNetwork.Open target) {
             this.type = type; this.target = target;
-            source = new OverheadSupportPreviewSource(type, target == null ? null : target.state());
-            initialYaw = source.initialYaw(DEFAULT_YAW);
+            this.draft = new OverheadSupportDraft(type, initial);
+            var state = target == null ? null : target.state();
+            if (draft.composite()) {
+                sources = new OverheadSupportPreviewSource[]{
+                        new OverheadSupportPreviewSource(type, state, OverheadSupportType.leftArm()),
+                        new OverheadSupportPreviewSource(type, state, OverheadSupportType.rightArm())};
+            } else {
+                sources = new OverheadSupportPreviewSource[]{new OverheadSupportPreviewSource(type, state)};
+            }
+            previews = new GuiModelPreview[sources.length];
+            for (int i = 0; i < sources.length; i++) {
+                sources[i].setAdjustments(draft.adjustments());
+                previews[i] = new GuiModelPreview(sources[i]);
+            }
+            initialYaw = sources[0].initialYaw(DEFAULT_YAW);
             yaw = initialYaw;
-            preview = new GuiModelPreview(source);
             previewTitle = new Label().setText(tr("model", type.name())).textStyle(style -> style.adaptiveWidth(false));
             var controls = new UIElement().lss("gap", 1, INLINE);
             controls.layout(layout -> layout.flex(1));
             for (int i = 0; i < sliders.length; i++) {
                 final int index = i;
-                sliders[i] = new SteppedScroller(type.min(i), type.max(i), type.step(i));
-                sliders[i].setValue(initial[i], false);
+                var rig = draft.activeRig();
+                sliders[i] = new SteppedScroller(rig.min(i), rig.max(i), rig.step(i));
+                sliders[i].setValue(draft.activeValues().values()[i], false);
                 sliders[i].setOnValueChanged(value -> changed());
                 sliders[i].lss("height", 10, INLINE).lss("min-width", 0, INLINE);
                 sliders[i].layout(layout -> layout.flex(1));
@@ -283,9 +316,9 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 fields[i].addEventListener(UIEvents.BLUR, event -> syncField(index));
                 resets[i] = resetIcon(tr("reset_parameter", tr(type.captionKey(i)))).setOnClick(event -> {
                     stopSliderDrag();
-                    sliders[index].setValue(0f, false);
+                    draft.resetActiveParameter(index);
+                    loadActiveIntoSliders();
                     changed();
-                    syncField(index);
                 });
                 resets[i].lss("width", 12, INLINE).lss("height", 12, INLINE);
                 var adjustment = new UIElement().lss("flex-direction", "row", INLINE)
@@ -299,25 +332,33 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
             buttons[1] = new Button().setText(tr("cancel")).setOnClick(event -> screen.onClose());
             buttons[2] = new Button().setText(tr("apply_preference")).setOnClick(event -> {
                 stopSliderDrag();
-                var preference = PREFERENCES.getOrDefault(type, new float[8]);
-                for (int i = 0; i < sliders.length; i++) sliders[i].setValue(preference[i], false);
+                var preference = PREFERENCES.getOrDefault(type, OverheadSupportAdjustments.ZERO);
+                draft.replace(preference);
+                loadActiveIntoSliders();
                 changed();
                 status.setText(tr("preference_applied"));
             });
             buttons[3] = new Button().setText(tr("save_preference")).setOnClick(event -> {
                 stopSliderDrag();
-                PREFERENCES.put(type, values());
+                draft.updateActive(OverheadSupportAdjustment.of(values()));
+                PREFERENCES.put(type, draft.adjustments());
                 status.setText(tr("preference_saved"));
             });
-            for (var button : buttons) {
-                button.layout(layout -> layout.flex(1));
-                button.lss("padding", 1, INLINE).lss("height", 14, INLINE).lss("min-width", 0, INLINE);
-                button.text.textStyle(style -> style.adaptiveWidth(false));
-                button.text.layout(layout -> layout.flex(1));
-                button.setFocusable(true);
+            for (var button : buttons) styleButton(button);
+            if (draft.composite()) {
+                switchHanger = new Button().setText(switchHangerText()).setOnClick(event -> toggleHanger());
+                styleButton(switchHanger);
+                switchHanger.style(style -> style.tooltips(tr("switch_hanger_hint")));
+            } else {
+                switchHanger = null;
             }
+            var preferencesChildren = new ArrayList<UIElement>();
+            if (switchHanger != null) preferencesChildren.add(switchHanger);
+            preferencesChildren.add(buttons[3]);
+            preferencesChildren.add(buttons[2]);
             var preferences = new UIElement().lss("flex-direction", "row", INLINE).lss("gap", 2, INLINE)
-                    .lss("flex-shrink", 0, INLINE).addChildren(buttons[3], buttons[2]);
+                    .lss("flex-shrink", 0, INLINE)
+                    .addChildren(preferencesChildren.toArray(UIElement[]::new));
             var actions = new UIElement().lss("flex-direction", "row", INLINE).lss("gap", 2, INLINE)
                     .lss("flex-shrink", 0, INLINE).addChildren(buttons[0], buttons[1]);
             status.lss("font-size", 7, INLINE).lss("height", 8, INLINE).lss("flex-shrink", 0, INLINE);
@@ -339,8 +380,83 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                     .lss("flex-direction", "row", INLINE).addChildren(previewPanel, parameters);
             // GDP is applied to the entire tree; 2.2.1's buttons/scrollers also default to GDP sprites.
             ui = ModularUI.of(UI.of(root, StylesheetManager.GDP));
-            source.setValues(values());
             refreshFields();
+        }
+
+        private static void styleButton(Button button) {
+            button.layout(layout -> layout.flex(1));
+            button.lss("padding", 1, INLINE).lss("height", 14, INLINE).lss("min-width", 0, INLINE);
+            button.text.textStyle(style -> style.adaptiveWidth(false));
+            button.text.layout(layout -> layout.flex(1));
+            button.setFocusable(true);
+        }
+
+        private Component switchHangerText() {
+            return tr("switch_hanger", tr(draft.activeArm() == OverheadSupportType.leftArm()
+                    ? "hanger_left" : "hanger_right"));
+        }
+
+        private void toggleHanger() {
+            if (!draft.composite() || screen == null || screen.pending != null) return;
+            stopSliderDrag();
+            draft.updateActive(OverheadSupportAdjustment.of(values()));
+            draft.switchArm();
+            loadActiveIntoSliders();
+            changed();
+            status.setText(tr("hanger_switched", tr(draft.activeArm() == OverheadSupportType.leftArm()
+                    ? "hanger_left" : "hanger_right")));
+        }
+
+        private void loadActiveIntoSliders() {
+            var rig = draft.activeRig();
+            var values = draft.activeValues().values();
+            for (int i = 0; i < sliders.length; i++) {
+                sliders[i].setRange(rig.min(i), rig.max(i));
+                sliders[i].setValue(values[i], false);
+            }
+            if (switchHanger != null) {
+                switchHanger.setText(switchHangerText());
+                if (preferenceButtonWidth > 0)
+                    fitText(switchHanger.text, buttonFontSize, preferenceButtonWidth);
+            }
+            refreshFields();
+        }
+
+        private void updateSources() {
+            for (var source : sources) source.setAdjustments(draft.adjustments());
+        }
+
+        private void setApplying(boolean applying) {
+            buttons[0].setActive(!applying);
+            buttons[1].setActive(!applying);
+            if (switchHanger != null) switchHanger.setActive(!applying);
+        }
+
+        private void close() {
+            for (var preview : previews) preview.close();
+        }
+
+        private boolean renderPreviews(GuiGraphics graphics, int x, int y, int width, int height, float partialTick) {
+            if (!draft.composite()) {
+                previews[0].setView(yaw, pitch, zoom, panX, panY);
+                return previews[0].render(graphics, x, y, width, height, partialTick);
+            }
+            int active = draft.activeArm();
+            int inactive = 1 - active;
+            sources[inactive].setRenderPillars(false);
+            sources[active].setRenderPillars(true);
+            previews[inactive].setView(yaw, pitch, zoom, panX, panY);
+            previews[active].setView(yaw, pitch, zoom, panX, panY);
+            // Draw the faded hanger first so the active opaque hanger always wins where they overlap.
+            boolean faded = previews[inactive].render(graphics, x, y, width, height, partialTick,
+                    INACTIVE_HANGER_OPACITY);
+            boolean opaque = previews[active].render(graphics, x, y, width, height, partialTick);
+            return faded && opaque;
+        }
+
+        private String previewFailure() {
+            for (var preview : previews) if (preview.failure() != null) return preview.failure();
+            return null;
         }
 
         private void resetView() {
@@ -357,7 +473,8 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 double input = Double.parseDouble(fields[index].getText().trim());
                 if (Double.isNaN(input)) throw new NumberFormatException("NaN");
                 // Clamp to the closest endpoint, preserving typed precision independently of pointer step.
-                float value = (float) Math.clamp(input, (double) type.min(index), (double) type.max(index));
+                var rig = draft.activeRig();
+                float value = (float) Math.clamp(input, (double) rig.min(index), (double) rig.max(index));
                 stopSliderDrag();
                 sliders[index].setValue(value, false);
                 changed();
@@ -379,7 +496,8 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         }
 
         private void changed() {
-            source.setValues(values());
+            draft.updateActive(OverheadSupportAdjustment.of(values()));
+            updateSources();
             refreshFields();
             status.setText(tr("unsaved"));
         }
@@ -430,9 +548,8 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
             try {
                 graphics.fillGradient(x, y, x + width, y + height, 0xFF78B9EE, 0xFFFFFFFF);
                 // GuiModelPreview composites its transparent FBO with premultiplied alpha.
-                editor.preview.setView(editor.yaw, editor.pitch, editor.zoom, editor.panX, editor.panY);
-                if (!editor.preview.render(graphics, x, y, width, height, context.partialTick)) {
-                    String failure = editor.preview.failure();
+                if (!editor.renderPreviews(graphics, x, y, width, height, context.partialTick)) {
+                    String failure = editor.previewFailure();
                     String text = failure == null || failure.contains("empty or unavailable")
                             ? tr("loading").getString() : tr("preview_error", failure).getString();
                     graphics.drawString(Minecraft.getInstance().font,

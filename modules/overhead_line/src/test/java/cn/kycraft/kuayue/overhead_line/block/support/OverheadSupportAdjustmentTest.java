@@ -80,8 +80,6 @@ class OverheadSupportAdjustmentTest {
             assertFalse(type.accepts(type.blockId(), OverheadSupportAdjustment.of(contactTooLow)));
             assertFalse(type.accepts(type.blockId(), OverheadSupportAdjustment.of(contactTooHigh)));
         }
-        for (var type : OverheadSupportType.values())
-            assertFalse(type.name().equals("C1") || type.name().equals("C2"), "no C1/C2 support types remain");
         assertEquals("goal1", OverheadSupportType.A1.primaryGoal());
         assertEquals("goal3", OverheadSupportType.A1.secondaryGoal());
         assertEquals("goal_arm", OverheadSupportType.B1.primaryGoal());
@@ -121,7 +119,7 @@ class OverheadSupportAdjustmentTest {
         }
     }
     @Test void allAssetsSolveExpectedChainsByDefault() {
-        for (var type : OverheadSupportType.values()) try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
+        for (var type : OverheadSupportType.singleArmTypes()) try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
             assertTrue(instance.getModel().getVertices().length > 0);
             assertEquals(type.chainCount(), instance.getModel().getSkeleton().getIkRig().chains().size());
             OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.ZERO);
@@ -135,7 +133,7 @@ class OverheadSupportAdjustmentTest {
         }
     }
     @Test void typeBoundariesStayFiniteAndContactUsesCurrentUpstreamFrame() {
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             try (var reused = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
             for (int mask = 0; mask < 16; mask++) {
                 var values = new float[8];
@@ -195,7 +193,7 @@ class OverheadSupportAdjustmentTest {
     @Test void wireAliasesMatchRenderedIkAfterHeadingTranslationAndYaw() {
         var pos = new BlockPos(30000000, 72, -30000000);
         var edit = new OverheadSupportAdjustment(.1f,.15f,.05f,-.05f,.3f,-.2f,.5f,37);
-        for (var type : OverheadSupportType.values()) for (int heading : new int[]{0,90,180,270}) {
+        for (var type : OverheadSupportType.singleArmTypes()) for (int heading : new int[]{0,90,180,270}) {
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
                 OverheadSupportPose.pose(instance, type, edit);
                 var root = OverheadSupportPose.placement(heading, edit);
@@ -222,7 +220,7 @@ class OverheadSupportAdjustmentTest {
 
     @Test void slidersStayModelLocalAndWorldAnchorsFollowSharedScale() {
         var pos = new BlockPos(7, 72, -11);
-        for (var type : OverheadSupportType.values()) {
+        for (var type : OverheadSupportType.singleArmTypes()) {
             try (var instance = ModelInstance.forSimulation(OverheadSupportPose.geometry(type), new Transform())) {
                 OverheadSupportPose.pose(instance, type, OverheadSupportAdjustment.ZERO);
                 var baseGoal1 = OverheadSupportPose.goalPosition(instance, type.primaryGoal());
