@@ -10,6 +10,8 @@ import cn.kycraft.kuayue.overhead_line.render.WireMeshGenerator;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWirePlan;
+import cn.kycraft.kuayue.overhead_line.wire.WirePreviewNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -96,22 +98,25 @@ public final class OverheadLineRenderEvents {
             //     }
             //     continue;
             // }
+            // Every connection gets its own render plan, independent of same-arm pairing.
+            var plan = OverheadLineWirePlan.of(link, from, to);
+            if (plan == null) {
+                // The installation is retained. Resume drawing when both poses resolve to valid pins.
+                WIRES.remove(link);
+                continue;
+            }
             try {
-                var layout = OverheadLineAnchors.Span.between(from, to);
-                var pins = layout.pins();
-                var material = layout.material(link.material());
-                if (WIRES.get(link) instanceof InstalledWire installed && installed.material == material) {
-                    installed.span.tick(pins);
+                if (WIRES.get(link) instanceof InstalledWire installed && installed.material == plan.material()) {
+                    installed.span.tick(plan.pins());
                 } else {
-                    installation = layout.restore(installation);
-                    var span = new WireSpanSimulation(pins, installation, material, link.straight());
-                    WIRES.put(link, new InstalledWire(span, material, installation));
+                    var span = new WireSpanSimulation(plan.pins(), plan.installation(), plan.material(), link.straight());
+                    WIRES.put(link, new InstalledWire(span, plan.material(), plan.installation()));
                 }
             } catch (IllegalArgumentException invalidPose) {
-                // The installation is retained. Resume drawing when both poses resolve to valid pins.
                 WIRES.remove(link);
             }
         }
+        // Pairing only feeds dropper geometry; it never filters WIRES above.
         var pairs = WirePairs.match(connections);
         DROPPERS.keySet().retainAll(pairs.keySet());
         pairs.forEach((top, bottom) -> {
@@ -175,6 +180,7 @@ public final class OverheadLineRenderEvents {
         DROPPERS.clear();
         COMMITTED_HANGERS.clear();
         REPLACED_WIRES.clear();
+        WirePreviewNetwork.clearClient();
         renderedLevel = null;
     }
 

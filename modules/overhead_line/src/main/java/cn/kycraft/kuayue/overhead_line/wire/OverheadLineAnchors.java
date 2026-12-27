@@ -7,10 +7,12 @@ import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustments;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
+import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.BlockGetter;
@@ -19,6 +21,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /** Resolves named model anchors without loading chunks. */
@@ -54,6 +57,24 @@ public final class OverheadLineAnchors {
         if (chunk == null) return List.of();
         var state = chunk.getBlockState(pos);
         if (!WireCompatibility.accepts(state, kind)) return List.of();
+        return candidates(level, state, pos, kind, eye);
+    }
+
+    /**
+     * Same candidate selection as {@link #installationCandidates}, but keeps anchors even when
+     * the held wire kind is incompatible so the client can show a red placement target.
+     */
+    public static List<OverheadLineEndpoint> previewCandidates(Level level, BlockPos pos,
+                                                              OverheadLineWireKind kind, @Nullable Vec3 eye) {
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null) return List.of();
+        var state = chunk.getBlockState(pos);
+        if (!(state.getBlock() instanceof NormalOverheadSupportBlock)) return List.of();
+        return candidates(level, state, pos, kind, eye);
+    }
+
+    private static List<OverheadLineEndpoint> candidates(Level level, BlockState state, BlockPos pos,
+                                                         OverheadLineWireKind kind, @Nullable Vec3 eye) {
         var type = OverheadSupportType.find(state);
         if (type != null && type.isComposite()) return compositeCandidates(level, state, pos, kind, eye);
         var candidates = new ArrayList<OverheadLineEndpoint>(2);
@@ -75,16 +96,24 @@ public final class OverheadLineAnchors {
         return List.copyOf(candidates);
     }
 
+    /** The ordered C/C2 hanger endpoints for the held wire kind before visual ordering. */
+    static List<OverheadLineEndpoint> armCandidates(BlockPos pos, ResourceKey<Level> dimension,
+                                                    OverheadLineWireKind kind, int armCount) {
+        String base = kind == OverheadLineWireKind.OVERHEAD_LINE_WIRE ? MESSENGER_BONE : CONTACT_BONE;
+        var candidates = new ArrayList<OverheadLineEndpoint>(armCount);
+        for (int arm = 0; arm < armCount; arm++) {
+            candidates.add(new OverheadLineEndpoint(dimension, pos, OverheadSupportType.armBone(base, arm), null));
+        }
+        return List.copyOf(candidates);
+    }
+
     private static List<OverheadLineEndpoint> compositeCandidates(Level level, BlockState state, BlockPos pos,
                                                                   OverheadLineWireKind kind, @Nullable Vec3 eye) {
         var type = OverheadSupportType.find(state);
         if (type == null || !type.isComposite()) return List.of();
-        String base = kind == OverheadLineWireKind.OVERHEAD_LINE_WIRE ? MESSENGER_BONE : CONTACT_BONE;
         var candidates = new ArrayList<OverheadLineEndpoint>(type.armCount());
         var points = new ArrayList<Vec3>(type.armCount());
-        for (int arm = 0; arm < type.armCount(); arm++) {
-            var endpoint = new OverheadLineEndpoint(level.dimension(), pos,
-                    OverheadSupportType.armBone(base, arm), null);
+        for (var endpoint : armCandidates(pos, level.dimension(), kind, type.armCount())) {
             var resolved = resolve(level, state, endpoint, kind);
             if (resolved == null) continue;
             candidates.add(endpoint);
@@ -126,6 +155,20 @@ public final class OverheadLineAnchors {
         return chosen != null ? chosen : candidates.getFirst();
     }
 
+    /** Client-safe preview counterpart using the synced connection set instead of server storage. */
+    public static OverheadLineEndpoint retainOrAvailable(@Nullable OverheadLineEndpoint selected,
+                                                          List<OverheadLineEndpoint> candidates,
+                                                          OverheadLineWireKind kind,
+                                                          Collection<OverheadLineConnection> existing,
+                                                          boolean exclusive) {
+        if (candidates.isEmpty()) throw new IllegalArgumentException("No installation candidates");
+        OverheadLineEndpoint chosen = selected != null && candidates.contains(selected) ? selected : null;
+        if (chosen != null && (!exclusive || !WireConnectionRules.isAnchorOccupied(existing, chosen, kind))) return chosen;
+        var available = firstAvailable(candidates, kind, existing, exclusive);
+        if (available != null) return available;
+        return chosen != null ? chosen : candidates.getFirst();
+    }
+
     /** The declared policy survives a missing/broken marker instead of silently allowing overlaps. */
     public static boolean exclusiveElectronicSlots(Level level, BlockPos pos) {
         var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
@@ -143,6 +186,16 @@ public final class OverheadLineAnchors {
         if (!data.isReadable()) return null;
         for (var candidate : candidates) {
             if (!exclusive || !data.isAnchorOccupied(candidate, kind)) return candidate;
+        }
+        return null;
+    }
+
+    public static @Nullable OverheadLineEndpoint firstAvailable(List<OverheadLineEndpoint> candidates,
+                                                               OverheadLineWireKind kind,
+                                                               Collection<OverheadLineConnection> existing,
+                                                               boolean exclusive) {
+        for (var candidate : candidates) {
+            if (!exclusive || !WireConnectionRules.isAnchorOccupied(existing, candidate, kind)) return candidate;
         }
         return null;
     }

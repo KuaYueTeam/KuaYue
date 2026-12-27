@@ -12,6 +12,8 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class OverheadSupportCompositePreviewTest {
@@ -68,6 +70,25 @@ class OverheadSupportCompositePreviewTest {
                 }
             }
         }
+    }
+
+    @Test
+    void compositePassesDrawOpaqueActiveBeforeSharedDepthFadedInactive() {
+        assertEquals(List.of(
+                        new CompositeSupportPreview.Layer(0, false, 1f),
+                        new CompositeSupportPreview.Layer(1, true, .35f)),
+                CompositeSupportPreview.layers(0, .35f));
+        assertEquals(List.of(
+                        new CompositeSupportPreview.Layer(1, false, 1f),
+                        new CompositeSupportPreview.Layer(0, true, .35f)),
+                CompositeSupportPreview.layers(1, .35f));
+        assertThrows(IllegalArgumentException.class, () -> CompositeSupportPreview.layers(2, .35f));
+        assertThrows(IllegalArgumentException.class, () -> CompositeSupportPreview.layers(0, 0f));
+        assertThrows(IllegalArgumentException.class, () -> CompositeSupportPreview.layers(0, 1.1f));
+        assertEquals(0x68C586, WirePlacementBoxRenderer.GREEN_COLOR,
+                "world connectable marker reuses the editor glue-box green");
+        assertNotEquals(WirePlacementBoxRenderer.GREEN_COLOR, WirePlacementBoxRenderer.RED_COLOR);
+        assertNotEquals(WirePlacementBoxRenderer.YELLOW_COLOR, WirePlacementBoxRenderer.RED_COLOR);
     }
 
     @Test

@@ -16,14 +16,11 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
-import java.util.Map;
-import java.util.WeakHashMap;
 
 /** Shared two-click installation flow for railway and ordinary wires. */
 public abstract class Allwires extends Item {
     private final OverheadLineWireKind kind;
     private final double wireDia;
-    private final Map<ServerPlayer, OverheadLineEndpoint> firstSelections = new WeakHashMap<>();
 
     protected Allwires(Properties properties, OverheadLineWireKind kind, double wireDia) {
         super(properties);
@@ -38,6 +35,10 @@ public abstract class Allwires extends Item {
     protected boolean straight(ItemStack stack) {
         return false;
     }
+
+    public final OverheadLineWireKind kind() { return kind; }
+    public final boolean acceptsItem(ItemStack stack) { return canInstall(stack); }
+    public final boolean isStraight(ItemStack stack) { return straight(stack); }
 
     @Override
     public final InteractionResult useOn(UseOnContext context) {
@@ -71,21 +72,22 @@ public abstract class Allwires extends Item {
                                 boolean straight, ItemStack used) {
         var data = OverheadLineSavedData.STORAGE.get(level.dimension());
         if (!data.isReadable()) {
-            firstSelections.remove(player);
+            WireSelectionService.clear(player);
             showMessage(player, "storage_unavailable");
             return;
         }
-        OverheadLineEndpoint first = firstSelections.get(player);
+        var selection = WireSelectionService.requireKind(player, kind);
+        OverheadLineEndpoint first = selection == null ? null : selection.endpoint();
         if (first == null || !first.dimension().equals(current.dimension())) {
             // This is only a support selection. Resolve its actual free slot on the second click.
-            firstSelections.put(player, current);
+            WireSelectionService.select(player, kind, current);
             showMessage(player, "first_selected", current.blockPos().toString(), String.valueOf(current.bone()));
             return;
         }
         // A selected support can be replaced between clicks. Never load a remote chunk here.
         if (level.hasChunkAt(first.blockPos())
                 && !WireCompatibility.accepts(level.getBlockState(first.blockPos()), kind)) {
-            firstSelections.remove(player);
+            WireSelectionService.clear(player);
             showMessage(player, ChatFormatting.RED, "wrong_type");
             return;
         }
@@ -97,7 +99,7 @@ public abstract class Allwires extends Item {
         var firstCandidates = OverheadLineAnchors.installationCandidates(level, first.blockPos(), kind,
                 player.getEyePosition());
         if (firstCandidates.isEmpty()) {
-            firstSelections.remove(player);
+            WireSelectionService.clear(player);
             showMessage(player, "first_invalid");
             return;
         }
@@ -146,27 +148,27 @@ public abstract class Allwires extends Item {
         settleInstall(result, used, infiniteMaterials);
         switch (result) {
             case STORAGE_UNAVAILABLE -> {
-                firstSelections.remove(player);
+                WireSelectionService.clear(player);
                 showMessage(player, "storage_unavailable");
             }
             case ADDED -> {
                 // Only a connection that was actually stored costs an item; every failure above
                 // leaves the held stack untouched.
-                firstSelections.remove(player);
+                WireSelectionService.clear(player);
                 showMessage(player, "connected", first.blockPos().toString(), current.blockPos().toString());
             }
             case DUPLICATE -> {
-                firstSelections.remove(player);
+                WireSelectionService.clear(player);
                 showMessage(player, "duplicate");
             }
             case SAME_SUPPORT -> showMessage(player, "same_support");
             case BOTH_FULL -> {
-                firstSelections.remove(player);
+                WireSelectionService.clear(player);
                 showMessage(player, "both_full");
             }
             case FROM_FULL, TO_FULL -> {
                 boolean firstIsFull = (result == AddResult.FROM_FULL) == firstIsFrom;
-                if (firstIsFull) firstSelections.remove(player);
+                if (firstIsFull) WireSelectionService.clear(player);
                 int max = firstIsFull ? firstSupport.connectionMax() : currentSupport.connectionMax();
                 showMessage(player, firstIsFull ? "first_full" : "second_full", max);
             }

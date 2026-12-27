@@ -322,28 +322,11 @@ public final class OverheadLineSavedData extends SavedData {
                          boolean fromExclusive, boolean toExclusive) {
         if (unreadableData != null) return AddResult.STORAGE_UNAVAILABLE;
         var stored = link.inDimension(Level.OVERWORLD);
-        var key = ConnectionKey.of(stored);
-        var from = key.from.blockPos();
-        var to = key.to.blockPos();
-        if (from.equals(to)) return AddResult.SAME_SUPPORT;
-        if (connections.containsKey(key)) return AddResult.DUPLICATE;
-
-        int fromCount = 0;
-        int toCount = 0;
-        for (var existing : connections.keySet()) {
-            if (existing.kind != key.kind) continue;
-            if (existing.touches(from)) fromCount++;
-            if (existing.touches(to)) toCount++;
-        }
-        boolean electronic = link.kind() == OverheadLineWireKind.ELECTRONIC_WIRE;
-        boolean fromFull = fromCount >= fromMax
-                || (electronic && fromExclusive && isAnchorOccupied(key.from, link.kind()));
-        boolean toFull = toCount >= toMax
-                || (electronic && toExclusive && isAnchorOccupied(key.to, link.kind()));
-        if (fromFull && toFull) return AddResult.BOTH_FULL;
-        if (fromFull) return AddResult.FROM_FULL;
-        if (toFull) return AddResult.TO_FULL;
-        connections.put(key, new StoredConnection(stored, refundStack));
+        var existing = connections.values().stream().map(StoredConnection::connection).toList();
+        var result = cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.checkAdd(existing, stored,
+                fromMax, toMax, fromExclusive, toExclusive);
+        if (result != AddResult.ADDED) return result;
+        connections.put(ConnectionKey.of(stored), new StoredConnection(stored, refundStack));
         linesChanged();
         return AddResult.ADDED;
     }
@@ -385,17 +368,8 @@ public final class OverheadLineSavedData extends SavedData {
      */
     public boolean isAnchorOccupied(OverheadLineEndpoint endpoint, OverheadLineWireKind kind) {
         if (unreadableData != null) return true;
-        for (var key : connections.keySet()) {
-            if (key.kind == kind && (sameAnchor(key.from, endpoint) || sameAnchor(key.to, endpoint))) return true;
-        }
-        return false;
-    }
-
-    private static boolean sameAnchor(OverheadLineEndpoint a, OverheadLineEndpoint b) {
-        return a.blockPos().equals(b.blockPos()) && a.pointIndex() == b.pointIndex()
-                && Objects.equals(OverheadLineAnchors.canonicalBone(a.bone()),
-                                  OverheadLineAnchors.canonicalBone(b.bone()))
-                && Objects.equals(a.contactBone(), b.contactBone());
+        return cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.isAnchorOccupied(
+                connections(Level.OVERWORLD).toList(), endpoint, kind);
     }
 
     /** False when the stored NBT could not be parsed; editing is disabled in that state. */

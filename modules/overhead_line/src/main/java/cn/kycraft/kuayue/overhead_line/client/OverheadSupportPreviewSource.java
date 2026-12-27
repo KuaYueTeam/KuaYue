@@ -16,15 +16,12 @@ import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSource;
 import cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.simibubi.create.AllSpecialTextures;
-import net.createmod.catnip.outliner.AABBOutline;
 import net.createmod.catnip.render.SuperRenderTypeBuffer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
@@ -41,7 +38,7 @@ import java.util.Map;
 public final class OverheadSupportPreviewSource implements MinecraftModelSource {
     private static final Logger LOGGER = LoggerFactory.getLogger(OverheadSupportPreviewSource.class);
     // UML, IK and Create outlines all use blocks: 0.15 blocks = 2.4 Blockbench pixels.
-    public static final float GOAL_SIZE = .15f;
+    public static final float GOAL_SIZE = GlueBoxOutline.GOAL_SIZE;
     static final ResourceLocation PILLAR_ID = ResourceLocation.fromNamespaceAndPath(
             "kuayue", "overhead_square_pillar_concrete_punching");
     /** Canonical SOUTH-facing world blocks at +Z from the support; other headings turn around its origin. */
@@ -84,6 +81,8 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             }));
         }
     }
+
+    public int armFilter() { return armFilter; }
 
     private static void armCountCheck(OverheadSupportType type) {
         if (type.armCount() < 1 || type.armCount() > 2)
@@ -177,8 +176,8 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             return new Matrix4f(root);
         }
     }
-    private final AABBOutline messenger = glueBox();
-    private final AABBOutline contact = glueBox();
+    private final GlueBoxOutline messenger = glueBox();
+    private final GlueBoxOutline contact = glueBox();
     private ModelBounds framing;
     private boolean closed;
 
@@ -366,35 +365,13 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
 
     private record ArmFrame(ArmLayer arm, Snapshot frame) {}
 
-    private static AABBOutline glueBox() {
-        var outline = new ExactGlueOutline();
-        outline.getParams().colored(0x68C586).withFaceTextures(AllSpecialTextures.GLUE, AllSpecialTextures.GLUE)
-                .disableLineNormals().disableCull().lineWidth(1 / 64f);
-        return outline;
+    private static GlueBoxOutline glueBox() {
+        return new GlueBoxOutline(GlueBoxOutline.EDITOR_COLOR);
     }
 
-    private static void renderGoal(AABBOutline outline, Vector3f point, Context context) {
-        double half = GOAL_SIZE / 2;
-        outline.setBounds(new AABB(point.x - half, point.y - half, point.z - half,
-                point.x + half, point.y + half, point.z + half));
+    private static void renderGoal(GlueBoxOutline outline, Vector3f point, Context context) {
+        outline.setCentered(new Vec3(point.x, point.y, point.z), GOAL_SIZE / 2);
         outline.render(context.pose(), new LocalOutlineBuffers(context.buffers()), Vec3.ZERO, context.partialTick());
-    }
-
-    /** Native Create AABB faces/edges, without the world selection's extra 1/128 block inflation. */
-    private static final class ExactGlueOutline extends AABBOutline {
-        private ExactGlueOutline() { super(new AABB(0, 0, 0, GOAL_SIZE, GOAL_SIZE, GOAL_SIZE)); }
-
-        @Override
-        public void render(com.mojang.blaze3d.vertex.PoseStack pose, SuperRenderTypeBuffer buffers, Vec3 camera, float pt) {
-            params.loadColor(colorTemp);
-            minPosTemp1.set((float) bb.minX, (float) bb.minY, (float) bb.minZ);
-            maxPosTemp1.set((float) bb.maxX, (float) bb.maxY, (float) bb.maxZ);
-            renderBoxFaces(pose, buffers, false, null, minPosTemp1, maxPosTemp1, colorTemp,
-                    net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
-            renderBoxEdges(pose, buffers.getBuffer(net.createmod.catnip.render.PonderRenderTypes.outlineSolid()),
-                    minPosTemp1, maxPosTemp1, params.getLineWidth(), colorTemp,
-                    net.minecraft.client.renderer.LightTexture.FULL_BRIGHT, true);
-        }
     }
 
     /** The preview's buffers reroute native render types to its FBO and preserve transparent alpha. */

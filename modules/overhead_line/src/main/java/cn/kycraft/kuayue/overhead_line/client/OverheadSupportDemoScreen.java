@@ -260,6 +260,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         private final TextElement hint = label("camera_hint");
         private final OverheadSupportPreviewSource[] sources;
         private final GuiModelPreview[] previews;
+        private final CompositeSupportPreview compositePreview;
         private final PreviewElement viewport = new PreviewElement(this);
         private final Button[] buttons = new Button[4];
         private final Button switchHanger;
@@ -285,14 +286,14 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 sources = new OverheadSupportPreviewSource[]{
                         new OverheadSupportPreviewSource(type, state, OverheadSupportType.leftArm()),
                         new OverheadSupportPreviewSource(type, state, OverheadSupportType.rightArm())};
+                previews = new GuiModelPreview[0];
+                compositePreview = new CompositeSupportPreview(sources);
             } else {
                 sources = new OverheadSupportPreviewSource[]{new OverheadSupportPreviewSource(type, state)};
+                previews = new GuiModelPreview[]{new GuiModelPreview(sources[0])};
+                compositePreview = null;
             }
-            previews = new GuiModelPreview[sources.length];
-            for (int i = 0; i < sources.length; i++) {
-                sources[i].setAdjustments(draft.adjustments());
-                previews[i] = new GuiModelPreview(sources[i]);
-            }
+            for (var source : sources) source.setAdjustments(draft.adjustments());
             initialYaw = sources[0].initialYaw(DEFAULT_YAW);
             yaw = initialYaw;
             previewTitle = new Label().setText(tr("model", type.name())).textStyle(style -> style.adaptiveWidth(false));
@@ -434,6 +435,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
 
         private void close() {
             for (var preview : previews) preview.close();
+            if (compositePreview != null) compositePreview.close();
         }
 
         private boolean renderPreviews(GuiGraphics graphics, int x, int y, int width, int height, float partialTick) {
@@ -441,22 +443,14 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
                 previews[0].setView(yaw, pitch, zoom, panX, panY);
                 return previews[0].render(graphics, x, y, width, height, partialTick);
             }
-            int active = draft.activeArm();
-            int inactive = 1 - active;
-            sources[inactive].setRenderPillars(false);
-            sources[active].setRenderPillars(true);
-            previews[inactive].setView(yaw, pitch, zoom, panX, panY);
-            previews[active].setView(yaw, pitch, zoom, panX, panY);
-            // Draw the faded hanger first so the active opaque hanger always wins where they overlap.
-            boolean faded = previews[inactive].render(graphics, x, y, width, height, partialTick,
-                    INACTIVE_HANGER_OPACITY);
-            boolean opaque = previews[active].render(graphics, x, y, width, height, partialTick);
-            return faded && opaque;
+            compositePreview.setView(yaw, pitch, zoom, panX, panY);
+            return compositePreview.render(graphics, x, y, width, height, partialTick,
+                    draft.activeArm(), INACTIVE_HANGER_OPACITY);
         }
 
         private String previewFailure() {
             for (var preview : previews) if (preview.failure() != null) return preview.failure();
-            return null;
+            return compositePreview == null ? null : compositePreview.failure();
         }
 
         private void resetView() {
