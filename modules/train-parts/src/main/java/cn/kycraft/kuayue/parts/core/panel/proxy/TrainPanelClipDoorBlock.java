@@ -7,10 +7,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 /** Train door with an authored model clip and the regular train door interaction. */
 public final class TrainPanelClipDoorBlock extends TrainDoorBlock implements TrainPanelClipHost {
@@ -21,6 +23,11 @@ public final class TrainPanelClipDoorBlock extends TrainDoorBlock implements Tra
         super(properties);
         this.sliding = sliding;
         this.renderShape = renderShape;
+    }
+
+    @Override
+    public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return TrainPanelClipHost.super.newBlockEntity(pos, state);
     }
 
     @Override
