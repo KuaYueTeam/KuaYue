@@ -1,28 +1,20 @@
 {
-    "variants": {
-        "open=true,facing=east": {
-            "model": "kuayue:block/hxd3d/hxd3d_carport_center"
-        },
-        "open=true,facing=north": {
-            "model": "kuayue:block/hxd3d/hxd3d_carport_center"
-        },
-        "open=true,facing=south": {
-            "model": "kuayue:block/hxd3d/hxd3d_carport_center"
-        },
-        "open=true,facing=west": {
-            "model": "kuayue:block/hxd3d/hxd3d_carport_center"
-        },
-        "open=false,facing=east": {
-            "model": "kuayue:block/hxd3d/hxd3d_carport_center"
-        },
-        "open=false,facing=north": {
-            "model": "kuayue:block/hxd3d/hxd3d_carport_center"
-        },
-        "open=false,facing=south": {
-            "model": "kuayue:block/hxd3d/hxd3d_carport_center"
-        },
-        "open=false,facing=west": {
-            "model": "kuayue:block/hxd3d/hxd3d_carport_center"
-        }
-    }
+  "variants": {
+    "open=false,recessed=true,facing=south": {"model": "kuayue:block/hxd3d/pantograph/lowered"},
+    "open=false,recessed=true,facing=west": {"model": "kuayue:block/hxd3d/pantograph/lowered", "y": 90},
+    "open=false,recessed=true,facing=north": {"model": "kuayue:block/hxd3d/pantograph/lowered", "y": 180},
+    "open=false,recessed=true,facing=east": {"model": "kuayue:block/hxd3d/pantograph/lowered", "y": 270},
+    "open=false,recessed=false,facing=south": {"model": "kuayue:block/hxd3d/pantograph/lowered_on_block"},
+    "open=false,recessed=false,facing=west": {"model": "kuayue:block/hxd3d/pantograph/lowered_on_block", "y": 90},
+    "open=false,recessed=false,facing=north": {"model": "kuayue:block/hxd3d/pantograph/lowered_on_block", "y": 180},
+    "open=false,recessed=false,facing=east": {"model": "kuayue:block/hxd3d/pantograph/lowered_on_block", "y": 270},
+    "open=true,recessed=true,facing=south": {"model": "kuayue:block/hxd3d/pantograph/raised"},
+    "open=true,recessed=true,facing=west": {"model": "kuayue:block/hxd3d/pantograph/raised", "y": 90},
+    "open=true,recessed=true,facing=north": {"model": "kuayue:block/hxd3d/pantograph/raised", "y": 180},
+    "open=true,recessed=true,facing=east": {"model": "kuayue:block/hxd3d/pantograph/raised", "y": 270},
+    "open=true,recessed=false,facing=south": {"model": "kuayue:block/hxd3d/pantograph/raised_on_block"},
+    "open=true,recessed=false,facing=west": {"model": "kuayue:block/hxd3d/pantograph/raised_on_block", "y": 90},
+    "open=true,recessed=false,facing=north": {"model": "kuayue:block/hxd3d/pantograph/raised_on_block", "y": 180},
+    "open=true,recessed=false,facing=east": {"model": "kuayue:block/hxd3d/pantograph/raised_on_block", "y": 270}
+  }
 }

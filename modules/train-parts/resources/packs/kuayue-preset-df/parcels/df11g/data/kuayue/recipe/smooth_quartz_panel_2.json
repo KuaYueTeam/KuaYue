@@ -2,14 +2,14 @@
     "type": "create:cutting",
     "ingredients": [
         {
-            "item": "minecraft:smooth_quartz"
+            "item": "kuayue:smooth_quartz_panel_4"
         }
     ],
-    "processingTime": 50,
+    "processing_time": 50,
     "results": [
         {
             "count": 2,
-            "item": "kuayue:smooth_quartz_panel_half"
+            "id": "kuayue:smooth_quartz_panel_2"
         }
     ]
 }
