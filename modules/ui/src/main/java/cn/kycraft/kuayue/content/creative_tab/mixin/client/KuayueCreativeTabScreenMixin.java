@@ -36,7 +36,7 @@ import javax.annotation.Nullable;
  * listeners (such as the creative filter buttons) read {@code leftPos}/{@code topPos}.</p>
  */
 @Mixin(value = CreativeModeInventoryScreen.class, priority = 900)
-public abstract class CreativeModeInventoryScreenMixin
+public abstract class KuayueCreativeTabScreenMixin
         implements KuayueCreativeScreenState, KuayueCreativePreviewHost {
 
     @Unique

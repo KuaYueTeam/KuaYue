@@ -5,7 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "client.AbstractContainerScreenAccessor",
-    "client.CreativeModeInventoryScreenMixin",
+    "client.KuayueCreativeTabScreenMixin",
     "client.ScreenAccessor"
   ],
   "injectors": {
