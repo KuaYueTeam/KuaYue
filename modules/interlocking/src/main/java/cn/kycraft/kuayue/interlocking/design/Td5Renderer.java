@@ -270,6 +270,30 @@ public final class Td5Renderer {
         }
     }
 
+    void draft(GuiGraphics graphics, java.util.List<XY> path, XY tip) {
+        if (path.isEmpty() && tip == null) return;
+        g = graphics;
+        g.pose().pushPose();
+        try {
+            g.pose().scale(1f / K, 1f / K, 1);
+            for (int i = 1; i < path.size(); i++) {
+                double length = begin(path.get(i - 1), path.get(i));
+                rect(0, -3, length, 6, 0xff096583);
+                g.pose().popPose();
+            }
+            if (tip != null && !path.isEmpty()) {
+                double length = begin(path.getLast(), tip);
+                rect(0, -2, length, 4, 0xaa096583);
+                g.pose().popPose();
+            }
+            for (var point : path) disk(point.x() * WIDTH, point.y() * HEIGHT, 5, 0xff125670);
+            if (tip != null) disk(tip.x() * WIDTH, tip.y() * HEIGHT, 5, 0xffffad29);
+        } finally {
+            graphics.pose().popPose();
+            g = null;
+        }
+    }
+
     private void drawBoard(Td5Layout board, boolean grid, XY anchor) {
         var pose = g.pose();
         int w = board.columns() * WIDTH, h = board.rows() * HEIGHT;

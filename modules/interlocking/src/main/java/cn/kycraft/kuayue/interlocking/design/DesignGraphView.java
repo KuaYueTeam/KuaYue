@@ -38,6 +38,21 @@ final class DesignGraphView extends GraphView {
     private int fitIn;
     private int focusNode;
     private boolean nodeDragging;
+    private boolean nativeTick;
+    private Map<Integer, LogicPlacement.Point> placement = Map.of();
+
+    private LogicPlacement.Point origin(Node n) {
+        return placement.getOrDefault(n.id, new LogicPlacement.Point(n.x, n.y));
+    }
+
+    void align() {
+        if (!editable()) return;
+        sync();
+        var arranged = LogicPlacement.arrange(ui.graph);
+        ui.graphEdit(() -> ui.graph.nodes.forEach(n -> arranged.get(n.id).move(n)));
+        focusNode = ui.node == null ? 0 : ui.node.id;
+        fitIn = 2;
+    }
     private final com.lowdragmc.lowdraglib2.gui.ui.elements.Selector<String> focus =
             new com.lowdragmc.lowdraglib2.gui.ui.elements.Selector<>();
     private final Map<String, Node> targets = new LinkedHashMap<>();
@@ -377,7 +392,6 @@ final class DesignGraphView extends GraphView {
         var local = graphView.contentRoot.getLocalMouse(x, y);
         int px = Math.round(local.x - graphView.contentRoot.getPositionX());
         int py = Math.round(local.y - graphView.contentRoot.getPositionY());
-        if (!getSelected().isEmpty()) menu.leaf("删除所选", this::deleteSelectedElements).crossLine();
         for (boolean read : List.of(true, false))
             menu.branch(
                     read ? "读取状态" : "逻辑",
@@ -386,6 +400,7 @@ final class DesignGraphView extends GraphView {
                             if ((tool.reader != null) == read)
                                 m.leaf(tool.title(), () -> insert(tool, px, py));
                     });
+        if (!getSelected().isEmpty()) menu.crossLine().leaf("删除所选", this::deleteSelectedElements);
         return menu;
     }
 
@@ -443,12 +458,13 @@ final class DesignGraphView extends GraphView {
         }
         prepareTools();
         var draft = ui.graph;
+        placement = LogicPlacement.display(draft);
         var graph = new RailwayGraph();
         Map<Integer, NodeModel> models = new HashMap<>();
         for (var node : draft.nodes) {
             var model =
                     graph.graphModel.createNodeModel(
-                            new RailwayNode(ui, node), new Vector2f(node.x, node.y));
+                            new RailwayNode(ui, node), new Vector2f(origin(node).x(), origin(node).y()));
             if (node.op.sink()) {
                 model.setCapability(Capabilities.DELETABLE, false);
                 model.setCapability(Capabilities.COPIABLE, false);
@@ -486,6 +502,13 @@ final class DesignGraphView extends GraphView {
         if (fit) fitIn = 3;
     }
 
+    // LDLib schedules a full fit after each model reload. Leave the camera alone on
+    // edits. On a new page our own delayed fit follows the referenced node or output.
+    @Override
+    public void fitGraphChildren() {
+        if (!nativeTick) super.fitGraphChildren();
+    }
+
     @Override
     public void fitGraph(float minX, float minY, float maxX, float maxY, float padding) {
         // Center short diagrams at normal text size without limiting manual zoom.
@@ -497,20 +520,15 @@ final class DesignGraphView extends GraphView {
         var pending = new ArrayDeque<Node>();
         pending.add(output);
         var seen = new HashSet<Node>();
-        float x = output.x, y = output.y, right = x + 100, bottom = y + 38;
+        float x = origin(output).x(), y = origin(output).y(), right = x + 100, bottom = y + 38;
         while (!pending.isEmpty()) {
             var n = pending.removeFirst();
             if (!seen.add(n)) continue;
-            x = Math.min(x, n.x);
-            y = Math.min(y, n.y);
-            right =
-                    Math.max(
-                            right,
-                            n.x
-                                    + (n.op.rules()
-                                            ? 179
-                                            : n.op == Op.READ || n.op == Op.STATE ? 140 : 90));
-            bottom = Math.max(bottom, n.y + DesignTemplates.height(n));
+            var at = origin(n);
+            x = Math.min(x, at.x());
+            y = Math.min(y, at.y());
+            right = Math.max(right, at.x() + LogicPlacement.width(n));
+            bottom = Math.max(bottom, at.y() + LogicPlacement.height(n));
             for (int input : n.sources) {
                 var source = ui.graph.get(input);
                 if (source != null) pending.add(source);
@@ -521,7 +539,7 @@ final class DesignGraphView extends GraphView {
         if ((output.op != Op.CODE || seen.size() > 12)
                 && (bottom - y > viewport * 1.22f
                         || right - x > graphView.getContentWidth() * 1.4f)) {
-            float center = output.y + DesignTemplates.height(output) * .5f;
+            float center = origin(output).y() + Math.min(LogicPlacement.height(output), viewport * .8f) * .5f;
             y = center - viewport * .5f;
             bottom = center + viewport * .5f;
             x = right - graphView.getContentWidth() * 1.18f;
@@ -551,16 +569,21 @@ final class DesignGraphView extends GraphView {
 
     @Override
     public void screenTick() {
-        super.screenTick();
+        nativeTick = true;
+        try {
+            super.screenTick();
+        } finally {
+            nativeTick = false;
+        }
         if (ui.flow != this || getGraph() == null || ui.graph == null) return;
-        if (fitIn > 0 && graphView.getSizeWidth() > 1 && --fitIn == 0) {
+        if (fitIn > 0 && viewportReady() && --fitIn == 0) {
             var target = ui.graph.get(focusNode);
             focusNode = 0;
             if (target != null) {
                 float width = graphView.getContentWidth();
                 float height = graphView.getContentHeight();
-                float x = target.x + 60 - width * .35f;
-                float y = target.y + DesignTemplates.height(target) * .5f - height * .5f;
+                float x = origin(target).x() + LogicPlacement.width(target) * .5f - width * .45f;
+                float y = origin(target).y() + Math.min(LogicPlacement.height(target), height * .8f) * .5f - height * .5f;
                 fitGraph(x, y, x + width, y + height, 0);
             } else if (focus.isDisplayed() && !targets.isEmpty())
                 focus(targets.values().iterator().next());
@@ -589,7 +612,8 @@ final class DesignGraphView extends GraphView {
             if (n == null) continue;
             sources.put(n, new ArrayList<>(Collections.nCopies(n.sources.size(), 0)));
             var pos = nativeNode.getPosition();
-            if (n.x != Math.round(pos.x) || n.y != Math.round(pos.y)) changed = true;
+            var displayed = origin(n);
+            if (displayed.x() != Math.round(pos.x) || displayed.y() != Math.round(pos.y)) changed = true;
         }
         for (var wire : model.getWireModels()) {
             if (wire == null) continue;
@@ -633,6 +657,7 @@ final class DesignGraphView extends GraphView {
             // A missing field stays wired until the player moves its last connection.
             ports[0] = rewired && ui.project.combinations.refresh(ui.graph);
         });
+        placement = Map.of();
         if (rewired) ui.dirtyInspector = true;
         if (ports[0]) bind(false);
         ui.selectNode(null);

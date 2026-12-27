@@ -33,10 +33,12 @@ final class DesignDisk {
     void pick(Operation op, String title, String initial, Consumer<String> chosen) {
         ui.attempt(() -> {
             if (ui.busy()) throw new IllegalArgumentException("请等待工作盘读取完成");
+            if (ui.root.panelSelected()) ui.panel.finish();
             var owner = ui.session();
             if (ui.flow != null) ui.flow.sync();
             requests.send(PICK, owner, () -> DesignMenu.request(ui.player, PICK, op.name(), null), result -> {
                 if (owner != ui.session()) return;
+                ui.status("");
                 var selection = new DesignRequests.Selection(owner, revision());
                 Consumer<VolumeFile> accept = file -> ui.attempt(() -> {
                     selection.check(ui.session(), revision());
@@ -70,7 +72,7 @@ final class DesignDisk {
     }
 
     void exportCbiPlan() {
-        String initial = ui.project.sheets.isEmpty() ? "CBI联锁" : ui.project.sheets.getFirst().name();
+        String initial = projectName();
         pick(EXPORT_CBI_PLAN,"导出 CBI 联锁计划",initial,name -> ask(EXPORT_CBI_PLAN,name));
     }
 
@@ -79,12 +81,7 @@ final class DesignDisk {
             pick(IMPORT, "选择画面底图", null, name -> ask(IMPORT, name, this::exportCbiScreen));
             return;
         }
-        String initial =
-                !currentFile.isBlank()
-                        ? DesignApplication.projectTitle(currentFile)
-                        : !ui.project.sheets.isEmpty()
-                                ? ui.project.sheets.getFirst().name() + "_CBI"
-                                : "CBI画面";
+        String initial = projectName();
         if (ui.project.edits.cbiScreens.isEmpty()) {
             pick(EXPORT_CBI_SCREEN, "导出 CBI 操表画面", initial, name -> ask(EXPORT_CBI_SCREEN, name));
             return;
@@ -112,10 +109,22 @@ final class DesignDisk {
         dialog.show(ui.root);
     }
 
+    String projectName() {
+        if (!currentFile.isEmpty()) return DesignApplication.projectTitle(currentFile);
+        if (ui.root.home.data() != null) {
+            var p = ui.root.home.data();
+            var sheets = p.sheets.isEmpty() ? p.available : p.sheets;
+            if (!sheets.isEmpty() && !sheets.getFirst().name().isBlank()) return sheets.getFirst().name();
+        }
+        return "新工程";
+    }
+
     void save(boolean as) {
-        pick(SAVE,as ? "另存工程" : "保存工程",
-                currentFile.isEmpty() ? ui.project.name(ui.primary()) : DesignApplication.projectTitle(currentFile),
-                name -> ask(SAVE,name));
+        save(as, null);
+    }
+
+    void save(boolean as, Runnable afterSave) {
+        pick(SAVE, as ? "另存工程" : "保存工程", projectName(), name -> ask(SAVE, name, afterSave));
     }
 
     private String focus() {
@@ -190,6 +199,9 @@ final class DesignDisk {
             } else {
                 if (result.applied()) ui.applyProject(result.project());
                 else {
+                    if (result.imported() || !currentFile.equals(result.name())
+                            || delivery.request() != null && delivery.request().operation() == OPEN)
+                        ui.root.releaseProjectTemplates();
                     currentFile = result.name();
                     ui.openProject(result.project(), frame.dirty());
                 }
@@ -200,8 +212,8 @@ final class DesignDisk {
         }
         if (result.cancelled()) ui.clearPreview();
         var request = delivery.request();
-        if (request != null) request.complete(result);
         if (!result.message().isEmpty()) ui.status(result.message());
+        if (request != null) ui.attempt(() -> request.complete(result));
         if (result.error()) {
             String title = request == null ? "联锁设计" : switch (request.operation()) {
                 case PRINT, PRINT_BLOCK_CABINET -> "打印失败";
@@ -239,6 +251,13 @@ final class DesignDisk {
         requests.send(op, ui.session(), () -> DesignMenu.send(ui.player, op, name, bytes), null);
     }
 
+    void importTemplate(CombinationTemplate.Pack pack) {
+        var bytes = TemplateLibrary.encode(pack);
+        requests.send(STORE_TEMPLATE, ui.session(),
+                () -> DesignMenu.send(ui.player, STORE_TEMPLATE, "", bytes),
+                result -> ui.library.stored(pack.root()));
+    }
+
     void saveTemplate(byte[] bytes, Runnable onSaved) {
         if (ui.busy()) throw new IllegalArgumentException("请等待当前操作完成");
         requests.save(STORE_TEMPLATE, ui.session(),
@@ -249,7 +268,7 @@ final class DesignDisk {
         ask(op, name, op == IMPORT ? ui.panel::ask : null);
     }
 
-    private void ask(Operation op, String name, Runnable afterImport) {
+    private void ask(Operation op, String name, Runnable afterSuccess) {
         if (waiting()) throw new IllegalArgumentException("正在读写工程");
         if ((op == SAVE || op == UPDATE || op == PRINT || op == PRINT_BLOCK_CABINET || op == EXPORT_CBI_PLAN) && ui.project == null)
             throw new IllegalArgumentException("请先导入或打开工程");
@@ -269,16 +288,17 @@ final class DesignDisk {
                 requests.save(op, owner, request, result -> {
                     currentFile = result.name();
                     sentRevision = owner.revision();
+                    if (afterSuccess != null && owner == ui.session()) afterSuccess.run();
                 });
             } else {
                 requests.send(op, owner, request, result -> {
-                    if (result.imported() && afterImport != null) afterImport.run();
+                    if (result.imported() && afterSuccess != null) afterSuccess.run();
                 });
             }
             ui.status("正在读取工作盘…");
         };
         if (ui.modified() && (op == IMPORT || op == OPEN))
-            ui.confirm("放弃当前工程未保存的修改？", transmit);
+            ui.unsaved(projectName(), () -> save(false, transmit), transmit);
         else transmit.run();
     }
 }

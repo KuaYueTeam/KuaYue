@@ -102,7 +102,9 @@ final class DesignTools {
                 item("生成组合图", ui.panel::assemble);
             }
         } else if (mode == DESIGN) {
-            if (next.readOnly) {
+            if (next.flow && !next.readOnly) {
+                item("整理节点", () -> ui.flow.align());
+            } else if (next.readOnly) {
                 item("另存到本机库", () -> ui.library.save(true));
             } else if (next.template) {
                 item("添加角色", () -> ui.library.role(null, 0, 0));
@@ -112,7 +114,7 @@ final class DesignTools {
                 item("新建组合", () -> ui.create(Kind.COMBINATION));
                 item("新建分组", ui::newFolder);
             }
-            if (!next.readOnly && !next.owner.isEmpty()) {
+            if (!next.flow && !next.readOnly && !next.owner.isEmpty()) {
                 item("添加线束", () -> ui.wiring.bundle(next.owner));
                 if (owner.kind() == Kind.COMBINATION)
                     item("新建电路", () -> ui.wiring.local(next.owner));
@@ -129,7 +131,7 @@ final class DesignTools {
         }
         gap();
         item("全图", ui::fit);
-        if (!next.panel && !next.circuit && !next.template) item("聚焦选中", ui::frame);
+        if (!next.panel && !next.circuit && (!next.template || next.flow)) item("聚焦选中", ui::frame);
         if (mode == TEST) item("退出试算", ui::toggleTest);
     }
 

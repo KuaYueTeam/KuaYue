@@ -43,6 +43,7 @@ final class DesignModes {
     private String routeStart = "";
     private final Map<Mode, Float> proportions = new EnumMap<>(Mode.class);
     private Mode fitted;
+    private Float beforePreview;
 
     // Keep the user's splitter positions per workspace. An explicit click on a collapsed
     // shelf must still reveal it, including shelves moved to a different dock.
@@ -50,12 +51,25 @@ final class DesignModes {
         var parent = root.bottomWindow.getParentWindow();
         if (parent == null || parent.getSplitView() == null) return;
         var split = parent.getSplitView();
+        if (active == Mode.STATION && ui.desk.preview()) {
+            tools();
+            if (beforePreview == null) {
+                beforePreview = split.getPercentage();
+                parent.splitStyle(s -> s.percentage(Math.min(55f, beforePreview)));
+            }
+            return;
+        }
+        if (beforePreview != null) {
+            float restore = beforePreview;
+            beforePreview = null;
+            parent.splitStyle(s -> s.percentage(restore));
+        }
         if (fitted == active) return;
         if (fitted != null) proportions.put(fitted, split.getPercentage());
         fitted = active;
         float defaultShare = switch (active) {
             case PANEL -> 95;
-            case DESIGN -> 72;
+            case DESIGN -> 68;
             case TEST -> 75;
             case STATION -> 74;
         };
@@ -105,7 +119,7 @@ final class DesignModes {
                 e -> {
                     for (var element = e.target; element != null; element = element.getParent())
                         if (element instanceof Dialog || element instanceof TextField) return;
-                    if (e.keyCode == GLFW.GLFW_KEY_ESCAPE && (ui.desk.cancelTool() || ui.panel.cancelTool())) {
+                    if (e.keyCode == GLFW.GLFW_KEY_ESCAPE && (ui.desk.cancelDiff() || ui.desk.cancelTool() || ui.panel.cancelTool())) {
                         e.hasHandler = true;
                         e.stopPropagation();
                         return;
@@ -201,7 +215,8 @@ final class DesignModes {
 
     private void mode(Mode next) {
         ui.desk.cancelTool();
-        ui.panel.cancelTool();
+        if (active == Mode.PANEL && ui.project == root.home.data()) ui.panel.finish();
+        else ui.panel.cancelTool();
         if (active == Mode.TEST && next != Mode.TEST) {
             ui.trial.leaveTrial();
         }
@@ -334,7 +349,7 @@ final class DesignModes {
         if (!p.plan.signals.containsKey(routeStart)
                 || !ui.desk.inArea(p.plan.devices.get(routeStart).area())) routeStart = "";
         if (p.plan.signals.containsKey(ui.start)) routeStart = ui.start;
-        if (!stock.isEmpty()) routeStart = "";
+        if (!stock.isEmpty() || ui.desk.drawingRoute() && ui.start.isEmpty()) routeStart = "";
         var all = stock.isEmpty() ? p.plan.ways.values() : p.station.stockRoutes(stock);
         var header = line();
         header.addChild(
@@ -360,7 +375,7 @@ final class DesignModes {
             if (!p.station.data.managedAreas.isEmpty() && !p.station.manages(w.area())) continue;
             var row = line();
             int fg = 0xffe3e7ef;
-            DesignLayout.highlightRow(row, () -> ui.selected.equals(w.id()));
+            DesignLayout.highlightRow(row, () -> !ui.desk.drawingRoute() && ui.selected.equals(w.id()));
             row.addChild(
                     new Label()
                             .setText(
@@ -410,6 +425,8 @@ final class DesignModes {
     private static void label(UIElement row, String text, int color, int flex) {
         var label = new Label();
         label.setText(Component.literal(text).withColor(color));
-        row.addChild(label.layout(l -> l.flex(flex)));
+        label.textStyle(s -> s.adaptiveWidth(false)
+                .textWrap(com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap.HOVER_ROLL));
+        row.addChild(label.layout(l -> l.flex(flex).minWidth(0)).setOverflowVisible(false));
     }
 }

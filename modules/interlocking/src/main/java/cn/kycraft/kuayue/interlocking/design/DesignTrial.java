@@ -23,6 +23,9 @@ public final class DesignTrial implements AutomaticBlock.Interval {
     private volatile boolean inJointStep;
     private final Map<ChannelKey, TrialCounters> mockCounters = new ConcurrentHashMap<>();
 
+    // Project edits normalize the same instance in place. Keep the previous scope independently
+    // so a returned field starts like a newly opened one without resetting other stations' faults.
+    private final Set<String> installed = new HashSet<>();
     private RelayExchange virtual = new RelayExchange();
     private final Map<UUID, UUID> lastTrialPeers = new HashMap<>();
     private final Set<UUID> unplugged = new HashSet<>();
@@ -431,6 +434,16 @@ public final class DesignTrial implements AutomaticBlock.Interval {
         }
     }
 
+    // Only identify a peer drawn on this test bench. Never infer or persist a remote station.
+    static String terminalLabel(InterlockingProject p, UUID terminal) {
+        for (var end : p.station.ends.values()) {
+            var t = p.station.terminal(end.gate());
+            if (t != null && t.id().equals(terminal))
+                return p.name(end.area()) + " " + p.name(end.gate());
+        }
+        return terminal.toString().substring(0, 8);
+    }
+
     private void sampleTrial(InterlockingProject p) {
         if (!inJointStep && !virtual.paired()) loopbackLinePorts(p);
         var nextLineEvents = new ArrayList<String>();
@@ -444,7 +457,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                         || before.get(e.getKey()) == e.getValue()) continue;
                 int writers = snapshot.contributions().getOrDefault(e.getKey(), List.of()).size();
                 nextLineEvents.add(
-                        port.terminalId().toString().substring(0, 8)
+                        terminalLabel(p, port.terminalId())
                                 + " "
                                 + port.port()
                                 + " · "
@@ -802,17 +815,25 @@ public final class DesignTrial implements AutomaticBlock.Interval {
             resetMemory();
             inputs.clear();
             leaveTrial();
-            if (station == null) return;
-            for (var device : station.objects.values()) {
-                if (station.partWays.containsKey(device.id())) continue;
-                switch (device.kind()) {
-                    case POINTS, TRACK, SIGNAL -> restoreDevice(station, device.id());
-                    default -> {}
-                }
-            }
+            installed.clear();
+            if (station != null) installField();
         } finally {
             suppressPublish--;
             publishIfReady();
+        }
+    }
+
+    private void installField() {
+        installed.retainAll(station.objects.keySet());
+        for (var device : station.objects.values()) {
+            String id = device.id();
+            if (station.partWays.containsKey(id)) continue;
+            switch (device.kind()) {
+                case POINTS, TRACK, SIGNAL -> {
+                    if (installed.add(id)) restoreDevice(station, id);
+                }
+                default -> {}
+            }
         }
     }
 
@@ -831,6 +852,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                             key ->
                                     !replacement.objects.containsKey(
                                             InterlockingProject.Page.parse(key).owner()));
+            installField();
             memory.keySet()
                     .removeIf(
                             key -> {

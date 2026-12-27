@@ -326,8 +326,25 @@ final class StationMap extends UIElement {
         var project = editor.project;
         var plan = project.plan;
         String interest = editor.hovered.isEmpty() || editor.desk.picking() ? editor.selected : editor.hovered;
+        boolean pen = editor.desk.drawingRoute();
+        if (pen) interest = editor.hovered;
         var lit = editor.desk.preview() || project.station.areas.containsKey(interest)
+                || pen && !plan.ways.containsKey(interest)
                 ? Set.<String>of() : project.spanIds(interest);
+        var route = editor.desk.active() && !pen && !editor.desk.preview()
+                ? project.station.data.routes.get(editor.selected) : null;
+        var flanks = new HashMap<String, Integer>();
+        if (route != null) {
+            for (var m : List.of(route.guards(), route.followers())) {
+                int shade = m == route.guards() ? 0xfff1be5e : 0xffbc9cf4;
+                for (var side : m.entrySet()) {
+                    var fork = project.station.flanks.forks.get(side.getKey());
+                    if (fork == null) continue;
+                    flanks.put(side.getKey(), shade);
+                    flanks.put((side.getValue() ? fork.reverse() : fork.normal()).span(), shade);
+                }
+            }
+        }
         hits.clear();
         labels.start(W, H);
         var captions = new ArrayList<Annotation>();
@@ -335,7 +352,7 @@ final class StationMap extends UIElement {
         for (var s : spans()) {
             if (busId.isEmpty() && !editor.desk.inArea(s.area())) continue;
             boolean branch = editor.desk.normalBranch(s.id());
-            boolean selected = branch || lit.contains(s.id()) || selectedDevices.contains(s.track());
+            boolean selected = branch || flanks.containsKey(s.id()) || lit.contains(s.id()) || selectedDevices.contains(s.track());
             boolean occupied = editor.testing && (value(s.track(), "接收有效") != LogicGraph.Value.ON
                     || value(s.track(), "占用") != LogicGraph.Value.OFF);
             for (int i = 1; i < s.line().size(); i++) {
@@ -352,6 +369,7 @@ final class StationMap extends UIElement {
                         occupied
                                 ? TrialPanel.RED
                                 : branch ? 0xff62ebff
+                                : flanks.containsKey(s.id()) && !lit.contains(s.id()) ? flanks.get(s.id())
                                 : editor.desk.color(s.id(), selected ? 0xff6dc5ff : 0xff8ca3b0));
             }
         }
@@ -373,6 +391,15 @@ final class StationMap extends UIElement {
                                     : plan.external.contains(id) ? 0xff9bb6c8 : 0xffcbe9ee;
             color = editor.desk.color(id, color);
             if (dev.kind() == Kind.POINTS && editor.desk.picking() && editor.desk.acceptsPoint(id))
+                g.renderOutline(x - 5, y - 5, 11, 11,
+                        editor.desk.sameStation(id) ? 0xff62ebff : 0xff506c7b);
+            if (route != null && flanks.containsKey(id)) {
+                color = flanks.get(id);
+                if (route.guards().containsKey(id)) g.renderOutline(x - 5, y - 5, 11, 11, color);
+                else g.fill(x - 4, y + 4, x + 5, y + 6, color);
+                labels.reserve(x - 6, y - 6, x + 6, y + 7);
+            }
+            if (pen && dev.kind() == Kind.SIGNAL && editor.start.equals(id))
                 g.renderOutline(x - 5, y - 5, 11, 11, 0xff62ebff);
             if (editor.testing && (dev.kind() == Kind.SIGNAL || dev.kind() == Kind.POINTS)) {
                 instruments.add(new Annotation(id, dev.kind(), "", x, y, color));
@@ -415,13 +442,13 @@ final class StationMap extends UIElement {
         }
         for (var h : hits) labels.reserve(h.left, h.top, h.right + 1, h.bottom + 1);
         for (var a : instruments) instrument(g, a.id, a.kind, a.x, a.y, a.color);
-        captions.sort(Comparator.comparingInt(a -> editor.selected.equals(a.id) ? 0
-                : a.kind == Kind.SIGNAL ? 1 : a.kind == Kind.POINTS ? 2 : 3));
+        captions.sort(Comparator.comparingInt(a ->
+                a.kind == Kind.SIGNAL ? 1 : a.kind == Kind.POINTS ? 2 : 3));
         var bus = project.edits.buses.get(busId);
         if (bus != null) assembly(g, bus);
         for (var a : captions) {
             int w = Minecraft.getInstance().font.width(a.text);
-            var slot = labels.place(a.x, a.y, w, 10, editor.selected.equals(a.id) ? 4 : 2, 2);
+            var slot = labels.place(a.x, a.y, w, 10, a.kind == Kind.SIGNAL ? 4 : 2, 2);
             if (slot == null) continue;
             int left = slot.left(), top = slot.top();
             hits.add(new Hit(a.id, left, top, left + w, top + 10));
@@ -454,9 +481,11 @@ final class StationMap extends UIElement {
                 (a, b) -> {
                     if (a.owner().equals(focus)) adjacent.add(b.owner());
                 });
-        var ordered = new ArrayList<>(groups.entrySet());
-        ordered.sort(Comparator.comparingInt(e -> e.getValue().contains(editor.selected) ? 0 : 1));
-        for (var e : ordered) {
+        // Reserve boxes in topology order, never selection order. Leaders are painted first
+        // so a long connection cannot cross a different caption.
+        record Box(Map<String, String> names, int left, int top) {}
+        var boxes = new ArrayList<Box>();
+        for (var e : groups.entrySet()) {
             if (editor.testing && zoom < 1.5f && !e.getValue().contains(editor.selected)) continue;
             var legs = p.bus.topology.legs(e.getKey());
             if (legs.isEmpty()) continue;
@@ -476,7 +505,11 @@ final class StationMap extends UIElement {
             if (slot == null) continue;
             int left = slot.left(), top = slot.top();
             line(g, x, y, Math.clamp(x, left, left + width - 2), top + 7, 1, 0xff617f91);
-            for (var pair : names.entrySet()) {
+            boxes.add(new Box(names, left, top));
+        }
+        for (var box : boxes) {
+            int left = box.left(), top = box.top();
+            for (var pair : box.names().entrySet()) {
                 var id = pair.getKey();
                 int w = font.width(pair.getValue()) + 8;
                 int color =
@@ -486,7 +519,8 @@ final class StationMap extends UIElement {
                                         ? 0xffffcd69
                                         : adjacent.contains(id) ? 0xff5bf1d4 : 0xffa2cee6;
                 g.fill(left, top, left + w, top + 15, editor.testing ? 0xff14222c : 0xff192e3f);
-                g.renderOutline(left, top, w, 15, color);
+                if (focus.equals(id) || adjacent.contains(id))
+                    g.renderOutline(left, top, w, 15, color);
                 text(g, pair.getValue(), left + 4, top + 4, color);
                 hits.add(new Hit(id, left, top, left + w, top + 15));
                 var m = bus.children.get(id);

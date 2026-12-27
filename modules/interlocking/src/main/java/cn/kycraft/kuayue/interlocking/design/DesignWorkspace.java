@@ -40,12 +40,12 @@ final class DesignWorkspace extends Editor {
         final Map<InterlockingProject.Page, Sheet> sheets = new LinkedHashMap<>();
         final View view;
         final TemplateMap map;
-        final String source;
+        String source;
         InterlockingProject project;
         final DesignEditSession session = new DesignEditSession();
         String selected = "";
         final DesignTrial trial = new DesignTrial();
-        final java.util.Deque<String> trialLog = new java.util.ArrayDeque<>();
+        final java.util.Deque<TrialPanel.Event> trialLog = new java.util.ArrayDeque<>();
 
         Document() {
             view = station;
@@ -63,16 +63,9 @@ final class DesignWorkspace extends Editor {
                     new View("模板") {
                         @Override
                         protected void onClose() {
-                            Runnable close =
-                                    () -> {
-                                        if (current == Document.this) openDocument(home);
-                                        documents.remove(Document.this);
-                                        for (var d : List.copyOf(drawings.values())) d.removeSelf();
-                                        for (var sheet : List.copyOf(sheets.values()))
-                                            sheet.removeSelf();
-                                        removeSelf();
-                                    };
-                            if (isModified()) design.confirm("放弃未保存的模板修改？", close);
+                            Runnable close = Document.this::remove;
+                            if (isModified()) design.confirm("放弃「" + data().edits.draft.name
+                                    + "」未保存的修改？", "放弃修改", close);
                             else close.run();
                         }
                     };
@@ -82,11 +75,19 @@ final class DesignWorkspace extends Editor {
                             Component.literal(
                                     data().edits.draft.id
                                             + " · "
-                                            + source
+                                            + Document.this.source
                                             + (isModified() ? " *" : "")));
             map = new TemplateMap(design);
             view.addChild(map);
             station.getViewContainer().addView(view);
+        }
+
+        void remove() {
+            if (current == this) openDocument(home);
+            documents.remove(this);
+            for (var d : List.copyOf(drawings.values())) d.removeSelf();
+            for (var sheet : List.copyOf(sheets.values())) sheet.removeSelf();
+            view.removeSelf();
         }
 
         InterlockingProject data() {
@@ -174,6 +175,17 @@ final class DesignWorkspace extends Editor {
         design.status(d.circuit == null ? "拖入组合至站场设备或轨道 · 点击组合编辑接点" : "从端子拖线 · 数字输出接线供电 · 右键编辑接点");
     }
 
+    // Project templates are owned by the project they were opened from. A dirty one remains
+    // independently editable, but can no longer silently publish into a different project.
+    void releaseProjectTemplates() {
+        for (var d : List.copyOf(documents)) {
+            if (!TemplatePanel.PROJECT.equals(d.source)) continue;
+            if (d.isModified()) d.source = TemplatePanel.DETACHED;
+            else d.remove();
+        }
+        design.library.clearPreview();
+    }
+
     void openDocument(Document d) {
         if (design.afterStep(() -> openDocument(d))) return;
         activateDrawing(null);
@@ -195,6 +207,8 @@ final class DesignWorkspace extends Editor {
         design.project = next.session.project() != null ? next.session.project() : next.project;
         design.selected = next.selected;
 
+        design.library.follow(next);
+        design.status("");
         design.trial = next.trial;
         if (design.testing) design.trial.prepareAxles();
         design.resetContext();
@@ -278,7 +292,7 @@ final class DesignWorkspace extends Editor {
                 "工程",
                 m -> {
                     if (current != home) {
-                        if (!design.readOnly()) m.leaf("保存模板", () -> design.library.save(false));
+                        if (!design.readOnly() && !TemplatePanel.DETACHED.equals(current.source)) m.leaf("保存模板", () -> design.library.save(false));
                         m.leaf("另存到本机库", () -> design.library.save(true));
                         m.leaf("返回站场", () -> openDocument(home));
                         return;
@@ -418,7 +432,30 @@ final class DesignWorkspace extends Editor {
         documentArea.selectView(view);
     }
 
+    private UIElement visibleTab;
+    private float tabWidth;
+
+    private void revealTab() {
+        if (documentArea == null) return;
+        var tabs = documentArea.tabView;
+        var tab = tabs.getSelectedTab();
+        var scroller = tabs.tabScroller;
+        float width = scroller.viewPort.getContentWidth();
+        if (tab == null || tab.getSizeWidth() <= 0 || width <= 0) return;
+        if (visibleTab == tab && tabWidth == width) return;
+        visibleTab = tab;
+        tabWidth = width;
+        float max = scroller.getContainerWidth() - width;
+        if (max <= 0) return;
+        float start = tab.getPositionX() - scroller.viewContainer.getPositionX();
+        float left = scroller.horizontalScroller.getValue() * max;
+        float right = start + tab.getSizeWidth();
+        if (start < left || right > left + width)
+            scroller.horizontalScroller.setValue(Math.clamp((start < left ? start : right - width) / max, 0f, 1f));
+    }
+
     void refreshWorkspace() {
+        revealTab();
         boolean homeScreen = design.project == null && !showLibrary;
         if (design.project != null) showLibrary = false;
         if (start.isDisplayed() != homeScreen) {

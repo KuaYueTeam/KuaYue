@@ -64,7 +64,7 @@ final class DesignTrials {
             ui.status("试算失败，请重置试算 · " + done.error().getMessage());
             return;
         }
-        ui.status(ui.trialPanel.record(done.step()));
+        ui.trialPanel.record(done.step());
         var preview = previewFor(done, ui.page);
         if (preview != null) ui.preview = preview;
         else ui.evaluate();

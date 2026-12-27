@@ -37,6 +37,7 @@ final class StationDesk {
     private Set<String> highlight = Set.of();
     private StationDiff diff;
     private StationDiff.Change focusedChange;
+    private boolean expanded;
     private final Map<String, Integer> colors = new HashMap<>();
     private String filter = "";
     private String stock = "";
@@ -139,6 +140,15 @@ final class StationDesk {
                         .layout(l -> l.width(width).height(15).paddingAll(0)));
     }
 
+    void locateProblem(String id) {
+        ui.root.modes.go(DesignModes.Mode.STATION);
+        if (p().station.ends.containsKey(id)) table = "区间";
+        ui.select(id);
+        ui.inspector.verticalScroller.setValue(0f);
+        ui.root.modes.tools();
+        ui.frame();
+    }
+
     void compare() {
         if (!ui.busy() && !preview()) open(new StationDiff(p()));
     }
@@ -155,6 +165,10 @@ final class StationDesk {
         return active() && tool != Tool.SELECT;
     }
 
+    boolean drawingRoute() {
+        return active() && tool == Tool.ROUTE;
+    }
+
     boolean cancelTool() {
         if (tool == Tool.SELECT && choices.isEmpty()) return false;
         clearSelection();
@@ -167,6 +181,7 @@ final class StationDesk {
     void tool(Tool next) {
         if (!active() || preview() || ui.busy()) return;
         if (next == tool) next = Tool.SELECT;
+        if (next == Tool.ROUTE && p().plan.ways.containsKey(ui.selected)) ui.select(ui.primary());
         clearSelection();
         ui.start = "";
         tool = next;
@@ -180,6 +195,11 @@ final class StationDesk {
         }
         ui.status("");
         refresh();
+    }
+
+    boolean sameStation(String id) {
+        var w = p().plan.ways.get(ui.selected);
+        return w == null || w.area().equals(p().plan.devices.get(id).area());
     }
 
     boolean acceptsPoint(String id) {
@@ -204,7 +224,7 @@ final class StationDesk {
     private void cell(UIElement row, String value, int color, int flex) {
         var l = new Label().setText(Component.literal(value).withColor(color));
         l.textStyle(s -> s.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
-        row.addChild(l.layout(a -> a.flex(flex).minWidth(0)));
+        row.addChild(l.layout(a -> a.flex(flex).minWidth(0)).setOverflowVisible(false));
     }
 
     private void row(ScrollerView list, String id, String a, String b, String c, int color) {
@@ -366,18 +386,20 @@ final class StationDesk {
         if (highlight.contains(id)
                 || id.equals(focus)
                 || id.equals(p().edits.paired.get(ui.selected))) return 0xffffca57;
-        if (p().plan.ways.containsKey(ui.selected)) {
+        if (!drawingRoute() && p().plan.ways.containsKey(ui.selected)) {
             var w = p().plan.ways.get(ui.selected);
             if (w.from().equals(id)
                     || p().plan.terminal(w).equals(id)
                     || w.points().containsKey(id)) return 0xff75c9ff;
         }
-        if (diff == null && p().station.ends.containsKey(id) && !p().station.problem(id).isEmpty())
+        if (ui.selected.equals(id)) return 0xff75c9ff;
+        if (p().station.ends.containsKey(id) && !p().station.problem(id).isEmpty())
             return 0xffedaa4b;
         return fallback;
     }
 
     private void focusChange(StationDiff.Change change) {
+        if (!change.equals(focusedChange)) expanded = false;
         focusedChange = change;
         focus = change.subject().id();
         highlight = drawing().plan.devices.containsKey(focus)
@@ -395,16 +417,21 @@ final class StationDesk {
         reset();
         ui.status("站场变更已应用");
         ui.trial.reset(p());
+        ui.root.current.trialLog.clear();
         if (!p().objects.containsKey(ui.selected)) ui.select(ui.primary());
         refresh();
     }
 
-    private void cancelDiff() {
+    boolean cancelDiff() {
+        if (diff == null) return false;
+        if (ui.disk.waiting()) return true;
         if (ui.update != null) ui.disk.cancelSurvey();
         else {
             reset();
+            ui.status("");
             refresh();
         }
+        return true;
     }
 
     private void diffFilter(String kind, ScrollerView list) {
@@ -434,7 +461,8 @@ final class StationDesk {
         }
         bar.addChild(new UIElement().layout(l -> l.flex(1)));
         action(bar, "取消预览", 56, this::cancelDiff);
-        action(bar, "应用变更", 56, this::applyDiff);
+        long count = diff.changes.stream().filter(c -> diff.selected.contains(c.key()) || diff.keeping(c)).count();
+        action(bar, count == 0 && ui.update != null ? "更新底图" : "应用 " + count + " 项", 69, this::applyDiff);
         fixed.addChild(bar.layout(l -> l.height(18).widthPercent(100)));
         var header = line();
         header.addChild(new UIElement().layout(l -> l.width(18)));
@@ -485,7 +513,16 @@ final class StationDesk {
                     ui.label((c.subject().field().equals("防护道岔") ? "人工 " : "") + c.current());
                 if (c.after() != null) ui.label("新 " + c.after().display());
             }
-        if (!focus.isEmpty()) for (String item : diff.impacts(focus)) ui.label(item);
+        if (!focus.isEmpty()) {
+            var impacts = diff.impacts(focus);
+            if (!impacts.isEmpty()) {
+                ui.button((expanded ? "− " : "+ ") + "引用与影响  " + impacts.size(), () -> {
+                    expanded = !expanded;
+                    ui.dirtyInspector = true;
+                });
+                if (expanded) for (String item : impacts) ui.label(item);
+            }
+        }
         if (ui.report != null)
             for (var error : ui.report) if (error.startsWith("待处理")) ui.label(error);
     }
@@ -508,34 +545,7 @@ final class StationDesk {
                         + " · "
                         + s.title(id)
                         + (e.lineName().isBlank() ? "" : " (" + e.lineName() + ")"));
-        var t = s.terminal(id);
-        ui.label("本端端子 · " + (t == null ? "未安装" : t.id().toString().substring(0, 8)));
-        if (t != null) {
-            ui.label("本排方向名称 · " + (t.directionName().isBlank() ? "未填" : t.directionName()));
-            ui.button("查询端子现场状态", () -> ui.disk.diagnose(t.id()));
-            for (var binding : p().edits.externalBindings.entrySet()) {
-                var local = binding.getValue().channel().local();
-                if (local == null || !local.terminalId().equals(t.id())) continue;
-                var page = InterlockingProject.Page.parse(binding.getKey());
-                ui.button(
-                        local.direction()
-                                + " "
-                                + local.port()
-                                + " · "
-                                + p().name(page.owner())
-                                + " "
-                                + page.member(),
-                        () -> ui.select(page.owner()));
-            }
-        }
-        if (t != null && t.head() != null)
-            ui.label(
-                    "计轴头 · "
-                            + t.head().id().toString().substring(0, 8)
-                            + (t.intoPositive() ? " 正向入区间" : " 反向入区间")
-                            + (a.axle() ? "（实测）" : "（未采用）"));
-        if (!e.interval().isBlank()) ui.label("区间 · " + p().name(e.interval()));
-        if (!s.problem(id).isBlank()) ui.label(s.problem(id));
+        if (!s.problem(id).isBlank()) ui.problem(s.problem(id));
         var lines = new LinkedHashMap<String, String>();
         for (var k : s.ends.values())
             if (k.area().equals(e.area())) lines.put(s.line(k.gate()), s.lineTitle(k.gate()));
@@ -648,9 +658,37 @@ final class StationDesk {
         ui.label("预计生成 · " + a.components());
         for (var group : s.directionGroups())
             if (group.ends().size() > 1 && group.ends().contains(e))
+                ui.button("应用至 " + group.name() + " 组 " + group.ends().size() + " 个站口",
+                        () -> ui.confirm(String.join(" · ", group.ends().stream()
+                                        .map(end -> p().name(end.gate())).toList()),
+                                "应用到整组", () -> ui.edit(() -> s.configureGroup(group, a))));
+        var t = s.terminal(id);
+        ui.label("本端端子 · " + (t == null ? "未安装" : t.id().toString().substring(0, 8)));
+        if (t != null) {
+            ui.label("本排方向名称 · " + (t.directionName().isBlank() ? "未填" : t.directionName()));
+            ui.button("查询端子现场状态", () -> ui.disk.diagnose(t.id()));
+            for (var binding : p().edits.externalBindings.entrySet()) {
+                var local = binding.getValue().channel().local();
+                if (local == null || !local.terminalId().equals(t.id())) continue;
+                var page = InterlockingProject.Page.parse(binding.getKey());
                 ui.button(
-                        "应用至 " + group.name() + " 组 " + group.ends().size() + " 个站口",
-                        () -> ui.edit(() -> s.configureGroup(group, a)));
+                        local.direction()
+                                + " "
+                                + local.port()
+                                + " · "
+                                + p().name(page.owner())
+                                + " "
+                                + page.member(),
+                        () -> ui.select(page.owner()));
+            }
+        }
+        if (t != null && t.head() != null)
+            ui.label(
+                    "计轴头 · "
+                            + t.head().id().toString().substring(0, 8)
+                            + (t.intoPositive() ? " 正向入区间" : " 反向入区间")
+                            + (a.axle() ? "（实测）" : "（未采用）"));
+        if (!e.interval().isBlank()) ui.label("区间 · " + p().name(e.interval()));
     }
 
     boolean inspect() {
@@ -662,9 +700,27 @@ final class StationDesk {
         var p = p();
         var s = p.station;
         String id = ui.selected;
+        if (drawingRoute() && candidate.isEmpty()) {
+            ui.heading.setText(Component.literal(ui.start.isEmpty() ? tool.title : p.name(ui.start) + " →"));
+            if (!ui.start.isEmpty()) {
+                var seen = new LinkedHashSet<String>();
+                for (var way : p.plan.ways.values()) {
+                    if (!way.from().equals(ui.start)) continue;
+                    String target = p.plan.terminal(way);
+                    if (p.plan.signals.containsKey(target) && seen.add(target))
+                        ui.button(p.name(target), () -> ui.mapPick(target));
+                }
+            }
+            return true;
+        }
         if (p.plan.of(Kind.AREA).contains(id)) {
-            for (var sheet : p.available) {
-                var list = s.data.managedAreas;
+            var list = s.data.managedAreas;
+            var ordered = new ArrayList<>(p.available);
+            ordered.sort(Comparator.comparingInt(sheet -> {
+                int rank = list.indexOf(sheet.id());
+                return rank < 0 ? Integer.MAX_VALUE : rank;
+            }));
+            for (var sheet : ordered) {
                 int index = list.indexOf(sheet.id());
                 if (index < 0) {
                     ui.button("纳入管辖 · " + sheet.name(), () -> ui.edit(() -> list.add(sheet.id())));

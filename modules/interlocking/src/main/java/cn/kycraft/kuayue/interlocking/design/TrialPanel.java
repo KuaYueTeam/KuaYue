@@ -9,6 +9,8 @@ import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 
 import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.*;
 
 import dev.vfyjxf.taffy.style.FlexDirection;
@@ -78,6 +80,7 @@ final class TrialPanel {
                     }
                 });
         buttons.addChild(run.setText("连续运行", false).layout(l -> l.width(60).height(17)));
+        buttons.addChild(new UIElement().layout(l -> l.width(10)));
         buttons.addChild(
                 new Button()
                         .setText("复位记忆", false)
@@ -111,43 +114,61 @@ final class TrialPanel {
         ui.trial.prepareAxles();
         ui.root.current.trialLog.clear();
         history.clearAllScrollViewChildren();
+        ui.status("");
         ui.evaluate();
         ui.dirtyInspector = true;
+    }
+
+    record Event(long step, String group, String device, String text, int color) {}
+
+    private UIElement eventRow(Event event) {
+        var row = line();
+        var when = new Label().setText(Component.literal("第 " + event.step + " 拍").withColor(GRAY));
+        var group = new Label().setText(Component.literal(event.group).withColor(event.color));
+        var text = new Label().setText(Component.literal(event.text).withColor(0xdfe7ee));
+        text.textStyle(s -> s.adaptiveWidth(false).textWrap(TextWrap.HOVER_ROLL));
+        row.addChildren(when.layout(l -> l.width(58)),
+                group.layout(l -> l.width(32)), text.layout(l -> l.flex(1).minWidth(0)));
+        if (!event.device.isEmpty()) {
+            DesignLayout.highlightRow(row, () -> false);
+            row.addEventListener(UIEvents.MOUSE_DOWN, e -> {
+                if (e.button == 0 && ready() && ui.project.objects.containsKey(event.device))
+                    ui.select(event.device);
+            });
+        }
+        return row.layout(l -> l.height(15).widthPercent(100).paddingVertical(2).flexShrink(0));
     }
 
     private void refreshLog() {
         session = ui.trial;
         history.clearAllScrollViewChildren();
-        for (String s : ui.root.current.trialLog) {
-            var label = new Label();
-            label.setText(
-                    Component.literal(
-                            Minecraft.getInstance()
-                                    .font
-                                    .plainSubstrByWidth(s, ui.panelWidth(history))));
-            label.style(style -> style.tooltips(Component.literal(s)));
-            ui.row(history, label, 14);
+        for (var entry : ui.root.current.trialLog) history.addScrollViewChild(eventRow(entry));
+    }
+
+    private void log(String group, String device, String text, int color) {
+        if (session != ui.trial) refreshLog();
+        var items = ui.root.current.trialLog;
+        var event = new Event(ui.trial.step(), group, device, text, color);
+        items.addFirst(event);
+        history.addScrollViewChildAt(eventRow(event), 0);
+        // Keep the same bounded history while giving each action its own readable row.
+        if (items.size() > 64) {
+            items.removeLast();
+            history.removeScrollViewChild(history.viewContainer.getChildren().getLast());
         }
     }
 
-    String record(DesignTrial.Step result) {
-        var log = ui.root.current.trialLog;
-        boolean first = ui.trial.step() == 1;
-        if (first) log.clear();
-        String time = "第 " + ui.trial.step() + " 拍";
-        var events = new ArrayList<>(ui.trial.lineEvents());
-        if (!ui.trial.keyLog().isEmpty()) events.add(ui.trial.keyLog());
-        if (!result.conflicts().isEmpty())
-            events.add("冲突  " + String.join("、", result.conflicts()));
-        if (first) events.add("初始请求  " + result.actions().size() + " 项");
-        else if (!result.changedRequests().isEmpty())
-            events.add(String.join("    ", result.changedRequests()));
-        if (events.isEmpty()) return time;
-        String entry = time + "    " + String.join("    ", events);
-        log.addFirst(entry);
-        if (log.size() > 64) log.removeLast();
-        refreshLog();
-        return entry;
+    void record(DesignTrial.Step result) {
+        if (ui.trial.step() == 1) log("请求", "", "初始请求  " + result.actions().size() + " 项", GRAY);
+        else for (String change : result.changedRequests()) log("请求", "", change, GRAY);
+        for (var event : ui.trial.lineEvents()) log("外线", "", event, BLUE);
+        if (!ui.trial.keyLog().isEmpty()) log("按钮", "", ui.trial.keyLog(), AMBER);
+        for (String conflict : result.conflicts()) log("冲突", "", conflict, RED);
+    }
+
+    void manual(String owner, String action) {
+        if (ui.testing && ui.project.objects.containsKey(owner))
+            log("操作", owner, ui.project.name(owner) + "   " + action, AMBER);
     }
 
     private void edit(Runnable action) {
@@ -158,12 +179,20 @@ final class TrialPanel {
     }
 
     private void option(UIElement row, String title, int color, boolean active, Runnable action) {
+        option(row, title, color, active, title, action);
+    }
+
+    private void option(UIElement row, String title, int color, boolean active, String event, Runnable action) {
+        String owner = ui.selected;
         var button =
                 new Button()
                         .setText(
                                 Component.literal(title)
                                         .withColor(active ? 0x101820 : color & 0xffffff))
-                        .setOnClick(e -> edit(action));
+                        .setOnClick(e -> edit(() -> {
+                            action.run();
+                            if (!event.isEmpty()) manual(owner, event);
+                        }));
         button.buttonStyle(
                 style ->
                         style.baseTexture(new ColorRectTexture(active ? color : 0xff2a2932))
@@ -208,7 +237,7 @@ final class TrialPanel {
                     row,
                     lamp,
                     lampColor(lamp),
-                    lit.contains(lamp),
+                    lit.contains(lamp), (lit.contains(lamp) ? "灭 " : "亮 ") + lamp,
                     () -> {
                         var next = new LinkedHashSet<>(lit);
                         if (!next.remove(lamp)) next.add(lamp);
@@ -228,7 +257,7 @@ final class TrialPanel {
                     () -> ui.trial.signal(p, id, List.of(stop.get())));
         option(row, "全灭", GRAY, lit.isEmpty(), () -> ui.trial.signal(p, id, List.of()));
         boolean loss = on(snap, id, "主灯丝断丝");
-        option(row, "主丝断", RED, loss, () -> ui.trial.set(id, "主灯丝断丝", LogicGraph.Value.of(!loss)));
+        option(row, "主丝断", RED, loss, loss ? "恢复主丝" : "主丝断", () -> ui.trial.set(id, "主灯丝断丝", LogicGraph.Value.of(!loss)));
         var requested = schema.resolveLamps(request);
         if (requested.isPresent()) {
             var expected =
@@ -324,7 +353,7 @@ final class TrialPanel {
             var row = line();
             option(
                     row,
-                    "断开试算外线 · " + peer.toString().substring(0, 8),
+                    "断开 · " + DesignTrial.terminalLabel(p, peer),
                     AMBER,
                     false,
                     () -> trial.connectTrial(id, null));
@@ -352,10 +381,7 @@ final class TrialPanel {
             var row = line();
             option(
                     row,
-                    "联合试算 · "
-                            + p.name(end.gate())
-                            + " · "
-                            + candidate.id().toString().substring(0, 8),
+                    "联合试算 · " + DesignTrial.terminalLabel(p, candidate.id()),
                     BLUE,
                     false,
                     () -> trial.connectTrial(id, candidate.id()));
@@ -386,14 +412,20 @@ final class TrialPanel {
                 for (int k = 0; k < 2; k++) {
                     int end = k ^ counters.end();
                     int index = end * 2;
-                    caption((k == 0 ? "本端 " : "模拟对端 ") + counters.totals(end), GRAY);
+                    var peer = snap.virtualPeer(port.terminalId());
+                    String side = k == 0 ? "本端" : peer == null ? "模拟对端"
+                            : DesignTrial.terminalLabel(p, peer);
+                    caption(side + "   " + counters.totals(end), k == 0 ? BLUE : AMBER);
                     var actions = line();
-                    for (var n : new long[] {1, 2, 6, 8, 120})
-                        option(actions, "入" + n, AMBER, false, () -> trial.editCounter(ch, c -> c.pass(index, n)));
+                    for (var n : new long[] {1, 2, 6, 8, 120}) {
+                        if (n == 120) actions.addChild(new UIElement().layout(l -> l.width(5)));
+                        option(actions, "入" + n, AMBER, false, side + "  入 " + n,
+                                () -> trial.editCounter(ch, c -> c.pass(index, n)));
+                    }
                     add(actions);
                     var out = line();
                     for (var n : new long[] {1, 2, 6, 8})
-                        option(out, "出" + n, GREEN, false, () -> trial.editCounter(ch, c -> c.pass(index + 1, n)));
+                        option(out, "出" + n, GREEN, false, side + "  出 " + n, () -> trial.editCounter(ch, c -> c.pass(index + 1, n)));
                     add(out);
                 }
                 var row = line();
@@ -429,7 +461,7 @@ final class TrialPanel {
         var p = ui.project;
         var snap = ui.trial.snapshot();
         String id = ui.selected;
-        if (session != ui.trial || snap.step() == 0) refreshLog();
+        if (session != ui.trial || ui.root.current.trialLog.isEmpty() && !history.viewContainer.getChildren().isEmpty()) refreshLog();
         step.setText(Component.literal("第 " + snap.step() + " 拍"));
         run.setText(ui.library.running ? "暂停" : "连续运行", false);
         if (!ui.trials.occupied() && !ui.trial.failed()) {
@@ -478,7 +510,10 @@ final class TrialPanel {
             }
             if (kind == Kind.TRACK) caption("区段占用 · 手动", GRAY);
             else if (ui.trial.manual(id))
-                ui.button("手动接管中 · 恢复跟随", () -> edit(() -> ui.trial.follow(id)));
+                ui.button("手动接管中 · 恢复跟随", () -> edit(() -> {
+                    ui.trial.follow(id);
+                    manual(id, "恢复跟随");
+                }));
             else caption("设备跟随 · 点选反馈接管", GREEN);
             switch (kind) {
                 case SIGNAL -> signal(snap, id, request);
@@ -492,7 +527,7 @@ final class TrialPanel {
                     row,
                     "单项反馈",
                     GRAY,
-                    raw,
+                    raw, "",
                     () -> {
                         raw = !raw;
                     });

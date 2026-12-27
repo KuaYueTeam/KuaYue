@@ -74,6 +74,10 @@ final class DiskPicker {
         dialog.addContent(new Label().setText(Component.literal(folder.label())));
         var field = new TextField().setText(initial,false);
         dialog.addContent(field.layout(l -> l.widthPercent(100).height(18)));
+        dialog.addButton(new Button().setText("上一步",false).setOnClick(e -> {
+            dialog.close();
+            save(ui, title, index, field.getValue(), suffix, action);
+        }));
         dialog.addButton(new Button().setText("新建文件夹",false).setOnClick(e -> {
             dialog.close();
             ui.prompt("文件夹名称","", n -> output(ui,title,index,folder.child(n,"/"),
@@ -83,7 +87,7 @@ final class DiskPicker {
             var selected = folder.child(field.getValue().strip(),suffix);
             dialog.close();
             if (index.contains(selected.token()))
-                ui.confirm("覆盖已有文件 " + selected.label() + "？", () -> action.accept(selected));
+                ui.confirm("覆盖已有文件 " + selected.label() + "？", "覆盖", () -> action.accept(selected));
             else action.accept(selected);
         })));
         dialog.addButton(new Button().setText("取消",false).setOnClick(e -> dialog.close()));

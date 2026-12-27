@@ -20,6 +20,7 @@ import java.util.function.Consumer;
 /** The library is shared by the station and every open template document. */
 final class TemplatePanel {
     static final String BUILTIN = "内置库", PERSONAL = "本机库", PROJECT = "工程库", EXCHANGE = "交换文件";
+    static final String DETACHED = "独立草稿";
     private final DesignLayout ui;
     private TemplateShelf items;
     private final Selector<String> source = new Selector<>(), category = new Selector<>();
@@ -151,6 +152,22 @@ final class TemplatePanel {
         items.show(visible, chosen);
     }
 
+    void follow(DesignWorkspace.Document doc) {
+        preview = false;
+        chosen = "";
+        if (doc.map != null && !DETACHED.equals(doc.source)) {
+            source.setSelected(doc.source, false);
+            chosen = doc.data().edits.draft.uuid;
+        }
+    }
+
+    void stored(String root) {
+        preview = false;
+        source.setSelected(PERSONAL, false);
+        chosen = root;
+        refresh();
+    }
+
     void clearPreview() {
         preview = false;
     }
@@ -188,12 +205,21 @@ final class TemplatePanel {
                                                 () ->
                                                         ui.disk.pick(EXPORT_TEMPLATE, "导出组合模板", pack.main().name,
                                                                 path -> send(EXPORT_TEMPLATE, path, TemplateLibrary.encode(pack)))));
-        if (EXCHANGE.equals(src))
-            m.leaf(
-                    "导入本机库",
-                    () -> ui.attempt(() -> send(STORE_TEMPLATE, "", TemplateLibrary.encode(pack))));
-        if (station() != null) {
-            if (!PROJECT.equals(src)) m.leaf("导入或更新工程库", () -> ui.attempt(() -> publish(pack)));
+        if (EXCHANGE.equals(src)) {
+            boolean replace = catalog.personal().containsKey(pack.root());
+            m.leaf(replace ? "更新本机库" : "导入本机库", () -> {
+                Runnable store = () -> ui.disk.importTemplate(pack);
+                if (replace) ui.confirm("本机库 · " + pack.main().name, "更新", store);
+                else ui.attempt(store);
+            });
+        }
+        if (station() != null && !PROJECT.equals(src)) {
+            boolean replace = station().edits.templates.containsKey(pack.root());
+            m.leaf(replace ? "更新工程库" : "导入工程库", () -> {
+                Runnable update = () -> publish(pack);
+                if (replace) ui.confirm(ui.disk.projectName() + " · " + pack.main().name, "更新", update);
+                else ui.attempt(update);
+            });
         }
         if (ui.root.current.map != null && !ui.readOnly()) {
             m.leaf("从公开成员创建引用接口", () -> ui.attempt(() -> addSignature(pack.main())));
@@ -226,7 +252,7 @@ final class TemplatePanel {
                     "删除",
                     () ->
                             ui.confirm(
-                                    "删除模板「" + pack.main().name + "」？",
+                                    "删除模板「" + pack.main().name + "」？", "删除",
                                     () -> {
                                         if (PERSONAL.equals(src))
                                             send(DELETE_TEMPLATE, pack.root(), new byte[0]);
@@ -303,15 +329,13 @@ final class TemplatePanel {
                     if (ui.flow != null) ui.flow.sync();
                     var d = ui.root.current;
                     var pack = CombinationTemplate.export(ui.project);
-                    if (as || BUILTIN.equals(d.source) || EXCHANGE.equals(d.source)) {
+                    if (as || BUILTIN.equals(d.source) || EXCHANGE.equals(d.source)
+                            || DETACHED.equals(d.source)) {
                         copy(pack);
                     } else if (PROJECT.equals(d.source)) {
                         publish(pack, d);
                     } else {
-                        ui.disk.saveTemplate(TemplateLibrary.encode(pack), () -> {
-                            source.setSelected(PERSONAL, false);
-                            chosen = pack.root();
-                        });
+                        ui.disk.saveTemplate(TemplateLibrary.encode(pack), () -> stored(pack.root()));
                     }
                 });
     }

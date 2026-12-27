@@ -15,6 +15,45 @@ import java.util.*;
 
 class DesignScopeAndDiskTest {
     @Test
+    void trialReinstallsOnlyReturningFieldFeedbackAcrossInPlaceEditsAndUndo() throws Exception {
+        var a = qinghe("甲站", 0, "A_");
+        var b = qinghe("乙站", 300, "B_");
+        var p = configured(List.of(a, b), List.of(a.id(), b.id()));
+        var trial = new DesignTrial(p);
+        var active = new LinkedHashSet<>(p.plan.of(Kind.TRACK));
+        var full = DesignFiles.encodeProject(p);
+        p.station.data.managedAreas.remove(b.id());
+        p.normalize();
+        active.removeAll(p.objects.keySet());
+        assertFalse(active.isEmpty());
+        String kept = p.plan.of(Kind.TRACK).stream().filter(id -> !p.partWays.containsKey(id))
+                .findFirst().orElseThrow();
+        trial.occupation(kept, LogicGraph.Value.UNKNOWN);
+        trial.retain(p);
+        assertEquals(LogicGraph.Value.OFF, trial.get(kept, "接收有效"));
+        for (String id : active) assertEquals(LogicGraph.Value.UNKNOWN, trial.get(id, "接收有效"));
+        var reopened = DesignFiles.decode(full);
+        trial.retain(reopened);
+        assertEquals(LogicGraph.Value.OFF, trial.get(kept, "接收有效"));
+        var clean = new DesignTrial(reopened);
+        int checks = 0;
+        for (String id : active) {
+            if (reopened.partWays.containsKey(id)) continue;
+            assertEquals(LogicGraph.Value.ON, clean.get(id, "接收有效"));
+            assertEquals(clean.get(id, "接收有效"), trial.get(id, "接收有效"));
+            checks++;
+        }
+        assertTrue(checks > 0);
+        trial.retain(p);
+        p.station.data.managedAreas.add(b.id());
+        p.normalize();
+        trial.retain(p);
+        assertEquals(LogicGraph.Value.OFF, trial.get(kept, "接收有效"));
+        for (String id : active) if (!p.partWays.containsKey(id))
+            assertEquals(LogicGraph.Value.ON, trial.get(id, "接收有效"));
+    }
+
+    @Test
     void reorderKeepsDeletedRouteAndPreviouslyAcceptedSurveyFacts() throws Exception {
         var a = qinghe("甲站", 0, "A_");
         var b = qinghe("乙站", 300, "B_");

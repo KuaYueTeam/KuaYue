@@ -28,9 +28,12 @@ final class Td5View extends UIElement {
     private final Map<String, Integer> lamps = new HashMap<>();
     private final Label info = new Label();
     private final Td5Renderer paint = new Td5Renderer();
-    private String area = "", pressed = "", drawing = "";
+    private String area = "", pressed = "";
+    private final UIElement viewOptions = new UIElement();
+    private String lastView = "";
+    private BandStroke stroke;
     private DesignTrial pressedTrial;
-    private XY anchor;
+    private XY tip;
     private float zoom = 1, dx, dy, lastX, lastY, width, height, scale = 1;
     private boolean dragging, grid, flipped, slant, testingLights;
     private InterlockingProject previous;
@@ -54,6 +57,8 @@ final class Td5View extends UIElement {
                                             (int) (x + w),
                                             (int) (y + h),
                                             0xff171b21);
+                                    if (testingLights)
+                                        g.renderOutline((int) x, (int) y, (int) w, (int) h, 0xffe8a95b);
                                     if (layout == null) {
                                         String hint =
                                                 ui.project == null ? "从工程菜单导入铁路路网图" : "尚未绘制盘面";
@@ -101,7 +106,8 @@ final class Td5View extends UIElement {
                                                 pressed,
                                                 ui.testing && !testingLights ? frame : null,
                                                 testingLights ? lamps : levels,
-                                                anchor);
+                                                null);
+                                        if (stroke != null) paint.draft(g, stroke.points(), tip);
                                     } finally {
                                         g.pose().popPose();
                                     }
@@ -114,6 +120,7 @@ final class Td5View extends UIElement {
                 e -> {
                     release();
                     ui.hovered = "";
+                    tip = null;
                 });
         addEventListener(
                 UIEvents.MOUSE_WHEEL,
@@ -134,6 +141,7 @@ final class Td5View extends UIElement {
                     }
                     if (previous != ui.project || layout != ui.project.edits.panels.get(area))
                         refresh(false);
+                    refreshViewOptions();
                 });
     }
 
@@ -150,29 +158,35 @@ final class Td5View extends UIElement {
     }
 
     String tools() {
-        return (layout == null ? "-" : "+") + (grid ? "g" : "") + (flipped ? "f" : "")
-                + (slant ? "s" : "") + (testingLights ? "l" : "") + (drawing.isEmpty() ? "" : "d");
+        return (layout == null ? "-" : "+") + (testingLights ? "l" : "") + (stroke != null ? "d" : "");
     }
 
     void tools(DesignTools.Toggle add) {
+        if (layout == null || ui.testing) return;
+        add.add("选取", stroke == null && !testingLights, this::finish);
+        add.add("画光带", stroke != null, this::pen);
+        add.add("试灯", testingLights, () -> {
+            boolean on = !testingLights;
+            finish();
+            testingLights = on;
+            caption();
+        });
+    }
+
+    private void refreshViewOptions() {
+        String state = "" + (layout != null) + grid + flipped + slant;
+        if (state.equals(lastView)) return;
+        lastView = state;
+        viewOptions.clearAllChildren();
         if (layout == null) return;
-        if (!ui.testing) {
-            add.add("选取", drawing.isEmpty() && !testingLights, this::cancelTool);
-            add.add("画光带", !drawing.isEmpty(), this::pen);
-            add.add("试灯", testingLights, () -> {
-                boolean on = !testingLights;
-                cancelTool();
-                testingLights = on;
-                caption();
-            });
-        }
-        add.add("格线", grid, () -> grid = !grid);
-        add.add("对侧", flipped, () -> { flipped = !flipped; fit(); });
-        add.add("斜视", slant, () -> { slant = !slant; fit(); });
+        viewOptions.addChildren(
+                DesignTools.control("格线", grid, () -> grid = !grid).layout(l -> l.width(36)),
+                DesignTools.control("对侧", flipped, () -> flipped = !flipped).layout(l -> l.width(36)),
+                DesignTools.control("斜视", slant, () -> slant = !slant).layout(l -> l.width(36)));
     }
 
     boolean cancelTool() {
-        if (!testingLights && drawing.isEmpty()) return false;
+        if (!testingLights && stroke == null) return false;
         stopPen();
         testingLights = false;
         lamps.clear();
@@ -208,7 +222,8 @@ final class Td5View extends UIElement {
                     showSheet();
                 });
         info.layout(l -> l.flex(1).height(14).paddingLeft(4).paddingTop(3));
-        bar.addChildren(sheets, info);
+        bar.addChildren(sheets, info.setOverflowVisible(false),
+                viewOptions.layout(l -> l.flexDirection(FlexDirection.ROW).gapAll(2)));
         view.addChildren(bar, this);
     }
 
@@ -264,14 +279,19 @@ final class Td5View extends UIElement {
             var result = Station6502.generate(ui.project, ui.library.builtins());
             ui.replace(result.project());
             ui.trial.reset(ui.project);
+            ui.root.current.trialLog.clear();
             refresh(false);
             ui.root.modes.go(DesignModes.Mode.DESIGN);
             ui.root.drawing(result.bus(), "");
             ui.status("已生成 " + ui.project.edits.instances.size() + " 个组合");
         } catch (Station6502.Problem e) {
             if (ui.project.objects.containsKey(e.device)) {
-                ui.root.modes.go(DesignModes.Mode.STATION);
-                ui.select(e.device);
+                ui.desk.locateProblem(e.device);
+                if (ui.project.station.ends.containsKey(e.device)
+                        && !ui.project.station.problem(e.device).isEmpty()) {
+                    ui.status(ui.project.name(e.device) + " · " + ui.project.station.problem(e.device));
+                    return;
+                }
             }
             error("6502 组合图生成失败", e.getMessage());
         } catch (IllegalArgumentException e) {
@@ -384,7 +404,7 @@ final class Td5View extends UIElement {
         info.setText(
                 Component.literal(
                         t
-                                + (!drawing.isEmpty()
+                                + (stroke != null
                                         ? "逐点绘制 · 右键收笔 · Shift 自由落点"
                                         : testingLights ? "试灯 · 点击切换亮灭和闪光" : "滚轮缩放 · 拖动平移")));
     }
@@ -454,10 +474,11 @@ final class Td5View extends UIElement {
     private void move(UIEvent e) {
         if (layout == null) return;
         var q = local(e);
-        if (dragging) {
+        if (stroke != null) tip = BandStroke.target(layout, point(e), Screen.hasShiftDown());
+        else if (dragging) {
             dx += q.x() - lastX;
             dy += q.y() - lastY;
-        } else if (drawing.isEmpty()) {
+        } else {
             var id = hit(point(e));
             ui.hovered = id;
             if (id.isEmpty()) caption();
@@ -478,7 +499,7 @@ final class Td5View extends UIElement {
     private void down(UIEvent e) {
         if (layout == null || ui.busy()) return;
         var q = point(e);
-        if (!drawing.isEmpty()) {
+        if (stroke != null) {
             draw(q, e.button);
             return;
         }
@@ -572,52 +593,40 @@ final class Td5View extends UIElement {
     }
 
     private void stopPen() {
-        drawing = "";
-        anchor = null;
+        stroke = null;
+        tip = null;
+    }
+
+    boolean stepStroke(boolean forward) {
+        if (stroke == null) return false;
+        stroke.step(forward);
+        return true;
     }
 
     private void pen() {
         if (layout == null || ui.testing) return;
-        if (!drawing.isEmpty()) {
-            stopPen();
-            caption();
+        if (stroke != null) {
+            finish();
             return;
         }
         cancelTool();
-        var el = layout.elements().get(ui.selected);
-        if (el != null && el.role() == Role.BAND) {
-            drawing = ui.selected;
-            caption();
-            return;
+        stroke = new BandStroke(layout, ui.selected);
+        caption();
+    }
+
+    void finish() {
+        if (stroke != null && stroke.points().size() >= 2) {
+            String[] id = {""};
+            ui.edit(() -> id[0] = stroke.apply(layout));
+            ui.select(id[0]);
         }
-        ui.prompt(
-                "新建光带",
-                "光带",
-                name -> {
-                    String id = layout.bandId(UUID.randomUUID().toString());
-                    ui.edit(
-                            () ->
-                                    layout.elements()
-                                            .put(id, new Element(name, Role.BAND, "manual")));
-                    drawing = id;
-                    ui.select(id);
-                    caption();
-                });
+        cancelTool();
     }
 
     private void draw(XY q, int button) {
-        if (button != 0) {
-            stopPen();
-            caption();
-            return;
-        }
-        if (!Screen.hasShiftDown())
-            q = new XY(Math.round(q.x() * 4) / 4d, Math.round(q.y() * 4) / 4d);
-        if (q.x() < 0 || q.y() < 0 || q.x() > layout.columns() || q.y() > layout.rows()) return;
-        if (anchor != null && !q.equals(anchor)) {
-            var strip = new Strip(drawing, "", List.of(anchor, q));
-            ui.attempt(() -> ui.edit(() -> layout.strips().add(strip)));
-        }
-        anchor = q;
+        if (button == 0) {
+            tip = BandStroke.target(layout, q, Screen.hasShiftDown());
+            stroke.append(tip);
+        } else if (button == 1) ui.attempt(this::finish);
     }
 }

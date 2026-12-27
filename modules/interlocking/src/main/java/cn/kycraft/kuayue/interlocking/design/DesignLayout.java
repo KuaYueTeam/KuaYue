@@ -178,22 +178,52 @@ final class DesignLayout {
     }
 
     void close() {
-        if (root.documents.stream().anyMatch(DesignWorkspace.Document::isModified))
-            confirm("放弃未保存的修改？", player::closeContainer);
-        else player.closeContainer();
+        if (root.documents.stream().noneMatch(DesignWorkspace.Document::isModified)) {
+            player.closeContainer();
+            return;
+        }
+        if (root.current == root.home && modified()
+                && root.documents.stream().noneMatch(d -> d != root.home && d.isModified())) {
+            unsaved(disk.projectName(), () -> disk.save(false, player::closeContainer), player::closeContainer);
+            return;
+        }
+        confirm("放弃所有未保存的修改？", "放弃修改", player::closeContainer);
     }
 
     void confirm(String message, Runnable onYes) {
-        long askedAt = revision();
-        Dialog.showCheckBox(
-                        "联锁设计",
-                        message,
-                        ok -> {
-                            if (!ok) return;
-                            if (revision() != askedAt) status("工程已变化，请重新核对");
-                            else attempt(onYes);
-                        })
-                .show(root);
+        confirm(message, "确认", onYes);
+    }
+
+    void confirm(String message, String verb, Runnable onYes) {
+        decision("联锁设计", message, verb, onYes, null);
+    }
+
+    void unsaved(String name, Runnable save, Runnable discard) {
+        decision("未保存的修改", name, "放弃修改", discard, save);
+    }
+
+    private void decision(String title, String message, String verb, Runnable accept, Runnable save) {
+        long version = revision();
+        var owner = session();
+        var edit = owner.revision();
+        var dialog = new SelectorDialog(title);
+        dialog.overlay.layout(l -> l.width(252));
+        var subject = new Label().setText(Component.literal(message));
+        subject.textStyle(s -> s.adaptiveWidth(false)
+                .textWrap(com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap.HOVER_ROLL));
+        dialog.addContent(subject.layout(l -> l.widthPercent(100).height(20).paddingTop(4)).setOverflowVisible(false));
+        Consumer<Runnable> invoke = action -> {
+            dialog.close();
+            if (owner != session() || owner.revision() != edit || revision() != version)
+                status("工程已变化，请重新核对");
+            else attempt(action);
+        };
+        dialog.addButton(new Button().setText(Component.literal(verb).withColor(0xffb199))
+                .setOnClick(e -> invoke.accept(accept)));
+        dialog.addButton(new Button().setText("取消", false).setOnClick(e -> dialog.close()));
+        if (save != null) dialog.addButton(new Button().setText("保存并继续", false)
+                .setOnClick(e -> invoke.accept(save)));
+        dialog.show(root);
     }
 
     void prompt(String title, String initial, Consumer<String> action) {
@@ -332,16 +362,9 @@ final class DesignLayout {
         if (dirtyTree || dirtyInspector)
             title.setText(
                     Component.literal(
-                            root.current != root.home
-                                    ? "模板 · " + project.edits.draft.name + (modified() ? " *" : "")
-                                    : "联锁逻辑编制"
-                                            + (project == null
-                                                    ? ""
-                                                    : "   /   "
-                                                            + (disk.currentFile.isEmpty()
-                                                                    ? "新工程"
-                                                                    : DesignApplication.projectTitle(disk.currentFile))
-                                                            + (modified() ? " *" : ""))));
+                            project == null ? "" : (root.current != root.home
+                                    ? root.current.source + "   /   " + project.edits.draft.name
+                                    : disk.projectName()) + (modified() ? " *" : "")));
         if (dirtyTree) {
             library.refresh();
             dirtyTree = false;
@@ -423,6 +446,16 @@ final class DesignLayout {
 
     int panelWidth(ScrollerView panel) {
         return Math.max(80, (int) panel.getSizeWidth() - 18);
+    }
+
+    void problem(String s) {
+        int width = panelWidth(inspector);
+        while (!s.isEmpty()) {
+            String part = clip(s, width);
+            if (part.isEmpty()) break;
+            row(inspector, new Label().setText(Component.literal(part).withColor(0xffbd65)), 14);
+            s = s.substring(part.length());
+        }
     }
 
     void label(String s) {
@@ -555,11 +588,11 @@ final class DesignLayout {
     }
 
     void undo() {
-        restoreSnapshot(false);
+        if (!panel.stepStroke(false)) restoreSnapshot(false);
     }
 
     void redo() {
-        restoreSnapshot(true);
+        if (!panel.stepStroke(true)) restoreSnapshot(true);
     }
 
     private void restoreSnapshot(boolean forward) {
@@ -645,6 +678,7 @@ final class DesignLayout {
                     case ON -> Value.OFF;
                     case OFF -> Value.UNKNOWN;
                 });
+        trialPanel.manual(id, port + "  " + trial.get(id, port).label);
         evaluate();
         dirtyInspector = true;
     }
@@ -791,7 +825,7 @@ final class DesignLayout {
                         clip(
                                 project == null ? "工作盘" : project.describe(selected),
                                 panelWidth(inspector))));
-        if (library.showPreview()) return;
+        if (!desk.preview() && !testing && library.showPreview()) return;
         if (project == null) {
             return;
         }
@@ -800,14 +834,14 @@ final class DesignLayout {
             desk.diffInspector();
             return;
         }
-        if (report != null) {
+        if (report != null && !report.isEmpty()) {
             button(
                     "返回编辑",
                     () -> {
                         report = null;
                         dirtyInspector = true;
                     });
-            label(report.isEmpty() ? "编辑检查通过" : "共 " + report.size() + " 项");
+            label("共 " + report.size() + " 项");
             for (String line : report) {
                 do {
                     String part = clip(line, panelWidth(inspector));

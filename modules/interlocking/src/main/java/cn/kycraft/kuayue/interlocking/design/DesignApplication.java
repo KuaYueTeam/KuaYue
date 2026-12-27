@@ -360,7 +360,7 @@ public final class DesignApplication {
                     message =
                             exchange
                                     ? "已导出到 " + (file == null ? pack.root() : file.label())
-                                    : "已保存模板 " + pack.main().name;
+                                    : "已保存到本机库 · " + pack.main().name;
                 }
                 case SAVE, PRINT, PRINT_BLOCK_CABINET, EXPORT_CBI_PLAN -> {
                     if (current() == null || state.pending != null)
