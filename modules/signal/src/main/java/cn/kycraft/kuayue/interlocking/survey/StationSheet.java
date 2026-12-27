@@ -266,22 +266,7 @@ public final class StationSheet {
                                     if (r.adopted != null)
                                         return !offsets(r.adopted.path, point).isEmpty();
                                     return RouteSection.of(r)
-                                            .map(
-                                                    section -> {
-                                                        var inferred =
-                                                                snap.shortest(
-                                                                        List.of(
-                                                                                section.start(),
-                                                                                section.end()),
-                                                                        Collections.nCopies(
-                                                                                2, null),
-                                                                        l -> true,
-                                                                        l -> true,
-                                                                        true);
-                                                        return inferred.unique()
-                                                                && !offsets(inferred.legs(), point)
-                                                                        .isEmpty();
-                                                    })
+                                            .map(section -> !offsets(section.inferredPath(snap), point).isEmpty())
                                             .orElse(false);
                                 })
                         .toList();
@@ -422,10 +407,8 @@ public final class StationSheet {
                 var oriented = RouteMileage.orient(route, snap);
                 if (oriented.conflict()) return mark.name + " · " + oriented.problem();
                 String note = oriented.reversed() ? "（已按公里标自动调正方向）" : "";
-                return mark.name
-                        + " · "
-                        + (automatic ? "已记录，待按本线正线核对" : mileageText(route, point))
-                        + note;
+                String result = automatic ? "已记录，待按本线正线核对" : mileageText(route, point);
+                return mark.name + (mark.name.equals(result) ? "" : " · " + result) + note;
             }
             return mark.name + " · " + mileageText(route, point);
         }

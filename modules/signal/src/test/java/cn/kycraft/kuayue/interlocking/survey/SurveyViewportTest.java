@@ -13,6 +13,10 @@ class SurveyViewportTest {
             var view = WorkspaceViewport.fit(size[0], size[1], size[2]);
             assertTrue(view.extent(size[0]) >= 630);
             assertTrue(view.extent(size[1]) >= 355);
+            int height = view.extent(size[1]);
+            int drawing = SurveyViewport.drawingPercent(height);
+            assertTrue((height - 30) * (100 - drawing) / 100 >= 96);
+            assertTrue(drawing >= 69);
             int width = view.extent(size[0]);
             int main = width * SurveyViewport.MAIN_PERCENT / 100;
             int tools = main * SurveyViewport.TOOLS_PERCENT / 100;

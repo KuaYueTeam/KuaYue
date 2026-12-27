@@ -56,11 +56,11 @@ final class SurveyOperation {
             if (!draft.stock.id.equals(stock.id)) throw new IllegalArgumentException("股道选点有重叠");
             batch.put(service, draft);
         }
-        rows.putAll(batch);
-        return rows.values().stream()
-                .filter(row -> !row.complete())
-                .findFirst()
-                .orElse(rows.values().iterator().next());
+        // The UI sends the active service first. Keep the table in its natural direction order.
+        var preferred = batch.values().iterator().next();
+        batch.entrySet().stream().sorted(Comparator.comparing(e -> e.getKey().direction()))
+                .forEach(e -> rows.put(e.getKey(), e.getValue()));
+        return batch.values().stream().filter(row -> !row.complete()).findFirst().orElse(preferred);
     }
 
     String select(SurveyDraft row, Point target) {

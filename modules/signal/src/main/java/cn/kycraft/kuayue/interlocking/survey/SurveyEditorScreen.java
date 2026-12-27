@@ -76,6 +76,7 @@ final class SurveyEditorScreen extends ModularUIScreen {
         // Size the whole LDLib surface, including its popup layer and dock targets, in drawing units.
         var viewport = WorkspaceViewport.fit(width, height, minecraft.getWindow().getGuiScale());
         scale = viewport.scale();
+        workspace.sizeDrawing(viewport.extent(height));
         modularUI.setScreen(this);
         modularUI.init(viewport.extent(width), viewport.extent(height));
         setFocused(addRenderableWidget(modularUI.getWidget()));

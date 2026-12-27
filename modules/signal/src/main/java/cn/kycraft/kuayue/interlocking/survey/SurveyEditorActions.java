@@ -88,7 +88,7 @@ final class SurveyEditorActions {
                 case "remove" -> result = sheet.removeTrack(point(sheet, a), "");
                 case "batch" -> {
                     var assignments =
-                            new EnumMap<RouteService.Direction, UUID>(RouteService.Direction.class);
+                            new LinkedHashMap<RouteService.Direction, UUID>();
                     for (int i = 3; i < a.length; i += 2) {
                         var dir = RouteService.Direction.parse(a[i]);
                         if (assignments.put(dir, UUID.fromString(a[i + 1])) != null)

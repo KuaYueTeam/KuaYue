@@ -28,13 +28,18 @@ final class SurveyDirectory {
                 .thenComparingDouble(s -> s.point == null ? Double.MAX_VALUE : s.point.xyz().x)).toList();
     }
 
-    record Repair(UUID id, String title, boolean boundary) {}
+    record Repair(UUID id, String title, boolean boundary, UUID routeId) {}
+
+    Optional<Repair> nextOnRoute(Repair previous) {
+        if (previous.routeId() == null) return Optional.empty();
+        return repairs.stream().filter(r -> previous.routeId().equals(r.routeId())).findFirst();
+    }
 
     final List<Repair> repairs = new ArrayList<>();
 
-    private void repair(SurveyDocument.Located mark, String title, boolean boundary, boolean separate) {
+    private void repair(SurveyDocument.Located mark, String title, boolean boundary, boolean separate, UUID routeId) {
         if (mark == null || !mark.pending || mark.id == null) return;
-        var fix = new Repair(mark.id, title, boundary);
+        var fix = new Repair(mark.id, title, boundary, routeId);
         repairs.add(fix);
         if (separate) add(Group.REPAIR, fix.id(), title, "", true, fix);
     }
@@ -46,7 +51,7 @@ final class SurveyDirectory {
         var names = new HashMap<UUID, String>();
         for (var stock : orderedStocks(doc)) {
             names.put(stock.id, stock.name);
-            repair(stock, "股道 " + stock.name, false, false);
+            repair(stock, "股道 " + stock.name, false, false, null);
             add(Group.STOCKS, stock.id, stock.name,
                     stock.pending ? "待核对" : Math.round(SurveyRails.length(stock.path)) + " 格",
                     stock.pending, stock);
@@ -65,19 +70,19 @@ final class SurveyDirectory {
                 String dir = r.service.direction().title
                         + (r.service.pass() == 0 ? "" : " #" + (r.service.pass() + 1));
                 String key = line.name() + " · " + dir + " · ";
-                repair(r.start(), key + "起端", true, true);
-                repair(r.end(), key + "终端", true, true);
+                repair(r.start(), key + "起端", true, true, r.id);
+                repair(r.end(), key + "终端", true, true, r.id);
                 int i = 0;
                 for (var via : r.via()) {
                     String label = via.stock == null ? (via.reverse ? "折返" : "经由")
                             : "经由 " + names.getOrDefault(via.stock, via.name);
-                    repair(via, key + label + " (" + (++i) + ")", false, true);
+                    repair(via, key + label + " (" + (++i) + ")", false, true, r.id);
                 }
                 i = 0;
-                for (var ref : r.references) repair(ref, key + "对应断面 " + (++i), false, true);
+                for (var ref : r.references) repair(ref, key + "对应断面 " + (++i), false, true, r.id);
                 i = 0;
-                for (var centre : r.centres) repair(centre, key + "站中心 " + (++i), false, false);
-                for (var m : r.mileage) repair(m, key + PaperMileage.format(m.millimetres), false, false);
+                for (var centre : r.centres) repair(centre, key + "站中心 " + (++i), false, false, r.id);
+                for (var m : r.mileage) repair(m, key + PaperMileage.format(m.millimetres), false, false, r.id);
                 String via = r.via().stream().filter(v -> names.containsKey(v.stock))
                         .map(v -> names.get(v.stock)).findFirst().orElse("区间");
                 if (!editing.contains(r.id))

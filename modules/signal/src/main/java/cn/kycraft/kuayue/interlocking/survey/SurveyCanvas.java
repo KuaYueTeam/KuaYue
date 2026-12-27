@@ -30,6 +30,10 @@ final class SurveyCanvas {
     private final Map<UUID, List<Label>> lenses = new LinkedHashMap<>();
     private final Map<Label, Point> stockLabels = new LinkedHashMap<>();
     private final SurveyRails map;
+    private final SurveyRails comparison;
+    private final Set<UUID> compact = new HashSet<>();
+    private double lastScaleX, lastScaleY;
+    UUID searchHit;
     UUID highlight;
     boolean comparing;
     SurveyLinePreview candidates = SurveyLinePreview.EMPTY;
@@ -45,10 +49,13 @@ final class SurveyCanvas {
     int width, top, bottom;
     private GuiGraphics g;
     private SurveyEditorView traced;
+    private SurveyEditorView resolved;
+    private final Map<UUID, List<Leg>> inferred = new HashMap<>();
     private List<Branch> branches = List.of();
 
-    SurveyCanvas(SurveyRails map, Font font) {
+    SurveyCanvas(SurveyRails map, Font font, SurveyRails comparison) {
         this.map = map;
+        this.comparison = comparison;
         this.font = font;
         var xs = new DoubleSummaryStatistics();
         var zs = new DoubleSummaryStatistics();
@@ -59,10 +66,25 @@ final class SurveyCanvas {
                 zs.accept(p.z);
             }
         }
+        if (comparison != null) {
+            for (var rail : comparison.rails) for (var p : rail.shape()) {
+                xs.accept(p.x);
+                zs.accept(p.z);
+            }
+        }
         dx = Math.max(20, xs.getMax() - xs.getMin());
         dz = Math.max(20, zs.getMax() - zs.getMin());
         cx = (xs.getMax() + xs.getMin()) * .5;
         cz = (zs.getMax() + zs.getMin()) * .5;
+    }
+
+    void copyViewport(SurveyCanvas from) {
+        zoom = from.zoom;
+        panX = from.panX;
+        panY = from.panY;
+        signals = from.signals;
+        joints = from.joints;
+        mileage = from.mileage;
     }
 
     boolean mapEquals(SurveyRails other) {
@@ -222,6 +244,11 @@ final class SurveyCanvas {
     }
 
     private void path(List<Leg> path, int color, float stroke, boolean arrows) {
+        path(path, color, stroke, arrows, false);
+    }
+
+    private void path(List<Leg> path, int color, float stroke, boolean arrows, boolean dashed) {
+        double phase = 0;
         for (var leg : path) {
             for (var r : edges.getOrDefault(leg.edge(), List.of())) {
                 double lo = Math.max(r.lo(), Math.min(leg.from(), leg.to()));
@@ -232,7 +259,8 @@ final class SurveyCanvas {
                     double at = r.lo() + (r.hi() - r.lo()) * i / (r.shape().size() - 1);
                     if (at <= lo) continue;
                     Vec3 b = r.xyz(Math.min(hi, at));
-                    line(x(a), y(a), x(b), y(b), stroke, color);
+                    if (!dashed) line(x(a), y(a), x(b), y(b), stroke, color);
+                    else phase = dash(x(a), y(a), x(b), y(b), stroke, color, phase);
                     a = b;
                     if (at >= hi) break;
                 }
@@ -263,6 +291,20 @@ final class SurveyCanvas {
         }
     }
 
+    // Carry the phase across short rail segments so sampled curves do not turn solid.
+    private double dash(int ax, int ay, int bx, int by, float stroke, int color, double phase) {
+        double length = Math.hypot(bx - ax, by - ay);
+        if (length == 0 || Math.max(ax, bx) < 0 || Math.min(ax, bx) > width
+                || Math.max(ay, by) < top || Math.min(ay, by) > bottom) return (phase + length) % 12;
+        double ux = (bx - ax) / length, uy = (by - ay) / length;
+        for (double p = -phase; p < length; p += 12) {
+            double a = Math.max(0, p), b = Math.min(length, p + 8);
+            if (b > a) line((int) Math.round(ax + ux * a), (int) Math.round(ay + uy * a),
+                    (int) Math.round(ax + ux * b), (int) Math.round(ay + uy * b), stroke, color);
+        }
+        return (phase + length) % 12;
+    }
+
     private Label label(int x, int y, String text, int color, int background) {
         int w = font.width(text) + 7;
         if (x - w / 2 < 0 || x + w / 2 >= width || y - 6 < top || y + 6 >= bottom) return null;
@@ -282,15 +324,43 @@ final class SurveyCanvas {
         if (size > 2) g.fill(x - size + 1, y - size + 1, x + size - 1, y + size - 1, BG);
     }
 
-    private boolean crowded(int x, int y) {
-        // Keep a number and its symbol together. Suppress the pair before the label can
-        // land closer to a neighbouring signal than to its own track.
-        for (var other : map.gates) {
-            var p = other.point().xyz();
-            int gap = Math.abs(y(p) - y);
-            if (Math.abs(x(p) - x) < 18 && gap > 0 && gap < 23) return true;
+    // Index projected signal positions only on zoom or resize. Panning cannot change spacing.
+    private void layoutSignals() {
+        if (sx == lastScaleX && sy == lastScaleY) return;
+        lastScaleX = sx;
+        lastScaleY = sy;
+        compact.clear();
+        var columns = new HashMap<Integer, NavigableSet<Integer>>();
+        for (var gate : map.gates) {
+            var p = gate.point().xyz();
+            columns.computeIfAbsent(Math.floorDiv(x(p), 18), k -> new TreeSet<>()).add(y(p));
         }
-        return false;
+        for (var gate : map.gates) {
+            var p = gate.point().xyz();
+            int col = Math.floorDiv(x(p), 18), row = y(p);
+            for (int i = col - 1; i <= col + 1; i++) {
+                var rows = columns.get(i);
+                if (rows == null) continue;
+                var above = rows.lower(row);
+                var below = rows.higher(row);
+                if (above != null && row - above < 23 || below != null && below - row < 23)
+                    compact.add(gate.id());
+            }
+        }
+    }
+
+    private void extent(List<Leg> path) {
+        if (path.isEmpty()) return;
+        for (boolean start : List.of(true, false)) {
+            var leg = start ? path.getFirst() : path.getLast();
+            var pt = map.pointAt(leg.edge(), start ? leg.from() : leg.to());
+            if (pt == null) continue;
+            var t = map.tangent(pt);
+            double angle = Math.atan2(t.z * sy, t.x * sx);
+            int u = (int) Math.round(Math.sin(angle) * 5), v = (int) Math.round(Math.cos(angle) * 5);
+            int x = x(pt.xyz()), y = y(pt.xyz());
+            line(x - u, y + v, x + u, y - v, 2, GOLD);
+        }
     }
 
     private void cursor(Point point, int color) {
@@ -302,20 +372,30 @@ final class SurveyCanvas {
     private void gate(Gate gate) {
         int x = x(gate.point().xyz()), y = y(gate.point().xyz());
         if (x < -72 || x >= width + 72 || y < top - 72 || y >= bottom + 72) return;
-        if (!gate.boundary() && !gate.id().equals(highlight) && crowded(x, y)) return;
+        boolean small = compact.contains(gate.id()) && !gate.id().equals(highlight)
+                && !gate.id().equals(searchHit);
         var direction = map.tangent(gate.point()).scale(gate.forward() ? 1 : -1);
         int sign = direction.x >= 0 ? 1 : -1;
-        var color = gate.id().equals(highlight) ? GOLD : gate.boundary() ? MAIN : MUTED;
+        var color = gate.id().equals(highlight) ? GOLD : gate.id().equals(searchHit) ? TEXT
+                : gate.boundary() ? MAIN : MUTED;
         var name = gate.number();
         dot(gate.point(), color, gate.boundary() ? 3 : 2);
-        if (signals && zoom >= .9) {
+        if (small) {
+            if (!gate.boundary()) {
+                // Keep the pick target at the mast location even when there is no room for lamps.
+                line(x, y, x, y + sign * 4, 1, color);
+                line(x, y + sign * 4, x + sign * 5, y + sign * 4, 2, color);
+                return;
+            }
+        } else if (signals && zoom >= .9) {
             var hit = new ArrayList<Label>();
             PaperSymbolRenderer.installed(g, gate, direction.multiply(sx, 1, sy), x, y,
                     color, (u, v) -> hit.add(new Label(u, v, 6)));
             lenses.put(gate.id(), hit);
         }
         for (int off : new int[] {0, 16, -16, 28, -28}) {
-            var l = label(x + off, y + sign * 11, name, color, BG);
+            var l = label(x + off + (small ? (x < width / 2 ? -16 : 16) : 0),
+                    small ? y : y + sign * 11, name, color, BG);
             if (l != null) {
                 gates.put(gate.id(), l);
                 break;
@@ -348,7 +428,18 @@ final class SurveyCanvas {
         sy = Math.min(fitY, fitX * 5) * zoom;
         offsetX = w * .5 + panX;
         offsetY = (t + b) * .5 + panY;
+        layoutSignals();
         g.fill(0, t, w, b, BG);
+        if (comparison != null && !view.addition().isEmpty()) {
+            for (var rail : comparison.rails) {
+                var shape = rail.shape();
+                for (int i = 1; i < shape.size(); i++) {
+                    var a = shape.get(i - 1);
+                    var z = shape.get(i);
+                    line(x(a), y(a), x(z), y(z), 1, 0xff354451);
+                }
+            }
+        }
         for (int u = 10; u < w; u += 16)
             for (int v = t + 8; v < b; v += 16) g.fill(u, v, u + 1, v + 1, 0xff1b2c34);
         for (var rail : map.rails) {
@@ -361,12 +452,18 @@ final class SurveyCanvas {
             }
         }
         var d = view.sheet();
+        if (resolved != view) {
+            resolved = view;
+            inferred.clear();
+            for (var route : d.routes) if (route.automatic())
+                RouteSection.of(route).ifPresent(section -> inferred.put(route.id, section.inferredPath(map)));
+        }
         var routes = new LinkedHashMap<UUID, List<Leg>>();
         var directions = new HashMap<UUID, RouteService.Direction>();
         for (var r : d.routes) {
             if (r.pending() || r.draft != null && !r.draft.preview.isEmpty()) continue;
             if (candidates.replaces(r)) continue;
-            routes.put(r.id, r.path());
+            routes.put(r.id, inferred.getOrDefault(r.id, r.path()));
             directions.put(r.id, r.service.direction());
         }
         for (var stock : d.stocks) if (!stock.pending) path(stock.path, 0xffb8cbd4, 2, false);
@@ -386,7 +483,11 @@ final class SurveyCanvas {
         }
         var current = view.active() != null ? view.active() : focus;
         var undirected = new HashSet<>(candidates.changes().values());
-        for (var row : view.rows()) if (!row.directed()) undirected.add(row.id());
+        var drafting = new HashSet<>(undirected);
+        for (var row : view.rows()) {
+            drafting.add(row.id());
+            if (!row.directed()) undirected.add(row.id());
+        }
         for (var e : routes.entrySet())
             if (!e.getKey().equals(current))
                 path(
@@ -394,7 +495,7 @@ final class SurveyCanvas {
                         MAIN,
                         2.4f,
                         !undirected.contains(e.getKey())
-                                && directions.get(e.getKey()) != RouteService.Direction.BOTH);
+                                && directions.get(e.getKey()) != RouteService.Direction.BOTH, drafting.contains(e.getKey()));
         if (routes.containsKey(current))
             path(
                     routes.get(current),
@@ -402,12 +503,13 @@ final class SurveyCanvas {
                     3,
                     !undirected.contains(current)
                             && directions.get(current) != null
-                            && directions.get(current) != RouteService.Direction.BOTH);
+                            && directions.get(current) != RouteService.Direction.BOTH, drafting.contains(current));
         for (var stock : d.stocks)
-            if (stock.id.equals(highlight) && !stock.pending) path(stock.path, GOLD, 3, false);
+            if (stock.id.equals(highlight) && !stock.pending && view.current() == null)
+                path(stock.path, GOLD, 3, false, drafting.contains(stock.id));
         path(view.addition(), GOLD, 2, false);
         for (var r : d.routes) if (r.draft != null) path(r.draft.preview, GOLD, 2.5f,
-                r.service.direction() != RouteService.Direction.BOTH);
+                r.service.direction() != RouteService.Direction.BOTH, true);
         var draft = view.current();
         if (draft != null && !draft.complete() && !draft.path().isEmpty()) {
             for (boolean first : List.of(true, false)) {
@@ -437,6 +539,13 @@ final class SurveyCanvas {
             }
         for (var gate : map.gates) if (gate.boundary()) gate(gate);
         for (var p : map.divisions) dot(p, TEXT, 3);
+        for (var route : d.routes) {
+            var plan = route.draft;
+            if (plan == null) continue;
+            if (plan.start != null && plan.start.point != null) dot(plan.start.point, GOLD, 4);
+            if (plan.end != null && plan.end.point != null) dot(plan.end.point, GOLD, 4);
+            for (var pin : plan.via) if (pin.point != null) dot(pin.point, GOLD, 4);
+        }
         for (var stock : d.stocks) {
             if (stock.pending || stock.point == null) continue;
             var dirs = new LinkedHashSet<String>();
@@ -458,7 +567,8 @@ final class SurveyCanvas {
                                     ? " · 待核对"
                                     : dirs.isEmpty() ? "" : " · " + String.join("/", dirs));
             var tag = label(
-                    x(pt),
+                    x(pt) + (comparing && selected != null && Math.abs(x(selected.xyz()) - x(pt)) < 25
+                            && Math.abs(y(selected.xyz()) - y(pt)) < 9 ? 32 : 0),
                     y(pt),
                     text,
                     stock.pending ? 0xffff936f : chosen ? GOLD : dirs.isEmpty() ? TEXT : MAIN,
@@ -468,7 +578,7 @@ final class SurveyCanvas {
         if (mileage) {
             var used = new HashSet<String>();
             for (var route : d.routes)
-                if (!route.path().isEmpty()) {
+                if (!route.pending()) {
                     for (var c : route.centres)
                         if (!c.pending && c.point != null) {
                             int xx = x(c.point.xyz()), yy = y(c.point.xyz());
@@ -506,7 +616,21 @@ final class SurveyCanvas {
                                     0xff203841);
                 }
         }
-        if (signals) for (var gate : map.gates) if (!gate.boundary()) gate(gate);
+        for (var gate : map.gates) if (!gate.boundary() && (signals || gate.id().equals(highlight))) gate(gate);
+        for (var stock : d.stocks)
+            if (stock.id.equals(highlight) && !stock.pending) extent(stock.path);
+        if (draft != null && draft.service() == null) extent(draft.path());
+        if (comparing && selected != null) {
+            for (var route : d.routes) for (var ref : route.references) {
+                if (ref.pending || ref.point == null || ref.source == null
+                        || ref.source.pending || ref.source.point == null) continue;
+                var from = ref.source.point;
+                if (!PaperNetwork.matches(selected, from) && !PaperNetwork.matches(selected, ref.point)) continue;
+                dash(x(from.xyz()), y(from.xyz()), x(ref.point.xyz()), y(ref.point.xyz()), 1, MAIN, 0);
+                cursor(from, MAIN);
+                cursor(ref.point, MAIN);
+            }
+        }
         if (comparing && d.base != null && d.base.point != null && !d.base.pending)
             cursor(d.base.point, MAIN);
         if (markPoint && selected != null && view.current() == null) cursor(selected, GOLD);

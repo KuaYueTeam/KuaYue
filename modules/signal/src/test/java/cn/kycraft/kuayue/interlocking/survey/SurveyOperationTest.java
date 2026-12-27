@@ -31,8 +31,13 @@ class SurveyOperationTest {
         assertEquals(3, directory.repairs.size());
         assertEquals(3, directory.repairs.stream().map(SurveyDirectory.Repair::title).distinct().count());
         assertTrue(directory.repairs.stream().noneMatch(r -> r.title().contains(PaperNetwork.shortId(r.id()))));
+        var start = directory.repairs.stream().filter(r -> r.id().equals(route.start().id)).findFirst().orElseThrow();
+        assertTrue(directory.nextOnRoute(directory.repairs.getFirst()).isEmpty());
         var sheet = new StationSheet(doc);
         sheet.annotate(StationSheet.Mark.REBIND, stock.point, via.id.toString(), null, false);
+        var updated = new SurveyDirectory(new SurveyEditorView(1, 3, sheet.document, List.of(), null, null, "", "", List.of()));
+        var repaired = directory.repairs.stream().filter(r -> r.id().equals(via.id)).findFirst().orElseThrow();
+        assertEquals(start.id(), updated.nextOnRoute(repaired).orElseThrow().id());
         assertTrue(sheet.document.stocks.getFirst().pending);
         assertFalse(sheet.document.routes.getFirst().via().getFirst().pending);
     }
@@ -150,6 +155,13 @@ class SurveyOperationTest {
         }
         var result = op.commit(d).document;
         assertTrue(d.routes.isEmpty());
+        var edit = new SurveyOperation();
+        var both = new java.util.LinkedHashMap<RouteService.Direction, UUID>();
+        both.put(UP, id);
+        both.put(DOWN, id);
+        var active = edit.beginLine(new StationSheet(result), d.selection.line, 0, both);
+        assertEquals(UP, active.route.service.direction());
+        assertEquals(DOWN, edit.rows().iterator().next().route.service.direction());
         var replacement = UUID.randomUUID();
         var picks = SurveyLinePreview.of(result, d.selection.line, 0, Map.of(DOWN, replacement, UP, id));
         assertEquals(Map.of(new RouteService(d.selection.line, DOWN, 0), replacement), picks.changes());
