@@ -23,9 +23,31 @@ import java.util.*;
 final class WiredStations extends SavedData {
     private final Map<UUID, Terminal> desks = new LinkedHashMap<>();
 
+    static final int MAX_ARCHIVES = 128;
     private final List<Terminal> detached = new ArrayList<>();
 
+    // Received centre copies can age out. Never silently evict the only copy of a local
+    // report, an outstanding handover, or an unreadable journal.
+    private boolean pruneOldest() {
+        var it = detached.iterator();
+        while (it.hasNext()) {
+            var saved = it.next();
+            if (saved.destination == null && saved.damaged == null
+                    && saved.waiting.isEmpty() && saved.local.isEmpty()) {
+                it.remove();
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void archive(Terminal desk) {
+        archive(desk, false);
+    }
+
+    private void archive(Terminal desk, boolean replacing) {
+        if (!replacing && detached.size() >= MAX_ARCHIVES && !pruneOldest())
+            throw new IllegalArgumentException("车务终端归档已满，请先恢复旧终端处理本地日志或接收移交");
         desk.cached = null;
         desk.current = null;
         desk.operator = "";
@@ -318,8 +340,8 @@ final class WiredStations extends SavedData {
                 || source.cabinet.equals(destination)
                 || pc.racks().stream().noneMatch(r -> r.id().equals(destination) && r.running(SERVICE)))
             throw new IllegalArgumentException("请接入目标机柜并启动中心");
-        source.destination = destination;
         unbind(pc);
+        source.destination = destination;
     }
 
     List<Terminal> offers(Terminal target) {
@@ -363,12 +385,12 @@ final class WiredStations extends SavedData {
         var bound = desks.get(pc.diskId());
         if (bound != null && !bound.pos.equals(pc.position()))
             throw new IllegalArgumentException("请从原车务终端解除绑定");
-        var removed = desks.remove(pc.diskId());
-        if (removed == null) throw new IllegalArgumentException("本站尚未绑定机柜");
-        archive(removed);
+        if (bound == null) throw new IllegalArgumentException("本站尚未绑定机柜");
+        archive(bound);
+        desks.remove(pc.diskId());
         pc.clearSelectedRack();
         setDirty();
-        return removed.board.name();
+        return bound.board.name();
     }
 
     Terminal open(ServerLevel world, ServerRacks.Rack rack, Workstation pc, String file) {
@@ -414,14 +436,13 @@ final class WiredStations extends SavedData {
             throw new IllegalArgumentException("原站记录尚在，请先从原终端解除绑定");
         if (old != null && !old.cabinet.equals(rack.id()) && racks.find(old.cabinet) != null)
             throw new IllegalArgumentException("请先从原中心解绑，原站资料将单独保留");
-        if (old != null && !old.board.site().equals(board.site())) {
-            archive(old);
-            old = null;
-        }
-        var d = old != null ? old : detached.stream().filter(t -> t.disk.equals(pc.diskId())
+        boolean changingSite = old != null && !old.board.site().equals(board.site());
+        var d = old != null && !changingSite ? old : detached.stream().filter(t -> t.disk.equals(pc.diskId())
                 && t.pos.equals(pc.position()) && t.cabinet.equals(rack.id())
                 && t.board.site().equals(board.site())).findFirst().orElseGet(Terminal::new);
-        detached.remove(d);
+        // Reopening an archived entry frees its slot before archiving the previous site.
+        boolean restored = detached.remove(d);
+        if (changingSite) archive(old, restored);
         d.destination = null;
         boolean sameSource = d.board != null && d.board.host().equals(board.host())
                 && d.board.area().equals(board.area());
@@ -505,8 +526,8 @@ final class WiredStations extends SavedData {
             throw new IllegalArgumentException("未找到该车站终端");
         if (!orphaned && world != null && desk.online(world, rack) != null)
             throw new IllegalArgumentException("在线终端不可移除");
-        desks.remove(disk);
         archive(desk);
+        desks.remove(disk);
         setDirty();
         return desk.board.name();
     }
@@ -822,6 +843,8 @@ final class WiredStations extends SavedData {
             if (n.getBoolean("Detached")) all.detached.add(t);
             else all.desks.put(t.disk, t);
         }
+        // Oversized old archives containing only protected entries can shrink by rebinding.
+        while (all.detached.size() > MAX_ARCHIVES && all.pruneOldest()) all.setDirty();
         return all;
     }
 }

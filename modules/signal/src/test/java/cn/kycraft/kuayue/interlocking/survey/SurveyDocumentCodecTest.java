@@ -240,4 +240,13 @@ class SurveyDocumentCodecTest {
                         .mm());
         assertEquals(document, base.snapshot());
     }
+
+    @Test
+    void legacyVersionFieldExplainsThatTheSheetMustBeRecreated() {
+        var legacy = SurveyDocumentCodec.encode(complete());
+        legacy.remove("SchemaVersion");
+        legacy.putInt("Version", 5);
+        var ex = assertThrows(IllegalArgumentException.class, () -> SurveyDocumentCodec.decode(legacy));
+        assertTrue(ex.getMessage().contains("重新测绘"));
+    }
 }

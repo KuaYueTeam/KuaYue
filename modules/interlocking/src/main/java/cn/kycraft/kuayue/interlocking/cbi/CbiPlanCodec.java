@@ -36,11 +36,16 @@ import java.io.*;
 import java.util.*;
 
 /**
- * Versioned compact binary NBT codec for {@link CbiPlan} files stored in a USB drive {@link
- * WorkVolume} under {@code cbi_plans/<name>.cbi_plan}. Enforces strict integrity checks on decode.
+ * Versioned binary NBT codec for {@link CbiPlan} files in a {@link WorkVolume}.
+ * The file picker supports any directory. Name-based exports default to {@code cbi_plans/}.
+ * All imports enforce the same integrity checks.
  */
 public final class CbiPlanCodec {
-    /** V3 requires compiled fouling-joint checks, including an explicit empty list. */
+    /**
+     * V3 introduced compiled fouling-joint checks. V4 uses the integer SchemaVersion key
+     * and requires a Clearance list on every route, including an empty list when applicable.
+     * Each check records Track, Isolator and the required Normal position.
+     */
     public static final int VERSION = 4;
     public static final String PLANS_DIR = "cbi_plans";
     public static final String FILE_EXTENSION = ".cbi_plan";
@@ -48,6 +53,7 @@ public final class CbiPlanCodec {
 
     private CbiPlanCodec() {}
 
+    /** Build the default export path from a plain plan name, optionally with its extension. */
     public static String pathFor(String name) {
         if (name == null) {
             throw new IllegalArgumentException("无效的 CBI 计划文件名: null");
@@ -82,6 +88,7 @@ public final class CbiPlanCodec {
         return decodeBytes(bytes);
     }
 
+    /** List all .cbi_plan paths on the volume, sorted by full path across user-selected folders. */
     public static List<String> listInVolume(WorkVolume volume) throws IOException {
         Objects.requireNonNull(volume, "volume");
         return volume.paths().stream().filter(path -> path.endsWith(FILE_EXTENSION)).sorted().toList();

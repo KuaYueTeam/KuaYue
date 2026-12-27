@@ -89,8 +89,8 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         public boolean needsReopen;
         private boolean reopenRequested;
         public boolean approachLocked;
-        private boolean wasOpen;
-        private boolean intrusion;
+        boolean wasOpen;
+        boolean intrusion;
         private int closedTicks;
         private final Map<String, Integer> clearTicks = new HashMap<>();
         private final Map<String, Boolean> followers = new LinkedHashMap<>();
@@ -2399,47 +2399,8 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
     // ---- Full NBT persistence ----
 
     public CompoundTag save() {
-        var root = new CompoundTag();
-        root.putLong("TickCount", tickCount);
-
-        var latched = new CompoundTag();
-        latchedControls.forEach(latched::putBoolean);
-        root.put("Latched", latched);
-
-        var routes = new ListTag();
-        for (var ar : activeRoutes.values()) {
-            var rt = new CompoundTag();
-            rt.putString("Id", ar.routeId);
-            rt.putString("Phase", ar.phase.name());
-            var locked = new ListTag();
-            for (var s : ar.lockedSections) locked.add(StringTag.valueOf(s));
-            rt.put("Locked", locked);
-            rt.putBoolean("WasOpen", ar.wasOpen);
-            rt.putBoolean("Intrusion", ar.intrusion);
-            rt.putInt("Timer", ar.releaseTimerTicks);
-            rt.putBoolean("Cancel", ar.cancelRequested);
-            rt.putBoolean("Open", ar.signalCommandedOpen);
-            rt.putBoolean("LampFailure", ar.lampFailure);
-            rt.putBoolean("NeedsReopen", ar.needsReopen);
-            rt.putBoolean("ApproachLocked", ar.approachLocked);
-            rt.putBoolean("FirstReleased", ar.firstSectionReleased);
-            rt.putBoolean("Entered", ar.enteredRoute);
-            rt.putBoolean("PassageInvalid", ar.passageInvalid);
-            rt.putString("Aspect", ar.commandedAspect == null ? "H" : ar.commandedAspect);
-            rt.putLong("Started", ar.startedAtTick);
-            routes.add(rt);
-        }
-        root.put("ActiveRoutes", routes);
-
-        var gates = new ListTag();
-        for (var bg : blockGates.values()) {
-            var gt = new CompoundTag();
-            gt.putString("Id", bg.gateId);
-            gt.putBoolean("Jsbj", bg.jsbj);
-            gt.putBoolean("Fsbj", bg.fsbj);
-            gates.add(gt);
-        }
-        root.put("BlockGates", gates);
+        var root = CbiRuntimeStateCodec.write(
+                tickCount, latchedControls, activeRoutes.values(), blockGates.values());
         saveDirty = false;
         return root;
     }
@@ -2457,9 +2418,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         routeResults.clear();
         manualPointTargets.clear();
         tickCount = root.getLong("TickCount");
-        latchedControls.clear();
-        var latched = root.getCompound("Latched");
-        for (String k : latched.getAllKeys()) latchedControls.put(k, latched.getBoolean(k));
+        CbiRuntimeStateCodec.readControls(root, latchedControls);
 
         activeRoutes.clear();
         for (var el : root.getList("ActiveRoutes", Tag.TAG_COMPOUND)) {
@@ -2472,26 +2431,11 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
                 ar.requiredPoints.clear();
                 ar.requiredPoints.putAll(requirements);
             }
-            ar.phase = RoutePhase.valueOf(rt.getString("Phase"));
-            ar.lockedSections.clear();
-            for (var s : rt.getList("Locked", Tag.TAG_STRING)) ar.lockedSections.add(s.getAsString());
-            // Restore lock ownership, never observations which span a sampling outage.
-            ar.wasOpen = rt.getBoolean("WasOpen");
-            ar.intrusion = rt.getBoolean("Intrusion");
-            ar.releaseTimerTicks = rt.getInt("Timer") > 0 ? releaseDelay(entry) : 0;
-            ar.cancelRequested = rt.getBoolean("Cancel");
-            ar.signalCommandedOpen = rt.getBoolean("Open");
-            ar.lampFailure = rt.getBoolean("LampFailure");
-            ar.needsReopen = rt.getBoolean("NeedsReopen") || ar.lampFailure;
+            CbiRuntimeStateCodec.readRoute(rt, ar, releaseDelay(entry));
             if (requirements == null) {
                 ar.lampFailure = true;
                 invalidLoadedRoute = true;
             }
-            ar.approachLocked = rt.getBoolean("ApproachLocked");
-            ar.firstSectionReleased = rt.getBoolean("FirstReleased");
-            ar.enteredRoute = rt.getBoolean("Entered");
-            ar.passageInvalid = rt.getBoolean("PassageInvalid");
-            ar.commandedAspect = rt.getString("Aspect");
             // Restoring route ownership cannot restore field continuity or an opening command.
             if (ar.phase == RoutePhase.SIGNAL_OPEN || ar.signalCommandedOpen) {
                 ar.signalCommandedOpen = false;
@@ -2503,14 +2447,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
             activeRoutes.put(ar.routeId, ar);
         }
 
-        for (var el : root.getList("BlockGates", Tag.TAG_COMPOUND)) {
-            var gt = (CompoundTag) el;
-            var bg = blockGates.get(gt.getString("Id"));
-            if (bg == null) continue;
-            bg.dropButtons();
-            bg.jsbj = gt.getBoolean("Jsbj");
-            bg.fsbj = gt.getBoolean("Fsbj");
-        }
+        CbiRuntimeStateCodec.readGates(root, blockGates);
         saveDirty = invalidLoadedRoute;
     }
 

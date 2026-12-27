@@ -498,6 +498,8 @@ public final class SurveyDocumentCodec {
     }
 
     public static SurveyDocument decode(CompoundTag t) {
+        if (!t.contains("SchemaVersion") && t.contains("Version"))
+            throw new IllegalArgumentException("旧版测绘图使用 Version 字段，请重新测绘");
         if (!RailwayNbt.isVersion(t, VERSION))
             throw new IllegalArgumentException(
                     "Unsupported survey document version " + t.get("SchemaVersion"));

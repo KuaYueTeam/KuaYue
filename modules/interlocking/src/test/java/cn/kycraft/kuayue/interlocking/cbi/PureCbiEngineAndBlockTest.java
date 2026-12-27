@@ -130,7 +130,11 @@ public class PureCbiEngineAndBlockTest {
             String path = CbiPlanCodec.writeToVolume(usb, "station_a", compiled);
             assertEquals("cbi_plans/station_a.cbi_plan", path);
             assertEquals(List.of(path), CbiPlanCodec.listInVolume(usb));
-            loaded = CbiPlanCodec.readFromVolume(usb, path);
+            String custom = "plans/branch/station_a.cbi_plan";
+            usb.write(custom, usb.read(path));
+            usb.write("plans/branch/readme.txt", new byte[]{1});
+            assertEquals(List.of(path, custom), CbiPlanCodec.listInVolume(usb));
+            loaded = CbiPlanCodec.readFromVolume(usb, custom);
         }
         assertEquals("甲站纯CBI", loaded.stationName());
         assertEquals(compiled.table().routes().size(), loaded.table().routes().size());

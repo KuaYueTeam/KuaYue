@@ -251,4 +251,51 @@ class OrphanTerminalTest {
             f.close();
         }
     }
+
+    @Test
+    void archiveLimitSurvivesSaveAndProtectsPendingAndLocalJournals() {
+        var f = new Fixture();
+        try {
+            f.stations.unbind(f.pc);
+            for (int i = 0; i <= WiredStations.MAX_ARCHIVES; i++) {
+                var board = new StationFeed.Board(UUID.randomUUID(), "站" + i, UUID.randomUUID(),
+                        BlockPos.ZERO, "A", new byte[0]);
+                f.stations.open(f.racks, f.original, f.pc, List.of(board), 2000 + i);
+                f.stations.unbind(f.pc);
+            }
+            var tag = f.stations.save(new net.minecraft.nbt.CompoundTag(), null);
+            assertEquals(WiredStations.MAX_ARCHIVES, tag.getList("Stations", 10).size());
+            var book = WiredStations.read(tag, null);
+            var restored = book.open(f.racks, f.original, f.pc, List.of(f.board), 3000);
+            assertEquals(1, restored.waiting.size());
+            assertEquals("local", restored.local.getFirst().key);
+        } finally {
+            f.close();
+        }
+    }
+
+    @Test
+    void fullProtectedArchiveLeavesCurrentRegistrationAndHandoverIntact() {
+        var f = new Fixture();
+        try {
+            var current = f.terminal;
+            for (int i = 0; i < WiredStations.MAX_ARCHIVES; i++) {
+                f.stations.unbind(f.pc);
+                var board = new StationFeed.Board(UUID.randomUUID(), "站" + i, UUID.randomUUID(),
+                        BlockPos.ZERO, "A", new byte[0]);
+                current = f.stations.open(f.racks, f.original, f.pc, List.of(board), 4000 + i);
+                current.local.add(new DispatchCentre.Event());
+            }
+            f.pc.racks = List.of(f.original, f.replacement);
+            assertThrows(IllegalArgumentException.class, () -> f.stations.offer(f.pc, f.replacement.id()));
+            assertSame(current, f.stations.local(f.pc));
+            assertNull(current.destination);
+            assertEquals(1, current.local.size());
+            current.local.clear();
+            var restored = f.stations.open(f.racks, f.original, f.pc, List.of(f.board), 5000);
+            assertSame(f.terminal, restored);
+        } finally {
+            f.close();
+        }
+    }
 }
