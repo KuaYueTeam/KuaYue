@@ -46,6 +46,7 @@ final class CircuitDrawing extends DraftSurface {
     private Picking picking;
     private SignalPicker popup;
     private Page traceAttribute;
+    private List<String> tracedParts=List.of();
 
     boolean pickingInput(){return picking!=null&&picking.writing()!=null;}
     void pickSignal(java.util.function.Consumer<Page> accept) {pick(null,accept);}
@@ -142,11 +143,15 @@ final class CircuitDrawing extends DraftSurface {
                 follow(to.owner(),to.member());return;
             }
             var value=CircuitAttributes.value(project(),to);
-            if(from.equals(value.source()))return;
+            boolean same=from.equals(value.source());
+            if(same){
+                var g=project().combinations.graph(to);
+                if(CircuitAttributes.lead(project(),to,g,g.output().sources.getFirst())==LogicGraph.Lead.ATTRIBUTE)return;
+            }
             Runnable change=()->ui.edit(q->CircuitAttributes.set(q,to,from,false),()->{
                 pickObject(to.owner());focusSelection();
             });
-            if(value.form()==CircuitAttributes.Form.REFERENCE)
+            if(!same&&value.form()==CircuitAttributes.Form.REFERENCE)
                 ui.confirm("替换 "+project().name(to.owner())+" · "+field(to)+" 的接线？","替换",change);
             else change.run();
         });
@@ -237,6 +242,7 @@ final class CircuitDrawing extends DraftSurface {
         });
     }
     private void root(){
+        traceAttribute=null;
         if(picking!=null)finishPick(null);
         if(!parents.isEmpty())restore(parents.getLast());
         if(detail!=null)detail.hideFields();
@@ -245,7 +251,7 @@ final class CircuitDrawing extends DraftSurface {
     @Override void sync(boolean opening){
         if(picking!=null)finishPick(null);
         if(popup!=null){popup.removeSelf();popup=null;}
-        if(opening){traceAttribute=null;root();folded.clear();closedDesks.clear();foldedUnits.clear();freeScopes.clear();stamp=null;}
+        if(opening){root();folded.clear();closedDesks.clear();foldedUnits.clear();freeScopes.clear();stamp=null;}
         super.sync(opening);
     }
     @Override void sheet(String id){root();super.sheet(id);}
@@ -257,7 +263,7 @@ final class CircuitDrawing extends DraftSurface {
         boolean showingAll=tool==TRACE;
         if(t==CHANGES){root();rebuild();}
         super.choose(t);
-        if(t!=CHANGES&&showingAll!=(tool==TRACE))rebuild();
+        if(t!=CHANGES&&(showingAll!=(tool==TRACE)||!tracedParts.equals(traceParts(selected))))rebuild();
     }
     void flip(){if(detail!=null)detail.flip();}
     boolean inDetail(){return detail!=null;}
@@ -316,7 +322,8 @@ final class CircuitDrawing extends DraftSurface {
         panels.cards.forEach((id,card)->{
             if(!card.open())boxes.put(id,card.box(p,id));
         });
-        digital=new DigitalLeads(signals.visible(p,traceAttribute,tool==TRACE),boxes,this::representative,leads.guide);
+        tracedParts=traceParts(selected);
+        digital=new DigitalLeads(signals.visible(traceAttribute,tool==TRACE,tracedParts),boxes,this::representative,leads.guide,signals.links);
         selectedPairs.removeIf(pair->digital.paths.stream().noneMatch(path->path.pair().equals(pair)));
         if(expanded!=null&&(!positions.containsKey(expanded.a().owner())||!positions.containsKey(expanded.b().owner())))expanded=null;
         unfolded=expanded==null?null:leads.expand(expanded);
@@ -635,11 +642,13 @@ final class CircuitDrawing extends DraftSurface {
         var selectedDesk=tool==TRACE?panels.desks.get(selected):null;
         var selectedCard=panels.cards.get(selected);
         for(var path:digital.paths){
-            if(over.contains(path)||selectedPairs.contains(path.pair())||path.touches(highlight)
-                    ||contact!=null&&matches(path,contact)
-                    ||selectedCard!=null&&selectedCard.open()&&(selectedCard.parts().contains(path.pair().from())
-                        ||selectedCard.parts().contains(path.pair().to()))
-                    ||selectedDesk!=null&&(onDesk(path.pair().from(),selectedDesk)||onDesk(path.pair().to(),selectedDesk)))trace.add(path);
+            boolean focused=traceAttribute!=null ? path.reads(traceAttribute)
+                    : path.touches(highlight)
+                        ||selectedCard!=null&&selectedCard.open()&&(selectedCard.parts().contains(path.pair().from())
+                            ||selectedCard.parts().contains(path.pair().to()))
+                        ||selectedDesk!=null&&(onDesk(path.pair().from(),selectedDesk)||onDesk(path.pair().to(),selectedDesk));
+            if(focused||over.contains(path)||selectedPairs.contains(path.pair())
+                    ||contact!=null&&matches(path,contact))trace.add(path);
             else paintDigital(path,false);
         }
         var hot=new ArrayList<CircuitLeads.Path>();
@@ -1016,10 +1025,17 @@ final class CircuitDrawing extends DraftSurface {
         }
         return center;
     }
+    private List<String> traceParts(String id){
+        if(panels==null||picking!=null||tool!=SELECT)return List.of();
+        var card=panels.cards.get(id);
+        return card==null?List.of():card.parts();
+    }
     @Override void pickObject(String id){
         if(picking!=null){offer(id);return;}
-        if(traceAttribute!=null&&!traceAttribute.owner().equals(id)){traceAttribute=null;rebuild();}
         if(detail!=null&&!detail.owner.equals(id))back();
+        boolean change=!tracedParts.equals(traceParts(id));
+        if(traceAttribute!=null&&!traceAttribute.owner().equals(id)){traceAttribute=null;change=true;}
+        if(change){selected=id;rebuild();}
         wire=null;selectedPairs.clear();super.pickObject(id);
     }
     static CircuitBoard.Point position(Pt pt){return new CircuitBoard.Point((int)Math.round(pt.x()),(int)Math.round(pt.y()));}

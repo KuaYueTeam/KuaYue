@@ -20,6 +20,22 @@ class CircuitSignalsTest {
         var p=proposal.apply(src,proposal.steps);
         assertTrue(p.edits.instances.keySet().stream().noneMatch(id -> p.combinations.templateCode(id).equals("TD5")));
         var connections=new CircuitSignals(p);
+        var overview=connections.visible(null,false,List.of());
+        assertTrue(overview.stream().anyMatch(l->l.to().member().equals("#mainLine")));
+        assertTrue(overview.stream().anyMatch(l->l.to().member().equals("#adjacentA")));
+        assertTrue(overview.stream().anyMatch(l->l.node()==0));
+        assertTrue(overview.containsAll(connections.links.stream().filter(l->l.node()==0).toList()));
+        var directions=connections.links.stream().filter(l->a.id().toString().equals(l.from().owner())
+                &&l.to().member().equals("output")&&p.definition(l.drawing()).type()==LogicGraph.Op.CODE).toList();
+        assertFalse(directions.isEmpty());
+        assertTrue(Collections.disjoint(overview,directions));
+        var routeReads=connections.links.stream().filter(l->{
+            var m=p.definition(l.drawing());
+            return m!=null && m.id().startsWith("routeActive_");
+        }).toList();
+        assertFalse(routeReads.isEmpty());
+        assertTrue(Collections.disjoint(overview,routeReads));
+        assertTrue(connections.visible(null,true,List.of()).containsAll(routeReads));
         var mains=new HashSet<String>();
         var departures=new HashSet<String>();
         var seenAdjacent=false;
@@ -66,8 +82,6 @@ class CircuitSignalsTest {
                 assertEquals(drawing.contacts.get(new DigitalLeads.Contact(path.links().getFirst().from(),true)),path.start());
             if(p.panelElements.containsKey(dest))
                 assertEquals(drawing.contacts.get(new DigitalLeads.Contact(path.links().getFirst().to(),false)),path.end());
-            seen.add(source);
-            seen.add(dest);
         }
         assertTrue(connections.links.stream().anyMatch(l->p.panelElements.containsKey(l.from().owner())));
         assertTrue(connections.links.stream().anyMatch(l->p.panelElements.containsKey(l.to().owner())));
@@ -76,6 +90,10 @@ class CircuitSignalsTest {
         for(var c:DiagramData.connections(p)){
             seen.add(c.a().owner());
             seen.add(c.b().owner());
+        }
+        for(var link:overview){
+            seen.add(link.from().owner());
+            seen.add(link.to().owner());
         }
         for(String id:p.edits.instances.keySet())assertTrue(seen.contains(id),p.name(id));
 

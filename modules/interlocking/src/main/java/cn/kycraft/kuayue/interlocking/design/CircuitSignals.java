@@ -5,12 +5,13 @@ import java.util.*;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
-/** Digital connections are a projection of the authored readers and drivers.
- * Do not create a second set of editable connections apart from the program. */
+/** Trace every dependency, but draw only the wiring between exposed sockets on the overview.
+ * Both views are projections of the same receiving expressions. */
 final class CircuitSignals {
     enum Port { INPUT, RESULT, STATE, TAP }
     record Link(Page from,Page to,Page drawing,int node) {}
     final Set<Link> links=new LinkedHashSet<>();
+    private final Set<Link> wires=new LinkedHashSet<>();
 
     static Port port(InterlockingProject p,String owner,Node read,int id){
         String target=p.bus.target(owner,read.target);
@@ -44,44 +45,66 @@ final class CircuitSignals {
             if(!scope.equals(page.owner())){
                 var out=graph.output();
                 if(out!=null&&out.sources.stream().anyMatch(id->id!=0))
-                    link(new Page(scope,page.member()),page,page,out.id);
+                    link(new Page(scope,page.member()),page,page,out.id,true);
             }
         }
         p.edits.externalBindings.forEach((key,b)->{
             if(b.terminalDevice().isBlank())return;
             var local=Page.parse(key);
             var pin=new Page(b.terminalDevice(),local.member());
-            if(b.publish())link(local,pin,local,0);
-            if(b.subscribe()||p.combinations.receivesExternally(local))link(pin,local,local,0);
+            if(b.publish())link(local,pin,local,0,true);
+            if(b.subscribe()||p.combinations.receivesExternally(local))link(pin,local,local,0,true);
         });
     }
 
-    private void collect(InterlockingProject p,String owner,Page drawing,LogicGraph g,Set<Integer> used,boolean circuit,Deque<Page> queue){
-        var to=new Page(owner,drawing.member());
-        for(var n:g.nodes){
-            if(n.op!=Op.READ)continue;
-            String target=circuit?p.bus.target(owner,n.target):n.target;
-            if(!p.objects.containsKey(target))continue;
-            for(String key:n.reads(used)){
-                String port=circuit?p.combinations.mapped(owner,n.target,key):key;
-                for(String source:p.grouped(n,port)?p.scope(target,n.range):List.of(target)){
-                    var from=new Page(source,port);
-                    link(from,to,drawing,n.id);
-                    if(p.definition(from)!=null)queue.add(from);
+    private void collect(InterlockingProject p, String owner, Page drawing, LogicGraph g, Set<Integer> used,
+                         boolean circuit, Deque<Page> queue) {
+        var to = new Page(owner, drawing.member());
+        for (var n : g.nodes) {
+            if (n.op != Op.READ) continue;
+            String target = circuit ? p.bus.target(owner, n.target) : n.target;
+            if (!p.objects.containsKey(target)) continue;
+            n.forEachRead(used, (socket, key) -> {
+                String port = circuit ? p.combinations.mapped(owner, n.target, key) : key;
+                for (String source : p.grouped(n, port) ? p.scope(target, n.range) : List.of(target)) {
+                    var from = new Page(source, port);
+                    if (p.definition(from) != null) queue.add(from);
+                    if (source.equals(owner)) continue;
+                    var wire = !circuit && isWire(p, g, drawing, from, to, socket);
+                    link(from, to, drawing, socket, wire);
                 }
-            }
+            });
         }
     }
-    Set<Link> visible(InterlockingProject p, Page focus, boolean all) {
+
+    private static boolean isWire(InterlockingProject p, LogicGraph g, Page drawing, Page from, Page to, int socket) {
+        if (p.combinations.inputs.containsKey(drawing.id()) || p.panelElements.containsKey(drawing.owner()))
+            return CircuitAttributes.lead(p, drawing, g, socket) == Lead.WIRE;
+        if (p.panelElements.containsKey(from.owner())) return false;
+
+        // Show the driver and the actual field feedback. A condition used by a local
+        // output (e.g. direction inside a code rule) isn't a separate station wire.
+        var result = p.definition(drawing);
+        if (result != null && result.device())
+            return !drawing.equals(to) || g.output().sources.contains(socket);
+        if (!from.owner().equals(p.combinations.master(to.owner()))) return false;
+        var field = p.schema(from.owner()).members().get(from.member());
+        return field != null && field.access() == ObjectSchema.Access.FEEDBACK;
+    }
+
+    Set<Link> visible(Page focus, boolean all, Collection<String> parts) {
         if (all) return links;
-        var result = new LinkedHashSet<Link>();
-        for (var link : links) {
-            if (!CircuitAttributes.attribute(p, link.drawing()) || link.drawing().equals(focus))
-                result.add(link);
-        }
+        if (focus == null && parts.isEmpty()) return wires;
+        var result = new LinkedHashSet<>(wires);
+        for (var link : links)
+            if (focus != null ? link.drawing().equals(focus)
+                    : parts.contains(link.from().owner()) || parts.contains(link.to().owner())) result.add(link);
         return result;
     }
-    private void link(Page from,Page to,Page drawing,int node){
-        if(!from.owner().equals(to.owner()))links.add(new Link(from,to,drawing,node));
+    private void link(Page from,Page to,Page drawing,int node,boolean wire){
+        if(from.owner().equals(to.owner()))return;
+        var link=new Link(from,to,drawing,node);
+        links.add(link);
+        if(wire)wires.add(link);
     }
 }

@@ -105,7 +105,7 @@ final class CircuitDetailView {
 
     private UIElement rack;
     private int fieldWidth;
-    private boolean isCondition(){return CircuitAttributes.attribute(p(),page)||CircuitAttributes.panelInput(p(),page);}
+    private boolean isCondition(){return CircuitAttributes.receiver(p(),page);}
     void hideFields(){
         if(rack!=null){rack.removeSelf();rack=null;}
         fieldWidth=0;
@@ -161,6 +161,7 @@ final class CircuitDetailView {
             var before=g.get(id);
             if(before==null||before.op!=Op.READ)throw new IllegalArgumentException("原接点已移除");
             int replacement=g.add(Op.READ,dest.owner(),dest.member(),before.x,before.y).id;
+            g.leads.put(replacement,Lead.ATTRIBUTE);
             for(var n:g.nodes)n.sources.replaceAll(k->k==id?replacement:k);
             g.removeRead(id);
             selectedOutput=node=SharedReads.combine(g).getOrDefault(replacement,replacement);
@@ -180,7 +181,7 @@ final class CircuitDetailView {
                 var g=editingGraph(q);
                 edit.accept(q,g);
                 SharedReads.combine(g);
-                if(member.startsWith("#"))InputCircuit.check(page,g);
+                if(member.startsWith("#") || CircuitAttributes.panelInput(q,page))InputCircuit.check(page,g);
                 q.edits.graphs.put(page.id(),g);
             }else{
                 var inst=q.edits.instances.get(owner);
@@ -688,7 +689,11 @@ final class CircuitDetailView {
                 return;
             }
         }
-        modify(g->{normalize(g);g.add(op,target,port,(int)(boardCircuit==null?at.y():at.x()),(int)(boardCircuit==null?at.x():at.y()));});
+        modify(g->{
+            normalize(g);
+            var added=g.add(op,target,port,(int)(boardCircuit==null?at.y():at.x()),(int)(boardCircuit==null?at.x():at.y()));
+            if(op==Op.READ&&isCondition())g.leads.put(added.id,Lead.ATTRIBUTE);
+        });
     }
     private void read(Pt at){
         if(isCondition()){

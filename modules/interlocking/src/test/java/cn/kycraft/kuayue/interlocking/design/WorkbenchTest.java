@@ -44,9 +44,37 @@ class WorkbenchTest {
             assertEquals(LogicGraph.Value.of(!all), new DesignTrial().current(saved, pin));
             var leads = new CircuitSignals(saved).links.stream().filter(l -> l.to().equals(pin)).toList();
             assertEquals(2, leads.size());
+            assertTrue(new CircuitSignals(saved).visible(null,false,List.of()).containsAll(leads));
             assertTrue(leads.stream().allMatch(l -> l.drawing().equals(pin)));
             assertTrue(saved.combinations.canEdit(pin));
         }
+    }
+
+    @Test void sameReaderKeepsSeparateWireAndAttributeAfterSaveAndDisconnect() throws Exception {
+        var p = station();
+        String a = p.addGroup(Kind.COMBINATION, "甲"), b = p.addGroup(Kind.COMBINATION, "乙");
+        var ref = p.create(a, "ref", "引用", false);
+        var wire = p.create(a, "wire", "直连", false);
+        var second = p.create(a, "second", "另一根线", false);
+        var pin = p.combinations.input(b, "input", "输入", false, false);
+        CircuitAttributes.set(p, pin, ref, false);
+        InputCircuit.connect(p, wire, pin);
+        InputCircuit.connect(p, second, pin);
+        p.normalize();
+        var loaded = DesignFiles.decode(DesignFiles.encodeProject(p));
+        var graph = loaded.graph(pin);
+        assertEquals(1, graph.nodes.stream().filter(n->n.op==LogicGraph.Op.READ).count());
+        var connections = new CircuitSignals(loaded);
+        var visible = connections.visible(null,false,List.of()).stream().filter(l->pin.equals(l.to())).toList();
+        assertEquals(List.of(wire,second),visible.stream().map(CircuitSignals.Link::from).toList());
+        assertEquals(3,connections.visible(pin,false,List.of()).stream().filter(l->pin.equals(l.to())).count());
+        var lead = visible.getFirst();
+        assertEquals(wire.member(),graph.get(lead.node()).state(lead.node()));
+        InputCircuit.disconnect(loaded,lead);
+        InputCircuit.disconnect(loaded,visible.getLast());
+        var single = DesignFiles.decode(DesignFiles.encodeProject(loaded));
+        assertEquals(ref,CircuitAttributes.value(single,pin).source());
+        assertFalse(new CircuitSignals(single).visible(null,false,List.of()).stream().anyMatch(l->l.to().equals(pin)));
     }
 
     @Test void stationHasNoChangeTool(){

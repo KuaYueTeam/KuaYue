@@ -18,15 +18,26 @@ final class CircuitAttributes {
 
     static boolean attribute(InterlockingProject p, Page page) {
         var pin = p.combinations.inputs.get(page.id());
-        return pin != null && pin.attribute();
+        return pin == null ? panelInput(p, page) : pin.attribute();
     }
 
     static boolean panelInput(InterlockingProject p, Page page) {
         return p.panelElements.containsKey(page.owner()) && InputCircuit.inputs(p,page.owner()).contains(page.member());
     }
 
-    // An ordinary digital jack and a condition use the same receiver editor.
-    // The template's attribute flag controls wire visibility, not edit ownership.
+    /** Resolve a receiving socket per reader output. Desk connections default to references
+     * in both directions. The connect tool can add individual wires to the same expression. */
+    static Lead lead(InterlockingProject p, Page page, LogicGraph graph, int socket) {
+        var pin = p.combinations.inputs.get(page.id());
+        if (pin != null && (pin.hidden() || pin.attribute())) return Lead.ATTRIBUTE;
+        var explicit = graph.leads.get(socket);
+        if (explicit != null) return explicit;
+        if (p.panelElements.containsKey(page.owner()) || p.panelElements.containsKey(graph.get(socket).target))
+            return Lead.ATTRIBUTE;
+        return InputCircuit.atTerminal(graph, socket) ? Lead.WIRE : Lead.ATTRIBUTE;
+    }
+
+    // A regular digital jack also accepts attribute references alongside explicit wires.
     static boolean receiver(InterlockingProject p, Page page) {
         var pin = p.combinations.inputs.get(page.id());
         if (pin == null) return panelInput(p,page);
@@ -61,6 +72,7 @@ final class CircuitAttributes {
         var g = new LogicGraph();
         var n = source == null ? g.add(high ? Op.TRUE : Op.FALSE, "", "", 10, 40)
                 : g.add(Op.READ, source.owner(), source.member(), 10, 40);
+        if (source != null) g.leads.put(n.id, Lead.ATTRIBUTE);
         g.wire(n.id, g.add(Op.RESULT, page.owner(), page.member(), 220, 40), 0);
         p.edits.graphs.put(page.id(), g);
     }

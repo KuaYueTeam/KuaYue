@@ -73,9 +73,9 @@ class CircuitAttributesTest {
         var wiring = new CircuitSignals(p);
         var link = wiring.links.stream().filter(l -> l.from().equals(from) && l.to().equals(to))
                 .findFirst().orElseThrow();
-        assertFalse(wiring.visible(p, null, false).contains(link));
-        assertTrue(wiring.visible(p, to, false).contains(link));
-        assertTrue(wiring.visible(p, null, true).contains(link));
+        assertFalse(wiring.visible(null, false, List.of()).contains(link));
+        assertTrue(wiring.visible(to, false, List.of()).contains(link));
+        assertTrue(wiring.visible(null, true, List.of()).contains(link));
         assertNotNull(new RelayPlan(p));
     }
 

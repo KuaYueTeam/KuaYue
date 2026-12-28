@@ -167,15 +167,22 @@ final class AuthoringCodec {
         }
     }
 
-    record GraphData(List<NodeData> nodes, int sequence) {
+    record GraphData(List<NodeData> nodes, int sequence, Map<Integer, LogicGraph.Lead> leads) {
         static GraphData from(LogicGraph g) {
-            return new GraphData(g.nodes.stream().map(NodeData::from).toList(), g.sequence());
+            return new GraphData(g.nodes.stream().map(NodeData::from).toList(), g.sequence(),
+                    g.leads.isEmpty() ? null : Map.copyOf(g.leads));
         }
 
         LogicGraph toModel() {
             var g = new LogicGraph();
             g.nodes.addAll(nodes.stream().map(NodeData::toModel).toList());
             g.sequence(sequence);
+            if (leads != null) leads.forEach((output, lead) -> {
+                var reader = g.get(output);
+                if (lead == null || reader == null || reader.op != LogicGraph.Op.READ)
+                    throw new IllegalArgumentException("无效的读取接点 " + output);
+                g.leads.put(output, lead);
+            });
             return g;
         }
     }

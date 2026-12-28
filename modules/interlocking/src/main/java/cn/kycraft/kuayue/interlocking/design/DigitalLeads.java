@@ -49,6 +49,10 @@ final class DigitalLeads {
     }
     record Path(Pair pair,List<CircuitSignals.Link> links,Map<Page,List<CircuitSignals.Link>> sources,List<Pt> points){
         boolean touches(String id){return !id.isEmpty()&&(pair.from.equals(id)||pair.to.equals(id));}
+        boolean reads(Page receiver){
+            for(var link:links)if(link.drawing().equals(receiver))return true;
+            return false;
+        }
         Pt start(){return points.getFirst();}
         Pt end(){return points.getLast();}
     }
@@ -56,6 +60,11 @@ final class DigitalLeads {
     private final Map<String,Box> boxes;
 
     DigitalLeads(Collection<CircuitSignals.Link> signals,Map<String,Box> boxes,Function<String,String> representative,RailGuide guide){
+        this(signals,boxes,representative,guide,List.of());
+    }
+
+    DigitalLeads(Collection<CircuitSignals.Link> signals,Map<String,Box> boxes,Function<String,String> representative,
+                 RailGuide guide,Collection<CircuitSignals.Link> connections){
         this.boxes=boxes;
         var clearance=new DigitalClearance(boxes.values());
         var groups=new LinkedHashMap<Pair,List<CircuitSignals.Link>>();
@@ -107,13 +116,26 @@ final class DigitalLeads {
         // The pitch is shared so that a lane remains continuous through forks.
         double pitch = Math.min(4, (double)DigitalClearance.BAND / Math.max(1, last));
         var neighbours=new LinkedHashMap<Socket,Neighbours>();
-        for(var pair:pairs){
+        // A panel contact faces its counterparts even when the reference isn't being
+        // traced. Selecting the contact must not move it away from the pointer.
+        var orientations=new LinkedHashSet<>(pairs);
+        for(var link:connections){
+            var a=boxes.get(link.from().owner());
+            var b=boxes.get(link.to().owner());
+            if((a==null||a.outputs.isEmpty())&&(b==null||b.inputs.isEmpty()))continue;
+            String from=representatives.computeIfAbsent(link.from().owner(),representative);
+            String to=representatives.computeIfAbsent(link.to().owner(),representative);
+            if(!from.equals(to))orientations.add(pair(from,to,link.from(),link.to()));
+        }
+        for(var pair:orientations){
             var from=boxes.get(pair.from);
             var to=boxes.get(pair.to);
             if(from==null||to==null)continue;
-            neighbours.computeIfAbsent(new Socket(pair.from,true),k->new Neighbours())
+            if(!pair.out.isEmpty()||groups.containsKey(pair))
+                neighbours.computeIfAbsent(new Socket(pair.from,true),k->new Neighbours())
                     .add(from.center,to.center,runs.containsKey(pair));
-            neighbours.computeIfAbsent(new Socket(pair.to,false),k->new Neighbours())
+            if(!pair.in.isEmpty()||groups.containsKey(pair))
+                neighbours.computeIfAbsent(new Socket(pair.to,false),k->new Neighbours())
                     .add(to.center,from.center,runs.containsKey(pair));
         }
         neighbours.forEach((key,v)->sides.put(key,v.choose(key.output,boxes.get(key.owner))));

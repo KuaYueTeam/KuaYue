@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 
 /** Authoring data only. Preview inputs are supplied by the editor, never by a live world. */
@@ -108,13 +109,18 @@ public final class LogicGraph {
 
         public Set<String> reads(Set<Integer> connected) {
             var fields = new LinkedHashSet<String>();
-            if (connected.contains(id)) fields.add(port);
+            forEachRead(connected, (pin, key) -> fields.add(key));
+            return fields;
+        }
+
+        void forEachRead(Set<Integer> connected, BiConsumer<Integer, String> read) {
+            if (connected.contains(id)) read.accept(id, port);
             extra.forEach(
                     (pin, key) -> {
-                        if (connected.contains(pin)) fields.add(key);
+                        if (connected.contains(pin)) read.accept(pin, key);
                     });
-            if (!fields.isEmpty()) fields.addAll(also);
-            return fields;
+            if (!also.isEmpty() && (connected.contains(id) || !Collections.disjoint(connected, extra.keySet())))
+                also.forEach(key -> read.accept(id, key));
         }
 
         public void changeState(int output, String state) {
@@ -275,6 +281,16 @@ public final class LogicGraph {
     }
 
     public final List<Node> nodes = new ArrayList<>();
+    // A reader can have multiple outputs, some wired on the overview and some
+    // referenced from an attribute. Unmarked outputs follow the socket definition.
+    enum Lead { WIRE, ATTRIBUTE }
+    final Map<Integer, Lead> leads = new LinkedHashMap<>();
+
+    void copyLead(LogicGraph from, int output, int to) {
+        var lead = from.leads.get(output);
+        if (lead != null) leads.put(to, lead);
+    }
+
     private int last;
     private transient Node cachedOutput;
     private transient int cachedOutputIndex = -1;
@@ -282,6 +298,7 @@ public final class LogicGraph {
     public LogicGraph copy() {
         var g = new LogicGraph();
         g.last = last;
+        g.leads.putAll(leads);
         for (var n : nodes) g.nodes.add(n.copy());
         return g;
     }
@@ -373,6 +390,7 @@ public final class LogicGraph {
     void removeRead(int output) {
         var reader = get(output);
         if (reader == null || reader.op != Op.READ) throw new IllegalArgumentException("请选择读取接点");
+        leads.remove(output);
         if (reader.extra.isEmpty()) {
             remove(reader);
             return;
@@ -387,10 +405,13 @@ public final class LogicGraph {
 
     public void removeState(Node reader, int output) {
         if (reader.extra.isEmpty() || !reader.owns(output)) return;
+        leads.remove(output);
         int promoted = 0;
         if (output == reader.id) {
             promoted = reader.extra.keySet().iterator().next();
             reader.port = reader.extra.remove(promoted);
+            copyLead(this, promoted, output);
+            leads.remove(promoted);
         } else reader.extra.remove(output);
         for (var n : nodes) {
             for (int i = 0; i < n.sources.size(); i++) {
@@ -403,6 +424,7 @@ public final class LogicGraph {
 
     public void remove(Node node) {
         if (node.op.sink()) return;
+        leads.keySet().removeIf(node::owns);
         nodes.remove(node);
         cachedOutputIndex = -1;
         cachedOutput = null;

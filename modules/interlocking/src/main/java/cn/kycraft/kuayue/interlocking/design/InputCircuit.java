@@ -52,10 +52,17 @@ final class InputCircuit {
             throw new IllegalArgumentException("已接通该接点");
         var input = p.combinations.inputs.get(to.id());
         int y = old == 0 ? sink.y : g.nodes.stream().mapToInt(n -> n.y).max().orElse(0) + 100;
-        int x = sink.x - 210;
+        var join = input != null && input.all() ? Op.AND : Op.OR;
+        boolean extend = root != null && root.op == join && !root.sources.contains(0);
+        int x = (extend ? root.x : sink.x) - 210;
         int source = g.add(Op.READ, from.owner(), from.member(), x, y).id;
-        if (old != 0) {
-            var gate = g.add(input != null && input.all() ? Op.AND : Op.OR, "", "", sink.x, sink.y);
+        g.leads.put(source, Lead.WIRE);
+        if (extend) {
+            root.addInput();
+            g.wire(source, root, root.sources.size()-1);
+            source = root.id;
+        } else if (old != 0) {
+            var gate = g.add(join, "", "", sink.x, sink.y);
             g.wire(old, gate, 0);
             g.wire(source, gate, 1);
             sink.x += 210;
@@ -72,6 +79,15 @@ final class InputCircuit {
                 && n.also.isEmpty() && n.range.isEmpty() && n.combine.isEmpty() && !n.merged;
     }
 
+    // An unannotated input is wired at the socket itself or at its final series/parallel split.
+    // Reads further inside a condition are dependencies of the gates, not additional jacks.
+    static boolean atTerminal(LogicGraph graph,int output){
+        int root=graph.output().sources.getFirst();
+        if(root==output)return true;
+        var gate=graph.get(root);
+        return gate!=null&&(gate.op==Op.AND||gate.op==Op.OR)&&gate.sources.contains(output);
+    }
+
     // A single lead, or one branch of the receiving contact's final AND/OR.
     // A shared reader or an inner gate must be edited on the actual sheet.
     private static int branch(LogicGraph graph,CircuitSignals.Link link){
@@ -82,7 +98,7 @@ final class InputCircuit {
         boolean gate=node.op==Op.AND||node.op==Op.OR;
         if(gate&&graph.nodes.stream().mapToInt(n->Collections.frequency(n.sources,root)).sum()!=1)return 0;
         for(int output:gate?node.sources:List.of(root)){
-            if(reads(graph,output,link.from())&&graph.get(output).id==link.node()
+            if(output==link.node()&&reads(graph,output,link.from())
                     &&graph.nodes.stream().mapToInt(n->Collections.frequency(n.sources,output)).sum()==1)
                 return output;
         }
@@ -133,6 +149,7 @@ final class InputCircuit {
         // coalesces these readers again when several of them feed the same pin.
         var next = drawing.add(n.op, n.target, n.op == Op.READ ? n.state(id) : n.port, 0, 0);
         copied.put(id, next.id);
+        drawing.copyLead(source, id, next.id);
         next.outputType = n.outputType;
         next.merged = n.merged;
         next.range = n.range;

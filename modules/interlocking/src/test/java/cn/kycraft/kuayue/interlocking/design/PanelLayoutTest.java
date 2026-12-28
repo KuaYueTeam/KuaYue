@@ -114,7 +114,7 @@ class PanelLayoutTest {
         assertEquals(1,p.edits.panels.get(aux).labels().size());
         assertEquals(List.of(0),p.edits.diagram.desks().get(aux).lettering().get(fresh.iterator().next()));
     }
-    @Test void writeAndPickShareTheReceivingConditionAndNeverHideOrdinaryLeads(){
+    @Test void panelReferencesAreAttributesFromEitherEndAndTraceIndividually(){
         var p=reopen(base);
         var input=new Page(dd,"#CA");
         var press=new Page(ca,"按下");
@@ -122,17 +122,31 @@ class PanelLayoutTest {
         var driver=new Page(seven,"@showR");
         assertTrue(CircuitAttributes.receiver(p,input));
         assertTrue(CircuitAttributes.receiver(p,lamp));
+        assertTrue(CircuitAttributes.attribute(p,lamp));
+        for(var page:List.of(lamp,input)){
+            var graph=p.graph(page);
+            assertEquals(LogicGraph.Lead.ATTRIBUTE,CircuitAttributes.lead(p,page,graph,graph.output().sources.getFirst()));
+        }
         assertFalse(CircuitAttributes.receiver(p,press));
+        var before=new CircuitSignals(p);
+        var panelIds=p.panelElements.keySet();
+        assertTrue(before.visible(null,false,List.of()).stream().noneMatch(l->
+                panelIds.contains(l.from().owner())||panelIds.contains(l.to().owner())));
+        assertTrue(before.visible(null,false,List.of(ca)).stream().anyMatch(l->l.from().equals(press)&&l.to().equals(input)));
         assertEquals(press,CircuitAttributes.value(p,input).source());
         CircuitAttributes.set(p,lamp,driver,false);
         CircuitAttributes.set(p,input,new Page(id("7 CA"),"按下"),false);
         p=reopen(p);
         assertEquals(driver,CircuitAttributes.value(p,lamp).source());
         assertEquals(id("7 CA"),CircuitAttributes.value(p,input).source().owner());
-        var visible=new CircuitSignals(p).visible(p,null,false);
-        assertTrue(visible.stream().anyMatch(l->l.from().equals(driver)&&l.to().equals(lamp)));
-        assertTrue(visible.stream().anyMatch(l->l.to().equals(input)&&l.from().owner().equals(id("7 CA"))));
-        assertFalse(visible.stream().anyMatch(l->l.from().equals(press)));
+        var wiring=new CircuitSignals(p);
+        var visible=wiring.visible(null,false,List.of());
+        assertFalse(visible.stream().anyMatch(l->l.to().equals(input)||l.to().equals(lamp)));
+        var focused=wiring.visible(lamp,false,List.of());
+        assertTrue(focused.stream().anyMatch(l->l.from().equals(driver)&&l.to().equals(lamp)));
+        assertFalse(focused.stream().anyMatch(l->l.to().equals(input)));
+        assertTrue(wiring.visible(input,false,List.of()).stream().anyMatch(l->l.to().equals(input)&&l.from().owner().equals(id("7 CA"))));
+        assertFalse(wiring.links.stream().anyMatch(l->l.from().equals(press)));
         var project=p;
         assertThrows(IllegalArgumentException.class,()->CircuitAttributes.set(project,press,driver,false));
         var alarm=new Page(id("5 单锁"),"点亮");
@@ -156,12 +170,54 @@ class PanelLayoutTest {
         InputCircuit.connect(p,extra,target);
         p=reopen(p);
         assertEquals(CircuitAttributes.Form.GRAPH,CircuitAttributes.value(p,target).form());
-        var wire=new CircuitSignals(p).links.stream().filter(l->l.from().equals(extra)&&l.to().equals(target)).findFirst().orElseThrow();
+        var wiring=new CircuitSignals(p);
+        var visible=wiring.visible(null,false,List.of());
+        var wire=visible.stream().filter(l->l.from().equals(extra)&&l.to().equals(target)).findFirst().orElseThrow();
+        assertFalse(visible.stream().anyMatch(l->l.from().equals(first)&&l.to().equals(target)));
+        assertEquals(2,wiring.visible(target,false,List.of()).stream().filter(l->l.to().equals(target)).count());
         InputCircuit.disconnect(p,wire);
         p=reopen(p);
         assertEquals(first,CircuitAttributes.value(p,target).source());
         assertEquals(Set.of(new Page(dd,"#CA")),loads(p,extra));
         assertEquals(Set.of(target),loads(p,first));
+        assertFalse(new CircuitSignals(p).visible(null,false,List.of()).stream().anyMatch(l->l.to().equals(target)));
+    }
+
+    @Test void tracingAnIndicatorLeavesItsPickTargetsInPlace(){
+        var p=reopen(base);
+        var lamp=id("5 定表");
+        var light=new Page(lamp,"点亮");
+        var wiring=new CircuitSignals(p);
+        var regions=view(p);
+        var card=regions.cards.get(lamp);
+        var boxes=Map.of(lamp,card.box(p,lamp),dd,new DigitalLeads.Box(card.at().add(0,400),53,24,24,true));
+        var guide=new RailGuide(Map.of(),p.plan,Map.of());
+        var idle=new DigitalLeads(Set.of(),boxes,regions::representative,guide,wiring.links);
+        var active=new DigitalLeads(wiring.visible(light,false,List.of()),boxes,regions::representative,guide,wiring.links);
+        assertEquals(idle.contacts,active.contacts);
+        var path=active.paths.stream().filter(r->r.pair().to().equals(lamp)).findFirst().orElseThrow();
+        assertTrue(path.reads(light));
+        assertFalse(path.reads(new Page(dd,"#CA")));
+        assertEquals(idle.contacts.get(new DigitalLeads.Contact(light,false)),path.end());
+        assertEquals(DigitalLeads.Side.BOTTOM,idle.side(lamp,false));
+    }
+
+    @Test void samplingAndUndoKeepTheActualIndicatorSource(){
+        var p=reopen(base);
+        var lamp=new Page(id("5 定表"),"点亮");
+        var original=new Page(dd,"@showD");
+        var sampled=new Page(id("5 单锁"),"按下");
+        var before=DesignFiles.encodeProject(p);
+        assertEquals(original,CircuitAttributes.value(p,lamp).source());
+        CircuitAttributes.set(p,lamp,sampled,false);
+        var after=reopen(p);
+        assertEquals(sampled,CircuitAttributes.value(after,lamp).source());
+        assertFalse(loads(after,original).contains(lamp));
+        assertTrue(loads(after,sampled).contains(lamp));
+        var restored=DesignFiles.decode(before);
+        assertEquals(original,CircuitAttributes.value(restored,lamp).source());
+        assertTrue(loads(restored,original).contains(lamp));
+        assertFalse(loads(restored,sampled).contains(lamp));
     }
 
     @Test void draggingACornerTranslatesAllPhysicalCoordinatesWithoutRewiring(){

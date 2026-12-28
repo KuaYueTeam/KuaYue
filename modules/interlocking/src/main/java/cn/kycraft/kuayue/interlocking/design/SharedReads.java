@@ -56,6 +56,11 @@ final class SharedReads {
     }
 
     private static void redirect(LogicGraph graph,Map<Integer,Integer> aliases){
+        aliases.forEach((from, to) -> {
+            var lead = graph.leads.remove(from);
+            if (lead == Lead.WIRE) graph.leads.put(to, lead);
+            else if (lead != null) graph.leads.putIfAbsent(to, lead);
+        });
         // A repeated primary output may have additional, unique outputs. Move them
         // without changing their IDs, so all existing consumers still refer to them.
         var owners=new HashMap<Integer,Node>();
