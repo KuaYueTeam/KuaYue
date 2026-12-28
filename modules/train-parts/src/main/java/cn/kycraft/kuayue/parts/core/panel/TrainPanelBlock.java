@@ -12,7 +12,6 @@ import cn.kycraft.kuayue.parts.core.multiblock.MultiCellFootprint;
 import cn.kycraft.kuayue.parts.core.multiblock.MultiCellStructureManager;
 import cn.kycraft.kuayue.utils.DirectionUtil;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
-import cn.kycraft.lattice.content.block.UnModeledBlockProperty;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
@@ -54,15 +53,12 @@ public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock, 
     private Map<String, VoxelShape> modelAabbShapes = ModelAabbShapes.NONE;
     private boolean shapeCoverage;
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
-    public static final UnModeledBlockProperty<TrainPanelProperties.EditType, EnumProperty<TrainPanelProperties.EditType>> EDIT_TYPE =
-            UnModeledBlockProperty.create(EnumProperty.create("edit_type", TrainPanelProperties.EditType.class));
 
     public TrainPanelBlock(Properties pProperties, Vec2 beginPos, Vec2 endPos) {
         super(pProperties);
         this.registerDefaultState(
                 this.getStateDefinition().any()
                         .setValue(FACING, Direction.EAST)
-                        .setValue(EDIT_TYPE, TrainPanelProperties.EditType.NONE)
         );
         this.beginPos = beginPos;
         this.endPos = endPos;
@@ -153,7 +149,7 @@ public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock, 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> pBuilder) {
         super.createBlockStateDefinition(pBuilder);
-        pBuilder.add(FACING, EDIT_TYPE);
+        pBuilder.add(FACING);
     }
 
     @Override
@@ -164,9 +160,7 @@ public class TrainPanelBlock extends Block implements IWrenchable, EntityBlock, 
     @Nullable
     @Override
     public BlockEntity newBlockEntity(@NotNull BlockPos pPos, BlockState pState) {
-        if (pState.hasProperty(EDIT_TYPE)
-                && pState.getValue(EDIT_TYPE) != TrainPanelProperties.EditType.NONE
-                && TrainPanelSignageHost.supportsSignage(pState)) {
+        if (TrainPanelSignageHost.supportsSignage(pState)) {
             return new TrainPanelSignageBlockEntity(pPos, pState);
         }
         return null;

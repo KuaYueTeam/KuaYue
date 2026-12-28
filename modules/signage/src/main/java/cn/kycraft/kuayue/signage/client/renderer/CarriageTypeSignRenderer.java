@@ -9,7 +9,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 /**
- * 3D world renderer for carriage type signage ({@code EditType.TYPE}), e.g.
+ * 3D world renderer for carriage type signage, e.g.
  * {@code 硬座车 / YINGZUOCHE  YZ 25B 345676}.
  *
  * <p>Uses a unified local coordinate system flush with the panel's exterior face

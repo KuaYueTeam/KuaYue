@@ -10,7 +10,6 @@ import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyTickers;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.proxy.ProxyComposition;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -32,9 +31,6 @@ import org.jetbrains.annotations.Nullable;
  * Panel host that keeps TrainPanelBlock semantics while rendering through the proxy BE path.
  */
 public class TrainPanelProxyBlock extends TrainPanelBlock implements EntityBlock {
-    @Nullable
-    private volatile BlockEntityType<?> blockEntityType;
-
     public TrainPanelProxyBlock(Properties properties, MultiCellFootprint footprint) {
         this(properties, Vec2.ZERO, Vec2.ONE, footprint);
     }
@@ -87,21 +83,7 @@ public class TrainPanelProxyBlock extends TrainPanelBlock implements EntityBlock
 
     @Override
     public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        BlockEntityType<?> type = blockEntityType;
-        if (type != null && type.isValid(state)) {
-            return type.create(pos, state);
-        }
-        for (BlockEntityType<?> candidate : BuiltInRegistries.BLOCK_ENTITY_TYPE) {
-            if (!candidate.isValid(state)) {
-                continue;
-            }
-            BlockEntity entity = candidate.create(pos, state);
-            if (entity instanceof TrainPanelProxyBlockEntity) {
-                blockEntityType = candidate;
-                return entity;
-            }
-        }
-        return null;
+        return TrainPanelProxyBlockEntityFactories.createEntity(pos, state);
     }
 
     @Override
