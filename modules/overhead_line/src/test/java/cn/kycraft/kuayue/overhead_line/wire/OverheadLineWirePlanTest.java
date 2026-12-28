@@ -85,8 +85,8 @@ class OverheadLineWirePlanTest {
                     endpoint(C2, OverheadSupportType.armBone(CONTACT_BONE, 1)), bottomFrom, bottomTo, ELECTRONIC_WIRE);
             assertMessengerPlan(top, topFrom, topTo);
             assertNotNull(OverheadLineWirePlan.of(bottom, bottomFrom, bottomTo));
-            assertTrue(WirePairs.match(List.of(top, bottom)).isEmpty(),
-                    "opposite arms must not fabricate droppers");
+            assertEquals(java.util.Map.of(top, bottom), WirePairs.match(List.of(top, bottom)),
+                    "opposite arms on the same support pair still receive droppers");
         }
     }
 
@@ -103,7 +103,8 @@ class OverheadLineWirePlanTest {
                 endpoint(C2, OverheadSupportType.armBone(CONTACT_BONE, 0)), bottomFrom, bottomTo, ELECTRONIC_WIRE);
         assertMessengerPlan(top, topFrom, topTo);
         assertNotNull(OverheadLineWirePlan.of(bottom, bottomFrom, bottomTo));
-        assertTrue(WirePairs.match(List.of(top, bottom)).isEmpty());
+        assertEquals(java.util.Map.of(top, bottom), WirePairs.match(List.of(top, bottom)),
+                "one cross-arm end still pairs on the same support pair");
     }
 
     @Test
@@ -121,7 +122,7 @@ class OverheadLineWirePlanTest {
         assertMessengerPlan(top, topFrom, topTo);
         assertSingleCablePlan(bottom, bottomFrom, bottomTo, OverheadLineMaterial.ELECTRONIC,
                 bottomFrom.primary(), bottomTo.primary());
-        assertTrue(WirePairs.match(List.of(top, bottom)).isEmpty());
+        assertEquals(java.util.Map.of(top, bottom), WirePairs.match(List.of(top, bottom)));
         // Reverse arm orientation: messenger on C right arm, contact on C left arm.
         var topFromRight = resolve(cBlock, C1, OverheadSupportType.armBone(MESSENGER_BONE, 1));
         var bottomFromLeft = resolve(cBlock, C1, OverheadSupportType.armBone(CONTACT_BONE, 0));
@@ -133,7 +134,7 @@ class OverheadLineWirePlanTest {
                 topFromRight.primary(), topTo.primary());
         assertSingleCablePlan(bottomLeft, bottomFromLeft, bottomTo, OverheadLineMaterial.ELECTRONIC,
                 bottomFromLeft.primary(), bottomTo.primary());
-        assertTrue(WirePairs.match(List.of(topRight, bottomLeft)).isEmpty());
+        assertEquals(java.util.Map.of(topRight, bottomLeft), WirePairs.match(List.of(topRight, bottomLeft)));
     }
 
     @Test
@@ -220,8 +221,8 @@ class OverheadLineWirePlanTest {
                             topFrom.primary(), topTo.primary());
                     assertSingleCablePlan(bottom, bottomFrom, bottomTo, OverheadLineMaterial.ELECTRONIC,
                             bottomFrom.primary(), bottomTo.primary());
-                    assertTrue(WirePairs.match(List.of(top, bottom)).isEmpty(),
-                            "cross-arm " + pair[0] + "/" + pair[1] + " must not fabricate droppers");
+                    assertEquals(java.util.Map.of(top, bottom), WirePairs.match(List.of(top, bottom)),
+                            "cross-arm " + pair[0] + "/" + pair[1] + " must pair for droppers");
                 }
             }
         }
@@ -283,6 +284,66 @@ class OverheadLineWirePlanTest {
         assertGeometryMatches(plan.pins(), plan.installation(), plan.material());
         assertTrue(WirePairs.match(List.of(connection)).isEmpty(),
                 "combined spans draw their own cables and never enter the same-arm pairing map");
+    }
+
+    @Test
+    void crossArmPairedSpansProduceDroppersEndingOnBothCurves() {
+        var cBlock = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(OverheadSupportType.C.blockId());
+        var c2Block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(OverheadSupportType.C2.blockId());
+        var topFrom = resolve(cBlock, C1, OverheadSupportType.armBone(MESSENGER_BONE, 0));
+        var topTo = resolve(c2Block, C2, OverheadSupportType.armBone(MESSENGER_BONE, 0));
+        var bottomFrom = resolve(cBlock, C1, OverheadSupportType.armBone(CONTACT_BONE, 1));
+        var bottomTo = resolve(c2Block, C2, OverheadSupportType.armBone(CONTACT_BONE, 1));
+        var topLink = installed(endpoint(C1, OverheadSupportType.armBone(MESSENGER_BONE, 0)),
+                endpoint(C2, OverheadSupportType.armBone(MESSENGER_BONE, 0)), topFrom, topTo, OVERHEAD_LINE_WIRE);
+        var bottomLink = installed(endpoint(C1, OverheadSupportType.armBone(CONTACT_BONE, 1)),
+                endpoint(C2, OverheadSupportType.armBone(CONTACT_BONE, 1)), bottomFrom, bottomTo, ELECTRONIC_WIRE);
+        assertEquals(java.util.Map.of(topLink, bottomLink), WirePairs.match(List.of(topLink, bottomLink)));
+        var topPlan = OverheadLineWirePlan.of(topLink, topFrom, topTo);
+        var bottomPlan = OverheadLineWirePlan.of(bottomLink, bottomFrom, bottomTo);
+        assertNotNull(topPlan);
+        assertNotNull(bottomPlan);
+        var topSpan = new WireSpanSimulation(topPlan.pins(), topPlan.installation(), topPlan.material(), false);
+        var bottomSpan = new WireSpanSimulation(bottomPlan.pins(), bottomPlan.installation(), bottomPlan.material(), false);
+        var topCurve = topSpan.interpolate(1).primary();
+        var bottomCurve = bottomSpan.interpolate(1).primary();
+        var segments = WireDroppers.segments(topCurve, bottomCurve);
+        assertFalse(segments.isEmpty(), "cross-arm pairing must produce droppers");
+        for (var segment : segments) {
+            assertTrue(distToCurve(segment.from(), topCurve) < 1.0e-5, "dropper start must sit on messenger curve");
+            assertTrue(distToCurve(segment.to(), bottomCurve) < 1.0e-5, "dropper end must sit on contact curve");
+            // The two arms are laterally offset, so the dropper must follow the two real curves.
+            assertTrue(Math.abs(segment.from().z - segment.to().z) > 0.5,
+                    "cross-arm dropper must span the lateral arm offset, not assume shared x/z");
+        }
+        var sameArmFrom = resolve(cBlock, C1, OverheadSupportType.armBone(CONTACT_BONE, 0));
+        var sameArmTo = resolve(c2Block, C2, OverheadSupportType.armBone(CONTACT_BONE, 0));
+        var sameArmLink = installed(endpoint(C1, OverheadSupportType.armBone(CONTACT_BONE, 0)),
+                endpoint(C2, OverheadSupportType.armBone(CONTACT_BONE, 0)), sameArmFrom, sameArmTo, ELECTRONIC_WIRE);
+        var sameArmPlan = OverheadLineWirePlan.of(sameArmLink, sameArmFrom, sameArmTo);
+        assertNotNull(sameArmPlan);
+        var sameArmSpan = new WireSpanSimulation(sameArmPlan.pins(), sameArmPlan.installation(), sameArmPlan.material(), false);
+        var sameArmCurve = sameArmSpan.interpolate(1).primary();
+        var sameArmSegments = WireDroppers.segments(topCurve, sameArmCurve);
+        assertFalse(sameArmSegments.isEmpty());
+        for (var segment : sameArmSegments) {
+            assertEquals(segment.from().z, segment.to().z, 1.0e-4,
+                    "same-arm droppers remain vertically aligned");
+        }
+    }
+
+    private static double distToCurve(Vec3 point, List<Vec3> curve) {
+        double best = Double.POSITIVE_INFINITY;
+        for (int i = 1; i < curve.size(); i++) {
+            var a = curve.get(i - 1);
+            var b = curve.get(i);
+            var ab = b.subtract(a);
+            double lengthSq = ab.lengthSqr();
+            double t = lengthSq < 1.0e-12 ? 0 : Math.clamp(point.subtract(a).dot(ab) / lengthSq, 0, 1);
+            double distance = point.distanceTo(a.add(ab.scale(t)));
+            if (distance < best) best = distance;
+        }
+        return best;
     }
 
 }

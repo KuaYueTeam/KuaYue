@@ -11,6 +11,7 @@ import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWirePlan;
+import cn.kycraft.kuayue.overhead_line.wire.WireDroppers;
 import cn.kycraft.kuayue.overhead_line.wire.WirePreviewNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -118,7 +119,10 @@ public final class OverheadLineRenderEvents {
             }
         }
         // Pairing only feeds dropper geometry; it never filters WIRES above.
-        var pairs = WirePairs.match(connections);
+        var pairs = WirePairs.match(connections, (endpoint, kind) -> {
+            var resolved = OverheadLineAnchors.resolveLoaded(level, endpoint, kind);
+            return resolved == null ? null : resolved.primary();
+        });
         DROPPERS.keySet().retainAll(pairs.keySet());
         pairs.forEach((top, bottom) -> {
             if (WIRES.get(top) instanceof InstalledWire upper && WIRES.get(bottom) instanceof InstalledWire lower) {
@@ -203,27 +207,14 @@ public final class OverheadLineRenderEvents {
             if (a == lastUpper && b == lastLower) return curves;
             var top = a.primary();
             var bottom = b.primary();
-            var pins = new WireSpanSimulation.Endpoints(top.getFirst(), top.getLast(),
-                    bottom.getFirst(), bottom.getLast());
             curves = new ArrayList<>();
-            for (double t : WireSpanSimulation.dropperStations(pins)) {
-                var start = sample(top, t);
-                var end = sample(bottom, t);
-                if (start.distanceToSqr(end) > 1e-8) {
-                    curves.add(WireMeshGenerator.generate(List.of(start, end),
-                            OverheadLineMaterial.DROPPER.color(), diameter));
-                }
+            for (var segment : WireDroppers.segments(top, bottom)) {
+                curves.add(WireMeshGenerator.generate(List.of(segment.from(), segment.to()),
+                        OverheadLineMaterial.DROPPER.color(), diameter));
             }
             lastUpper = a;
             lastLower = b;
             return curves;
-        }
-
-        // Single cables use uniform material stations, including straight two-point wires.
-        private static Vec3 sample(List<Vec3> points, double t) {
-            double index = t * (points.size() - 1);
-            int left = Math.min((int) index, points.size() - 2);
-            return points.get(left).lerp(points.get(left + 1), index - left);
         }
     }
 

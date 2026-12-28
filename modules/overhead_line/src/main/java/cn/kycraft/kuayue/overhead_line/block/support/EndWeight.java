@@ -361,7 +361,11 @@ public final class EndWeight {
         return CACHE.computeIfAbsent(level,l -> {
             Map<BlockPos,List<Edge>> edges=new HashMap<>();
             var lines=OverheadLineSavedData.STORAGE.get(l.dimension()).connections(l.dimension()).toList();
-            var paired=new HashSet<>(cn.kycraft.kuayue.overhead_line.wire.WirePairs.match(lines).values());
+            var paired=new HashSet<>(cn.kycraft.kuayue.overhead_line.wire.WirePairs.match(lines,
+                    (endpoint, kind) -> {
+                        var resolved=OverheadLineAnchors.resolveLoaded(l, endpoint, kind);
+                        return resolved==null ? null : resolved.primary();
+                    }).values());
             lines.forEach(link -> {
                 boolean single=cn.kycraft.kuayue.overhead_line.wire.WirePairs.contact(link);
                 if (!single && link.kind()!=OverheadLineWireKind.OVERHEAD_LINE_WIRE) return;

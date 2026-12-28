@@ -5,6 +5,7 @@ import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -74,16 +75,18 @@ class WirePairsTest {
     }
 
     @Test
-    void crossArmAndMixedArmSpansDoNotPair() {
+    void crossArmAndMixedArmSpansOnTheSamePair() {
         var topLeft = installed(endpoint(P1, MESSENGER_LEFT), endpoint(P2, MESSENGER_LEFT), OVERHEAD_LINE_WIRE);
         var bottomRight = installed(endpoint(P1, CONTACT_RIGHT), endpoint(P2, CONTACT_RIGHT), ELECTRONIC_WIRE);
-        assertTrue(match(topLeft, bottomRight).isEmpty(), "left messenger must not use right contact");
+        assertEquals(Map.of(topLeft, bottomRight), match(topLeft, bottomRight),
+                "both ends may use different arms on the same support pair");
         var topMixed = installed(endpoint(P1, MESSENGER_LEFT), endpoint(P2, MESSENGER_RIGHT), OVERHEAD_LINE_WIRE);
         var bottomLeft = installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_LEFT), ELECTRONIC_WIRE);
         var bottomMixed = installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_RIGHT), ELECTRONIC_WIRE);
-        assertTrue(match(topMixed, bottomLeft).isEmpty(), "second end arm differs");
-        assertEquals(Map.of(topMixed, bottomMixed), match(topMixed, bottomMixed),
-                "matching per-end suffix pairs a mixed-arm wire with its mirror contact span");
+        assertEquals(Map.of(topMixed, bottomLeft), match(topMixed, bottomLeft),
+                "one end matching an arm is enough for the same support pair");
+        assertEquals(Map.of(topMixed, bottomMixed), match(topMixed, bottomLeft, bottomMixed),
+                "exact same-arm pairing wins before the remaining cross-arm contact");
     }
 
     @Test
@@ -92,10 +95,45 @@ class WirePairsTest {
         var bottom = installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_BONE), ELECTRONIC_WIRE);
         assertEquals(Map.of(top, bottom), match(top, bottom));
         var wrongArm = installed(endpoint(P1, CONTACT_RIGHT), endpoint(P2, CONTACT_BONE), ELECTRONIC_WIRE);
-        assertTrue(match(top, wrongArm).isEmpty(), "composite end must keep the selected arm");
+        assertEquals(Map.of(top, wrongArm), match(top, wrongArm),
+                "a single C hanger can pair cross-arm with a plain support end");
         var topPlain = installed(endpoint(P1, MESSENGER_BONE), endpoint(P2, MESSENGER_BONE), OVERHEAD_LINE_WIRE);
         var bottomSuffixed = installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_BONE), ELECTRONIC_WIRE);
-        assertTrue(match(topPlain, bottomSuffixed).isEmpty(), "bare messenger cannot pair with an arm contact");
+        assertEquals(Map.of(topPlain, bottomSuffixed), match(topPlain, bottomSuffixed),
+                "plain/arm mixed spans still pair one-to-one");
+    }
+
+    @Test
+    void crossArmPairingIsOneToOneAndPrefersClosestAnchorsOnTies() {
+        var topLeft = installed(endpoint(P1, MESSENGER_LEFT), endpoint(P2, MESSENGER_LEFT), OVERHEAD_LINE_WIRE);
+        var topRight = installed(endpoint(P1, MESSENGER_RIGHT), endpoint(P2, MESSENGER_RIGHT), OVERHEAD_LINE_WIRE);
+        var contactLeft = installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_LEFT), ELECTRONIC_WIRE);
+        var contactRight = installed(endpoint(P1, CONTACT_RIGHT), endpoint(P2, CONTACT_RIGHT), ELECTRONIC_WIRE);
+        // Two parallel same-arm sets must never cross-pair.
+        assertEquals(Map.of(topLeft, contactLeft, topRight, contactRight),
+                match(topLeft, topRight, contactLeft, contactRight));
+        // One contact can only be consumed by one messenger; the exact same-arm match wins.
+        assertEquals(Map.of(topLeft, contactLeft), match(topLeft, topLeft, contactLeft));
+        assertEquals(Map.of(topLeft, contactLeft), match(topLeft, contactRight, contactLeft));
+        // Two equal-score cross-arm candidates: use the resolver's closest anchor positions.
+        var bottomLeftRight = installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_RIGHT), ELECTRONIC_WIRE);
+        var bottomRightLeft = installed(endpoint(P1, CONTACT_RIGHT), endpoint(P2, CONTACT_LEFT), ELECTRONIC_WIRE);
+        WirePairs.AnchorResolver resolver = (endpoint, kind) -> {
+            boolean left = endpoint.bone().endsWith("_left");
+            if (kind == OVERHEAD_LINE_WIRE) {
+                return new Vec3(endpoint.blockPos().getX(), 1, 0);
+            }
+            boolean first = endpoint.blockPos().equals(P1);
+            if (first && left) return new Vec3(0, 0, 0);
+            if (!first && !left) return new Vec3(10, 0, 0.1);
+            return new Vec3(endpoint.blockPos().getX(), 0, 3);
+        };
+        assertEquals(Map.of(topLeft, bottomLeftRight),
+                WirePairs.match(List.of(topLeft, bottomLeftRight, bottomRightLeft), resolver));
+        // A different support pair must never pair, even when the arm suffixes match.
+        var topOther = installed(endpoint(P1, MESSENGER_LEFT), endpoint(new BlockPos(11, 64, 0), MESSENGER_LEFT),
+                OVERHEAD_LINE_WIRE);
+        assertTrue(WirePairs.match(List.of(topOther, contactLeft)).isEmpty());
     }
 
     @Test
