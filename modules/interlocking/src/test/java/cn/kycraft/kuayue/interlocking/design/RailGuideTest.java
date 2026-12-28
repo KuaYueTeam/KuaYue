@@ -121,6 +121,93 @@ class RailGuideTest {
         assertEquals(List.of(first),drawing.at(new Pt(300,-25),1));
     }
 
+    @Test void throughSignalsPassAboveAndBelowTheWholeTurnoutWithoutTouchingItsJacks() {
+        add("track","A","B",new Pt(0,0),new Pt(800,0));
+        var boxes = Map.of("A", new DigitalLeads.Box(new Pt(0,0),53,19,19),
+                "B", new DigitalLeads.Box(new Pt(800,0),53,19,19),
+                "DD", new DigitalLeads.Box(new Pt(300,0),53,53,19),
+                "SDZ", new DigitalLeads.Box(new Pt(560,0),53,19,53));
+        var drawing = new DigitalLeads(List.of(link("A","B"),link("B","A")),boxes,id->id,
+                new RailGuide(rails,plan,seats));
+        for(var path:drawing.paths){
+            var line=path.points();
+            int side=path.pair().from().equals("A")?-1:1;
+            assertEquals(19,path.start().y());
+            assertEquals(-19,path.end().y());
+            var crossing=java.util.stream.IntStream.range(1,line.size())
+                    .filter(i->Math.abs(line.get(i).x()-line.get(i-1).x())>400).findFirst().orElseThrow();
+            var a=line.get(crossing-1);var b=line.get(crossing);
+            assertEquals(a.y(),b.y(),.001);
+            assertTrue(side*a.y()>=61);
+            assertSame(path,drawing.near(a.mix(b,.5),.1));
+        }
+        assertNull(drawing.near(new Pt(355,-34),3));
+        assertNull(drawing.near(new Pt(505,34),3));
+    }
+
+    @Test void localLeadSkirtsTheButtonColumnOnlyOnce() {
+        var boxes=new LinkedHashMap<String,DigitalLeads.Box>();
+        boxes.put("A",new DigitalLeads.Box(new Pt(0,0),53,19,19));
+        boxes.put("B",new DigitalLeads.Box(new Pt(0,250),53,19,19));
+        for(int i=0;i<5;i++)boxes.put("button"+i,new DigitalLeads.Box(new Pt(0,60+i*33),24,13,13));
+        var drawing=new DigitalLeads(List.of(link("A","B")),boxes,id->id,new RailGuide(rails,plan,seats));
+        var path=drawing.paths.getFirst();
+        assertEquals(6,path.points().size());
+        assertNull(drawing.near(new Pt(0,100),24));
+        var first=path.points().get(2);var last=path.points().get(3);
+        assertEquals(first.x(),last.x());
+        assertTrue(Math.abs(first.x())>=30);
+        assertSame(path,drawing.near(first.mix(last,.5),1));
+    }
+
+    @Test void diagonalAndItsHitPathGoAroundAnUnrelatedBox() {
+        add("slope","A","B",new Pt(0,0),new Pt(600,600));
+        var center=new Pt(320,275);
+        var boxes=Map.of("A",new DigitalLeads.Box(new Pt(0,0),53,19,19),
+                "B",new DigitalLeads.Box(new Pt(600,600),53,19,19),
+                "other",new DigitalLeads.Box(center,53,19,53));
+        var drawing=new DigitalLeads(List.of(link("A","B")),boxes,id->id,new RailGuide(rails,plan,seats));
+        var line=drawing.paths.getFirst().points();
+        for(int i=1;i<line.size();i++){
+            for(int k=0;k<=100;k++){
+                var p=line.get(i-1).mix(line.get(i),k/100.);
+                assertFalse(p.x()>265&&p.x()<375&&p.y()>254&&p.y()<330,line::toString);
+            }
+        }
+        assertNull(drawing.near(center,10));
+    }
+
+    @Test void fieldMarkerIsClearOfTheMountedCombinationAndStack() {
+        var center=new Pt(80,100);
+        var boxes=List.of(new DigitalLeads.Box(new Pt(80,55),24,13,13),
+                new DigitalLeads.Box(center,53,24,24));
+        var port=DigitalClearance.fieldPort(center,boxes);
+        assertEquals(center.x(),port.x());
+        assertTrue(port.y()<42-10);
+        assertEquals(port,DigitalClearance.fieldPort(port,boxes));
+    }
+
+    @Test void longLocalRunsDoNotThreadBetweenAnUnrelatedCaseAndItsInputMarkers() {
+        var boxes=new LinkedHashMap<String,DigitalLeads.Box>();
+        boxes.put("A",new DigitalLeads.Box(new Pt(0,0),53,19,19));
+        boxes.put("B",new DigitalLeads.Box(new Pt(1800,0),53,19,19));
+        for(int i=1;i<8;i++)boxes.put("case"+i,new DigitalLeads.Box(new Pt(i*220,0),53,53,53));
+        var drawing=new DigitalLeads(List.of(link("A","B")),boxes,id->id,new RailGuide(rails,plan,seats));
+        var path=drawing.paths.getFirst();
+        assertTrue(path.points().size()<=8,path::toString);
+        assertNull(drawing.near(new Pt(880,-53),10));
+        assertNull(drawing.near(new Pt(880,53),10));
+    }
+
+    @Test void offSheetStubStopsBeforeTheNextButton() {
+        var boxes=Map.of("A",new DigitalLeads.Box(new Pt(0,0),24,13,13),
+                "B",new DigitalLeads.Box(new Pt(0,33),24,13,13));
+        var drawing=new DigitalLeads(List.of(link("A","missing")),boxes,id->id,new RailGuide(rails,plan,seats));
+        var path=drawing.paths.getFirst();
+        assertEquals(new Pt(0,13),path.start());
+        assertTrue(path.end().y()>13&&path.end().y()<20);
+    }
+
     @Test void busyThroatStaysInOneBandAndEveryLeadCanBeTraced() {
         add("leg", "X", "Y", new Pt(0,0), new Pt(400,0));
         var links = new ArrayList<CircuitSignals.Link>();

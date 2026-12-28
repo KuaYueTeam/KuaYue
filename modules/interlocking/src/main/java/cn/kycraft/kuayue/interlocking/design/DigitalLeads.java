@@ -19,6 +19,7 @@ final class DigitalLeads {
 
     DigitalLeads(Collection<CircuitSignals.Link> signals,Map<String,Box> boxes,Function<String,String> representative,RailGuide guide){
         this.boxes=boxes;
+        var clearance=new DigitalClearance(boxes.values());
         var groups=new LinkedHashMap<Pair,List<CircuitSignals.Link>>();
         var incoming=new HashMap<String,List<String>>();
         var outgoing=new HashMap<String,List<String>>();
@@ -51,7 +52,7 @@ final class DigitalLeads {
         // Only identical outputs can share a departure. Keep every receiving
         // page, even if a signal fans out again inside the receiving symbol.
         var lanes = new HashMap<Integer, BitSet>();
-        record Run(RailGuide.Route route, int lane) {}
+        record Run(RailGuide.Route route, int lane, double band) {}
         var runs = new HashMap<Pair, Run>();
         var pinOwner = new HashMap<Pair,String>();
         int last = 0;
@@ -73,24 +74,27 @@ final class DigitalLeads {
             for (var pair : feed) {
                 if (!boxes.containsKey(pair.from) || !boxes.containsKey(pair.to)) continue;
                 var route = guide.path(pair.from,pair.to);
-                if (!route.points().isEmpty()) runs.put(pair,new Run(route,lane));
+                if (!route.points().isEmpty()) runs.put(pair,new Run(route,lane,clearance.band(route.points())));
             }
         }
         // A busy throat must not push the outermost line onto the next track.
         // The pitch is shared so that a lane remains continuous through forks.
-        double pitch = Math.min(4, 24. / Math.max(1, last));
+        double pitch = Math.min(4, (double)DigitalClearance.BAND / Math.max(1, last));
         groups.forEach((pair,links)->{
             var start=pin(pair.from,outgoing.get(pair.from),pinOwner.get(pair),true);
             var end=pin(pair.to,incoming.get(pair.to),pair.from,false);
             List<Pt> line;
-            if(start==null)line=List.of(end.add(0,-18),end);
-            else if(end==null)line=List.of(start,start.add(0,18));
+            if(start==null)line=List.of(clearance.stub(end,-1),end);
+            else if(end==null)line=List.of(start,clearance.stub(start,1));
             else {
                 var run = runs.get(pair);
-                if (run == null) line = connect(start, end, boxes.get(pair.to));
-                else line = along(run.route(), run.lane() * pitch, boxes.get(pair.from), start, boxes.get(pair.to), end);
+                if (run == null) line = clearance.local(start,end);
+                else {
+                    double shift=run.band()+Math.copySign(run.lane()*pitch,run.band());
+                    line=along(run.route(),shift,boxes.get(pair.from),start,boxes.get(pair.to),end);
+                }
             }
-            paths.add(new Path(pair,List.copyOf(links),sources.get(pair),line));
+            paths.add(new Path(pair,List.copyOf(links),sources.get(pair),clearance.clear(line)));
         });
     }
     boolean visible(String id){return boxes.containsKey(id);}
@@ -104,7 +108,7 @@ final class DigitalLeads {
     // Keep the centre of the rail free for the terminal bundle. Pairs sharing any
     // part of their run need distinct lanes, including pairs travelling in reverse.
     private static List<Pt> along(RailGuide.Route route, double shift, Box from, Pt start, Box to, Pt end) {
-        var line = RailGuide.offset(route.points(), -32 - shift);
+        var line = RailGuide.offset(route.points(), shift);
         var result = new ArrayList<Pt>();
         // The first and last short leads belong to the symbol. Only the trunk
         // follows the station, including its diagonal and curved sections.
@@ -132,18 +136,6 @@ final class DigitalLeads {
         if (Math.abs(x - foot.x()) > .001) points.add(new Pt(x, foot.y()));
         points.add(foot);
         return points;
-    }
-
-    private List<Pt> connect(Pt start,Pt end,Box destination){
-        if(end.y()-start.y()>=8){
-            double y=(start.y()+end.y())*.5;
-            if(end.y()-start.y()>50)y=start.y()+7;
-            return List.of(start,new Pt(start.x(),y),new Pt(end.x(),y),end);
-        }
-        double side=start.x()<end.x()?-1:1;
-        double x=destination.center.x()+side*(destination.radius+7);
-        double y1=start.y()+6,y2=end.y()-6;
-        return List.of(start,new Pt(start.x(),y1),new Pt(x,y1),new Pt(x,y2),new Pt(end.x(),y2),end);
     }
 
     // A shared stroke represents all the taps on that run. Once the mouse

@@ -28,6 +28,7 @@ final class CircuitDrawing extends DraftSurface {
     private StationArrangement plot,previewPlot;
     private final Set<String> freeScopes=new HashSet<>();
     private final Map<String,Pt> equipment=new LinkedHashMap<>();
+    private final Map<String,Pt> fieldPorts=new HashMap<>();
     private Jack pending;
     private Page source;
     private Cable wire;
@@ -95,10 +96,14 @@ final class CircuitDrawing extends DraftSurface {
         }
         var boxes=new LinkedHashMap<String,DigitalLeads.Box>();
         positions.forEach((id,pt)->{
-            boolean field=equipment.containsKey(id);
-            var radius=field?4:p.panelElements.containsKey(id)?24:53;
-            if(field)pt=fieldPort(id,pt);
-            boxes.put(id,new DigitalLeads.Box(pt,radius,field?4:top(id),field?4:bottom(id)));
+            if(!equipment.containsKey(id))boxes.put(id,new DigitalLeads.Box(pt,p.panelElements.containsKey(id)?24:53,top(id),bottom(id)));
+        });
+        fieldPorts.clear();
+        equipment.forEach((id,pt)->{
+            var headroom=plot.headroom.get(id);
+            var port=DigitalClearance.fieldPort(headroom==null?pt:pt.add(0,-headroom-17),boxes.values());
+            fieldPorts.put(id,port);
+            boxes.put(id,new DigitalLeads.Box(port,4,4,4));
         });
         digital=new DigitalLeads(signals.links,boxes,this::representative,leads.guide);
         selectedPairs.removeIf(pair->digital.paths.stream().noneMatch(path->path.pair().equals(pair)));
@@ -108,8 +113,7 @@ final class CircuitDrawing extends DraftSurface {
         if(source!=null&&!positions.containsKey(source.owner()))source=null;
     }
     private Pt fieldPort(String id,Pt pt){
-        var headroom=plot.headroom.get(id);
-        return headroom==null?pt:pt.add(0,-headroom-17);
+        return fieldPorts.getOrDefault(id,pt);
     }
     private String representative(String id){
         var groups=project().edits.diagram.groups();
@@ -333,8 +337,14 @@ final class CircuitDrawing extends DraftSurface {
                 }else if(kind==Kind.POINTS)dot(pos,3,color);
                 else if(scale<.5)continue;
                 var name=p.name(id).replace("号岔","").replace("号道岔","");
-                if(scale>.16||kind==Kind.SIGNAL||kind==Kind.POINTS||id.equals(selected))
-                    tag(pos.add(0,-Math.max(14,scale*drawing.headroom.getOrDefault(id,36)+9)),name,id.equals(selected)?GOLD:TEXT);
+                if(scale>.16||kind==Kind.SIGNAL||kind==Kind.POINTS||id.equals(selected)){
+                    var label=pos.add(0,-Math.max(14,scale*drawing.headroom.getOrDefault(id,36)+9));
+                    if(previewPlot==null&&scale>=.32){
+                        var port=screen(fieldPort(id,e.getValue()));
+                        if(port.y()<pos.y())label=port.add(-fontWidth(name)*.5-9,0);
+                    }
+                    tag(label,name,id.equals(selected)?GOLD:TEXT);
+                }
             }
         }
         var level=level();
