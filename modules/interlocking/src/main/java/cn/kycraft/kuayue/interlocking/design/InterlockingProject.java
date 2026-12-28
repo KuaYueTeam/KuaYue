@@ -397,6 +397,13 @@ public final class InterlockingProject {
                                                                 <= sLo + SurveyRails.EPS
                                                         && Math.max(leg.from(), leg.to())
                                                                 >= sHi - SurveyRails.EPS);
+                // A stock only needs a positive overlap: a line card may begin inside it.
+                boolean stock = plan.members.values().stream()
+                        .anyMatch(tracks -> tracks.contains(plan.spans.get(spanId).track()));
+                if (!hit && stock)
+                    hit = r.path().stream().anyMatch(leg -> leg.edge().equals(range.rail().edge())
+                            && Math.min(Math.max(leg.from(), leg.to()), sHi)
+                                    - Math.max(Math.min(leg.from(), leg.to()), sLo) > SurveyRails.EPS);
                 if (!hit) {
                     allCovered = false;
                     break;

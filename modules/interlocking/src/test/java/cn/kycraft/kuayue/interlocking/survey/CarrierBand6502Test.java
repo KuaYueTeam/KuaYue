@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class CarrierBand6502Test {
-    private static List<SurveyDocument> corridor(
+    static List<SurveyDocument> corridor(
             RouteService.Direction dir, boolean reversedDraw, int markCount) {
         UUID line = UUID.randomUUID();
         var station = SurveyFixtures.document(line);
@@ -121,14 +121,14 @@ class CarrierBand6502Test {
         return List.of(station, interval);
     }
 
-    private static InterlockingProject project(List<SurveyDocument> docs) {
+    static InterlockingProject project(List<SurveyDocument> docs) {
         var edits = new InterlockingProject.Edits();
         edits.station.managedAreas.add(docs.getFirst().id());
         edits.station.managedAreas.add(docs.get(1).id());
         return new InterlockingProject(docs, edits);
     }
 
-    private static StationDesign.End endByNumber(InterlockingProject p, String number) {
+    static StationDesign.End endByNumber(InterlockingProject p, String number) {
         return p.station.ends.values().stream()
                 .filter(e -> number.equals(p.plan.signals.get(e.gate()).number()))
                 .findFirst()

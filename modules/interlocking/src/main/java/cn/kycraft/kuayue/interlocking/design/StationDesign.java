@@ -162,6 +162,7 @@ public final class StationDesign {
             String gate,
             String area,
             String lineId,
+            Set<UUID> lineIds,
             String lineName,
             UUID approvalId,
             String directionName,
@@ -171,13 +172,11 @@ public final class StationDesign {
             LineLayout layout,
             String interval,
             UUID terminalId,
-            String lineIssue,
             String intervalIssue,
             String directionIssue,
             String missingIssue) {
         public String issue() {
             if (!intervalIssue.isEmpty()) return intervalIssue;
-            if (!lineIssue.isEmpty()) return lineIssue;
             if (!directionIssue.isEmpty()) return directionIssue;
             return missingIssue;
         }
@@ -653,7 +652,7 @@ public final class StationDesign {
             String departingBand = "";
             String directionIssue = "";
             String missingIssue = "";
-            if (lines.size() == 1 && !e.getValue().isEmpty()) {
+            if (!e.getValue().isEmpty()) {
                 if (hasBoth) {
                     layout = LineLayout.SINGLE;
                     use = Use.BOTH;
@@ -719,13 +718,11 @@ public final class StationDesign {
                 }
             }
             var intervals = intervals(id);
-            String lineIssue = lines.size() > 1 ? "多条正线共用站口" : "";
             String intervalIssue = intervals.size() > 1 ? "区间衔接不唯一" : "";
-            if (intervalIssue.isEmpty() && intervals.size() == 1 && !lineId.isEmpty()) {
+            if (intervalIssue.isEmpty() && intervals.size() == 1 && !lines.isEmpty()) {
                 var interval = sheets.get(intervals.getFirst());
                 if (!interval.lines().isEmpty()
-                        && interval.lines().stream()
-                                .noneMatch(l -> l.id().toString().equals(lineId))) {
+                        && interval.lines().stream().noneMatch(l -> lines.contains(l.id()))) {
                     intervalIssue = "区间线路与本站不一致 · " + interval.name();
                 }
             }
@@ -736,6 +733,7 @@ public final class StationDesign {
                             id,
                             area,
                             lineId,
+                            Set.copyOf(lines),
                             lineName,
                             approvalId,
                             directionName,
@@ -745,7 +743,6 @@ public final class StationDesign {
                             layout,
                             intervals.size() == 1 ? intervals.getFirst() : "",
                             terminal == null ? null : terminal.id(),
-                            lineIssue,
                             intervalIssue,
                             directionIssue,
                             missingIssue));
@@ -882,7 +879,6 @@ public final class StationDesign {
         var e = ends.get(id);
         if (e == null) return "站口不存在";
         if (!e.intervalIssue.isEmpty()) return e.intervalIssue;
-        if (!e.lineIssue.isEmpty() && !data.lines.containsKey(id)) return e.lineIssue;
         if (!e.directionIssue.isEmpty()) return e.directionIssue;
         if (!e.missingIssue.isEmpty()) return e.missingIssue;
         var a = profile(id);

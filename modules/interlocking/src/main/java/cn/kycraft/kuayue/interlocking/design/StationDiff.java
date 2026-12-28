@@ -159,16 +159,13 @@ public final class StationDiff {
                 }
                 case STOCK -> {
                     var members = p.plan.members.getOrDefault(id, List.of());
-                    String use = s.stockUse.getOrDefault(id, "");
                     put(
                             map,
                             id,
                             name,
                             "股道边界",
-                            name + "/" + members + "/" + use,
+                            name + "/" + members,
                             name
-                                    + " "
-                                    + use
                                     + " "
                                     + members.stream()
                                             .map(k -> name(p, k))
@@ -202,17 +199,13 @@ public final class StationDiff {
                     id,
                     name(p, id),
                     "线路制式",
-                    s.line(id)
-                            + "/"
-                            + s.use(id)
+                    s.use(id)
                             + "/"
                             + a
                             + "/"
                             + e.receivingBand()
                             + "/"
-                            + e.departingBand()
-                            + "/"
-                            + (e.approvalId() == null ? "" : e.approvalId()),
+                            + e.departingBand(),
                     detail);
             put(
                     map,
@@ -258,7 +251,7 @@ public final class StationDiff {
                         id,
                         name,
                         "发车显示",
-                        profile + "/" + s.use(w.to()) + "/" + s.line(w.to()),
+                        profile + "/" + s.use(w.to()),
                         s.title(w.to())
                                 + " "
                                 + profile.equipment().title

@@ -99,8 +99,12 @@ public final class Departure6502 {
         if (groups.containsKey(true) && groups.containsKey(false))
             alternate.addAll(groups.get(true));
         for (var members : groups.values()) {
-            long lines = members.stream().map(station::line).distinct().count();
-            if (lines > 1 || members.stream().filter(k -> !reverse.contains(k)).count() > 1)
+            boolean otherLines = false;
+            for (var x : members)
+                for (var y : members)
+                    otherLines |= Collections.disjoint(
+                            station.ends.get(x).lineIds(), station.ends.get(y).lineIds());
+            if (otherLines || members.stream().filter(k -> !reverse.contains(k)).count() > 1)
                 indicate.addAll(members);
         }
         indicate.addAll(reverse);
