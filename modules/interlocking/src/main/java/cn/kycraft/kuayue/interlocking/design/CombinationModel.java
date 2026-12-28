@@ -47,6 +47,8 @@ public final class CombinationModel {
         return samples.getOrDefault(signal, List.of());
     }
 
+    boolean inherited(Page page) { return inherited.containsKey(page); }
+
     boolean placeholder(Page page) {
         if (edits.draft == null || page.owner().equals(SELF)) return false;
         if (stubs.containsKey(page.owner())) return true;

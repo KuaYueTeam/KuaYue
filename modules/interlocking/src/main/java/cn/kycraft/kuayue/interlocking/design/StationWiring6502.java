@@ -384,7 +384,8 @@ public final class StationWiring6502 {
                         .toArray();
         if (contacts.length == 0) return;
         // XDSJ/SDSJ are slow-pickup relays (3 s). No alarm on a brief transfer.
-        var fault = delayedPickup(dsd, "DSJ", "主灯丝断丝继电器", any(contacts), 3 * 20);
+        // The relay belongs to this throat. Replacing a lens must not remove its delay.
+        var fault = delayedPickup(f, "DSJ", "主灯丝断丝继电器", any(contacts), 3 * 20);
         wire(dsd, "点亮", fault);
         wire(dsd, "闪光", fault);
         // DSA cuts the sound only. With DSA retained the bell rings again on repair.

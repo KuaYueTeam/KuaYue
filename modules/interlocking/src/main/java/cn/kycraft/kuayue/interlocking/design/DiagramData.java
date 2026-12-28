@@ -6,7 +6,8 @@ import static cn.kycraft.kuayue.interlocking.design.CircuitBoard.*;
 /** Coordinates are presentation only. Cables name both physical terminal IDs regardless of layout. */
 record DiagramData(Map<String,Point> positions, Map<String,String> groups,
                    Set<String> basic, Set<String> explicit, Set<Cable> cables,
-                   Map<String,String> origins, Map<String,String> panelTitles, Map<String,Anchor> anchors, Map<String,Boolean> vertical) {
+                   Map<String,String> origins, Map<String,String> panelTitles, Map<String,Anchor> anchors, Map<String,Boolean> vertical,
+                   Map<String,PanelLayout> desks) {
     // A drawing anchor carries no I/O address. Many instances can refer to the same site.
     record Anchor(String device,String span,double t,int dx,int dy) {}
     record Socket(String owner,String terminal) {}
@@ -33,9 +34,10 @@ record DiagramData(Map<String,Point> positions, Map<String,String> groups,
     }
     DiagramData(){
         this(new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashSet<>(),new LinkedHashSet<>(),
-                new LinkedHashSet<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>());
+                new LinkedHashSet<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>());
     }
     void copyTo(DiagramData target){
+        if(desks!=null)target.desks.putAll(desks);
         if(vertical!=null)target.vertical.putAll(vertical);
         if(anchors!=null)target.anchors.putAll(anchors);
         target.positions.putAll(positions);target.groups.putAll(groups);

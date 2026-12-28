@@ -7,6 +7,10 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class CircuitSignalsTest {
+    private static void assertOnEdge(Pt center,Pt pin) {
+        assertEquals(1,Math.max(Math.abs(pin.x()-center.x())/50,Math.abs(pin.y()-center.y())/25),.001);
+    }
+
     @Test void linksReflectResolvedDefinitionInsteadOfNearbyHardware() throws Exception {
         var a=qinghe("清河",0,"");
         var src=configured(List.of(a),List.of(a.id()));
@@ -50,12 +54,18 @@ class CircuitSignalsTest {
         var seen=new HashSet<String>();
         var boxes=new LinkedHashMap<String,DigitalLeads.Box>();
         all.forEach((id,at)->boxes.put(id,new DigitalLeads.Box(at,50,25,25)));
-        var drawing=new DigitalLeads(connections.links,boxes,id->p.partTracks.getOrDefault(id,id),new RailGuide(layout,p.plan));
+        var panels=new PanelRegions(p,a.id().toString(),Set.of(),Set.of());
+        panels.cards.forEach((id,card)->{if(!card.open())boxes.put(id,card.box(p,id));});
+        var drawing=new DigitalLeads(connections.links,boxes,id->panels.representative(p.partTracks.getOrDefault(id,id)),new RailGuide(layout,p.plan));
         for(var path:drawing.paths){
             String source=path.pair().from(),dest=path.pair().to();
             assertNotEquals(source,dest);
-            if(all.containsKey(source))assertEquals(all.get(source).y()+25,path.start().y(),.001);
-            if(all.containsKey(dest))assertEquals(all.get(dest).y()-25,path.end().y(),.001);
+            if(all.containsKey(source))assertOnEdge(all.get(source),path.start());
+            if(all.containsKey(dest))assertOnEdge(all.get(dest),path.end());
+            if(p.panelElements.containsKey(source))
+                assertEquals(drawing.contacts.get(new DigitalLeads.Contact(path.links().getFirst().from(),true)),path.start());
+            if(p.panelElements.containsKey(dest))
+                assertEquals(drawing.contacts.get(new DigitalLeads.Contact(path.links().getFirst().to(),false)),path.end());
             seen.add(source);
             seen.add(dest);
         }

@@ -27,6 +27,10 @@ final class InputCircuit {
     }
 
     static List<String> inputs(InterlockingProject p, String owner) {
+        if (p.panelElements.containsKey(owner))
+            return p.fields(owner).stream().filter(m -> !m.hidden() && m.type() == Op.RESULT
+                            && p.combinations.canEdit(new Page(owner,m.key())))
+                    .map(InterlockingProject.Member::key).toList();
         return p.combinations.publicPins(owner).stream().filter(key -> {
             var pin = new Page(owner, key);
             var line = p.edits.externalBindings.get(pin.id());
@@ -43,15 +47,15 @@ final class InputCircuit {
         var sink = previous == null ? g.add(Op.RESULT, to.owner(), to.member(), 220, 40) : g.output();
         int old = sink.sources.getFirst();
         var root = g.get(old);
-        if (root != null && root.op == Op.READ && root.target.equals(from.owner())
-                && from.member().equals(root.state(old)) && root.also.isEmpty() && root.range.isEmpty())
+        if (root != null && (reads(g,old,from)
+                || (root.op == Op.AND || root.op == Op.OR) && root.sources.stream().anyMatch(i->reads(g,i,from))))
             throw new IllegalArgumentException("已接通该接点");
         var input = p.combinations.inputs.get(to.id());
         int y = old == 0 ? sink.y : g.nodes.stream().mapToInt(n -> n.y).max().orElse(0) + 100;
         int x = sink.x - 210;
         int source = g.add(Op.READ, from.owner(), from.member(), x, y).id;
         if (old != 0) {
-            var gate = g.add(input.all() ? Op.AND : Op.OR, "", "", sink.x, sink.y);
+            var gate = g.add(input != null && input.all() ? Op.AND : Op.OR, "", "", sink.x, sink.y);
             g.wire(old, gate, 0);
             g.wire(source, gate, 1);
             sink.x += 210;
@@ -60,6 +64,54 @@ final class InputCircuit {
         g.wire(source, sink, 0);
         SharedReads.combine(g);
         p.edits.graphs.put(to.id(), g);
+    }
+
+    private static boolean reads(LogicGraph g,int output,Page from){
+        var n=g.get(output);
+        return n!=null && n.op==Op.READ && n.target.equals(from.owner()) && from.member().equals(n.state(output))
+                && n.also.isEmpty() && n.range.isEmpty() && n.combine.isEmpty() && !n.merged;
+    }
+
+    // A single lead, or one branch of the receiving contact's final AND/OR.
+    // A shared reader or an inner gate must be edited on the actual sheet.
+    private static int branch(LogicGraph graph,CircuitSignals.Link link){
+        if(graph==null||graph.output()==null||graph.output().op!=Op.RESULT)return 0;
+        int root=graph.output().sources.getFirst();
+        var node=graph.get(root);
+        if(node==null)return 0;
+        boolean gate=node.op==Op.AND||node.op==Op.OR;
+        if(gate&&graph.nodes.stream().mapToInt(n->Collections.frequency(n.sources,root)).sum()!=1)return 0;
+        for(int output:gate?node.sources:List.of(root)){
+            if(reads(graph,output,link.from())&&graph.get(output).id==link.node()
+                    &&graph.nodes.stream().mapToInt(n->Collections.frequency(n.sources,output)).sum()==1)
+                return output;
+        }
+        return 0;
+    }
+
+    static boolean direct(InterlockingProject p, CircuitSignals.Link link) {
+        var page=link.drawing();
+        return page.equals(link.to()) && CircuitAttributes.receiver(p,page)
+                && branch(p.edits.graphs.get(page.id()),link)!=0;
+    }
+
+    static void disconnect(InterlockingProject p, CircuitSignals.Link link) {
+        if (!direct(p,link)) throw new IllegalArgumentException("请在条件图中编辑该接点");
+        var page = link.drawing();
+        var graph = p.edits.graphs.get(page.id()).copy();
+        int output=branch(graph,link);
+        var sink=graph.output();
+        var root=graph.get(sink.sources.getFirst());
+        if(root.op==Op.AND||root.op==Op.OR){
+            root.sources.remove(Integer.valueOf(output));
+            if(root.sources.size()==1){
+                sink.sources.set(0,root.sources.getFirst());
+                graph.remove(root);
+            }
+        }
+        graph.removeRead(output);
+        if (graph.nodes.size() == 1 && !p.combinations.inherited(page)) p.edits.graphs.remove(page.id());
+        else p.edits.graphs.put(page.id(),graph);
     }
 
     private final LogicGraph drawing = new LogicGraph();

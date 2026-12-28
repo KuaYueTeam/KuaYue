@@ -83,23 +83,6 @@ final class StationArrangement {
             var anchor=new Anchor(area,"",0,(int)x,(int)y);
             put(id,anchor);
         }
-        p.edits.panels.values().forEach(panel->{
-            if(!area.equals(panel.area()))return;
-            panel.elements().forEach((id,e)->{
-                if(restore(id))return;
-                var src=e.source();
-                if(!fixed.containsKey(src)){
-                    var fixture=panel.fixtures().stream().filter(f->id.equals(f.element())).findFirst().orElse(null);
-                    var strip=panel.strips().stream().filter(f->id.equals(f.element())&&!f.path().isEmpty()).findFirst().orElse(null);
-                    if(fixture==null&&strip==null)return;
-                    var pos=fixture!=null?fixture.pos():strip.path().get(strip.path().size()/2);
-                    // Auxiliary controls retain their order on their own panel.
-                    int x=(int)((pos.x()/panel.columns()-.5)*2160);
-                    int y=(int)((pos.y()/panel.rows()-.5)*880);
-                    put(id,new Anchor(area,"",0,x,y));
-                }else put(id,new Anchor(src,"",0,0,0));
-            });
-        });
         raw.putAll(positions);
         var cells=new ArrayList<Pt>();
         fixed.forEach((id,pt)->{
@@ -111,7 +94,7 @@ final class StationArrangement {
         // Stable order in each cell, including after a save/load or a change of orientation.
         var order=throughOrder();
         var list=new ArrayList<>(attached.keySet());
-        list.sort(Comparator.<String>comparingInt(id->p.panelElements.containsKey(id)?2:p.bus.board(id)==null?1:0)
+        list.sort(Comparator.<String>comparingInt(id->p.bus.board(id)==null?1:0)
                 .thenComparingInt(id->p.bus.board(id)!=null&&!p.bus.board(id).terminals.isEmpty()?0:1)
                 .thenComparingDouble(id->order.getOrDefault(id,0.))
                 .thenComparing(id->id));
@@ -130,7 +113,7 @@ final class StationArrangement {
             var bank=CircuitLeads.bank(p.bus.board(id),above.contains(id));
             if(!seat.device().equals(area)&&seat.span().isEmpty())
                 headroom.merge(seat.device(),bank.top(),Math::max);
-            grid.place(id,at,vertical(id),p.panelElements.containsKey(id),bank);
+            grid.place(id,at,vertical(id),false,bank);
         }
         positions.putAll(grid.arrange());
         fixed.replaceAll((id,pt)->grid.center(pt));
@@ -183,7 +166,7 @@ final class StationArrangement {
         if(rules.containsKey(area))return rules.get(area);
         // Through terminals follow the track. Local control and indication can share a column.
         var board=p.bus.board(id);
-        return p.panelElements.containsKey(id)||p.edits.instances.containsKey(id)
+        return p.edits.instances.containsKey(id)
                 &&(board==null||!board.needsBus()||board.terminals.size()<2);
     }
     Anchor anchor(String id){return attached.get(id);}
@@ -204,7 +187,7 @@ final class StationArrangement {
 
         attached.forEach((id, seat) -> {
             String device = seat.device();
-            if (p.panelElements.containsKey(id) || device.equals(area) || seat.dx() != 0 || seat.dy() != 0) return;
+            if (device.equals(area) || seat.dx() != 0 || seat.dy() != 0) return;
             if (!seat.span().isEmpty() || p.plan.sites.containsKey(device)) seats.put(id, seat);
             else if (longest.containsKey(device)) seats.put(id, new Anchor(device, longest.get(device), .5, 0, 0));
             else if (terminals.containsKey(device)) seats.put(id, new Anchor(terminals.get(device), "", 0, 0, 0));

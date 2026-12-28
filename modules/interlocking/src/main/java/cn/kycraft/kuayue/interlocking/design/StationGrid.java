@@ -4,7 +4,7 @@ import java.util.*;
 
 /** One set of column and row boundaries per sheet. A cell grows in one direction only. */
 final class StationGrid {
-    private static final double GAP=14;
+    private static final double GAP=28;
     // A single dilation for the entire diagram. Bending a branch or changing an angle
     // just to enlarge one cell would invalidate the survey reference.
     private double factor=1;
@@ -36,7 +36,7 @@ final class StationGrid {
     void place(String id,Pt center,boolean vertical,boolean small,CircuitLeads.Bank bank){
         var cell=cells.computeIfAbsent(key(center),ignore->new Cell());
         if(cell.origin==null)cell.origin=center;
-        var item=small?new Item(id,57,16,17):new Item(id,120,Math.max(28,bank.top()+5),Math.max(28,bank.bottom()+5));
+        var item=small?new Item(id,57,16,17):new Item(id,142,Math.max(39,bank.top()+16),Math.max(39,bank.bottom()+16));
         (vertical?cell.across:cell.along).add(item);
     }
     Map<String,Pt> arrange(){

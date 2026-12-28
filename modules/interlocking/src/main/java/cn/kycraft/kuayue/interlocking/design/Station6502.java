@@ -50,6 +50,13 @@ public final class Station6502 {
             RelayRows.arrange(generated.board);
         }
         CombinationTemplate.mergeLibrary(edits, source.edits.templates);
+        // Creating the bus normalizes intermediate projects before all seats are known.
+        // Lay out the desk against the final station, just once.
+        for (var sheet : stationDocs) {
+            String area = sheet.id().toString();
+            var layout = edits.diagram.desks().get(area);
+            if (layout != null) edits.diagram.desks().put(area, PanelLayout.fresh(layout.lettering()));
+        }
         return new InterlockingProject(source.available, edits);
     }
 
@@ -1152,7 +1159,9 @@ public final class Station6502 {
             infer();
             var previous = edits.panels.get(currentArea);
             var modes = blockModes(p, currentArea);
-            panel = Td5Layout.generate(sheet, plan, edits.names, pairs, previous, modes);
+            var lettering = new LinkedHashMap<String, List<Integer>>();
+            panel = Td5Layout.generate(sheet, plan, edits.names, pairs, previous, modes, lettering);
+            edits.diagram.desks().put(panel.area(), PanelLayout.fresh(lettering));
             edits.panels.put(panel.area(), panel);
             currentBus = p.bus.create(InterlockingPlan.key("6502/" + currentArea + "/assembly"), sheet.name());
             if (firstBus.isEmpty()) firstBus = currentBus;

@@ -105,7 +105,7 @@ final class CircuitDetailView {
 
     private UIElement rack;
     private int fieldWidth;
-    private boolean isCondition(){return CircuitAttributes.attribute(p(),page);}
+    private boolean isCondition(){return CircuitAttributes.attribute(p(),page)||CircuitAttributes.panelInput(p(),page);}
     void hideFields(){
         if(rack!=null){rack.removeSelf();rack=null;}
         fieldWidth=0;

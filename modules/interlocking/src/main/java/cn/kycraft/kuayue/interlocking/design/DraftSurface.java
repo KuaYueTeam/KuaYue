@@ -26,7 +26,7 @@ abstract class DraftSurface extends UIElement {
     boolean fit=true;
     private int button=-1;
     private Pt down, last;
-    private boolean moved;
+    private boolean moved, movingObject;
     private long previousClick;
     private Pt previous;
     private boolean inView;
@@ -48,7 +48,7 @@ abstract class DraftSurface extends UIElement {
             else {
                 down=last=new Pt(mx,my);
                 button=e.button;
-                moved=false;
+                moved=movingObject=false;
             }
             e.stopPropagation();
         });
@@ -56,8 +56,11 @@ abstract class DraftSurface extends UIElement {
             locate(e.x,e.y);
             if (button<0) return;
             var next=new Pt(mx,my);
-            if (next.dist(down)>3) moved=true;
-            if (moved && (button==2 || button==0 && !dragging(world(down)))) {
+            if (!moved && next.dist(down)>3) {
+                moved=true;
+                movingObject=button==0 && dragging(world(down));
+            }
+            if (moved && (button==2 || button==0 && !movingObject)) {
                 cx-=(mx-last.x())/scale;
                 cy-=(my-last.y())/scale;
             }
@@ -71,7 +74,7 @@ abstract class DraftSurface extends UIElement {
             if (e.button!=0) return;
             var end=new Pt(mx,my);
             if (moved) {
-                if (dragging(world(down))) ui.attempt(() -> drag(world(down),world(end)));
+                if (movingObject) ui.attempt(() -> drag(world(down),world(end)));
             } else {
                 long time=net.minecraft.Util.getMillis();
                 boolean twice=previous!=null && previous.dist(end)<4 && time-previousClick<325;
@@ -83,6 +86,7 @@ abstract class DraftSurface extends UIElement {
         });
         addEventListener(UIEvents.MOUSE_WHEEL,e -> {
             locate(e.x,e.y);
+            if(button==0 && movingObject){e.stopPropagation();return;}
             if(scrollInside(e.deltaY)){e.stopPropagation();return;}
             Pt anchor=mouse();
             scale=Math.max(.005, Math.min(16,scale*Math.pow(1.18,e.deltaY)));
@@ -118,9 +122,10 @@ abstract class DraftSurface extends UIElement {
             area=p.sheets.isEmpty()?"":p.sheets.getFirst().id().toString();
             fit=true;
         }
-        if(!selected.isEmpty()&&!p.objects.containsKey(selected)) selected="";
         rebuild();
+        if(!selected.isEmpty()&&!selectionExists(selected)) selected="";
     }
+    boolean selectionExists(String id){return project().objects.containsKey(id);}
     void sheet(String id){
         cancel();
         area=id;
@@ -143,7 +148,7 @@ abstract class DraftSurface extends UIElement {
     void focusSelection(){}
     boolean dragging(Pt point){return false;}
     void drag(Pt a,Pt b){}
-    Pt dragStart(){return moved&&button==0?world(down):null;}
+    Pt dragStart(){return moved&&button==0&&movingObject?world(down):null;}
     abstract void click(Pt p,boolean twice);
     abstract void paint();
     abstract void frame();

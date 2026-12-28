@@ -274,6 +274,7 @@ public final class InterlockingProject {
                         .toList())
             edits.basic.putIfAbsent(endpoints(route), route);
         rebuild();
+        PanelLayout.normalize(this);
     }
 
     private List<SurveyDocument> selected(Set<UUID> managed) {

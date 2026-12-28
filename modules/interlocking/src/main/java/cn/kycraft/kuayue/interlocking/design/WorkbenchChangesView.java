@@ -108,6 +108,7 @@ final class WorkbenchChangesView {
             String id=step.target();
             if(!used.add(id))continue;
             var at=positions.get(id);
+            if(at==null&&s instanceof CircuitDrawing d)at=d.panelPosition(id);
             if(at==null&&map!=null&&step.type()==Change.ADD)at=map.positions.get(id);
             if(at!=null&&map!=null&&s.scale<.2&&step!=selected&&step.type()==Change.CONNECT)continue;
             if(at==null){

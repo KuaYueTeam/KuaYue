@@ -24,6 +24,7 @@ final class SignalPicker extends UIElement {
     private final Consumer<String> accept;
     private final Runnable cancel;
     private int selection;
+    private final boolean inputs;
 
     static Button dropper(Runnable picked) {
         var b = control("", false, picked).noText().addPreIcon(ICON);
@@ -35,6 +36,7 @@ final class SignalPicker extends UIElement {
     SignalPicker(CircuitDrawing view, String title, Map<String, String> choices,
                  String filter, Consumer<String> accept, Runnable cancel) {
         this.choices = choices;
+        this.inputs = view.pickingInput();
         this.accept = accept;
         this.cancel = cancel;
         var ui = view.ui;
@@ -49,14 +51,16 @@ final class SignalPicker extends UIElement {
         var point = ui.worldToLocal(view.getWorldMouse(view.getPositionX() + view.mx, view.getPositionY() + view.my));
         float w = Math.min(204, ui.getSizeWidth());
         float h = Math.min(158, ui.getSizeHeight());
-        float x = Math.clamp(point.x - ui.getPositionX(), 0, ui.getSizeWidth() - w);
-        float y = Math.clamp(point.y - ui.getPositionY(), 0, ui.getSizeHeight() - h);
+        float x = view.pointing() ? Math.clamp(point.x - ui.getPositionX(), 0, ui.getSizeWidth() - w)
+                : Math.max(0, ui.getSizeWidth() - w - 4);
+        float y = view.pointing() ? Math.clamp(point.y - ui.getPositionY(), 0, ui.getSizeHeight() - h)
+                : (ui.getSizeHeight() - h) / 2;
         var popup = new UIElement().layout(l -> l.positionType(TaffyPosition.ABSOLUTE)
                 .left(x).top(y).width(w).height(h).paddingAll(2).gapAll(1));
         popup.style(s -> s.backgroundTexture(fill(0xff10151c)));
         popup.addChildren(label(title, GOLD), search.layout(l -> l.height(17).widthPercent(100)), results.list);
         addChild(popup);
-        search.textFieldStyle(s -> s.placeholder(Component.literal("搜索输出")));
+        search.textFieldStyle(s -> s.placeholder(Component.literal(inputs?"搜索输入":"搜索输出")));
         search.setText(filter, false).setTextResponder(this::filter);
         addEventListener(UIEvents.KEY_DOWN, e -> {
             switch (e.keyCode) {
@@ -89,7 +93,7 @@ final class SignalPicker extends UIElement {
             rows.add(b);
             matches.add(key);
         });
-        if (matches.isEmpty()) results.note("无匹配输出", RAIL);
+        if (matches.isEmpty()) results.note(inputs?"无匹配输入":"无匹配输出", RAIL);
         results.list.verticalScroller.setValue(0f);
     }
 

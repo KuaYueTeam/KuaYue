@@ -7,8 +7,46 @@ import java.util.function.Function;
 /** A fan of actual digital links between two visible symbols. Each link
  * retains its original field and editor page, even inside a closed group. */
 final class DigitalLeads {
-    record Box(Pt center,double radius,double top,double bottom){}
-    record Pair(String from,String to){}
+    record Box(Pt center,double radius,double top,double bottom,boolean terminalBanks,
+               List<String> inputs, List<String> outputs){
+        Box(Pt center,double radius,double top,double bottom,boolean banks){
+            this(center,radius,top,bottom,banks,List.of(),List.of());
+        }
+        Box(Pt center,double radius,double top,double bottom){this(center,radius,top,bottom,false);}
+        List<String> ports(boolean output){return output?outputs:inputs;}
+    }
+    record Contact(Page page,boolean output) {}
+    final Map<Contact,Pt> contacts=new LinkedHashMap<>();
+    enum Side {
+        TOP(0,-1), BOTTOM(0,1), LEFT(-1,0), RIGHT(1,0);
+        final int dx,dy;
+        Side(int dx,int dy){this.dx=dx;this.dy=dy;}
+        Pt step(Pt pt,double length){return pt.add(dx*length,dy*length);}
+        boolean horizontal(){return dx!=0;}
+    }
+    private record Socket(String owner, boolean output){}
+    private final Map<Socket,Side> sides=new HashMap<>();
+    // Vote once per visible neighbour, independent of the number and order of its contacts.
+    // A nearby instrument should not face away from its relay because of a distant branch.
+    private static final class Neighbours {
+        double x,y;
+        boolean rail;
+        void add(Pt here,Pt there,boolean guided){
+            rail|=guided;
+            double w=1/Math.max(1,Math.pow(here.dist(there),1.5));
+            x+=(there.x()-here.x())*w;
+            y+=(there.y()-here.y())*w;
+        }
+        Side choose(boolean output,Box box){
+            if(!rail&&!box.terminalBanks()&&Math.abs(x)>1.25*Math.abs(y))
+                return x<0?Side.LEFT:Side.RIGHT;
+            if(Math.abs(y)<1e-8)return output?Side.BOTTOM:Side.TOP;
+            return y<0?Side.TOP:Side.BOTTOM;
+        }
+    }
+    record Pair(String from,String to,String out,String in) {
+        Pair(String from,String to){this(from,to,"","");}
+    }
     record Path(Pair pair,List<CircuitSignals.Link> links,Map<Page,List<CircuitSignals.Link>> sources,List<Pt> points){
         boolean touches(String id){return !id.isEmpty()&&(pair.from.equals(id)||pair.to.equals(id));}
         Pt start(){return points.getFirst();}
@@ -26,7 +64,7 @@ final class DigitalLeads {
             String from=representatives.computeIfAbsent(link.from().owner(),representative);
             String to=representatives.computeIfAbsent(link.to().owner(),representative);
             if(from.equals(to)||!boxes.containsKey(from)&&!boxes.containsKey(to))continue;
-            var pair=new Pair(from,to);
+            var pair=pair(from,to,link.from(),link.to());
             groups.computeIfAbsent(pair,k->new ArrayList<>()).add(link);
         }
         var order=Comparator.<String>comparingDouble(k->boxes.containsKey(k)?boxes.get(k).center.x():Double.POSITIVE_INFINITY)
@@ -68,28 +106,97 @@ final class DigitalLeads {
         // A busy throat must not push the outermost line onto the next track.
         // The pitch is shared so that a lane remains continuous through forks.
         double pitch = Math.min(4, (double)DigitalClearance.BAND / Math.max(1, last));
+        var neighbours=new LinkedHashMap<Socket,Neighbours>();
+        for(var pair:pairs){
+            var from=boxes.get(pair.from);
+            var to=boxes.get(pair.to);
+            if(from==null||to==null)continue;
+            neighbours.computeIfAbsent(new Socket(pair.from,true),k->new Neighbours())
+                    .add(from.center,to.center,runs.containsKey(pair));
+            neighbours.computeIfAbsent(new Socket(pair.to,false),k->new Neighbours())
+                    .add(to.center,from.center,runs.containsKey(pair));
+        }
+        neighbours.forEach((key,v)->sides.put(key,v.choose(key.output,boxes.get(key.owner))));
+        boxes.forEach((id,box)->{
+            if(box.outputs.isEmpty()&&box.inputs.isEmpty())return;
+            var out=new Socket(id,true);
+            var in=new Socket(id,false);
+            if(side(id,true)==side(id,false)){
+                boolean fixed=sides.containsKey(out);
+                var keep=side(id,fixed);
+                sides.put(fixed?in:out,switch(keep){
+                    case TOP->Side.BOTTOM;case BOTTOM->Side.TOP;case LEFT->Side.RIGHT;case RIGHT->Side.LEFT;
+                });
+            }
+            for(boolean output:List.of(false,true)){
+                var ports=box.ports(output);
+                var direction=side(id,output);
+                var center=pin(id,output);
+                double span=direction.horizontal()?Math.min(box.top,box.bottom):box.radius;
+                double spacing=Math.min(24,(2*span-8)/Math.max(1,ports.size()));
+                for(int i=0;i<ports.size();i++){
+                    double offset=spacing*(i-(ports.size()-1)*.5);
+                    var point=direction.horizontal()?center.add(0,offset):center.add(offset,0);
+                    contacts.put(new Contact(new Page(id,ports.get(i)),output),point);
+                }
+            }
+        });
         groups.forEach((pair,links)->{
-            var start=pin(pair.from,true);
-            var end=pin(pair.to,false);
+            var start=pin(pair.from,true,pair.out);
+            var end=pin(pair.to,false,pair.in);
             List<Pt> line;
-            if(start==null)line=List.of(clearance.stub(end,-1),end);
-            else if(end==null)line=List.of(start,clearance.stub(start,1));
+            var out=side(pair.from,true);
+            var in=side(pair.to,false);
+            if(start==null)line=List.of(clearance.stub(end,in),end);
+            else if(end==null)line=List.of(start,clearance.stub(start,out));
             else {
                 var run = runs.get(pair);
-                if (run == null) line = clearance.local(start,end);
+                if (run == null) line = clearance.local(start,out,end,in);
                 else {
                     double shift=run.band()+Math.copySign(run.lane()*pitch,run.band());
                     line=along(run.route(),shift,boxes.get(pair.from),start,boxes.get(pair.to),end);
                 }
             }
-            paths.add(new Path(pair,List.copyOf(links),sources.get(pair),clearance.clear(line)));
+            paths.add(new Path(pair,List.copyOf(links),sources.get(pair),clearance.clear(line,runs.containsKey(pair))));
         });
     }
+    Pair pair(String from,String to,Page source,Page target){
+        var a=boxes.get(from);
+        var b=boxes.get(to);
+        return new Pair(from,to,a!=null&&a.outputs.contains(source.member())?source.member():"",
+                b!=null&&b.inputs.contains(target.member())?target.member():"");
+    }
+    Contact contact(Pt at,double radius){
+        Contact found=null;
+        for(var e:contacts.entrySet()){
+            double d=e.getValue().dist(at);
+            if(d<radius){found=e.getKey();radius=d;}
+        }
+        return found;
+    }
+    Pt pin(String id,boolean output,String member){
+        if(!member.isEmpty()){
+            var p=contacts.get(new Contact(new Page(id,member),output));
+            if(p!=null)return p;
+        }
+        return pin(id,output);
+    }
+    boolean connected(String id){return sides.containsKey(new Socket(id,true))||sides.containsKey(new Socket(id,false));}
     boolean visible(String id){return boxes.containsKey(id);}
-    private Pt pin(String id,boolean output){
+    Side side(String id,boolean output){
+        return sides.getOrDefault(new Socket(id,output),output?Side.BOTTOM:Side.TOP);
+    }
+    Pt pin(String id,boolean output){
         var box=boxes.get(id);
         if(box==null)return null;
-        return box.center.add(0,output?box.bottom:-box.top);
+        var side=side(id,output);
+        var pt=side.step(box.center,side.horizontal()?box.radius:side.dy>0?box.bottom:box.top);
+        if(sides.get(new Socket(id,!output))!=side)return pt;
+        // On a two-way link, input and output can face the same edge. Split across that
+        // edge in opposite order at the far end, so both paths stay parallel.
+        int sign=(output?1:-1)*(side.horizontal()?side.dx:side.dy);
+        return side.horizontal()?pt.add(0,sign*Math.min(10,Math.min(box.top,box.bottom)*.55))
+                :pt.add(sign*Math.min(12,box.radius*.6),0);
     }
     // Keep the centre of the rail free for the terminal bundle. Pairs sharing any
     // part of their run need distinct lanes, including pairs travelling in reverse.
@@ -98,8 +205,8 @@ final class DigitalLeads {
         var result = new ArrayList<Pt>();
         // The first and last short leads belong to the symbol. Only the trunk
         // follows the station, including its diagonal and curved sections.
-        var a = tail(from, start, 1, line.getFirst(), line.get(1));
-        var b = tail(to, end, -1, line.getLast(), line.get(line.size() - 2));
+        var a = tail(from, start, start.y()<from.center.y()?-1:1, line.getFirst(), line.get(1));
+        var b = tail(to, end, end.y()<to.center.y()?-1:1, line.getLast(), line.get(line.size() - 2));
         result.addAll(a);
         result.addAll(line.subList(1, line.size() - 1));
         result.addAll(b.reversed());

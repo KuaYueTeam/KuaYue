@@ -256,8 +256,10 @@ class RailGuideTest {
         var leads = new DigitalLeads(List.of(link("A","Z"), link("Z","A")), boxes, id -> id, guide);
         for (var path : leads.paths) {
             var points = path.points();
-            assertEquals(boxes.get(path.pair().from()).center().add(0,24), path.start());
-            assertEquals(boxes.get(path.pair().to()).center().add(0,-24), path.end());
+            int sign=path.pair().from().equals("A")?1:-1;
+            // Direction follows the other endpoint. Facing contacts on the same edge are separated.
+            assertEquals(boxes.get(path.pair().from()).center().add(12*sign,24*sign), path.start());
+            assertEquals(boxes.get(path.pair().to()).center().add(12*sign,-24*sign), path.end());
             boolean diagonal = false;
             for (int i = 1; i < points.size(); i++) {
                 var a = points.get(i - 1);

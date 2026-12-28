@@ -21,12 +21,26 @@ final class CircuitAttributes {
         return pin != null && pin.attribute();
     }
 
+    static boolean panelInput(InterlockingProject p, Page page) {
+        return p.panelElements.containsKey(page.owner()) && InputCircuit.inputs(p,page.owner()).contains(page.member());
+    }
+
+    // An ordinary digital jack and a condition use the same receiver editor.
+    // The template's attribute flag controls wire visibility, not edit ownership.
+    static boolean receiver(InterlockingProject p, Page page) {
+        var pin = p.combinations.inputs.get(page.id());
+        if (pin == null) return panelInput(p,page);
+        var external = p.edits.externalBindings.get(page.id());
+        return !pin.hidden() && p.combinations.canEdit(page) && (external==null||external.publish()&&!external.subscribe());
+    }
+
     static Value value(InterlockingProject p, Page page) {
-        var pin = Objects.requireNonNull(p.combinations.inputs.get(page.id()));
+        var pin = p.combinations.inputs.get(page.id());
+        if (pin == null && !panelInput(p,page)) throw new IllegalArgumentException("无此输入接点");
         if (p.combinations.receivesExternally(page)) return new Value(Form.EXTERNAL, false, null);
         var g = p.combinations.graph(page);
         if (g == null || g.nodes.size() == 1 && g.output().sources.getFirst() == 0)
-            return new Value(Form.DEFAULT, pin.initial(), null);
+            return new Value(Form.DEFAULT, pin!=null && pin.initial(), null);
         var root = g.get(g.output().sources.getFirst());
         // A disconnected branch is still the player's work. Never replace it in a quick edit.
         if (root != null && g.nodes.size() == 2) {
@@ -40,7 +54,7 @@ final class CircuitAttributes {
     }
 
     static void set(InterlockingProject p, Page page, Page source, boolean high) {
-        if (!attribute(p, page) || !p.combinations.canEdit(page) || !value(p, page).simple())
+        if (!receiver(p,page) || !value(p, page).simple())
             throw new IllegalArgumentException("请在条件图内修改接线");
         if (source != null && !InputCircuit.outputs(p, source.owner()).contains(source.member()))
             throw new IllegalArgumentException("未公开的输出");
@@ -52,7 +66,7 @@ final class CircuitAttributes {
     }
 
     static void reset(InterlockingProject p, Page page) {
-        if (!attribute(p, page) || !p.combinations.canEdit(page) || p.combinations.receivesExternally(page))
+        if (!receiver(p,page) || p.combinations.receivesExternally(page))
             throw new IllegalArgumentException("该接点由外线提供");
         p.edits.graphs.remove(page.id());
     }

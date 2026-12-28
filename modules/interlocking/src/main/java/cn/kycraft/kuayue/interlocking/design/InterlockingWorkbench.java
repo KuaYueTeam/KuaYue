@@ -183,6 +183,11 @@ final class InterlockingWorkbench extends Editor {
         sheets.forEach((v,s)->{if(s==target)reveal(v);});
         activate(target);
     }
+    void showPanel(String area,String key,String id) {
+        var target=(PanelDrawing)primary.get(Sheet.PANEL);
+        show(target);target.choose(SELECT);target.selectDesk(area,key);
+        if(!id.isEmpty()){target.pickObject(id);target.focusSelection();}
+    }
     void navigate(Sheet kind,String area,String id) {
         var target=primary.get(kind);
         show(target);

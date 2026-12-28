@@ -32,19 +32,26 @@ final class DesignProposal {
     }
     void panel(String area){
         var paper=source.sheets.stream().filter(s->s.id().toString().equals(area)).findFirst().orElseThrow();
+        var letters=new LinkedHashMap<String,List<Integer>>();
         var target=Td5Layout.generate(paper,source.plan,source.edits.names,source.edits.paired,null,
-                Station6502.blockModes(source,area));
-        panel(target);
+                Station6502.blockModes(source,area),letters);
+        panel(target,PanelLayout.fresh(letters));
     }
-    private void panel(Td5Layout goal){
-        String area=goal.area();
+    private void panel(Td5Layout generated,PanelLayout layout){
+        String area=generated.area();
         var now=source.edits.panels.get(area);
         if(now==null||now.elements().isEmpty()&&now.labels().isEmpty()&&now.strips().isEmpty()
                 &&now.cuts().isEmpty()&&now.junctions().isEmpty()&&!source.edits.diagram.panelTitles().containsKey(area)){
-            propose(Change.ADD,area,"绘制 "+source.name(area)+" 主盘",p->p.edits.panels.put(area,goal.copy()));
-            ready.addAll(goal.elements().keySet());
+            propose(Change.ADD,area,"绘制 "+source.name(area)+" 主盘",p->{
+                p.edits.panels.put(area,generated.copy());
+                p.edits.diagram.desks().put(area,layout);
+            });
+            ready.addAll(generated.elements().keySet());
             return;
         }
+        var desired=layout.columns()>0?layout:layout.arrange(source,area,generated,new StationArrangement(source,area));
+        var offset=source.edits.diagram.desks().get(area).drawingOffset();
+        var goal=new PanelBounds(-offset.x(),-offset.y(),generated.columns()-offset.x(),generated.rows()-offset.y()).apply(generated);
         ready.addAll(now.elements().keySet());
         for(var entry:goal.elements().entrySet()){
             String id=entry.getKey();
@@ -52,19 +59,27 @@ final class DesignProposal {
             if(now.elements().containsKey(id))continue;
             var fixtures=goal.fixtures().stream().filter(f->f.element().equals(id)).toList();
             var strips=goal.strips().stream().filter(s->s.element().equals(id)).toList();
-            if(source.panelElements.containsKey(id)||fixtures.stream().anyMatch(f->
-                    f.pos().x()>now.columns()||f.pos().y()>now.rows()||now.fixtures().stream().anyMatch(other->
+            if(source.panelElements.containsKey(id)
+                    ||desired.lettering().getOrDefault(id,List.of()).stream()
+                            .anyMatch(i->outside(goal.labels().get(i).pos(),now))
+                    ||fixtures.stream().anyMatch(f->
+                    outside(f.pos(),now)||now.fixtures().stream().anyMatch(other->
                         Math.hypot((other.pos().x()-f.pos().x())*Td5Layout.WIDTH,
                                 (other.pos().y()-f.pos().y())*Td5Layout.HEIGHT)<other.radius()+f.radius()))
-                    ||strips.stream().flatMap(s->s.path().stream()).anyMatch(v->v.x()>now.columns()||v.y()>now.rows())){
+                    ||strips.stream().flatMap(s->s.path().stream()).anyMatch(v->outside(v,now))){
                 question(id,"选择格位  "+e.name()); continue;
             }
             ready.add(id);
             propose(Change.ADD,id,"补入  "+e.name(),p->{
                 var b=p.edits.panels.get(area);
                 b.elements().put(id,e);b.fixtures().addAll(fixtures);b.strips().addAll(strips);
+                var desks=p.edits.diagram.desks();
+                desks.put(area,desks.get(area).include(id,desired,goal,b));
             });
         }
+    }
+    private static boolean outside(Td5Layout.XY v,Td5Layout board){
+        return v.x()<0||v.y()<0||v.x()>board.columns()||v.y()>board.rows();
     }
     private InterlockingProject requirements(){
         var data=new InterlockingProject.Edits();
@@ -105,7 +120,7 @@ final class DesignProposal {
         }
         var original=source.edits;
         var seen=DiagramData.connections(source);
-        goal.panels.values().forEach(this::panel);
+        goal.panels.forEach((id,desk)->panel(desk,goal.diagram.desks().get(id)));
         for(var entry:original.diagram.origins().entrySet()){
             var id=entry.getKey();
             if(goal.instances.containsKey(id)||!original.instances.containsKey(id))continue;

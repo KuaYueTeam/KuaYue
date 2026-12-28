@@ -56,6 +56,7 @@ final class DesignScope {
             return true;
         });
         move(aDiagram.panelTitles(), bDiagram.panelTitles(), member);
+        move(aDiagram.desks(), bDiagram.desks(), member);
         move(from.panels, to.panels, member);
         move(from.cbiScreens, to.cbiScreens, k -> restore || from.cbiScreens.get(k).managedAreas().stream().anyMatch(member));
         move(from.buses, to.buses, member);

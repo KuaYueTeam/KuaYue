@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import java.util.*;
-import static cn.kycraft.kuayue.interlocking.design.DigitalLeads.Box;
+import static cn.kycraft.kuayue.interlocking.design.DigitalLeads.*;
 
 /** Space reserved around the actual symbols on one sheet, in drawing coordinates. */
 final class DigitalClearance {
@@ -10,7 +10,7 @@ final class DigitalClearance {
     private static final int PIN_GAP = 12;
     private final List<Frame> frames = new ArrayList<>();
 
-    // The stock layout leaves 14 units between combinations, 7 between stacked buttons.
+    // Clearance is measured from the outside of the body, excluding its lead.
     private record Frame(double left, double top, double right, double bottom) {
         Frame(Box box) {
             this(box.center().x()-box.radius()-6, box.center().y()-box.top()-3,
@@ -62,15 +62,16 @@ final class DigitalClearance {
 
     // A fixed device and the combinations mounted on it can occupy the same
     // surveyed position. Keep the field I/O above the whole occupied stack.
+    static final int FIELD_GAP=54;
     static Pt fieldPort(Pt at, Collection<Box> taken) {
         double y=at.y();
         for(boolean moved=true;moved;){
             moved=false;
             for(var box:taken){
-                if(Math.abs(box.center().x()-at.x())>=box.radius()+10)continue;
+                if(Math.abs(box.center().x()-at.x())>=box.radius()+28)continue;
                 double top=box.center().y()-box.top();
-                if(y>top-12&&y<box.center().y()+box.bottom()+12){
-                    y=top-17;
+                if(y>top-FIELD_GAP&&y<box.center().y()+box.bottom()+26){
+                    y=top-FIELD_GAP;
                     moved=true;
                 }
             }
@@ -167,14 +168,20 @@ final class DigitalClearance {
     }
 
     // A connection going off this sheet must end before the next symbol.
-    Pt stub(Pt at,int direction) {
+    Pt stub(Pt at,Side side) {
         double length=18;
         for(var box:frames){
-            if(at.x()<=box.left||at.x()>=box.right)continue;
-            double gap=direction>0?box.top-at.y():at.y()-box.bottom;
+            double gap;
+            if(side.horizontal()){
+                if(at.y()<=box.top||at.y()>=box.bottom)continue;
+                gap=side.dx>0?box.left-at.x():at.x()-box.right;
+            }else{
+                if(at.x()<=box.left||at.x()>=box.right)continue;
+                gap=side.dy>0?box.top-at.y():at.y()-box.bottom;
+            }
             if(gap>0)length=Math.min(length,gap);
         }
-        return at.add(0,length*direction);
+        return side.step(at,length);
     }
 
     // Find the next parallel run with room for its whole length.
@@ -197,10 +204,15 @@ final class DigitalClearance {
     // Local connections have no station edge. Try one clear column first.
     // If the horizontal legs are blocked, try one clear row between the two
     // terminal stacks rather than walking around each intervening button.
-    List<Pt> local(Pt start,Pt end) {
-        var a=start.add(0,3.5);
-        var b=end.add(0,-3.5);
-        if(a.y()<=b.y()){
+    List<Pt> local(Pt start,Side out,Pt end,Side in) {
+        var a=out.step(start,Math.min(12,start.dist(stub(start,out))));
+        var b=in.step(end,Math.min(12,end.dist(stub(end,in))));
+        if(out.horizontal()&&out.dx==-in.dx&&(b.x()-a.x())*out.dx>=0){
+            double x=(a.x()+b.x())*.5;
+            var l=new Pt(x,a.y());var r=new Pt(x,b.y());
+            if(horizontal(a,l)&&clear(l,r)&&horizontal(r,b))return List.of(start,l,r,end);
+        }
+        if(!out.horizontal()&&out.dy==-in.dy&&(b.y()-a.y())*out.dy>=0){
             double y=(a.y()+b.y())*.5;
             var l=new Pt(a.x(),y);var r=new Pt(b.x(),y);
             if(clear(a,l)&&horizontal(l,r)&&clear(r,b))return List.of(start,l,r,end);
@@ -250,7 +262,7 @@ final class DigitalClearance {
 
     // The approach to a pin and oblique legs may still meet another symbol.
     // Replace only the clipped portion, keeping the rest on its original rail.
-    List<Pt> clear(List<Pt> path) {
+    List<Pt> clear(List<Pt> path,boolean guided) {
         for(var box:frames){
             for(int i=1;i<path.size();i++){
                 var a=path.get(i-1);var b=path.get(i);
@@ -270,6 +282,8 @@ final class DigitalClearance {
                 path=result;
             }
         }
-        return straighten(path);
+        // A reserved lane is part of the drawing. A shortcut between the two tails
+        // could silently move this wire into a different bundle's running lane.
+        return guided ? path : straighten(path);
     }
 }

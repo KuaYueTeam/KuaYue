@@ -74,6 +74,17 @@ public final class Td5Renderer {
         return net.minecraft.util.FastColor.ARGB32.lerp(fractions.get(id), src, dest);
     }
 
+    // The dashed half-cell guides otherwise submit one quad every 5 mm across every row,
+    // even for cells far outside the editor window. Bounds are in panel millimetres.
+    private int gridLeft, gridTop, gridRight = Integer.MAX_VALUE, gridBottom = Integer.MAX_VALUE;
+
+    void gridViewport(double left, double top, double right, double bottom) {
+        gridLeft = Math.max(0, (int) left / 5 * 5);
+        gridRight = (int) Math.ceil(right);
+        gridTop = Math.max(0, (int) top / HEIGHT * HEIGHT);
+        gridBottom = (int) Math.ceil(bottom);
+    }
+
     private static final int K = 8;
     private static final int INK = 0xff242123;
 
@@ -350,8 +361,9 @@ public final class Td5Renderer {
             for (int x = 0; x <= w; x += WIDTH) rect(x - .25, 0, .5, h, 0xbb027588);
             for (int y = 0; y <= h; y += HEIGHT) {
                 rect(0, y - .25, w, .5, 0xbb027588);
-                if (y < h)
-                    for (int x = 0; x < w; x += 5) rect(x, y + HEIGHT * .5, 2, .38, 0x88027588);
+                if (y < h && y >= gridTop && y <= gridBottom && pixels >= .2f)
+                    for (int x = gridLeft; x < Math.min(w, gridRight); x += 5)
+                        rect(x, y + HEIGHT * .5, 2, .38, 0x88027588);
             }
         }
         if (anchor != null) disk(anchor.x() * WIDTH, anchor.y() * HEIGHT, 3, 0xffffc73d);
