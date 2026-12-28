@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import java.util.*;
 import java.util.function.Function;
 
@@ -8,7 +9,7 @@ import java.util.function.Function;
 final class DigitalLeads {
     record Box(Pt center,double radius,double top,double bottom){}
     record Pair(String from,String to){}
-    record Path(Pair pair,List<CircuitSignals.Link> links,List<Pt> points){
+    record Path(Pair pair,List<CircuitSignals.Link> links,Map<Page,List<CircuitSignals.Link>> sources,List<Pt> points){
         boolean touches(String id){return !id.isEmpty()&&(pair.from.equals(id)||pair.to.equals(id));}
         Pt start(){return points.getFirst();}
         Pt end(){return points.getLast();}
@@ -30,36 +31,56 @@ final class DigitalLeads {
             var members=groups.computeIfAbsent(pair,k->new ArrayList<>());
             if(members.isEmpty()){
                 incoming.computeIfAbsent(to,k->new ArrayList<>()).add(from);
-                outgoing.computeIfAbsent(from,k->new ArrayList<>()).add(to);
             }
             members.add(link);
         }
         var order=Comparator.<String>comparingDouble(k->boxes.containsKey(k)?boxes.get(k).center.x():Double.POSITIVE_INFINITY)
                 .thenComparingDouble(k->boxes.containsKey(k)?boxes.get(k).center.y():0).thenComparing(k->k);
         incoming.values().forEach(list->list.sort(order));
-        outgoing.values().forEach(list->list.sort(order));
-        var lanes = new HashMap<Integer, BitSet>();
-        record Run(RailGuide.Route route, int lane) {}
-        var runs = new HashMap<Pair, Run>();
-        int last = 0;
+        var feeds = new LinkedHashMap<Set<Page>, List<Pair>>();
+        var sources = new HashMap<Pair,Map<Page,List<CircuitSignals.Link>>>();
         var pairs = new ArrayList<>(groups.keySet());
         pairs.sort(Comparator.comparing(Pair::from, order).thenComparing(Pair::to, order));
         for (var pair : pairs) {
-            if (!boxes.containsKey(pair.from) || !boxes.containsKey(pair.to)) continue;
-            var route = guide.path(pair.from, pair.to);
-            if (route.points().isEmpty()) continue;
+            var readers = new LinkedHashMap<Page,List<CircuitSignals.Link>>();
+            for (var link : groups.get(pair)) readers.computeIfAbsent(link.from(), k -> new ArrayList<>()).add(link);
+            readers.replaceAll((k,v) -> List.copyOf(v));
+            sources.put(pair,Collections.unmodifiableMap(readers));
+            feeds.computeIfAbsent(readers.keySet(), k -> new ArrayList<>()).add(pair);
+        }
+        // Only identical outputs can share a departure. Keep every receiving
+        // page, even if a signal fans out again inside the receiving symbol.
+        var lanes = new HashMap<Integer, BitSet>();
+        record Run(RailGuide.Route route, int lane) {}
+        var runs = new HashMap<Pair, Run>();
+        var pinOwner = new HashMap<Pair,String>();
+        int last = 0;
+        for (var feed : feeds.values()) {
+            var first = feed.getFirst();
+            outgoing.computeIfAbsent(first.from,k->new ArrayList<>()).add(first.to);
+            var edges = new HashSet<Integer>();
+            for (var pair : feed) {
+                pinOwner.put(pair, first.to);
+                if (boxes.containsKey(pair.from) && boxes.containsKey(pair.to))
+                    edges.addAll(guide.path(pair.from, pair.to).edges());
+            }
+            if (edges.isEmpty()) continue;
             var used = new BitSet();
-            for (int edge : route.edges()) used.or(lanes.computeIfAbsent(edge, k -> new BitSet()));
+            for (int edge : edges) used.or(lanes.computeIfAbsent(edge, k -> new BitSet()));
             int lane = used.nextClearBit(0);
-            for (int edge : route.edges()) lanes.get(edge).set(lane);
+            for (int edge : edges) lanes.get(edge).set(lane);
             last = Math.max(last, lane);
-            runs.put(pair, new Run(route, lane));
+            for (var pair : feed) {
+                if (!boxes.containsKey(pair.from) || !boxes.containsKey(pair.to)) continue;
+                var route = guide.path(pair.from,pair.to);
+                if (!route.points().isEmpty()) runs.put(pair,new Run(route,lane));
+            }
         }
         // A busy throat must not push the outermost line onto the next track.
         // The pitch is shared so that a lane remains continuous through forks.
         double pitch = Math.min(4, 24. / Math.max(1, last));
         groups.forEach((pair,links)->{
-            var start=pin(pair.from,outgoing.get(pair.from),pair.to,true);
+            var start=pin(pair.from,outgoing.get(pair.from),pinOwner.get(pair),true);
             var end=pin(pair.to,incoming.get(pair.to),pair.from,false);
             List<Pt> line;
             if(start==null)line=List.of(end.add(0,-18),end);
@@ -69,7 +90,7 @@ final class DigitalLeads {
                 if (run == null) line = connect(start, end, boxes.get(pair.to));
                 else line = along(run.route(), run.lane() * pitch, boxes.get(pair.from), start, boxes.get(pair.to), end);
             }
-            paths.add(new Path(pair,List.copyOf(links),line));
+            paths.add(new Path(pair,List.copyOf(links),sources.get(pair),line));
         });
     }
     boolean visible(String id){return boxes.containsKey(id);}
@@ -125,15 +146,30 @@ final class DigitalLeads {
         return List.of(start,new Pt(start.x(),y1),new Pt(x,y1),new Pt(x,y2),new Pt(end.x(),y2),end);
     }
 
+    // A shared stroke represents all the taps on that run. Once the mouse
+    // moves onto a branch, only that branch should be selected.
+    List<Path> at(Pt pos,double radius){
+        var closest=near(pos,radius);
+        if(closest==null)return List.of();
+        var result=new ArrayList<Path>();
+        for(var path:paths){
+            if(!path.start().equals(closest.start())||!path.sources.keySet().equals(closest.sources.keySet()))continue;
+            if(path==closest||Math.abs(distance(path,pos)-distance(closest,pos))<.00001)result.add(path);
+        }
+        return result;
+    }
+    private static double distance(Path path,Pt pos){
+        double d=Double.POSITIVE_INFINITY;
+        var pts=path.points;
+        for(int i=1;i<pts.size();i++)d=Math.min(d,pos.distanceToSegment(pts.get(i-1),pts.get(i)));
+        return d;
+    }
+
     Path near(Pt pos,double radius){
         Path found=null;
         for(var path:paths){
-            var pts=path.points;
-            for(int i=1;i<pts.size();i++){
-                var a=pts.get(i-1);var b=pts.get(i);
-                double d=pos.distanceToSegment(a,b);
-                if(d<radius){radius=d;found=path;}
-            }
+            double d=distance(path,pos);
+            if(d<radius){radius=d;found=path;}
         }
         return found;
     }

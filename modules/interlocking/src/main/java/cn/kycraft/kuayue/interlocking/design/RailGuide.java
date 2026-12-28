@@ -153,44 +153,130 @@ final class RailGuide {
         var end = line.getLast();
         double sign = end.x() == start.x() ? Math.signum(end.y() - start.y()) : Math.signum(end.x() - start.x());
         if (sign == 0) sign = 1;
-        Pt prev=null;
+        var normals=sections(line);
         for(int i=0;i<line.size();i++){
-            var p=line.get(i);
-            Pt next=prev;
-            if(i+1<line.size()){
-                var q=line.get(i+1);
-                double k=sign/Math.max(.00001,p.dist(q));
-                next=new Pt((p.y()-q.y())*k,(q.x()-p.x())*k);
-            }
-            if(prev==null)prev=next;
-            double divisor = 1 + prev.x() * next.x() + prev.y() * next.y();
-            if (divisor < .5) {
-                // Across a sharp fork, bevel the corner instead of bending both arms.
-                append(result, p.add(prev.x() * amount, prev.y() * amount));
-                append(result, p.add(next.x() * amount, next.y() * amount));
-            } else {
-                double scale = amount / divisor;
-                result.add(p.add((prev.x()+next.x())*scale,(prev.y()+next.y())*scale));
-            }
-            prev=next;
+            var n=normals.get(i);
+            result.add(line.get(i).add(n.x()*amount*sign,n.y()*amount*sign));
         }
         return result;
     }
 
-    static List<Pt> route(List<Pt> guide,CircuitLeads.Pin first,CircuitLeads.Pin second){
-        Pt a=first.at(),b=second.at();
-        if(guide.size()<2||Math.abs(a.y()-b.y())<.0001&&guide.size()==2
-                &&Math.abs(guide.getFirst().y()-guide.getLast().y())<.0001)return List.of(a,b);
-        double length=0;
-        for(int i=1;i<guide.size();i++)length+=guide.get(i-1).dist(guide.get(i));
-        if(length<1)return List.of(a,b);
-        double from=Math.min(.32,(a.add(0,-first.offset()).dist(guide.getFirst())+16)/length);
-        double to=Math.min(.32,(b.add(0,-second.offset()).dist(guide.getLast())+16)/length);
-        var center=section(guide,from,1-to);
-        var result=new ArrayList<Pt>();
-        append(result,a);
-        for(var point:offset(center,first.offset()))append(result,point);
-        append(result,b);
+    // The two faces of a ribbon must meet on the same section at every corner.
+    // Keep one normal per vertex, including the inside of a very sharp return.
+    static List<Pt> sections(List<Pt> line) {
+        if (line.size()<2) return List.of();
+        var result = new ArrayList<Pt>(line.size());
+        Pt prev = null;
+        for (int i = 0; i < line.size(); i++) {
+            var p = line.get(i);
+            Pt next = prev;
+            if (i + 1 < line.size()) {
+                var q = line.get(i + 1);
+                double length = Math.max(.00001, p.dist(q));
+                next = new Pt((p.y() - q.y()) / length, (q.x() - p.x()) / length);
+            }
+            if (prev == null) prev = next;
+            double divisor = Math.max(.25, 1 + prev.x() * next.x() + prev.y() * next.y());
+            result.add(new Pt((prev.x() + next.x()) / divisor, (prev.y() + next.y()) / divisor));
+            prev = next;
+        }
         return result;
+    }
+
+    static List<Pt> route(List<Pt> guide, CircuitLeads.Pin first, CircuitLeads.Pin second) {
+        var start = first.at();
+        var end = second.at();
+        if (guide.size() < 2) return List.of(start, end);
+        // Fit the bundle once. A strand follows its own parallel through the
+        // bend, right up to the horizontal entry into the terminal bank.
+        var a = start.add(0, -first.offset());
+        var b = end.add(0, -second.offset());
+        var center = fit(guide, a, first.right() ? 1 : -1, b, second.right() ? 1 : -1);
+        if (center.size() < 3) return List.of(start, end);
+        if (first.offset() == 0 && second.offset() == 0) return center;
+        var normals = sections(center);
+        var path = new ArrayList<Pt>();
+        path.add(start);
+        double amount = first.right() ? first.offset() : -first.offset();
+        for (int i = 1; i < center.size() - 1; i++) {
+            var n = normals.get(i);
+            append(path, center.get(i).add(amount * n.x(), amount * n.y()));
+        }
+        append(path, end);
+        return path;
+    }
+
+    // Leave space for the outermost conductor and the socket marker.
+    private static final double LEAD = 22;
+    private static final double RETURN_PITCH = 36;
+
+    private static List<Pt> fit(List<Pt> guide, Pt a, int left, Pt b, int right) {
+        if (guide.size() == 2 && Math.abs(a.y()-b.y()) < .001) return List.of(a,b);
+        // Orient a single knee from the horizontal track towards the diverging leg.
+        if (guide.size() == 3) {
+            if (Math.abs(guide.get(0).y() - guide.get(1).y()) < .001) {
+                var knee = knee(guide,a,left,b,right);
+                if (knee != null) return knee;
+            } else if (Math.abs(guide.get(1).y() - guide.get(2).y()) < .001) {
+                var knee = knee(guide.reversed(),b,right,a,left);
+                if (knee != null) return knee.reversed();
+            }
+        }
+        // Clip in the direction of each socket, not by a radius around the
+        // survey vertex. A steep leg may still be behind the socket at that radius.
+        var path = new ArrayList<Pt>();
+        append(path,a);
+        var p = departure(guide,a,left);
+        var q = departure(guide.reversed(),b,right);
+        if (guide.size() == 2 && p.dist(guide.getFirst()) + q.dist(guide.getLast()) >= guide.getFirst().dist(guide.getLast()))
+            return List.of(a,b);
+        append(path,p);
+        for (int i=1; i<guide.size()-1; i++) append(path,guide.get(i));
+        append(path,q);
+        append(path,b);
+        return path;
+    }
+
+    private static Pt departure(List<Pt> guide, Pt pin, int sign) {
+        var p = guide.getFirst();
+        var q = guide.get(1);
+        double dx = q.x() - p.x();
+        if (Math.abs(dx) < .001) return pin.add(sign*LEAD,0);
+        double t = (pin.x() + sign*2*LEAD - p.x()) / dx;
+        if (t <= 0 || t >= 1) return pin.add(sign*LEAD,0);
+        return p.mix(q,t);
+    }
+
+    private static List<Pt> knee(List<Pt> guide, Pt a, int left, Pt b, int right) {
+        var corner = guide.get(1);
+        var last = guide.getLast();
+        double dy = last.y() - corner.y();
+        if (Math.abs(dy) < .001) return null;
+        // On a scissors crossover the transposed arms come back on the same
+        // track. Keep the two returns clear of each other and of the through run.
+        boolean turn = left == right;
+        double lift = turn ? Math.copySign(left > 0 ? 2*RETURN_PITCH : RETURN_PITCH, dy) : 0;
+        var tip = b.add(right*LEAD,0);
+        double y = a.y() + lift;
+        var joint = new Pt(tip.x() + (y - tip.y()) * (last.x()-corner.x()) / dy, y);
+        if ((joint.x()-a.x())*left < Math.abs(lift)+LEAD || (joint.x()-tip.x())*right < 12) return null;
+        var path = new ArrayList<Pt>();
+        append(path,a);
+        if (turn) {
+            append(path,a.add(left*LEAD,0));
+            var shoulder=a.add(left*(LEAD+Math.abs(lift)),lift);
+            append(path,shoulder);
+            // Cut back both arms of a returning corner. Its theoretical apex
+            // lies in the stack of symbols at the other turnout.
+            double length=joint.dist(tip);
+            double clearance=53+LEAD+left*(joint.x()-corner.x());
+            double cut=Math.max(LEAD,clearance*length/Math.abs(tip.x()-joint.x()));
+            cut=Math.min(cut,.45*Math.min(length,shoulder.dist(joint)));
+            append(path,joint.add(-left*cut,0));
+            append(path,joint.mix(tip,cut/length));
+        } else append(path,joint);
+        append(path,tip);
+        append(path,b);
+        return path;
     }
 }

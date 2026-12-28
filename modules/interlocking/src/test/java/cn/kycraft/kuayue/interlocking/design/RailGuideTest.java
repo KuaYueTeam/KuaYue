@@ -67,6 +67,60 @@ class RailGuideTest {
         return new CircuitSignals.Link(new Page(a, "@proof"), receiving, receiving, 1);
     }
 
+    @Test void steepDivergingRunLeavesTheJackAndSharesACrossSectionAtEveryBend() {
+        var rail=List.of(new Pt(0,0),new Pt(628,-1011),new Pt(975,-1011));
+        var branch=new CircuitLeads.Pin(new Pt(53,-34),true,0,0);
+        var far=new CircuitLeads.Pin(new Pt(862,-1011),false,0,0);
+        var center=RailGuide.route(rail,branch,far);
+        assertEquals(center.reversed(),RailGuide.route(rail.reversed(),far,branch));
+        assertEquals(4,center.size());
+        assertEquals(branch.at().y(),center.get(1).y(),.0001);
+        var normals=RailGuide.sections(center);
+        for(int i=1;i<center.size();i++){
+            var a=center.get(i-1);var b=center.get(i);
+            assertTrue(b.x()>a.x());
+            for(var n:List.of(normals.get(i-1),normals.get(i))){
+                double distance=((b.x()-a.x())*n.y()-(b.y()-a.y())*n.x())/a.dist(b);
+                assertEquals(1,distance,.0001);
+            }
+        }
+    }
+
+    @Test void crossoverReturnClearsTheOtherTurnoutAndItsButtons() {
+        var rail=List.of(new Pt(1000,0),new Pt(0,0),new Pt(420,420));
+        var branch=new CircuitLeads.Pin(new Pt(947,34),false,0,0);
+        var joint=new CircuitLeads.Pin(new Pt(367,420),false,0,0);
+        var run=RailGuide.route(rail,branch,joint);
+        assertEquals(run.reversed(),RailGuide.route(rail.reversed(),joint,branch));
+        // Leave the half-width of the box and at least half a bundle beyond it.
+        assertTrue(run.stream().allMatch(pt->pt.x()>53+15),run::toString);
+        assertTrue(run.stream().anyMatch(pt->pt.x()<130),run::toString);
+        assertEquals(34,run.get(1).y());
+        assertEquals(420,run.get(run.size()-2).y());
+    }
+
+    @Test void repeatedReadsShareOneOutputAndRemainSelectableBeyondTheSplit() {
+        add("a","A","B",new Pt(0,0),new Pt(300,0));
+        add("b","B","C",new Pt(300,0),new Pt(600,0));
+        var boxes=new HashMap<String,DigitalLeads.Box>();
+        int x=0;
+        for(var id:List.of("A","B","C")){
+            boxes.put(id,new DigitalLeads.Box(new Pt(x,0),53,18,18));
+            x+=300;
+        }
+        var ab=link("A","B");
+        var other=new Page("B","#lamp");
+        var second=new CircuitSignals.Link(ab.from(),other,other,2);
+        var ac=link("A","C");
+        var drawing=new DigitalLeads(List.of(ab,second,ac),boxes,id->id,new RailGuide(rails,plan,seats));
+        var first=drawing.paths.getFirst();
+        assertEquals(Map.of(ab.from(),List.of(ab,second)),first.sources());
+        assertEquals(first.start(),drawing.paths.getLast().start());
+        assertEquals(2,drawing.at(new Pt(150,-32),1).size());
+        assertEquals(List.of(ac),drawing.at(new Pt(450,-32),1).getFirst().links());
+        assertEquals(List.of(first),drawing.at(new Pt(300,-25),1));
+    }
+
     @Test void busyThroatStaysInOneBandAndEveryLeadCanBeTraced() {
         add("leg", "X", "Y", new Pt(0,0), new Pt(400,0));
         var links = new ArrayList<CircuitSignals.Link>();

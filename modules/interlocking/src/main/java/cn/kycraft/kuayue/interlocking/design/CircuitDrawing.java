@@ -16,7 +16,7 @@ final class CircuitDrawing extends DraftSurface {
     final Map<String,Pt> positions=new LinkedHashMap<>();
     private CircuitLeads leads;
     private DigitalLeads digital;
-    private DigitalLeads.Pair selectedPair;
+    private final Set<DigitalLeads.Pair> selectedPairs=new LinkedHashSet<>();
     private CircuitSignals signals;
     private InterlockingProject signalSource;
     private CircuitLeads.Level unfolded;
@@ -40,7 +40,7 @@ final class CircuitDrawing extends DraftSurface {
     CircuitDrawing(InterlockingWorkbench ui){super(ui,Sheet.CIRCUIT);}
     private void root(){
         if(!parents.isEmpty())restore(parents.getLast());
-        parents.clear();visits.clear();scope="";detail=null;cancel();wire=null;selectedPair=null;expanded=null;unfolded=null;
+        parents.clear();visits.clear();scope="";detail=null;cancel();wire=null;selectedPairs.clear();expanded=null;unfolded=null;
     }
     @Override void sync(boolean opening){
         if(opening){root();folded.clear();freeScopes.clear();stamp=null;}
@@ -101,7 +101,7 @@ final class CircuitDrawing extends DraftSurface {
             boxes.put(id,new DigitalLeads.Box(pt,radius,field?4:top(id),field?4:bottom(id)));
         });
         digital=new DigitalLeads(signals.links,boxes,this::representative,leads.guide);
-        if(selectedPair!=null&&digital.paths.stream().noneMatch(path->path.pair().equals(selectedPair)))selectedPair=null;
+        selectedPairs.removeIf(pair->digital.paths.stream().noneMatch(path->path.pair().equals(pair)));
         if(expanded!=null&&(!positions.containsKey(expanded.a().owner())||!positions.containsKey(expanded.b().owner())))expanded=null;
         unfolded=expanded==null?null:leads.expand(expanded);
         if(pending!=null&&!level().pins.containsKey(pending))pending=null;
@@ -341,10 +341,10 @@ final class CircuitDrawing extends DraftSurface {
         var hover=pointing()?socket(mouse()):null;
         var under=pointing()?hit(mouse()):"";
         var near=pointing()&&under.isEmpty()&&hover==null?cable(mouse()):null;
-        var over=pointing()&&under.isEmpty()&&hover==null&&near==null&&scale>=.15?digital.near(mouse(),2.5/scale):null;
+        var over=pointing()&&under.isEmpty()&&hover==null&&near==null&&scale>=.15?digital.at(mouse(),2.5/scale):List.<DigitalLeads.Path>of();
         var trace=new ArrayList<DigitalLeads.Path>();
         for(var path:digital.paths){
-            if(path==over||path.pair().equals(selectedPair)||path.touches(selected))trace.add(path);
+            if(over.contains(path)||selectedPairs.contains(path.pair())||path.touches(selected))trace.add(path);
             else paintDigital(path,false);
         }
         var hot=new ArrayList<CircuitLeads.Path>();
@@ -424,7 +424,8 @@ final class CircuitDrawing extends DraftSurface {
         }
         if(hover!=null&&scale>=.15)tag(new Pt(mx,my-12),jackName(hover),TEXT);
         else if(near!=null&&scale>=.15)tag(new Pt(mx,my-12),cableName(near.selection()),TEXT);
-        else if(over!=null)tag(new Pt(mx,my-12),pairName(over),TEXT);
+        else if(!over.isEmpty())tag(new Pt(mx,my-12),over.size()==1?pairName(over.getFirst()):
+                p.name(over.getFirst().pair().from())+" → "+over.size()+" 处",TEXT);
         else if(pointing()&&tool!=PLACE&&dragStart()==null&&scale<.85&&!under.isEmpty())tag(new Pt(mx,my-12),p.name(under),TEXT);
         if(tool==CHANGES)ui.changes.overlay(this,positions);
         else if(pointing()&&!ui.testing())preview();
@@ -437,15 +438,15 @@ final class CircuitDrawing extends DraftSurface {
     }
     private String pairName(DigitalLeads.Path path){
         var pair=path.pair();
-        return project().name(pair.from())+" → "+project().name(pair.to())+"  "+path.links().size();
+        return project().name(pair.from())+" → "+project().name(pair.to())+"  "+path.sources().size();
     }
     private void paintDigital(DigitalLeads.Path path,boolean hot){
         var pts=path.points();
-        int color=hot?GOLD:scale<.12?0x23367692:0x865e819e;
+        int color=hot?GOLD:scale<.12?0xff233344:0xff3d5369;
         for(int i=1;i<pts.size();i++){
             var a=screen(pts.get(i-1));var b=screen(pts.get(i));
             if(a.dist(b)<.1)continue;
-            if(hot&&path.links().size()>1)line(a,b,4,0x44ffbe50);
+            if(hot&&path.sources().size()>1)line(a,b,4,0x44ffbe50);
             line(a,b,hot?2:1,color);
         }
     }
@@ -453,21 +454,33 @@ final class CircuitDrawing extends DraftSurface {
         return switch(band%3){case 0->0xff8ccced;case 1->0xff64ccac;default->0xffbbabeb;};
     }
     private void paintLead(CircuitLeads.Path path,boolean hot){
-        var pts=path.vertices();
-        var color=hot?GOLD:tint(path.band());
-        boolean single=path.a().single();
-        for(int i=1;i<pts.size();i++){
-            var a=screen(pts.get(i-1));var b=screen(pts.get(i));
-            if(a.dist(b)<.01)continue;
-            if(single||path.cable().fields().size()==1)line(a,b,hot?2:1,color);
-            else{
-                int w=Math.clamp((int)Math.round(scale*path.cable().fields().size()*1.35),2,36);
-                line(a,b,w,color&0xffffff|(hot?0xaf000000:0x78000000));
-                if(w<4)continue;
-                var normal=new Pt((b.y()-a.y())/a.dist(b),(a.x()-b.x())/a.dist(b));
-                for(double offset:new double[]{-w*.5,w*.5})
-                    line(a.add(normal.x()*offset,normal.y()*offset),b.add(normal.x()*offset,normal.y()*offset),1,color);
+        int color=hot?GOLD:tint(path.band());
+        boolean single=path.a().single()||path.cable().fields().size()==1;
+        int w=single?(hot?2:1):Math.clamp((int)Math.round(scale*path.cable().fields().size()*1.35),2,36);
+        int fill=single?color:color&0xffffff|(hot?0xaf000000:0x78000000);
+        strip(path,0,w*.5,fill);
+        if(w>=4){
+            strip(path,-w*.5,.5,color);
+            strip(path,w*.5,.5,color);
+        }
+    }
+    // Both adjacent quads use the same pair of vertices. Separate rotated
+    // rectangles would overlap on one edge and leave a notch on the other.
+    private void strip(CircuitLeads.Path path,double offset,double half,int color){
+        var pose=g.pose().last().pose();
+        var vertices=g.bufferSource().getBuffer(net.minecraft.client.renderer.RenderType.gui());
+        Pt prevL=null,prevR=null;
+        for(int i=0;i<path.vertices().size();i++){
+            var p=screen(path.vertices().get(i));var n=path.normals().get(i);
+            var l=p.add(n.x()*(offset-half),n.y()*(offset-half));
+            var r=p.add(n.x()*(offset+half),n.y()*(offset+half));
+            if(prevL!=null){
+                vertices.addVertex(pose,(float)prevL.x(),(float)prevL.y(),0).setColor(color);
+                vertices.addVertex(pose,(float)prevR.x(),(float)prevR.y(),0).setColor(color);
+                vertices.addVertex(pose,(float)r.x(),(float)r.y(),0).setColor(color);
+                vertices.addVertex(pose,(float)l.x(),(float)l.y(),0).setColor(color);
             }
+            prevL=l;prevR=r;
         }
     }
     private Anchor snap(Pt at,String moving){
@@ -513,7 +526,7 @@ final class CircuitDrawing extends DraftSurface {
                 ui.edit(q->InputCircuit.connect(q,from,pin),()->{
                     source=null;
                     selected="";
-                    selectedPair=new DigitalLeads.Pair(from.owner(),id);
+                    selectedPairs.clear();selectedPairs.add(new DigitalLeads.Pair(from.owner(),id));
                     ui.refresh();
                 });
             }
@@ -542,11 +555,11 @@ final class CircuitDrawing extends DraftSurface {
         var id=hit(at);
         if(tool==CONNECT&&pending==null&&connectDigital(id))return;
         var path=id.isEmpty()?cable(at):null;
-        var signal=path==null&&id.isEmpty()&&scale>=.15?digital.near(at,2.5/scale):null;
-        selectedPair=null;
-        if(signal!=null){
-            selected="";wire=null;selectedPair=signal.pair();
-            if(twice&&signal.links().size()==1)visit(signal.links().getFirst());
+        var signals=path==null&&id.isEmpty()&&scale>=.15?digital.at(at,2.5/scale):List.<DigitalLeads.Path>of();
+        selectedPairs.clear();
+        if(!signals.isEmpty()){
+            selected="";wire=null;signals.forEach(signal->selectedPairs.add(signal.pair()));
+            if(twice&&signals.size()==1&&signals.getFirst().links().size()==1)visit(signals.getFirst().links().getFirst());
             ui.refresh();
         }else if(path!=null){
             selected="";wire=path.selection();
@@ -585,7 +598,7 @@ final class CircuitDrawing extends DraftSurface {
     }
     @Override void pickObject(String id){
         if(detail!=null&&!detail.owner.equals(id))back();
-        wire=null;selectedPair=null;super.pickObject(id);
+        wire=null;selectedPairs.clear();super.pickObject(id);
     }
     static CircuitBoard.Point position(Pt pt){return new CircuitBoard.Point((int)Math.round(pt.x()),(int)Math.round(pt.y()));}
     @Override boolean dragging(Pt at){return tool==PLACE&&detail==null||tool==SELECT&&!ui.testing()&&(detail!=null?detail.draggable(at):movable.contains(hit(at)));}
@@ -616,7 +629,7 @@ final class CircuitDrawing extends DraftSurface {
     }
     @Override void delete(){
         if(detail!=null){detail.delete();return;}
-        if(selectedPair!=null)return;
+        if(!selectedPairs.isEmpty())return;
         if(wire!=null){
             var c=wire;
             ui.edit(q->disconnect(q,c));return;
@@ -648,10 +661,18 @@ final class CircuitDrawing extends DraftSurface {
     }
     @Override void inspect(WorkbenchList out){
         if(detail!=null){detail.inspect(out);return;}
-        if(selectedPair!=null){
-            for(var path:digital.paths)if(path.pair().equals(selectedPair)){
+        if(!selectedPairs.isEmpty()){
+            for(var path:digital.paths)if(selectedPairs.contains(path.pair())){
                 out.heading(pairName(path));
-                for(var link:path.links())out.add(field(link.from())+" → "+field(link.to()),()->visit(link));
+                path.sources().forEach((source,uses)->{
+                    if(uses.size()==1){
+                        var link=uses.getFirst();
+                        out.add(field(source)+" → "+field(link.to()),()->visit(link));
+                    }else{
+                        out.note(field(source),TEXT);
+                        for(var link:uses)out.add("→ "+field(link.to()),()->visit(link));
+                    }
+                });
             }
             return;
         }

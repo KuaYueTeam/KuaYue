@@ -34,7 +34,7 @@ final class CircuitLeads {
         }
     }
     record Pin(Pt at,boolean right,int band,double offset) {}
-    record Path(Cable cable,Jack a,Jack b,List<Pt> vertices,int band) {
+    record Path(Cable cable,Jack a,Jack b,List<Pt> vertices,List<Pt> normals,int band) {
         boolean touches(Jack jack){return a.equals(jack)||b.equals(jack);}
         boolean matches(Cable selection){
             return selection!=null&&cable.sameEnds(selection)
@@ -84,7 +84,8 @@ final class CircuitLeads {
             var start=pins.get(a);var end=pins.get(b);
             if(start==null||end==null)return null;
             var track=guide==null?List.<Pt>of():guide.between(cable.a().owner(),cable.b().owner());
-            return new Path(cable,a,b,RailGuide.route(track,start,end),start.band);
+            var line=RailGuide.route(track,start,end);
+            return new Path(cable,a,b,line,RailGuide.sections(line),start.band);
         }
     }
     final Level bundles=new Level(),singles=new Level();
@@ -118,7 +119,9 @@ final class CircuitLeads {
         for(var c:cables){
             var a=positions.get(c.a().owner());var b=positions.get(c.b().owner());
             if(a==null||b==null)continue;
-            peers.putIfAbsent(c.a(),b);peers.putIfAbsent(c.b(),a);
+            var track = guide == null ? List.<Pt>of() : guide.between(c.a().owner(),c.b().owner());
+            peers.putIfAbsent(c.a(), departure(track,a,b));
+            peers.putIfAbsent(c.b(), departure(track.reversed(),b,a));
         }
         positions.forEach((id,at)->{
             var board=model.board(id);
@@ -126,10 +129,36 @@ final class CircuitLeads {
             banks.put(id,bank);
             if(board!=null&&board.needsBus())place(id,at,board,bank);
         });
+        // In a return both jacks face the same way. Reverse the displayed
+        // row at the turning end so that individual strands never cross.
+        var returning=new HashSet<Socket>();
+        for(var c:cables){
+            var a=bundles.pins.get(new Jack(c.a(),c.circuit(),""));
+            var b=bundles.pins.get(new Jack(c.b(),c.circuit(),""));
+            if(guide==null||a==null||b==null||a.right()!=b.right())continue;
+            var track=guide.between(c.a().owner(),c.b().owner());
+            if(track.size()!=3)continue;
+            returning.add(Math.abs(track.getFirst().y()-track.get(1).y())<.001?c.b():c.a());
+        }
+        singles.pins.replaceAll((jack,pin)->{
+            if(!returning.contains(jack.socket()))return pin;
+            var mid=bundles.pins.get(new Jack(jack.socket(),jack.circuit(),""));
+            double delta=2*(mid.offset()-pin.offset());
+            return new Pin(pin.at().add(0,delta),pin.right(),pin.band(),pin.offset()+delta);
+        });
         for(var c:cables){
             bundles.join(c,"");
             for(String f:c.fields())singles.join(c,f);
         }
+    }
+
+    // On a returning leg the far box can be on the opposite side of the
+    // actual first edge. Face that edge, keeping the through row nearest centre.
+    private static Pt departure(List<Pt> track, Pt at, Pt peer) {
+        if (track.size() < 2) return peer;
+        double dx = track.get(1).x() - track.getFirst().x();
+        if (dx * (peer.x() - at.x()) >= 0) return peer;
+        return new Pt(at.x() + dx, peer.y());
     }
 
     private void place(String id,Pt at,CircuitBoard board,Bank shape){

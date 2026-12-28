@@ -499,6 +499,19 @@ class WorkbenchTest {
         var cables=connections(after);
         var guide=new RailGuide(arranged,after.plan);
         var leads=new CircuitLeads(after.bus,arranged.positions,cables,arranged);
+        for(var level:List.of(leads.bundles,leads.singles))for(var path:level.paths){
+            var pts=path.vertices();
+            var start=level.pins.get(path.a());var end=level.pins.get(path.b());
+            assertEquals(start.at(),pts.getFirst());
+            assertEquals(end.at(),pts.getLast());
+            assertTrue((pts.get(1).x()-start.at().x())*(start.right()?1:-1)>0,path::toString);
+            assertTrue((pts.get(pts.size()-2).x()-end.at().x())*(end.right()?1:-1)>0,path::toString);
+            if(start.right()==end.right()&&path.a().single()){
+                assertEquals(-start.offset(),end.offset(),.0001,path::toString);
+                assertEquals(start.at().y(),pts.get(1).y(),.0001);
+                assertEquals(end.at().y(),pts.get(pts.size()-2).y(),.0001);
+            }
+        }
         int sloping=0;
         for(var path:leads.bundles.paths){
             var cable=path.cable();
