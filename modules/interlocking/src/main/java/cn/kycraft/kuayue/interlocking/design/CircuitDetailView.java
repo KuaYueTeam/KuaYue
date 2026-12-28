@@ -22,6 +22,7 @@ final class CircuitDetailView {
     private RelayPaneView pane;
     private int selectedOutput;
     private final Map<Integer,Pt> nodes=new LinkedHashMap<>();
+    private final Map<Integer,Integer> directions=new HashMap<>();
     private final Map<Integer,Pt> outputs=new LinkedHashMap<>();
     record Input(int node,int index){}
     private final Map<Input,Pt> inputs=new LinkedHashMap<>();
@@ -80,7 +81,7 @@ final class CircuitDetailView {
             }
         }else{
             int scroll=pane==null?0:pane.scroll;
-            pane=new RelayPaneView(view,boardCircuit,terminals,this::shortName);
+            pane=new RelayPaneView(view,boardCircuit,terminals,this::shortName,owner,circuit);
             pane.scroll=scroll;
         }
         return true;
@@ -154,14 +155,21 @@ final class CircuitDetailView {
             double pitch=Math.max(1,width-132.)/count;
             outputs.put(boundary.get(i),new Pt(74+pitch*(i%columns+.5),16+18*(i/columns)));
         }
+        var axis=new HashMap<Integer,Double>();
+        nodes.forEach((id,at)->axis.put(id,at.y()));
+        for(int id:boundary)axis.put(id,Double.NEGATIVE_INFINITY);
+        var facing=new GateFacing(graph,axis);
+        directions.clear();
         for(var n:graph.nodes){
             if(n.op==Op.READ)continue;
-            var center=nodes.get(n.id);
+            int direction=facing.direction(n,1);
+            directions.put(n.id,direction);
+            var center=view.screen(nodes.get(n.id));
             for(int i=0;i<n.sources.size();i++)
-                inputs.put(new Input(n.id,i),view.screen(center.add((i-(n.sources.size()-1)*.5)*16,-17)));
+                inputs.put(new Input(n.id,i),center.add((i-(n.sources.size()-1)*.5)*socketPitch(),-halfHeight()*direction));
             if(!n.op.sink()){
                 var ids=new ArrayList<Integer>();ids.add(n.id);ids.addAll(n.extra.keySet());
-                for(int i=0;i<ids.size();i++)outputs.put(ids.get(i),view.screen(center.add((i-(ids.size()-1)*.5)*16,17)));
+                for(int i=0;i<ids.size();i++)outputs.put(ids.get(i),center.add((i-(ids.size()-1)*.5)*socketPitch(),halfHeight()*direction));
             }
         }
         route();
@@ -185,47 +193,42 @@ final class CircuitDetailView {
         camera=null;
         return true;
     }
+    private RelayLeads leads;
     private void arrangeEnds(){
         pane.arrange(outputs,inputs);
         boardCircuit.points.forEach((k,pt)->points.put(k,view.screen(pane.project(pt.x(),pt.y()))));
-        var board=p().bus.board(owner);
-        for(var joint:terminals.joints.values()){
-            var ends=joint.ends().stream().map(t->board.terminals.get(t).name()).toList();
-            String text=String.join("·",ends);
-            if(!joint.right())text=joint.field()+" "+text;
-            labels.put(joint.point(),text);
-            points.put(joint.point(),new Pt(joint.right()?width-49:74,pane.y(pane.rows.rows.get(joint.point()))));
-        }
+        pane.terminals(p().bus.board(owner),terminals,points);
+        for(var joint:terminals.joints.values())labels.put(joint.point(),joint.field());
+        pane.local(points,outputs,inputs);
     }
     private void route(){
         routes.clear();controls.clear();
         var router=new OrthogonalWires();
         if(pane!=null){
+            leads=new RelayLeads();
             for(var w:terminals.visible){
                 var run=router.route(point(w.a()),point(w.b()),true,terminals.point(w.a()));
                 if(run==null)continue;
                 routes.put(w,run);
                 if(w.contact()){
-                    pane.contacts.put(w,run.middle());
-                    router.avoid(run.middle(),10,Math.min(4,pane.pitch()*.32));
+                    var at=pane.contactPosition(w,run);
+                    pane.contacts.put(w,at);
+                    router.avoid(at,5,Math.min(4,pane.pitch()*.32));
                 }
             }
-            for(var w:terminals.visible)if(w.contact()&&routes.containsKey(w)&&!pane.signals.reference(w.control())){
-                var end=routes.get(w).middle().add(0,-3);
-                controls.put(w,router.route(outputs.get(w.control()),end,false,w.control()));
-            }
+            pane.avoidGates(router);
+            pane.contacts.forEach((w,at)->{
+                var end=at.add(0,-2);
+                if(pane.flow.inline.contains(w.control()))
+                    controls.put(w,pane.inlineLink(router,w.control(),outputs.get(w.control()),end,0));
+                else leads.add(w.control(),end);
+            });
             for(var f:boardCircuit.feeds){
                 var at=point(f.point());
                 if(at==null)continue;
-                var start=outputs.get(f.source());
-                if(pane.signals.reference(f.source())){
-                    // Keep the actual feed into the net, reference only its digital input.
-                    int sign=at.x()<width*.5?1:-1;
-                    int r=fontWidth(pane.signals.titles.get(f.source()))/2;
-                    pane.feeds.put(f,at.add(sign*(r+12),0));
-                    start=at.add(sign*10,0);
-                }
-                routes.put(f,router.route(start,at,false,f.source()));
+                if(pane.flow.inline.contains(f.source()))
+                    routes.put(f,pane.inlineLink(router,f.source(),outputs.get(f.source()),at,0));
+                else leads.add(f.source(),at);
             }
         }
         var logic=new OrthogonalWires();
@@ -233,13 +236,27 @@ final class CircuitDetailView {
             pane.gates.forEach((id,pos)->logic.avoid(pos,pane.radii.get(id),7));
             pane.reads.forEach((id,pos)->logic.avoid(pos,pane.radii.get(id)-3,5));
         }else for(var n:graph.nodes)if(n.op!=Op.READ)
-            logic.avoid(view.screen(nodes.get(n.id)),radius(n)*view.scale,17*view.scale);
+            logic.avoid(view.screen(nodes.get(n.id)),radius(n),halfHeight());
         inputs.forEach((in,at)->{
             int src=graph.get(in.node).sources.get(in.index);
-            if(src!=0)routes.put(in,pane==null?logic.route(outputs.get(src),at,false,src)
-                    :pane.logicLink(logic,src,outputs.get(src),at));
+            if(src==0)return;
+            if(pane!=null&&pane.flow.inline.contains(in.node)){
+                if(pane.flow.inline.contains(src))routes.put(in,pane.inlineLink(router,src,outputs.get(src),at,in.node));
+                else leads.add(src,at);
+            }else if(pane!=null)routes.put(in,pane.logicLink(logic,src,outputs.get(src),at,in.node));
+            else if(outputs.containsKey(src)){
+                var from=outputs.get(src);
+                var start=from.add(0,6*directions.getOrDefault(src,1));
+                var end=at.add(0,-6*directions.get(in.node));
+                routes.put(in,logic.link(from,start,end,at,false,src));
+            }
         });
+        if(pane!=null){
+            routes.values().forEach(leads::avoid);
+            leads.route(outputs,pane.exits,pane.pitch());
+        }
     }
+
     private void draw(OrthogonalWires.Run run,int color,boolean active){
         if(run==null)return;
         var pts=run.points();
@@ -263,19 +280,25 @@ final class CircuitDetailView {
         }
         return found;
     }
-    private int radius(Node n){return Math.max(40,Math.max(n.sources.size(),n.extra.size()+1)*8+4);}
+    private double socketPitch(){return Math.max(10,16*view.scale);}
+    private double halfHeight(){return Math.max(10,17*view.scale);}
+    private double radius(Node n){
+        double label=Math.max(20,Math.min(48,fontWidth(name(n))*.5+4));
+        return Math.max(Math.max(label,40*view.scale),Math.max(n.sources.size(),n.extra.size()+1)*socketPitch()*.5+4);
+    }
     private int hit(Pt pos){
         if(pane!=null)return pane.gateAt(view.screen(pos));
+        pos=view.screen(pos);
         for(var n:graph.nodes){
             if(n.op==Op.READ)continue;
-            var c=nodes.get(n.id);
-            if(Math.abs(pos.x()-c.x())<=radius(n)&&Math.abs(pos.y()-c.y())<=17)return n.id;
+            var c=view.screen(nodes.get(n.id));
+            if(Math.abs(pos.x()-c.x())<=radius(n)&&Math.abs(pos.y()-c.y())<=halfHeight())return n.id;
         }
         return 0;
     }
     private Wire lineAt(Pt pos){
         if(pane!=null){
-            if(pos.y()<pane.top)return null;
+            if(pos.y()<pane.top+pane.strip)return null;
             var onContact=pane.contactAt(pos);
             if(onContact!=null)return onContact;
         }
@@ -306,80 +329,138 @@ final class CircuitDetailView {
     }
     private Integer outputAt(Pt pos){
         if(pane!=null){
-            if(pos.y()>=pane.top)return null;
             var pin=pane.readAt(pos);
             if(pin!=null)return pin;
+            if(pos.y()>=pane.top){
+                var out=near(outputs,pos);
+                return out!=null&&pane.flow.inline.contains(out)?out:null;
+            }
         }
         return near(outputs,pos);
     }
     private String pointAt(Pt pos){
-        return pane!=null&&pos.y()<pane.top?null:near(points,pos);
+        if(pane!=null){
+            if(pos.y()<pane.top+pane.strip)return null;
+            var common=pane.joinedAt(pos,points);
+            if(common!=null)return common;
+        }
+        return near(points,pos);
+    }
+    private boolean local(int id){return pane!=null&&pane.flow.inline.contains(id);}
+    private void drop(){
+        for(var path:leads.paths)draw(path.run(),0xff4e99b9,false);
+        leads.junctions.forEach((id,list)->list.forEach(p->view.dot(p,1,BLUE)));
+    }
+    private void output(Pt at,boolean horizontal,int sign,int color){
+        int x=(int)Math.round(at.x()),y=(int)Math.round(at.y());
+        for(int i=0;i<=5;i++){
+            int d=(i-2)*sign,r=(5-i)*3/5;
+            if(horizontal)view.g.fill(x+d,y-r,x+d+1,y+r+1,color);
+            else view.g.fill(x-r,y+d,x+r+1,y+d+1,color);
+        }
+    }
+    private void arrow(Pt at,int sign,int color){
+        for(int dy:new int[]{-3,3})view.line(at.add(sign*4,dy),at,1,color);
     }
     private void electricDrawing(int focus){
         pane.lanes();
+        pane.upper();
+        pane.labels();
+        drop();
         for(var w:terminals.visible)draw(routes.get(w),RAIL,w.equals(wire));
-        for(var f:pane.feeds.keySet())draw(routes.get(f),BLUE,f.source()==focus);
+        controls.forEach((w,run)->draw(run,BLUE,w.control()==focus||w.equals(wire)));
+        for(var f:boardCircuit.feeds){
+            var at=point(f.point());
+            if(at==null)continue;
+            boolean hot=f.source()==focus;
+            var run=routes.get(f);
+            if(run!=null){
+                draw(run,BLUE,hot);
+                var pts=run.points();
+                var prev=pts.get(pts.size()-2);
+                if(prev.y()==at.y())arrow(at.add(prev.x()>at.x()?4:-4,0),prev.x()>at.x()?1:-1,hot?GOLD:BLUE);
+            }else{
+                for(int dx:new int[]{-3,3})view.line(at.add(dx,-6),at.add(0,-2),1,hot?GOLD:BLUE);
+            }
+        }
         pane.contacts.forEach((w,at)->{
             boolean hot=w.control()==focus||w.equals(wire);
-            var id=w.control();
-            int color=hot?GOLD:graph.get(id)==null?RED:GREEN;
-            String ref=pane.signals.reference(id)?pane.signals.titles.get(id):graph.get(id)==null?"?":"";
-            int r=fontWidth(ref)/2;
-            if(pane.pitch()<7||point(w.a()).dist(point(w.b()))<2*r+20){
-                ref="";r=0;
-            }
-            var c=ref.isEmpty()?at:pane.symbol(w,at);
-            int x=(int)Math.round(c.x()),y=(int)Math.round(c.y());
+            int color=hot?GOLD:graph.get(w.control())==null?RED:GREEN;
+            int x=(int)Math.round(at.x()),y=(int)Math.round(at.y());
             view.g.fill(x-2,y-1,x+3,y+2,PAPER);
-            for(int dx:List.of(-3,3))view.line(c.add(dx,-3),c.add(dx,4),1,color);
-            if(w.inverted())view.line(c.add(-4,3),c.add(4,-3),1,color);
-            if(!ref.isEmpty())refText(c.add(r+8,0),ref,hot?GOLD:TEXT);
+            for(int dx:List.of(-3,3))view.line(at.add(dx,-3),at.add(dx,4),1,color);
+            if(w.inverted())view.line(at.add(-4,3),at.add(4,-3),1,color);
+            if(graph.get(w.control())==null)view.tag(at.add(11,0),"?",RED);
+            else view.dot(at.add(0,-3),1,hot?GOLD:BLUE);
         });
-        pane.feeds.forEach((f,at)->{
-            if(pane.pitch()>=7)refText(at,pane.signals.titles.get(f.source()),f.source()==focus?GOLD:BLUE);
+        pane.flow.taps.forEach((id,pin)->{
+            var at=point(pin);var out=outputs.get(id);
+            if(at==null||out==null)return;
+            int color=id==focus?GOLD:BLUE;
+            view.line(at,out,1,color);
         });
+        inputs.forEach((in,at)->{
+            if(!local(in.node))return;
+            int src=graph.get(in.node).sources.get(in.index);
+            draw(routes.get(in),BLUE,in.node==focus||src!=0&&src==focus);
+        });
+        if(focus>0)for(var path:leads.paths)if(path.id()==focus)draw(path.run(),BLUE,true);
+        pane.flow.taps.forEach((id,pin)->{
+            var out=outputs.get(id);
+            if(out!=null)output(out,true,point(pin).x()>out.x()?-1:1,id==focus?GOLD:GREEN);
+        });
+        pane.localNodes(focus);
+        inputs.forEach((in,at)->{if(local(in.node))view.dot(at,2,in.equals(input)?GOLD:BLUE);});
+        for(int id:pane.flow.gates.keySet())output(outputs.get(id),true,pane.directions.get(id),id==focus?GOLD:GREEN);
         points.forEach((id,at)->{
             var joint=terminals.joints.get(id);
             boolean active=id.equals(origin)||id.equals(junction);
             if(joint!=null){
-                int sign=joint.right()?1:-1;
-                String text=fitText(labels.get(id),joint.right()?39:35);
-                if(pane.pitch()>=7||active)view.text(at.add(sign*(8+fontWidth(text)*.5),0),text,active?GOLD:TEXT);
-                view.line(at,at.add(sign*5,0),1,RAIL);
+                pane.commonPin(id,at,active?GOLD:GREEN);
+                if(!joint.right()&&(pane.pitch()>=7||active)){
+                    String text=fitText(labels.get(id),Math.max(13,(int)at.x()-39));
+                    view.text(at.add(-8-fontWidth(text)*.5,0),text,active?GOLD:TEXT);
+                }
             }
             view.dot(at,active?3:joint!=null||pane.pitch()>15?2:1,active?GOLD:GREEN);
         });
     }
-    private void refText(Pt at,String title,int color){
-        int x=(int)at.x(),y=(int)Math.round(at.y()),r=fontWidth(title)/2+2;
-        view.g.fill(x-r,y-4,x+r,y+4,PAPER);
-        view.text(at,title,color);
+    private int wireFocus(Pt pos){
+        if(pane==null||pos.y()<pane.top+pane.strip)return 0;
+        var pin=pointAt(pos);
+        if(pin!=null){
+            for(var e:pane.flow.taps.entrySet())if(pin.equals(e.getValue()))return e.getKey();
+            for(var f:boardCircuit.feeds)if(pin.equals(terminals.point(f.point())))return f.source();
+        }
+        for(var f:boardCircuit.feeds){
+            var line=routes.get(f);
+            if(line!=null&&line.distance(pos)<3)return f.source();
+        }
+        for(var in:inputs.keySet())if(local(in.node)){
+            var line=routes.get(in);
+            if(line!=null&&line.distance(pos)<3)return graph.get(in.node).sources.get(in.index);
+        }
+        return leads.near(pos);
     }
     void paint(){
         arrange();
         var cursor=new Pt(view.mx,view.my);
         var nearOutput=view.pointing()?outputAt(cursor):null;
         int focus=nearOutput!=null?nearOutput:source!=0?source:selectedOutput!=0?selectedOutput:node;
-        Wire over=null;Feed feed=null;
+        Wire over=null;
+        int trace=0;
         if(pane!=null){
             if(view.pointing()){
                 over=pane.contactAt(cursor);
-                feed=pane.feedAt(cursor);
+                trace=wireFocus(cursor);
             }
             if(nearOutput==null&&source==0){
-                if(feed!=null)focus=feed.source();
-                else if(over!=null)focus=over.control();
-                else if(wire!=null&&wire.contact())focus=wire.control();
+                if(over!=null)focus=over.control();
                 else if(view.pointing()&&pane.gateAt(cursor)!=0)focus=pane.gateAt(cursor);
+                else if(trace>0)focus=trace;
+                else if(wire!=null&&wire.contact())focus=wire.control();
             }
             electricDrawing(focus);
-            pane.upper();
-            for(var e:controls.entrySet()){
-                var w=e.getKey();
-                draw(e.getValue(),BLUE,w.control()==focus||w.equals(wire));
-            }
-            for(var f:boardCircuit.feeds)if(!pane.feeds.containsKey(f))
-                draw(routes.get(f),BLUE,f.source()==focus);
         }
         if(pane!=null&&pane.top>0)view.context.enableScissor(0,0,width,pane.top);
         try{logicDrawing(focus);}finally{
@@ -390,17 +471,17 @@ final class CircuitDetailView {
         if(points.containsKey(origin))view.line(points.get(origin),cursor,1,GOLD);
         var nearPoint=pointAt(cursor);
         if(nearPoint!=null&&terminals.joints.containsKey(nearPoint)){
-            var here=terminals.joints.get(nearPoint);
-            hint(cursor,description(here));
+            hint(cursor,description(terminals.joints.get(nearPoint)));
             return;
         }
         var in=near(inputs,cursor);
-        if(in!=null&&(pane==null||cursor.y()<pane.top))hint(cursor,graph.get(in.node).label(in.index));
-        else if(nearOutput!=null||over!=null||feed!=null){
+        if(in!=null)hint(cursor,graph.get(in.node).label(in.index));
+        else if(nearOutput!=null||over!=null||trace>0){
             var n=graph.get(focus);
-            if(n!=null)hint(cursor,n.op==Op.READ?inputName(focus):pane==null?n.op.title:pane.signals.titles.get(focus));
+            if(n!=null)hint(cursor,n.op==Op.READ?inputName(focus):n.op.title);
         }else if(hit(view.mouse())!=0)hint(cursor,name(graph.get(hit(view.mouse()))));
     }
+
     private void hint(Pt cursor,String title){
         double r=fontWidth(title)*.5+5;
         if(pane!=null&&cursor.y()<pane.top&&pane.top>=46&&pane.readAt(cursor)!=null
@@ -419,6 +500,7 @@ final class CircuitDetailView {
     }
     private void logicDrawing(int focus){
         inputs.forEach((in,at)->{
+            if(local(in.node))return;
             int src=graph.get(in.node).sources.get(in.index);
             boolean active=src>0&&(in.node==focus||src==focus);
             draw(routes.get(in),RAIL,active);
@@ -429,11 +511,12 @@ final class CircuitDetailView {
         }else for(var n:graph.nodes){
             if(n.op==Op.READ)continue;
             var pos=view.screen(nodes.get(n.id));
-            view.box(pos,radius(n),17,name(n),n.op.sink()?GREEN:RAIL,node==n.id);
+            view.box(pos,radius(n)/view.scale,halfHeight()/view.scale,name(n),n.op.sink()?GREEN:RAIL,node==n.id);
         }
-        inputs.forEach((in,at)->view.dot(at,pane==null?3:2,in.equals(input)?GOLD:BLUE));
+        inputs.forEach((in,at)->{if(!local(in.node))view.dot(at,2,in.equals(input)?GOLD:BLUE);});
         int pitch=(width-132)/Math.max(1,boundary.size());
         for(int id:boundary){
+            if(local(id))continue;
             var at=outputs.get(id);
             var n=graph.get(id);var port=n.state(id);
             if(pane==null){
@@ -447,7 +530,12 @@ final class CircuitDetailView {
                 view.tag(pane==null?at.add(0,12):at.add(-8,0),value,GOLD);
             }
         }
-        outputs.forEach((id,at)->view.dot(at,pane!=null||graph.get(id).op==Op.READ?2:3,id==focus?GOLD:GREEN));
+        outputs.forEach((id,at)->{
+            if(local(id))return;
+            boolean side=pane!=null&&pane.reads.containsKey(id);
+            int sign=side?pane.readDirection(id):direction(id);
+            output(at,side,sign,id==focus?GOLD:GREEN);
+        });
     }
     private void normalize(LogicGraph graph){
         for(var n:graph.nodes){
@@ -483,11 +571,7 @@ final class CircuitDetailView {
         var pos=view.screen(at);
         arrange();
         var pin=pointAt(pos);var out=outputAt(pos);
-        var in=pane!=null&&pos.y()>=pane.top?null:near(inputs,pos);
-        if(pane!=null&&pos.y()>=pane.top){
-            var f=pane.feedAt(pos);
-            if(f!=null)pin=terminals.point(f.point());
-        }
+        var in=near(inputs,pos);
         var socket=pin;
         if(view.tool==PLACE){
             if(brush==null){
@@ -537,7 +621,7 @@ final class CircuitDetailView {
     void drag(Pt from,Pt to){
         int id=hit(from);
         if(id!=0&&pane!=null){
-            var newPos=pane.gatePosition(view.screen(to));
+            var newPos=local(id)?pane.unproject(to):pane.gatePosition(view.screen(to));
             modify(g->{var n=g.get(id);n.x=(int)newPos.x();n.y=(int)newPos.y();});
         }else if(id!=0)modify(g->{normalize(g);var n=g.get(id);n.x+=(int)(boardCircuit==null?to.y()-from.y():to.x()-from.x());
             n.y+=(int)(boardCircuit==null?to.x()-from.x():to.y()-from.y());});
@@ -545,6 +629,16 @@ final class CircuitDetailView {
             String k=pointAt(view.screen(from));
             if(k!=null&&!labels.containsKey(k))electric(c->c.points.put(k,CircuitDrawing.position(pane.unproject(to))));
         }
+    }
+    private int direction(int id){
+        return (pane==null?directions:pane.directions).getOrDefault(id,1);
+    }
+    void flip(){
+        int id=node;
+        var selected=graph.get(id);
+        if(selected==null||!selected.canFlip()||ui.testing())return;
+        int sign=direction(id);
+        modify(g->g.get(id).facing=-sign);
     }
     void delete(){
         int id=node;var in=input;var link=wire;var k=junction;
@@ -614,6 +708,11 @@ final class CircuitDetailView {
             out.add(n.conflict.label,()->ui.choose("同时动作",List.of(Conflict.values()),v->v.label,
                     v->modify(g->g.get(n.id).conflict=v)));
             delay(out,n,true);delay(out,n,false);
+        }
+        if(n.canFlip()){
+            var row=out.bar();
+            out.cell(row,"翻转  F",false,this::flip);
+            out.cell(row,"自动",n.facing==0,()->{if(n.facing!=0&&!ui.testing())modify(g->g.get(n.id).facing=0);});
         }
         if(n.op.gate())out.add("＋ 输入",()->modify(g->g.get(n.id).addInput()));
         for(int i=0;i<n.sources.size();i++){

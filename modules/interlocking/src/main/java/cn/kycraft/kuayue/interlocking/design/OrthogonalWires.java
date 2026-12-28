@@ -75,6 +75,17 @@ final class OrthogonalWires {
         if(!b.equals(path.getLast()))path.add(b);
         return path;
     }
+    /** Reserve the outward stubs so a backwards connection can turn
+     * around the symbol without running back through its socket. */
+    Run link(Pt from,Pt start,Pt end,Pt to,boolean horizontal,Object net){
+        if(from==null||to==null)return null;
+        var run=route(start,end,horizontal,net);
+        var points=new ArrayList<Pt>();
+        if(!from.equals(start))points.add(from);
+        if(run==null)points.add(start);else points.addAll(run.points());
+        if(!end.equals(to))points.add(to);
+        return points.size()<2?null:new Run(points);
+    }
     Run route(Pt a,Pt b,boolean horizontal,Object net){
         if(a==null||b==null||a.equals(b))return null;
         var best=List.<Pt>of();

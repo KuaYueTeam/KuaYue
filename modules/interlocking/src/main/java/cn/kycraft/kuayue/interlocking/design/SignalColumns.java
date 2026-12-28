@@ -14,6 +14,9 @@ final class SignalColumns {
     private final LogicGraph graph;
 
     SignalColumns(LogicGraph graph,List<List<Integer>> branches,IntFunction<String> readName){
+        this(graph,branches,readName,Set.of());
+    }
+    SignalColumns(LogicGraph graph,List<List<Integer>> branches,IntFunction<String> readName,Set<Integer> inline){
         this.graph=graph;
         var names=new HashMap<String,Integer>();
         for(var n:graph.nodes)if(!n.op.sink()){
@@ -23,9 +26,10 @@ final class SignalColumns {
             }else titles.put(n.id,switch(n.op){
                 case TRUE -> "1";
                 case FALSE -> "0";
-                default -> n.op.title+"·"+n.id;
+                default -> n.op.title;
             });
         }
+        assigned.addAll(inline);
         titles.values().forEach(v->names.merge(v,1,Integer::sum));
         titles.replaceAll((id,s)->names.get(s)>1?s+"·"+id:s);
         // Start in electrical reading order. Visit a shared source just once.
@@ -67,7 +71,8 @@ final class SignalColumns {
                 if(graph.get(source).op==Op.READ)inputs.add(source);
                 else waiting.add(source);
             }
-            if(!inputs.isEmpty())columns.add(List.copyOf(inputs));
+            // Distinct inputs on the same gate need separate outgoing lanes.
+            for(int input:inputs)columns.add(List.of(input));
             levels.put(id,1);
         }
     }

@@ -435,79 +435,55 @@ public final class Station6502 {
         return t;
     }
 
+    // Reverse the paired selection wires on the existing circuit. Rebuilding
+    // the merge gates left the original taps, feed points and gates on the sheet.
+    static void reverseSelection(CombinationTemplate t) {
+        var c = t.board.circuits.get("十五线");
+        var pairs = switch (t.id) {
+            case "DD" -> Map.of("01", "02", "03", "04");
+            case "SDZ1" -> Map.of("01", "02");
+            case "SDZ2" -> Map.of("03", "04");
+            default -> Map.<String, String>of();
+        };
+        if (pairs.isEmpty()) return;
+        var pins = new HashMap<String, String>();
+        var reads = new HashMap<String, String>();
+        for (var terminal : t.board.terminals.keySet()) {
+            for (var pair : pairs.entrySet()) {
+                var odd = CircuitBoard.pin(terminal, pair.getKey());
+                var even = CircuitBoard.pin(terminal, pair.getValue());
+                pins.put(odd, even);
+                pins.put(even, odd);
+                reads.put(CircuitBoard.tap("十五线", even), CircuitBoard.tap("十五线", odd));
+            }
+        }
+        c.wires.replaceAll(w -> new CircuitBoard.Wire(
+                pins.getOrDefault(w.a(), w.a()), pins.getOrDefault(w.b(), w.b()),
+                w.control(), w.inverted()));
+        c.feeds.replaceAll(f -> new CircuitBoard.Feed(
+                pins.getOrDefault(f.point(), f.point()), f.source()));
+        var graphs = new ArrayList<LogicGraph>();
+        graphs.add(c.logic);
+        if (t.id.equals("DD")) {
+            for (var name : List.of("self/@legB", "self/@legC"))
+                if (t.graphs.containsKey(name)) graphs.add(t.graphs.get(name));
+        }
+        for (var graph : graphs) {
+            for (var n : graph.nodes) {
+                if (n.op != LogicGraph.Op.READ || !SELF.equals(n.target)) continue;
+                n.port = reads.getOrDefault(n.port, n.port);
+                n.extra.replaceAll((id, port) -> reads.getOrDefault(port, port));
+            }
+        }
+        RelayRows.arrange(t.board);
+    }
+
     private CombinationTemplate adaptTurnout(
             CombinationTemplate source, boolean toeInner, boolean mainReverse) {
         if (!toeInner && !mainReverse) return source;
         var t = source.copy();
         t.uuid = key(t.uuid + (toeInner ? "/inner" : "") + (mainReverse ? "/rev" : ""));
-        if (toeInner) {
-            var c15 = t.board.circuits.get("十五线");
-            if (t.id.equals("DD")) {
-                c15.wires.removeIf(
-                        w ->
-                                w.a().endsWith(":01")
-                                        || w.a().endsWith(":02")
-                                        || w.a().endsWith(":03")
-                                        || w.a().endsWith(":04")
-                                        || w.b().endsWith(":01")
-                                        || w.b().endsWith(":02")
-                                        || w.b().endsWith(":03")
-                                        || w.b().endsWith(":04"));
-                c15.feeds.clear();
-                for (var num : List.of("02", "04")) {
-                    c15.wires.add(new CircuitBoard.Wire("A:" + num, "B:" + num, 0, false));
-                    c15.wires.add(new CircuitBoard.Wire("A:" + num, "C:" + num, 0, false));
-                }
-                for (int idx = 0; idx < 2; idx++) {
-                    String num = idx == 0 ? "01" : "03";
-                    String pid = c15.point(152, 90 + idx * 160);
-                    c15.wires.add(new CircuitBoard.Wire("A:" + num, pid, 0, false));
-                    var rb = c15.logic.add(LogicGraph.Op.READ, SELF, "%十五线:B:" + num, 0, 0);
-                    var rc = c15.logic.add(LogicGraph.Op.READ, SELF, "%十五线:C:" + num, 0, 0);
-                    var or = c15.logic.add(LogicGraph.Op.OR, "", "", 0, 0);
-                    c15.logic.wire(rb.id, or, 0);
-                    c15.logic.wire(rc.id, or, 1);
-                    c15.feeds.add(new CircuitBoard.Feed(pid, or.id));
-                }
-                for (var legName : List.of("self/@legB", "self/@legC")) {
-                    var lg = t.graphs.get(legName);
-                    if (lg == null) continue;
-                    for (var n : lg.nodes) {
-                        if (n.op != LogicGraph.Op.READ) continue;
-                        if (n.port.endsWith(":02"))
-                            n.port = n.port.substring(0, n.port.length() - 3) + ":01";
-                        else if (n.port.endsWith(":04"))
-                            n.port = n.port.substring(0, n.port.length() - 3) + ":03";
-                    }
-                }
-            } else if (t.id.equals("SDZ1") || t.id.equals("SDZ2")) {
-                String odd = t.id.equals("SDZ1") ? "01" : "03";
-                String even = t.id.equals("SDZ1") ? "02" : "04";
-                c15.wires.removeIf(
-                        w ->
-                                w.a().endsWith(":" + odd)
-                                        || w.a().endsWith(":" + even)
-                                        || w.b().endsWith(":" + odd)
-                                        || w.b().endsWith(":" + even));
-                c15.feeds.clear();
-                var fcjRead = c15.logic.add(LogicGraph.Op.READ, SELF, "@FCJContact", 0, 0);
-                var fcjNot = c15.logic.add(LogicGraph.Op.NOT, "", "", 0, 0);
-                c15.logic.wire(fcjRead.id, fcjNot, 0);
-                c15.wires.add(new CircuitBoard.Wire("A:" + even, "B:" + even, fcjNot.id, false));
-                c15.wires.add(new CircuitBoard.Wire("A:" + even, "C:" + even, 0, false));
-                String pid = c15.point(152, 90);
-                c15.wires.add(new CircuitBoard.Wire("A:" + odd, pid, 0, false));
-                var rc = c15.logic.add(LogicGraph.Op.READ, SELF, "%十五线:C:" + odd, 0, 0);
-                var rb = c15.logic.add(LogicGraph.Op.READ, SELF, "%十五线:B:" + odd, 0, 0);
-                var and = c15.logic.add(LogicGraph.Op.AND, "", "", 0, 0);
-                c15.logic.wire(rb.id, and, 0);
-                c15.logic.wire(fcjNot.id, and, 1);
-                var or = c15.logic.add(LogicGraph.Op.OR, "", "", 0, 0);
-                c15.logic.wire(rc.id, or, 0);
-                c15.logic.wire(and.id, or, 1);
-                c15.feeds.add(new CircuitBoard.Feed(pid, or.id));
-            }
-        }
+        if (toeInner) reverseSelection(t);
         if (mainReverse) {
             var cq = t.board.circuits.get("区段接点");
             cq.wires.removeIf(

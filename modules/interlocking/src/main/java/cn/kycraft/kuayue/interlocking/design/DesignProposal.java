@@ -84,7 +84,7 @@ final class DesignProposal {
     private static AuthoringCodec.GraphData signature(LogicGraph graph){
         var value=graph.copy();
         for(var node:value.nodes){
-            node.x=node.y=0;
+            node.x=node.y=0;node.facing=0;
             node.rows.replaceAll(r->new LogicGraph.Rule("",r.band(),r.code()));
         }
         return AuthoringCodec.GraphData.from(value);

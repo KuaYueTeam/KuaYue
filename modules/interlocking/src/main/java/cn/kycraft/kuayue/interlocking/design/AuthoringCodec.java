@@ -107,6 +107,7 @@ final class AuthoringCodec {
             List<String> also,
             int x,
             int y,
+            int facing,
             List<Integer> sources,
             List<LogicGraph.Rule> rows,
             List<String> bindings,
@@ -130,6 +131,7 @@ final class AuthoringCodec {
                     n.also,
                     n.x,
                     n.y,
+                    n.facing,
                     n.sources,
                     n.rows,
                     n.bindings,
@@ -143,6 +145,7 @@ final class AuthoringCodec {
         LogicGraph.Node toModel() {
             if (op == null) throw new IllegalArgumentException("节点 #" + id + " 使用未知运算");
             var n = new LogicGraph.Node(id, op, target, port, x, y);
+            n.facing = facing;
             n.range = range;
             n.combine = combine;
             n.outputType = outputType;

@@ -121,6 +121,7 @@ final class InterlockingWorkbench extends Editor {
                 case GLFW.GLFW_KEY_HOME -> ()->active.fit=true;
                 case GLFW.GLFW_KEY_DELETE -> active::delete;
                 case GLFW.GLFW_KEY_ENTER -> active::enter;
+                case GLFW.GLFW_KEY_F -> !testing()&&!e.isCtrlDown()&&active instanceof CircuitDrawing c?c::flip:null;
                 case GLFW.GLFW_KEY_S -> e.isCtrlDown()?()->disk.save(false):null;
                 case GLFW.GLFW_KEY_Z -> e.isCtrlDown()?()->history(e.isShiftDown()):null;
                 case GLFW.GLFW_KEY_Y -> e.isCtrlDown()?()->history(true):null;

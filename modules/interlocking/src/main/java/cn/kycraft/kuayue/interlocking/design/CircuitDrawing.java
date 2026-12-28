@@ -48,6 +48,7 @@ final class CircuitDrawing extends DraftSurface {
         if(t==CHANGES){root();rebuild();}
         super.choose(t);
     }
+    void flip(){if(detail!=null)detail.flip();}
     boolean inDetail(){return detail!=null;}
     @Override boolean scrollInside(double delta){return detail!=null&&detail.scroll(delta);}
     @Override void cancel(){super.cancel();pending=null;if(detail!=null)detail.cancel();}

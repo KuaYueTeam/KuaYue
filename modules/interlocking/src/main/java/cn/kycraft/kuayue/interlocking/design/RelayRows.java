@@ -65,7 +65,11 @@ final class RelayRows {
             int start=backwards&&other==null?WIDTH/2:0;
             int stop=!backwards&&other==null?WIDTH/2:WIDTH;
             int slots=interior.size()+(other!=null?1:0);
-            if(other==null&&interior.size()==1){
+            if(other!=null&&interior.size()==2&&chain.get(1).contact()){
+                // Leave the whole contact rail available under the input columns.
+                placements.put(interior.getFirst(),new Point(WIDTH/12,y));
+                placements.put(interior.getLast(),new Point(WIDTH-WIDTH/12,y));
+            }else if(other==null&&interior.size()==1){
                 int edge=backwards?WIDTH:0;
                 placements.put(interior.getFirst(),new Point((WIDTH/2+edge)/2,y));
             }else for(int i=0;i<interior.size();i++){

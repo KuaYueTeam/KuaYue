@@ -130,6 +130,9 @@ public final class LogicGraph {
 
         public final List<String> also = new ArrayList<>();
         public int x, y;
+        // Presentation only. Flipping a symbol never reverses its evaluation or socket order.
+        int facing;
+        boolean canFlip(){return op.gate()||op==Op.NOT;}
         public final List<Integer> sources = new ArrayList<>();
         public final List<Rule> rows = new ArrayList<>();
         public final List<String> bindings = new ArrayList<>();
@@ -208,6 +211,7 @@ public final class LogicGraph {
 
         Node copy() {
             var n = new Node(id, op, target, port, x, y);
+            n.facing = facing;
             n.range = range;
             n.combine = combine;
             n.outputType = outputType;
