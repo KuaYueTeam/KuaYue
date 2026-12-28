@@ -328,7 +328,7 @@ class CbiScreenAndInterfaceCabinetTest {
         var project = buildQinghe6502();
         var area = project.sheets.getFirst().id().toString();
 
-        // Pick X LA button and find the Op.BIND page feeding X's head (LXZ) and its paired @LAJ aux.
+        // Find the direct X LA connection feeding X's head (LXZ) and its paired @LAJ aux.
         String xLaKey =
                 project.panelElements.entrySet().stream()
                         .filter(e -> "X LA".equals(e.getValue().name()))
@@ -342,27 +342,20 @@ class CbiScreenAndInterfaceCabinetTest {
         for (var pg : project.pages()) {
             var inst = project.edits.instances.get(pg.owner());
             if (inst == null) continue;
-            String candidateOwner = null;
-            for (var child : inst.children().entrySet()) {
-                if (CombinationTemplate.binding(child.getKey()).equals(pg.member())) {
-                    candidateOwner = child.getValue().target();
-                    break;
-                }
-            }
-            if (candidateOwner == null) continue;
+            if (!pg.member().equals("#LA")) continue;
             var g = project.graph(pg);
             for (var n : g.nodes) {
                 if (n.op == Op.READ && xLaKey.equals(n.target) && "按下".equals(n.port)) {
                     targetPage = pg;
-                    headOwner = candidateOwner;
+                    headOwner = pg.owner();
                     readNodeId = n.id;
                     break;
                 }
             }
             if (targetPage != null) break;
         }
-        assertNotNull(targetPage, "Expected a binding page reading X LA");
-        assertNotNull(headOwner, "Expected targetPage to bind X's head combination");
+        assertNotNull(targetPage, "Expected the LA input reading X LA");
+        assertNotNull(headOwner, "Expected X's head combination");
         String foundLajOwner = null;
         if (allProjectPages.contains(new Page(headOwner, "@LAJ"))) {
             foundLajOwner = headOwner;
@@ -755,20 +748,10 @@ class CbiScreenAndInterfaceCabinetTest {
         var t1Sga = new SectionPort(area, t1, Role.SGA);
         String f1Id =
                 p.edits.instances.get(q1).children().get(roleKey(p, q1, "F")).target();
-        String zraKey =
-                p.combinations.drivers.getOrDefault(new Page(f1Id, "#ZRA"), List.of()).stream()
-                        .flatMap(
-                                pg -> {
-                                    var dg = p.graph(pg);
-                                    int slot = dg.output().bindings.indexOf("#ZRA");
-                                    if (slot < 0) return java.util.stream.Stream.empty();
-                                    int srcId = dg.output().sources.get(slot);
-                                    return dg.nodes.stream()
-                                            .filter(n -> n.id == srcId && n.op == Op.READ)
-                                            .map(n -> n.target);
-                                })
-                        .findFirst()
-                        .orElseThrow();
+        var zra = p.graph(new Page(f1Id, "#ZRA"));
+        var button = zra.get(zra.output().sources.getFirst());
+        assertEquals(Op.READ, button.op);
+        String zraKey = button.target;
         var zraPort =
                 plan.portBindings().stream()
                         .filter(b -> b.elementKey().equals(zraKey))

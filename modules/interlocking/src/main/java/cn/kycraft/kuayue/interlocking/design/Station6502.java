@@ -113,7 +113,7 @@ public final class Station6502 {
     private final Map<String, SignalLamps6502> lenses = new HashMap<>();
     private final List<StationWiring6502.Indication> indications = new ArrayList<>();
     private final Set<String> insideShunts = new LinkedHashSet<>();
-    private final Set<String> mainReversePoints = new LinkedHashSet<>();
+    private final Map<String, Way> mainRoutes = new LinkedHashMap<>();
     private final Map<String, String> shuntLights = new LinkedHashMap<>();
     private String current = "";
     private final Set<String> dual = new LinkedHashSet<>(), secondary = new LinkedHashSet<>();
@@ -479,23 +479,11 @@ public final class Station6502 {
     }
 
     private CombinationTemplate adaptTurnout(
-            CombinationTemplate source, boolean toeInner, boolean mainReverse) {
-        if (!toeInner && !mainReverse) return source;
+            CombinationTemplate source, boolean toeInner) {
+        if (!toeInner) return source;
         var t = source.copy();
-        t.uuid = key(t.uuid + (toeInner ? "/inner" : "") + (mainReverse ? "/rev" : ""));
-        if (toeInner) reverseSelection(t);
-        if (mainReverse) {
-            var cq = t.board.circuits.get("区段接点");
-            cq.wires.removeIf(
-                    w ->
-                            w.a().endsWith(":straight")
-                                    || w.a().endsWith(":directExit")
-                                    || w.b().endsWith(":straight")
-                                    || w.b().endsWith(":directExit"));
-            var rCtrl = cq.logic.add(LogicGraph.Op.READ, SELF, "@Rpos", 0, 0);
-            cq.wires.add(new CircuitBoard.Wire("A:straight", "C:straight", rCtrl.id, false));
-            cq.wires.add(new CircuitBoard.Wire("A:directExit", "C:directExit", rCtrl.id, false));
-        }
+        t.uuid = key(t.uuid + "/inner");
+        reverseSelection(t);
         return t;
     }
 
@@ -582,14 +570,14 @@ public final class Station6502 {
     private void enable(String owner, String name, String pin) {
         options.add(
                 () -> {
-                    var page = new InterlockingProject.Page(owner, binding(role(owner, name)));
-                    var g = p.graph(page);
+                    var target = p.edits.instances.get(owner).children().get(role(owner, name)).target();
+                    var page = new InterlockingProject.Page(target, "#" + pin);
+                    var g = p.graph(page).copy();
                     var out = g.output();
-                    int n = out.bindings.indexOf("#" + pin);
-                    var old = g.get(out.sources.get(n));
-                    require(old.op == LogicGraph.Op.FALSE, pin);
+                    var old = g.get(out.sources.getFirst());
+                    require(old != null && old.op == LogicGraph.Op.FALSE, pin);
                     g.remove(old);
-                    g.wire(g.add(LogicGraph.Op.TRUE, "", "", old.x, old.y).id, out, n);
+                    g.wire(g.add(LogicGraph.Op.TRUE, "", "", old.x, old.y).id, out, 0);
                     p.edits.graphs.put(page.id(), g);
                 });
     }
@@ -713,14 +701,7 @@ public final class Station6502 {
             candidates.stream()
                     .filter(w -> w.to().equals(far))
                     .min(Comparator.comparingInt(this::reverses))
-                    .ifPresent(
-                            mainWay ->
-                                    mainWay.points()
-                                            .forEach(
-                                                    (pt, pos) -> {
-                                                        if (!p.normal(pt).equals(pos))
-                                                            mainReversePoints.add(pt);
-                                                    }));
+                    .ifPresent(way -> mainRoutes.put(g, way));
         }
         inferDirections();
         current = "";
@@ -860,10 +841,9 @@ public final class Station6502 {
             var sz = zoneOf(k);
             String code = pairs.containsKey(k) ? "SDF" : "DD";
             boolean ddInner = code.equals("DD") && !isTowardOuter(sz, k, a.toe);
-            boolean ddMainRev = code.equals("DD") && mainReversePoints.contains(k);
             var tmpl =
                     code.equals("DD")
-                            ? adaptTurnout(library.get(code), ddInner, ddMainRev)
+                            ? adaptTurnout(library.get(code), ddInner)
                             : library.get(code);
             if (code.equals("DD")) tmpl = clearanceContacts(tmpl, k);
             String id =
@@ -903,10 +883,9 @@ public final class Station6502 {
                 var code = (u(peer) - u(target)) * (v(peer) - v(target)) < 0 ? "SDZ1" : "SDZ2";
                 var termA = swap.containsKey(k) ? a.normal : a.toe;
                 boolean toeInner = !isTowardOuter(sz, k, termA);
-                boolean mainRev = mainReversePoints.contains(target);
                 var owner =
                         box(
-                                clearanceContacts(adaptTurnout(library.get(code), toeInner, mainRev), target),
+                                clearanceContacts(adaptTurnout(library.get(code), toeInner), target),
                                 code,
                                 "SDZ " + point(k),
                                 "drive",
@@ -940,7 +919,8 @@ public final class Station6502 {
         return true;
     }
 
-    private void signals() {
+    private List<StationWiring6502.ButtonPair> signals() {
+        var checks = new ArrayList<StationWiring6502.ButtonPair>();
         var banks = new LinkedHashMap<String, List<String>>();
         for (var s : plan.of(Kind.SIGNAL)) {
             if (!currentArea.equals(deviceArea(s)) || plan.external.contains(s)) continue;
@@ -1007,15 +987,8 @@ public final class Station6502 {
                             && !(plan.directions.get(a).dot(plan.directions.get(b)) > 0
                                     && !singleShunt(a)
                                     && !singleShunt(b))) continue;
-                    box(
-                            "KEY_CHECK",
-                            "按钮互斥 " + gate(a) + " · " + gate(b),
-                            "first",
-                            head.get(a),
-                            "second",
-                            head.get(b),
-                            "F",
-                            f.get(zoneOf(a).id()));
+                    checks.add(new StationWiring6502.ButtonPair(
+                            f.get(zoneOf(a).id()), head.get(a), head.get(b)));
                 }
         for (var s : through.keySet()) {
             current = s;
@@ -1048,7 +1021,6 @@ public final class Station6502 {
             var light =
                     box("ENTRY_LIGHT", "进站点灯 " + gate(s), "signal", s, "LXZ", head.get(s), "YX", y);
             if (secondary.contains(s)) enable(light, "YX", "secondary");
-            if (stockLeftByF.getOrDefault(fId, false)) enable(y, "F", "stockLeft");
         }
         for (var s : stockByExit.keySet()) {
             current = s;
@@ -1088,6 +1060,7 @@ public final class Station6502 {
             if (halves.size() == 2)
                 for (int j = 0; j < 2; j++)
                     pair(aux.get(halves.get(j)), "opposite", aux.get(halves.get(1 - j)));
+        return checks;
     }
 
     static Map<String, Td5Layout.BlockKind> blockModes(InterlockingProject p, String area) {
@@ -1203,7 +1176,7 @@ public final class Station6502 {
             lenses.clear();
             indications.clear();
             insideShunts.clear();
-            mainReversePoints.clear();
+            mainRoutes.clear();
             shuntLights.clear();
             dual.clear();
             secondary.clear();
@@ -1232,9 +1205,6 @@ public final class Station6502 {
             edits.panels.put(panel.area(), panel);
             currentBus = p.bus.create(InterlockingPlan.key("6502/" + currentArea + "/assembly"), sheet.name());
             if (firstBus.isEmpty()) firstBus = currentBus;
-            edits.buses
-                    .get(currentBus)
-                    .bundle("区段接点", library.get("Q").board.circuits.get("区段接点").fields);
             for (var sz : currentZones) {
                 current = sz.id();
                 var pId = box("DY", "DY " + sz.name());
@@ -1246,8 +1216,11 @@ public final class Station6502 {
             }
             sections();
             blades();
-            signals();
+            var buttonPairs = signals();
             var blockUnits = blockUnits(modes);
+            for (var generated : List.of(edits.instances.keySet(), edits.groups.keySet(), edits.buses.keySet()))
+                for (var id : generated)
+                    if (!existing.contains(id)) edits.generatedAreas.put(id, currentArea);
             p.rebuild();
             current = "";
             options.forEach(Runnable::run);
@@ -1261,10 +1234,9 @@ public final class Station6502 {
                     insideShunts,
                     shuntLights,
                     blockUnits,
+                    mainRoutes,
+                    buttonPairs,
                     clearance);
-            for (var generated : List.of(edits.instances.keySet(), edits.groups.keySet(), edits.buses.keySet()))
-                for (var id : generated)
-                    if (!existing.contains(id)) edits.generatedAreas.put(id, currentArea);
         }
         if (!stationDocs.isEmpty()) p.rebuild();
     }

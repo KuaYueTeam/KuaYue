@@ -24,7 +24,10 @@ final class RelayPaneView {
     private int maxScroll;
     final Map<Integer,Integer> directions=new HashMap<>();
     private final Set<Integer> leftSockets=new HashSet<>();
-    int top;
+    final Set<Integer> lower=new HashSet<>();
+    final Map<Integer,CircuitSignals.Port> portTypes=new HashMap<>();
+    int top,bottom,lowerScroll;
+    private int lowerMax;
     RelayPaneView(CircuitDrawing view,Circuit c,TerminalJunctions terminals,IntFunction<String> names,String owner,String circuit){
         this.view=view;
         this.terminals=terminals;
@@ -32,11 +35,24 @@ final class RelayPaneView {
         rows=new RelayRows(c,terminals);
         flow=new RelayFlow(c,terminals,owner,circuit);
         signals=new SignalColumns(c.logic,rows.groups,names,flow.inline);
+        for(var column:signals.columns)for(int id:column){
+            var type=CircuitSignals.port(view.project(),owner,c.logic.get(id),id);
+            portTypes.put(id,type);
+            if(type==CircuitSignals.Port.RESULT||type==CircuitSignals.Port.STATE)lower.add(id);
+        }
+        for(int id:signals.levels.keySet()){
+            var sources=c.logic.get(id).sources.stream().filter(i->i!=0).toList();
+            if(!sources.isEmpty()&&sources.stream().allMatch(lower::contains))lower.add(id);
+        }
         leftCount=(int)terminals.joints.values().stream().filter(j->!j.right()).flatMap(j->j.ends().stream()).distinct().count();
         rightCount=(int)terminals.joints.values().stream().filter(TerminalJunctions.Joint::right).flatMap(j->j.ends().stream()).distinct().count();
     }
     boolean scroll(double delta){
-        if(view.my>=top)return false;
+        if(view.my>=bottom&&lowerMax>0){
+            lowerScroll=Math.clamp(lowerScroll-(int)Math.round(delta*14),0,lowerMax);
+            return true;
+        }
+        if(view.my>=top||maxScroll==0)return false;
         scroll=Math.clamp(scroll-(int)Math.round(delta*14),0,maxScroll);
         return true;
     }
@@ -46,26 +62,56 @@ final class RelayPaneView {
         reads.clear();gates.clear();radii.clear();exits.clear();contacts.clear();
         leftEdge=60+Math.max(0,leftCount-1)*24;
         rightEdge=view.width-18-Math.max(0,rightCount-1)*24;
+        top=arrangeBank(false);
+        bottom=view.height-arrangeBank(true);
+        reads.forEach((id,at)->outputs.put(id,at.add((leftSockets.contains(id)?-1:1)*(radii.get(id)-2),0)));
+        var axis=new HashMap<Integer,Double>();
+        reads.forEach((id,at)->axis.put(id,at.y()));
+        gates.forEach((id,at)->axis.put(id,at.y()));
+        var facing=new GateFacing(c.logic,axis);
+        gates.forEach((id,at)->{
+            var n=c.logic.get(id);
+            int sign=facing.direction(n,lower.contains(id)?-1:1);
+            directions.put(id,sign);
+            for(int i=0;i<n.sources.size();i++)inputs.put(new CircuitDetailView.Input(id,i),
+                    at.add((i-(n.sources.size()-1)*.5)*12,-7*sign));
+            outputs.put(id,at.add(0,7*sign));
+        });
+        // In a symbol, columns and rows are separate units. Changing the
+        // camera keeps mouse placement and drawing inverse to each other.
+        reads.forEach((id,at)->exits.put(id,outputs.get(id).add(leftSockets.contains(id)?-5:5,0)));
+        gates.forEach((id,at)->exits.put(id,(directions.get(id)>0)!=lower.contains(id)?outputs.get(id):at.add(radii.get(id)+5,directions.get(id)*12)));
+        strip=rows.height>0?13:0;
+        int available=Math.max(1,bottom-top-strip-5);
+        xScale=Math.max(1,rightEdge-leftEdge)/RelayRows.WIDTH;
+        yScale=rows.height==0?1:(double)available/rows.height;
+        offsetX=leftEdge-view.width*.5;
+        offsetY=top+strip+2-view.height*.5;
+    }
+
+    private int arrangeBank(boolean below){
+        var columns=signals.columns.stream().map(group->group.stream().filter(id->lower.contains(id)==below).toList())
+                .filter(column->!column.isEmpty()).toList();
         int margin=Math.max(0,(rightEdge-leftEdge)/13);
         int left=leftEdge+margin,right=Math.max(left+60,rightEdge-margin);
-        if(signals.columns.size()*58>right-left){left=36;right=Math.max(left+60,view.width-8);}
+        if(columns.size()*58>right-left){left=36;right=Math.max(left+60,view.width-8);}
         // Reserve the actual caption width for each column. One long name
         // must neither wrap every group nor be renamed only at one end.
-        int[] cells=new int[signals.columns.size()];
+        int[] cells=new int[columns.size()];
         for(int i=0;i<cells.length;i++){
-            int span=signals.columns.get(i).stream().mapToInt(id->fontWidth(signals.titles.get(id))).max().orElse(0);
+            int span=columns.get(i).stream().mapToInt(id->fontWidth(signals.titles.get(id))).max().orElse(0);
             cells[i]=Math.min(right-left,Math.max(44,span+25));
         }
         int y=0;
         for(int i=0;i<cells.length;){
             int end=i,total=0;
             while(end<cells.length&&total+cells[end]<=right-left)total+=cells[end++];
-            var band=signals.columns.subList(i,end);
+            var band=columns.subList(i,end);
             int depth=band.stream().mapToInt(List::size).max().orElse(1);
             double gap=(right-left-total)/(double)band.size();
             double cursor=left;
             for(int j=i;j<end;j++){
-                var column=signals.columns.get(j);
+                var column=columns.get(j);
                 double step=cells[j]+gap;
                 int x=(int)(cursor+step*.5);
                 cursor+=step;
@@ -82,6 +128,7 @@ final class RelayPaneView {
         int extent=y;
         for(var entry:signals.levels.entrySet()){
             int id=entry.getKey();
+            if(lower.contains(id)!=below)continue;
             var n=c.logic.get(id);
             int r=Math.max(18,Math.max(fontWidth(signals.titles.get(id))/2+5,n.sources.size()*6+2));
             var mean=n.sources.stream().map(s->reads.getOrDefault(s,gates.get(s))).filter(Objects::nonNull)
@@ -89,7 +136,7 @@ final class RelayPaneView {
             var at=new Pt(Math.max(left+r,Math.min(right-r,mean)),y+15+28*(entry.getValue()-1));
             if(n.x!=0||n.y!=0)at=new Pt(Math.max(left+r,Math.min(right-r,n.x)),Math.max(y+15,n.y));
             if(n.x==0&&n.y==0){
-                while(overlap(at,r)){
+                while(overlap(at,r,below)){
                     at=at.add(r*2+6,0);
                     if(at.x()+r>right)at=new Pt(left+r,at.y()+23);
                 }
@@ -98,35 +145,15 @@ final class RelayPaneView {
             gates.put(id,at);
             extent=Math.max(extent,(int)at.y()+13);
         }
-        top=Math.min(Math.max(28,view.height*2/5),extent)+(extent==0?0:2);
-        maxScroll=Math.max(0,extent+2-top);
-        scroll=Math.min(scroll,maxScroll);
-        reads.replaceAll((id,pt)->pt.add(0,-scroll));
-        gates.replaceAll((id,pt)->pt.add(0,-scroll));
-        reads.forEach((id,at)->outputs.put(id,at.add((leftSockets.contains(id)?-1:1)*(radii.get(id)-2),0)));
-        var axis=new HashMap<Integer,Double>();
-        reads.forEach((id,at)->axis.put(id,at.y()));
-        gates.forEach((id,at)->axis.put(id,at.y()));
-        var facing=new GateFacing(c.logic,axis);
-        gates.forEach((id,at)->{
-            var n=c.logic.get(id);
-            int sign=facing.direction(n,1);
-            directions.put(id,sign);
-            for(int i=0;i<n.sources.size();i++)inputs.put(new CircuitDetailView.Input(id,i),
-                    at.add((i-(n.sources.size()-1)*.5)*12,-7*sign));
-            outputs.put(id,at.add(0,7*sign));
-        });
-        // In a symbol, columns and rows are separate units. Changing the
-        // camera keeps mouse placement and drawing inverse to each other.
-        reads.forEach((id,at)->exits.put(id,outputs.get(id).add(leftSockets.contains(id)?-5:5,0)));
-        gates.forEach((id,at)->exits.put(id,directions.get(id)>0?outputs.get(id):at.add(radii.get(id)+5,-12)));
-        strip=rows.height>0?13:0;
-        int bottom=Math.max(1,view.height-top-strip-5);
-        xScale=Math.max(1,rightEdge-leftEdge)/RelayRows.WIDTH;
-        yScale=rows.height==0?1:(double)bottom/rows.height;
-        offsetX=leftEdge-view.width*.5;
-        offsetY=top+strip+2-view.height*.5;
+        int size=extent==0?0:Math.min(Math.max(20,view.height/3),extent+2);
+        int max=Math.max(0,extent+2-size);
+        if(below)lowerScroll=Math.min(lowerScroll,lowerMax=max);
+        else scroll=Math.min(scroll,maxScroll=max);
+        for(var map:List.of(reads,gates))map.replaceAll((id,pt)->lower.contains(id)!=below?pt:
+                below?new Pt(pt.x(),view.height-pt.y()+lowerScroll):pt.add(0,-scroll));
+        return size;
     }
+    boolean insideBoard(double y){return y>=top+strip&&y<bottom;}
 
     private final Map<Integer,Pt> localGates=new LinkedHashMap<>();
     final Map<Integer,Pt> exits=new LinkedHashMap<>();
@@ -230,7 +257,7 @@ final class RelayPaneView {
             for(int i=0;i<side.size();i++)inputs.put(new CircuitDetailView.Input(id,side.get(i)),
                     at.add(dx,(i-(side.size()-1)*.5)*step));
             for(int i=0;i<above.size();i++)inputs.put(new CircuitDetailView.Input(id,above.get(i)),
-                    at.add((i-(above.size()-1)*.5)*12,-6));
+                    at.add((i-(above.size()-1)*.5)*12,lower.contains(n.sources.get(above.get(i)))?7:-7));
         });
     }
     private double freeColumn(double x,double y,int radius){
@@ -272,8 +299,8 @@ final class RelayPaneView {
     }
 
 
-    private boolean overlap(Pt at,int r){
-        for(var e:gates.entrySet())if(Math.abs(at.y()-e.getValue().y())<22
+    private boolean overlap(Pt at,int r,boolean below){
+        for(var e:gates.entrySet())if(lower.contains(e.getKey())==below&&Math.abs(at.y()-e.getValue().y())<22
                 &&Math.abs(at.x()-e.getValue().x())<r+radii.get(e.getKey())+5)return true;
         return false;
     }
@@ -293,13 +320,13 @@ final class RelayPaneView {
         var end=to.add(0,-4*directions.get(target));
         return router.link(from,start,end,to,false,id);
     }
-    Pt gatePosition(Pt pos){return pos.add(0,scroll);}
+    Pt gatePosition(Pt pos,boolean below){return below?new Pt(pos.x(),view.height-pos.y()+lowerScroll):pos.add(0,scroll);}
     Pt project(double x,double y){return new Pt(offsetX+x*xScale,offsetY+y*yScale);}
     Pt unproject(Pt at){return new Pt((at.x()-offsetX)/xScale,(at.y()-offsetY)/yScale);}
     double pitch(){return yScale*RelayRows.STEP*view.scale;}
     double y(int row){return view.screen(project(0,row)).y();}
     int gateAt(Pt pos){
-        if(pos.y()>=top){
+        if(pos.y()>=top&&pos.y()<bottom){
             for(var e:localGates.entrySet())if(inside(pos,e.getValue(),radii.get(e.getKey()),7))return e.getKey();
             return 0;
         }
@@ -307,7 +334,7 @@ final class RelayPaneView {
         return 0;
     }
     Integer readAt(Pt pos){
-        if(pos.y()>=top)return null;
+        if(pos.y()>=top&&pos.y()<bottom)return null;
         for(var e:reads.entrySet())if(inside(pos,e.getValue(),radii.get(e.getKey()),6))return e.getKey();
         return null;
     }
@@ -315,7 +342,7 @@ final class RelayPaneView {
         return Math.abs(pos.x()-center.x())<=rx&&Math.abs(pos.y()-center.y())<=ry;
     }
     Wire contactAt(Pt pos){
-        if(pos.y()<top+strip)return null;
+        if(!insideBoard(pos.y()))return null;
         for(var e:contacts.entrySet())if(inside(pos,e.getValue(),6,(int)Math.clamp(pitch()*.48,2,5)))return e.getKey();
         return null;
     }
@@ -330,6 +357,15 @@ final class RelayPaneView {
     void upper(){
         view.g.fill(0,0,view.width,top,0xff101721);
         if(top>0)view.g.fill(0,top-1,view.width,top,0xff445368);
+        if(bottom<view.height){
+            view.g.fill(0,bottom,view.width,view.height,0xff101721);
+            view.g.fill(0,bottom,view.width,bottom+1,0xff445368);
+            if(lowerMax>0){
+                int h=view.height-bottom;
+                int end=view.height-lowerScroll*h/(h+lowerMax);
+                view.g.fill(view.width-3,end-h*h/(h+lowerMax),view.width-1,end,RAIL);
+            }
+        }
         if(maxScroll>0){
             int start=scroll*top/(top+maxScroll);
             view.g.fill(view.width-3,start,view.width-1,start+top*top/(top+maxScroll),RAIL);

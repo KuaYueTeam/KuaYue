@@ -19,6 +19,36 @@ class WorkbenchTest {
         return p;
     }
 
+    @Test void directWiresRemainInputsAndCombineAtTheActualDestination() throws Exception {
+        var p = station();
+        String a = p.addGroup(Kind.COMBINATION, "甲"), b = p.addGroup(Kind.COMBINATION, "乙");
+        var high = p.create(a, "on", "接通", false);
+        var low = p.create(a, "off", "断开", false);
+        for (var from : List.of(high, low)) {
+            var g = new LogicGraph();
+            var contact = g.add(from.equals(high) ? LogicGraph.Op.TRUE : LogicGraph.Op.FALSE, "", "", 0, 0);
+            g.wire(contact.id, g.add(LogicGraph.Op.RESULT, from.owner(), from.member(), 220, 0), 0);
+            p.edits.graphs.put(from.id(), g);
+        }
+        for (boolean all : List.of(true, false)) {
+            var pin = p.combinations.input(b, all ? "both" : "either", all ? "串联" : "并联", all, false);
+            InputCircuit.connect(p, high, pin);
+            p.normalize();
+            assertThrows(IllegalArgumentException.class, () -> InputCircuit.connect(p, high, pin));
+            assertEquals(LogicGraph.Value.ON, new DesignTrial().current(p, pin));
+            InputCircuit.connect(p, low, pin);
+            p.normalize();
+            var saved = DesignFiles.decode(DesignFiles.encodeProject(p));
+            assertEquals(ObjectSchema.Access.INPUT, saved.schema(b).members().get(pin.member()).access());
+            assertFalse(InputCircuit.outputs(saved, b).contains(pin.member()));
+            assertEquals(LogicGraph.Value.of(!all), new DesignTrial().current(saved, pin));
+            var leads = new CircuitSignals(saved).links.stream().filter(l -> l.to().equals(pin)).toList();
+            assertEquals(2, leads.size());
+            assertTrue(leads.stream().allMatch(l -> l.drawing().equals(pin)));
+            assertTrue(saved.combinations.canEdit(pin));
+        }
+    }
+
     @Test void stationHasNoChangeTool(){
         assertFalse(DraftTool.Sheet.STATION.tools.contains(DraftTool.CHANGES));
         assertTrue(DraftTool.Sheet.CIRCUIT.tools.contains(DraftTool.CHANGES));
@@ -487,7 +517,16 @@ class WorkbenchTest {
             assertTrue(follows,()->path+" / "+route);
             sloping++;
         }
-        assertTrue(sloping>=8);
+        // Four distinct sloping runs used to be counted twice, once for each bundle.
+        assertTrue(sloping>=4, "斜向线束 " + sloping);
+        var pairs=new HashSet<List<Socket>>();
+        for(var cable:cables){
+            assertTrue(pairs.add(List.of(cable.a(),cable.b())));
+            assertEquals("十五线",cable.circuit());
+            assertEquals(new LinkedHashSet<>(CircuitBoard.fields(CircuitBoard.FIFTEEN)),cable.fields());
+        }
+        assertEquals(pairs.size(),leads.bundles.paths.size());
+        assertEquals(15*pairs.size(),leads.singles.paths.size());
         int through=0,local=0;
         for(var id:after.edits.instances.keySet()){
             var board=after.bus.board(id);

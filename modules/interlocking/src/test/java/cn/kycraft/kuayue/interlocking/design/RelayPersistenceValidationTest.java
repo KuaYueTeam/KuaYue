@@ -206,9 +206,9 @@ class RelayPersistenceValidationTest {
                         && e.getValue().channel().local().port() == ChannelKey.Port.FSJ)
                 .findFirst().orElseThrow();
         var pin = InterlockingProject.Page.parse(entry.getKey());
-        var driver = p.combinations.drivers.get(pin).getFirst();
+        var driver = pin;
         var graph = p.graph(driver);
-        int slot = graph.output().bindings.indexOf(pin.member());
+        int slot = 0;
         assertNotEquals(0, graph.output().sources.get(slot));
         graph.output().sources.set(slot, 0);
         p.edits.graphs.put(driver.id(), graph);

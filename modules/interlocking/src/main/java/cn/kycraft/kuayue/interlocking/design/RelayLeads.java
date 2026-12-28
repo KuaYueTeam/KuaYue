@@ -24,12 +24,12 @@ final class RelayLeads {
             if(a.y()==b.y())lanes.add(new Span(0,Math.min(a.x(),b.x()),Math.max(a.x(),b.x()),a.y()));
         }
     }
-    private double branch(int id,double x,Pt to,double gap){
+    private double branch(int id,double x,Pt to,double gap,int sign){
         double left=Math.min(x,to.x()),right=Math.max(x,to.x());
-        double best=to.y()-gap,score=Double.POSITIVE_INFINITY;
+        double best=to.y()-sign*gap,score=Double.POSITIVE_INFINITY;
         for(int offset:new int[]{0,3,-3,6,-6,9,-9}){
-            double y=to.y()-gap+offset;
-            if(y>to.y()-3)continue;
+            double y=to.y()-sign*gap+offset;
+            if((to.y()-y)*sign<3)continue;
             double cost=Math.abs(offset);
             for(var lane:lanes){
                 if(lane.id==id||lane.left>=right||lane.right<=left)continue;
@@ -43,16 +43,20 @@ final class RelayLeads {
         return best;
     }
     void route(Map<Integer,Pt> outputs,Map<Integer,Pt> exits,double spacing){
+        route(outputs,exits,spacing,Set.of());
+    }
+    void route(Map<Integer,Pt> outputs,Map<Integer,Pt> exits,double spacing,Set<Integer> lower){
         for(var entry:targets.entrySet()){
             int id=entry.getKey();
+            int sign=lower.contains(id)?-1:1;
             Pt from=outputs.get(id),exit=exits.get(id);
             if(from==null||exit==null)continue;
             var joins=new LinkedHashSet<Pt>();
             double last=exit.y(),gap=Math.clamp(spacing*.48,3,7);
             var branches=new LinkedHashMap<Double,SortedSet<Double>>();
             for(var to:entry.getValue()){
-                double y=branch(id,exit.x(),to,gap);
-                last=Math.max(last,y);
+                double y=branch(id,exit.x(),to,gap,sign);
+                last=sign>0?Math.max(last,y):Math.min(last,y);
                 branches.computeIfAbsent(y,k->new TreeSet<>()).add(to.x());
                 paths.add(new Path(id,new Run(List.of(new Pt(to.x(),y),to))));
             }
@@ -63,7 +67,7 @@ final class RelayLeads {
                 if(left==right)continue;
                 paths.add(new Path(id,new Run(List.of(new Pt(left,y),new Pt(right,y)))));
                 for(double x:xs)if(x>left&&x<right)joins.add(new Pt(x,y));
-                if(y<last||exit.x()>left&&exit.x()<right)joins.add(new Pt(exit.x(),y));
+                if((last-y)*sign>0||exit.x()>left&&exit.x()<right)joins.add(new Pt(exit.x(),y));
             }
             var corner=new Pt(from.x(),exit.y());
             paths.add(new Path(id,new Run(List.of(from,corner,exit,new Pt(exit.x(),last)))));

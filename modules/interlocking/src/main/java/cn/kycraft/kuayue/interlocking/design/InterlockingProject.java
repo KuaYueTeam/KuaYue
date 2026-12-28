@@ -1151,7 +1151,7 @@ public final class InterlockingProject {
         if (key != null)
             for (var driver : combinations.drivers.getOrDefault(new Page(target, key), List.of())) {
                 var out = graph(driver).output();
-                int i = out.bindings.indexOf(key);
+                int i = out.inputSlot(key);
                 if (i >= 0 && out.sources.get(i) != 0)
                     result.add(
                             new Reference(

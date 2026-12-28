@@ -770,7 +770,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
             if (!station.combinations.inputs.containsKey(entry.getKey())) continue;
             for (var source : station.combinations.drivers.getOrDefault(k, List.of())) {
                 var out = frame.graph(source).output();
-                int idx = out.bindings.indexOf(k.member());
+                int idx = out.inputSlot(k.member());
                 if (idx < 0 || out.sources.get(idx) == 0) continue;
                 var val =
                         frame.graph(source)
@@ -1379,7 +1379,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                     var source = drivers.get(di);
                     var g = graph(source);
                     var out = g.output();
-                    var i = out.bindings.indexOf(port);
+                    var i = out.inputSlot(port);
                     if (i < 0 || out.sources.get(i) == 0) continue;
                     values.add(
                             g.contribution(

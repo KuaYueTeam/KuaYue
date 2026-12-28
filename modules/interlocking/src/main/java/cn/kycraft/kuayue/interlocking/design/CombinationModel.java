@@ -379,6 +379,7 @@ public final class CombinationModel {
     }
 
     void bindings() {
+        var incoming = new LinkedHashMap<Page, InputCircuit>();
         for (var entry : instances.entrySet()) {
             String owner = entry.getKey();
             var instance = entry.getValue();
@@ -386,6 +387,15 @@ public final class CombinationModel {
                 var target = e.getValue().target();
                 if (!p.objects.containsKey(target)) continue;
                 var page = new Page(owner, binding(e.getKey()));
+                // The library can express multiple role outputs in one template graph.
+                // Resolve them to the actual receiving pins before installing any pages.
+                // Explicitly authored role drawings still belong to their author.
+                if ((edits.generatedAreas.containsKey(owner) || edits.blockCabinet)
+                        && !edits.graphs.containsKey(page.id())) {
+                    var graph = inherited.remove(page);
+                    if (graph != null) collectInputs(target, graph, incoming);
+                    continue;
+                }
                 var choices = pins(target);
                 var spec = template(instance.template()).interfaces.get(e.getKey());
                 if (spec != null)
@@ -415,6 +425,30 @@ public final class CombinationModel {
                 for (var key : keys)
                     drivers.computeIfAbsent(new Page(target, key), k -> new ArrayList<>())
                             .add(page);
+            }
+        }
+        incoming.forEach((pin, circuit) ->
+                inherited.put(pin, circuit.finish(pin, inputs.get(pin.id()).all())));
+        inputs.forEach((id, input) -> {
+            if (input.hidden()) return;
+            var page = Page.parse(id);
+            if (!inherited.containsKey(page) && !edits.graphs.containsKey(id)) return;
+            p.install(page, new Member(page.member(), input.id(), input.name(), Op.RESULT, true, RelayKind.VIRTUAL));
+            drivers.computeIfAbsent(page, k -> new ArrayList<>()).add(page);
+        });
+    }
+
+    private void collectInputs(String target, LogicGraph graph, Map<Page, InputCircuit> incoming) {
+        var out = graph.output();
+        for (int i = 0; i < out.bindings.size(); i++) {
+            int source = out.sources.get(i);
+            if (source == 0) continue;
+            var page = new Page(target, out.bindings.get(i));
+            var input = inputs.get(page.id());
+            if (input == null) {
+                missing.add(p.name(target) + " · 缺少输入 " + page.member());
+            } else if (!input.hidden() && !edits.graphs.containsKey(page.id())) {
+                incoming.computeIfAbsent(page, k -> new InputCircuit()).add(graph, source);
             }
         }
     }
@@ -448,7 +482,7 @@ public final class CombinationModel {
 
     public void changeInput(Page page, Input value) {
         if (!canEdit(page)
-                || p.fields(page.owner()).stream().anyMatch(m -> m.id().equals(value.id()))
+                || p.fields(page.owner()).stream().anyMatch(m -> !m.key().equals(page.member()) && m.id().equals(value.id()))
                 || pins(page.owner()).entrySet().stream()
                         .anyMatch(
                                 e ->
@@ -468,7 +502,7 @@ public final class CombinationModel {
         // on the definition. Only a device output can be replaced by its owner.
         if (controlled.contains(page)) return false;
         return !inheritedMembers.containsKey(page)
-                && (!inherited.containsKey(page) || page.member().startsWith("!"));
+                && (!inherited.containsKey(page) || page.member().startsWith("!") || inputs.containsKey(page.id()));
     }
 
     String scope(Page page) {

@@ -40,7 +40,7 @@ final class StationArrangement {
             longest.merge(track,key,(a,b)->lengths.get(a)>=lengths.get(b)?a:b);
         });
         for(var d:p.plan.devices.values()){
-            if(!area.equals(d.area())||d.point()==null)continue;
+            if(!area.equals(d.area())||d.point()==null&&d.kind()!=Kind.TRACK)continue;
             switch(d.kind()){
                 case POINTS,SIGNAL,JOINT,TERMINAL,AXLE_COUNTER,STOCK -> fixed.put(d.id(),scale(plot.project(d.point())));
                 case TRACK -> {
@@ -88,8 +88,9 @@ final class StationArrangement {
                 var src=e.source();
                 if(!fixed.containsKey(src)){
                     var fixture=panel.fixtures().stream().filter(f->id.equals(f.element())).findFirst().orElse(null);
-                    if(fixture==null)return;
-                    var pos=fixture.pos();
+                    var strip=panel.strips().stream().filter(f->id.equals(f.element())&&!f.path().isEmpty()).findFirst().orElse(null);
+                    if(fixture==null&&strip==null)return;
+                    var pos=fixture!=null?fixture.pos():strip.path().get(strip.path().size()/2);
                     // Auxiliary controls retain their order on their own panel.
                     int x=(int)((pos.x()/panel.columns()-.5)*2160);
                     int y=(int)((pos.y()/panel.rows()-.5)*880);

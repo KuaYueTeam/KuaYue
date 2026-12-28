@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import net.minecraft.nbt.CompoundTag;
 import java.util.*;
@@ -14,6 +15,10 @@ import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 final class CircuitDrawing extends DraftSurface {
     final Map<String,Pt> positions=new LinkedHashMap<>();
     private CircuitLeads leads;
+    private DigitalLeads digital;
+    private DigitalLeads.Pair selectedPair;
+    private CircuitSignals signals;
+    private InterlockingProject signalSource;
     private CircuitLeads.Level unfolded;
     private Cable expanded;
     private final Set<String> movable=new HashSet<>();
@@ -24,16 +29,18 @@ final class CircuitDrawing extends DraftSurface {
     private final Set<String> freeScopes=new HashSet<>();
     private final Map<String,Pt> equipment=new LinkedHashMap<>();
     private Jack pending;
+    private Page source;
     private Cable wire;
     private Pack stamp;
     private final Deque<Camera> parents=new ArrayDeque<>();
     private String scope="";
     private CircuitDetailView detail;
+    private final Deque<CircuitDetailView> visits=new ArrayDeque<>();
 
     CircuitDrawing(InterlockingWorkbench ui){super(ui,Sheet.CIRCUIT);}
     private void root(){
         if(!parents.isEmpty())restore(parents.getLast());
-        parents.clear();scope="";detail=null;cancel();wire=null;expanded=null;unfolded=null;
+        parents.clear();visits.clear();scope="";detail=null;cancel();wire=null;selectedPair=null;expanded=null;unfolded=null;
     }
     @Override void sync(boolean opening){
         if(opening){root();folded.clear();freeScopes.clear();stamp=null;}
@@ -51,7 +58,7 @@ final class CircuitDrawing extends DraftSurface {
     void flip(){if(detail!=null)detail.flip();}
     boolean inDetail(){return detail!=null;}
     @Override boolean scrollInside(double delta){return detail!=null&&detail.scroll(delta);}
-    @Override void cancel(){super.cancel();pending=null;if(detail!=null)detail.cancel();}
+    @Override void cancel(){super.cancel();pending=null;source=null;if(detail!=null)detail.cancel();}
     @Override void rebuild(){
         var p=project();
         if(!scope.isEmpty()&&!p.objects.containsKey(scope))root();
@@ -82,13 +89,42 @@ final class CircuitDrawing extends DraftSurface {
             positions.put(id,e.getValue());
         }
         leads=new CircuitLeads(p.bus,positions,cables,plot);
+        if(signalSource!=p){
+            signals=new CircuitSignals(p);
+            signalSource=p;
+        }
+        var boxes=new LinkedHashMap<String,DigitalLeads.Box>();
+        positions.forEach((id,pt)->{
+            boolean field=equipment.containsKey(id);
+            var radius=field?4:p.panelElements.containsKey(id)?24:53;
+            if(field)pt=fieldPort(id,pt);
+            boxes.put(id,new DigitalLeads.Box(pt,radius,field?4:top(id),field?4:bottom(id)));
+        });
+        digital=new DigitalLeads(signals,boxes,this::representative);
+        if(selectedPair!=null&&digital.paths.stream().noneMatch(path->path.pair().equals(selectedPair)))selectedPair=null;
         if(expanded!=null&&(!positions.containsKey(expanded.a().owner())||!positions.containsKey(expanded.b().owner())))expanded=null;
         unfolded=expanded==null?null:leads.expand(expanded);
         if(pending!=null&&!level().pins.containsKey(pending))pending=null;
+        if(source!=null&&!positions.containsKey(source.owner()))source=null;
+    }
+    private Pt fieldPort(String id,Pt pt){
+        var headroom=plot.headroom.get(id);
+        return headroom==null?pt:pt.add(0,-headroom-17);
+    }
+    private String representative(String id){
+        var groups=project().edits.diagram.groups();
+        var current=id;
+        for(int i=0;i<=groups.size();i++){
+            if(positions.containsKey(current))return current;
+            if(!groups.containsKey(current))break;
+            current=groups.get(current);
+        }
+        return project().partTracks.getOrDefault(id,id);
     }
     private CircuitLeads.Level level(){
-        if(pending!=null)return unfolded!=null&&unfolded.pins.containsKey(pending)?unfolded:leads.bundles;
-        if(unfolded!=null&&scale>=CircuitLeads.DETAIL)return unfolded;
+        if(pending!=null)return unfolded!=null&&unfolded.pins.containsKey(pending)?unfolded:
+                pending.single()?leads.singles:leads.bundles;
+        if(scale>=CircuitLeads.DETAIL)return unfolded==null?leads.singles:unfolded;
         return leads.bundles;
     }
     private boolean collapsed(String id){
@@ -126,10 +162,31 @@ final class CircuitDrawing extends DraftSurface {
         if(at!=null)restore(new Camera(at.x(),at.y(),Math.max(.92,scale)));
     }
     private void back(){
+        if(detail!=null&&!visits.isEmpty()){
+            detail=visits.pop();selected=detail.owner;
+            restore(parents.pop());cancel();rebuild();ui.refresh();return;
+        }
         if(detail!=null)detail=null;
         else scope=project().edits.diagram.groups().getOrDefault(scope,"");
         if(!parents.isEmpty())restore(parents.pop());else fit=true;
         cancel();rebuild();ui.refresh();
+    }
+    void follow(String id,String member){
+        if(detail!=null){
+            if(detail.owner.equals(id)&&detail.member.equals(member))return;
+            visits.push(detail);parents.push(camera());
+        }
+        open(id,member,"");
+    }
+    void members(WorkbenchList out,String id){
+        if(!project().objects.containsKey(id))return;
+        var row=out.bar();
+        for(boolean state:List.of(true,false))out.cell(row,state?"＋ 状态":"＋ 逻辑",false,()->
+            ui.prompt(state?"状态标识":"逻辑标识","",name->{
+                var key=new String[1];
+                ui.edit(q->key[0]=q.create(id,name,name,state).member(),()->follow(id,key[0]));
+            }));
+        for(var m:project().fields(id))if(m.state())out.add("状态  "+m.id(),()->follow(id,m.key()));
     }
     private void open(String id,String member,String circuit){
         var next=new CircuitDetailView(this,id,member,circuit);
@@ -161,6 +218,7 @@ final class CircuitDrawing extends DraftSurface {
             if(tool==PLACE)row.addChild(label(stamp==null?"新组合":stamp.main().name,TEXT));
         }
         else if(pending!=null)row.addChild(label(jackName(pending),BLUE));
+        else if(source!=null)row.addChild(label(project().name(source.owner())+" · "+field(source),GOLD));
         if(detail==null&&expanded!=null)ui.option(row,"收起线束",false,()->{
             expanded=null;unfolded=null;wire=null;cancel();ui.refresh();
         });
@@ -191,21 +249,39 @@ final class CircuitDrawing extends DraftSurface {
         for(var e:positions.entrySet()){
             Pt c=e.getValue();
             if(equipment.containsKey(e.getKey())){
-                if(c.dist(at)*scale<6)found=e.getKey();
+                if(c.dist(at)*scale<6||fieldPort(e.getKey(),c).dist(at)*scale<6)found=e.getKey();
                 continue;
             }
-            if(project().panelElements.containsKey(e.getKey())&&scale<.42)continue;
+            if(project().panelElements.containsKey(e.getKey())&&scale<.15)continue;
             if(Math.abs(c.x()-at.x())<=(project().panelElements.containsKey(e.getKey())?24:53)&&at.y()>=c.y()-top(e.getKey())&&at.y()<=c.y()+bottom(e.getKey()))found=e.getKey();
         }
         return found;
     }
     private Jack socket(Pt at){return level().socket(at,(level()!=leads.bundles?3:5)/scale);}
-    private CircuitLeads.Path cable(Pt at){return level().closest(at,(level()!=leads.bundles?2:3)/scale);}
+    private CircuitLeads.Path cable(Pt at){return level().closest(at,level()!=leads.bundles?2/scale:Math.max(3/scale,10));}
     private int top(String id){return Math.max(half(id),leads.banks.get(id).top());}
     private int bottom(String id){return Math.max(half(id),leads.banks.get(id).bottom());}
     private int half(String id){
         if(project().objects.get(id).kind()!=Kind.COMBINATION)return 13;
         return collapsed(id)?18:24;
+    }
+    void output(Pt at,boolean horizontal,int sign){
+        int color=GOLD;
+        int x=(int)Math.round(at.x()),y=(int)Math.round(at.y());
+        for(int i=0;i<=5;i++){
+            int d=(i-2)*sign,r=(5-i)*3/5;
+            if(horizontal)g.fill(x+d,y-r,x+d+1,y+r+1,color);
+            else g.fill(x-r,y+d,x+r+1,y+d+1,color);
+        }
+    }
+    void analog(Pt at,int radius,boolean active){
+        int x=(int)Math.round(at.x()),y=(int)Math.round(at.y());
+        int color=active?TEXT:GOLD;
+        for(int dy=-radius;dy<=radius;dy++){
+            int dx=(int)Math.round(Math.sqrt(radius*radius-dy*dy));
+            g.fill(x-dx,y+dy,x+dx+1,y+dy+1,color);
+            if(Math.abs(dy)<radius)g.fill(x-dx+1,y+dy,x+dx,y+dy+1,PAPER);
+        }
     }
     void box(Pt pos,double w,double h,String label,int color,boolean active){
         int x=(int)pos.x(),y=(int)pos.y(),dx=(int)Math.max(3,w*scale),dy=(int)Math.max(2,h*scale);
@@ -265,12 +341,20 @@ final class CircuitDrawing extends DraftSurface {
         var hover=pointing()?socket(mouse()):null;
         var under=pointing()?hit(mouse()):"";
         var near=pointing()&&under.isEmpty()&&hover==null?cable(mouse()):null;
+        var over=pointing()&&under.isEmpty()&&hover==null&&near==null&&scale>=.15?digital.near(mouse(),2.5/scale):null;
+        var trace=new ArrayList<DigitalLeads.Path>();
+        for(var path:digital.paths){
+            if(path==over||path.pair().equals(selectedPair)||path.touches(selected))trace.add(path);
+            else paintDigital(path,false);
+        }
         var hot=new ArrayList<CircuitLeads.Path>();
         for(var path:level.paths){
             if(path==near||path.matches(wire)||path.touches(hover)||tool==TRACE&&path.cable().involves(selected))
                 hot.add(path);
             else paintLead(path,false);
         }
+        for(var path:trace)paintDigital(path,true);
+        for(var path:hot)paintLead(path,true);
         for(var entry:positions.entrySet()){
             if(equipment.containsKey(entry.getKey()))continue;
             var id=entry.getKey();var pos=screen(entry.getValue());
@@ -278,10 +362,10 @@ final class CircuitDrawing extends DraftSurface {
             double h=(top(id)+bottom(id))*.5;
             pos=pos.add(0,(h-top(id))*scale);
             boolean panel=p.panelElements.containsKey(id),active=id.equals(selected);
-            if(panel&&scale<.42&&!active)continue;
+            if(panel&&scale<.15&&!active)continue;
             String name=p.name(id);
             var inst=p.edits.instances.get(id);
-            if(scale<.55&&inst!=null){
+            if(scale<.55&&inst!=null&&fontWidth(name)>106*scale-4){
                 name=p.edits.templates.get(inst.template()).id;
                 if(fontWidth(name)>106*scale-4)name=p.edits.templates.get(inst.template()).name;
             }
@@ -294,8 +378,8 @@ final class CircuitDrawing extends DraftSurface {
                 continue;
             }
             box(pos,panel?24:53,h,name,panel?GREEN:BLUE,active);
-            if(!panel&&(scale*h<6||scale*53<14)&&scale>.12){
-                var size=(float)Math.min(1,Math.min((scale*106-3)/Math.max(1,fontWidth(name)),scale*h/5.8));
+            if((scale*h<6||scale*(panel?24:53)<14)&&scale>.12){
+                var size=(float)Math.min(1,Math.min((scale*(panel?48:106)-3)/Math.max(1,fontWidth(name)),scale*h/5.8));
                 if(size>.43f){
                     g.pose().pushPose();
                     g.pose().translate(pos.x(),pos.y(),0);
@@ -306,10 +390,13 @@ final class CircuitDrawing extends DraftSurface {
             }
             if(id.equals(selected)||tool==TRACE&&p.combinations.master(id).equals(selected)&&!selected.isEmpty()){
                 var host=positions.get(p.combinations.master(id));
-                if(host!=null)dashed(pos,screen(host),BLUE);
+                if(host!=null&&host.dist(entry.getValue())>55)dashed(pos,screen(host),BLUE);
             }
         }
-        for(var path:hot)paintLead(path,true);
+        if(scale>=.32)for(var path:digital.paths){
+            if(digital.visible(path.pair().from()))port(path.start(),true);
+            if(digital.visible(path.pair().to()))port(path.end(),false);
+        }
         for(var e:level.pins.entrySet()){
             var jack=e.getKey();var pin=e.getValue();
             if(scale<.13&&tool!=CONNECT&&!jack.equals(hover))continue;
@@ -319,20 +406,48 @@ final class CircuitDrawing extends DraftSurface {
             int color=active?GOLD:tint(pin.band());
             if(jack.single()){
                 int x=(int)Math.round(pt.x()),y=(int)Math.round(pt.y());
-                g.fill(x-2,y-1,x+3,y+1,color);
+                analog(pt,scale>=3.5?2:1,active);
                 if(scale>=5.5){
                     String label=jack.field();
                     int w=fontWidth(label);
                     text(pt.add((pin.right()?-1:1)*(w*.5+5),0),label,color);
                 }
-            }else dot(pt,scale<.38?1:scale<.7?2:3,color);
+            }else analog(pt,scale<.38?2:scale<.7?3:4,active);
         }
         if(pending!=null)line(screen(level.pins.get(pending).at()),new Pt(mx,my),1,GOLD);
+        if(source!=null){
+            var id=source.owner();
+            var at=positions.get(id);
+            var pin=equipment.containsKey(id)?fieldPort(id,at).add(0,4):at.add(0,bottom(id));
+            line(screen(pin),new Pt(mx,my),1,GOLD);
+            port(pin,true);
+        }
         if(hover!=null&&scale>=.15)tag(new Pt(mx,my-12),jackName(hover),TEXT);
         else if(near!=null&&scale>=.15)tag(new Pt(mx,my-12),cableName(near.selection()),TEXT);
+        else if(over!=null)tag(new Pt(mx,my-12),pairName(over),TEXT);
         else if(pointing()&&tool!=PLACE&&dragStart()==null&&scale<.85&&!under.isEmpty())tag(new Pt(mx,my-12),p.name(under),TEXT);
         if(tool==CHANGES)ui.changes.overlay(this,positions);
         else if(pointing()&&!ui.testing())preview();
+    }
+    private void port(Pt at,boolean output){
+        var pt=screen(at);
+        if(pt.x()<-4||pt.y()<-4||pt.x()>width+4||pt.y()>height+4)return;
+        if(output)output(pt,false,1);
+        else dot(pt,scale<.6?1:2,GREEN);
+    }
+    private String pairName(DigitalLeads.Path path){
+        var pair=path.pair();
+        return project().name(pair.from())+" → "+project().name(pair.to())+"  "+path.links().size();
+    }
+    private void paintDigital(DigitalLeads.Path path,boolean hot){
+        var pts=path.points();
+        int color=hot?GOLD:scale<.12?0x23367692:0x865e819e;
+        for(int i=1;i<pts.size();i++){
+            var a=screen(pts.get(i-1));var b=screen(pts.get(i));
+            if(a.dist(b)<.1)continue;
+            if(hot&&path.links().size()>1)line(a,b,4,0x44ffbe50);
+            line(a,b,hot?2:1,color);
+        }
     }
     private int tint(int band){
         return switch(band%3){case 0->0xff8ccced;case 1->0xff64ccac;default->0xffbbabeb;};
@@ -344,8 +459,15 @@ final class CircuitDrawing extends DraftSurface {
         for(int i=1;i<pts.size();i++){
             var a=screen(pts.get(i-1));var b=screen(pts.get(i));
             if(a.dist(b)<.01)continue;
-            if(!single&&pts.size()==2&&a.dist(b)>240)lead(a,b,color,hot);
-            else line(a,b,hot||!single&&scale>.45?2:1,color);
+            if(single||path.cable().fields().size()==1)line(a,b,hot?2:1,color);
+            else{
+                int w=Math.clamp((int)Math.round(scale*path.cable().fields().size()*1.35),2,36);
+                line(a,b,w,color&0xffffff|(hot?0xaf000000:0x78000000));
+                if(w<4)continue;
+                var normal=new Pt((b.y()-a.y())/a.dist(b),(a.x()-b.x())/a.dist(b));
+                for(double offset:new double[]{-w*.5,w*.5})
+                    line(a.add(normal.x()*offset,normal.y()*offset),b.add(normal.x()*offset,normal.y()*offset),1,color);
+            }
         }
     }
     private Anchor snap(Pt at,String moving){
@@ -374,12 +496,38 @@ final class CircuitDrawing extends DraftSurface {
             tag(pos.add(0,-dy-9),project().name(anchor.device()),GOLD);
         }
     }
+    private boolean connectDigital(String id){
+        if(id.isEmpty())return false;
+        var from=source;
+        if(from!=null&&id.equals(from.owner())){cancel();ui.refresh();return true;}
+        var p=project();
+        var keys=from==null?InputCircuit.outputs(p,id):InputCircuit.inputs(p,id);
+        if(keys.isEmpty())return false;
+        java.util.function.Consumer<String> select=key->{
+            var pin=new Page(id,key);
+            if(from==null){
+                source=pin;
+                pickObject(id);
+                ui.refresh();
+            }else{
+                ui.edit(q->InputCircuit.connect(q,from,pin),()->{
+                    source=null;
+                    selected="";
+                    selectedPair=new DigitalLeads.Pair(from.owner(),id);
+                    ui.refresh();
+                });
+            }
+        };
+        if(keys.size()==1)select.accept(keys.getFirst());
+        else ui.choose(p.name(id)+(from==null?" · 输出":" · 输入"),keys,k->p.portName(id,k),select);
+        return true;
+    }
     @Override void click(Pt at,boolean twice){
-        if(detail!=null){detail.click(at);return;}
+        if(detail!=null){detail.click(at,twice);return;}
         if(tool==CHANGES&&ui.changes.click(this,screen(at)))return;
         if(tool==PLACE){add(at);return;}
         if(tool==CONNECT){
-            var next=socket(at);
+            var next=source==null?socket(at):null;
             if(next!=null){
                 if(pending==null)pending=next;
                 else if(pending.equals(next))pending=null;
@@ -392,8 +540,15 @@ final class CircuitDrawing extends DraftSurface {
             }
         }
         var id=hit(at);
+        if(tool==CONNECT&&pending==null&&connectDigital(id))return;
         var path=id.isEmpty()?cable(at):null;
-        if(path!=null){
+        var signal=path==null&&id.isEmpty()&&scale>=.15?digital.near(at,2.5/scale):null;
+        selectedPair=null;
+        if(signal!=null){
+            selected="";wire=null;selectedPair=signal.pair();
+            if(twice&&signal.links().size()==1)visit(signal.links().getFirst());
+            ui.refresh();
+        }else if(path!=null){
             selected="";wire=path.selection();
             if(twice&&!path.a().single())expand(wire);
             ui.refresh();
@@ -430,7 +585,7 @@ final class CircuitDrawing extends DraftSurface {
     }
     @Override void pickObject(String id){
         if(detail!=null&&!detail.owner.equals(id))back();
-        wire=null;super.pickObject(id);
+        wire=null;selectedPair=null;super.pickObject(id);
     }
     static CircuitBoard.Point position(Pt pt){return new CircuitBoard.Point((int)Math.round(pt.x()),(int)Math.round(pt.y()));}
     @Override boolean dragging(Pt at){return tool==PLACE&&detail==null||tool==SELECT&&!ui.testing()&&(detail!=null?detail.draggable(at):movable.contains(hit(at)));}
@@ -461,6 +616,7 @@ final class CircuitDrawing extends DraftSurface {
     }
     @Override void delete(){
         if(detail!=null){detail.delete();return;}
+        if(selectedPair!=null)return;
         if(wire!=null){
             var c=wire;
             ui.edit(q->disconnect(q,c));return;
@@ -482,8 +638,23 @@ final class CircuitDrawing extends DraftSurface {
         for(var entries:List.of(library.personal(),library.builtin(),library.exchange()))
             for(var pack:entries.values())out.add(pack.main().name,stamp==pack,()->{stamp=pack;choose(PLACE);});
     }
+    private void visit(CircuitSignals.Link link){
+        var page=link.drawing();
+        if(CircuitBoard.isTap(page.member()))open(page.owner(),"",page.member().substring(1));
+        else if(project().definition(page)!=null)open(page.owner(),page.member(),"");
+    }
+    private String field(InterlockingProject.Page page){
+        return CircuitBoard.isTap(page.member())?page.member().substring(1):project().portName(page.owner(),page.member());
+    }
     @Override void inspect(WorkbenchList out){
         if(detail!=null){detail.inspect(out);return;}
+        if(selectedPair!=null){
+            for(var path:digital.paths)if(path.pair().equals(selectedPair)){
+                out.heading(pairName(path));
+                for(var link:path.links())out.add(field(link.from())+" → "+field(link.to()),()->visit(link));
+            }
+            return;
+        }
         if(wire!=null){
             var c=wire;
             out.heading(cableName(c));
@@ -503,6 +674,7 @@ final class CircuitDrawing extends DraftSurface {
             var anchor=p.edits.diagram.anchors().get(id);
             out.add("吸附  "+p.name(anchor.device())+"  ×",()->ui.edit(q->StationArrangement.persist(q.edits.diagram,id,plot.positions.get(id),null)));
         }
+        members(out,id);
         if(p.objects.get(id).kind()==Kind.COMBINATION){
             boolean basic=p.edits.diagram.basic().contains(id);
             out.add("6502 基本组合",basic,()->ui.edit(q->{var flags=q.edits.diagram.basic();if(!flags.remove(id))flags.add(id);}));
@@ -520,10 +692,7 @@ final class CircuitDrawing extends DraftSurface {
         }
         var board=p.bus.board(id);
         if(board!=null)for(String s:board.circuits.keySet())out.add(s,()->open(id,"",s));
-        for(var m:p.fields(id))out.add(m.name(),()->open(id,m.key(),""));
-        var row=out.bar();
-        for(boolean state:List.of(false,true))out.cell(row,state?"＋ 状态":"＋ 逻辑",false,()->
-            ui.prompt("标识","",name->ui.edit(q->q.create(id,name,name,state))));
+        for(var m:p.fields(id))if(!m.state())out.add(m.name(),()->open(id,m.key(),""));
         if(p.plan.devices.containsKey(id))out.add("定位到站场",()->ui.navigate(Sheet.STATION,area,id));
         if(p.panelElements.containsKey(id))out.add("定位到控制台",()->ui.navigate(Sheet.PANEL,area,id));
     }

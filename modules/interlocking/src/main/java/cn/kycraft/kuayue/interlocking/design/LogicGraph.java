@@ -96,6 +96,11 @@ public final class LogicGraph {
         // shares the node id. Additional reads get ids from the very same sequence.
         public final Map<Integer, String> extra = new LinkedHashMap<>();
 
+        /** Direct input drawings have one sink. Hand-authored role pages can serve several pins. */
+        int inputSlot(String pin) {
+            return op == Op.RESULT && port.equals(pin) ? 0 : bindings.indexOf(pin);
+        }
+
         public String state(int output) {
             return output == id ? port : extra.get(output);
         }
@@ -510,7 +515,8 @@ public final class LogicGraph {
             for (int j = 0; j < n.sources.size(); j++) {
                 int source = n.sources.get(j);
                 if (source == 0) {
-                    if (n.op == Op.STATE || n.op == Op.POINTS || n.op == Op.BIND) continue;
+                    if (n.op == Op.STATE || n.op == Op.POINTS || n.op == Op.BIND
+                            || n.op == Op.RESULT && n.port.startsWith("#")) continue;
                     out.add("#" + n.id + " 输入 " + (j + 1) + " 未连接");
                     continue;
                 }

@@ -185,7 +185,7 @@ final class RelayCompiler {
                 for (var driver : p.combinations.drivers.getOrDefault(k, List.of())) {
                     var g = p.graph(driver);
                     var out = g.output();
-                    int idx = out.bindings.indexOf(k.member());
+                    int idx = out.inputSlot(k.member());
                     if (idx >= 0 && out.sources.get(idx) != 0) {
                         var expr =
                                 build(driver.owner(), g, out.sources.get(idx), false, new HashMap<>());
@@ -375,7 +375,7 @@ final class RelayCompiler {
             for (var driver : p.combinations.drivers.getOrDefault(k, List.of())) {
                 var g = p.graph(driver);
                 var out = g.output();
-                int idx = out.bindings.indexOf(port);
+                int idx = out.inputSlot(port);
                 if (idx >= 0 && out.sources.get(idx) != 0)
                     terms.add(
                             build(driver.owner(), g, out.sources.get(idx), false, new HashMap<>()));
