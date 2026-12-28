@@ -218,7 +218,16 @@ public final class OverheadLineRenderEvents {
     }
 
     @SubscribeEvent
-    public static void onChunkChange(ChunkEvent event) {
+    public static void onChunkLoad(ChunkEvent.Load event) {
+        chunkChanged(event);
+    }
+
+    @SubscribeEvent
+    public static void onChunkUnload(ChunkEvent.Unload event) {
+        chunkChanged(event);
+    }
+
+    private static void chunkChanged(ChunkEvent event) {
         if (event.getLevel() == renderedLevel) PAIRING.invalidate();
     }
 
