@@ -8,9 +8,17 @@
 
 | 1.0 Legacy ID | 2.0 Target ID | 所属模块 | 说明 |
 |---|---|---|---|
-| `kuayue:editable_panel_entity` | `kuayue:editable_panel` | `:modules:train-parts` | 可编辑水牌/标识牌宿主 BE（`TrainPanelSignageBlockEntity`） |
+| `kuayue:editable_panel_entity` | `kuayue:editable_panel` | `:modules:train-parts` | 按面板类型恢复普通标牌实体或原有的代理模型实体 |
 | `kuayue:company_train_block_entity` | `kuayue:company_panel` | `:modules:train-parts` | 伴随多方块面板 BE（`CompanyTrainBlockEntity`） |
 | `kuayue:blueprint_table_entity` | `kuayue:blueprint_table` | `:modules:tech-tree` | 科技树蓝图桌 BE（`BlueprintTableBlockEntity`） |
+
+### 面板标牌
+
+普通可编辑面板由 `TrainPanelSignageBlockEntity` 保存标牌，代理面板由原来的 `TrainPanelProxyBlockEntity` 保存。两者都使用 `PanelSignage`。编辑只更新方块实体的 `signage_type`、`data` 和编辑版本 `signage_revision`。Create 组装的车厢通过方块实体更新标签同步这些字段。
+
+读取旧区块时，Minecraft 忽略方块状态中已删除的 `edit_type`。已有 `signage_type` 的标牌沿用原始文档。更早的方块实体由 `update` 模块解析 `edit_type` 或可识别的数据字段。旧版曾把代理面板的实体替换为 `kuayue:editable_panel`，加载时会按照当前方块选择正确的代理实体。区块下次保存时使用该实体自己的 ID 和新字段。只有旧方块状态、没有标牌数据的面板保持空白。
+
+升级时先备份世界，并同步更新客户端和服务端。旧版 KuaYue 引用了已移除的 Lattice `UnModeledBlockProperty` 类，需要一起更新。
 
 ## 2. Block ID 映射
 
@@ -56,3 +64,18 @@
 - NeoForge Registry Alias（如 `kuayue:editable_panel_entity` → `kuayue:editable_panel`、`kuayue:company_train_block_entity` → `kuayue:company_panel`）在 `BuiltInRegistries` 中正确解析到同一个注册项；
 - `CouplingDeviceSystem` 与 `BogeyWeightDeviceSystem` 已注册到 Lattice `TrainDeviceRegistry`；
 - `UpdateHistorySavedData` 在真实 `ServerLevel` 上的读写与幂等标记。
+
+### 标牌与 Create 组装测试
+
+在 KuaYue 根目录运行以下命令。车站测试会校验旧实体 ID、普通面板和代理面板的编辑、车厢存档与同步数据，以及拆解后的方块状态和标牌内容。
+
+```sh
+./gradlew :modules:train-parts:test :modules:update:test
+KUAYUE_SIGNAGE_TESTS=1 ./gradlew -PkuayueCircuitGameTests -PkuayueGameTestFolder=signage-game-test :distribution:runGameTestServer
+```
+
+客户端测试会在首次加载和资源重载后检查面板模型 ID、渲染层及标牌渲染器。要同时测试 NeoContinuity，将对应 1.21.1 NeoForge 的 JAR 放入测试目录的 `mods`，在该目录的 `options.txt` 中启用 `mod/continuity:resourcepacks/default`。日志应出现 `CtmBakedModel` 和 `PANEL_MODEL_CLIENT_PASS`。
+
+```sh
+KUAYUE_SIGNAGE_TESTS=1 ./gradlew -PlatticeClientDirectory="$PWD/distribution/build/signage-client" :distribution:runClientHeadless
+```

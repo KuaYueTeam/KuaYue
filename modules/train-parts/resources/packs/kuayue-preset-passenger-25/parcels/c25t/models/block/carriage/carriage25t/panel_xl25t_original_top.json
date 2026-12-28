@@ -1,5 +1,6 @@
 {
     "parent": "kuayue:block/kuayue_panel",
+    "render_type": "translucent",
     "textures": {
         "0": "kuayue:block/panel_xl25t_original_top",
         "particle": "kuayue:block/panel_xl25t_original_top"

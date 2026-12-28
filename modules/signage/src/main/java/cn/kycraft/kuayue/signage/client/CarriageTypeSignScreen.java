@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Resizable, non-fullscreen floating editor for carriage type signage ({@code EditType.TYPE}),
+ * Resizable, non-fullscreen floating editor for carriage type signage,
  * featuring:
  * <ul>
  *   <li>Live WYSIWYG preview matching {@code CarriageTypeSignRenderer}</li>

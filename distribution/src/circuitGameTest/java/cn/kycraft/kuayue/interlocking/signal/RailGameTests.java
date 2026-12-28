@@ -11,6 +11,10 @@ import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 public class RailGameTests {
     @SubscribeEvent
     public static void register(RegisterGameTestsEvent event) {
+        if ("1".equals(System.getenv("KUAYUE_SIGNAGE_TESTS"))) {
+            event.register(PanelSignageGameTest.class);
+            return;
+        }
         if ("1".equals(System.getenv("KUAYUE_COUPLING_TESTS"))) {
             event.register(cn.kycraft.kuayue.coupling.CouplingBlockerGameTest.class);
             event.register(cn.kycraft.kuayue.coupling.CouplingCriticalGameTest.class);

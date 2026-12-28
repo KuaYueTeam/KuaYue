@@ -15,7 +15,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.joml.Matrix4f;
 
 /**
- * 3D world renderer for {@code EditType.SPEED} and {@code EditType.NUM} signage.
+ * 3D world renderer for speed and carriage number signs.
  */
 public final class SimpleSignRenderer {
 
