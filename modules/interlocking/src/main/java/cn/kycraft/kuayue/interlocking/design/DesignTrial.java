@@ -532,6 +532,11 @@ public final class DesignTrial implements AutomaticBlock.Interval {
         keys.addLast(new KeyEvent(id, down));
     }
 
+    // Invoked between beats. Read the last applied input, even for two fast clicks.
+    void toggleButton(String id) {
+        button(id, get(id, "按下") != Value.ON);
+    }
+
     String keyLog() {
         return publishedSnapshot.keyLog();
     }

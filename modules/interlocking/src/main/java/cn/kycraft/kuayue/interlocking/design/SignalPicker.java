@@ -24,7 +24,8 @@ final class SignalPicker extends UIElement {
     private final Consumer<String> accept;
     private final Runnable cancel;
     private int selection;
-    private final boolean inputs;
+    private final String kind;
+    private Button more;
 
     static Button dropper(Runnable picked) {
         var b = control("", false, picked).noText().addPreIcon(ICON);
@@ -35,8 +36,13 @@ final class SignalPicker extends UIElement {
 
     SignalPicker(CircuitDrawing view, String title, Map<String, String> choices,
                  String filter, Consumer<String> accept, Runnable cancel) {
+        this(view,title,choices,filter,view.pickingInput()?"输入":"输出",accept,cancel);
+    }
+
+    SignalPicker(CircuitDrawing view, String title, Map<String, String> choices,
+                 String filter, String kind, Consumer<String> accept, Runnable cancel) {
         this.choices = choices;
-        this.inputs = view.pickingInput();
+        this.kind = kind;
         this.accept = accept;
         this.cancel = cancel;
         var ui = view.ui;
@@ -60,7 +66,7 @@ final class SignalPicker extends UIElement {
         popup.style(s -> s.backgroundTexture(fill(0xff10151c)));
         popup.addChildren(label(title, GOLD), search.layout(l -> l.height(17).widthPercent(100)), results.list);
         addChild(popup);
-        search.textFieldStyle(s -> s.placeholder(Component.literal(inputs?"搜索输入":"搜索输出")));
+        search.textFieldStyle(s -> s.placeholder(Component.literal("搜索"+kind)));
         search.setText(filter, false).setTextResponder(this::filter);
         addEventListener(UIEvents.KEY_DOWN, e -> {
             switch (e.keyCode) {
@@ -83,23 +89,40 @@ final class SignalPicker extends UIElement {
     private void filter(String text) {
         results.clear();
         rows.clear();
+        more = null;
         matches.clear();
         selection = 0;
-        String query = text.strip().toLowerCase(Locale.ROOT);
+        String[] words = text.strip().toLowerCase(Locale.ROOT).split("\\s+");
         choices.forEach((key, title) -> {
-            if (!(title + " " + key).toLowerCase(Locale.ROOT).contains(query)) return;
-            var b = control(title, rows.isEmpty(), () -> accept.accept(key));
-            line(results.list, b, 17);
-            rows.add(b);
+            String candidate = (title+" "+key).toLowerCase(Locale.ROOT);
+            for(String word:words)if(!candidate.contains(word))return;
             matches.add(key);
         });
-        if (matches.isEmpty()) results.note(inputs?"无匹配输入":"无匹配输出", RAIL);
+        appendRows();
+        if (matches.isEmpty()) results.note("无匹配"+kind, RAIL);
         results.list.verticalScroller.setValue(0f);
+    }
+
+    // Search every contact, but don't build thousands of LDLib buttons on each keystroke.
+    private void appendRows() {
+        if(more!=null){results.list.removeScrollViewChild(more);more=null;}
+        int end=Math.min(rows.size()+48,matches.size());
+        while(rows.size()<end) {
+            String key=matches.get(rows.size());
+            var b = control(choices.get(key), rows.isEmpty(), () -> accept.accept(key));
+            line(results.list, b, 17);
+            rows.add(b);
+        }
+        if(end<matches.size()){
+            more=control("更多 ↓",false,this::appendRows);
+            line(results.list,more,17);
+        }
     }
 
     private void highlight(int index) {
         if (rows.isEmpty()) return;
         WorkbenchWidgets.style(rows.get(selection), false);
+        if(index>=rows.size()&&more!=null)appendRows();
         selection = Math.floorMod(index, rows.size());
         WorkbenchWidgets.style(rows.get(selection), true);
         results.list.scrollToChild(rows.get(selection));

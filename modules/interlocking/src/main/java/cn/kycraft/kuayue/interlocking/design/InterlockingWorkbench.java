@@ -31,6 +31,8 @@ final class InterlockingWorkbench extends Editor {
     final WorkbenchChangesView changes = new WorkbenchChangesView(this);
     final WorkbenchList tree=new WorkbenchList(this), properties=new WorkbenchList(this), shelf=new WorkbenchList(this);
     private final View objects=new View("对象"), inspector=new View("属性"), resources=new View("资源");
+    final CombinationAssets assets;
+    private boolean usingAssets;
     private final LinkedHashMap<View,DraftSurface> sheets=new LinkedHashMap<>();
     private final Map<Sheet,DraftSurface> primary=new EnumMap<>(Sheet.class);
     private final Set<Kind> openKinds=EnumSet.of(Kind.SIGNAL,Kind.POINTS);
@@ -58,7 +60,10 @@ final class InterlockingWorkbench extends Editor {
         right.getFirst().setImmortal(true).getLeftTop().addView(objects);
         right.getSecond().setImmortal(true).getLeftTop().addView(inspector);
         bottomWindow.getLeftBottom().addView(resources);
-        for(var view:List.of(objects,inspector,resources)) prepare(view);
+        assets = new CombinationAssets(this);
+        bottomWindow.getLeftBottom().addView(assets);
+        for(var view:List.of(objects,inspector,resources,assets)) prepare(view);
+        reveal(resources);
         objects.addChildren(field("",s->{ filter=s.strip().toLowerCase(Locale.ROOT); refresh(); }).textFieldStyle(
                 s->s.placeholder(Component.literal("搜索对象"))),tree.list);
         inspector.addChild(properties.list);
@@ -85,7 +90,7 @@ final class InterlockingWorkbench extends Editor {
             m.leaf("新建同图视口",action(this::duplicate));
             m.leaf("全图",()->active.fit=true);
             m.leaf("聚焦选择",()->active.focusSelection());
-            for(var v:List.of(objects,inspector,resources))m.leaf(v.getName(),()->reveal(v));
+            for(var v:List.of(objects,inspector,resources,assets))m.leaf(v.getName(),()->reveal(v));
         });
         menu("检查与出图",m->{
             if(project()==null)return;
@@ -179,6 +184,21 @@ final class InterlockingWorkbench extends Editor {
         var group=view.getViewContainer();
         if(group!=null){group.expand();group.selectView(view);}
     }
+    void showAssets(){reveal(assets);}
+    void place(CombinationTemplate.Pack pack){
+        writable();
+        var target=active instanceof CircuitDrawing c?c:(CircuitDrawing)primary.get(Sheet.CIRCUIT);
+        if(target.inDetail()||target.isPicking())throw new IllegalArgumentException("请先返回组合图");
+        show(target);
+        target.place(pack);
+    }
+    private void bottom(boolean browser){
+        assets.refreshCatalog();
+        if(usingAssets==browser)return;
+        usingAssets=browser;
+        var group=resources.getViewContainer();
+        if(group!=null&&group==assets.getViewContainer())group.selectView(browser?assets:resources);
+    }
     void show(DraftSurface target){
         sheets.forEach((v,s)->{if(s==target)reveal(v);});
         activate(target);
@@ -197,7 +217,11 @@ final class InterlockingWorkbench extends Editor {
         target.focusSelection();
     }
     void activate(DraftSurface s){
-        if(active!=s){if(active instanceof CircuitDrawing c&&c.isPicking())c.cancel();active=s;resetLists=true;refresh();}
+        if(active!=s){
+            if(active!=null)active.releasePress();
+            if(active instanceof CircuitDrawing c&&c.isPicking())c.cancel();
+            active=s;resetLists=true;refresh();
+        }
     }
     private void menu(String caption, Consumer<TreeBuilder.Menu> content){
         var tab=new MenuTab(this){
@@ -323,7 +347,7 @@ final class InterlockingWorkbench extends Editor {
         if(active.tool==CHANGES)return "设计变更";
         return switch(active.sheet){case CIRCUIT->"元件与组合";case PANEL->"笔刷";case STATION->active.tool==ROUTE?"进路矩阵":"站场表";};
     }
-    // Only the single-row tool tray inside a combination needs this smaller
+    // The gate and local contact rows inside a combination need a smaller
     // default. Keep the user's splitter positions separately for both contexts.
     private boolean compactTray;
     private float regularHeight=77, detailHeight=-1;
@@ -336,7 +360,7 @@ final class InterlockingWorkbench extends Editor {
         if(compact){
             regularHeight=split.getPercentage();
             float height=split.getSizeHeight();
-            float initial=height>0?Math.min(90,100-4800/height):88;
+            float initial=height>0?Math.min(90,100-7200/height):84;
             split.setPercentage(detailHeight>0?detailHeight:Math.max(regularHeight,initial));
         }else{
             detailHeight=split.getPercentage();
@@ -348,6 +372,7 @@ final class InterlockingWorkbench extends Editor {
         options.clearAllChildren(); run.clearAllChildren(); tree.clear(); properties.clear(); shelf.clear();
         var p=project();
         boolean blank=p==null;
+        bottom(!blank&&disk.review==null&&!testing()&&active instanceof CircuitDrawing c&&c.browsingAssets());
         tray(!blank&&disk.review==null&&!testing()&&active instanceof CircuitDrawing sheet&&sheet.inDetail());
         for(var ent:sheets.entrySet())ent.getValue().setDisplay(!blank);
         if(blank){

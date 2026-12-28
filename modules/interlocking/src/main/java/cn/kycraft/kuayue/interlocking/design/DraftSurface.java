@@ -25,6 +25,7 @@ abstract class DraftSurface extends UIElement {
     double cx, cy, scale=1;
     boolean fit=true;
     private int button=-1;
+    private Runnable release;
     private Pt down, last;
     private boolean moved, movingObject;
     private long previousClick;
@@ -45,6 +46,9 @@ abstract class DraftSurface extends UIElement {
             if (hit!=null) {
                 if (e.button==0) ui.attempt(() -> choose(hit));
             } else if (e.button==1) ui.attempt(this::cancel);
+            else if(e.button==0 && (release=press(mouse()))!=null){
+                button=-1;
+            }
             else {
                 down=last=new Pt(mx,my);
                 button=e.button;
@@ -66,8 +70,9 @@ abstract class DraftSurface extends UIElement {
             }
             last=next;
         });
-        addEventListener(UIEvents.MOUSE_LEAVE,e -> { button=-1; inView=false; });
+        addEventListener(UIEvents.MOUSE_LEAVE,e -> { releasePress();button=-1; inView=false; });
         addEventListener(UIEvents.MOUSE_UP,e -> {
+            if(e.button==0&&release!=null){releasePress();e.stopPropagation();return;}
             if (button!=e.button || button<0) return;
             locate(e.x,e.y);
             button=-1;
@@ -96,7 +101,7 @@ abstract class DraftSurface extends UIElement {
             e.stopPropagation();
         });
     }
-    private void locate(float x,float y) {
+    void locate(float x,float y) {
         var m=getLocalMouse(x,y);
         mx=Math.round(m.x-getPositionX());
         my=Math.round(m.y-getPositionY());
@@ -114,6 +119,7 @@ abstract class DraftSurface extends UIElement {
         ui.refresh();
     }
     void sync(boolean opened){
+        releasePress();
         button=-1;
         if(opened) { selected=""; area=""; fit=true; tool=SELECT; cancel(); }
         var p=project();
@@ -138,7 +144,14 @@ abstract class DraftSurface extends UIElement {
         selected=id;
         ui.refresh();
     }
-    void cancel(){ button=-1; }
+    // Return a release action to capture a momentary control instead of starting a canvas gesture.
+    Runnable press(Pt at){return null;}
+    void releasePress(){
+        var up=release;
+        release=null;
+        if(up!=null)up.run();
+    }
+    void cancel(){releasePress();button=-1;}
     void rebuild(){}
     void options(UIElement row){}
     void palette(WorkbenchList out){}

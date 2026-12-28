@@ -100,6 +100,8 @@ final class WorkbenchDisk {
         }
         if (!r.message().isBlank()) ui.report(r.message());
         if (delivery.request()!=null) delivery.request().complete(r);
+        if (r.catalog()!=null&&!r.error()&&delivery.request()!=null)
+            ui.assets.received(delivery.request().operation());
         ui.refresh();
     }
 }

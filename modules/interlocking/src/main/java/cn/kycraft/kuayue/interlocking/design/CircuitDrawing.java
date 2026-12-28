@@ -63,6 +63,21 @@ final class CircuitDrawing extends DraftSurface {
         ui.refresh();
     }
     boolean isPicking(){return picking!=null;}
+    void readContact(List<CircuitContacts.Contact> contacts, java.util.function.Consumer<Page> accept){
+        if(popup!=null)return;
+        var p=project();
+        var labels=new LinkedHashMap<String,String>();
+        var addresses=new LinkedHashMap<String,Page>();
+        for(var item:contacts){
+            labels.put(item.address().id(),item.title());
+            addresses.put(item.address().id(),item.address());
+        }
+        Runnable close=()->{popup.removeSelf();popup=null;focus();};
+        popup=new SignalPicker(this,"读取状态",labels,"","对象或接点",key->{
+            close.run();
+            if(project()==p)ui.attempt(()->accept.accept(addresses.get(key)));
+        },close);
+    }
     private void finishPick(Page result) {
         var saved = picking;
         picking = null;
@@ -237,6 +252,18 @@ final class CircuitDrawing extends DraftSurface {
     CircuitDrawing(InterlockingWorkbench ui){
         super(ui,Sheet.CIRCUIT);
         setFocusable(true);
+        addEventListener(com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.DRAG_PERFORM,e->{
+            if(e.dragHandler==null||!(e.dragHandler.draggingObject instanceof Pack pack))return;
+            e.stopPropagation();
+            ui.attempt(()->{
+                ui.writable();
+                if(detail!=null||picking!=null)throw new IllegalArgumentException("请先返回组合图");
+                ui.activate(this);
+                locate(e.x,e.y);
+                place(pack.checked());
+                add(mouse());
+            });
+        });
         addEventListener(com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.TICK,e->{
             if(detail!=null)detail.fields();
         });
@@ -267,6 +294,13 @@ final class CircuitDrawing extends DraftSurface {
     }
     void flip(){if(detail!=null)detail.flip();}
     boolean inDetail(){return detail!=null;}
+    boolean browsingAssets(){
+        return detail==null&&picking==null&&(tool==PLACE||tool==SELECT&&selected.isEmpty());
+    }
+    void place(Pack pack){
+        stamp=pack;
+        choose(PLACE);
+    }
     @Override boolean scrollInside(double delta){return detail!=null&&detail.scroll(delta);}
     @Override void cancel(){super.cancel();if(picking!=null){finishPick(null);return;}pending=null;source=null;destination=null;if(detail!=null)detail.cancel();}
     @Override void rebuild(){
@@ -1123,10 +1157,9 @@ final class CircuitDrawing extends DraftSurface {
             for(var r:project().references(selected,null))out.add(r.title(),()->open(r.page().owner(),r.page().member(),""));
             return;
         }
-        out.add("＋ 自定义组合",tool==PLACE&&stamp==null,()->{stamp=null;choose(PLACE);});
-        var library=ui.disk.library;
-        for(var entries:List.of(library.personal(),library.builtin(),library.exchange()))
-            for(var pack:entries.values())out.add(pack.main().name,stamp==pack,()->{stamp=pack;choose(PLACE);});
+        var row=out.bar();
+        out.cell(row,"＋ 自定义组合",tool==PLACE&&stamp==null,()->place(null));
+        out.cell(row,"资产库",false,ui::showAssets);
     }
     private void visit(CircuitSignals.Link link){
         var page=link.drawing();

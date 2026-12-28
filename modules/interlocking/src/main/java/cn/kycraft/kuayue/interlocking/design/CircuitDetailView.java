@@ -695,22 +695,18 @@ final class CircuitDetailView {
             if(op==Op.READ&&isCondition())g.leads.put(added.id,Lead.ATTRIBUTE);
         });
     }
+    private CircuitContacts contacts(){
+        boolean linked=boardCircuit!=null
+                ?p().edits.instances.containsKey(owner)&&!p().edits.boards.containsKey(owner)
+                :!p().combinations.canEdit(page);
+        return new CircuitContacts(p(),owner,linked);
+    }
     private void read(Pt at){
         if(isCondition()){
             view.pickSignal(src->put(at,Op.READ,src.owner(),src.member()));
             return;
         }
-        boolean linked=!circuit.isEmpty()?p().edits.instances.containsKey(owner)&&!p().edits.boards.containsKey(owner):!p().combinations.canEdit(page);
-        var ids=new LinkedHashMap<String,String>();
-        if(linked){
-            ids.put(CombinationTemplate.SELF,owner);
-            var inst=p().edits.instances.get(owner);
-            if(inst!=null)inst.children().forEach((key,link)->{if(link.bound())ids.put(key,link.target());});
-        }else for(String id:p().objects.keySet())ids.put(id,id);
-        ui.choose("读取对象",ids.keySet(),k->p().name(ids.get(k)),k->{
-            var id=ids.get(k);
-            ui.choose("接点",p().visiblePorts(owner,id,""),key->p().portName(id,key),key->put(at,Op.READ,k,key));
-        });
+        view.readContact(contacts().all(),src->put(at,Op.READ,src.owner(),src.member()));
     }
     private void inspectMember(int id){
         var n=graph.get(id);
@@ -814,8 +810,31 @@ final class CircuitDetailView {
         for(var op:List.of(Op.READ,Op.AND,Op.OR,Op.NOT,Op.XOR,Op.TRUE,Op.FALSE))
             out.cell(row,op.title,brush==op&&view.tool==PLACE,()->{brush=op;view.choose(PLACE);});
         if(boardCircuit!=null)out.cell(row,"接点",brush==null&&view.tool==PLACE,()->{brush=null;view.choose(PLACE);});
-        if(!isCondition())view.components(out,owner);
+        if(!isCondition()){
+            if(boardCircuit==null)localContacts(out);
+            view.components(out,owner);
+        }
         for(String e:graph.errors())out.note(e,RED);
+    }
+    private void localContacts(WorkbenchList out){
+        var contacts=contacts().local();
+        if(contacts.isEmpty())return;
+        var row=out.bar();
+        row.addChild(label("本组",BLUE).layout(l->l.width(28)));
+        int remaining=Math.max(80,view.width-55);
+        for(var item:contacts){
+            int width=Math.clamp(fontWidth(item.name())+14,36,110);
+            if(width+35>remaining){
+                out.cell(row,"更多",false,()->view.readContact(contacts,
+                        pin->put(new Pt(0,0),Op.READ,pin.owner(),pin.member())));
+                break;
+            }
+            var pin=item.address();
+            boolean present=readers.stream().anyMatch(n->n.target.equals(pin.owner())&&n.states().contains(pin.member()));
+            row.addChild(control(item.name(),present,ui.action(()->put(new Pt(0,0),Op.READ,pin.owner(),pin.member())))
+                    .layout(l->l.width(width)));
+            remaining-=width+2;
+        }
     }
     private void delay(WorkbenchList out,Node n,boolean set){
         String title=set?"吸起延时":"落下延时";

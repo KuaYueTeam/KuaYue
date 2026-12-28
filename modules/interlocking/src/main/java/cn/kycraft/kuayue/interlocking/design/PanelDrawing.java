@@ -231,6 +231,15 @@ final class PanelDrawing extends DraftSurface {
         double y=Math.round((end.y()-start.y())*4/HEIGHT)/4d;
         ui.edit(p->PanelBrush.move(p,key,ids,x,y));
     }
+    @Override Runnable press(Pt pos){
+        if(!ui.testing()||board==null)return null;
+        String id=at(pos);
+        var el=board.elements().get(id);
+        if(el==null||el.role()!=Role.BUTTON||el.maintained())return null;
+        pickObject(id);
+        ui.trial.press(id,true);
+        return ()->ui.trial.press(id,false);
+    }
     @Override void click(Pt pos,boolean twice){
         if(tool==CHANGES&&ui.changes.click(this,screen(pos)))return;
         String id=at(pos);
@@ -239,7 +248,7 @@ final class PanelDrawing extends DraftSurface {
         if(id.isEmpty())for(int i=0;i<board.labels().size();i++)if(mm(board.labels().get(i).pos()).dist(pos)<10){label=i;break;}
         if(ui.testing()){
             pickObject(id);
-            if(el!=null&&el.role()==Role.BUTTON){ui.trial.press(id,true);ui.trial.press(id,false);}
+            if(el!=null&&el.role()==Role.BUTTON&&el.maintained())ui.trial.input(t->t.toggleButton(id));
             return;
         }
         if(tool==DRAW){

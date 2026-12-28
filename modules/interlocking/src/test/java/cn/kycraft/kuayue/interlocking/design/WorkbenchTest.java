@@ -19,6 +19,27 @@ class WorkbenchTest {
         return p;
     }
 
+    @Test void readerOffersLocalContactsFirstWithoutPublishingPrivateState() throws Exception {
+        var p=station();
+        var t=p.addGroup(Kind.COMBINATION,"T");
+        var input=p.combinations.input(t,"P","按钮",false,false);
+        var h=p.create(t,"H","上拍",true);
+        var q=p.create(t,"Q","灯",true);
+        p.change(h,"H","上拍",true);
+        var other=p.addGroup(Kind.COMBINATION,"另一组");
+        var foreign=p.create(other,"Q","灯",true);
+        p.normalize();
+        var reads=new CircuitContacts(p,t,false);
+        var local=reads.local().stream().map(CircuitContacts.Contact::address).toList();
+        assertTrue(local.containsAll(List.of(input,h,q)));
+        var all=reads.all().stream().map(CircuitContacts.Contact::address).toList();
+        assertEquals(local,all.subList(0,local.size()));
+        assertTrue(all.contains(foreign));
+        assertEquals(all.size(),new HashSet<>(all).size());
+        assertFalse(new CircuitContacts(p,other,false).all().stream().anyMatch(c->c.address().equals(h)));
+        assertTrue(reads.local().stream().anyMatch(c->c.title().contains("上拍")&&c.title().contains("H")));
+    }
+
     @Test void directWiresRemainInputsAndCombineAtTheActualDestination() throws Exception {
         var p = station();
         String a = p.addGroup(Kind.COMBINATION, "甲"), b = p.addGroup(Kind.COMBINATION, "乙");

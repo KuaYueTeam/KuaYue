@@ -118,6 +118,19 @@ class TrialFieldTest {
     }
 
     @Test
+    void maintainedButtonChangesOncePerClickAndHoldsBetweenBeats() {
+        trial = new DesignTrial(p);
+        String key = p.panelElements.entrySet().stream()
+                .filter(e -> e.getValue().maintained()).findFirst().orElseThrow().getKey();
+        trial.toggleButton(key);
+        step(3);
+        assertEquals(ON,trial.get(key,"按下"));
+        trial.toggleButton(key);
+        step(3);
+        assertEquals(OFF,trial.get(key,"按下"));
+    }
+
+    @Test
     void pausedClicksDriveMotorsAndLightsWithoutManualFeedback() {
         assertTrue(trial.queued().contains("X"));
         step(1);
