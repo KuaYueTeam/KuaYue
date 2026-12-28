@@ -553,7 +553,15 @@ public final class Station6502 {
     }
 
     private String box(CombinationTemplate t, String code, String name, String... links) {
-        return boxWithId(UUID.randomUUID().toString(), t, code, name, links);
+        // The same role at the same surveyed device keeps its identity across a new proposal.
+        String owner = currentArea + "/" + current + "/" + code;
+        String key = InterlockingPlan.key("6502/" + owner);
+        if (edits.instances.containsKey(key)) {
+            var sources = Arrays.toString(links);
+            key = InterlockingPlan.key("6502/" + owner + "/" + sources);
+            require(!edits.instances.containsKey(key), "标准组合来源不唯一 " + name);
+        }
+        return boxWithId(key, t, code, name, links);
     }
 
     private String boxWithId(String id, CombinationTemplate t, String code, String name, String... links) {
@@ -1171,6 +1179,7 @@ public final class Station6502 {
         var blockUnits = new LinkedHashMap<String, StationWiring6502.BlockUnit>();
         for (var entry : modes.entrySet()) {
             String g = entry.getKey();
+            current = g;
             var kind = entry.getValue();
             if (kind.direction()) continue;
             String label = plan.signals.get(g).withDirection(gate(g));
@@ -1245,12 +1254,13 @@ public final class Station6502 {
             var modes = blockModes(p, currentArea);
             panel = Td5Layout.generate(sheet, plan, edits.names, pairs, previous, modes);
             edits.panels.put(panel.area(), panel);
-            currentBus = p.bus.create(sheet.name() + " · 十五线");
+            currentBus = p.bus.create(InterlockingPlan.key("6502/" + currentArea + "/assembly"), sheet.name());
             if (firstBus.isEmpty()) firstBus = currentBus;
             edits.buses
                     .get(currentBus)
                     .bundle("区段接点", library.get("Q").board.circuits.get("区段接点").fields);
             for (var sz : currentZones) {
+                current = sz.id();
                 var pId = box("DY", "DY " + sz.name());
                 var fId = boxWithId(InterlockingPlan.key(sz.id() + "/F"), library.get("F"), "F", sz.name(), "power", pId);
                 power.put(sz.id(), pId);

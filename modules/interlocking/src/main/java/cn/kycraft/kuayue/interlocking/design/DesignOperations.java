@@ -26,6 +26,18 @@ public final class DesignOperations {
             throw new IllegalArgumentException("请先更换组合中的引用");
         if (p.references(id, null).stream().anyMatch(ref -> !ref.page().owner().equals(id)))
             throw new IllegalArgumentException("请先移除逻辑或接线中的引用");
+        var diagram = p.edits.diagram;
+        if (DiagramData.connections(p).stream().anyMatch(c -> c.involves(id))
+                || diagram.groups().containsValue(id))
+            throw new IllegalArgumentException("请先移出子组合、断开接线");
+        diagram.groups().remove(id);
+        diagram.positions().remove(id);
+        diagram.anchors().remove(id);
+        diagram.vertical().remove(id);
+        diagram.basic().remove(id);
+        diagram.explicit().remove(id);
+        diagram.origins().remove(id);
+        p.edits.generatedAreas.remove(id);
         p.edits.instances.remove(id);
         p.edits.boards.remove(id);
         p.edits.detachedOutputs.remove(id);

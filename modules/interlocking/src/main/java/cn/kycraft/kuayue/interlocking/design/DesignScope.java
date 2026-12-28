@@ -41,6 +41,21 @@ final class DesignScope {
             if (a.names.containsKey(line)) b.names.putIfAbsent(line, a.names.get(line));
         if (!restore) a.names.keySet().removeIf(id -> b.lines.containsValue(id) && !a.lines.containsValue(id));
         move(from.generatedAreas, to.generatedAreas, member);
+        var aDiagram = from.diagram;
+        var bDiagram = to.diagram;
+        move(aDiagram.vertical(), bDiagram.vertical(), member);
+        move(aDiagram.anchors(), bDiagram.anchors(), member);
+        move(aDiagram.positions(), bDiagram.positions(), member);
+        move(aDiagram.groups(), bDiagram.groups(), member);
+        move(aDiagram.origins(), bDiagram.origins(), member);
+        move(aDiagram.basic(), bDiagram.basic(), member);
+        move(aDiagram.explicit(), bDiagram.explicit(), member);
+        aDiagram.cables().removeIf(c -> {
+            if (!member.test(c.a().owner()) && !member.test(c.b().owner())) return false;
+            bDiagram.cables().add(c);
+            return true;
+        });
+        move(aDiagram.panelTitles(), bDiagram.panelTitles(), member);
         move(from.panels, to.panels, member);
         move(from.cbiScreens, to.cbiScreens, k -> restore || from.cbiScreens.get(k).managedAreas().stream().anyMatch(member));
         move(from.buses, to.buses, member);
@@ -116,6 +131,7 @@ final class DesignScope {
         draft.station.routes = new LinkedHashMap<>();
         var owned = new HashSet<String>();
         owned.add(area);
+        source.panels.forEach((id, panel) -> { if (area.equals(panel.area())) owned.add(id); });
         source.generatedAreas.forEach((id, sheet) -> { if (area.equals(sheet)) owned.add(id); });
         project.objects.forEach((key,d) -> { if (area.equals(d.area())) owned.add(key); });
         project.plan.devices.forEach((key,d) -> { if (area.equals(d.area())) owned.add(key); });

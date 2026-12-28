@@ -83,6 +83,13 @@ public final class TemplateLibrary {
                         .entrySet()) {
             try (var reader = entry.getValue().openAsReader()) {
                 var t = readTemplate(reader);
+                // A manual placement from the standard palette and an automatic
+                // placement should start from exactly the same definition.
+                if (entry.getKey().getNamespace().equals("kuayue")
+                        && entry.getKey().getPath().startsWith("interlocking/templates/standard/")) {
+                    SharedReads.combine(t);
+                    RelayRows.arrange(t.board);
+                }
                 var prior = definitions.putIfAbsent(t.uuid, t);
                 if (prior != null && !sameDefinition(prior, t))
                     throw new IllegalArgumentException("模板 ID 重复 " + origins.get(t.uuid) + " / " + entry.getKey());

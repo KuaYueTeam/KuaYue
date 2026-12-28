@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
@@ -166,7 +167,7 @@ public final class StationWiring6502 {
                 indication.indicated
                         ? directionId(indication.outlet)
                         : "departure_" + indication.outlet.substring(0, 8);
-        var page = p.create(s, id, indication.title, false);
+        var page = p.generatedField(s, id, indication.title, false);
         var outlets = indication.indicated ? p.edits.directionOutlets : p.edits.departureOutlets;
         outlets.put(page.id(), indication.outlet);
         wire(s, page.member(), all(tests.toArray()));
@@ -353,7 +354,7 @@ public final class StationWiring6502 {
 
     private Contact delayedPickup(
             String signal, String id, String name, Object condition, int ticks) {
-        var page = p.create(signal, id, name, true);
+        var page = p.generatedField(signal, id, name, true);
         var graph = new LogicGraph();
         var root = draw(graph, condition, new int[] {-70});
         var inverse = graph.add(Op.NOT, "", "", root.x + 180, root.y + 120);
@@ -536,7 +537,7 @@ public final class StationWiring6502 {
             return kind.equals("code") ? all(proved, requested) : proved;
         }
         var page =
-                p.create(
+                p.generatedField(
                         owner,
                         (kind.equals("code") ? "routeCode_" : "routeActive_")
                                 + w.id().substring(0, 8),
@@ -1042,7 +1043,7 @@ public final class StationWiring6502 {
 
     private void finishBindings(Set<String> insideShunts) {
         for (var unit : extras.keySet()) keys.computeIfAbsent(unit, k -> new LinkedHashMap<>());
-        var bindings = bindingPages(p, "TD5", "控制盘按钮与进路条件", keys.keySet());
+        var bindings = bindingPages(p, "TD5", "控制盘按钮与进路条件", keys.keySet(), board == null ? "cabinet" : board.area());
         keys.forEach(
                 (target, inputs) -> {
                     var page = bindings.get(target);
@@ -1407,31 +1408,31 @@ public final class StationWiring6502 {
     // patch READ nodes inside a materialised instance.
     static Map<String, Page> bindingPages(
             InterlockingProject p, String id, String name, Set<String> targets) {
+        return bindingPages(p, id, name, targets, UUID.randomUUID().toString());
+    }
+
+    private static Map<String, Page> bindingPages(
+            InterlockingProject p, String id, String name, Set<String> targets, String area) {
+        String owner = InterlockingPlan.key("6502/" + area + "/" + id);
         var t = new CombinationTemplate();
         t.id = id;
         t.name = name;
         var links = new LinkedHashMap<String, Link>();
-        var roles = new LinkedHashMap<String, String>();
+        var pages = new LinkedHashMap<String, Page>();
         for (var target : targets) {
             String template = p.edits.instances.get(target).template();
-            String role =
-                    t.addRole(
-                            new Role(
-                                    "unit" + links.size(),
-                                    p.name(target),
-                                    Kind.COMBINATION,
-                                    template,
-                                    0,
-                                    0));
-            roles.put(target, role);
+            String role = InterlockingPlan.key(owner + "/" + target);
+            t.roles.put(role, new Role("unit" + links.size(), p.name(target),
+                    Kind.COMBINATION, template, 0, 0));
+            pages.put(target, new Page(owner, binding(role)));
             links.put(role, new Link(target, true));
         }
-        var lib = new LinkedHashMap<>(p.edits.templates);
-        lib.put(t.uuid, t);
-        var owner =
-                p.combinations.instantiate(CombinationTemplate.collect(t.uuid, lib), name, links);
-        var pages = new LinkedHashMap<String, Page>();
-        roles.forEach((target, role) -> pages.put(target, new Page(owner, binding(role))));
+        t.uuid = InterlockingPlan.key(owner + "/" + t.roles.keySet());
+        if (p.edits.instances.containsKey(owner)) throw new IllegalStateException("重复的控制盘接线组合");
+        p.edits.templates.put(t.uuid, t);
+        p.edits.instances.put(owner, new Instance(t.uuid, links));
+        p.edits.groups.put(owner, new InterlockingProject.Group(Kind.COMBINATION, name, new LinkedHashSet<>()));
+        p.rebuild();
         return pages;
     }
 }

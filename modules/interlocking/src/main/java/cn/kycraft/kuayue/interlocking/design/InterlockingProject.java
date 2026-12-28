@@ -104,6 +104,7 @@ public final class InterlockingProject {
     public static final class Edits {
         // An indoor-only print uses the same B1/B2 circuits but no station outputs.
         boolean blockCabinet;
+        final DiagramData diagram = new DiagramData();
         // Generated devices without an outdoor host (e.g. zone power) still belong to one sheet.
         final Map<String, String> generatedAreas = new LinkedHashMap<>();
         final Map<String, Edits> parked = new LinkedHashMap<>();
@@ -139,6 +140,7 @@ public final class InterlockingProject {
         public Edits copy() {
             var e = new Edits();
             e.blockCabinet = blockCabinet;
+            diagram.copyTo(e.diagram);
             e.generatedAreas.putAll(generatedAreas);
             parked.forEach((id, draft) -> e.parked.put(id, draft.copy()));
             e.draft = draft == null ? null : draft.copy();
@@ -677,6 +679,12 @@ public final class InterlockingProject {
 
     public Page create(String owner, String id, String name, boolean state) {
         var page = new Page(owner, "@" + UUID.randomUUID());
+        define(page, new Member(page.member, id, name, state ? Op.STATE : Op.RESULT, false));
+        return page;
+    }
+
+    Page generatedField(String owner, String id, String name, boolean state) {
+        var page = new Page(owner, "@" + key("6502/" + owner + "/" + id));
         define(page, new Member(page.member, id, name, state ? Op.STATE : Op.RESULT, false));
         return page;
     }

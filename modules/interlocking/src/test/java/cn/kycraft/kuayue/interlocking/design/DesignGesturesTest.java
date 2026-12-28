@@ -13,16 +13,16 @@ class DesignGesturesTest {
     @Test
     void comparisonShortensOnlyTheUnchangedFieldsAndRetainsAnAnchorForInsertions() {
         var oldValue = "进站 X HT [2,4] 440m";
-        assertEquals(new StationDesk.Compared("HT", "LY"), StationDesk.compareFields(
+        assertEquals(new SurveyComparison.Compared("HT", "LY"), SurveyComparison.compareFields(
                 oldValue, "进站 X LY [2,4] 440m"));
-        assertEquals(new StationDesk.Compared("X", "X HT"), StationDesk.compareFields(
+        assertEquals(new SurveyComparison.Compared("X", "X HT"), SurveyComparison.compareFields(
                 "进站 X [2,4] 440m", oldValue));
-        assertEquals(new StationDesk.Compared("长岭镇", "长岭"), StationDesk.compareFields("长岭镇", "长岭"));
-        assertEquals(new StationDesk.Compared("3号岔定", "3号岔反"), StationDesk.compareFields(
+        assertEquals(new SurveyComparison.Compared("长岭镇", "长岭"), SurveyComparison.compareFields("长岭镇", "长岭"));
+        assertEquals(new SurveyComparison.Compared("3号岔定", "3号岔反"), SurveyComparison.compareFields(
                 "1号岔定、3号岔定、5号岔反 1G、2G", "1号岔定、3号岔反、5号岔反 1G、2G"));
-        assertEquals(new StationDesk.Compared("1G", "1G、2G"), StationDesk.compareFields(
+        assertEquals(new SurveyComparison.Compared("1G", "1G、2G"), SurveyComparison.compareFields(
                 "1G、3G", "1G、2G、3G"));
-        assertEquals(new StationDesk.Compared(oldValue, oldValue), StationDesk.compareFields(oldValue, oldValue));
+        assertEquals(new SurveyComparison.Compared(oldValue, oldValue), SurveyComparison.compareFields(oldValue, oldValue));
     }
 
     @Test

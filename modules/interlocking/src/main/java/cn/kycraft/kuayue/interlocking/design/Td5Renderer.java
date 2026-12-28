@@ -223,7 +223,7 @@ public final class Td5Renderer {
                     tip.x() * WIDTH,
                     tip.y() * HEIGHT,
                     2,
-                    exit == fork.normal() ? TrialPanel.GREEN : TrialPanel.AMBER);
+                    exit == fork.normal() ? 0xff6cd29c : 0xffffc16a);
         }
     }
 

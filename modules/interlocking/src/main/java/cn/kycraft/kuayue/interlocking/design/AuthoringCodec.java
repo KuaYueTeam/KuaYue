@@ -364,6 +364,7 @@ final class AuthoringCodec {
     }
 
     record EditsData(
+            DiagramData diagram,
             Map<String, EditsData> parked,
             Map<String, String> generatedAreas,
             boolean blockCabinet,
@@ -396,6 +397,7 @@ final class AuthoringCodec {
             Map<String, GraphData> graphs) {
         static EditsData from(InterlockingProject.Edits g) {
             return new EditsData(
+                    g.diagram,
                     g.parked.isEmpty() ? null : map(g.parked, EditsData::from),
                     g.generatedAreas.isEmpty() ? null : g.generatedAreas,
                     g.blockCabinet,
@@ -430,6 +432,7 @@ final class AuthoringCodec {
 
         InterlockingProject.Edits toModel() {
             var g = new InterlockingProject.Edits();
+            if (diagram != null) diagram.copyTo(g.diagram);
             if (generatedAreas != null) g.generatedAreas.putAll(generatedAreas);
             if (parked != null) g.parked.putAll(map(parked, EditsData::toModel));
             g.blockCabinet = blockCabinet;

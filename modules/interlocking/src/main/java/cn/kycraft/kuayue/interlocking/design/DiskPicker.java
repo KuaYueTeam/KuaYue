@@ -15,7 +15,7 @@ import java.util.function.*;
 final class DiskPicker {
     private static final String TEMPLATE = ".combo.nbt";
 
-    private final DesignLayout ui;
+    private final InterlockingWorkbench ui;
     private final DesignApplication.Operation op;
     private final SelectorDialog dialog;
     private final List<String> index;
@@ -28,7 +28,7 @@ final class DiskPicker {
     private VolumeFile directory;
     private boolean all;
 
-    DiskPicker(DesignLayout ui, DesignApplication.Operation op, String title, List<String> index,
+    DiskPicker(InterlockingWorkbench ui, DesignApplication.Operation op, String title, List<String> index,
                String initial, Consumer<VolumeFile> accept) {
         this.ui = ui;
         this.op = op;
@@ -106,15 +106,15 @@ final class DiskPicker {
     }
 
     private void addDirectory(VolumeFile folder) {
-        var row = DesignTools.control(folder.label(), false, () -> select(folder));
+        var row = WorkbenchWidgets.control(folder.label(), false, () -> select(folder));
         rows.put(folder, row);
         folders.addScrollViewChild(row.layout(l -> l.widthPercent(100).height(18).flexShrink(0)));
     }
 
     private void select(VolumeFile folder) {
-        if (directory != null) DesignTools.style(rows.get(directory), false);
+        if (directory != null) WorkbenchWidgets.style(rows.get(directory), false);
         directory = folder;
-        DesignTools.style(rows.get(folder), true);
+        WorkbenchWidgets.style(rows.get(folder), true);
         create.setActive(true);
         save.setActive(true);
         displayFiles();
@@ -129,7 +129,7 @@ final class DiskPicker {
             if (name != null && !file.path().endsWith(suffix)) continue;
             if (name == null && !all && (op == OPEN && template(file) || op == IMPORT_TEMPLATE && !template(file))) continue;
             String leaf = VolumeFile.leaf(file.path());
-            var row = DesignTools.control(leaf, false, () -> {
+            var row = WorkbenchWidgets.control(leaf, false, () -> {
                 if (name == null) choose(file);
                 else name.setText(stem(leaf, suffix), false);
             });
