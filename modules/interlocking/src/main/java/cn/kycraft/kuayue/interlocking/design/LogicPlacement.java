@@ -25,7 +25,7 @@ final class LogicPlacement {
 
     static int width(Node node) {
         return switch (node.op) {
-            case READ, STATE, BIND, POINTS, OUTPUT, CODE, LAMP -> 204;
+            case READ, STATE, POINTS, OUTPUT, CODE, LAMP -> 204;
             default -> 150;
         };
     }

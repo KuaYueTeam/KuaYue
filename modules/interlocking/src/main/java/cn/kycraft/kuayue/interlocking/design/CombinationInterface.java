@@ -12,8 +12,7 @@ public final class CombinationInterface {
 
     public enum Type {
         INPUT,
-        ATTRIBUTE,
-        STATE
+        SIGNAL
     }
 
     public final Map<String, Type> required = new LinkedHashMap<>();
@@ -28,8 +27,8 @@ public final class CombinationInterface {
         var spec = new CombinationInterface();
         spec.purpose = t.id;
         for (var m : t.definitions.values())
-            if (!m.hidden() && !m.device() && m.type() != Op.BIND)
-                spec.required.put(m.id(), m.state() ? Type.STATE : Type.ATTRIBUTE);
+            if (!m.hidden() && !m.device())
+                spec.required.put(m.id(), Type.SIGNAL);
         for (var in : t.inputs.values()) if (!in.hidden()) spec.required.put(in.id(), Type.INPUT);
         spec.sampled.addAll(spec.required.keySet());
         return spec;
@@ -52,7 +51,7 @@ public final class CombinationInterface {
                 (id, type) -> {
                     var k = new Page(target, local(id, type));
                     if (type == Type.INPUT)
-                        p.combinations.inputs.put(k.id(), new Input(id, id, false, false, false));
+                        p.combinations.inputs.put(k.id(), new DigitalPort(id, id, false, false, false));
                     else
                         p.install(
                                 k,
@@ -60,7 +59,7 @@ public final class CombinationInterface {
                                         k.member(),
                                         id,
                                         id,
-                                        type == Type.STATE ? Op.STATE : Op.RESULT,
+                                        memory.contains(id) ? Op.STATE : Op.RESULT,
                                         false));
                 });
     }
@@ -95,15 +94,12 @@ public final class CombinationInterface {
 
     private void collect(
             Map<String, Member> members,
-            Map<String, Input> inputs,
+            Map<String, DigitalPort> inputs,
             String owner,
             Map<String, String> result) {
         members.forEach(
                 (path, m) -> {
-                    if (path.startsWith(owner + "/")
-                            && !m.hidden()
-                            && !m.device()
-                            && m.type() != Op.BIND) {
+                    if (path.startsWith(owner + "/") && !m.hidden() && !m.device()) {
                         var request = required.get(m.id());
                         if (request == null
                                 || request == Type.INPUT

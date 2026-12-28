@@ -121,6 +121,25 @@ class RailGuideTest {
         assertEquals(List.of(first),drawing.at(new Pt(300,-25),1));
     }
 
+    @Test void oneConnectorPerDirectionDoesNotShortDifferentEquipmentFields(){
+        add("a","A","B",new Pt(0,0),new Pt(300,0));
+        add("b","B","C",new Pt(300,0),new Pt(600,0));
+        var boxes=new HashMap<String,DigitalLeads.Box>();
+        for(int i=0;i<3;i++)boxes.put(List.of("A","B","C").get(i),new DigitalLeads.Box(new Pt(300*i,0),53,18,18));
+        var ab=link("A","B");
+        var other=new Page("C","#check");
+        var ac=new CircuitSignals.Link(new Page("A","@other"),other,other,2);
+        var bc=link("B","C");
+        var drawing=new DigitalLeads(List.of(ab,ac,bc),boxes,id->id,new RailGuide(rails,plan,seats));
+        var paths=drawing.paths;
+        assertEquals(3,paths.size());
+        assertEquals(paths.getFirst().start(),paths.get(1).start());
+        assertEquals(paths.get(1).end(),paths.getLast().end());
+        assertEquals(List.of(ab),paths.getFirst().links());
+        assertEquals(List.of(ac),paths.get(1).links());
+        assertEquals(List.of(bc),paths.getLast().links());
+    }
+
     @Test void throughSignalsPassAboveAndBelowTheWholeTurnoutWithoutTouchingItsJacks() {
         add("track","A","B",new Pt(0,0),new Pt(800,0));
         var boxes = Map.of("A", new DigitalLeads.Box(new Pt(0,0),53,19,19),

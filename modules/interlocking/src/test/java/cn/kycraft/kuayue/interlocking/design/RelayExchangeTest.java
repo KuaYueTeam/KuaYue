@@ -45,7 +45,6 @@ class RelayExchangeTest {
 
     private record StationRig(
             InterlockingProject project,
-            String host,
             String owner,
             String cmdTrack,
             Page localState,
@@ -54,41 +53,9 @@ class RelayExchangeTest {
             Page rxLatch,
             String terminalDevice) {}
 
-    private static Page bindChildPin(InterlockingProject p, String child, String ownerName) {
-        var childTpl = new CombinationTemplate();
-        childTpl.uuid = UUID.randomUUID().toString();
-        childTpl.id = "EXT_CHILD";
-        childTpl.name = ownerName + "Child";
-        p.edits.templates.put(childTpl.uuid, childTpl);
-        p.edits.instances.put(child, new CombinationTemplate.Instance(childTpl.uuid, Map.of()));
-
-        var tpl = new CombinationTemplate();
-        tpl.uuid = UUID.randomUUID().toString();
-        tpl.id = "EXT_HOST";
-        tpl.name = ownerName;
-        tpl.roles.put(
-                "port",
-                new CombinationTemplate.Role(
-                        "port",
-                        "Port",
-                        InterlockingPlan.Kind.COMBINATION,
-                        childTpl.uuid,
-                        0,
-                        0));
-        p.edits.templates.put(tpl.uuid, tpl);
-        String host = UUID.randomUUID().toString();
-        p.edits.groups.put(
-                host, new InterlockingProject.Group(InterlockingPlan.Kind.COMBINATION, ownerName, new LinkedHashSet<>()));
-        p.edits.instances.put(
-                host,
-                new CombinationTemplate.Instance(
-                        tpl.uuid, Map.of("port", new CombinationTemplate.Link(child, false))));
-        return new Page(host, CombinationTemplate.binding("port"));
-    }
-
     /**
      * Builds a minimal station project whose {@code localState} relay is driven by {@code cmdTrack}
-     * occupation and published via a parent {@code Op.BIND} page into {@code txInput} onto {@code
+     * occupation and published directly into {@code txInput} onto {@code
      * txChannel}, while {@code rxInput} subscribes to {@code rxChannel} and sets {@code rxLatch}.
      */
     private static StationRig stationRig(
@@ -113,25 +80,22 @@ class RelayExchangeTest {
         txGraph.wire(cmdNot.id, txGraph.output(), 1);
         p.edits.graphs.put(localState.id(), txGraph);
 
-        var txInput = new Page(owner, "txPin");
+        var txInput = new Page(owner, "#txPin");
         p.edits.inputs.put(
-                txInput.id(), new CombinationTemplate.Input("txPin", "TxPin", false, false, false));
+                txInput.id(), new CombinationTemplate.DigitalPort("txPin", "TxPin", false, false, false));
         p.edits.externalBindings.put(
                 txInput.id(),
                 new InterlockingProject.ExternalBinding(txChannel, true, false, true, terminal));
 
-        var bindPage = bindChildPin(p, owner, "LinkHost");
-        var bindGraph = new LogicGraph();
-        var bindOut = bindGraph.add(Op.BIND, bindPage.owner(), bindPage.member(), 200, 0);
-        bindOut.bindings.add(txInput.member());
-        bindOut.sources.add(0);
-        var txRead = bindGraph.add(Op.READ, owner, localState.member(), 0, 0);
-        bindGraph.wire(txRead.id, bindOut, 0);
-        p.edits.graphs.put(bindPage.id(), bindGraph);
+        var txExpression = new LogicGraph();
+        var txSink = txExpression.add(Op.RESULT, owner, txInput.member(), 200, 0);
+        var txRead = txExpression.add(Op.READ, owner, localState.member(), 0, 0);
+        txExpression.wire(txRead.id, txSink, 0);
+        p.edits.graphs.put(txInput.id(), txExpression);
 
-        var rxInput = new Page(owner, "rxPin");
+        var rxInput = new Page(owner, "#rxPin");
         p.edits.inputs.put(
-                rxInput.id(), new CombinationTemplate.Input("rxPin", "RxPin", all, initial, false));
+                rxInput.id(), new CombinationTemplate.DigitalPort("rxPin", "RxPin", all, initial, false));
         p.edits.externalBindings.put(
                 rxInput.id(),
                 new InterlockingProject.ExternalBinding(
@@ -149,7 +113,6 @@ class RelayExchangeTest {
         p.rebuild();
         return new StationRig(
                 p,
-                bindPage.owner(),
                 owner,
                 cmdTrack,
                 localState,
@@ -320,28 +283,25 @@ class RelayExchangeTest {
 
         // Consume 3 more contacts inside externalWrites (total = 17 > 16 -> requires repeater).
         var ch = ChannelKey.device(DIM, "a", "pulse");
-        var bindPage = bindChildPin(p, owner, "FanoutHost");
-        var bindGraph = new LogicGraph();
-        var bindOut = bindGraph.add(Op.BIND, bindPage.owner(), bindPage.member(), 160, 0);
         for (int i = 0; i < 3; i++) {
-            var pin = new Page(owner, "ext" + i);
+            var pin = new Page(owner, "#ext" + i);
             p.edits.inputs.put(
                     pin.id(),
-                    new CombinationTemplate.Input("ext" + i, "Ext" + i, false, false, false));
+                    new CombinationTemplate.DigitalPort("ext" + i, "Ext" + i, false, false, false));
             p.edits.externalBindings.put(
                     pin.id(), new InterlockingProject.ExternalBinding(ch, true, false, true));
-            bindOut.bindings.add(pin.member());
-            bindOut.sources.add(0);
-            bindGraph.wire(bindGraph.add(Op.READ, owner, relay.member(), 0, i * 40).id, bindOut, i);
+            var graph = new LogicGraph();
+            var sink = graph.add(Op.RESULT, owner, pin.member(), 160, 0);
+            graph.wire(graph.add(Op.READ, owner, relay.member(), 0, i * 40).id, sink, 0);
+            p.edits.graphs.put(pin.id(), graph);
         }
-        p.edits.graphs.put(bindPage.id(), bindGraph);
         p.rebuild();
 
         var plan = new RelayPlan(p);
         assertEquals(17, plan.counts.get(relay));
         assertEquals(2, plan.sockets.get(relay).size());
         assertEquals(3, plan.externalWrites.size());
-        assertTrue(plan.uses.get(relay).contains(new Page(owner, "ext2")));
+        assertTrue(plan.uses.get(relay).contains(new Page(owner, "#ext2")));
 
         var runtime = new RelayRuntime(plan);
         Arrays.fill(runtime.islands, 0);
@@ -360,16 +320,16 @@ class RelayExchangeTest {
         var ba = ChannelKey.device(DIM, "y@2", "64d_pos");
         var rig = stationRig(ab, ba, false, false, true, true);
 
-        // AuthoringCodec v5 round-trip.
+        // AuthoringCodec v6 round-trip.
         var editsBytes = AuthoringCodec.edits(rig.project().edits);
         var decodedEdits = AuthoringCodec.edits(editsBytes);
         assertEquals(rig.project().edits.externalBindings, decodedEdits.externalBindings);
 
-        // Reject old AuthoringCodec v3 and missing externalBindings in v5.
+        // Reject old AuthoringCodec v3 and missing externalBindings in v6.
         var sourceEdits = RailwayNbt.read(editsBytes);
         sourceEdits.putInt("SchemaVersion", 3);
         assertThrows(IllegalArgumentException.class, () -> AuthoringCodec.edits(RailwayNbt.write(sourceEdits)));
-        sourceEdits.putInt("SchemaVersion", 5);
+        sourceEdits.putInt("SchemaVersion", 6);
         sourceEdits.getCompound("Data").remove("externalBindings");
         var missingBindings = assertThrows(
                 IllegalArgumentException.class,

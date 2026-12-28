@@ -7,11 +7,21 @@ import java.util.*;
 
 /** Collect the upstream nodes of one receiving terminal, never a whole role or panel. */
 final class InputCircuit {
+    static void check(Page destination, LogicGraph graph) {
+        if (!graph.validOutput(Op.RESULT, destination.owner(), destination.member())
+                || graph.nodes.stream().anyMatch(n -> switch (n.op) {
+                    case TRUE, FALSE, READ, NOT, XOR, AND, OR, RESULT -> false;
+                    default -> true;
+                }))
+            throw new IllegalArgumentException("条件图只允许读取、常量和逻辑运算");
+    }
+
     static List<String> outputs(InterlockingProject p, String owner) {
         return p.schema(owner).members().entrySet().stream()
                 .filter(e -> e.getValue().readable(false)
                         && e.getValue().type() == GraphType.Scalar.BOOL
-                        && e.getValue().access() != ObjectSchema.Access.INPUT
+                        && (e.getValue().access() != ObjectSchema.Access.INPUT
+                            || p.combinations.inputs.get(new Page(owner, e.getKey()).id()).exported())
                         && !CircuitBoard.isTap(e.getKey()))
                 .map(Map.Entry::getKey).toList();
     }
@@ -20,7 +30,7 @@ final class InputCircuit {
         return p.combinations.publicPins(owner).stream().filter(key -> {
             var pin = new Page(owner, key);
             var line = p.edits.externalBindings.get(pin.id());
-            return p.combinations.canEdit(pin) && (line == null || line.publish() && !line.subscribe());
+            return !CircuitAttributes.attribute(p, pin) && p.combinations.canEdit(pin) && (line == null || line.publish() && !line.subscribe());
         }).toList();
     }
 
@@ -48,11 +58,14 @@ final class InputCircuit {
             source = gate.id;
         }
         g.wire(source, sink, 0);
+        SharedReads.combine(g);
         p.edits.graphs.put(to.id(), g);
     }
 
     private final LogicGraph drawing = new LogicGraph();
     private final List<Integer> roots = new ArrayList<>();
+
+    boolean empty() { return roots.isEmpty(); }
 
     void add(LogicGraph source, int root) {
         if (root != 0) roots.add(copy(source, root, new HashMap<>()));
@@ -68,6 +81,8 @@ final class InputCircuit {
         // coalesces these readers again when several of them feed the same pin.
         var next = drawing.add(n.op, n.target, n.op == Op.READ ? n.state(id) : n.port, 0, 0);
         copied.put(id, next.id);
+        next.outputType = n.outputType;
+        next.merged = n.merged;
         next.range = n.range;
         next.combine = n.combine;
         next.also.addAll(n.also);
@@ -87,6 +102,7 @@ final class InputCircuit {
             root = gate.id;
         }
         drawing.add(Op.RESULT, destination.owner(), destination.member(), 0, 0).sources.set(0, root);
+        SharedReads.combine(drawing);
         var positions = LogicPlacement.arrange(drawing);
         for (var n : drawing.nodes) positions.get(n.id).move(n);
         return drawing;

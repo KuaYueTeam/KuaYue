@@ -497,7 +497,6 @@ public final class CbiPlanCodec {
                 }
                 nt.put("Rows", rows);
             }
-            if (!n.bindings.isEmpty()) nt.put("Bindings", encodeStringList(n.bindings));
             nodes.add(nt);
         }
         out.put("Nodes", nodes);
@@ -547,9 +546,6 @@ public final class CbiPlanCodec {
                 }
             } else if (op.gate()) {
                 while (n.sources.size() < src.length) n.addInput();
-            } else if (op == Op.BIND && nt.contains("Bindings", Tag.TAG_LIST)) {
-                n.bindings.addAll(decodeStringList(nt.getList("Bindings", Tag.TAG_STRING)));
-                while (n.sources.size() < n.bindings.size()) n.sources.add(0);
             }
             created.add(n);
             rawSources.add(src);

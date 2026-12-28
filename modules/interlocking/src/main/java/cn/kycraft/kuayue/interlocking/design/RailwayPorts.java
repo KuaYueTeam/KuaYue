@@ -55,7 +55,7 @@ final class RailwayPorts {
                                                 in.id(), Scalar.BOOL, Access.INPUT, in.hidden())));
         for (var m : p.fields(id)) {
             // A wired input still has INPUT access, even though its condition is editable.
-            if (m.type() == Op.BIND || m.key().startsWith("#")) continue;
+            if (m.key().startsWith("#")) continue;
             if (!m.device()) fields.put(m.key(), ObjectSchema.Field.of(m));
             else {
                 var type =

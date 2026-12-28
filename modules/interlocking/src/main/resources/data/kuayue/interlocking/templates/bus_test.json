@@ -1,21 +1,12 @@
 {
   "format": "kuayue:template",
-  "version": 1,
+  "version": 2,
   "data": {
     "uuid": "4cea4b99-65e8-4aae-82cb-c21a40353039",
     "id": "TEST",
     "name": "十一线试送",
     "category": "6502 · 十一线练习",
     "description": "用试送输入给 11 线供电。仅作电路试算。",
-    "inputs": {
-      "self/#supply": {
-        "id": "supply",
-        "name": "试送",
-        "all": false,
-        "initial": false,
-        "hidden": false
-      }
-    },
     "board": {
       "terminals": {
         "A": {
@@ -175,8 +166,6 @@
                 "extra": {},
                 "also": [],
                 "rows": [],
-                "bindings": [],
-                "hiddenWires": {},
                 "initial": false,
                 "setDelayTicks": 0,
                 "resetDelayTicks": 0,
@@ -195,7 +184,19 @@
     "opposite": [],
     "samples": {},
     "roles": {},
-    "definitions": {},
-    "graphs": {}
+    "program": {
+      "ports": {
+        "self/#supply": {
+          "id": "supply",
+          "name": "试送",
+          "all": false,
+          "initial": false,
+          "hidden": false,
+          "attribute": false,
+          "exported": false
+        }
+      },
+      "nets": {}
+    }
   }
 }

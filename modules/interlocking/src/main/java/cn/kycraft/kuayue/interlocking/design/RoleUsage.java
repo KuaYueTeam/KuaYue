@@ -34,12 +34,10 @@ public final class RoleUsage {
                     reads.add(field);
                     references.add(new Use(page, n.id, field, "读", 0));
                 }
-            if (n.op == Op.BIND && n.port.equals(binding(role))) {
-                for (int i = 0; i < n.bindings.size(); i++)
-                    if (n.sources.get(i) != 0) {
-                        drives.add(n.bindings.get(i));
-                        references.add(new Use(page, n.id, n.bindings.get(i), "输入", i + 1));
-                    }
+            if (n.op == Op.RESULT && role.equals(n.target) && n.port.startsWith("#")
+                    && n.sources.getFirst() != 0) {
+                drives.add(n.port);
+                references.add(new Use(page, n.id, n.port, "输入", 1));
             }
             if (n.op == Op.LAMP && role.equals(n.target)) {
                 for (int i = 0; i < n.rows.size(); i++) {

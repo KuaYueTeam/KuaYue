@@ -77,6 +77,7 @@ public final class StationWiring6502 {
         var g = new LogicGraph();
         var leaf = draw(g, expr, new int[] {-70});
         g.wire(leaf.id, g.add(Op.RESULT, id, key, leaf.x + 200, leaf.y), 0);
+        SharedReads.combine(g);
         return g;
     }
 
@@ -368,6 +369,7 @@ public final class StationWiring6502 {
         out.setDelayTicks = ticks;
         graph.wire(root.id, out, 0);
         graph.wire(inverse.id, out, 1);
+        SharedReads.combine(graph);
         p.edits.graphs.put(page.id(), graph);
         return read(signal, page.member());
     }
@@ -674,6 +676,7 @@ public final class StationWiring6502 {
                         (setNode.y + rstNode.y) / 2);
         graph.wire(setNode.id, state, 0);
         graph.wire(rstNode.id, state, 1);
+        SharedReads.combine(graph);
         p.edits.graphs.put(page.id(), graph);
         var contact = read(owner, page.member());
         routeStates.put(key, contact);
@@ -856,6 +859,7 @@ public final class StationWiring6502 {
                 }
             }
             out.y = y[0] / 2;
+            SharedReads.combine(graph);
             p.edits.graphs.put(new Page(owner, "output").id(), graph);
         });
     }

@@ -153,7 +153,7 @@ public final class DesignTemplates {
         if (type == Op.OUTPUT) return;
         var obj = project.objects.get(id);
         if (obj == null) return;
-        if (member.startsWith("@") || member.startsWith("!")) return;
+        if (member.startsWith("@")) return;
         if (project.edits.draft != null
                 && (obj.kind() == Kind.ROUTE
                         || obj.kind() == Kind.SIGNAL

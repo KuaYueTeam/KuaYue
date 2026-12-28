@@ -768,17 +768,10 @@ public final class DesignTrial implements AutomaticBlock.Interval {
             if (!binding.publish()) continue;
             var k = InterlockingProject.Page.parse(entry.getKey());
             if (!station.combinations.inputs.containsKey(entry.getKey())) continue;
-            for (var source : station.combinations.drivers.getOrDefault(k, List.of())) {
-                var out = frame.graph(source).output();
-                int idx = out.inputSlot(k.member());
-                if (idx < 0 || out.sources.get(idx) == 0) continue;
-                var val =
-                        frame.graph(source)
-                                .contribution(
-                                        out.sources.get(idx),
-                                        (n, state) -> frame.read(source.owner(), n, state));
-                list.add(new RelayExchange.WriteContribution(binding.channel(), val));
-            }
+            if (station.combinations.connected(k) == null) continue;
+            var g = frame.graph(k);
+            var value = g.contribution(g.output().sources.getFirst(), (n, state) -> frame.read(k.owner(), n, state));
+            list.add(new RelayExchange.WriteContribution(binding.channel(), value));
         }
         for (var lw : lineWiring().writes()) {
             var owner = lw.page().owner();
@@ -1110,7 +1103,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                 String kid = frame.pageId(k);
                 var m = frame.definition(k);
                 if (m != null
-                        && (m.type() == Op.BIND || m.type() == Op.RESULT)
+                        && m.type() == Op.RESULT
                         && !kid.equals(page)) {
                     continue;
                 }
@@ -1144,7 +1137,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                     var codes = OutputTypes.of(out).command(p.schema(k.owner()), preview.carrierCodes()).fields();
                     for (var track : p.codeRecipients(k.owner())) trackCodes.put(track, codes);
                 }
-                if (out.op != Op.RESULT && out.op != Op.BIND) {
+                if (out.op != Op.RESULT) {
                     String result = preview.results().get(out.id);
                     if (result == null || result.isBlank() || result.equals("无请求")) continue;
                     requests.put(k, result);
@@ -1373,23 +1366,11 @@ public final class DesignTrial implements AutomaticBlock.Interval {
             if (pin != null) {
                 if (pins.containsKey(k)) return pins.get(k);
                 if (!enter(k)) return Value.UNKNOWN;
-                var drivers = project.combinations.drivers.getOrDefault(k, List.of());
-                var values = new ArrayList<Value>(drivers.size());
-                for (int di = 0, ds = drivers.size(); di < ds; di++) {
-                    var source = drivers.get(di);
-                    var g = graph(source);
-                    var out = g.output();
-                    var i = out.inputSlot(port);
-                    if (i < 0 || out.sources.get(i) == 0) continue;
-                    values.add(
-                            g.contribution(
-                                    out.sources.get(i),
-                                    (n, s2) -> read(source.owner(), n, s2)));
-                }
-                var result =
-                        values.isEmpty()
-                                ? state.inputs().getOrDefault(kid, Value.of(pin.initial()))
-                                : pin.all() ? and(values) : or(values);
+                var g = graph(k);
+                int source = g.output().sources.getFirst();
+                var result = source == 0 || pin.hidden() || project.combinations.receivesExternally(k)
+                        ? state.inputs().getOrDefault(kid, Value.of(pin.initial()))
+                        : g.contribution(source, (n, s2) -> read(k.owner(), n, s2));
                 stack.remove(k);
                 if (cyclic.contains(k)) result = Value.UNKNOWN;
                 pins.put(k, result);

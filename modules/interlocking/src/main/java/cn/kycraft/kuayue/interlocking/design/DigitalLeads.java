@@ -21,23 +21,16 @@ final class DigitalLeads {
         this.boxes=boxes;
         var clearance=new DigitalClearance(boxes.values());
         var groups=new LinkedHashMap<Pair,List<CircuitSignals.Link>>();
-        var incoming=new HashMap<String,List<String>>();
-        var outgoing=new HashMap<String,List<String>>();
         var representatives=new HashMap<String,String>();
         for(var link:signals){
             String from=representatives.computeIfAbsent(link.from().owner(),representative);
             String to=representatives.computeIfAbsent(link.to().owner(),representative);
             if(from.equals(to)||!boxes.containsKey(from)&&!boxes.containsKey(to))continue;
             var pair=new Pair(from,to);
-            var members=groups.computeIfAbsent(pair,k->new ArrayList<>());
-            if(members.isEmpty()){
-                incoming.computeIfAbsent(to,k->new ArrayList<>()).add(from);
-            }
-            members.add(link);
+            groups.computeIfAbsent(pair,k->new ArrayList<>()).add(link);
         }
         var order=Comparator.<String>comparingDouble(k->boxes.containsKey(k)?boxes.get(k).center.x():Double.POSITIVE_INFINITY)
                 .thenComparingDouble(k->boxes.containsKey(k)?boxes.get(k).center.y():0).thenComparing(k->k);
-        incoming.values().forEach(list->list.sort(order));
         var feeds = new LinkedHashMap<Set<Page>, List<Pair>>();
         var sources = new HashMap<Pair,Map<Page,List<CircuitSignals.Link>>>();
         var pairs = new ArrayList<>(groups.keySet());
@@ -49,19 +42,14 @@ final class DigitalLeads {
             sources.put(pair,Collections.unmodifiableMap(readers));
             feeds.computeIfAbsent(readers.keySet(), k -> new ArrayList<>()).add(pair);
         }
-        // Only identical outputs can share a departure. Keep every receiving
-        // page, even if a signal fans out again inside the receiving symbol.
+        // One connector per side. Only identical sets of signals share a running lane.
         var lanes = new HashMap<Integer, BitSet>();
         record Run(RailGuide.Route route, int lane, double band) {}
         var runs = new HashMap<Pair, Run>();
-        var pinOwner = new HashMap<Pair,String>();
         int last = 0;
         for (var feed : feeds.values()) {
-            var first = feed.getFirst();
-            outgoing.computeIfAbsent(first.from,k->new ArrayList<>()).add(first.to);
             var edges = new HashSet<Integer>();
             for (var pair : feed) {
-                pinOwner.put(pair, first.to);
                 if (boxes.containsKey(pair.from) && boxes.containsKey(pair.to))
                     edges.addAll(guide.path(pair.from, pair.to).edges());
             }
@@ -81,8 +69,8 @@ final class DigitalLeads {
         // The pitch is shared so that a lane remains continuous through forks.
         double pitch = Math.min(4, (double)DigitalClearance.BAND / Math.max(1, last));
         groups.forEach((pair,links)->{
-            var start=pin(pair.from,outgoing.get(pair.from),pinOwner.get(pair),true);
-            var end=pin(pair.to,incoming.get(pair.to),pair.from,false);
+            var start=pin(pair.from,true);
+            var end=pin(pair.to,false);
             List<Pt> line;
             if(start==null)line=List.of(clearance.stub(end,-1),end);
             else if(end==null)line=List.of(start,clearance.stub(start,1));
@@ -98,12 +86,10 @@ final class DigitalLeads {
         });
     }
     boolean visible(String id){return boxes.containsKey(id);}
-    private Pt pin(String id,List<String> peers,String other,boolean output){
+    private Pt pin(String id,boolean output){
         var box=boxes.get(id);
         if(box==null)return null;
-        double step=Math.min(10,2*box.radius/(peers.size()+1));
-        double dx=(peers.indexOf(other)-(peers.size()-1)*.5)*step;
-        return box.center.add(dx,output?box.bottom:-box.top);
+        return box.center.add(0,output?box.bottom:-box.top);
     }
     // Keep the centre of the rail free for the terminal bundle. Pairs sharing any
     // part of their run need distinct lanes, including pairs travelling in reverse.

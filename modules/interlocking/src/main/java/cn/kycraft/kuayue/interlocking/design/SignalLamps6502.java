@@ -68,7 +68,10 @@ record SignalLamps6502(List<String> installed, Map<String, String> actual) {
         for (var g : copy.graphs.values())
             for (var n : g.nodes) {
                 if (!slot.equals(n.target)) continue;
-                if (n.op == LogicGraph.Op.READ) n.port = actual.getOrDefault(n.port, n.port);
+                if (n.op == LogicGraph.Op.READ) {
+                    n.port = actual.getOrDefault(n.port, n.port);
+                    n.extra.replaceAll((id, port) -> actual.getOrDefault(port, port));
+                }
                 if (n.op == LogicGraph.Op.LAMP)
                     for (int i = 0; i < n.rows.size(); i++) {
                         var row = n.rows.get(i);

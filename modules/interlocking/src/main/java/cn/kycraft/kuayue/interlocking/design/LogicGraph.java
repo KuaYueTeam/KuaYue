@@ -13,13 +13,12 @@ public final class LogicGraph {
         NOT("NOT", 1),
         FALSE("常量 0", 0),
         TRUE("常量 1", 0),
-        RESULT("属性值", 1),
+        RESULT("结果", 1),
         STATE("状态", 2),
         POINTS("道岔输出", 4),
         LAMP("信号机输出", 0),
         CODE("轨道电路输出", 0),
-        OUTPUT("gui.kuayue.design.output", 0),
-        BIND("输入绑定", 0);
+        OUTPUT("gui.kuayue.design.output", 0);
         public final String title;
         public final int inputs;
 
@@ -33,7 +32,7 @@ public final class LogicGraph {
         }
 
         public boolean sink() {
-            return this == RESULT || this == STATE || this == POINTS || this == BIND || rules();
+            return this == RESULT || this == STATE || this == POINTS || rules();
         }
 
         public boolean rules() {
@@ -96,11 +95,6 @@ public final class LogicGraph {
         // shares the node id. Additional reads get ids from the very same sequence.
         public final Map<Integer, String> extra = new LinkedHashMap<>();
 
-        /** Direct input drawings have one sink. Hand-authored role pages can serve several pins. */
-        int inputSlot(String pin) {
-            return op == Op.RESULT && port.equals(pin) ? 0 : bindings.indexOf(pin);
-        }
-
         public String state(int output) {
             return output == id ? port : extra.get(output);
         }
@@ -140,58 +134,6 @@ public final class LogicGraph {
         boolean canFlip(){return op.gate()||op==Op.NOT;}
         public final List<Integer> sources = new ArrayList<>();
         public final List<Rule> rows = new ArrayList<>();
-        public final List<String> bindings = new ArrayList<>();
-        private transient List<String> pinNames;
-        private final Map<String, Integer> hiddenWires = new LinkedHashMap<>();
-
-        Map<String, Integer> hiddenWires() {
-            return Map.copyOf(hiddenWires);
-        }
-
-        void hiddenWires(Map<String, Integer> wires) {
-            hiddenWires.clear();
-            hiddenWires.putAll(wires);
-        }
-
-        boolean bindingChanges(Map<String, CombinationTemplate.Input> pins) {
-            return !bindingKeys(pins).equals(bindings);
-        }
-
-        private List<String> bindingKeys(Map<String, CombinationTemplate.Input> pins) {
-            var keys = new ArrayList<String>();
-            pins.forEach(
-                    (key, in) -> {
-                        if (!in.hidden()) keys.add(key);
-                    });
-            for (int i = 0; i < bindings.size(); i++) {
-                var key = bindings.get(i);
-                if (!pins.containsKey(key) && sources.get(i) != 0 && !keys.contains(key))
-                    keys.add(key);
-            }
-            return keys;
-        }
-
-        public void bind(Map<String, CombinationTemplate.Input> pins) {
-            if (op != Op.BIND) throw new IllegalArgumentException("绑定图输出类型不符");
-            var keys = bindingKeys(pins);
-            pinNames =
-                    keys.stream()
-                            .map(
-                                    k ->
-                                            pins.containsKey(k)
-                                                    ? pins.get(k).name()
-                                                    : "缺少 " + k.replaceFirst("^missing:", ""))
-                            .toList();
-            if (keys.equals(bindings)) return;
-            for (int i = 0; i < bindings.size(); i++)
-                hiddenWires.put(bindings.get(i), sources.get(i));
-            bindings.clear();
-            bindings.addAll(keys);
-            sources.clear();
-            for (var k : keys) sources.add(Objects.requireNonNullElse(hiddenWires.remove(k), 0));
-            hiddenWires.values().removeIf(v -> v == 0);
-        }
-
         public boolean initial;
 
         /** Delays in simulation ticks, independent for the two State transitions. */
@@ -214,8 +156,10 @@ public final class LogicGraph {
             for (int i = 0; i < op.inputs; i++) sources.add(0);
         }
 
-        Node copy() {
-            var n = new Node(id, op, target, port, x, y);
+        Node copy() { return copy(id); }
+
+        private Node copy(int primary) {
+            var n = new Node(primary, op, target, port, x, y);
             n.facing = facing;
             n.range = range;
             n.combine = combine;
@@ -227,9 +171,6 @@ public final class LogicGraph {
             n.sources.clear();
             n.sources.addAll(sources);
             n.rows.addAll(rows);
-            n.bindings.addAll(bindings);
-            if (pinNames != null) n.pinNames = List.copyOf(pinNames);
-            n.hiddenWires.putAll(hiddenWires);
             n.initial = initial;
             n.setDelayTicks = setDelayTicks;
             n.resetDelayTicks = resetDelayTicks;
@@ -300,9 +241,7 @@ public final class LogicGraph {
         }
 
         public String socket(int i) {
-            return op == Op.BIND
-                    ? "binding" + bindings.get(i)
-                    : op.rules() ? "rule" + rows.get(i).key : "in" + i;
+            return op.rules() ? "rule" + rows.get(i).key : "in" + i;
         }
 
         public int socket(String key) {
@@ -312,7 +251,6 @@ public final class LogicGraph {
 
         public String label(int i) {
             return switch (op) {
-                case BIND -> pinNames == null ? bindings.get(i) : pinNames.get(i);
                 case STATE -> i == 0 ? "置位" : "复位";
                 case RESULT -> "值";
                 case POINTS -> POINT_COMMANDS.get(i);
@@ -384,9 +322,7 @@ public final class LogicGraph {
                 && out.conflict != null
                 && out.setDelayTicks >= 0
                 && out.resetDelayTicks >= 0
-                && (expected == Op.BIND
-                        ? out.bindings.size() == out.sources.size()
-                        : expected.rules()
+                && (expected.rules()
                                 ? out.rows.size() == out.sources.size()
                                         && out.rows.stream().map(Rule::key).distinct().count()
                                                 == out.rows.size()
@@ -431,6 +367,22 @@ public final class LogicGraph {
             }
         }
         return used;
+    }
+
+    /** Drop one socket without renumbering other connections, including contacts on a relay board. */
+    void removeRead(int output) {
+        var reader = get(output);
+        if (reader == null || reader.op != Op.READ) throw new IllegalArgumentException("请选择读取接点");
+        if (reader.extra.isEmpty()) {
+            remove(reader);
+            return;
+        }
+        if (reader.id == output) {
+            var next = reader.copy(reader.extra.keySet().iterator().next());
+            next.port = next.extra.remove(next.id);
+            nodes.set(nodes.indexOf(reader), next);
+        } else reader.extra.remove(output);
+        for (var n : nodes) n.sources.replaceAll(pin -> pin == output ? 0 : pin);
     }
 
     public void removeState(Node reader, int output) {
@@ -486,7 +438,6 @@ public final class LogicGraph {
             if (n.sources.size() < n.op.inputs
                     || !n.op.gate()
                             && !n.op.rules()
-                            && n.op != Op.BIND
                             && n.sources.size() != n.op.inputs) out.add("#" + n.id + " 输入数量错误");
             if (n.op.rules()
                     && (n.rows.isEmpty()
@@ -515,7 +466,7 @@ public final class LogicGraph {
             for (int j = 0; j < n.sources.size(); j++) {
                 int source = n.sources.get(j);
                 if (source == 0) {
-                    if (n.op == Op.STATE || n.op == Op.POINTS || n.op == Op.BIND
+                    if (n.op == Op.STATE || n.op == Op.POINTS
                             || n.op == Op.RESULT && n.port.startsWith("#")) continue;
                     out.add("#" + n.id + " 输入 " + (j + 1) + " 未连接");
                     continue;
@@ -625,7 +576,7 @@ public final class LogicGraph {
             int count = n.sources.size();
             Op eff =
                     switch (n.op) {
-                        case CODE, LAMP, OUTPUT, POINTS, STATE, BIND -> Op.OR;
+                        case CODE, LAMP, OUTPUT, POINTS, STATE -> Op.OR;
                         default -> n.op;
                     };
             result =

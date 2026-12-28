@@ -31,12 +31,7 @@ final class TerminalPorts {
     }
 
     private static boolean driven(InterlockingProject p, Page page) {
-        for (var driver : p.combinations.drivers.getOrDefault(page, List.of())) {
-            var output = p.graph(driver).output();
-            int slot = output.inputSlot(page.member());
-            if (slot >= 0 && output.sources.get(slot) != 0) return true;
-        }
-        return false;
+        return p.combinations.connected(page) != null;
     }
 
     private static List<Pin> expected(Profile profile) {

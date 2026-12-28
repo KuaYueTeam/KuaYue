@@ -31,7 +31,31 @@ final class SharedReads {
     }
     static Map<Integer,Integer> combine(LogicGraph graph){
         var aliases=aliases(graph);
-        if(aliases.isEmpty())return aliases;
+        if(!aliases.isEmpty())redirect(graph,aliases);
+        devices(graph);
+        return aliases;
+    }
+
+    /** One external reader per device and sampling scope. Port ids remain the wires' addresses. */
+    private record Device(String target,StateReader reader,String range,String combine,
+                          boolean merged,String type,List<String> also) {}
+    private static void devices(LogicGraph graph){
+        var devices=new LinkedHashMap<Device,Node>();
+        for(var it=graph.nodes.iterator();it.hasNext();){
+            var n=it.next();
+            // Local relay contacts, terminal voltages and the two ends of a circuit are not equipment.
+            if(n.op!=Op.READ||n.target.isBlank()||n.target.equals(CombinationTemplate.SELF)
+                    ||n.port.isBlank()||CircuitBoard.isTap(n.port)||n.extra.values().stream().anyMatch(CircuitBoard::isTap))continue;
+            var key=new Device(n.target,n.reader,n.range,n.combine,n.merged,n.outputType,List.copyOf(n.also));
+            var first=devices.putIfAbsent(key,n);
+            if(first==null)continue;
+            first.extra.put(n.id,n.port);
+            first.extra.putAll(n.extra);
+            it.remove();
+        }
+    }
+
+    private static void redirect(LogicGraph graph,Map<Integer,Integer> aliases){
         // A repeated primary output may have additional, unique outputs. Move them
         // without changing their IDs, so all existing consumers still refer to them.
         var owners=new HashMap<Integer,Node>();
@@ -44,15 +68,7 @@ final class SharedReads {
             n.extra.keySet().forEach(id->owners.put(id,retained));
         }
         graph.nodes.removeIf(n->aliases.containsKey(n.id));
-        for(var n:graph.nodes){
-            n.sources.replaceAll(id->aliases.getOrDefault(id,id));
-            if(!n.hiddenWires().isEmpty()){
-                var hidden=new LinkedHashMap<>(n.hiddenWires());
-                hidden.replaceAll((k,id)->aliases.getOrDefault(id,id));
-                n.hiddenWires(hidden);
-            }
-        }
-        return aliases;
+        for(var n:graph.nodes)n.sources.replaceAll(id->aliases.getOrDefault(id,id));
     }
     static void combine(CircuitBoard.Circuit circuit){
         var aliases=combine(circuit.logic);

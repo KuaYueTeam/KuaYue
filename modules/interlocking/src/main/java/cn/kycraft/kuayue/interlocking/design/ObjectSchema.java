@@ -19,8 +19,7 @@ public record ObjectSchema(Kind kind, Map<String, Field> members, List<String> l
     public enum Access {
         FEEDBACK,
         INPUT,
-        ATTRIBUTE,
-        STATE,
+        SIGNAL,
         OUTPUT
     }
 
@@ -31,7 +30,7 @@ public record ObjectSchema(Kind kind, Map<String, Field> members, List<String> l
 
         static Field of(InterlockingProject.Member m) {
             return new Field(
-                    m.id(), Scalar.BOOL, m.state() ? Access.STATE : Access.ATTRIBUTE, m.hidden());
+                    m.id(), Scalar.BOOL, Access.SIGNAL, m.hidden());
         }
     }
 

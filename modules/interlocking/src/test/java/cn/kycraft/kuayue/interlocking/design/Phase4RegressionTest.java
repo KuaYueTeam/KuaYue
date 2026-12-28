@@ -185,7 +185,7 @@ class Phase4RegressionTest {
         iface.purpose = "TEST";
         iface.require("x", CombinationInterface.Type.INPUT);
         var ifaceCopy = iface.copy();
-        ifaceCopy.require("y", CombinationInterface.Type.STATE);
+        ifaceCopy.require("y", CombinationInterface.Type.SIGNAL);
         assertFalse(iface.required.containsKey("y"));
     }
 

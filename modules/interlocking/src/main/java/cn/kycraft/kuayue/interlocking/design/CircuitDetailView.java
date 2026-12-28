@@ -31,6 +31,8 @@ final class CircuitDetailView {
     private final Map<Object,OrthogonalWires.Run> routes=new LinkedHashMap<>();
     private final Map<Wire,OrthogonalWires.Run> controls=new LinkedHashMap<>();
     private final List<Integer> boundary=new ArrayList<>();
+    private final List<Node> readers=new ArrayList<>();
+    private final Map<Integer,Double> pitchByPin=new HashMap<>();
     private int width,height;
     private Camera camera;
     private Op brush=Op.READ;
@@ -51,6 +53,7 @@ final class CircuitDetailView {
     }
     private InterlockingProject p(){return view.project();}
     boolean refresh(){
+        hideFields();
         var p=p();
         if(!p.objects.containsKey(owner))return false;
         if(!circuit.isEmpty()){
@@ -62,17 +65,21 @@ final class CircuitDetailView {
             junction=terminals.point(junction);origin=terminals.point(origin);
             graph=boardCircuit.logic;
         }else{
-            if(p.definition(page)==null)return false;
-            graph=p.graph(page).copy();
-            SharedReads.combine(graph);
+            var socket=p.combinations.inputs.get(page.id());
+            if(p.definition(page)==null&&socket==null)return false;
+            if(p.combinations.receivesExternally(page))return false;
+            graph=editingGraph(p);
         }
         if(graph.get(node)==null)node=0;
         if(graph.get(selectedOutput)==null)selectedOutput=0;
         if(input!=null&&(graph.get(input.node)==null||input.index>=graph.get(input.node).sources.size()))input=null;
         if(graph.get(source)==null)source=0;
         if(boardCircuit!=null&&!boardCircuit.wires.contains(wire))wire=null;
-        nodes.clear();camera=null;boundary.clear();
-        for(var n:graph.nodes)if(n.op==Op.READ){boundary.add(n.id);boundary.addAll(n.extra.keySet());}
+        nodes.clear();camera=null;boundary.clear();readers.clear();
+        for(var n:graph.nodes)if(n.op==Op.READ){
+            readers.add(n);boundary.add(n.id);boundary.addAll(n.extra.keySet());
+        }
+        if(selectedOutput!=0&&graph.get(selectedOutput).op==Op.READ)node=graph.get(selectedOutput).id;
         if(boardCircuit==null){
             var display=LogicPlacement.display(graph);
             for(var n:graph.nodes){
@@ -87,21 +94,100 @@ final class CircuitDetailView {
         }
         return true;
     }
-    private void modify(Consumer<LogicGraph> edit){
+    private LogicGraph editingGraph(InterlockingProject p){
+        var g=p.graph(page).copy();
+        var socket=p.combinations.inputs.get(page.id());
+        if(socket!=null&&socket.attribute()&&p.combinations.graph(page)==null)
+            g.wire(g.add(socket.initial()?Op.TRUE:Op.FALSE,"","",10,40).id,g.output(),0);
+        SharedReads.combine(g);
+        return g;
+    }
+
+    private UIElement rack;
+    private int fieldWidth;
+    private boolean isCondition(){return CircuitAttributes.attribute(p(),page);}
+    void hideFields(){
+        if(rack!=null){rack.removeSelf();rack=null;}
+        fieldWidth=0;
+    }
+
+    // A compact rack for small conditions. Large drawings keep their indexed sockets and
+    // use the same editor on the selected output so adjacent controls never cover each other.
+    private boolean inline(){
+        return isCondition()&&!ui.testing()&&!readers.isEmpty()
+                &&(view.width-132)/readers.size()>=92&&boundary.size()*14<=view.width-132;
+    }
+    void fields(){
+        if(!inline()){hideFields();return;}
+        if(fieldWidth==view.width)return;
+        hideFields();
+        fieldWidth=view.width;
+        rack=WorkbenchWidgets.row();
+        rack.layout(l->l.positionType(dev.vfyjxf.taffy.style.TaffyPosition.ABSOLUTE)
+                .top(2).left(74).width(fieldWidth-132).height(18));
+        for(var reader:readers){
+            int id=reader.owns(selectedOutput)?selectedOutput:reader.id;
+            var slot=WorkbenchWidgets.row().layout(l->l.flex(1).minWidth(0)
+                    .justifyContent(dev.vfyjxf.taffy.style.AlignContent.CENTER));
+            var cell=WorkbenchWidgets.row().layout(l->l.widthPercent(100).maxWidth(166));
+            editor(cell,id);
+            slot.addChild(cell);
+            rack.addChild(slot);
+        }
+        view.addChild(rack);
+    }
+
+    private void editor(UIElement cell,int id){
+        var n=graph.get(id);
+        String initial=inputName(id);
+        var field=WorkbenchWidgets.field(initial,s->{});
+        field.layout(l->l.minWidth(0).flex(1));
+        field.style(s->s.tooltips(net.minecraft.network.chat.Component.literal(initial)));
+        field.addEventListener(com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.KEY_DOWN,e->{
+            if(e.keyCode==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE){
+                field.setText(initial,false);view.focus();
+            }else if(e.keyCode==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER||e.keyCode==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER){
+                String text=field.getValue().strip();
+                field.setText(initial,false);
+                if(!initial.equals(text))ui.attempt(()->view.searchSignal(text,src->retarget(id,src)));
+            }else return;
+            e.stopImmediatePropagation();
+        },true);
+        field.addEventListener(com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.BLUR,e->field.setText(initial,false));
+        cell.addChildren(field,SignalPicker.dropper(ui.action(()->view.pickSignal(src->retarget(id,src)))));
+    }
+    private void retarget(int id,Page dest){
+        modify(g->{
+            var before=g.get(id);
+            if(before==null||before.op!=Op.READ)throw new IllegalArgumentException("原接点已移除");
+            int replacement=g.add(Op.READ,dest.owner(),dest.member(),before.x,before.y).id;
+            for(var n:g.nodes)n.sources.replaceAll(k->k==id?replacement:k);
+            g.removeRead(id);
+            selectedOutput=node=SharedReads.combine(g).getOrDefault(replacement,replacement);
+        });
+    }
+
+    private void modify(Consumer<LogicGraph> edit){modifyGraph((p,g)->edit.accept(g));}
+    private void modifyGraph(java.util.function.BiConsumer<InterlockingProject,LogicGraph> edit){
         ui.edit(q->{
             if(!circuit.isEmpty()){
                 var c=board(q,owner).circuits.get(circuit);
                 SharedReads.combine(c);
-                edit.accept(c.logic);
+                edit.accept(q,c.logic);
+                SharedReads.combine(c);
             }
             else if(q.combinations.canEdit(page)){
-                var g=q.graph(page).copy();SharedReads.combine(g);edit.accept(g);q.edits.graphs.put(page.id(),g);
+                var g=editingGraph(q);
+                edit.accept(q,g);
+                SharedReads.combine(g);
+                if(member.startsWith("#"))InputCircuit.check(page,g);
+                q.edits.graphs.put(page.id(),g);
             }else{
                 var inst=q.edits.instances.get(owner);
                 var def=inst==null?null:q.edits.templates.get(inst.template());
                 var shared=def==null?null:def.graphs.get(new Page(CombinationTemplate.SELF,member).id());
                 if(shared==null)throw new IllegalArgumentException("请在接管输出的组合中编辑");
-                SharedReads.combine(shared);edit.accept(shared);
+                SharedReads.combine(shared);edit.accept(q,shared);SharedReads.combine(shared);
             }
         });
     }
@@ -137,7 +223,10 @@ final class CircuitDetailView {
         view.frame(all,1.1);
     }
     void options(UIElement row){
-        row.addChild(label(circuit.isEmpty()?p().portName(owner,member):circuit,BLUE));
+        var title=circuit.isEmpty()?p().portName(owner,member):circuit;
+        row.addChild(label(title,BLUE).layout(l->l.width(fontWidth(title)+9)));
+        if(isCondition()&&p().edits.graphs.containsKey(page.id()))
+            ui.option(row,"恢复默认",false,()->ui.edit(q->CircuitAttributes.reset(q,page)));
         if(view.tool==PLACE)row.addChild(label(brush==null?"接点":brush.title,TEXT));
         if(boardCircuit!=null&&view.tool==CONNECT){
             ui.option(row,"导线",!contact,()->{contact=false;ui.refresh();});
@@ -150,11 +239,35 @@ final class CircuitDetailView {
         camera=view.camera();width=view.width;height=view.height;
         outputs.clear();inputs.clear();points.clear();labels.clear();
         if(pane!=null){arrangeEnds();route();return;}
-        int columns=Math.max(1,Math.min(boundary.size(),(width-132)/13));
-        for(int i=0;i<boundary.size();i++){
-            int count=Math.min(columns,boundary.size()-i/columns*columns);
-            double pitch=Math.max(1,width-132.)/count;
-            outputs.put(boundary.get(i),new Pt(74+pitch*(i%columns+.5),16+18*(i/columns)));
+        pitchByPin.clear();
+        int bankWidth=Math.max(1,width-132);
+        int capacity=Math.max(1,bankWidth/13);
+        int row=0;
+        // The editable header belongs to the device. Its pins remain independent wire targets.
+        for(int i=0;i<readers.size();){
+            int end=i,used=0;
+            while(end<readers.size()){
+                int count=1+readers.get(end).extra.size();
+                if(end!=i&&used+count>capacity)break;
+                used+=count;end++;
+            }
+            double span=bankWidth/(double)(end-i);
+            for(int j=i;j<end;j++){
+                var reader=readers.get(j);
+                var ids=new ArrayList<Integer>();ids.add(reader.id);ids.addAll(reader.extra.keySet());
+                double x=74+span*(j-i+.5);
+                int columns=Math.min(capacity,ids.size());
+                double pitch=Math.min(86,span/columns);
+                double top=(inline()?25:16)+row*35;
+                for(int k=0;k<ids.size();k++){
+                    int count=Math.min(columns,ids.size()-k/columns*columns);
+                    var pt=new Pt(x+pitch*(k%columns-(count-1)*.5),top+(ids.size()>1?13:0)+k/columns*15);
+                    outputs.put(ids.get(k),pt);
+                    pitchByPin.put(ids.get(k),pitch);
+                }
+            }
+            row+=Math.max(1,(used+capacity-1)/capacity);
+            i=end;
         }
         var axis=new HashMap<Integer,Double>();
         nodes.forEach((id,at)->axis.put(id,at.y()));
@@ -510,17 +623,11 @@ final class CircuitDetailView {
             if(n.op.sink())view.output(pos.add(0,halfHeight()),false,1);
         }
         inputs.forEach((in,at)->{if(!local(in.node))view.dot(at,2,in.equals(input)?TEXT:GREEN);});
-        int pitch=(width-132)/Math.max(1,boundary.size());
+        if(pane==null)for(var reader:readers)drawReader(reader,focus);
         for(int id:boundary){
             if(local(id))continue;
             var at=outputs.get(id);
             var n=graph.get(id);var port=n.state(id);
-            if(pane==null){
-                var title=inputName(id);
-                if(fontWidth(title)+3>pitch&&port.startsWith("@"))title=port.substring(1);
-                if(fontWidth(title)+3<=pitch)view.tag(at.add(0,-10),title,id==focus?GOLD:TEXT);
-                view.line(at,at.add(0,-5),1,BLUE);
-            }
             if(ui.testing()){
                 var value=ui.trial.read(p().bus.target(owner,n.target),port).label;
                 view.tag(pane==null?at.add(0,12):at.add(-8,0),value,GOLD);
@@ -536,6 +643,33 @@ final class CircuitDetailView {
             }else view.output(at,side,sign);
         });
     }
+    private void drawReader(Node reader,int focus){
+        var at=outputs.get(reader.id);
+        var pitch=pitchByPin.get(reader.id);
+        if(reader.extra.isEmpty()){
+            var title=inputName(reader.id);
+            if(fontWidth(title)+3>pitch&&reader.port.startsWith("@"))title=reader.port.substring(1);
+            if(!inline()&&fontWidth(title)+3<=pitch)view.tag(at.add(0,-10),title,reader.id==focus?GOLD:TEXT);
+            view.line(at,at.add(0,-5),1,BLUE);
+            return;
+        }
+        var pins=new ArrayList<Integer>();pins.add(reader.id);pins.addAll(reader.extra.keySet());
+        var right=pins.stream().map(outputs::get).mapToDouble(Pt::x).max().orElse(at.x());
+        var center=(at.x()+right)*.5;
+        int left=(int)(at.x()-pitch*.5+2),end=(int)(right+pitch*.5-2);
+        int y=(int)at.y();
+        boolean hot=reader.owns(focus);
+        view.g.fill(left,y-15,end,y,hot?0xff493923:0xff222e3c);
+        view.g.fill(left,y-1,end,y,hot?GOLD:BLUE);
+        var target=p().bus.target(owner,reader.target);
+        var name=p().name(target);
+        if(!inline()&&fontWidth(name)+4<=end-left)view.tag(new Pt(center,y-23),name,hot?GOLD:TEXT);
+        for(int id:pins){
+            var label=p().portName(target,reader.state(id));
+            if(fontWidth(label)+4>pitch)label=shortName(id);
+            if(fontWidth(label)+4<=pitch)view.text(outputs.get(id).add(0,-9),label,focus==id?GOLD:TEXT);
+        }
+    }
     private void normalize(LogicGraph graph){
         for(var n:graph.nodes){
             var p=nodes.get(n.id);
@@ -544,9 +678,12 @@ final class CircuitDetailView {
     }
     private void put(Pt at,Op op,String target,String port){
         if(op==Op.READ)for(var n:graph.nodes){
-            if(n.op==op&&n.target.equals(target)&&n.port.equals(port)&&n.range.isEmpty()&&n.combine.isEmpty()
-                    &&!n.merged&&n.reader==null&&n.also.isEmpty()&&n.extra.isEmpty()){
+            if(n.op==op&&n.target.equals(target)&&n.states().contains(port)&&n.range.isEmpty()&&n.combine.isEmpty()
+                    &&n.also.isEmpty()){
                 node=n.id;
+                selectedOutput=n.port.equals(port)?n.id:n.extra.entrySet().stream()
+                        .filter(e->e.getValue().equals(port)).findFirst().orElseThrow().getKey();
+                hideFields();
                 view.choose(SELECT);
                 return;
             }
@@ -554,6 +691,10 @@ final class CircuitDetailView {
         modify(g->{normalize(g);g.add(op,target,port,(int)(boardCircuit==null?at.y():at.x()),(int)(boardCircuit==null?at.x():at.y()));});
     }
     private void read(Pt at){
+        if(isCondition()){
+            view.pickSignal(src->put(at,Op.READ,src.owner(),src.member()));
+            return;
+        }
         boolean linked=!circuit.isEmpty()?p().edits.instances.containsKey(owner)&&!p().edits.boards.containsKey(owner):!p().combinations.canEdit(page);
         var ids=new LinkedHashMap<String,String>();
         if(linked){
@@ -615,6 +756,7 @@ final class CircuitDetailView {
         }
         if(twice&&out!=null&&graph.get(out).op==Op.READ){inspectMember(out);return;}
         selectedOutput=out==null?0:out;
+        hideFields();
         node=out!=null?graph.get(out).id:hit(at);junction=pin==null?"":pin;input=in;
         wire=node==0&&pin==null?lineAt(pos):null;
         ui.refresh();
@@ -652,7 +794,12 @@ final class CircuitDetailView {
         else if(link!=null)electric(c->{terminals.prepare(c,link);c.wires.remove(link);});
         else if(!k.isEmpty()&&!labels.containsKey(k))electric(c->c.removePoint(k));
         else if(id!=0&&!graph.get(id).op.sink()){
-            if(boardCircuit!=null)electric(c->c.removeNode(c.logic.get(id)));
+            if(graph.get(id).op==Op.READ&&selectedOutput!=0){
+                int pin=selectedOutput;
+                if(boardCircuit!=null)electric(c->c.removeRead(pin));
+                else modify(g->g.removeRead(pin));
+            }
+            else if(boardCircuit!=null)electric(c->c.removeNode(c.logic.get(id)));
             else modify(g->g.remove(g.get(id)));
         }
         cancel();
@@ -662,7 +809,7 @@ final class CircuitDetailView {
         for(var op:List.of(Op.READ,Op.AND,Op.OR,Op.NOT,Op.XOR,Op.TRUE,Op.FALSE))
             out.cell(row,op.title,brush==op&&view.tool==PLACE,()->{brush=op;view.choose(PLACE);});
         if(boardCircuit!=null)out.cell(row,"接点",brush==null&&view.tool==PLACE,()->{brush=null;view.choose(PLACE);});
-        view.members(out,owner);
+        if(!isCondition())view.components(out,owner);
         for(String e:graph.errors())out.note(e,RED);
     }
     private void delay(WorkbenchList out,Node n,boolean set){
@@ -710,6 +857,15 @@ final class CircuitDetailView {
         var n=graph.get(node);
         if(n==null){out.heading(p().name(owner));return;}
         out.heading(n.op==Op.READ&&selectedOutput!=0?inputName(selectedOutput):name(n));
+        if(!isCondition()&&n.op.sink()&&member.startsWith("@")&&p().definition(page)!=null){
+            boolean visible=!p().definition(page).hidden();
+            out.add("公开为输出",visible,()->ui.edit(q->CircuitAttributes.publish(q,page,!visible)));
+        }
+        if(!member.startsWith("#")&&(n.op.gate()||n.op==Op.NOT)
+                &&p().objects.get(owner).kind()==cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.COMBINATION){
+            out.add("公开为输出",()->ui.prompt("输出名称","",name->modifyGraph((q,g)->
+                    CircuitAttributes.publishGate(q,page,g,circuit.isEmpty()?null:board(q,owner).circuits.get(circuit),n.id,name))));
+        }
         if(n.op==Op.STATE){
             out.add("初始吸起",n.initial,()->modify(g->g.get(n.id).initial=!n.initial));
             out.add(n.conflict.label,()->ui.choose("同时动作",List.of(Conflict.values()),v->v.label,
@@ -728,6 +884,11 @@ final class CircuitDetailView {
             out.cell(row,n.label(i),input!=null&&input.equals(new Input(n.id,i)),()->{
                 input=new Input(n.id,slot);if(pane==null)view.restore(new Camera(nodes.get(n.id).x(),nodes.get(n.id).y(),1));ui.refresh();
             });
+            if(!isCondition()&&p().objects.get(owner).kind()==cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.COMBINATION
+                    && !member.startsWith("#") && !n.op.rules() && (boardCircuit!=null||!p().combinations.canEdit(page)
+                        || CircuitAttributes.definition(p(),owner)==null))
+                out.cell(row,"公开为属性",false,()->ui.prompt("属性名称","",name->modifyGraph((q,g)->
+                        CircuitAttributes.expose(q,page,g,n.id,slot,name,n.sources.get(slot)!=0))));
             if(n.sources.get(i)!=0)out.cell(row,"断开",false,()->modify(g->g.wire(0,g.get(n.id),slot)));
             if(n.op.rules()&&i>0)out.cell(row,"↑",false,()->modify(g->g.get(n.id).moveRow(slot,slot-1)));
             if(n.op.rules()||n.op.gate()&&n.sources.size()>n.op.inputs)
@@ -740,10 +901,25 @@ final class CircuitDetailView {
             var target=p().bus.target(owner,n.target);
             int pin=selectedOutput!=0?selectedOutput:n.id;
             var key=boardCircuit==null?n.state(pin):p().combinations.mapped(owner,n.target,n.state(pin));
-            var field=p().definition(new Page(target,key));
+            if(isCondition()&&!inline())editor(out.bar(),pin);
+            var inputPage=new Page(target,key);
+            var port=p().combinations.inputs.get(inputPage.id());
+            if(port!=null&&owner.equals(target)&&!isCondition()){
+                out.add("公开为输出",port.exported(),()->ui.edit(q->CircuitAttributes.publish(q,inputPage,!port.exported())));
+                if(port.attribute())out.add("默认接通",port.initial(),()->ui.edit(q->
+                        CircuitAttributes.define(q,inputPage,new CombinationTemplate.DigitalPort(
+                                port.id(),port.name(),port.all(),!port.initial(),port.hidden(),true,port.exported()))));
+                out.add(port.attribute()?"改为直接接线":"设为属性",port.attribute(),()->ui.edit(q->
+                        CircuitAttributes.define(q,inputPage,new CombinationTemplate.DigitalPort(
+                                port.id(),port.name(),port.all(),port.initial(),port.hidden(),
+                                !port.attribute(),port.exported()))));
+            }
+            var field=p().definition(inputPage);
+            if(field!=null&&owner.equals(target)&&key.startsWith("@")&&!isCondition())
+                out.add("公开为输出",!field.hidden(),()->ui.edit(q->CircuitAttributes.publish(q,inputPage,field.hidden())));
             if(field!=null)out.add(field.state()?"打开状态":"打开逻辑",()->inspectMember(pin));
             out.add("追溯  "+p().name(target),()->{view.pickObject(target);view.focusSelection();});
         }
-        if(!n.op.sink())out.add("删除节点",this::delete);
+        if(!n.op.sink())out.add(n.op==Op.READ&&!n.extra.isEmpty()?"删除接点":"删除节点",this::delete);
     }
 }

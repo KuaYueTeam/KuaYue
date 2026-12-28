@@ -43,6 +43,28 @@ final class SignalColumns {
         for(var branch:branches)for(var id:branch)collect(pairs.getOrDefault(id,branch));
         for(var n:graph.nodes)if(n.op!=Op.READ)collect(List.of(n.id));
         for(int id:titles.keySet())collect(List.of(id));
+        // Keep the sockets of a multi-output reader in one physical column.
+        var orderByReader=new LinkedHashMap<Integer,List<Integer>>();
+        for (var column : columns) for(int pin:column) {
+            var reader=graph.get(pin);
+            if(!reader.extra.isEmpty())orderByReader.computeIfAbsent(reader.id,k->new ArrayList<>()).add(pin);
+        }
+        if(!orderByReader.isEmpty()){
+            var original=List.copyOf(columns);
+            columns.clear();
+            for(var column:original){
+                var single=new ArrayList<Integer>();
+                for(int pin:column){
+                    var reader=graph.get(pin);
+                    if(reader.extra.isEmpty())single.add(pin);
+                    else{
+                        var group=orderByReader.remove(reader.id);
+                        if(group!=null)columns.add(List.copyOf(group));
+                    }
+                }
+                if(!single.isEmpty())columns.add(List.copyOf(single));
+            }
+        }
         if(!levels.isEmpty()){
             var places=LogicPlacement.arrange(graph);
             var order=levels.keySet().stream().sorted(Comparator.comparingInt(i->places.get(i).x())).toList();

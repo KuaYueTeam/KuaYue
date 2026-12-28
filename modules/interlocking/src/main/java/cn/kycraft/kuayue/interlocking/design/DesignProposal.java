@@ -91,13 +91,6 @@ final class DesignProposal {
     }
     void circuits(Collection<CombinationTemplate.Pack> standards){
         var desired=Station6502.generate(requirements(),standards).project();
-        // This is a detached, newly generated drawing. Never edit the player's
-        // library, or conflate outputs across member pages or linked instances.
-        desired.edits.templates.replaceAll((id,template)->{
-            var copy=template.copy();SharedReads.combine(copy);RelayRows.arrange(copy.board);return copy;
-        });
-        desired.edits.boards.values().forEach(b->{b.circuits.values().forEach(SharedReads::combine);RelayRows.arrange(b);});
-        desired.edits.graphs.values().forEach(SharedReads::combine);
         desired.normalize();
         DiagramData.freeze(desired);
         var goal=desired.edits;

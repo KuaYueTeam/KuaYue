@@ -224,8 +224,8 @@ class RelayPersistenceValidationTest {
         fixed.wire(fixed.add(LogicGraph.Op.FALSE, "", "", 0, 0).id, fixed.output(), slot);
         draft.edits.graphs.put(driver.id(), fixed);
         var owner = draft.addGroup(cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.COMBINATION, "备用");
-        var spare = new InterlockingProject.Page(owner, "spare");
-        draft.edits.inputs.put(spare.id(), new CombinationTemplate.Input("spare", "备用", false, false, false));
+        var spare = new InterlockingProject.Page(owner, "#spare");
+        draft.edits.inputs.put(spare.id(), new CombinationTemplate.DigitalPort("spare", "备用", false, false, false));
         draft.edits.externalBindings.put(spare.id(), new InterlockingProject.ExternalBinding(
                 ChannelKey.device("minecraft:overworld", "spare", "X"), true, false, true, ""));
         draft.rebuild();

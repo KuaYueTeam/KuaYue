@@ -43,6 +43,12 @@ public final class Station6502 {
     }
 
     private InterlockingProject mergeLibrary(InterlockingProject source) {
+        // Normalize the generated definitions before comparing them with a user's library.
+        // Both direct generation and accepted proposals must use the same contact addresses.
+        for (var generated : edits.templates.values()) {
+            SharedReads.combine(generated);
+            RelayRows.arrange(generated.board);
+        }
         CombinationTemplate.mergeLibrary(edits, source.edits.templates);
         return new InterlockingProject(source.available, edits);
     }
@@ -237,29 +243,6 @@ public final class Station6502 {
             var conflict = p.station.pairConflict(w);
             if (!conflict.isEmpty()) throw problem(id, conflict);
         }
-        if (p.enabledRoutes.stream().anyMatch(id -> {
-            var r = edits.station.routes.get(id);
-            return r != null && (!r.followers().isEmpty()
-                    || !r.guards().isEmpty() && !p.station.flanks.crossingGuards(plan.ways.get(id))
-                            .containsAll(r.guards().keySet()));
-        })) {
-            for (String code : List.of("DD", "SDF"))
-                library.put(code, flankInputs(library.get(code)));
-            for (var t : library.values())
-                t.roles.replaceAll(
-                        (k, r) -> {
-                            for (var code : List.of("DD", "SDF"))
-                                if (r.template().equals(key("bench/6502-v2/" + code)))
-                                    return new Role(
-                                            r.id(),
-                                            r.name(),
-                                            r.kind(),
-                                            library.get(code).uuid,
-                                            r.x(),
-                                            r.y());
-                            return r;
-                        });
-        }
     }
 
     Problem problem(String id, String reason) {
@@ -373,45 +356,6 @@ public final class Station6502 {
         return p.name(id).replaceFirst("号岔$", "");
     }
 
-    private CombinationTemplate flankInputs(CombinationTemplate source) {
-        var t = source.copy();
-        t.uuid = key(t.uuid + "/flank");
-        for (var pin : List.of("D", "R", "Lock")) {
-            String input = "protect" + pin;
-            t.inputs.put(
-                    "self/#" + input,
-                    new Input(
-                            input,
-                            switch (pin) {
-                                case "D" -> "进路外定位";
-                                case "R" -> "进路外反位";
-                                default -> "防护锁闭";
-                            },
-                            false,
-                            false,
-                            false));
-            String graphKey =
-                    switch (pin) {
-                        case "Lock" -> "self/@lock";
-                        default -> {
-                            String localKey =
-                                    "self/@" + pin.toLowerCase(Locale.ROOT) + "Local";
-                            yield t.graphs.containsKey(localKey) ? localKey : "self/@" + pin;
-                        }
-                    };
-            var g = t.graphs.get(graphKey);
-            var result = g.output();
-            var previous = g.get(result.sources.getFirst());
-            var read = g.add(LogicGraph.Op.READ, "self", "#" + input, previous.x, previous.y + 150);
-            var or = g.add(LogicGraph.Op.OR, "", "", previous.x + 220, previous.y + 60);
-            g.wire(previous.id, or, 0);
-            g.wire(read.id, or, 1);
-            g.wire(or.id, result, 0);
-            result.x = or.x + 205;
-        }
-        return t;
-    }
-
     // 王秉文《6502 电气集中工程设计》图 7-18. Only interrupt the selected arm
     // on line 8. The SDZ may be transposed, so look up its physical drive.
     private CombinationTemplate clearanceContacts(CombinationTemplate source, String point) {
@@ -421,7 +365,7 @@ public final class Station6502 {
             if (t == source) t = source.copy();
             String input = normal ? "clearD" : "clearR";
             t.uuid = key(t.uuid + "/" + input);
-            t.inputs.put("self/#" + input, new Input(input,
+            t.inputs.put("self/#" + input, new DigitalPort(input,
                     (normal ? "定位" : "反位") + "超限绝缘检查", true, false, false));
             String pin = normal ? "B:08" : "C:08";
             var circuit = t.board.circuits.get("十五线");
@@ -497,19 +441,26 @@ public final class Station6502 {
         t.opposite.remove(ref);
         t.roles.remove(ref);
         t.interfaces.remove(ref);
-        for (var graph : t.graphs.values())
+        for (var graph : t.graphs.values()) {
+            // A removed role can supply several contacts on the same reader.
+            var fixed = new ArrayList<LogicGraph.Node>();
+            for (var n : graph.nodes) {
+                if (n.op != LogicGraph.Op.READ || !ref.equals(n.target)) continue;
+                for (var pin : n.extra.entrySet()) fixed.add(restingContact(n, pin.getKey(), pin.getValue()));
+            }
             graph.nodes.replaceAll(
                     n -> {
                         if (n.op != LogicGraph.Op.READ || !ref.equals(n.target)) return n;
-                        return new LogicGraph.Node(
-                                n.id,
-                                "@ZCJ".equals(n.port) ? LogicGraph.Op.TRUE : LogicGraph.Op.FALSE,
-                                "",
-                                "",
-                                n.x,
-                                n.y);
+                        return restingContact(n, n.id, n.port);
                     });
+            graph.nodes.addAll(fixed);
+        }
         return t;
+    }
+
+    private static LogicGraph.Node restingContact(LogicGraph.Node reader, int id, String port) {
+        return new LogicGraph.Node(id, "@ZCJ".equals(port) ? LogicGraph.Op.TRUE : LogicGraph.Op.FALSE,
+                "", "", reader.x, reader.y);
     }
 
     private String box(String code, String name, String... links) {

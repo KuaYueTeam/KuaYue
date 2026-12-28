@@ -36,7 +36,8 @@ final class CircuitSignals {
         var seen=new HashSet<Page>();
         while(!queue.isEmpty()){
             var page=queue.remove();
-            if(!seen.add(page)||p.definition(page)==null||p.combinations.placeholder(page))continue;
+            if(!seen.add(page)||p.definition(page)==null||p.combinations.placeholder(page)
+                    ||p.combinations.receivesExternally(page))continue;
             var scope=p.combinations.scope(page);
             var graph=p.graph(page);
             collect(p,scope,page,graph,graph.connections(),false,queue);
@@ -46,20 +47,12 @@ final class CircuitSignals {
                     link(new Page(scope,page.member()),page,page,out.id);
             }
         }
-        p.combinations.drivers.forEach((input,drivers)->{
-            for(var driver:drivers){
-                if(driver.equals(input))continue;
-                var out=p.graph(driver).output();
-                int slot=out.inputSlot(input.member());
-                if(slot>=0&&slot<out.sources.size()&&out.sources.get(slot)!=0)link(driver,input,driver,out.id);
-            }
-        });
         p.edits.externalBindings.forEach((key,b)->{
             if(b.terminalDevice().isBlank())return;
             var local=Page.parse(key);
             var pin=new Page(b.terminalDevice(),local.member());
             if(b.publish())link(local,pin,local,0);
-            if(b.subscribe())link(pin,local,local,0);
+            if(b.subscribe()||p.combinations.receivesExternally(local))link(pin,local,local,0);
         });
     }
 
@@ -78,6 +71,15 @@ final class CircuitSignals {
                 }
             }
         }
+    }
+    Set<Link> visible(InterlockingProject p, Page focus, boolean all) {
+        if (all) return links;
+        var result = new LinkedHashSet<Link>();
+        for (var link : links) {
+            if (!CircuitAttributes.attribute(p, link.drawing()) || link.drawing().equals(focus))
+                result.add(link);
+        }
+        return result;
     }
     private void link(Page from,Page to,Page drawing,int node){
         if(!from.owner().equals(to.owner()))links.add(new Link(from,to,drawing,node));

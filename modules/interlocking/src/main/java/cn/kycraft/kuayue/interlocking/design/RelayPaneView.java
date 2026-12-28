@@ -19,6 +19,8 @@ final class RelayPaneView {
     private final int leftCount,rightCount;
     private final Circuit c;
     private final CircuitDrawing view;
+    private final String owner;
+    private final Map<Integer,String> deviceHeaders=new HashMap<>();
     private double xScale,yScale,offsetX,offsetY;
     int scroll;
     private int maxScroll;
@@ -30,6 +32,7 @@ final class RelayPaneView {
     private int lowerMax;
     RelayPaneView(CircuitDrawing view,Circuit c,TerminalJunctions terminals,IntFunction<String> names,String owner,String circuit){
         this.view=view;
+        this.owner=owner;
         this.terminals=terminals;
         this.c=c;
         rows=new RelayRows(c,terminals);
@@ -59,6 +62,7 @@ final class RelayPaneView {
 
     void arrange(Map<Integer,Pt> outputs,Map<CircuitDetailView.Input,Pt> inputs){
         leftSockets.clear();directions.clear();
+        deviceHeaders.clear();
         reads.clear();gates.clear();radii.clear();exits.clear();contacts.clear();
         leftEdge=60+Math.max(0,leftCount-1)*24;
         rightEdge=view.width-18-Math.max(0,rightCount-1)*24;
@@ -100,6 +104,14 @@ final class RelayPaneView {
         int[] cells=new int[columns.size()];
         for(int i=0;i<cells.length;i++){
             int span=columns.get(i).stream().mapToInt(id->fontWidth(signals.titles.get(id))).max().orElse(0);
+            var first=columns.get(i).getFirst();
+            var reader=c.logic.get(first);
+            if(!reader.extra.isEmpty()&&columns.get(i).size()>1){
+                var p=view.project();
+                var name=p.name(p.bus.target(owner,reader.target));
+                deviceHeaders.put(first,name);
+                span=Math.max(span,fontWidth(name));
+            }
             cells[i]=Math.min(right-left,Math.max(44,span+25));
         }
         int y=0;
@@ -107,7 +119,7 @@ final class RelayPaneView {
             int end=i,total=0;
             while(end<cells.length&&total+cells[end]<=right-left)total+=cells[end++];
             var band=columns.subList(i,end);
-            int depth=band.stream().mapToInt(List::size).max().orElse(1);
+            int depth=band.stream().mapToInt(col->col.size()+(deviceHeaders.containsKey(col.getFirst())?1:0)).max().orElse(1);
             double gap=(right-left-total)/(double)band.size();
             double cursor=left;
             for(int j=i;j<end;j++){
@@ -118,7 +130,8 @@ final class RelayPaneView {
                 for(int k=0;k<column.size();k++){
                     int id=column.get(k);
                     if(k%2==0&&column.size()>1)leftSockets.add(id);
-                    reads.put(id,new Pt(x,y+8+13*k));
+                    int offset=deviceHeaders.containsKey(column.getFirst())?13:0;
+                    reads.put(id,new Pt(x,y+offset+8+13*k));
                     radii.put(id,Math.min((int)(step*.5)-6,Math.max(15,cells[j]/2-5)));
                 }
             }
@@ -374,6 +387,12 @@ final class RelayPaneView {
     void drawNode(int id,Pt at,boolean read,boolean hot){
         int x=(int)at.x(),y=(int)at.y(),r=radii.get(id),h=read?6:7;
         int color=hot?GOLD:read?TEXT:BLUE;
+        if(read&&deviceHeaders.containsKey(id)){
+            int d=lower.contains(id)?13:-13;
+            view.g.fill(x-r,y+d-h,x+r,y+d+h+1,0xff364250);
+            view.text(at.add(0,d),deviceHeaders.get(id),GOLD);
+        }
+        if(read&&!c.logic.get(id).extra.isEmpty())view.g.fill(x-r,y-h,x+r,y+h+1,0xff364250);
         if(!read)view.g.fill(x-r,y-h,x+r,y+h+1,color);
         view.g.fill(x-r+1,y-h+1,x+r-1,y+h,hot?0xff493923:read?0xff222e3c:0xff172838);
         var name=read?signals.titles.get(id):c.logic.get(id).op.title;

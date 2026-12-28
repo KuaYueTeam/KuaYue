@@ -2,11 +2,9 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.survey.HistoricalSurveyFixture;
 
-import com.google.gson.Gson;
 
 import net.minecraft.nbt.*;
 
-import java.nio.charset.StandardCharsets;
 
 /**
  * Regression scenario data only. Deliberately excluded from the application and release archive.
@@ -20,11 +18,7 @@ public final class HistoricalDesignFixture {
                         .map(CompoundTag.class::cast)
                         .map(HistoricalSurveyFixture::read)
                         .toList();
-        var edits =
-                new Gson()
-                        .fromJson(
-                                new String(root.getByteArray("Edits"), StandardCharsets.UTF_8),
-                                InterlockingProject.Edits.class);
+        var edits = AuthoringCodec.edits(root.getCompound("Edits"));
         return new InterlockingProject(sheets, edits);
     }
 }

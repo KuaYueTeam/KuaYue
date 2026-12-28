@@ -266,7 +266,10 @@ class WorkbenchTest {
         SharedReads.combine(graph);
         assertEquals(List.of(reverse,locked),op.sources);
         assertEquals("锁闭",graph.get(locked).state(locked));
-        assertNotNull(graph.get(c.id));
+        assertSame(a,graph.get(c.id));
+        assertSame(a,graph.get(locked));
+        assertEquals("故障",graph.get(c.id).state(c.id));
+        assertEquals(1,graph.nodes.stream().filter(n->n.op==LogicGraph.Op.READ).count());
         assertEquals(2,op.sources.size());
         assertTrue(SharedReads.aliases(graph).isEmpty());
     }
@@ -462,6 +465,11 @@ class WorkbenchTest {
         assertEquals(before,DesignFiles.encodeProject(p));
         assertTrue(plan.steps.size()>10);
         var after=plan.apply(p,plan.steps);
+        var direct=Station6502.generate(p,packs).project();
+        assertEquals(direct.bus.network.topology(),after.bus.network.topology());
+        for(var b:direct.bus.boards.values())for(var circuit:b.circuits.values())
+            assertTrue(SharedReads.aliases(circuit.logic).isEmpty());
+        for(var graph:direct.edits.graphs.values())assertTrue(SharedReads.aliases(graph).isEmpty());
         assertFalse(after.edits.diagram.cables().isEmpty());
         String area=p.sheets.getFirst().id().toString();
         var arranged=new StationArrangement(after,area);

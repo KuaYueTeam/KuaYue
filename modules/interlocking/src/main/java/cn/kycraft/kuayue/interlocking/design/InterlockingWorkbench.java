@@ -59,7 +59,7 @@ final class InterlockingWorkbench extends Editor {
         right.getSecond().setImmortal(true).getLeftTop().addView(inspector);
         bottomWindow.getLeftBottom().addView(resources);
         for(var view:List.of(objects,inspector,resources)) prepare(view);
-        objects.addChildren(field("",s->{ filter=s.strip(); refresh(); }).textFieldStyle(
+        objects.addChildren(field("",s->{ filter=s.strip().toLowerCase(Locale.ROOT); refresh(); }).textFieldStyle(
                 s->s.placeholder(Component.literal("搜索对象"))),tree.list);
         inspector.addChild(properties.list);
         resources.addChild(shelf.list);
@@ -192,7 +192,7 @@ final class InterlockingWorkbench extends Editor {
         target.focusSelection();
     }
     void activate(DraftSurface s){
-        if(active!=s){active=s;resetLists=true;refresh();}
+        if(active!=s){if(active instanceof CircuitDrawing c&&c.isPicking())c.cancel();active=s;resetLists=true;refresh();}
     }
     private void menu(String caption, Consumer<TreeBuilder.Menu> content){
         var tab=new MenuTab(this){
@@ -384,14 +384,15 @@ final class InterlockingWorkbench extends Editor {
             if(kind==Kind.BUS)continue;
             var items=p.objects.values().stream().filter(d->d.kind()==kind&&!p.partWays.containsKey(d.id())
                 && (d.area().isEmpty()||active.area.equals(d.area())||d.kind()==Kind.AREA)
-                && (filter.isBlank()||p.name(d.id()).contains(filter))).toList();
+                && (filter.isBlank()||p.name(d.id()).toLowerCase(Locale.ROOT).contains(filter))).toList();
             if(items.isEmpty())continue;
             boolean open=!filter.isBlank()||openKinds.contains(kind);
             tree.add((open?"▾ ":"▸ ")+kind.title+"    "+items.size(),()->{
                 if(!openKinds.add(kind))openKinds.remove(kind);refresh();
             });
             if(open)for(var d:items)tree.add(p.name(d.id()),active.selected.equals(d.id()),()->{
-                if(kind==Kind.AREA)active.sheet(d.id());
+                if(active instanceof CircuitDrawing c && c.isPicking())c.offer(d.id());
+                else if(kind==Kind.AREA)active.sheet(d.id());
                 else {active.pickObject(d.id());active.focusSelection();}
             });
         }

@@ -15,7 +15,6 @@ class CircuitSignalsTest {
         proposal.circuits(Station6502Test.standardPacks());
         var p=proposal.apply(src,proposal.steps);
         assertTrue(p.edits.instances.keySet().stream().noneMatch(id -> p.combinations.templateCode(id).equals("TD5")));
-        assertTrue(p.pages().stream().noneMatch(page -> p.definition(page).type() == LogicGraph.Op.BIND));
         var connections=new CircuitSignals(p);
         var mains=new HashSet<String>();
         var departures=new HashSet<String>();

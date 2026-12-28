@@ -117,7 +117,7 @@ public final class InterlockingProject {
         public final Set<String> detachedOutputs = new LinkedHashSet<>();
         public final Map<String, CombinationTemplate> templates = new LinkedHashMap<>();
         public final Map<String, CombinationTemplate.Instance> instances = new LinkedHashMap<>();
-        public final Map<String, CombinationTemplate.Input> inputs = new LinkedHashMap<>();
+        public final Map<String, CombinationTemplate.DigitalPort> inputs = new LinkedHashMap<>();
         public final Map<String, ExternalBinding> externalBindings = new LinkedHashMap<>();
         public final Map<String, String> names = new LinkedHashMap<>();
         public final Map<String, String> normal = new LinkedHashMap<>();
@@ -216,7 +216,11 @@ public final class InterlockingProject {
                         ? SurveyDocument.localDrawings(rawSelected(papers, managed))
                         : available;
         this.edits = edits;
-        edits.graphs.values().forEach(LogicGraph::checkNodeTypes);
+        edits.graphs.forEach((path, graph) -> {
+            graph.checkNodeTypes();
+            var page = Page.parse(path);
+            if (page.member().startsWith("#")) InputCircuit.check(page, graph);
+        });
         plan =
                 edits.draft == null
                         ? InterlockingPlan.build(sheets, managed)
@@ -617,7 +621,7 @@ public final class InterlockingProject {
                             .computeIfAbsent(page.owner, k -> new LinkedHashMap<>())
                             .put(m.key, m);
                 });
-        combinations.bindings();
+        combinations.resolvePorts();
         combinations.refreshReaders(initialize);
         bus.rebuild(initialize);
     }
@@ -1105,6 +1109,11 @@ public final class InterlockingProject {
     public LogicGraph graph(Page page) {
         var manual = combinations.graph(page);
         if (manual != null) return manual;
+        if (combinations.inputs.containsKey(page.id())) {
+            var g = new LogicGraph();
+            g.add(Op.RESULT, page.owner(), page.member(), 220, 40);
+            return g;
+        }
         var cached = defaults.get(page);
         if (cached != null) return cached;
         var computed = DesignTemplates.make(this, page);
@@ -1148,17 +1157,12 @@ public final class InterlockingProject {
             }
             return result;
         }
-        if (key != null)
-            for (var driver : combinations.drivers.getOrDefault(new Page(target, key), List.of())) {
-                var out = graph(driver).output();
-                int i = out.inputSlot(key);
-                if (i >= 0 && out.sources.get(i) != 0)
-                    result.add(
-                            new Reference(
-                                    driver,
-                                    out.id,
-                                    name(driver.owner) + " · " + definition(driver).name));
-            }
+        if (key != null) {
+            var page = new Page(target, key);
+            var input = combinations.connected(page);
+            if (input != null) result.add(new Reference(
+                    page, input.output().id, name(target) + " · " + portName(target, key)));
+        }
         for (var page : pages()) {
             var g = graph(page);
             var used = g.connections();
@@ -1292,15 +1296,7 @@ public final class InterlockingProject {
                             errors.add(prefix + "第 " + (i + 1) + " 行发码无效 " + r.code());
                     }
                 }
-                if (n.op == Op.BIND) {
-                    for (int i = 0; i < n.bindings.size(); i++)
-                        if (n.sources.get(i) != 0
-                                && !combinations.acceptsInput(page, n.bindings.get(i)))
-                            errors.add(
-                                    prefix
-                                            + "缺少输入 "
-                                            + n.bindings.get(i).replaceFirst("^missing:", ""));
-                }
+
             }
         }
         errors.addAll(new DesignTrial().cycles(this));

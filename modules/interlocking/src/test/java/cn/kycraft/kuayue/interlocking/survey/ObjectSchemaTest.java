@@ -151,18 +151,17 @@ class ObjectSchemaTest {
         var base = template("LXZ");
         var h = host(base);
         base.definitions.put("self/@a", new Member("@a", "LXJ", "列车信号", Op.STATE, false));
-        base.inputs.put("self/#k", new Input("k", "k", false, false, false));
+        base.inputs.put("self/#k", new DigitalPort("k", "k", false, false, false));
         var aux = template("test");
         var m = host(aux);
         var api = CombinationInterface.sample(base);
         var slot = peer(aux, api);
         var g = new LogicGraph();
         var r = g.add(Op.READ, slot, "@LXJ", 0, 0);
-        r.reader = StateReader.STATE;
-        var out = g.add(Op.BIND, SELF, binding(slot), 0, 0);
-        out.bind(Map.of("#k", base.inputs.get("self/#k")));
+        r.reader = StateReader.DIGITAL;
+        var out = g.add(Op.RESULT, slot, "#k", 0, 0);
         g.wire(r.id, out, 0);
-        aux.graphs.put("self/" + binding(slot), g);
+        aux.graphs.put(slot + "/#k", g);
         var draft = CombinationTemplate.edit(pack(aux));
         assertTrue(draft.check().isEmpty(), () -> draft.check().toString());
         var x = p.plan.signals.keySet().iterator().next();
@@ -176,9 +175,9 @@ class ObjectSchemaTest {
         base.graphs.put("self/@a", echo);
         p.combinations.install(pack(base), true);
         assertEquals(a, p.edits.instances.get(b).children().get(slot).target());
-        var read = p.graph(new Page(b, binding(slot))).get(r.id);
+        var read = p.graph(new Page(a, "#k")).get(r.id);
         assertEquals("@a", read.port);
-        assertEquals(StateReader.ATTRIBUTE, StateReader.of(p, read));
+        assertEquals(StateReader.DIGITAL, StateReader.of(p, read));
         assertFalse(new DesignTrial().cycles(p).isEmpty());
         api.memory.add("LXJ");
         p.combinations.install(pack(aux), true);
@@ -276,19 +275,18 @@ class ObjectSchemaTest {
         var station = stationProject();
         var provider = template("controller");
         var h = host(provider);
-        provider.inputs.put("self/#test", new Input("test", "别的输入", false, false, false));
-        provider.inputs.put("self/#wire", new Input("lamp", "灯丝", false, false, false));
+        provider.inputs.put("self/#test", new DigitalPort("test", "别的输入", false, false, false));
+        provider.inputs.put("self/#wire", new DigitalPort("lamp", "灯丝", false, false, false));
         var drive = template("drive");
         var m = host(drive);
         var api = new CombinationInterface();
         api.require("lamp", CombinationInterface.Type.INPUT);
         var slot = peer(drive, api);
         var graph = new LogicGraph();
-        var n = graph.add(Op.BIND, SELF, binding(slot), 0, 0);
-        n.bind(Map.of("#lamp", provider.inputs.get("self/#wire")));
+        var n = graph.add(Op.RESULT, slot, "#lamp", 0, 0);
         var power = graph.add(Op.TRUE, "", "", 0, 0);
         graph.wire(power.id, n, 0);
-        drive.graphs.put("self/" + binding(slot), graph);
+        drive.graphs.put(slot + "/#lamp", graph);
         var x = station.plan.signals.keySet().iterator().next();
         var a =
                 station.combinations.instantiate(
@@ -296,16 +294,16 @@ class ObjectSchemaTest {
         var b =
                 station.combinations.instantiate(
                         pack(drive), "B", Map.of(m, new Link(x, false), slot, new Link(a, true)));
-        var path = new Page(b, binding(slot));
-        assertEquals(List.of("#wire"), station.graph(path).output().bindings);
+        var path = new Page(a, "#wire");
+        assertEquals("#wire", station.graph(path).output().port);
         var field = provider.inputs.remove("self/#wire");
         station.combinations.install(pack(provider), true);
-        assertEquals(power.id, station.graph(path).output().sources.getFirst());
-        assertEquals(List.of("missing:#lamp"), station.graph(path).output().bindings);
+        assertNull(station.combinations.graph(path));
+        assertEquals(power.id, station.edits.templates.get(drive.uuid).graphs.get(slot + "/#lamp").output().sources.getFirst());
         assertTrue(station.check().stream().anyMatch(s -> s.contains("缺少输入")));
         provider.inputs.put("self/#newKey", field);
         station.combinations.install(pack(provider), true);
-        assertEquals(List.of("#newKey"), station.graph(path).output().bindings);
+        assertEquals("#newKey", station.graph(new Page(a, "#newKey")).output().port);
         var trial = new DesignTrial();
         assertEquals(Value.ON, trial.current(station, new Page(a, "#newKey")));
         assertEquals(Value.OFF, trial.current(station, new Page(a, "#test")));
@@ -320,15 +318,15 @@ class ObjectSchemaTest {
         p.create(b, "other", "甲", true);
         var g = new LogicGraph();
         var n = g.add(Op.READ, a, k.member(), 0, 0);
-        n.reader = StateReader.STATE;
-        StateReader.STATE.select(p, n, new StateReader.Source(b, ""));
+        n.reader = StateReader.DIGITAL;
+        StateReader.DIGITAL.select(p, n, new StateReader.Source(b, ""));
         assertEquals(k.member(), n.port);
         assertFalse(p.readable(a, b, n.port));
-        StateReader.STATE.select(p, n, new StateReader.Source(a, ""));
+        StateReader.DIGITAL.select(p, n, new StateReader.Source(a, ""));
         var next = p.create(b, "signal", "乙", false);
-        StateReader.STATE.select(p, n, new StateReader.Source(b, ""));
+        StateReader.DIGITAL.select(p, n, new StateReader.Source(b, ""));
         assertEquals(next.member(), n.port);
-        assertEquals(StateReader.ATTRIBUTE, StateReader.of(p, n));
+        assertEquals(StateReader.DIGITAL, StateReader.of(p, n));
     }
 
     @Test

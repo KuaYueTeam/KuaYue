@@ -155,16 +155,7 @@ public final class DesignOperations {
         draft.opposite.remove(role);
         draft.interfaces.remove(role);
         if (draft.parentRole.equals(role)) draft.parentRole = "";
-        p.edits
-                .graphs
-                .keySet()
-                .removeIf(
-                        path ->
-                                path.startsWith(role + "/")
-                                        || path.equals(
-                                                CombinationTemplate.SELF
-                                                        + "/"
-                                                        + CombinationTemplate.binding(role)));
+        p.edits.graphs.keySet().removeIf(path -> path.startsWith(role + "/"));
         p.edits.inputs.keySet().removeIf(path -> path.startsWith(role + "/"));
         p.edits.externalBindings.keySet().removeIf(path -> path.startsWith(role + "/"));
         p.edits.definitions.keySet().removeIf(path -> path.startsWith(role + "/"));
