@@ -194,7 +194,7 @@ public final class LkjValidator {
                 if (track.correctionDistance() == null || !finite(track.correctionDistance()))
                     error(errors, where, "修正距离尚未编制或无效");
             }
-            var groups = r.connections().stream().collect(java.util.stream.Collectors.groupingBy(Connection::switchSignalId));
+            var groups = r.connections().stream().filter(Connection::signalled).collect(java.util.stream.Collectors.groupingBy(Connection::switchSignalId));
             for (var group : groups.entrySet()) {
                 if (group.getValue().size() <= 1) continue;
                 var branches = group.getValue().stream().filter(c -> c.kind() == ChoiceKind.BRANCH).toList();
@@ -227,6 +227,11 @@ public final class LkjValidator {
             }
             for (var c : r.connections()) {
                 String where = loc + "/连接记录 " + (r.connections().indexOf(c) + 1);
+                if (!c.signalled()) {
+                    if (c.leaving() == null || c.choices().size() != 1
+                            || !c.choices().getFirst().id().equals(c.defaultChoiceId()))
+                        error(errors, where, "跨线转移须有一个目标且指明离开方向");
+                } else {
                 var a = signals.get(c.previousSignalId());
                 var b = signals.get(c.switchSignalId());
                 if (a == null
@@ -234,6 +239,7 @@ public final class LkjValidator {
                         || a.direction() != b.direction()
                         || a.direction().sign() * (b.at() - a.at()) <= 0)
                     error(errors, where, "分区信号引用或方向无效");
+                }
                 if (c.choices().stream().noneMatch(v -> v.id().equals(c.defaultChoiceId())))
                     error(errors, where, "缺少有效默认连接");
                 choiceIdentities(c, where, errors);

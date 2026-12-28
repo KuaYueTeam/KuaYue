@@ -77,7 +77,9 @@ public final class LkjData {
 
     public enum ChoiceKind {
         BRANCH,
-        SIDING
+        SIDING,
+        /** Unconditional hand-over at a route end (line boundary); needs no signal and no driver input. */
+        TRANSFER
     }
 
     public record Station(UUID id, int number, String name) {}
@@ -128,9 +130,20 @@ public final class LkjData {
             UUID switchSignalId,
             ChoiceKind kind,
             UUID defaultChoiceId,
-            List<Choice> choices) {
+            List<Choice> choices,
+            Direction leaving) {
+        public Connection(UUID id, UUID previousSignalId, UUID switchSignalId, ChoiceKind kind,
+                UUID defaultChoiceId, List<Choice> choices) {
+            this(id, previousSignalId, switchSignalId, kind, defaultChoiceId, choices, null);
+        }
+
         public Connection {
             choices = List.copyOf(choices);
+        }
+
+        /** Signal-less connections ({@code TRANSFER}) hand over at the route end passed in {@code leaving}. */
+        public boolean signalled() {
+            return kind != ChoiceKind.TRANSFER;
         }
     }
 

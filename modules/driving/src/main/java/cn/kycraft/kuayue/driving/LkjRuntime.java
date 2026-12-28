@@ -354,7 +354,8 @@ public final class LkjRuntime {
             Piece piece = pieces.get(i);
             UUID switchSignal = null;
             for (var connection : route(piece).connections()) {
-                if (piece.axis(signal(route(piece), connection.switchSignalId()).at()) == piece.end())
+                if (connection.signalled()
+                        && piece.axis(signal(route(piece), connection.switchSignalId()).at()) == piece.end())
                     switchSignal = connection.switchSignalId();
             }
             if (switchSignal != null) owners.put(switchSignal, i + 1);
@@ -385,6 +386,7 @@ public final class LkjRuntime {
             List<LkjData.Connection> junctions = new ArrayList<>();
             double boundary = end;
             for (var connection : route.connections()) {
+                if (!connection.signalled()) continue;
                 var signal = signal(route, connection.switchSignalId());
                 double at = start + (signal.at() - entry) * direction;
                 if (at > start && at <= boundary) {
@@ -394,11 +396,19 @@ public final class LkjRuntime {
                 }
             }
             pieces.add(new Piece(route.id(), start, boundary, entry, direction));
-            if (junctions.isEmpty()) return;
             UUID target;
             double targetEntry;
             int targetDirection;
-            if (junctions.size() == 1) {
+            if (junctions.isEmpty()) {
+                final int leaving = direction;
+                var transfer = route.connections().stream()
+                        .filter(c -> !c.signalled() && c.leaving().sign() == leaving).findFirst();
+                if (transfer.isEmpty()) return;
+                var choice = transfer.get().choices().getFirst();
+                target = choice.routeId();
+                targetEntry = choice.entryAt();
+                targetDirection = choice.direction().sign();
+            } else if (junctions.size() == 1) {
                 var choice = selected(junctions.getFirst());
                 target = choice.routeId();
                 targetEntry = choice.entryAt();
@@ -435,6 +445,7 @@ public final class LkjRuntime {
         List<Permission> result = new ArrayList<>();
         for (Piece piece : pieces)
             for (var junction : route(piece).connections()) {
+                if (!junction.signalled()) continue;
                 double a = piece.axis(signal(route(piece), junction.previousSignalId()).at()),
                         b = piece.axis(signal(route(piece), junction.switchSignalId()).at());
                 // A window belongs to the piece approaching B. The outgoing piece starts at B
@@ -658,7 +669,7 @@ public final class LkjRuntime {
         double latest = Double.NEGATIVE_INFINITY;
         for (Piece piece : pieces)
             for (var connection : route(piece).connections()) {
-                if (connection.kind() != kind) continue;
+                if (connection.kind() != kind || !connection.signalled()) continue;
                 double open = piece.axis(signal(route(piece), connection.previousSignalId()).at());
                 double boundary =
                         piece.axis(signal(route(piece), connection.switchSignalId()).at());

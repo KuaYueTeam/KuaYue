@@ -305,8 +305,10 @@ public final class LkjDataCodec {
     public static CompoundTag writeConnection(Connection v) {
         var t = new CompoundTag();
         t.putUUID("id", v.id());
-        t.putUUID("previousSignalId", v.previousSignalId());
-        t.putUUID("switchSignalId", v.switchSignalId());
+        if (v.signalled()) {
+            t.putUUID("previousSignalId", v.previousSignalId());
+            t.putUUID("switchSignalId", v.switchSignalId());
+        } else t.putString("leaving", v.leaving().name());
         t.putString("kind", v.kind().name());
         if (v.defaultChoiceId() != null) t.putUUID("defaultChoiceId", v.defaultChoiceId());
         t.put("choices", list(v.choices(), LkjDataCodec::writeChoice));
@@ -316,11 +318,12 @@ public final class LkjDataCodec {
     public static Connection readConnection(CompoundTag t) {
         return new Connection(
                 uuid(t, "id"),
-                uuid(t, "previousSignalId"),
-                uuid(t, "switchSignalId"),
+                t.hasUUID("previousSignalId") ? uuid(t, "previousSignalId") : null,
+                t.hasUUID("switchSignalId") ? uuid(t, "switchSignalId") : null,
                 ChoiceKind.valueOf(string(t, "kind")),
                 t.hasUUID("defaultChoiceId") ? uuid(t, "defaultChoiceId") : null,
-                list(t, "choices", LkjDataCodec::readChoice));
+                list(t, "choices", LkjDataCodec::readChoice),
+                t.contains("leaving") ? Direction.valueOf(string(t, "leaving")) : null);
     }
 
     public static CompoundTag writeJourney(Journey v) {

@@ -40,9 +40,11 @@ public final class LkjRecordReferences {
                         new Option(
                                 Integer.toString(i + 1),
                                 CONNECTION,
-                                number(route, connection.previousSignalId())
-                                        + " → "
-                                        + number(route, connection.switchSignalId())));
+                                connection.signalled()
+                                        ? number(route, connection.previousSignalId())
+                                                + " → "
+                                                + number(route, connection.switchSignalId())
+                                        : "跨线转移"));
             }
             return List.copyOf(options);
         }
