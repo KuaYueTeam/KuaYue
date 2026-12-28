@@ -32,7 +32,7 @@ class CompositeSupportPreviewGlTest {
     }
 
     @Test
-    void bothPassesWritePixelsAndShareDepthThroughComposite() {
+    void bothPassesWritePixelsAndShareDepthThroughComposite() throws Exception {
         var layers = CompositeSupportPreview.layers(0, INACTIVE_OPACITY);
         var active = layers.get(0);
         var inactive = layers.get(1);
@@ -81,7 +81,9 @@ class CompositeSupportPreviewGlTest {
             fboB = createFramebuffer(textureB, depth);
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             GL20.glUseProgram(program);
-            GL20.glUniform1i(GL20.glGetUniformLocation(program, "uTex"), 0);
+            GL20.glUniform1i(GL20.glGetUniformLocation(program, "Sampler0"), 0);
+            GL20.glUniform4f(GL20.glGetUniformLocation(program, "ColorModulator"), 1, 1, 1, 1);
+            setIdentityMatrices(program);
 
             // Active pass into A: opaque red, near on top-left and far on bottom-left.
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fboA);
@@ -135,6 +137,37 @@ class CompositeSupportPreviewGlTest {
             assertPixel(fboA, TR, 0, 89, 0, 89, "faded near over empty");
             assertPixel(fboA, BL, 166, 89, 0, 255, "faded near covers far active");
             assertPixel(fboA, BR, 0, 0, 0, 0, "empty quadrant stays empty");
+
+            // The registered preview shader has no alpha cutoff: a glue face at ~0.0625 alpha
+            // (texture 0.18 * vertex 0.35) must still produce visible output.
+            int faint = createTexture(new byte[]{(byte) 255, 64, 64, 46});
+            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fboA);
+            GL11.glViewport(0, 0, SIZE, SIZE);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glColorMask(true, true, true, true);
+            GL11.glDepthMask(false);
+            GL11.glClearColor(0, 0, 0, 0);
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            drawQuad(program, vao, vbo, faint, -1, -1, 1, 1, 0, .35f, .35f, .35f, .35f);
+            assertPixel(fboA, TL, 89, 22, 22, 16, "continuous alpha keeps a 0.063-alpha face visible");
+
+            // The real vanilla position_tex_color fragment shader discards that same face (<0.1).
+            String vanillaPath = "assets/minecraft/shaders/core/position_tex_color.fsh";
+            if (CompositeSupportPreviewGlTest.class.getClassLoader().getResource(vanillaPath) != null) {
+                int vanilla = linkProgram(resource("assets/kuayue/shaders/core/overhead_preview_alpha.vsh"),
+                        resource(vanillaPath));
+                GL20.glUseProgram(vanilla);
+                GL20.glUniform1i(GL20.glGetUniformLocation(vanilla, "Sampler0"), 0);
+                GL20.glUniform4f(GL20.glGetUniformLocation(vanilla, "ColorModulator"), 1, 1, 1, 1);
+                setIdentityMatrices(vanilla);
+                GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+                drawQuad(vanilla, vao, vbo, faint, -1, -1, 1, 1, 0, .35f, .35f, .35f, .35f);
+                assertPixel(fboA, TL, 0, 0, 0, 0, "vanilla alpha threshold discards the faded face");
+                GL20.glDeleteProgram(vanilla);
+                GL20.glUseProgram(program);
+            }
+            GL11.glDeleteTextures(faint);
         } finally {
             if (window != 0) {
                 if (vao != 0) GL30.glDeleteVertexArrays(vao);
@@ -150,6 +183,12 @@ class CompositeSupportPreviewGlTest {
             }
             if (glfw) GLFW.glfwTerminate();
         }
+    }
+
+    private static void setIdentityMatrices(int program) {
+        float[] identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        GL20.glUniformMatrix4fv(GL20.glGetUniformLocation(program, "ModelViewMat"), false, identity);
+        GL20.glUniformMatrix4fv(GL20.glGetUniformLocation(program, "ProjMat"), false, identity);
     }
 
     private static void drawQuad(int program, int vao, int vbo, int texture,
@@ -184,36 +223,27 @@ class CompositeSupportPreviewGlTest {
         assertEquals(a, pixel.get(3) & 255, 3, message + " alpha");
     }
 
-    private static int linkProgram() {
-        int vertex = compile(GL20.GL_VERTEX_SHADER, """
-                #version 150 core
-                in vec3 aPos;
-                in vec2 aUv;
-                in vec4 aColor;
-                out vec2 vUv;
-                out vec4 vColor;
-                void main() {
-                    gl_Position = vec4(aPos, 1.0);
-                    vUv = aUv;
-                    vColor = aColor;
-                }
-                """);
-        int fragment = compile(GL20.GL_FRAGMENT_SHADER, """
-                #version 150 core
-                uniform sampler2D uTex;
-                in vec2 vUv;
-                in vec4 vColor;
-                out vec4 fragColor;
-                void main() {
-                    fragColor = texture(uTex, vUv) * vColor;
-                }
-                """);
+    private static String resource(String path) throws Exception {
+        try (var stream = CompositeSupportPreviewGlTest.class.getClassLoader().getResourceAsStream(path)) {
+            assertNotNull(stream, "missing test resource " + path);
+            return new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private static int linkProgram() throws Exception {
+        return linkProgram(resource("assets/kuayue/shaders/core/overhead_preview_alpha.vsh"),
+                resource("assets/kuayue/shaders/core/overhead_preview_alpha.fsh"));
+    }
+
+    private static int linkProgram(String vertexSource, String fragmentSource) {
+        int vertex = compile(GL20.GL_VERTEX_SHADER, vertexSource);
+        int fragment = compile(GL20.GL_FRAGMENT_SHADER, fragmentSource);
         int program = GL20.glCreateProgram();
         GL20.glAttachShader(program, vertex);
         GL20.glAttachShader(program, fragment);
-        GL20.glBindAttribLocation(program, 0, "aPos");
-        GL20.glBindAttribLocation(program, 1, "aUv");
-        GL20.glBindAttribLocation(program, 2, "aColor");
+        GL20.glBindAttribLocation(program, 0, "Position");
+        GL20.glBindAttribLocation(program, 1, "UV0");
+        GL20.glBindAttribLocation(program, 2, "Color");
         GL20.glLinkProgram(program);
         GL20.glDeleteShader(vertex);
         GL20.glDeleteShader(fragment);
@@ -238,6 +268,16 @@ class CompositeSupportPreviewGlTest {
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA,
                 GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4).put(new byte[]{-1, -1, -1, -1}).flip());
+        return texture;
+    }
+
+    private static int createTexture(byte[] rgba) {
+        int texture = GL11.glGenTextures();
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA,
+                GL11.GL_UNSIGNED_BYTE, BufferUtils.createByteBuffer(4).put(rgba).flip());
         return texture;
     }
 

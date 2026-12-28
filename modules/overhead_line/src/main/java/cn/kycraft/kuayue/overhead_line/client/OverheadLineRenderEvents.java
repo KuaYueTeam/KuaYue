@@ -8,6 +8,7 @@ import cn.kycraft.kuayue.overhead_line.render.CachedCurveRenderer;
 import cn.kycraft.kuayue.overhead_line.render.RenderCurve;
 import cn.kycraft.kuayue.overhead_line.render.WireMeshGenerator;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWirePlan;
@@ -24,6 +25,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 
 import java.util.ArrayList;
@@ -42,17 +44,47 @@ public final class OverheadLineRenderEvents {
     // before rendering, releasing both the old simulation and its generated mesh cache.
     private static final java.util.Set<OverheadLineConnection> REPLACED_WIRES =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final PairingCache PAIRING = new PairingCache();
+
+    /** Pairing result cache keyed by the client connection revision and explicit pose invalidations. */
+    static final class PairingCache {
+        private Map<OverheadLineConnection, OverheadLineConnection> pairs = Map.of();
+        private long revision = -1;
+        private boolean dirty = true;
+
+        void invalidate() { dirty = true; }
+
+        void reset() {
+            pairs = Map.of();
+            revision = -1;
+            dirty = true;
+        }
+
+        Map<OverheadLineConnection, OverheadLineConnection> get(long currentRevision,
+                java.util.function.Supplier<Map<OverheadLineConnection, OverheadLineConnection>> compute) {
+            if (dirty || revision != currentRevision) {
+                pairs = compute.get();
+                revision = currentRevision;
+                dirty = false;
+            }
+            return pairs;
+        }
+    }
 
     private OverheadLineRenderEvents() {}
 
     /** Called after a final world-BE snapshot, never by GUI draft/slider changes. */
     public static void hangerCommitted(Level level, BlockPos pos) {
-        if (level == Minecraft.getInstance().level) COMMITTED_HANGERS.add(pos.immutable());
+        if (level == Minecraft.getInstance().level) {
+            COMMITTED_HANGERS.add(pos.immutable());
+            PAIRING.invalidate();
+        }
     }
 
     /** Called when the server replaces a connection's stored installation. */
     public static void wireReplaced(OverheadLineConnection previous) {
         REPLACED_WIRES.add(previous);
+        PAIRING.invalidate();
     }
 
     @SubscribeEvent
@@ -78,6 +110,9 @@ public final class OverheadLineRenderEvents {
                     || COMMITTED_HANGERS.contains(link.to().blockPos()));
             COMMITTED_HANGERS.clear();
         }
+        // Resolve every named endpoint at most once per tick; pairing reuses these anchors.
+        var anchorCache = new HashMap<OverheadLineEndpoint, Vec3>();
+        var renderable = new ArrayList<OverheadLineConnection>();
         for (var link : connections) {
             var installation = link.installation();
             if (installation == null) {
@@ -86,10 +121,13 @@ public final class OverheadLineRenderEvents {
             }
             var from = OverheadLineAnchors.resolveLoaded(level, link.from(), link.kind());
             var to = OverheadLineAnchors.resolveLoaded(level, link.to(), link.kind());
+            anchorCache.put(link.from(), from == null ? null : from.primary());
+            anchorCache.put(link.to(), to == null ? null : to.primary());
             if (from == null || to == null) {
                 WIRES.remove(link);
                 continue;
             }
+            renderable.add(link);
             // Legacy static curves are temporarily disabled.
             // if (link.installation() == null) {
             //     if (!(WIRES.get(link) instanceof LegacyWire old)
@@ -118,11 +156,16 @@ public final class OverheadLineRenderEvents {
                 WIRES.remove(link);
             }
         }
-        // Pairing only feeds dropper geometry; it never filters WIRES above.
-        var pairs = WirePairs.match(connections, (endpoint, kind) -> {
-            var resolved = OverheadLineAnchors.resolveLoaded(level, endpoint, kind);
-            return resolved == null ? null : resolved.primary();
-        });
+        // Pairing only feeds dropper geometry; it never filters WIRES above. Cache the pairing
+        // by connection revision and support-pose commits; unloaded endpoints wait for reload.
+        var pairs = PAIRING.get(OverheadLineSync.clientRevision(), () -> WirePairs.match(renderable,
+                (endpoint, kind) -> {
+                    if (anchorCache.containsKey(endpoint)) return anchorCache.get(endpoint);
+                    var resolved = OverheadLineAnchors.resolveLoaded(level, endpoint, kind);
+                    Vec3 value = resolved == null ? null : resolved.primary();
+                    anchorCache.put(endpoint, value);
+                    return value;
+                }));
         DROPPERS.keySet().retainAll(pairs.keySet());
         pairs.forEach((top, bottom) -> {
             if (WIRES.get(top) instanceof InstalledWire upper && WIRES.get(bottom) instanceof InstalledWire lower) {
@@ -175,6 +218,11 @@ public final class OverheadLineRenderEvents {
     }
 
     @SubscribeEvent
+    public static void onChunkChange(ChunkEvent event) {
+        if (event.getLevel() == renderedLevel) PAIRING.invalidate();
+    }
+
+    @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         OverheadLineSync.clearClient();
         clearGeometry();
@@ -185,6 +233,7 @@ public final class OverheadLineRenderEvents {
         DROPPERS.clear();
         COMMITTED_HANGERS.clear();
         REPLACED_WIRES.clear();
+        PAIRING.reset();
         WirePreviewNetwork.clearClient();
         renderedLevel = null;
     }

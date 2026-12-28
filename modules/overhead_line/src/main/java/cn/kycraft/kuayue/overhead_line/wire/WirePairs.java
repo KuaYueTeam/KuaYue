@@ -17,7 +17,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors.*;
 import static cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind.*;
@@ -41,8 +40,6 @@ public final class WirePairs {
     public interface AnchorResolver {
         @Nullable Vec3 resolve(OverheadLineEndpoint endpoint, OverheadLineWireKind kind);
     }
-
-    private record Span(OverheadLineEndpoint from, OverheadLineEndpoint to) {}
 
     /** Canonical endpoint order for comparing or grouping two connections with the same support pair. */
     private record Oriented(OverheadLineEndpoint from, OverheadLineEndpoint to) {
@@ -84,13 +81,6 @@ public final class WirePairs {
 
     private static boolean contactAnchor(OverheadLineEndpoint endpoint) {
         return endpoint.bone() != null && armSuffix(endpoint.bone(), CONTACT_BONE) != null;
-    }
-
-    /** Contact counterpart of a messenger endpoint on the same support and same hanger arm. */
-    private static OverheadLineEndpoint contactCounterpart(OverheadLineEndpoint endpoint) {
-        if (endpoint.bone() == null) return null;
-        String suffix = armSuffix(endpoint.bone(), MESSENGER_BONE);
-        return suffix == null ? null : anchor(endpoint, CONTACT_BONE + suffix, null);
     }
 
     public static boolean contact(OverheadLineConnection wire) {
@@ -254,7 +244,6 @@ public final class WirePairs {
 
     private static boolean better(int score, double distance, int otherScore, double otherDistance) {
         if (score != otherScore) return score > otherScore;
-        if (Double.isFinite(distance) && Double.isFinite(otherDistance)) return distance < otherDistance;
         return distance < otherDistance;
     }
 

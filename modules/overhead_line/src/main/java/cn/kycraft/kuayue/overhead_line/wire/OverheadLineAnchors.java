@@ -4,7 +4,6 @@ import cn.kycraft.kuayue.overhead_line.block.support.HangerAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelPose;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustments;
-import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
@@ -155,11 +154,11 @@ public final class OverheadLineAnchors {
         return chosen != null ? chosen : candidates.getFirst();
     }
 
-    /** Client-safe preview counterpart using the synced connection set instead of server storage. */
+    /** Client-safe preview counterpart using a cached support index instead of server storage. */
     public static OverheadLineEndpoint retainOrAvailable(@Nullable OverheadLineEndpoint selected,
                                                           List<OverheadLineEndpoint> candidates,
                                                           OverheadLineWireKind kind,
-                                                          Collection<OverheadLineConnection> existing,
+                                                          WireConnectionRules.Index existing,
                                                           boolean exclusive) {
         if (candidates.isEmpty()) throw new IllegalArgumentException("No installation candidates");
         OverheadLineEndpoint chosen = selected != null && candidates.contains(selected) ? selected : null;
@@ -167,6 +166,15 @@ public final class OverheadLineAnchors {
         var available = firstAvailable(candidates, kind, existing, exclusive);
         if (available != null) return available;
         return chosen != null ? chosen : candidates.getFirst();
+    }
+
+    /** Client-safe preview counterpart using the synced connection set instead of server storage. */
+    public static OverheadLineEndpoint retainOrAvailable(@Nullable OverheadLineEndpoint selected,
+                                                          List<OverheadLineEndpoint> candidates,
+                                                          OverheadLineWireKind kind,
+                                                          Collection<OverheadLineConnection> existing,
+                                                          boolean exclusive) {
+        return retainOrAvailable(selected, candidates, kind, new WireConnectionRules.Index(existing), exclusive);
     }
 
     /** The declared policy survives a missing/broken marker instead of silently allowing overlaps. */
@@ -192,12 +200,19 @@ public final class OverheadLineAnchors {
 
     public static @Nullable OverheadLineEndpoint firstAvailable(List<OverheadLineEndpoint> candidates,
                                                                OverheadLineWireKind kind,
-                                                               Collection<OverheadLineConnection> existing,
+                                                               WireConnectionRules.Index existing,
                                                                boolean exclusive) {
         for (var candidate : candidates) {
             if (!exclusive || !WireConnectionRules.isAnchorOccupied(existing, candidate, kind)) return candidate;
         }
         return null;
+    }
+
+    public static @Nullable OverheadLineEndpoint firstAvailable(List<OverheadLineEndpoint> candidates,
+                                                               OverheadLineWireKind kind,
+                                                               Collection<OverheadLineConnection> existing,
+                                                               boolean exclusive) {
+        return firstAvailable(candidates, kind, new WireConnectionRules.Index(existing), exclusive);
     }
 
     /** Old slot-one aliases must occupy the same physical point as the canonical saved name. */

@@ -27,7 +27,7 @@ public final class OverheadSupportEditNetwork {
         openClient = open; resultClient = result;
     }
     @SubscribeEvent public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("2") // v2 sends both hanger adjustments (C/C2 double-arm supports).
+        event.registrar("3") // v3 adds the support revision guard for concurrent editors.
                 .playToClient(Open.TYPE, Open.CODEC, (data, context) -> context.enqueueWork(() -> openClient.accept(data)))
                 .playToClient(Result.TYPE, Result.CODEC, (data, context) -> context.enqueueWork(() -> resultClient.accept(data)))
                 .playToServer(Apply.TYPE, Apply.CODEC, (data, context) -> context.enqueueWork(() -> {
@@ -35,32 +35,34 @@ public final class OverheadSupportEditNetwork {
                 }));
     }
     public record Open(BlockPos pos, ResourceLocation dimension, ResourceLocation variant,
-                       OverheadSupportAdjustments adjustments, BlockState state) implements CustomPacketPayload {
+                       OverheadSupportAdjustments adjustments, BlockState state,
+                       long revision) implements CustomPacketPayload {
         public static final Type<Open> TYPE = new Type<>(id("support_open"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             public Open decode(RegistryFriendlyByteBuf b) {
                 return new Open(b.readBlockPos(), b.readResourceLocation(), b.readResourceLocation(),
-                        readSet(b), Block.stateById(b.readVarInt()));
+                        readSet(b), Block.stateById(b.readVarInt()), b.readLong());
             }
             public void encode(RegistryFriendlyByteBuf b, Open v) {
                 b.writeBlockPos(v.pos); b.writeResourceLocation(v.dimension); b.writeResourceLocation(v.variant);
-                writeSet(b, v.adjustments); b.writeVarInt(Block.getId(v.state));
+                writeSet(b, v.adjustments); b.writeVarInt(Block.getId(v.state)); b.writeLong(v.revision);
             }
         };
         public Type<Open> type() { return TYPE; }
     }
     public record Apply(BlockPos pos, ResourceLocation dimension, ResourceLocation variant,
                         OverheadSupportAdjustments adjustments, BlockState state,
-                        UUID requestId) implements CustomPacketPayload {
+                        long revision, UUID requestId) implements CustomPacketPayload {
         public static final Type<Apply> TYPE = new Type<>(id("support_apply"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Apply> CODEC = new StreamCodec<>() {
             public Apply decode(RegistryFriendlyByteBuf b) {
                 return new Apply(b.readBlockPos(), b.readResourceLocation(), b.readResourceLocation(),
-                        readSet(b), Block.stateById(b.readVarInt()), b.readUUID());
+                        readSet(b), Block.stateById(b.readVarInt()), b.readLong(), b.readUUID());
             }
             public void encode(RegistryFriendlyByteBuf b, Apply v) {
                 b.writeBlockPos(v.pos); b.writeResourceLocation(v.dimension); b.writeResourceLocation(v.variant);
-                writeSet(b, v.adjustments); b.writeVarInt(Block.getId(v.state)); b.writeUUID(v.requestId);
+                writeSet(b, v.adjustments); b.writeVarInt(Block.getId(v.state)); b.writeLong(v.revision);
+                b.writeUUID(v.requestId);
             }
         };
         public Type<Apply> type() { return TYPE; }

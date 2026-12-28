@@ -33,6 +33,20 @@ public record OverheadModelLayer(ResourceLocation model, Matrix4f transform,
             return List.copyOf(dynamic.modelLayers(state, adjustment));
         }
         if (state.getBlock() instanceof ModelledOverheadSupportBlock support) {
+            var type = OverheadSupportType.find(state);
+            if (type != null && type.isComposite()) {
+                boolean mirrored = support.mirrored(state);
+                var layers = new java.util.ArrayList<OverheadModelLayer>(type.armCount());
+                int yaw = support.modelYaw(state);
+                for (int arm = 0; arm < type.armCount(); arm++) {
+                    var hanger = type.arm(arm);
+                    layers.add(new OverheadModelLayer(hanger.rigType().model(),
+                            OverheadSupportPose.placement(yaw, OverheadSupportAdjustment.ZERO,
+                                    hanger.lateralOffset(), mirrored), hanger.rigType(),
+                            OverheadSupportAdjustment.ZERO));
+                }
+                return List.copyOf(layers);
+            }
             return List.of(new OverheadModelLayer(support.model(), support.modelPose(state, adjustment).localTransform()));
         }
         return List.of();

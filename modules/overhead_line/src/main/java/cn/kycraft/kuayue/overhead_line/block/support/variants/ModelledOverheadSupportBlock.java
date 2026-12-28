@@ -52,6 +52,8 @@ import java.util.Optional;
 
 public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlock implements EntityBlock {
     public static final BooleanProperty DIAGONAL = BooleanProperty.create("diagonal");
+    /** Reflected chirality for asymmetric composite C/C2 supports; single-arm models stay false. */
+    public static final BooleanProperty MIRRORED = BooleanProperty.create("mirrored");
 
     private final ResourceLocation model;
     private final ResourceLocation itemModel;
@@ -139,8 +141,8 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
                 modelShapes[index] = modelBoxes.size() == 1 ? modelShape : modelShape.optimize();
             }
         }
-        // Old saved states have no diagonal property and must retain their cardinal orientation.
-        registerDefaultState(defaultBlockState().setValue(DIAGONAL, false));
+        // Old saved states have no diagonal/mirrored properties and must retain their orientation.
+        registerDefaultState(defaultBlockState().setValue(DIAGONAL, false).setValue(MIRRORED, false));
         if (eightDirections && shape != TrussShape.FULL_BLOCK) {
             for (int i = 0; i < diagonalShapes.length; i++) {
                 diagonalShapes[i] = OverheadSupportRotation.rotateShape(
@@ -168,6 +170,12 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     public int modelYaw(BlockState state) {
         return OverheadSupportRotation.modelYaw(modelYaw, modelYawStep, rotationIndex(state));
+    }
+
+    /** Whether this composite support state carries reflected handedness. */
+    public boolean mirrored(BlockState state) {
+        var type = OverheadSupportType.find(state);
+        return type != null && type.isComposite() && state.hasProperty(MIRRORED) && state.getValue(MIRRORED);
     }
 
     public OverheadModelPose modelPose(BlockState state, OverheadModelPose.Adjustment adjustment) {
@@ -214,7 +222,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
                                                OverheadSupportAdjustments adjustments) {
         var type = OverheadSupportType.find(state);
         return type == null ? Optional.empty()
-                : OverheadSupportPose.anchor(type, adjustments, pos, modelYaw(state), bone);
+                : OverheadSupportPose.anchor(type, adjustments, pos, modelYaw(state), bone, mirrored(state));
     }
 
     @Override
@@ -298,7 +306,8 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         if (!eightDirections) {
-            BlockState state = super.getStateForPlacement(context).setValue(DIAGONAL, false);
+            BlockState state = super.getStateForPlacement(context).setValue(DIAGONAL, false)
+                    .setValue(MIRRORED, false);
             if (EndWeight.MODEL.equals(model.getPath()) && EndWeight.conflicts(context.getLevel(),
                     context.getClickedPos(), state, OverheadModelPose.Adjustment.IDENTITY)) return null;
             return state;
@@ -311,6 +320,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         super.createBlockStateDefinition(builder);
         builder.add(DIAGONAL);
+        builder.add(MIRRORED);
     }
 
     @Override
@@ -321,8 +331,11 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected BlockState mirror(BlockState state, Mirror mirror) {
-        if (!eightDirections) return super.mirror(state, mirror).setValue(DIAGONAL, false);
-        return withRotation(state, OverheadSupportRotation.mirror(rotationIndex(state), mirror));
+        if (!eightDirections)
+            return super.mirror(state, mirror).setValue(DIAGONAL, false).setValue(MIRRORED, false);
+        var mirrored = withRotation(state, OverheadSupportRotation.mirror(rotationIndex(state), mirror));
+        var type = OverheadSupportType.find(state);
+        return mirrored.setValue(MIRRORED, type != null && type.isComposite() && !state.getValue(MIRRORED));
     }
 
     @Override

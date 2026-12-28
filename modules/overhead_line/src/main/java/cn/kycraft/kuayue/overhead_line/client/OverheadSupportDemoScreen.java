@@ -82,7 +82,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         editor.status.setText(tr("applying"));
         var target = editor.target;
         PacketDistributor.sendToServer(new OverheadSupportEditNetwork.Apply(target.pos(), target.dimension(),
-                target.variant(), editor.draft.adjustments(), target.state(), pending));
+                target.variant(), editor.draft.adjustments(), target.state(), target.revision(), pending));
     }
 
     public void acceptResult(OverheadSupportEditNetwork.Result result) {
@@ -412,8 +412,7 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
             var rig = draft.activeRig();
             var values = draft.activeValues().values();
             for (int i = 0; i < sliders.length; i++) {
-                sliders[i].setRange(rig.min(i), rig.max(i));
-                sliders[i].setValue(values[i], false);
+                sliders[i].configure(rig.min(i), rig.max(i), rig.step(i), values[i]);
             }
             if (switchHanger != null) {
                 switchHanger.setText(switchHangerText());
@@ -510,14 +509,22 @@ public final class OverheadSupportDemoScreen extends ModularUIScreen {
         }
     }
 
-    private static final class SteppedScroller extends Scroller.Horizontal {
-        private final float step;
-        private SteppedScroller(float min, float max, float step) {
+    static float normalizedStep(float step, float min, float max) {
+        return step / (max - min);
+    }
+
+    static final class SteppedScroller extends Scroller.Horizontal {
+        private float step;
+        SteppedScroller(float min, float max, float step) {
+            configure(min, max, step, 0f);
+        }
+        void configure(float min, float max, float step, float value) {
             this.step = step;
             setRange(min, max);
-            setValue(0f, false);
-            scrollerStyle(style -> style.scrollDelta(step / (max - min)));
+            scrollerStyle(style -> style.scrollDelta(normalizedStep(step, min, max)));
+            setValue(value, false);
         }
+        float step() { return step; }
         @Override public Scroller setValue(Float value, boolean notifyChange) {
             if (value != null && notifyChange && step > 0) {
                 value = getMinValue() + Math.round((value - getMinValue()) / step) * step;

@@ -6,8 +6,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,9 +31,8 @@ class OverheadSupportCTest {
             var block = (ModelledOverheadSupportBlock) registered;
             var state = block.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, Direction.EAST);
             assertEquals(type, OverheadSupportType.find(state));
-            assertNotEquals(type.model(), OverheadSupportType.A1.model());
-            assertNotEquals(type.model(), OverheadSupportType.A2.model());
-            assertNotEquals(OverheadSupportType.C.model(), OverheadSupportType.C2.model());
+            assertNotNull(getClass().getClassLoader().getResource("assets/kuayue/" + type.model().getPath()),
+                    "composite registered model resource must exist: " + type.model());
             assertEquals(8, block.getConnectionMax());
             assertEquals(2, block.electronicWireSlots());
             assertTrue(type.supportsMessenger());
@@ -130,11 +132,12 @@ class OverheadSupportCTest {
         var rightEdit = new OverheadSupportAdjustment(-.05f, .05f, .03f, -.03f, -.1f, .05f, .05f, 25f);
         var leftOnly = new OverheadSupportAdjustments(leftEdit, OverheadSupportAdjustment.ZERO);
         var rightOnly = new OverheadSupportAdjustments(OverheadSupportAdjustment.ZERO, rightEdit);
+        var cLeftZero = anchor(OverheadSupportType.C, OverheadSupportAdjustments.ZERO, pos, 0,
+                "overheadlinewirepoint_left");
         var cLeftBase = anchor(OverheadSupportType.C, leftOnly, pos, 0, "overheadlinewirepoint_left");
         var cRightBase = anchor(OverheadSupportType.C, leftOnly, pos, 0, "overheadlinewirepoint_right");
-        var cLeftMoved = anchor(OverheadSupportType.C, new OverheadSupportAdjustments(leftEdit,
-                OverheadSupportAdjustment.ZERO), pos, 0, "overheadlinewirepoint_left");
-        assertEquals(cLeftBase, cLeftMoved);
+        assertVec(cLeftZero, anchor(OverheadSupportType.C, rightOnly, pos, 0, "overheadlinewirepoint_left"));
+        assertTrue(cLeftBase.distanceTo(cLeftZero) > .1, "left edit moves the left anchor");
         var cLeftChanged = anchor(OverheadSupportType.C,
                 new OverheadSupportAdjustments(new OverheadSupportAdjustment(.1f, .1f, .02f, -.02f,
                         .4f, 0, 0, 0), OverheadSupportAdjustment.ZERO), pos, 0,
@@ -145,8 +148,6 @@ class OverheadSupportCTest {
                         .4f, 0, 0, 0), OverheadSupportAdjustment.ZERO), pos, 0,
                 "overheadlinewirepoint_right");
         assertEquals(cRightBase, cRightUnchangedByLeft);
-        var cLeftZero = anchor(OverheadSupportType.C, OverheadSupportAdjustments.ZERO, pos, 0,
-                "overheadlinewirepoint_left");
         assertVec(cLeftZero, anchor(OverheadSupportType.C, rightOnly, pos, 0,
                 "overheadlinewirepoint_left"));
 
@@ -229,6 +230,100 @@ class OverheadSupportCTest {
                 "single-arm supports keep writing the legacy single compound");
     }
 
+
+    @Test
+    void compositeMirrorReflectsArmsAnchorsAndEditedDataWithoutSwappingArmIds() {
+        var pos = new BlockPos(4, 64, -3);
+        var edit = new OverheadSupportAdjustments(
+                validFor(OverheadSupportType.A2, 0.12f, 0.25f),
+                validFor(OverheadSupportType.A1, 0.31f, -0.18f));
+        for (var type : new OverheadSupportType[]{OverheadSupportType.C, OverheadSupportType.C2}) {
+            var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
+            for (var facing : Direction.values()) {
+                if (!facing.getAxis().isHorizontal()) continue;
+                for (boolean diagonal : new boolean[]{false, true}) {
+                    var state = block.defaultBlockState()
+                            .setValue(NormalOverheadSupportBlock.FACING, facing)
+                            .setValue(ModelledOverheadSupportBlock.DIAGONAL, diagonal);
+                    for (var mirror : new Mirror[]{Mirror.LEFT_RIGHT, Mirror.FRONT_BACK}) {
+                        var mirrored = state.mirror(mirror);
+                        assertTrue(block.mirrored(mirrored), type + " " + facing + " " + mirror);
+                        assertFalse(block.mirrored(state));
+                        for (var bone : new String[]{"overheadlinewirepoint_left", "contactwirepoint_left",
+                                "overheadlinewirepoint_right", "contactwirepoint_right"}) {
+                            var original = OverheadSupportPose.anchor(type, edit, pos,
+                                    block.modelYaw(state), bone, false).orElseThrow();
+                            var actual = OverheadSupportPose.anchor(type, edit, pos,
+                                    block.modelYaw(mirrored), bone, block.mirrored(mirrored)).orElseThrow();
+                            assertVec(reflect(original, pos, mirror), actual);
+                        }
+                        var point = new org.joml.Vector3f(.3f, .4f, -.2f);
+                        for (int arm = 0; arm < 2; arm++) {
+                            var lateral = type.arm(arm).lateralOffset();
+                            var originalRoot = OverheadSupportPose.placement(block.modelYaw(state),
+                                    edit.arm(arm), lateral, false);
+                            var mirroredRoot = OverheadSupportPose.placement(block.modelYaw(mirrored),
+                                    edit.arm(arm), lateral, true);
+                            var originalPoint = originalRoot.transformPosition(new org.joml.Vector3f(point));
+                            var mirroredPoint = mirroredRoot.transformPosition(new org.joml.Vector3f(point));
+                            assertVec(reflect(new Vec3(originalPoint.x, originalPoint.y, originalPoint.z), BlockPos.ZERO, mirror),
+                                    new Vec3(mirroredPoint.x, mirroredPoint.y, mirroredPoint.z));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+
+    @Test
+    void compositeRegisteredModelPathsAndGenericLayersUseExistingArmAssets() throws Exception {
+        String json;
+        try (var stream = getClass().getClassLoader().getResourceAsStream(
+                "data/kuayue/lattice_content/overhead_line.json")) {
+            assertNotNull(stream, "lattice_content resource must be packaged");
+            json = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        var root = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+        for (var type : OverheadSupportType.compositeTypes()) {
+            var entry = root.getAsJsonArray("blocks").asList().stream()
+                    .map(element -> element.getAsJsonObject())
+                    .filter(object -> type.blockId().toString().equals(object.get("id").getAsString()))
+                    .findFirst().orElseThrow(() -> new AssertionError("missing " + type.blockId()));
+            var params = entry.getAsJsonObject("params");
+            for (var key : new String[]{"model", "item_model"}) {
+                String declared = params.get(key).getAsString();
+                String path = declared.substring(declared.indexOf(':') + 1);
+                assertNotNull(getClass().getClassLoader().getResource("assets/kuayue/" + path),
+                        type + " " + key + " must point to an existing asset: " + declared);
+            }
+            var block = (ModelledOverheadSupportBlock) BuiltInRegistries.BLOCK.get(type.blockId());
+            assertNotNull(getClass().getClassLoader().getResource("assets/kuayue/" + block.model().getPath()));
+            for (int arm = 0; arm < type.armCount(); arm++) {
+                var rig = type.arm(arm).rigType();
+                assertNotNull(getClass().getClassLoader().getResource("assets/kuayue/" + rig.model().getPath()),
+                        type + " arm " + arm + " rig asset");
+            }
+            var state = block.defaultBlockState().setValue(NormalOverheadSupportBlock.FACING, Direction.EAST);
+            var layers = OverheadModelLayer.forState(state, OverheadModelPose.Adjustment.IDENTITY);
+            assertEquals(2, layers.size(), type + " generic layers expand to both rigs");
+            assertEquals(type.arm(0).rigType().model(), layers.get(0).model());
+            assertEquals(type.arm(1).rigType().model(), layers.get(1).model());
+            var mirroredLayers = OverheadModelLayer.forState(
+                    state.setValue(ModelledOverheadSupportBlock.MIRRORED, true),
+                    OverheadModelPose.Adjustment.IDENTITY);
+            assertEquals(2, mirroredLayers.size());
+            assertEquals(layers.get(0).model(), mirroredLayers.get(0).model());
+        }
+    }
+
+    private static Vec3 reflect(Vec3 point, BlockPos pos, Mirror mirror) {
+        return switch (mirror) {
+            case LEFT_RIGHT -> new Vec3(point.x, point.y, 2 * (pos.getZ() + .5) - point.z);
+            case FRONT_BACK -> new Vec3(2 * (pos.getX() + .5) - point.x, point.y, point.z);
+            case NONE -> point;
+        };
+    }
     private static Vec3 anchor(OverheadSupportType type, OverheadSupportAdjustments value,
                                BlockPos pos, int yaw, String bone) {
         return OverheadSupportPose.anchor(type, value, pos, yaw, bone).orElseThrow();

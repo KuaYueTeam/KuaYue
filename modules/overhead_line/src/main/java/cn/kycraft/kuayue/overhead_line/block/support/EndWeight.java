@@ -351,41 +351,131 @@ public final class EndWeight {
     }
 
     private transient boolean refreshPending;
-    private record Edge(BlockPos to, Vec3 contact, Vec3 messenger, int drops, OverheadLineConnection link) {
-        Link wire() {
-            return new Link(link.kind(), contact != null, messenger != null);
+
+    /** Physical attachment identity on a support for one counterweight side. */
+    record AnchorKey(int group, BlockPos pos, String bone) {}
+    /** One directed side graph edge; shared {@code id} pairs the forward and reverse traversals. */
+    record SideEdge(Object id, AnchorKey to, OverheadLineConnection link, boolean loaded, Vec3 delta, int drops) {}
+    @FunctionalInterface
+    interface GeometryLookup {
+        OverheadLineAnchors.Resolved resolve(OverheadLineEndpoint endpoint, OverheadLineWireKind kind);
+    }
+    record Stop(boolean stop, boolean doubleEnd, double opposite) {
+        static final Stop STOP = new Stop(true, false, 0);
+        static final Stop CONTINUE = new Stop(false, false, 0);
+    }
+    record Walk(String status, List<OverheadLineConnection> path, List<Tension.Span> spans,
+                double spacing, Vec3 firstDelta, boolean doubleEnd, double opposite) {}
+
+    private static AnchorKey key(int group, OverheadLineEndpoint endpoint) {
+        String bone = group == 0
+                ? (endpoint.contactBone() != null ? endpoint.contactBone() : endpoint.bone())
+                : endpoint.bone();
+        return new AnchorKey(group, endpoint.blockPos(), OverheadLineAnchors.canonicalBone(bone));
+    }
+
+    /**
+     * Builds one side's physical-anchor graph. Nodes are attachment bones (so the left and right
+     * C/C2 hangers stay independent), and every span is its own undirected edge. Wire existence is
+     * kept separate from loaded geometry: a named span to an unloaded chunk still appears in the
+     * graph with {@code loaded=false} instead of disappearing.
+     */
+    static Map<AnchorKey, List<SideEdge>> buildGraph(Collection<OverheadLineConnection> lines, int group,
+                                                      GeometryLookup lookup, Set<OverheadLineConnection> paired) {
+        Map<AnchorKey, List<SideEdge>> edges = new HashMap<>();
+        for (var link : lines) {
+            if (!link.from().named() || !link.to().named()) continue;
+            boolean single = WirePairs.contact(link);
+            boolean carries = group == 0 ? single : link.kind() == OverheadLineWireKind.OVERHEAD_LINE_WIRE;
+            if (!carries) continue;
+            var fromKey = key(group, link.from());
+            var toKey = key(group, link.to());
+            var a = lookup.resolve(link.from(), link.kind());
+            var b = lookup.resolve(link.to(), link.kind());
+            boolean loaded = a != null && b != null && a.primary() != null && b.primary() != null
+                    && !(group == 1 && (a.contactOnly() || b.contactOnly()));
+            Vec3 delta = loaded ? b.primary().subtract(a.primary()) : null;
+            int drops = 0;
+            if (loaded && link.installation() != null) {
+                drops = OverheadLineAnchors.Span.between(a, b).restore(link.installation()).droppers().size();
+                if (single && paired.contains(link)) {
+                    var pins = new cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Endpoints(
+                            a.primary(), b.primary(), a.primary(), b.primary());
+                    drops = cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.dropperStations(pins).size();
+                }
+            }
+            Object id = new Object();
+            edges.computeIfAbsent(fromKey, k -> new ArrayList<>())
+                    .add(new SideEdge(id, toKey, link, loaded, delta, drops));
+            edges.computeIfAbsent(toKey, k -> new ArrayList<>())
+                    .add(new SideEdge(id, fromKey, link, loaded, delta == null ? null : delta.reverse(), drops));
+        }
+        return edges;
+    }
+
+    private static AnchorKey startNode(Map<AnchorKey, List<SideEdge>> graph, int group, BlockPos pos) {
+        var expected = new AnchorKey(group, pos, group == 0 ? OverheadLineAnchors.CONTACT_BONE
+                : OverheadLineAnchors.MESSENGER_BONE);
+        if (graph.containsKey(expected)) return expected;
+        return graph.keySet().stream()
+                .filter(node -> node.group() == group && node.pos().equals(pos))
+                .sorted(Comparator.comparing(AnchorKey::bone))
+                .findFirst().orElse(expected);
+    }
+
+    /** Follows one side from the counterweight along physical anchors and unique edge identities. */
+    static Walk walk(Map<AnchorKey, List<SideEdge>> graph, AnchorKey start, int group,
+                     java.util.function.Function<AnchorKey, Stop> terminal) {
+        List<OverheadLineConnection> path = new ArrayList<>();
+        List<Tension.Span> spans = new ArrayList<>();
+        Set<AnchorKey> visited = new HashSet<>();
+        double spacing = Double.POSITIVE_INFINITY;
+        Vec3 firstDelta = null;
+        AnchorKey at = start;
+        Object previousEdge = null;
+        while (true) {
+            if (!visited.add(at) || visited.size() > 512)
+                return new Walk("LOOP", path, spans, spacing, firstDelta, false, 0);
+            SideEdge next = null;
+            for (SideEdge edge : graph.getOrDefault(at, List.of())) {
+                if (edge.id == previousEdge) continue;
+                if (next != null) return new Walk("BRANCH", path, spans, spacing, firstDelta, false, 0);
+                next = edge;
+            }
+            if (next == null) {
+                if (!spans.isEmpty())
+                    return new Walk(null, path, spans, spacing, firstDelta, false, 0);
+                return new Walk("OPEN", path, spans, spacing, firstDelta, false, 0);
+            }
+            if (!next.loaded)
+                return new Walk("UNLOADED", path, spans, spacing, firstDelta, false, 0);
+            Vec3 v = next.delta;
+            if (firstDelta == null) firstDelta = v;
+            path.add(next.link);
+            spans.add(new Tension.Span(v.horizontalDistance(), v.y));
+            if (group == 0) spacing = Math.min(spacing, v.horizontalDistance() / (next.drops + 1));
+            previousEdge = next.id;
+            at = next.to;
+            Stop stop = terminal.apply(at);
+            if (stop.stop())
+                return new Walk(null, path, spans, spacing, firstDelta, stop.doubleEnd(), stop.opposite());
         }
     }
-    private static final Map<ServerLevel,Map<BlockPos,List<Edge>>> CACHE=new WeakHashMap<>();
-    private static Map<BlockPos,List<Edge>> graph(ServerLevel level) {
-        return CACHE.computeIfAbsent(level,l -> {
-            Map<BlockPos,List<Edge>> edges=new HashMap<>();
-            var lines=OverheadLineSavedData.STORAGE.get(l.dimension()).connections(l.dimension()).toList();
-            var paired=new HashSet<>(cn.kycraft.kuayue.overhead_line.wire.WirePairs.match(lines,
-                    (endpoint, kind) -> {
-                        var resolved=OverheadLineAnchors.resolveLoaded(l, endpoint, kind);
-                        return resolved==null ? null : resolved.primary();
-                    }).values());
-            lines.forEach(link -> {
-                boolean single=cn.kycraft.kuayue.overhead_line.wire.WirePairs.contact(link);
-                if (!single && link.kind()!=OverheadLineWireKind.OVERHEAD_LINE_WIRE) return;
-                var a=OverheadLineAnchors.resolveLoaded(l,link.from(),link.kind());
-                var b=OverheadLineAnchors.resolveLoaded(l,link.to(),link.kind());
-                Vec3 c=a==null || b==null || a.contact()==null || b.contact()==null?null:b.contact().subtract(a.contact());
-                Vec3 m=a==null || b==null || a.contactOnly() || b.contactOnly()?null:b.primary().subtract(a.primary());
-                if (single) { c=m; m=null; }
-                int n=m==null || c==null || link.installation()==null?0:
-                        OverheadLineAnchors.Span.between(a,b).restore(link.installation()).droppers().size();
-                if (single && c!=null && paired.contains(link)) {
-                    var pins=new cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Endpoints(
-                            a.primary(), b.primary(), a.primary(), b.primary());
-                    n=cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.dropperStations(pins).size();
-                }
-                BlockPos start=link.from().blockPos(), end=link.to().blockPos();
-                edges.computeIfAbsent(start,k->new ArrayList<>()).add(new Edge(end,c,m,n,link));
-                edges.computeIfAbsent(end,k->new ArrayList<>()).add(new Edge(start,c==null?null:c.reverse(),m==null?null:m.reverse(),n,link));
-            });
-            return edges;
+
+    private static final Map<ServerLevel, Map<Integer, Map<AnchorKey, List<SideEdge>>>> CACHE =
+            new WeakHashMap<>();
+    private static Map<Integer, Map<AnchorKey, List<SideEdge>>> graph(ServerLevel level) {
+        return CACHE.computeIfAbsent(level, l -> {
+            var lines = OverheadLineSavedData.STORAGE.get(l.dimension()).connections(l.dimension()).toList();
+            GeometryLookup lookup = (endpoint, kind) -> OverheadLineAnchors.resolveLoaded(l, endpoint, kind);
+            var paired = new HashSet<>(WirePairs.match(lines, (endpoint, kind) -> {
+                var resolved = OverheadLineAnchors.resolveLoaded(l, endpoint, kind);
+                return resolved == null ? null : resolved.primary();
+            }).values());
+            Map<Integer, Map<AnchorKey, List<SideEdge>>> graphs = new HashMap<>();
+            graphs.put(0, buildGraph(lines, 0, lookup, paired));
+            graphs.put(1, buildGraph(lines, 1, lookup, paired));
+            return graphs;
         });
     }
 
@@ -421,16 +511,11 @@ public final class EndWeight {
                         continue;
                     }
                 }
-                changes.put(link,new Replacement(link,next));
+                if (!next.equals(link)) changes.put(link,new Replacement(link,next));
             }
         }
         if (!changes.isEmpty()) {
-            var batch=List.copyOf(changes.values());
-            if (batch.stream().anyMatch(r -> !r.previous().equals(r.replacement()))) {
-                OverheadLineSync.replaceAll(level,batch);
-            } else {
-                OverheadLineSync.broadcastReplacements(level,batch);
-            }
+            OverheadLineSync.replaceAll(level,List.copyOf(changes.values()));
         }
         WeightCell.publish(be,false);
         if (!before.equals(GSON.toJson(this))) {
@@ -458,63 +543,41 @@ public final class EndWeight {
         g.down=g.actual=g.horizontal=g.mass=g.sag=g.length=g.opposite=0;
         g.recommended=-1;
         g.status="EMPTY";
-        var graph=graph(level);
-        BlockPos at=be.getBlockPos(), prev=null;
+        var graph=graph(level).getOrDefault(i,Map.of());
+        AnchorKey at=startNode(graph,i,be.getBlockPos());
         var edges=graph.getOrDefault(at,List.of());
         List<Link> wires=new ArrayList<>(edges.size());
-        for (Edge edge:edges) wires.add(edge.wire());
+        for (SideEdge edge:edges) wires.add(new Link(edge.link.kind(),i==0,i==1));
         if (!begin(g,wires,i)) { g.reference=0; g.yaw=0; return; }
         boolean active=edit.setting(i==0?"activeC":"activeM")==1;
         g.connected=active;
-        Set<BlockPos> visited=new HashSet<>();
-        List<Tension.Span> spans=new ArrayList<>();
-        boolean doubleEnd=false;
-        double spacing=Double.POSITIVE_INFINITY;
-        while (true) {
-            if (!visited.add(at) || visited.size()>512) { g.status="LOOP"; return; }
-            Edge next=null;
-            for (Edge edge:graph.getOrDefault(at,List.of())) {
-                if (edge.to.equals(prev)) continue;
-                if (i==0 && edge.contact==null && edge.messenger!=null) continue;
-                if (i==1 && edge.messenger==null && edge.contact!=null) continue;
-                if (next!=null) { g.status="BRANCH"; return; }
-                next=edge;
-            }
-            if (next==null) {
-                if (!spans.isEmpty()) break; // The final support holds the opposite end.
-                g.status="OPEN";
-                return;
-            }
-            if (next.messenger==null && next.contact==null) { g.status="UNLOADED"; return; }
-            Vec3 v=i==0?next.contact:next.messenger;
-            if (v==null) {
-                if (!spans.isEmpty()) break;
-                g.connected=false;
-                g.reference=0;
-                return;
-            }
-            if (prev==null) {
-                double yaw=-Math.toDegrees(Math.atan2(v.z,v.x));
-                var support=(ModelledOverheadSupportBlock)be.getBlockState().getBlock();
-                g.yaw=edit.setting("auto")==1?(float)Math.clamp(net.minecraft.util.Mth.wrapDegrees(
-                        yaw+support.modelYaw(be.getBlockState())+be.effectiveModelAdjustment().yawDegrees()),-12,12):0;
-            }
-            path.add(next.link);
-            spans.add(new Tension.Span(v.horizontalDistance(),v.y));
-            if (i==0) spacing=Math.min(spacing,v.horizontalDistance()/(next.drops+1));
-            prev=at;
-            at=next.to;
-            if (!level.hasChunkAt(at)) { g.status="UNLOADED"; return; }
-            if (level.getBlockEntity(at) instanceof OverheadModelBlockEntity other && other.weight!=null) {
-                if (other.hangerAdjustment().setting(i==0?"activeC":"activeM")==0) break;
-                doubleEnd=true;
+        var walk=walk(graph,at,i,node->{
+            BlockPos pos=node.pos();
+            if (!level.hasChunkAt(pos))
+                return new Stop(false,false,0);
+            if (level.getBlockEntity(pos) instanceof OverheadModelBlockEntity other && other.weight!=null) {
+                if (other.hangerAdjustment().setting(i==0?"activeC":"activeM")==0) return Stop.STOP;
                 Group end=other.weight.groups[i];
-                g.opposite=config.ideal(end.steel,end.count);
-                break;
+                return new Stop(true,true,config.ideal(end.steel,end.count));
             }
-            var id=BuiltInRegistries.BLOCK.getKey(level.getBlockState(at).getBlock());
-            if (id.getNamespace().equals("kuayue") && Set.of("fixed_anchor","center_anchor").contains(id.getPath())) break;
+            var id=BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
+            if (id.getNamespace().equals("kuayue") && Set.of("fixed_anchor","center_anchor").contains(id.getPath()))
+                return Stop.STOP;
+            return Stop.CONTINUE;
+        });
+        if (walk.status()!=null) { g.status=walk.status(); return; }
+        Vec3 first=walk.firstDelta();
+        if (first!=null) {
+            double yaw=-Math.toDegrees(Math.atan2(first.z,first.x));
+            var support=(ModelledOverheadSupportBlock)be.getBlockState().getBlock();
+            g.yaw=edit.setting("auto")==1?(float)Math.clamp(net.minecraft.util.Mth.wrapDegrees(
+                    yaw+support.modelYaw(be.getBlockState())+be.effectiveModelAdjustment().yawDegrees()),-12,12):0;
         }
+        path.addAll(walk.path());
+        List<Tension.Span> spans=walk.spans();
+        double spacing=walk.spacing();
+        boolean doubleEnd=walk.doubleEnd();
+        g.opposite=walk.opposite();
         var wire=i==0?config.contact():config.messenger();
         double ideal=active?config.ideal(g.steel,g.count):doubleEnd?g.opposite:wire.target();
         if (range>0 && active) g.recommended=config.recommend(wire,g.steel);

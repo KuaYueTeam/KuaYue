@@ -196,24 +196,39 @@ class OverheadLineCompositeAnchorsTest {
 
         var edit = new OverheadSupportAdjustment(0, 0, 0, 0, .4f, 0, 0, 0);
         var pair = new OverheadSupportAdjustments(edit, OverheadSupportAdjustment.ZERO);
+        // A counterweight-tuned right span keeps a non-geometric stored rest length.
+        var tunedRightInstall = new WireSpanSimulation.Installation(
+                rightInstall.primaryLength() - 1.25, 0, List.of());
+        rightLink = new OverheadLineConnection(rightEndpoint, remoteEndpoint, OVERHEAD_LINE_WIRE,
+                OverheadLineMaterial.MESSENGER, false, 0.016, tunedRightInstall);
+        var storedRight = rightLink;
         Outcome outcome = OverheadLineRecalculator.recalculate(List.of(leftLink, rightLink), C_POS,
                 endpoint -> OverheadLineAnchors.resolveEdited(block, C_POS, state, endpoint, pair),
-                endpoint -> OverheadLineAnchors.resolveEdited(remoteBlock, REMOTE_POS, remoteState,
-                        endpoint, OverheadSupportAdjustment.ZERO));
+                endpoint -> endpoint.blockPos().equals(C_POS)
+                        ? OverheadLineAnchors.resolveEdited(block, C_POS, state, endpoint,
+                                OverheadSupportAdjustments.ZERO)
+                        : OverheadLineAnchors.resolveEdited(remoteBlock, REMOTE_POS, remoteState,
+                                endpoint, OverheadSupportAdjustment.ZERO));
         assertNull(outcome.error());
-        assertEquals(2, outcome.replacements().size(), "both hanger spans must be recalculated");
-        Replacement leftReplacement = outcome.replacements().stream()
-                .filter(r -> r.previous().equals(leftLink)).findFirst().orElseThrow();
-        Replacement rightReplacement = outcome.replacements().stream()
-                .filter(r -> r.previous().equals(rightLink)).findFirst().orElseThrow();
+        assertEquals(1, outcome.replacements().size(), "only the moved left hanger span is replaced");
+        Replacement leftReplacement = outcome.replacements().getFirst();
+        assertEquals(leftLink, leftReplacement.previous());
         assertTrue(leftReplacement.replacement().installation().primaryLength()
                         < leftLink.installation().primaryLength() - .3,
                 "left arm edit moves its own anchor and shortens the left span: "
                         + leftReplacement.replacement().installation() + " vs " + leftLink.installation());
-        assertEquals(rightLink.installation().primaryLength(),
-                rightReplacement.replacement().installation().primaryLength(), 1e-9,
-                "right arm stays on its original anchors");
+        // Applying the returned replacements leaves the untouched right span's tuned length intact.
+        var applied = new java.util.ArrayList<OverheadLineConnection>();
+        applied.add(leftLink);
+        applied.add(storedRight);
+        for (var replacement : outcome.replacements()) {
+            int index = applied.indexOf(replacement.previous());
+            assertTrue(index >= 0);
+            applied.set(index, replacement.replacement());
+        }
+        var kept = applied.get(applied.indexOf(storedRight) >= 0 ? applied.indexOf(storedRight) : 1);
+        assertEquals(tunedRightInstall, kept.installation(),
+                "right arm's counterweight rest length must survive a left-arm edit");
         assertEquals(leftLink.from(), leftReplacement.replacement().from());
-        assertEquals(rightLink.from(), rightReplacement.replacement().from());
     }
 }

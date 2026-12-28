@@ -7,7 +7,6 @@ import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSu
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Endpoints;
-import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Installation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -109,7 +108,8 @@ class OverheadLineRecalculatorTest {
         assertTrue(overlong.replacements().isEmpty());
 
         var remoteMissing = OverheadLineRecalculator.recalculate(List.of(initial), FROM_POS,
-                endpoint -> new OverheadLineAnchors.Resolved(FROM, CONTACT_FROM, 8), endpoint -> null);
+                endpoint -> new OverheadLineAnchors.Resolved(FROM.add(-1, 0, 0), CONTACT_FROM.add(-1, 0, 0), 8),
+                endpoint -> null);
         assertEquals(ERROR_REMOTE, remoteMissing.error());
         assertTrue(remoteMissing.replacements().isEmpty());
 
@@ -140,12 +140,22 @@ class OverheadLineRecalculatorTest {
                     case ELECTRONIC_BONE -> new OverheadLineAnchors.Resolved(shiftedFrom, null, 8);
                     default -> new OverheadLineAnchors.Resolved(shiftedFrom, null, 8);
                 },
-                endpoint -> switch (endpoint.bone() == null ? "" : endpoint.bone()) {
-                    case MESSENGER_BONE -> new OverheadLineAnchors.Resolved(new Vec3(0.5, 66, 20.5),
-                            new Vec3(0.5, 64, 20.5), 8);
-                    case CONTACT_BONE -> new OverheadLineAnchors.Resolved(new Vec3(0.5, 64, 20.5),
-                            new Vec3(0.5, 64, 20.5), 8);
-                    default -> new OverheadLineAnchors.Resolved(new Vec3(20.5, 66, 0.5), null, 8);
+                endpoint -> {
+                    if (endpoint.blockPos().equals(contactFromPos)) {
+                        return switch (endpoint.bone() == null ? "" : endpoint.bone()) {
+                            case MESSENGER_BONE -> new OverheadLineAnchors.Resolved(FROM, CONTACT_FROM, 8);
+                            case CONTACT_BONE -> new OverheadLineAnchors.Resolved(CONTACT_FROM,
+                                    CONTACT_FROM, 8);
+                            default -> new OverheadLineAnchors.Resolved(FROM, null, 8);
+                        };
+                    }
+                    return switch (endpoint.bone() == null ? "" : endpoint.bone()) {
+                        case MESSENGER_BONE -> new OverheadLineAnchors.Resolved(new Vec3(0.5, 66, 20.5),
+                                new Vec3(0.5, 64, 20.5), 8);
+                        case CONTACT_BONE -> new OverheadLineAnchors.Resolved(new Vec3(0.5, 64, 20.5),
+                                new Vec3(0.5, 64, 20.5), 8);
+                        default -> new OverheadLineAnchors.Resolved(new Vec3(20.5, 66, 0.5), null, 8);
+                    };
                 });
         assertNull(outcome.error());
         assertEquals(2, outcome.replacements().size());
@@ -180,8 +190,11 @@ class OverheadLineRecalculatorTest {
         var edit = OverheadSupportAdjustment.of(new float[]{0, 0, 0, 0, 1, 0, 0, 0});
         var outcome = OverheadLineRecalculator.recalculate(List.of(initial), fromPos,
                 endpoint -> OverheadLineAnchors.resolveEdited(block, fromPos, state, endpoint, edit),
-                endpoint -> OverheadLineAnchors.resolveEdited(block, toPos, state, endpoint,
-                        OverheadSupportAdjustment.ZERO));
+                endpoint -> endpoint.blockPos().equals(fromPos)
+                        ? OverheadLineAnchors.resolveEdited(block, fromPos, state, endpoint,
+                                OverheadSupportAdjustment.ZERO)
+                        : OverheadLineAnchors.resolveEdited(block, toPos, state, endpoint,
+                                OverheadSupportAdjustment.ZERO));
         assertNull(outcome.error());
         assertEquals(1, outcome.replacements().size());
         var updated = outcome.replacements().getFirst().replacement();
@@ -195,7 +208,11 @@ class OverheadLineRecalculatorTest {
     private static Outcome single(OverheadLineConnection link, BlockPos edited,
                                        OverheadLineAnchors.Resolved local,
                                        OverheadLineAnchors.Resolved remote) {
-        return OverheadLineRecalculator.recalculate(List.of(link), edited, endpoint -> local, endpoint -> remote);
+        var previousLocal = new OverheadLineAnchors.Resolved(FROM, CONTACT_FROM, 8);
+        return OverheadLineRecalculator.recalculate(List.of(link), edited,
+                endpoint -> local,
+                endpoint -> remote,
+                endpoint -> endpoint.blockPos().equals(edited) ? previousLocal : remote);
     }
 
     private static void assertSameIdentity(OverheadLineConnection previous, OverheadLineConnection replacement) {

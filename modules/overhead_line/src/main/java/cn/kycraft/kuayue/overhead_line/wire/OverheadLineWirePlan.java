@@ -9,9 +9,8 @@ import java.util.List;
 
 /**
  * Pure rendering plan for one stored connection. Built independently of {@link WirePairs}:
- * pairing only decides whether two existing spans receive vertical droppers, never whether a
- * span itself is simulated and rendered. This keeps a messenger span visible even when its
- * contact wire is attached to another C/C2 hanger and therefore intentionally does not pair.
+ * pairing (same-arm or cross-arm) only decides whether two existing spans receive vertical
+ * droppers, never whether a span itself is simulated and rendered.
  */
 public record OverheadLineWirePlan(OverheadLineAnchors.Resolved from, OverheadLineAnchors.Resolved to,
                                    WireSpanSimulation.Endpoints pins, OverheadLineMaterial material,

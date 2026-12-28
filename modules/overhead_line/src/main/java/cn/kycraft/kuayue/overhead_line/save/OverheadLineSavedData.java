@@ -5,7 +5,6 @@ import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Dropper;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Installation;
-import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
@@ -102,6 +101,17 @@ public final class OverheadLineSavedData extends SavedData {
     // A LinkedHashMap keeps FIFO order: the first inserted connection is the first one removed.
     private final Map<ConnectionKey, StoredConnection> connections = new LinkedHashMap<>();
     private CompoundTag unreadableData;
+    private cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.Index cachedIndex;
+    private long cachedIndexRevision = -1;
+
+    private cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.Index index() {
+        if (cachedIndex == null || cachedIndexRevision != lineRevision) {
+            cachedIndex = new cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.Index(
+                    connections.values().stream().map(StoredConnection::connection).toList());
+            cachedIndexRevision = lineRevision;
+        }
+        return cachedIndex;
+    }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
@@ -322,8 +332,7 @@ public final class OverheadLineSavedData extends SavedData {
                          boolean fromExclusive, boolean toExclusive) {
         if (unreadableData != null) return AddResult.STORAGE_UNAVAILABLE;
         var stored = link.inDimension(Level.OVERWORLD);
-        var existing = connections.values().stream().map(StoredConnection::connection).toList();
-        var result = cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.checkAdd(existing, stored,
+        var result = cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.checkAdd(index(), stored,
                 fromMax, toMax, fromExclusive, toExclusive);
         if (result != AddResult.ADDED) return result;
         connections.put(ConnectionKey.of(stored), new StoredConnection(stored, refundStack));
@@ -369,7 +378,7 @@ public final class OverheadLineSavedData extends SavedData {
     public boolean isAnchorOccupied(OverheadLineEndpoint endpoint, OverheadLineWireKind kind) {
         if (unreadableData != null) return true;
         return cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.isAnchorOccupied(
-                connections(Level.OVERWORLD).toList(), endpoint, kind);
+                index(), endpoint, kind);
     }
 
     /** False when the stored NBT could not be parsed; editing is disabled in that state. */
@@ -383,10 +392,7 @@ public final class OverheadLineSavedData extends SavedData {
      */
     public boolean hasConnectionsAt(BlockPos pos) {
         if (unreadableData != null) return false;
-        for (var key : connections.keySet()) {
-            if (key.touches(pos)) return true;
-        }
-        return false;
+        return index().touches(pos);
     }
 
     /**

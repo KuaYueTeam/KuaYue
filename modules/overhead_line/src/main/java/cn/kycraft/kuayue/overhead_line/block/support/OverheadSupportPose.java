@@ -43,6 +43,14 @@ public final class OverheadSupportPose {
                 .translate(-MODEL_PIVOT_X, -MODEL_PIVOT_Y, -MODEL_PIVOT_Z);
     }
 
+    /** Drop cached shipped geometry and solved goals after a resource reload. */
+    public static synchronized void invalidateGeometry() {
+        GEOMETRY.clear();
+        synchronized (GOALS) {
+            GOALS.clear();
+        }
+    }
+
     /** Loads shipped geometry only: no texture atlas, Minecraft client or GPU allocation. */
     public static synchronized Model geometry(OverheadSupportType type) {
         if (type == null || type.isComposite())
@@ -62,9 +70,15 @@ public final class OverheadSupportPose {
     }
 
     public static Matrix4f placement(OverheadSupportAdjustment value, float lateralOffset) {
-        return OverheadModelLayer.rotateY(new Matrix4f(), value.rotationY() - 90)
+        return placement(value, lateralOffset, false);
+    }
+
+    public static Matrix4f placement(OverheadSupportAdjustment value, float lateralOffset, boolean mirrored) {
+        Matrix4f local = OverheadModelLayer.rotateY(new Matrix4f(), value.rotationY())
                 .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ() + lateralOffset)
                 .mul(modelScale());
+        if (mirrored) local = new Matrix4f().scale(1f, 1f, -1f).mul(local);
+        return OverheadModelLayer.rotateY(new Matrix4f(), -90).mul(local);
     }
 
     /** Block heading is the legacy state yaw; offsets and the preset base X offset are applied in the
@@ -76,10 +90,17 @@ public final class OverheadSupportPose {
 
     /** Per-arm placement: the fixed lateral mount offset shares the arm's local +Z axis. */
     public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value, float lateralOffset) {
-        return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f, 0, .5f),
-                -stateYaw + value.rotationY())
+        return placement(stateYaw, value, lateralOffset, false);
+    }
+
+    /** Mirrored composite states apply the local Z reflection before the state heading. */
+    public static Matrix4f placement(int stateYaw, OverheadSupportAdjustment value, float lateralOffset,
+                                     boolean mirrored) {
+        Matrix4f local = OverheadModelLayer.rotateY(new Matrix4f(), value.rotationY())
                 .translate(value.offsetX() + MODEL_BASE_X_OFFSET, value.offsetY(), value.offsetZ() + lateralOffset)
                 .mul(modelScale());
+        if (mirrored) local = new Matrix4f().scale(1f, 1f, -1f).mul(local);
+        return OverheadModelLayer.rotateY(new Matrix4f().translation(.5f, 0, .5f), -stateYaw).mul(local);
     }
 
     /** Solve at the origin, then place once; the second target inherits the solved upstream frame. */
@@ -133,21 +154,32 @@ public final class OverheadSupportPose {
 
     public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustment value,
                                         BlockPos pos, int stateYaw, String bone) {
+        return anchor(type, value, pos, stateYaw, bone, false);
+    }
+
+    public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustment value,
+                                        BlockPos pos, int stateYaw, String bone, boolean mirrored) {
         if (type.isComposite())
-            return anchor(type, OverheadSupportAdjustments.of(value), pos, stateYaw, bone);
-        return anchorArm(type, 0f, value, pos, stateYaw, bone);
+            return anchor(type, OverheadSupportAdjustments.of(value), pos, stateYaw, bone, mirrored);
+        return anchorArm(type, 0f, value, pos, stateYaw, bone, false);
     }
 
     /** Resolves a named anchor of either C/C2 hanger using that hanger's own adjustment. */
     public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustments values,
                                         BlockPos pos, int stateYaw, String bone) {
+        return anchor(type, values, pos, stateYaw, bone, false);
+    }
+
+    public static Optional<Vec3> anchor(OverheadSupportType type, OverheadSupportAdjustments values,
+                                        BlockPos pos, int stateYaw, String bone, boolean mirrored) {
         if (type == null || values == null || bone == null) return Optional.empty();
         if (!type.isComposite())
-            return anchorArm(type, 0f, values.arm(0), pos, stateYaw, bone);
+            return anchorArm(type, 0f, values.arm(0), pos, stateYaw, bone, false);
         var parsed = parseArmBone(type, bone);
         if (parsed == null) return Optional.empty();
         var arm = type.arm(parsed.arm());
-        return anchorArm(arm.rigType(), arm.lateralOffset(), values.arm(parsed.arm()), pos, stateYaw, parsed.base());
+        return anchorArm(arm.rigType(), arm.lateralOffset(), values.arm(parsed.arm()), pos, stateYaw,
+                parsed.base(), mirrored);
     }
 
     private static ArmBone parseArmBone(OverheadSupportType type, String bone) {
@@ -165,7 +197,8 @@ public final class OverheadSupportPose {
     }
 
     private static Optional<Vec3> anchorArm(OverheadSupportType rigType, float lateralOffset,
-                                            OverheadSupportAdjustment value, BlockPos pos, int stateYaw, String bone) {
+                                            OverheadSupportAdjustment value, BlockPos pos, int stateYaw,
+                                            String bone, boolean mirrored) {
         if (bone == null) return Optional.empty();
         boolean primary = bone.equals("overheadlinewirepoint") || rigType.isPrimaryGoalBone(bone);
         boolean contact = !primary && (bone.equals("contactwirepoint") || bone.equals("electronicwire")
@@ -182,7 +215,7 @@ public final class OverheadSupportPose {
             });
         }
         Vec3 local = primary ? goals.messenger : goals.contact;
-        var point = placement(stateYaw, value, lateralOffset)
+        var point = placement(stateYaw, value, lateralOffset, mirrored)
                 .transformPosition((float) local.x, (float) local.y, (float) local.z, new Vector3f());
         return Optional.of(Vec3.atLowerCornerOf(pos).add(point.x, point.y, point.z));
     }

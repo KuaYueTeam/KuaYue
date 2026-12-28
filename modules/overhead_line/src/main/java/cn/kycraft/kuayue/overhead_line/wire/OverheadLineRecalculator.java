@@ -53,6 +53,16 @@ public final class OverheadLineRecalculator {
      */
     public static Outcome recalculate(List<OverheadLineConnection> links, BlockPos editedPosition,
                                       Resolver editedResolver, Resolver existingResolver) {
+        return recalculate(links, editedPosition, editedResolver, existingResolver, existingResolver);
+    }
+
+    /**
+     * @param previousResolver resolves this support's anchors before the edit, so spans on an
+     *                         unchanged hanger keep their stored length (including counterweight tuning)
+     */
+    public static Outcome recalculate(List<OverheadLineConnection> links, BlockPos editedPosition,
+                                      Resolver editedResolver, Resolver existingResolver,
+                                      Resolver previousResolver) {
         List<Replacement> replacements = new ArrayList<>(links.size());
         for (var link : links) {
             boolean atFrom = link.from().blockPos().equals(editedPosition);
@@ -65,6 +75,10 @@ public final class OverheadLineRecalculator {
             // Pre-simulation / straight electronic wires without an installation keep their
             // original record unchanged; only the local anchor check above still applies.
             if (link.installation() == null) continue;
+            // Only spans whose own physical anchor actually moved are rebuilt. A span attached to
+            // another C/C2 hanger keeps its stored length (including counterweight-tuned rest length).
+            var previousLocal = previousResolver.resolve(localEndpoint);
+            if (previousLocal != null && !invalid(previousLocal) && sameAnchor(previousLocal, local)) continue;
 
             var remoteEndpoint = atFrom ? link.to() : link.from();
             var remote = existingResolver.resolve(remoteEndpoint);
@@ -86,5 +100,13 @@ public final class OverheadLineRecalculator {
 
     private static boolean invalid(@Nullable Resolved resolved) {
         return resolved == null || resolved.primary() == null;
+    }
+
+    private static boolean sameAnchor(Resolved first, Resolved second) {
+        if (first.contactOnly() != second.contactOnly()) return false;
+        if (first.primary().distanceToSqr(second.primary()) > 1.0e-12) return false;
+        if (first.contact() == null || second.contact() == null)
+            return first.contact() == null && second.contact() == null;
+        return first.contact().distanceToSqr(second.contact()) <= 1.0e-12;
     }
 }

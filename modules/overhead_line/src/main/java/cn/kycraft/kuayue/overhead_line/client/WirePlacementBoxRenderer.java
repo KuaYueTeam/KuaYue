@@ -15,7 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -65,7 +64,7 @@ public final class WirePlacementBoxRenderer {
         var level = minecraft.level;
         if (player == null || level == null) return;
         var held = heldWire(player);
-        if (held == null) return;
+        if (held == null || !held.usable()) return;
 
         double partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Vec3 eye = player.getEyePosition((float) partialTick);
@@ -105,9 +104,11 @@ public final class WirePlacementBoxRenderer {
             }
         }
 
+        // No target and no selected first endpoint: skip the index lookup and all validation work.
+        if (aimedPos == null && first == null) return;
         var request = new WirePlacementPreview.Request(held.kind(), held.usable(), held.straight(), aimedPos,
                 aimedCompatible, aimedCandidates, aimedExclusive, first, firstCompatible, firstCandidates,
-                firstExclusive, OverheadLineSync.clientConnections(),
+                firstExclusive, OverheadLineSync.clientIndex(),
                 endpoint -> endpoint.dimension().equals(level.dimension())
                         ? OverheadLineAnchors.resolveLoaded(level, endpoint, held.kind()) : null);
         var markers = WirePlacementPreview.markers(request);

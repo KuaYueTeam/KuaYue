@@ -16,6 +16,8 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.List;
+
 
 /** Shared two-click installation flow for railway and ordinary wires. */
 public abstract class Allwires extends Item {
@@ -63,12 +65,12 @@ public abstract class Allwires extends Item {
                 showMessage(player, "missing_anchor");
                 return InteractionResult.FAIL;
             }
-            selectEndpoint(serverLevel, player, candidates.getFirst(), straight(used), used);
+            selectEndpoint(serverLevel, player, candidates, straight(used), used);
         }
         return InteractionResult.sidedSuccess(level.isClientSide());
     }
 
-    private void selectEndpoint(ServerLevel level, ServerPlayer player, OverheadLineEndpoint current,
+    private void selectEndpoint(ServerLevel level, ServerPlayer player, List<OverheadLineEndpoint> candidates,
                                 boolean straight, ItemStack used) {
         var data = OverheadLineSavedData.STORAGE.get(level.dimension());
         if (!data.isReadable()) {
@@ -76,10 +78,15 @@ public abstract class Allwires extends Item {
             showMessage(player, "storage_unavailable");
             return;
         }
+        var current = candidates.getFirst();
         var selection = WireSelectionService.requireKind(player, kind);
         OverheadLineEndpoint first = selection == null ? null : selection.endpoint();
         if (first == null || !first.dimension().equals(current.dimension())) {
-            // This is only a support selection. Resolve its actual free slot on the second click.
+            // First click selects the same physical slot the preview highlights: nearest available,
+            // falling back to the first candidate only when every slot is already occupied.
+            boolean exclusive = kind == OverheadLineWireKind.ELECTRONIC_WIRE
+                    && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos());
+            current = OverheadLineAnchors.retainOrAvailable(null, candidates, kind, data, exclusive);
             WireSelectionService.select(player, kind, current);
             showMessage(player, "first_selected", current.blockPos().toString(), String.valueOf(current.bone()));
             return;

@@ -3,7 +3,6 @@ package cn.kycraft.kuayue.overhead_line.client;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
-import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustments;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
 import cn.kycraft.lattice.rendering.models.mc.api.McModelHandle;
 import cn.kycraft.lattice.rendering.models.mc.backend.MCBackendContext;
@@ -52,7 +51,7 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
         if (!(stack.getItem() instanceof BlockItem item)
                 || !(item.getBlock() instanceof ModelledOverheadSupportBlock block)) return;
         var model = block.itemModel();
-        var type = OverheadSupportType.fromModel(model);
+        var type = OverheadSupportType.fromId(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block));
         if (!PipelineRegistry.isInitialized() || PipelineRegistry.backend() == null) {
             fallback(stack, poses, buffers, light, overlay);
             return;

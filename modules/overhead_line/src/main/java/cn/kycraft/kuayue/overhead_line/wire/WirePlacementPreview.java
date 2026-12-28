@@ -6,7 +6,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
@@ -45,13 +44,13 @@ public final class WirePlacementPreview {
             boolean firstCompatible,
             List<OverheadLineEndpoint> firstCandidates,
             boolean firstExclusive,
-            Collection<OverheadLineConnection> existing,
+            WireConnectionRules.Index existing,
             Resolver resolver) {
         public Request {
             Objects.requireNonNull(kind, "kind");
             aimedCandidates = List.copyOf(aimedCandidates);
             firstCandidates = List.copyOf(firstCandidates);
-            existing = List.copyOf(existing);
+            Objects.requireNonNull(existing, "existing");
             Objects.requireNonNull(resolver, "resolver");
         }
     }
@@ -70,7 +69,8 @@ public final class WirePlacementPreview {
         if (request.aimedPos() == null || request.aimedCandidates().isEmpty()) return List.copyOf(markers);
 
         if (firstEndpoint == null) {
-            var focused = request.aimedCandidates().getFirst();
+            var focused = OverheadLineAnchors.retainOrAvailable(null, request.aimedCandidates(),
+                    request.kind(), request.existing(), request.aimedExclusive());
             var resolved = request.resolver().resolve(focused);
             if (resolved == null || resolved.primary() == null) return List.copyOf(markers);
             boolean connectable = request.aimedCompatible()

@@ -27,11 +27,11 @@ public enum OverheadSupportType {
     // 1.0-flavour C double-arm supports. Each arm is an independent single-arm IK rig instance.
     // Left hanger = local -Z, right hanger = local +Z; in the editor's default view left is screen-left.
     // C mirrors the 1.0 renderer: A2 at -0.4, A1 at +0.4. C2 swaps the two arms.
-    C("c", "c", 7, "goal1", "goal3", false, null,
+    C("c", "a2", 7, "goal1", "goal3", false, null,
             new float[]{-.4f, -.1f, -.2f, -.1f, -1, -1, -1, -180},
             new float[]{.3f, .5f, .1f, .1f, 1, 1, 1, 180},
             new Arm(A2, -0.4f), new Arm(A1, 0.4f)),
-    C2("c2", "c2", 7, "goal1", "goal3", false, null,
+    C2("c2", "a1", 7, "goal1", "goal3", false, null,
             new float[]{-.4f, -.1f, -.2f, -.1f, -1, -1, -1, -180},
             new float[]{.3f, .5f, .1f, .1f, 1, 1, 1, 180},
             new Arm(A1, -0.4f), new Arm(A2, 0.4f));
@@ -163,6 +163,7 @@ public enum OverheadSupportType {
         return null;
     }
     public static OverheadSupportType find(BlockState state) {
-        return state.getBlock() instanceof ModelledOverheadSupportBlock block ? fromModel(block.model()) : null;
+        return state.getBlock() instanceof ModelledOverheadSupportBlock
+                ? fromId(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock())) : null;
     }
 }

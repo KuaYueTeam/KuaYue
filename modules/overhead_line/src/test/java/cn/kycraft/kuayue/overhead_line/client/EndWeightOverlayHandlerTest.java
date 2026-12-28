@@ -152,4 +152,17 @@ class EndWeightOverlayHandlerTest {
         assertEquals(10f, EndWeightOverlayHandler.centered(10f, 1f, 16f), 1e-6f);
         assertEquals(10f - 2.8f, EndWeightOverlayHandler.centered(10f, 1.35f, 16f), 1e-4f);
     }
+
+    @Test
+    void extremeOverlayVerticalOffsetsShareOneClampedLayoutOrigin() {
+        int height = 240;
+        int center = height / 2;
+        assertEquals(center + 20, EndWeightOverlayHandler.layoutOriginY(center + 20, height, 2),
+                "an in-screen offset stays unchanged");
+        int top = EndWeightOverlayHandler.layoutOriginY(center - 1000, height, 2);
+        assertEquals(18, top, "top icon envelope starts at y=0");
+        int bottom = EndWeightOverlayHandler.layoutOriginY(center + 1000, height, 2);
+        assertEquals(height - 26 + 12, bottom, "bottom icon envelope stops at the screen edge");
+        assertTrue(top >= 18 && top <= bottom);
+    }
 }

@@ -200,7 +200,7 @@ public final class EndWeightOverlayHandler {
         for (Component line : lines) maxTextWidth = Math.max(maxTextWidth, mc.font.width(line));
         int posX = Math.max(16,
                 Math.min(width / 2 + cfg.overlayOffsetX.get(), width - maxTextWidth - 20));
-        int posY = Math.min(height / 2 + cfg.overlayOffsetY.get(), height - 38);
+        int posY = layoutOriginY(height / 2 + cfg.overlayOffsetY.get(), height, lines.size());
 
         float fade = Mth.clamp((hoverTicks + partialTicks) / 24f, 0f, 1f);
         boolean useCustom = cfg.overlayCustomColor.get();
@@ -256,6 +256,15 @@ public final class EndWeightOverlayHandler {
             }
         }
         poseStack.popPose();
+    }
+
+    /** Shared on-screen anchor for the tooltip frame and its overhanging icons. */
+    static int layoutOriginY(int desiredY, int screenHeight, int lineCount) {
+        int tooltipHeight = 8 + (lineCount > 1 ? (lineCount - 1) * 10 + 2 : 0);
+        int tooltipY = desiredY - 12;
+        int minimum = 6; // top icon overhangs the tooltip frame by 6 px
+        int maximum = Math.max(minimum, screenHeight - tooltipHeight - 6); // bottom icon overhang
+        return Math.clamp(tooltipY, minimum, maximum) + 12;
     }
 
     private static void reset() {

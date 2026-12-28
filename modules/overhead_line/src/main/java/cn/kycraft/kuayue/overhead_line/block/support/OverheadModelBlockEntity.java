@@ -61,6 +61,9 @@ public final class OverheadModelBlockEntity extends BlockEntity {
     /** Both hanger adjustments; single-arm supports keep arm 1 at ZERO. */
     public OverheadSupportAdjustments supportAdjustments() { return supportAdjustments; }
 
+    /** Monotonic revision of model/hanger/support adjustments for stale editor submissions. */
+    public long supportRevision() { return hangerCommitRevision; }
+
     public void applySupportAdjustment(OverheadSupportAdjustment adjustment) {
         var type = OverheadSupportType.find(getBlockState());
         if (type == null || !type.accepts(type.blockId(), adjustment))

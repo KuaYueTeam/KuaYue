@@ -41,7 +41,7 @@ public final class OverheadSupportEditService {
         var type = OverheadSupportType.find(entity.getBlockState());
         if (type == null || !type.blockId().equals(BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()))) return;
         PacketDistributor.sendToPlayer(player, new OverheadSupportEditNetwork.Open(pos, player.level().dimension().location(),
-                type.blockId(), entity.supportAdjustments(), entity.getBlockState()));
+                type.blockId(), entity.supportAdjustments(), entity.getBlockState(), entity.supportRevision()));
     }
     public static void apply(ServerPlayer player, OverheadSupportEditNetwork.Apply request) {
         Prepared prepared;
@@ -62,11 +62,16 @@ public final class OverheadSupportEditService {
         PacketDistributor.sendToPlayer(player, new OverheadSupportEditNetwork.Result(request.requestId(), error == null,
                 error == null ? "applied" : error));
     }
+    static boolean revisionCurrent(long openedRevision, long currentRevision) {
+        return openedRevision == currentRevision;
+    }
     private static Prepared validate(ServerPlayer player, OverheadSupportEditNetwork.Apply request) {
         if (!request.dimension().equals(player.level().dimension().location()) || !canEdit(player, request.pos()))
             return Prepared.rejected("permission");
         if (!(player.serverLevel().getBlockEntity(request.pos()) instanceof OverheadModelBlockEntity entity)
-                || !entity.getBlockState().equals(request.state())) return Prepared.rejected("changed");
+                || !entity.getBlockState().equals(request.state())
+                || !revisionCurrent(request.revision(), entity.supportRevision()))
+            return Prepared.rejected("changed");
         var type = OverheadSupportType.find(entity.getBlockState());
         if (type == null || !type.blockId().equals(BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()))
                 || !type.accepts(request.variant(), request.adjustments())) return Prepared.rejected("invalid_parameters");
@@ -77,10 +82,11 @@ public final class OverheadSupportEditService {
         var links = data.connections(level.dimension())
                 .filter(link -> link.from().blockPos().equals(request.pos()) || link.to().blockPos().equals(request.pos()))
                 .toList();
+        OverheadLineRecalculator.Resolver current = endpoint -> OverheadLineAnchors.resolveServer(level, endpoint);
         var outcome = OverheadLineRecalculator.recalculate(links, request.pos(),
                 endpoint -> OverheadLineAnchors.resolveEdited(support, request.pos(), entity.getBlockState(),
                         endpoint, request.adjustments()),
-                endpoint -> OverheadLineAnchors.resolveServer(level, endpoint));
+                current, current);
         if (outcome.failed()) return Prepared.rejected(outcome.error());
         return new Prepared(null, entity, outcome.replacements());
     }

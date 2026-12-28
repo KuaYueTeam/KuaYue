@@ -57,8 +57,8 @@ class WirePlacementPreviewTest {
                                                          boolean firstExclusive,
                                                          List<OverheadLineConnection> existing) {
         return new WirePlacementPreview.Request(kind, true, false, aimedPos, aimedCompatible, aimedCandidates,
-                aimedExclusive, first, true, firstCandidates, firstExclusive, existing,
-                WirePlacementPreviewTest::resolved);
+                aimedExclusive, first, true, firstCandidates, firstExclusive,
+                new WireConnectionRules.Index(existing), WirePlacementPreviewTest::resolved);
     }
 
     @Test
@@ -104,11 +104,65 @@ class WirePlacementPreviewTest {
         assertEquals(CONTACT_LEFT, free.getFirst().endpoint().bone());
         assertFalse(free.getFirst().endpoint().bone().startsWith(MESSENGER_BONE));
 
+        // The occupied near slot must not be highlighted; the free far slot is the first-click target.
         var occupied = List.of(installed(endpoint(P1, CONTACT_LEFT),
                 endpoint(P2, CONTACT_BONE), ELECTRONIC_WIRE));
-        var red = WirePlacementPreview.markers(request(ELECTRONIC_WIRE, P1, true, candidates, true,
+        var freeFar = WirePlacementPreview.markers(request(ELECTRONIC_WIRE, P1, true, candidates, true,
                 null, List.of(), false, occupied));
+        assertEquals(1, freeFar.size());
+        assertEquals(WirePlacementPreview.Color.GREEN, freeFar.getFirst().color());
+        assertEquals(CONTACT_RIGHT, freeFar.getFirst().endpoint().bone());
+        // When both exclusive slots are occupied the fallback candidate is shown red.
+        var bothOccupied = List.of(
+                installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_BONE), ELECTRONIC_WIRE),
+                installed(endpoint(P1, CONTACT_RIGHT), endpoint(new BlockPos(11, 64, 0), CONTACT_BONE), ELECTRONIC_WIRE));
+        var red = WirePlacementPreview.markers(request(ELECTRONIC_WIRE, P1, true, candidates, true,
+                null, List.of(), false, bothOccupied));
+        assertEquals(1, red.size());
         assertEquals(WirePlacementPreview.Color.RED, red.getFirst().color());
+        assertEquals(CONTACT_LEFT, red.getFirst().endpoint().bone());
+    }
+
+    @Test
+    void firstClickSelectsTheSameFreeSlotAcrossPreviewServerAndSecondClick() {
+        var candidates = List.of(endpoint(P1, CONTACT_LEFT), endpoint(P1, CONTACT_RIGHT));
+        var occupied = List.of(installed(endpoint(P1, CONTACT_LEFT),
+                endpoint(P2, CONTACT_BONE), ELECTRONIC_WIRE));
+        // Preview before the first click: far slot is green because it is the selected free slot.
+        var before = WirePlacementPreview.markers(request(ELECTRONIC_WIRE, P1, true, candidates, true,
+                null, List.of(), false, occupied));
+        assertEquals(CONTACT_RIGHT, before.getFirst().endpoint().bone());
+        assertEquals(WirePlacementPreview.Color.GREEN, before.getFirst().color());
+
+        // Server authoritative first selection uses the exact same free slot.
+        var data = new cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData();
+        for (var link : occupied) {
+            assertEquals(cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult.ADDED,
+                    data.add(link, 8, 8));
+        }
+        var serverChosen = OverheadLineAnchors.retainOrAvailable(null, candidates, ELECTRONIC_WIRE, data, true);
+        assertEquals(CONTACT_RIGHT, serverChosen.bone());
+        assertEquals(before.getFirst().endpoint(), serverChosen);
+
+        // Echoed yellow marker matches the selected free slot; second click green on the free remote.
+        var first = new WirePlacementPreview.Selection(ELECTRONIC_WIRE, serverChosen);
+        var aimed = List.of(endpoint(P2, CONTACT_BONE));
+        var second = WirePlacementPreview.markers(request(ELECTRONIC_WIRE, P2, true, aimed, false,
+                first, candidates, true, occupied));
+        assertTrue(second.stream().anyMatch(marker -> marker.color() == WirePlacementPreview.Color.YELLOW
+                && marker.endpoint().equals(endpoint(P1, CONTACT_RIGHT))));
+        assertTrue(second.stream().anyMatch(marker -> marker.color() == WirePlacementPreview.Color.GREEN
+                && marker.endpoint().equals(endpoint(P2, CONTACT_BONE))));
+
+        // Server second-click endpoint and stored connection land on the same far slot.
+        var secondChosen = OverheadLineAnchors.retainOrAvailable(endpoint(P1, CONTACT_RIGHT), candidates,
+                ELECTRONIC_WIRE, data, true);
+        assertEquals(endpoint(P1, CONTACT_RIGHT), secondChosen);
+        var connection = installed(secondChosen, endpoint(P2, CONTACT_BONE), ELECTRONIC_WIRE);
+        assertEquals(cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult.ADDED,
+                data.add(connection, 8, 8));
+        assertEquals(endpoint(P1, CONTACT_RIGHT), connection.from().blockPos().equals(P1)
+                ? connection.from() : connection.to());
     }
 
     @Test
@@ -153,7 +207,7 @@ class WirePlacementPreviewTest {
 
         var unusable = new WirePlacementPreview.Request(OVERHEAD_LINE_WIRE, false, false, P2, true,
                 aimedCandidates, false, new WirePlacementPreview.Selection(OVERHEAD_LINE_WIRE, endpoint(P1, MESS_LEFT)),
-                true, List.of(), false, List.of(), WirePlacementPreviewTest::resolved);
+                true, List.of(), false, new WireConnectionRules.Index(List.of()), WirePlacementPreviewTest::resolved);
         assertTrue(WirePlacementPreview.markers(unusable).isEmpty());
     }
 

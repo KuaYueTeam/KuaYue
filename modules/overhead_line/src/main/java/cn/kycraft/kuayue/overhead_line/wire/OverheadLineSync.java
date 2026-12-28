@@ -33,6 +33,9 @@ import static cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.STORAGE
 @EventBusSubscriber(modid = KuaYue.MODID)
 public class OverheadLineSync {
     private static final Set<OverheadLineConnection> CONNECTIONS = new HashSet<>();
+    private static long clientRevision;
+    private static WireConnectionRules.Index clientIndex;
+    private static long clientIndexRevision = -1;
     private static Consumer<OverheadLineConnection> replacementListener = ignored -> {};
 
     /** Client hook that drops cached simulation/meshes for a connection replaced by the server. */
@@ -158,8 +161,16 @@ public class OverheadLineSync {
     static void applyBatch(OverheadLineBatch batch) {
         switch (batch.action()) {
             case RESET -> clearClient();
-            case APPEND -> CONNECTIONS.addAll(batch.links());
-            case REMOVE -> CONNECTIONS.removeAll(batch.links());
+            case APPEND -> {
+                boolean changed = false;
+                for (var link : batch.links()) changed |= CONNECTIONS.add(link);
+                if (changed) touchClient();
+            }
+            case REMOVE -> {
+                boolean changed = false;
+                for (var link : batch.links()) changed |= CONNECTIONS.remove(link);
+                if (changed) touchClient();
+            }
             case REPLACE -> {
                 for (int i = 0; i < batch.links().size(); i += 2) {
                     updateClient(batch.links().get(i), batch.links().get(i + 1));
@@ -168,8 +179,12 @@ public class OverheadLineSync {
         }
     }
 
+    private static void touchClient() {
+        clientRevision++;
+    }
+
     public static void upsertClient(OverheadLineConnection link) {
-        CONNECTIONS.add(link);
+        if (CONNECTIONS.add(link)) touchClient();
     }
 
     /**
@@ -177,20 +192,39 @@ public class OverheadLineSync {
      * added so both can never coexist, and the render hook clears the old simulation/mesh cache.
      */
     public static void updateClient(OverheadLineConnection previous, OverheadLineConnection replacement) {
-        if (!previous.equals(replacement)) CONNECTIONS.remove(previous);
-        upsertClient(replacement);
+        boolean changed = false;
+        if (!previous.equals(replacement)) changed = CONNECTIONS.remove(previous);
+        changed |= CONNECTIONS.add(replacement);
+        if (changed) touchClient();
         replacementListener.accept(previous);
     }
 
     public static void removeClient(OverheadLineConnection link) {
-        CONNECTIONS.remove(link);
+        if (CONNECTIONS.remove(link)) touchClient();
     }
 
     public static Set<OverheadLineConnection> clientConnections() {
         return Collections.unmodifiableSet(CONNECTIONS);
     }
 
+    /** Increments whenever the synced client connection set changes. */
+    public static long clientRevision() {
+        return clientRevision;
+    }
+
+    /** Cached support index rebuilt only when the client connection set changed. */
+    public static WireConnectionRules.Index clientIndex() {
+        if (clientIndex == null || clientIndexRevision != clientRevision) {
+            clientIndex = new WireConnectionRules.Index(CONNECTIONS);
+            clientIndexRevision = clientRevision;
+        }
+        return clientIndex;
+    }
+
     public static void clearClient() {
-        CONNECTIONS.clear();
+        if (!CONNECTIONS.isEmpty()) {
+            CONNECTIONS.clear();
+            touchClient();
+        }
     }
 }

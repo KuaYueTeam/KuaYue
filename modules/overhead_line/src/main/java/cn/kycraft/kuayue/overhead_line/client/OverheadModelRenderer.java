@@ -59,13 +59,14 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
         } else if (supportType.isComposite()) {
             var block = (ModelledOverheadSupportBlock) entity.getBlockState().getBlock();
             var adjustments = entity.supportAdjustments();
+            var mirrored = block.mirrored(entity.getBlockState());
             var layers = new java.util.ArrayList<OverheadModelLayer>(supportType.armCount());
             for (int arm = 0; arm < supportType.armCount(); arm++) {
                 var hanger = supportType.arm(arm);
                 var adjustment = adjustments.arm(arm);
                 layers.add(new OverheadModelLayer(hanger.rigType().model(),
                         OverheadSupportPose.placement(block.modelYaw(entity.getBlockState()), adjustment,
-                                hanger.lateralOffset()), hanger.rigType(), adjustment));
+                                hanger.lateralOffset(), mirrored), hanger.rigType(), adjustment));
             }
             modelLayers = layers;
         } else {
@@ -149,6 +150,8 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
     @SubscribeEvent
     public static void registerReloadListener(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener((ResourceManagerReloadListener) resources -> {
+            OverheadSupportPose.invalidateGeometry();
+            OverheadSupportPreviewSource.invalidateMeshBounds();
             INSTANCES.values().forEach(Instance::destroyAll);
             INSTANCES.clear();
             OverheadModelItemRenderer.releaseSupportItems();

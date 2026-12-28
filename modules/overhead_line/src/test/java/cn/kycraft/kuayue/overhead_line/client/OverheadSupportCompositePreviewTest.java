@@ -151,4 +151,27 @@ class OverheadSupportCompositePreviewTest {
             assertNotNull(source);
         }
     }
+
+    @Test
+    void previewBlitShaderIsRegisteredContinuousAlphaWithoutDiscard() throws Exception {
+        String json;
+        String fragment;
+        try (var stream = getClass().getClassLoader().getResourceAsStream(
+                "assets/kuayue/shaders/core/overhead_preview_alpha.json");
+             var fsh = getClass().getClassLoader().getResourceAsStream(
+                     "assets/kuayue/shaders/core/overhead_preview_alpha.fsh");
+             var vsh = getClass().getClassLoader().getResourceAsStream(
+                     "assets/kuayue/shaders/core/overhead_preview_alpha.vsh")) {
+            assertNotNull(stream, "preview shader json");
+            assertNotNull(fsh, "preview fragment shader");
+            assertNotNull(vsh, "preview vertex shader");
+            json = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            fragment = new String(fsh.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        var parsed = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+        assertEquals(PreviewAlphaShader.ID.toString(), parsed.get("vertex").getAsString());
+        assertEquals(PreviewAlphaShader.ID.toString(), parsed.get("fragment").getAsString());
+        assertTrue(fragment.contains("texture(Sampler0, texCoord0) * vertexColor"));
+        assertFalse(fragment.contains("discard"), "faded alpha below 0.1 must not be clipped");
+    }
 }

@@ -11,7 +11,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import org.junit.jupiter.api.Test;
@@ -30,9 +29,10 @@ class OverheadSupportEditNetworkTest {
                 new OverheadSupportAdjustment(-.1f, .15f, .02f, .05f, -.2f, .1f, -.15f, -35f));
         var pos = new BlockPos(11, 64, -7);
         var dimension = Level.OVERWORLD.location();
-        var open = new OverheadSupportEditNetwork.Open(pos, dimension, OverheadSupportType.C.blockId(), pair, state);
+        var open = new OverheadSupportEditNetwork.Open(pos, dimension, OverheadSupportType.C.blockId(), pair, state,
+                7L);
         var apply = new OverheadSupportEditNetwork.Apply(pos, dimension, OverheadSupportType.C.blockId(), pair,
-                state, UUID.fromString("01234567-89ab-cdef-0123-456789abcdef"));
+                state, 7L, UUID.fromString("01234567-89ab-cdef-0123-456789abcdef"));
         var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
         try {
             OverheadSupportEditNetwork.Open.CODEC.encode(buffer, open);
@@ -59,21 +59,23 @@ class OverheadSupportEditNetworkTest {
                     OverheadSupportAdjustment.ZERO);
             var pos = new BlockPos(11, 64, -7);
             var dimension = Level.OVERWORLD.location();
-            var open = new OverheadSupportEditNetwork.Open(pos, dimension, type.blockId(), pair, state);
+            var open = new OverheadSupportEditNetwork.Open(pos, dimension, type.blockId(), pair, state, 11L);
             var apply = new OverheadSupportEditNetwork.Apply(pos, dimension, type.blockId(), pair,
-                    state, UUID.fromString("01234567-89ab-cdef-0123-456789abcdef"));
+                    state, 11L, UUID.fromString("01234567-89ab-cdef-0123-456789abcdef"));
             var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
             try {
                 OverheadSupportEditNetwork.Open.CODEC.encode(buffer, open);
                 var decodedOpen = OverheadSupportEditNetwork.Open.CODEC.decode(buffer);
                 assertEquals(open, decodedOpen);
                 assertTrue(decodedOpen.state().getValue(ModelledOverheadSupportBlock.DIAGONAL));
+                assertEquals(11L, decodedOpen.revision());
                 assertEquals(0, buffer.readableBytes());
 
                 OverheadSupportEditNetwork.Apply.CODEC.encode(buffer, apply);
                 var decodedApply = OverheadSupportEditNetwork.Apply.CODEC.decode(buffer);
                 assertEquals(apply, decodedApply);
                 assertTrue(decodedApply.state().getValue(ModelledOverheadSupportBlock.DIAGONAL));
+                assertEquals(11L, decodedApply.revision());
                 assertEquals(0, buffer.readableBytes());
             } finally {
                 buffer.release();

@@ -14,6 +14,7 @@ import cn.kycraft.lattice.rendering.models.mc.dynamic.fsm.LatticeModelPipelines;
 import cn.kycraft.lattice.rendering.models.mc.scene.LayerLayout;
 import cn.kycraft.lattice.rendering.models.mc.scene.MinecraftModelSource;
 import cn.kycraft.lattice.rendering.models.mc.scene.ModelBounds;
+import cn.kycraft.lattice.rendering.models.mc.scene.ModelPreviewResources;
 import cn.kycraft.lattice.rendering.models.uml.dynamic.ModelInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.createmod.catnip.render.SuperRenderTypeBuffer;
@@ -26,17 +27,15 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /** Private IK instance; never changes the shared asset or an installed wire. */
 public final class OverheadSupportPreviewSource implements MinecraftModelSource {
-    private static final Logger LOGGER = LoggerFactory.getLogger(OverheadSupportPreviewSource.class);
     // UML, IK and Create outlines all use blocks: 0.15 blocks = 2.4 Blockbench pixels.
     public static final float GOAL_SIZE = GlueBoxOutline.GOAL_SIZE;
     static final ResourceLocation PILLAR_ID = ResourceLocation.fromNamespaceAndPath(
@@ -45,6 +44,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     static final ModelBounds PILLAR_BOUNDS = new ModelBounds(-.5, 0, .5, .5, 2, 1.5);
     private final OverheadSupportType type;
     private final int stateYaw;
+    private final boolean mirrored;
     private final int armFilter;
     private final ArmLayer[] arms;
     private final List<PillarLayer> pillarLayers;
@@ -65,12 +65,14 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
             throw new IllegalArgumentException("Unknown preview hanger " + armFilter);
         this.armFilter = type.isComposite() ? armFilter : -1;
         // The standalone demo uses SOUTH; a placed support must use its actual block heading.
-        this.stateYaw = state == null ? 90 : ((ModelledOverheadSupportBlock) state.getBlock()).modelYaw(state);
+        var block = state != null && state.getBlock() instanceof ModelledOverheadSupportBlock model ? model : null;
+        this.stateYaw = block == null ? 90 : block.modelYaw(state);
+        this.mirrored = block != null && block.mirrored(state);
         armCountCheck(type);
         arms = new ArmLayer[type.armCount()];
         for (int index = 0; index < arms.length; index++) {
             var arm = type.arm(index);
-            arms[index] = new ArmLayer(type, index, arm.rigType(), arm.lateralOffset(), stateYaw);
+            arms[index] = new ArmLayer(index, arm.rigType(), arm.lateralOffset());
         }
         pillarLayers = pillarLayers(stateYaw);
         pillarBounds = pillarBoundsOf(pillarLayers);
@@ -179,6 +181,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     private final GlueBoxOutline messenger = glueBox();
     private final GlueBoxOutline contact = glueBox();
     private ModelBounds framing;
+    private long framingGeneration = -1;
     private boolean closed;
 
     private static final class ArmLayer {
@@ -189,9 +192,8 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         OverheadSupportAdjustment value = OverheadSupportAdjustment.ZERO;
         ModelInstance posedInstance;
         boolean dirty = true;
-        boolean logged;
 
-        ArmLayer(OverheadSupportType owner, int index, OverheadSupportType rigType, float lateralOffset, int stateYaw) {
+        ArmLayer(int index, OverheadSupportType rigType, float lateralOffset) {
             this.index = index;
             this.rigType = rigType;
             this.lateralOffset = lateralOffset;
@@ -256,7 +258,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
     Matrix4f armPlacement(int arm) {
         var layer = arms[arm];
         return new Matrix4f().translation(-.5f, 0, -.5f)
-                .mul(OverheadSupportPose.placement(stateYaw, layer.value, layer.lateralOffset));
+                .mul(OverheadSupportPose.placement(stateYaw, layer.value, layer.lateralOffset, mirrored));
     }
 
     /** Keep the former initial model view while aligning the preview axes to the placed block. */
@@ -264,23 +266,38 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
         return canonicalYaw + (float) Math.toRadians(stateYaw - 90);
     }
 
-    private static ModelBounds meshBounds(OverheadSupportType rigType) {
-        var model = OverheadSupportPose.geometry(rigType);
-        ModelBounds bounds = null;
-        for (var vertex : model.getVertices()) {
-            var point = vertex.getPosition();
-            var single = new ModelBounds(point.x, point.y, point.z, point.x, point.y, point.z);
-            bounds = bounds == null ? single : bounds.union(single);
+    private record CachedBounds(cn.kycraft.lattice.rendering.models.uml.structure.Model model,
+                                ModelBounds bounds) {}
+    private static final EnumMap<OverheadSupportType, CachedBounds> MESH_BOUNDS =
+            new EnumMap<>(OverheadSupportType.class);
+
+    static void invalidateMeshBounds() {
+        synchronized (MESH_BOUNDS) {
+            MESH_BOUNDS.clear();
         }
-        return bounds == null ? new ModelBounds(-.5, 0, -.5, .5, 1, .5) : bounds;
+    }
+
+    static ModelBounds meshBounds(OverheadSupportType rigType) {
+        var model = OverheadSupportPose.geometry(rigType);
+        synchronized (MESH_BOUNDS) {
+            var cached = MESH_BOUNDS.get(rigType);
+            if (cached != null && cached.model() == model) return cached.bounds();
+            ModelBounds bounds = null;
+            for (var vertex : model.getVertices()) {
+                var point = vertex.getPosition();
+                var single = new ModelBounds(point.x, point.y, point.z, point.x, point.y, point.z);
+                bounds = bounds == null ? single : bounds.union(single);
+            }
+            if (bounds == null) bounds = new ModelBounds(-.5, 0, -.5, .5, 1, .5);
+            MESH_BOUNDS.put(rigType, new CachedBounds(model, bounds));
+            return bounds;
+        }
     }
 
     @Override
     public Snapshot snapshot(LayerLayout layout, float partialTick) {
         if (closed) return null;
-        var supportParts = new ArrayList<Part>();
         var armFrames = new ArrayList<ArmFrame>();
-        ModelBounds mesh = null;
         for (var arm : arms) {
             if (type.isComposite() && armFilter >= 0 && arm.index != armFilter) continue;
             var instance = arm.source.prepareInstance();
@@ -289,28 +306,28 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
                 OverheadSupportPose.pose(instance, arm.rigType, arm.value);
                 arm.posedInstance = instance;
                 arm.dirty = false;
-                if (!arm.logged) {
-                    arm.logged = true;
-                    LOGGER.info("Overhead support demo IK evaluated: model={}, chains={}, {}={}, {}={}, results={}",
-                            arm.rigType.model(), instance.getSkeletonInstance().ikResults().size(),
-                            arm.rigType.primaryGoal(), goalPosition(instance, arm.rigType.primaryGoal()),
-                            arm.rigType.secondaryGoal(), goalPosition(instance, arm.rigType.secondaryGoal()),
-                            instance.getSkeletonInstance().ikResults());
-                }
                 OverheadSupportPose.freeze(instance);
             }
             var frame = arm.source.snapshot(layout, partialTick);
             if (frame == null) return null;
-            if (!type.isComposite()) mesh = frame.bounds();
             armFrames.add(new ArmFrame(arm, frame));
         }
-        if (type.isComposite()) {
-            for (var arm : arms) {
-                var armMesh = meshBounds(arm.rigType);
-                mesh = mesh == null ? armMesh : mesh.union(armMesh);
+        if (armFrames.isEmpty()) return null;
+        long generation = ModelPreviewResources.generation();
+        if (framing == null || framingGeneration != generation) {
+            ModelBounds mesh = null;
+            if (type.isComposite()) {
+                for (var arm : arms) {
+                    var armMesh = meshBounds(arm.rigType);
+                    mesh = mesh == null ? armMesh : mesh.union(armMesh);
+                }
+            } else {
+                mesh = armFrames.getFirst().frame().bounds();
             }
+            if (mesh == null) return null;
+            framing = initialFraming(mesh, pillarBounds);
+            framingGeneration = generation;
         }
-        if (mesh == null) return null;
         var pillarParts = new ArrayList<Part>();
         var pillarBounds = this.pillarBounds;
         if (renderPillars) {
@@ -339,7 +356,6 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
                 }));
             }
         }
-        if (framing == null) framing = initialFraming(mesh, pillarBounds);
         var parts = new ArrayList<Part>(pillarParts.size() + armFrames.size());
         parts.addAll(pillarParts);
         for (var entry : armFrames) {
@@ -396,6 +412,7 @@ public final class OverheadSupportPreviewSource implements MinecraftModelSource 
                 pillarSources.clear();
                 for (var arm : arms) arm.posedInstance = null;
                 framing = null;
+                framingGeneration = -1;
             }
         }
     }

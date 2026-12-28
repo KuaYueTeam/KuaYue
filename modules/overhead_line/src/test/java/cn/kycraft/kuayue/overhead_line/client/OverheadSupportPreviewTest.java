@@ -538,4 +538,18 @@ class OverheadSupportPreviewTest {
             }
         }
     }
+
+    @Test
+    void previewMeshBoundsAreCachedUntilGeometryReload() {
+        var first = OverheadSupportPreviewSource.meshBounds(OverheadSupportType.A1);
+        assertSame(first, OverheadSupportPreviewSource.meshBounds(OverheadSupportType.A1),
+                "repeated snapshots must not rescan the static mesh");
+        assertEquals(first.minX(), OverheadSupportPreviewSource.meshBounds(OverheadSupportType.A1).minX(), 0.0);
+        OverheadSupportPose.invalidateGeometry();
+        OverheadSupportPreviewSource.invalidateMeshBounds();
+        var second = OverheadSupportPreviewSource.meshBounds(OverheadSupportType.A1);
+        assertNotSame(first, second, "resource refresh recomputes cached framing bounds");
+        assertEquals(first.minX(), second.minX(), 1e-6);
+        assertEquals(first.maxY(), second.maxY(), 1e-6);
+    }
 }

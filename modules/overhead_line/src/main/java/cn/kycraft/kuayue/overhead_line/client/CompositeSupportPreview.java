@@ -16,7 +16,6 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -26,7 +25,6 @@ import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Two-pass composite preview for C/C2 double-arm supports.
@@ -51,15 +49,12 @@ public final class CompositeSupportPreview implements AutoCloseable {
         return List.of(new Layer(activeArm, false, 1f), new Layer(1 - activeArm, true, inactiveOpacity));
     }
 
-    private record Frame(Layer layer, MinecraftModelSource.Snapshot snapshot) {}
-
     private final OverheadSupportPreviewSource[] sources;
     private final PreviewRenderBuffers buffers = new PreviewRenderBuffers();
     private float[] view = {-.55f, .25f, 1, 0, 0};
     private int framebufferA, textureA, framebufferB, textureB, depthTexture;
     private int width, height;
     private boolean closed;
-    private long renderedFrames;
     @Nullable private String failure;
 
     /** Sources are indexed by arm (0 = left, 1 = right). */
@@ -79,7 +74,6 @@ public final class CompositeSupportPreview implements AutoCloseable {
         view = new float[]{yaw, pitch, zoom, panX, panY};
     }
 
-    public long renderedFrames() { return renderedFrames; }
     public boolean isClosed() { return closed; }
     @Nullable public String failure() { return failure; }
 
@@ -92,7 +86,7 @@ public final class CompositeSupportPreview implements AutoCloseable {
         try {
             sources[layers.get(0).arm()].setRenderPillars(true);
             sources[layers.get(1).arm()].setRenderPillars(false);
-            var frames = new Frame[2];
+            var frames = new MinecraftModelSource.Snapshot[2];
             for (int i = 0; i < 2; i++) {
                 var layer = layers.get(i);
                 var snapshot = sources[layer.arm()].snapshot(LayerLayout.ASSEMBLED, partialTick);
@@ -100,10 +94,10 @@ public final class CompositeSupportPreview implements AutoCloseable {
                     failure = "Model source is empty or unavailable";
                     return false;
                 }
-                frames[i] = new Frame(layer, snapshot);
+                frames[i] = snapshot;
             }
             var v = view;
-            var activeFrame = frames[0].snapshot();
+            var activeFrame = frames[0];
             var camera = ModelPreviewCamera.frame(activeFrame.bounds().minimum(), activeFrame.bounds().maximum(),
                     (float) width / height, v[0], v[1], v[2], v[3], v[4]);
             double scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
@@ -111,15 +105,14 @@ public final class CompositeSupportPreview implements AutoCloseable {
             int pixelsY = Math.toIntExact((long) Math.ceil(height * scale));
             ensureSize(pixelsX, pixelsY);
             try (var scope = new GuiRenderScope()) {
-                renderArm(framebufferA, pixelsX, pixelsY, frames[0].snapshot(), camera.modelView(),
+                renderArm(framebufferA, pixelsX, pixelsY, frames[0], camera.modelView(),
                         camera.projection(), partialTick, true);
-                renderArm(framebufferB, pixelsX, pixelsY, frames[1].snapshot(), camera.modelView(),
+                renderArm(framebufferB, pixelsX, pixelsY, frames[1], camera.modelView(),
                         camera.projection(), partialTick, false);
                 compositeSecondOverFirst(framebufferA, pixelsX, pixelsY, textureB, inactiveOpacity);
             }
             drawToGui(graphics, x, y, width, height);
             failure = null;
-            renderedFrames++;
             return true;
         } catch (RuntimeException error) {
             failure = error.getClass().getSimpleName() + ": " + error.getMessage();
@@ -135,10 +128,20 @@ public final class CompositeSupportPreview implements AutoCloseable {
         RenderSystem.disableScissor();
         RenderSystem.colorMask(true, true, true, true);
         RenderSystem.depthMask(clearDepth);
-        RenderSystem.clearColor(0, 0, 0, 0);
-        RenderSystem.clearDepth(1);
-        RenderSystem.clear(clearDepth ? GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT
-                : GL11.GL_COLOR_BUFFER_BIT, false);
+        float[] previousClearColor = new float[4];
+        double[] previousClearDepth = new double[1];
+        GL11.glGetFloatv(GL11.GL_COLOR_CLEAR_VALUE, previousClearColor);
+        GL11.glGetDoublev(GL11.GL_DEPTH_CLEAR_VALUE, previousClearDepth);
+        try {
+            RenderSystem.clearColor(0, 0, 0, 0);
+            RenderSystem.clearDepth(1);
+            RenderSystem.clear(clearDepth ? GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT
+                    : GL11.GL_COLOR_BUFFER_BIT, false);
+        } finally {
+            RenderSystem.clearColor(previousClearColor[0], previousClearColor[1], previousClearColor[2],
+                    previousClearColor[3]);
+            RenderSystem.clearDepth(previousClearDepth[0]);
+        }
         buffers.begin(framebuffer, pixelsX, pixelsY);
         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
         var modelViewStack = RenderSystem.getModelViewStack();
@@ -172,7 +175,7 @@ public final class CompositeSupportPreview implements AutoCloseable {
     private void compositeSecondOverFirst(int target, int pixelsX, int pixelsY, int sourceTexture, float opacity) {
         bindFramebuffer(target);
         RenderSystem.viewport(0, 0, pixelsX, pixelsY);
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        PreviewAlphaShader.bind();
         RenderSystem.setShaderTexture(0, sourceTexture);
         RenderSystem.setShaderColor(1, 1, 1, 1);
         RenderSystem.enableBlend();
@@ -199,7 +202,7 @@ public final class CompositeSupportPreview implements AutoCloseable {
 
     private void drawToGui(GuiGraphics graphics, float x, float y, int width, int height) {
         try (var scope = new GuiRenderScope()) {
-            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+            PreviewAlphaShader.bind();
             RenderSystem.setShaderTexture(0, textureA);
             RenderSystem.setShaderColor(1, 1, 1, 1);
             RenderSystem.enableBlend();
