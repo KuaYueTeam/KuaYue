@@ -93,7 +93,6 @@ public final class DesignOperations {
         p.edits.names.remove(id);
         p.edits.outputs.remove(id);
         p.edits.paired.entrySet().removeIf(e -> e.getKey().equals(id) || e.getValue().equals(id));
-        p.edits.normal.remove(id);
         p.edits.frog.remove(id);
         p.edits.removed.removeIf(page -> page.startsWith(id + "/"));
         p.edits.enemies.removeIf(pair -> pair.startsWith(id + "/") || pair.endsWith("/" + id));
@@ -231,13 +230,6 @@ public final class DesignOperations {
         data.followers().remove(points);
         if (reverse != null)
             (role == RoutePoints.GUARDS ? data.guards() : data.followers()).put(points, reverse);
-    }
-
-    public static void setNormal(InterlockingProject p, String points, String arm) {
-        requireObject(p, points);
-        var options = p.plan.arms.getOrDefault(points, List.of());
-        if (!options.contains(arm)) throw new IllegalArgumentException("请选择有效的道岔方向");
-        p.edits.normal.put(points, arm);
     }
 
     private static void requireEditablePage(

@@ -932,17 +932,14 @@ public class Station6502Test {
     }
 
     @Test
-    void aNeighbourCanHaveItsOwnNormalPositionWhileAssemblingTheSelectedStation() throws Exception {
+    void aNeighbourStationDoesNotLeakIntoTheSelectedStation() throws Exception {
         var p = raw(sheet("清河列车进路"));
         var neighbour = SurveyFixtures.station();
         var other = new InterlockingProject(List.of(neighbour), new InterlockingProject.Edits());
         var points = other.plan.of(InterlockingPlan.Kind.POINTS).getFirst();
-        var arm = other.plan.arms.get(points).getFirst();
-        p.edits.normal.put(points, arm);
         var all = new InterlockingProject(List.of(neighbour, p.sheets.getFirst()), p.edits);
         var built = Station6502.generate(all, standard).project();
         assertFalse(built.plan.devices.containsKey(points));
-        assertFalse(built.edits.normal.containsKey(points));
         assertEquals(Set.of(p.station.managedStationAreas().getFirst()), built.edits.panels.keySet());
         assertEquals(List.of(), built.check());
     }

@@ -1074,7 +1074,6 @@ public final class Station6502 {
         edits.station.safetyTracks.addAll(station.safetyTracks);
         edits.station.baseline.putAll(station.baseline);
         edits.paired.putAll(source.edits.paired);
-        edits.normal.putAll(source.edits.normal);
         edits.frog.putAll(source.edits.frog);
         var job = new Station6502(new InterlockingProject(source.sheets, edits), standard);
         var modes = new LinkedHashMap<String, Td5Layout.BlockKind>();

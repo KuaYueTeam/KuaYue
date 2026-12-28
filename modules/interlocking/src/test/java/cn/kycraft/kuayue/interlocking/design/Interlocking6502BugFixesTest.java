@@ -656,7 +656,6 @@ class Interlocking6502BugFixesTest {
                             .filter(id -> (num + "号岔").equals(raw.edits.names.get(id)))
                             .findFirst()
                             .orElseThrow();
-            assertTrue(raw.edits.normal.containsKey(ptId), "edits.normal missing for " + num + "号岔");
             assertEquals(2, raw.plan.arms.get(ptId).size(), "arms size != 2 for " + num + "号岔");
         }
         var built = Station6502.generate(raw, standard).project();

@@ -210,6 +210,28 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
         parent = null;
     }
 
+    private static final Map<BlockPos, long[]> PENDING_NORMAL = new HashMap<>();
+
+    /** Wrench use: the first click names the new normal exit, the second within 5 s confirms. */
+    String wrench() {
+        var g = graph();
+        var t = turnout();
+        var group = group(g);
+        if (t == null || group == null || follower) return "请在本方向主机上操作";
+        var shape = group.geometry(g);
+        if (shape == null) return "道岔已变化，请检查首台主机";
+        int next = (group.normalExit() + 1) % (shape.count() + 1);
+        long now = level.getGameTime();
+        var pending = PENDING_NORMAL.get(worldPosition);
+        if (pending == null || pending[0] != next || now - pending[1] > 100) {
+            PENDING_NORMAL.put(worldPosition.immutable(), new long[] {next, now});
+            return "再次右键扳手确认：定位改为第 " + (next + 1) + " 口";
+        }
+        PENDING_NORMAL.remove(worldPosition);
+        var error = group.setNormalExit(g, next);
+        return error.isEmpty() ? "定位已改为第 " + (next + 1) + " 口" : error;
+    }
+
     void turn() {
         var t = turnout();
         if (t == null || follower || !t.motor.cranked() || t.motor.damaged()) return;
@@ -254,6 +276,8 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                 || !t.group().site.equals(selection.site())
                 || !(follower ? parent : worldPosition).equals(t.pos)) return;
         connected = t.active();
+        int logical = t.group().normalExit();
+        if (logical >= 0 && logical != selection.normal()) selection = selection.withNormal(logical);
         var m = t.motor;
         if (savedMotor != null
                 && phase != m.phase()

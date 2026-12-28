@@ -228,7 +228,7 @@ final class DesignProposal {
         data.station.safetyTracks.addAll(s.safetyTracks);data.station.baseline.putAll(s.baseline);
         data.diagram.vertical().putAll(old.diagram.vertical());
         data.templates.putAll(old.templates);
-        data.normal.putAll(old.normal);data.frog.putAll(old.frog);data.paired.putAll(old.paired);
+        data.frog.putAll(old.frog);data.paired.putAll(old.paired);
         data.basic.putAll(old.basic);data.enemies.addAll(old.enemies);
         old.names.forEach((k,v)->{if(source.plan.devices.containsKey(k))data.names.put(k,v);});
         return new InterlockingProject(source.sheets,data);

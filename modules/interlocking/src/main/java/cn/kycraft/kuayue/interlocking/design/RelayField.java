@@ -280,7 +280,7 @@ final class RelayField {
     }
 
     static int command(InterlockingProject p, String key, int mask) {
-        return InterlockingField.command(p.inverted(key), mask);
+        return InterlockingField.command(false, mask);
     }
 
     void publish() {

@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 final class AuthoringCodec {
     private static final Gson JSON = new Gson();
     private static final int VERSION = 2;
-    private static final int EDITS_VERSION = 6;
+    static final int EDITS_VERSION = 7;
 
     static <T> T decode(String kind, Supplier<T> reader) {
         try {
@@ -425,7 +425,6 @@ final class AuthoringCodec {
             Map<String, CombinationTemplate.Instance> instances,
             Map<String, InterlockingProject.ExternalBinding> externalBindings,
             Map<String, String> names,
-            Map<String, String> normal,
             Map<String, Integer> frog,
             Map<String, InterlockingProject.Group> groups,
             Map<String, String> directionOutlets,
@@ -456,7 +455,6 @@ final class AuthoringCodec {
                     g.instances,
                     g.externalBindings,
                     g.names,
-                    g.normal,
                     g.frog,
                     g.groups,
                     g.directionOutlets,
@@ -505,7 +503,6 @@ final class AuthoringCodec {
                                         v.terminalDevice()));
                     });
             g.names.putAll(names);
-            g.normal.putAll(normal);
             g.frog.putAll(frog);
             g.groups.putAll(groups);
             g.directionOutlets.putAll(directionOutlets);

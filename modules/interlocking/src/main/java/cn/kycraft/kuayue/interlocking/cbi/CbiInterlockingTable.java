@@ -460,7 +460,7 @@ public final class CbiInterlockingTable {
                             forkId,
                             project.name(forkId),
                             group,
-                            project.inverted(forkId),
+                            false,
                             adjacentTracks(project, plan.sites.get(forkId))));
         }
 

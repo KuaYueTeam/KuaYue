@@ -120,7 +120,6 @@ public final class InterlockingProject {
         public final Map<String, CombinationTemplate.DigitalPort> inputs = new LinkedHashMap<>();
         public final Map<String, ExternalBinding> externalBindings = new LinkedHashMap<>();
         public final Map<String, String> names = new LinkedHashMap<>();
-        public final Map<String, String> normal = new LinkedHashMap<>();
         public final Map<String, Integer> frog = new LinkedHashMap<>();
         public final Map<String, Group> groups = new LinkedHashMap<>();
         public final Map<String, Member> definitions = new LinkedHashMap<>();
@@ -160,7 +159,6 @@ public final class InterlockingProject {
             e.inputs.putAll(inputs);
             e.externalBindings.putAll(externalBindings);
             e.names.putAll(names);
-            e.normal.putAll(normal);
             e.frog.putAll(frog);
             groups.forEach(
                     (k, v) ->
@@ -225,8 +223,6 @@ public final class InterlockingProject {
                 edits.draft == null
                         ? InterlockingPlan.build(sheets, managed)
                         : new InterlockingPlan();
-        if (available.size() > sheets.size())
-            edits.normal.keySet().removeIf(k -> !plan.arms.containsKey(k));
         combinations = new CombinationModel(this);
         bus = new BusModel(this);
         normalize();
@@ -759,11 +755,6 @@ public final class InterlockingProject {
                 item == null ? "失效 " + id.substring(0, Math.min(6, id.length())) : item.title());
     }
 
-    public boolean inverted(String drive) {
-        return plan.machineSlots.containsKey(drive)
-                && !plan.arms.get(drive).getFirst().equals(normal(drive));
-    }
-
     public int provedExit(String site, java.util.function.BiPredicate<String, String> on) {
         var fork = plan.measured.get(site);
         if (fork == null || fork.exits().isEmpty()) return -1;
@@ -774,7 +765,7 @@ public final class InterlockingProject {
             String d = drives.get(i);
             boolean n = on.test(d, "定位表示"), r = on.test(d, "反位表示");
             if (n == r || !on.test(d, "反馈有效") || on.test(d, "失表示") || on.test(d, "转换中")) return -1;
-            boolean towardRight = (i < fork.normal()) != (r != inverted(d));
+            boolean towardRight = (i < fork.normal()) != r;
             if (towardRight) {
                 if (exit != i) return -1;
                 exit++;
@@ -790,9 +781,12 @@ public final class InterlockingProject {
         return "通向" + fork.outlet(right ? slot + 1 : slot);
     }
 
+    /** Derived normal arm of forks without survey data; rebuilt with the station topology. */
+    final Map<String, String> straightNormal = new HashMap<>();
+
     public String normal(String id) {
         var arms = plan.arms.get(id);
-        return edits.normal.getOrDefault(id, arms.isEmpty() ? "" : arms.getFirst());
+        return straightNormal.getOrDefault(id, arms.isEmpty() ? "" : arms.getFirst());
     }
 
     public String describe(String id) {
@@ -1225,9 +1219,6 @@ public final class InterlockingProject {
                     if (!eligible(g.getKey()).contains(id))
                         errors.add(name(g.getKey()) + " 成员失效 " + name(id));
             }
-        for (var k : edits.normal.keySet())
-            if (!plan.arms.getOrDefault(k, List.of()).contains(edits.normal.get(k)))
-                errors.add("定位支路失效 " + name(k));
         for (var e : station.ends.values()) {
             if (!station.manages(e.area())) continue;
             var axleIssue = station.axleProblem(e.gate());

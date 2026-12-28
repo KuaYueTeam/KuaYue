@@ -104,6 +104,12 @@ public final class PointMachine {
         hand = 0;
     }
 
+    /** Re-label a seated machine after the logical normal exit changed; the blade does not move. */
+    void reseat(boolean reverse) {
+        stroke = reverse ? END : 0;
+        reversing = reverse;
+    }
+
     public void repair() {
         if (damaged() && crank) phase = Phase.STOPPED;
     }

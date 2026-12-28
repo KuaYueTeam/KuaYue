@@ -329,7 +329,7 @@ class RelayExchangeTest {
         var sourceEdits = RailwayNbt.read(editsBytes);
         sourceEdits.putInt("SchemaVersion", 3);
         assertThrows(IllegalArgumentException.class, () -> AuthoringCodec.edits(RailwayNbt.write(sourceEdits)));
-        sourceEdits.putInt("SchemaVersion", 6);
+        sourceEdits.putInt("SchemaVersion", AuthoringCodec.EDITS_VERSION);
         sourceEdits.getCompound("Data").remove("externalBindings");
         var missingBindings = assertThrows(
                 IllegalArgumentException.class,

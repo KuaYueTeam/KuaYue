@@ -150,8 +150,7 @@ final class TrialField {
         commands.forEach(
                 (id, command) -> {
                     if (manual(id)) return;
-                    boolean flip = p.inverted(id);
-                    motors.get(id).contacts(flip)
+                                        motors.get(id).contacts(false)
                             .feedback((pin, v) -> trial.observe(id, pin, Value.of(v)));
                 });
         lamps.forEach(

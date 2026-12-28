@@ -69,7 +69,7 @@ final class TrackDrawing extends DraftSurface {
             sheet(project().sheets.getFirst().id().toString());
         super.choose(next);
     }
-    private boolean branchMode(){return tool==NORMAL||tool==GUARD||tool==FOLLOW;}
+    private boolean branchMode(){return tool==GUARD||tool==FOLLOW;}
     private Pt tip(Branch branch){
         var start=screen(markers.get(branch.point()));
         var end=screen(tips.get(branch));
@@ -79,7 +79,7 @@ final class TrackDrawing extends DraftSurface {
     private boolean relevant(String id){
         var kind=plan.devices.get(id).kind();
         return switch(tool){
-            case PAIR,NORMAL,FOLLOW,GUARD -> kind==Kind.POINTS;
+            case PAIR,FOLLOW,GUARD -> kind==Kind.POINTS;
             case SIGNAL -> kind==Kind.SIGNAL;
             case ROUTE -> routes.starts.contains(id)||routes.ends.contains(id)||kind==Kind.SIGNAL;
             case BLOCK -> project().station.ends.containsKey(id);
@@ -151,7 +151,7 @@ final class TrackDrawing extends DraftSurface {
                 var end=tip(b);
                 boolean normal=b.arm().equals(p.normal(b.point()));
                 Boolean reverse=r==null?null:(tool==GUARD?r.guards():r.followers()).get(b.point());
-                boolean on=tool==NORMAL?normal:reverse!=null&&reverse!=normal;
+                boolean on=reverse!=null&&reverse!=normal;
                 int c=on?(tool==FOLLOW?BLUE:GOLD):RAIL;
                 line(start,end,on?4:2,c);
                 dot(end,on?3:2,c);
@@ -217,7 +217,7 @@ final class TrackDrawing extends DraftSurface {
             for(var b:tips.keySet())if(tip(b).dist(pos)<7){
                 branch(b.point(),b.arm());return;
             }
-            if(tool!=NORMAL && plan.ways.containsKey(selected) && !id.isBlank()){
+            if(plan.ways.containsKey(selected) && !id.isBlank()){
                 String route=selected;
                 ui.choose("要求岔位",List.of("定位","反位","解除"),s->s,s->flank(route,id,s.equals("解除")?null:s.equals("反位")));
                 return;
@@ -250,8 +250,7 @@ final class TrackDrawing extends DraftSurface {
                 ()->ui.edit(p->p.bus.pair(id,"")));
     }
     private void branch(String id,String arm){
-        if(tool==NORMAL)ui.edit(p->DesignOperations.setNormal(p,id,arm),()->pickObject(id));
-        else flank(selected,id,!arm.equals(project().normal(id)));
+        flank(selected,id,!arm.equals(project().normal(id)));
     }
     private void flank(String route,String id,Boolean reverse){
         var role=tool==GUARD?DesignOperations.RoutePoints.GUARDS:DesignOperations.RoutePoints.FOLLOWERS;
@@ -332,8 +331,6 @@ final class TrackDrawing extends DraftSurface {
             if(d.kind()!=kind||tool==BLOCK&&!p.station.ends.containsKey(d.id()))continue;
             var r=out.bar();
             out.cell(r,p.name(d.id()),d.id().equals(selected),()->{pickObject(d.id());focusSelection();});
-            if(kind==Kind.POINTS)for(String arm:plan.arms.get(d.id()))
-                out.cell(r,armName(d.id(),arm),p.normal(d.id()).equals(arm),()->ui.edit(q->DesignOperations.setNormal(q,d.id(),arm)));
             if(tool==BLOCK)out.cell(r,p.station.profile(d.id()).components(),false,()->pickObject(d.id()));
         }
     }
@@ -379,7 +376,6 @@ final class TrackDrawing extends DraftSurface {
             p.conflicts(id).forEach((k,v)->out.add(p.name(k)+"  "+String.join("、",v),()->pickObject(k)));
         }
         if(plan.arms.containsKey(id)){
-            for(var a:plan.arms.get(id))out.add(armName(id,a),p.normal(id).equals(a),()->ui.edit(q->DesignOperations.setNormal(q,id,a)));
             if(p.edits.paired.containsKey(id))out.add("解除双动  "+p.name(p.edits.paired.get(id)),()->unpair(id));
         }
         if(p.station.ends.containsKey(id))new BlockProperties(ui,id).show(out);

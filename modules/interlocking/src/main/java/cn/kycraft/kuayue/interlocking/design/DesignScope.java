@@ -68,7 +68,6 @@ final class DesignScope {
         move(from.inputs, to.inputs, page);
         move(from.externalBindings, to.externalBindings, page);
         move(from.names, to.names, member);
-        move(from.normal, to.normal, member);
         move(from.frog, to.frog, member);
         move(from.groups, to.groups, member);
         move(from.definitions, to.definitions, page);

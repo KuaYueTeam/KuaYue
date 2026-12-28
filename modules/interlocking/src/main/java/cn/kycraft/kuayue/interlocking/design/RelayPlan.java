@@ -308,7 +308,7 @@ public final class RelayPlan {
                                     p.plan.jointEnds(id),
                                     p.plan.jointLocations.get(id),
                                     p.plan.machineSlots.getOrDefault(id, 0),
-                                    p.inverted(id),
+                                    false,
                                     p.station.ends.containsKey(id) ? p.station.profile(id) : null));
                     schemas.put(id, p.schema(id));
                     recipients.put(id, List.copyOf(p.codeRecipients(id)));

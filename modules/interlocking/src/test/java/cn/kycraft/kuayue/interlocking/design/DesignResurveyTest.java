@@ -166,20 +166,6 @@ class DesignResurveyTest {
         assertEquals(CircuitAttributes.Form.DEFAULT,CircuitAttributes.value(done,input).form());
     }
 
-    @Test void aLostNormalArmPointsToTheTurnoutRatherThanAnUnrelatedSignal() {
-        var p = reopen(original);
-        String turnout = p.station.flanks.forks.keySet().iterator().next();
-        String arm = p.normal(turnout);
-        p.edits.normal.put(turnout,"removed-rail");
-        p.normalize();
-        var issue = analyze(p).steps.getFirst();
-        assertEquals(turnout,issue.target());
-        assertTrue(issue.text().contains("原定位支路失效"),issue.text());
-        DesignOperations.setNormal(p,turnout,arm);
-        p.normalize();
-        assertTrue(analyze(p).steps.isEmpty());
-    }
-
     @Test void thirdExitOnEitherSideIsNotAStandardTurnout() throws Exception {
         var two = fork(paper,false,false);
         var previous = generated(two);

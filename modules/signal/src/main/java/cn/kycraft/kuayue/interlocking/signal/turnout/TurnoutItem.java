@@ -69,6 +69,10 @@ public final class TurnoutItem extends BlockItem {
             return new Selection(f.site(), f.axis(), slot, f.count(), f.normal(), tips, new long[0]);
         }
 
+        Selection withNormal(int exit) {
+            return new Selection(site, axis, slot, count, exit, tips, sites);
+        }
+
         void write(CompoundTag t) {
             var d = new DimensionPalette();
             t.put("Fork", site.write(d));
