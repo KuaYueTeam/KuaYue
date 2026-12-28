@@ -41,6 +41,35 @@ class WirePairsTest {
     }
 
     @Test
+    void steelCanBeEitherMemberOfADropperPair() {
+        var steel = OverheadLineWireKind.STEEL_STRING;
+        for (var topKind : List.of(OVERHEAD_LINE_WIRE, steel)) {
+            for (var bottomKind : List.of(ELECTRONIC_WIRE, steel)) {
+                var top = installed(endpoint(P1, MESSENGER_LEFT), endpoint(P2, MESSENGER_LEFT), topKind);
+                var bottom = installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_LEFT), bottomKind);
+                assertEquals(Map.of(top, bottom), match(top, bottom));
+            }
+        }
+    }
+
+    @Test
+    void steelAndElectricShareExclusiveSlotsInBothDirections() {
+        var first = endpoint(P1, OverheadLineAnchors.ELECTRONIC_BONE);
+        var second = endpoint(P1, OverheadLineAnchors.ELECTRONIC_SECOND_BONE);
+        var steel = OverheadLineWireKind.STEEL_STRING;
+        for (var kind : List.of(steel, ELECTRONIC_WIRE)) {
+            var other = kind == steel ? ELECTRONIC_WIRE : steel;
+            var existing = List.of(installed(first, endpoint(P2, CONTACT_BONE), kind));
+            var index = new WireConnectionRules.Index(existing);
+            assertFalse(WireConnectionRules.canAcceptAnchor(index, first, other, 8, true));
+            assertTrue(WireConnectionRules.canAcceptAnchor(index, first, other, 8, false));
+            assertEquals(second, OverheadLineAnchors.retainOrAvailable(first, List.of(first, second), other, index, true));
+            var next = installed(first, endpoint(P2, MESSENGER_BONE), other);
+            assertEquals("FROM_FULL", WireConnectionRules.checkAdd(index, next, 8, 8, true, false).name());
+        }
+    }
+
+    @Test
     void compositeArmContactSpansAreRecognizedAsContactWires() {
         var left = installed(endpoint(P1, CONTACT_LEFT), endpoint(P2, CONTACT_LEFT), ELECTRONIC_WIRE);
         var right = installed(endpoint(P1, CONTACT_RIGHT), endpoint(P2, CONTACT_RIGHT), ELECTRONIC_WIRE);

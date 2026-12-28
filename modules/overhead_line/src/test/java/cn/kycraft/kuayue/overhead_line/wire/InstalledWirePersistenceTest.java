@@ -26,10 +26,35 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class InstalledWirePersistenceTest {
     @Test
+    void steelStringUsesSteelRopePresetAndExistingSpansMigrate() {
+        var steel = OverheadLineMaterial.STEEL_WIRE;
+        assertEquals(0.093, steel.linearDensity(), 1.0e-12);
+        assertEquals(9.33e5, steel.axialStiffness(), 1.0);
+        assertEquals(1.6, steel.damping(), 1.0e-12);
+        assertEquals(steel, STEEL_STRING.primaryMaterial());
+
+        var saved = installedWireSave(5);
+        var entry = saved.getList("connections", Tag.TAG_COMPOUND).getCompound(0);
+        entry.putString("wire", "steel_string");
+        entry.putString("material", OverheadLineMaterial.MESSENGER.id());
+        entry.putDouble("wire_dia", WireDiameter.DEFAULT);
+        entry.put("refund_stack", new CompoundTag());
+        var loaded = OverheadLineSavedData.load(saved, null).connections(Level.OVERWORLD).findFirst().orElseThrow();
+        assertEquals(steel, loaded.material());
+
+        var migrated = OverheadLineSavedData.load(
+                OverheadLineSavedData.load(saved, null).save(new CompoundTag(), null), null)
+                .connections(Level.OVERWORLD).findFirst().orElseThrow();
+        assertEquals(steel, migrated.material());
+    }
+
+    @Test
     void bSpansUseOnlyContactInEitherDirectionAndSurviveReload() {
         var a = new Resolved(new Vec3(0, 3, 0), Vec3.ZERO, 8);
         var other = new Resolved(new Vec3(21, 3, 0), new Vec3(21, 0, 0), 8);
         var b = Resolved.contactOnly(other.contact(), 8);
+        assertEquals(OverheadLineMaterial.STEEL_WIRE,
+                Span.between(a, b).material(OverheadLineMaterial.STEEL_WIRE));
         var old = Span.between(a, other).install(OverheadLineMaterial.MESSENGER);
         assertTrue(old.contactLength() > 0);
         assertFalse(old.droppers().isEmpty());

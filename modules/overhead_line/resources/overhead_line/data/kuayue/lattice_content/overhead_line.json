@@ -3,12 +3,16 @@
     {
       "id": "kuayue:weathering_resistant_steel_board",
       "type": "overhead_material",
-      "properties": { "tab": "kuayue:power_grid" }
+      "properties": {
+        "tab": "kuayue:power_grid"
+      }
     },
     {
       "id": "kuayue:weathering_resistant_steel_pole",
       "type": "overhead_material",
-      "properties": { "tab": "kuayue:power_grid" }
+      "properties": {
+        "tab": "kuayue:power_grid"
+      }
     },
     {
       "id": "kuayue:overhead_line_wire",
@@ -29,6 +33,37 @@
       "params": {
         "wire_dia": 0.05
       }
+    },
+    {
+      "id": "kuayue:weathering_resistant_steel_ingot",
+      "type": "overhead_material",
+      "properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:weathering_resistant_steel_nugget",
+      "type": "overhead_material",
+      "properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:weathering_resistant_steel_dust",
+      "type": "overhead_material",
+      "properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
+      "id": "kuayue:steel_string",
+      "type": "steel_string",
+      "properties": {
+        "tab": "kuayue:power_grid"
+      },
+      "params": {
+        "wire_dia": 0.05
+      }
     }
   ],
   "blocks": [
@@ -36,7 +71,10 @@
       "id": "kuayue:overhead_line_support_a1",
       "type": "support",
       "properties": {
-        "strength": [2.0, 3.0],
+        "strength": [
+          2.0,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -44,8 +82,18 @@
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_a1.bbmodel",
         "model_yaw": 0,
         "model_yaw_step": 45,
-        "model_offset": [0, 0, 0],
-        "connection_points": [[0,0,-1]],
+        "model_offset": [
+          0,
+          0,
+          0
+        ],
+        "connection_points": [
+          [
+            0,
+            0,
+            -1
+          ]
+        ],
         "connection_max": 8
       },
       "item_properties": {
@@ -56,7 +104,10 @@
       "id": "kuayue:overhead_line_support_a2",
       "type": "support",
       "properties": {
-        "strength": [2.0, 3.0],
+        "strength": [
+          2.0,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -64,8 +115,18 @@
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_a2.bbmodel",
         "model_yaw": 0,
         "model_yaw_step": 45,
-        "model_offset": [0, 0, 0],
-        "connection_points": [[0,0,-1]],
+        "model_offset": [
+          0,
+          0,
+          0
+        ],
+        "connection_points": [
+          [
+            0,
+            0,
+            -1
+          ]
+        ],
         "connection_max": 8
       },
       "item_properties": {
@@ -76,7 +137,10 @@
       "id": "kuayue:overhead_line_support_c",
       "type": "support",
       "properties": {
-        "strength": [2.0, 3.0],
+        "strength": [
+          2.0,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -84,8 +148,18 @@
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_a2.bbmodel",
         "model_yaw": 0,
         "model_yaw_step": 45,
-        "model_offset": [0, 0, 0],
-        "connection_points": [[0,0,-1]],
+        "model_offset": [
+          0,
+          0,
+          0
+        ],
+        "connection_points": [
+          [
+            0,
+            0,
+            -1
+          ]
+        ],
         "connection_max": 8,
         "electronic_wire_slots": 2
       },
@@ -97,7 +171,10 @@
       "id": "kuayue:overhead_line_support_c2",
       "type": "support",
       "properties": {
-        "strength": [2.0, 3.0],
+        "strength": [
+          2.0,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -105,8 +182,18 @@
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_a1.bbmodel",
         "model_yaw": 0,
         "model_yaw_step": 45,
-        "model_offset": [0, 0, 0],
-        "connection_points": [[0,0,-1]],
+        "model_offset": [
+          0,
+          0,
+          0
+        ],
+        "connection_points": [
+          [
+            0,
+            0,
+            -1
+          ]
+        ],
         "connection_max": 8,
         "electronic_wire_slots": 2
       },
@@ -118,7 +205,10 @@
       "id": "kuayue:overhead_line_support_b",
       "type": "support",
       "properties": {
-        "strength": [2.0, 3.0],
+        "strength": [
+          2.0,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -126,8 +216,18 @@
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_b1.bbmodel",
         "model_yaw": 0,
         "model_yaw_step": 45,
-        "model_offset": [0, 0, 0],
-        "connection_points": [[0,0,-1]],
+        "model_offset": [
+          0,
+          0,
+          0
+        ],
+        "connection_points": [
+          [
+            0,
+            0,
+            -1
+          ]
+        ],
         "connection_max": 8
       },
       "item_properties": {
@@ -138,7 +238,10 @@
       "id": "kuayue:overhead_line_support_b2",
       "type": "support",
       "properties": {
-        "strength": [2.0, 3.0],
+        "strength": [
+          2.0,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -146,8 +249,18 @@
         "item_model": "kuayue:models/block/overhead_line/overhead_line_support_b2.bbmodel",
         "model_yaw": 0,
         "model_yaw_step": 45,
-        "model_offset": [0, 0, 0],
-        "connection_points": [[0,0,-1]],
+        "model_offset": [
+          0,
+          0,
+          0
+        ],
+        "connection_points": [
+          [
+            0,
+            0,
+            -1
+          ]
+        ],
         "connection_max": 8
       },
       "item_properties": {
@@ -158,21 +271,56 @@
       "id": "kuayue:overhead_line_insulator_a",
       "type": "support",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
         "model": "kuayue:models/block/overhead_line/overhead_line_insulator_a.geo.json",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_a.geo.json",
         "model_boxes": [
-          [-0.125, 0, -0.125, 0.125, 0.125, 0.125],
-          [-0.09375, 0.125, -0.09375, 0.09375, 0.5, 0.09375],
-          [-0.125, 0.5, -0.125, 0.125, 0.625, 0.125],
-          [-0.046875, 0.625, -0.046875, 0.046875, 0.6875, 0.046875]
+          [
+            -0.125,
+            0,
+            -0.125,
+            0.125,
+            0.125,
+            0.125
+          ],
+          [
+            -0.09375,
+            0.125,
+            -0.09375,
+            0.09375,
+            0.5,
+            0.09375
+          ],
+          [
+            -0.125,
+            0.5,
+            -0.125,
+            0.125,
+            0.625,
+            0.125
+          ],
+          [
+            -0.046875,
+            0.625,
+            -0.046875,
+            0.046875,
+            0.6875,
+            0.046875
+          ]
         ],
         "electronic_wire_slots": 2,
         "model_yaw": 0,
-        "model_offset": [0.5, -0.5, 0],
+        "model_offset": [
+          0.5,
+          -0.5,
+          0
+        ],
         "shape": "small",
         "connection_max": 2
       },
@@ -184,15 +332,29 @@
       "id": "kuayue:overhead_line_insulator_a_wall",
       "type": "support",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
         "model": "kuayue:models/block/overhead_line/overhead_line_insulator_a_wall.geo.json",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_a_wall.geo.json",
-        "model_bounds": [-0.625, 0.21875, -0.125, 0.5, 1.34375, 0.125],
+        "model_bounds": [
+          -0.625,
+          0.21875,
+          -0.125,
+          0.5,
+          1.34375,
+          0.125
+        ],
         "model_yaw": 180,
-        "model_offset": [0.5, -0.5, 0],
+        "model_offset": [
+          0.5,
+          -0.5,
+          0
+        ],
         "shape": "small",
         "connection_max": 8
       },
@@ -204,16 +366,30 @@
       "id": "kuayue:overhead_line_insulator_b",
       "type": "support",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
         "model": "kuayue:models/block/overhead_line/overhead_line_insulator_b.geo.json",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_b.geo.json",
-        "model_bounds": [-0.125, 0.0625, -0.3125, 0.125, 1.129101037979126, 0.3125],
+        "model_bounds": [
+          -0.125,
+          0.0625,
+          -0.3125,
+          0.125,
+          1.129101037979126,
+          0.3125
+        ],
         "electronic_wire_slots": 2,
         "model_yaw": 0,
-        "model_offset": [0.5, -0.5, 0],
+        "model_offset": [
+          0.5,
+          -0.5,
+          0
+        ],
         "shape": "small",
         "connection_max": 2
       },
@@ -225,15 +401,29 @@
       "id": "kuayue:overhead_line_insulator_bracket",
       "type": "support",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
         "model": "kuayue:models/block/overhead_line/overhead_line_insulator_bracket.geo.json",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_bracket.geo.json",
-        "model_bounds": [-0.625, 0.1875, -0.0625, 0.5, 0.75, 0.0625],
+        "model_bounds": [
+          -0.625,
+          0.1875,
+          -0.0625,
+          0.5,
+          0.75,
+          0.0625
+        ],
         "model_yaw": 180,
-        "model_offset": [0.5, -0.5, 0],
+        "model_offset": [
+          0.5,
+          -0.5,
+          0
+        ],
         "shape": "small",
         "connection_max": 0
       },
@@ -245,15 +435,29 @@
       "id": "kuayue:overhead_line_insulator_b_wall",
       "type": "support",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
         "model": "kuayue:models/block/overhead_line/overhead_line_insulator_b_wall.geo.json",
         "item_model": "kuayue:models/block/overhead_line/overhead_line_insulator_b_wall.geo.json",
-        "model_bounds": [-0.625, -0.484375, -0.3125, 0.5, 0.75, 0.3125],
+        "model_bounds": [
+          -0.625,
+          -0.484375,
+          -0.3125,
+          0.5,
+          0.75,
+          0.3125
+        ],
         "model_yaw": 180,
-        "model_offset": [0.5, -0.5, 0],
+        "model_offset": [
+          0.5,
+          -0.5,
+          0
+        ],
         "shape": "small",
         "connection_max": 8
       },
@@ -265,7 +469,10 @@
       "id": "kuayue:overhead_truss_double",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -281,7 +488,10 @@
       "id": "kuayue:overhead_truss_double_ad",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -297,7 +507,10 @@
       "id": "kuayue:overhead_truss_single_a",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -313,7 +526,10 @@
       "id": "kuayue:overhead_truss_single_ad",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -329,7 +545,10 @@
       "id": "kuayue:overhead_truss_single_b",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -345,7 +564,10 @@
       "id": "kuayue:overhead_truss_single_c",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -361,7 +583,10 @@
       "id": "kuayue:overhead_truss_concrete",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -378,7 +603,10 @@
       "id": "kuayue:overhead_pillar_concrete_truss_a",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -394,7 +622,10 @@
       "id": "kuayue:overhead_pillar_concrete_truss_b",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -410,7 +641,10 @@
       "id": "kuayue:overhead_triangle_truss_steel",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -426,7 +660,10 @@
       "id": "kuayue:overhead_triangle_truss_steel_ad",
       "type": "overhead_directional",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -442,7 +679,10 @@
       "id": "kuayue:overhead_pillar_concrete",
       "type": "overhead_pillar",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -460,7 +700,10 @@
       "id": "kuayue:overhead_pillar_steel",
       "type": "overhead_pillar",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -477,7 +720,10 @@
       "id": "kuayue:overhead_square_pillar_concrete_punching",
       "type": "overhead_pillar",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -495,7 +741,10 @@
       "id": "kuayue:overhead_square_pillar_steel",
       "type": "overhead_pillar",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -512,7 +761,10 @@
       "id": "kuayue:truss_hanger_single",
       "type": "truss_hanger",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -529,7 +781,10 @@
       "id": "kuayue:truss_hanger_double",
       "type": "truss_hanger",
       "properties": {
-        "strength": [1.5, 3.0],
+        "strength": [
+          1.5,
+          3.0
+        ],
         "no_occlusion": true
       },
       "params": {
@@ -573,72 +828,6 @@
       }
     },
     {
-      "id": "kuayue:fixed_anchor",
-      "type": "support",
-      "properties": {
-        "strength": [
-          2.0,
-          3.0
-        ],
-        "no_occlusion": true
-      },
-      "params": {
-        "model": "kuayue:models/block/overhead_line/fixed_anchor.geo.obj",
-        "model_bounds": [
-          0.4375,
-          -0.125,
-          -0.125,
-          1.219,
-          0.125,
-          0.125
-        ],
-        "model_offset": [
-          0,
-          0,
-          0.5
-        ],
-        "shape": "small",
-        "connection_max": 1,
-        "electronic_wire_slots": 1
-      },
-      "item_properties": {
-        "tab": "kuayue:power_grid"
-      }
-    },
-    {
-      "id": "kuayue:center_anchor",
-      "type": "support",
-      "properties": {
-        "strength": [
-          2.0,
-          3.0
-        ],
-        "no_occlusion": true
-      },
-      "params": {
-        "model": "kuayue:models/block/overhead_line/center_anchor.geo.obj",
-        "model_bounds": [
-          0.15625,
-          -0.125,
-          -0.125,
-          0.844,
-          0.125,
-          0.125
-        ],
-        "model_offset": [
-          0,
-          0,
-          0.5
-        ],
-        "shape": "small",
-        "connection_max": 2,
-        "electronic_wire_slots": 2
-      },
-      "item_properties": {
-        "tab": "kuayue:power_grid"
-      }
-    },
-    {
       "id": "kuayue:overhead_line_end_weight",
       "type": "support",
       "properties": {
@@ -650,7 +839,6 @@
       },
       "params": {
         "model": "kuayue:models/block/overhead_line/end_weight.geo.obj",
-        "item_model": "kuayue:models/block/overhead_line/end_weight_dual.geo.obj",
         "model_boxes": [
           [
             0.4375,

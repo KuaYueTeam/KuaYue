@@ -250,4 +250,26 @@ class WirePlacementPreviewTest {
             WirePreviewNetwork.clearClient();
         }
     }
+    @Test
+    void steelUsesBothTargetsAndSupportCapacity() {
+        var steel = OverheadLineWireKind.STEEL_STRING;
+        var lower = endpoint(P2, CONTACT_BONE);
+        var upper = endpoint(P2, MESSENGER_BONE);
+        for (var start : List.of(CONTACT_BONE, MESSENGER_BONE)) {
+            var first = endpoint(P1, start);
+            for (var target : List.of(lower, upper)) {
+                var ordered = OverheadLineAnchors.orderByEye(List.of(lower, upper),
+                        List.of(resolved(lower).primary(), resolved(upper).primary()), resolved(target).primary());
+                var markers = WirePlacementPreview.markers(request(steel, P2, true, ordered, false,
+                        new WirePlacementPreview.Selection(steel, first), List.of(first), false, List.of()));
+                assertEquals(first, markers.getFirst().endpoint());
+                assertEquals(target, markers.getLast().endpoint());
+                assertEquals(WirePlacementPreview.Color.GREEN, markers.getLast().color());
+            }
+            var existing = installed(first, lower, steel);
+            var next = installed(first, endpoint(P2.east(10), MESSENGER_BONE), steel);
+            assertEquals("ADDED", WireConnectionRules.checkAdd(List.of(existing), next, 2, 2, false, false).name());
+            assertEquals("FROM_FULL", WireConnectionRules.checkAdd(List.of(existing), next, 1, 2, false, false).name());
+        }
+    }
 }

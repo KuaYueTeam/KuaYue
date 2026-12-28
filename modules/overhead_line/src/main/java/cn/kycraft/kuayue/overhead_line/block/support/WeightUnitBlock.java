@@ -7,9 +7,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** A loose weight is one model pixel high, not a full solid block. */
+/** Bounds of the rotated 3.5-pixel base and its raised cap. */
 public final class WeightUnitBlock extends Block {
-    private static final VoxelShape SHAPE = box(5, 0, 5, 11, 1, 11);
+    private static final double RADIUS = 1.75 * Math.sqrt(2);
+    private static final VoxelShape SHAPE = box(8 - RADIUS, 0, 8 - RADIUS, 8 + RADIUS, 1.2, 8 + RADIUS);
     public WeightUnitBlock(Properties properties) {
         super(properties.noOcclusion());
     }

@@ -350,7 +350,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         if (modelShapes != null && EndWeight.MODEL.equals(model.getPath()))
-            return Shapes.or(modelShapes[rotationIndex(state)], WeightCell.shape(level, pos, false));
+            return WeightCell.shape(level, pos, false);
         if (OverheadSupportType.find(state) != null) return Shapes.block();
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         // Full-block supports retain their unit-cube interaction shape.
@@ -363,7 +363,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         if (modelShapes != null && EndWeight.MODEL.equals(model.getPath()))
-            return Shapes.or(modelShapes[rotationIndex(state)], WeightCell.shape(level, pos, true));
+            return WeightCell.shape(level, pos, true);
         if (OverheadSupportType.find(state) != null) return Shapes.block();
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         if (isDiagonal(state) && getTrussShape() != TrussShape.FULL_BLOCK) {
@@ -394,7 +394,8 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
     @Override
     protected RenderShape getRenderShape(BlockState state) {
         // Keep the dynamic renderer while enabling vanilla particles from the empty baked model.
-        if (EndWeight.MODEL.equals(model.getPath())) return RenderShape.ENTITYBLOCK_ANIMATED;
+        if (EndWeight.MODEL.equals(model.getPath()) || OverheadSupportType.find(state) != null)
+            return RenderShape.ENTITYBLOCK_ANIMATED;
         return usesNeoForgeObj() ? RenderShape.MODEL : RenderShape.INVISIBLE;
     }
 

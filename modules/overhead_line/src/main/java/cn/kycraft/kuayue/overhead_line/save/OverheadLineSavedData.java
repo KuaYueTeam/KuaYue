@@ -235,6 +235,7 @@ public final class OverheadLineSavedData extends SavedData {
         ResourceLocation id = switch (kind) {
             case OVERHEAD_LINE_WIRE -> ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "overhead_line_wire");
             case ELECTRONIC_WIRE -> ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "electronic_wire");
+            case STEEL_STRING -> ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "steel_string");
         };
         var item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
         if (item == null) {
@@ -267,6 +268,11 @@ public final class OverheadLineSavedData extends SavedData {
         if (!installed) return new OverheadLineConnection(from, to, kind);
 
         var material = OverheadLineMaterial.byId(entry.getString("material"));
+        // Existing steel_string installations used the messenger preset. Migrate them to the
+        // shared steel-rope preset so saved spans agree with newly placed steel string and droppers.
+        if (kind == OverheadLineWireKind.STEEL_STRING) {
+            material = OverheadLineMaterial.STEEL_WIRE;
+        }
         requireType(entry, "straight", Tag.TAG_BYTE);
         double wireDia = WireDiameter.DEFAULT;
         if (version >= WIRE_DIA_VERSION) {

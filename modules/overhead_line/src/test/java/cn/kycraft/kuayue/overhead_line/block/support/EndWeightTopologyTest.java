@@ -31,6 +31,25 @@ class EndWeightTopologyTest {
     private static final String CONTACT_LEFT = OverheadSupportType.armBone(CONTACT_BONE, 0);
     private static final String CONTACT_RIGHT = OverheadSupportType.armBone(CONTACT_BONE, 1);
 
+    @Test
+    void ropesFollowTraysAcrossConnectionAndLoadChanges() {
+        for (int mask = 0; mask < 16; mask++) {
+            EndWeight weight = new EndWeight();
+            for (int i = 0; i < 2; i++) {
+                weight.groups[i].connected = (mask & (1 << i)) != 0;
+                weight.groups[i].count = (mask >> (2 + i)) & 1;
+            }
+            var parts = weight.layers(new org.joml.Matrix4f(), Double.NaN).stream()
+                    .map(layer -> layer.model().getPath())
+                    .map(path -> path.substring(path.lastIndexOf('/') + 1)).toList();
+            boolean single = (mask & 3) == 1;
+            assertEquals(parts.contains("left.bbmodel"), parts.contains(single ? "rope_s.geo.json" : "rope_c.geo.json"));
+            assertEquals(parts.contains("right.bbmodel"), parts.contains("rope_m.geo.json"));
+            assertEquals(parts.stream().filter(name -> name.equals("left.bbmodel") || name.equals("right.bbmodel")).count(),
+                    parts.stream().filter(name -> name.startsWith("rope_")).count(), "mask=" + mask);
+        }
+    }
+
     private static OverheadLineEndpoint endpoint(BlockPos pos, String bone) {
         return new OverheadLineEndpoint(Level.OVERWORLD, pos, bone, null);
     }

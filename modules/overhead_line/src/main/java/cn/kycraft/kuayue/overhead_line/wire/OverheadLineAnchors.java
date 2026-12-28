@@ -35,6 +35,7 @@ public final class OverheadLineAnchors {
     public static OverheadLineEndpoint forInstallation(Level level, BlockPos pos, OverheadLineWireKind kind) {
         return switch (kind) {
             case OVERHEAD_LINE_WIRE -> new OverheadLineEndpoint(level.dimension(), pos, MESSENGER_BONE, null);
+            case STEEL_STRING -> new OverheadLineEndpoint(level.dimension(), pos, CONTACT_BONE, null);
             case ELECTRONIC_WIRE -> new OverheadLineEndpoint(level.dimension(), pos, ELECTRONIC_BONE, null);
         };
     }
@@ -78,6 +79,22 @@ public final class OverheadLineAnchors {
         if (type != null && type.isComposite()) return compositeCandidates(level, state, pos, kind, eye);
         var candidates = new ArrayList<OverheadLineEndpoint>(2);
         var first = forInstallation(level, pos, kind);
+        if (kind == OverheadLineWireKind.STEEL_STRING) {
+            var points = new ArrayList<Vec3>(4);
+            boolean dual = exclusiveElectronicSlots(state);
+            // Prefer the electric slot name on dual-slot models and the contact name on supports.
+            var bones = dual ? List.of(ELECTRONIC_BONE, ELECTRONIC_SECOND_BONE, CONTACT_BONE, MESSENGER_BONE)
+                    : List.of(CONTACT_BONE, MESSENGER_BONE, ELECTRONIC_BONE);
+            for (var bone : bones) {
+                var endpoint = new OverheadLineEndpoint(level.dimension(), pos, bone, null);
+                var resolved = resolve(level, state, endpoint, kind);
+                if (resolved == null) continue;
+                if (points.stream().anyMatch(point -> point.distanceToSqr(resolved.primary()) < 1.0e-8)) continue;
+                candidates.add(endpoint);
+                points.add(resolved.primary());
+            }
+            return orderByEye(candidates, points, eye);
+        }
         if (kind == OverheadLineWireKind.ELECTRONIC_WIRE && !exclusiveElectronicSlots(state)) {
             var contact = new OverheadLineEndpoint(level.dimension(), pos, CONTACT_BONE, null);
             if (resolve(level, state, contact, kind) != null) return List.of(contact);
@@ -98,7 +115,13 @@ public final class OverheadLineAnchors {
     /** The ordered C/C2 hanger endpoints for the held wire kind before visual ordering. */
     static List<OverheadLineEndpoint> armCandidates(BlockPos pos, ResourceKey<Level> dimension,
                                                     OverheadLineWireKind kind, int armCount) {
-        String base = kind == OverheadLineWireKind.OVERHEAD_LINE_WIRE ? MESSENGER_BONE : CONTACT_BONE;
+        String base = kind == OverheadLineWireKind.OVERHEAD_LINE_WIRE ? MESSENGER_BONE
+                : kind == OverheadLineWireKind.STEEL_STRING ? MESSENGER_BONE : CONTACT_BONE;
+        return armCandidates(pos, dimension, armCount, base);
+    }
+
+    private static List<OverheadLineEndpoint> armCandidates(BlockPos pos, ResourceKey<Level> dimension,
+                                                             int armCount, String base) {
         var candidates = new ArrayList<OverheadLineEndpoint>(armCount);
         for (int arm = 0; arm < armCount; arm++) {
             candidates.add(new OverheadLineEndpoint(dimension, pos, OverheadSupportType.armBone(base, arm), null));
@@ -112,11 +135,16 @@ public final class OverheadLineAnchors {
         if (type == null || !type.isComposite()) return List.of();
         var candidates = new ArrayList<OverheadLineEndpoint>(type.armCount());
         var points = new ArrayList<Vec3>(type.armCount());
-        for (var endpoint : armCandidates(pos, level.dimension(), kind, type.armCount())) {
-            var resolved = resolve(level, state, endpoint, kind);
-            if (resolved == null) continue;
-            candidates.add(endpoint);
-            points.add(resolved.primary());
+        var bases = kind == OverheadLineWireKind.STEEL_STRING
+                ? List.of(CONTACT_BONE, MESSENGER_BONE)
+                : List.of(kind == OverheadLineWireKind.OVERHEAD_LINE_WIRE ? MESSENGER_BONE : CONTACT_BONE);
+        for (var base : bases) {
+            for (var endpoint : armCandidates(pos, level.dimension(), type.armCount(), base)) {
+                var resolved = resolve(level, state, endpoint, kind);
+                if (resolved == null) continue;
+                candidates.add(endpoint);
+                points.add(resolved.primary());
+            }
         }
         return orderByEye(candidates, points, eye);
     }
@@ -321,14 +349,7 @@ public final class OverheadLineAnchors {
 
     private static boolean contactOnly(BlockState state, OverheadLineEndpoint endpoint) {
         var type = OverheadSupportType.find(state);
-        if (endpoint.contactBone() == null) return false;
-        if (type != null) return !type.supportsMessenger();
-        if (!(state.getBlock() instanceof ModelledOverheadSupportBlock support)) return false;
-        return switch (support.model().getPath()) {
-            case "models/block/overhead_line/fixed_anchor.geo.obj",
-                 "models/block/overhead_line/center_anchor.geo.obj" -> true;
-            default -> false;
-        };
+        return endpoint.contactBone() != null && type != null && !type.supportsMessenger();
     }
 
     public record Resolved(Vec3 primary, @Nullable Vec3 contact, int connectionMax, boolean contactOnly) {
@@ -352,7 +373,8 @@ public final class OverheadLineAnchors {
         }
 
         public OverheadLineMaterial material(OverheadLineMaterial original) {
-            return contactOnly ? OverheadLineMaterial.CONTACT : original;
+            return contactOnly && original != OverheadLineMaterial.STEEL_WIRE
+                    ? OverheadLineMaterial.CONTACT : original;
         }
 
         public WireSpanSimulation.Installation install(OverheadLineMaterial original) {

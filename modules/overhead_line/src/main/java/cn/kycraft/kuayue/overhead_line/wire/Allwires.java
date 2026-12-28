@@ -60,7 +60,7 @@ public abstract class Allwires extends Item {
 
         if (level instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player) {
             var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind,
-                    player.getEyePosition());
+                    kind == OverheadLineWireKind.STEEL_STRING ? context.getClickLocation() : player.getEyePosition());
             if (candidates.isEmpty()) {
                 showMessage(player, "missing_anchor");
                 return InteractionResult.FAIL;
@@ -84,7 +84,7 @@ public abstract class Allwires extends Item {
         if (first == null || !first.dimension().equals(current.dimension())) {
             // First click selects the same physical slot the preview highlights: nearest available,
             // falling back to the first candidate only when every slot is already occupied.
-            boolean exclusive = kind == OverheadLineWireKind.ELECTRONIC_WIRE
+            boolean exclusive = kind.usesElectronicSlots()
                     && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos());
             current = OverheadLineAnchors.retainOrAvailable(null, candidates, kind, data, exclusive);
             WireSelectionService.select(player, kind, current);
@@ -110,13 +110,8 @@ public abstract class Allwires extends Item {
             showMessage(player, "first_invalid");
             return;
         }
-        var currentCandidates = OverheadLineAnchors.installationCandidates(level, current.blockPos(), kind,
-                player.getEyePosition());
-        if (currentCandidates.isEmpty()) {
-            showMessage(player, "missing_anchor");
-            return;
-        }
-        boolean electronic = kind == OverheadLineWireKind.ELECTRONIC_WIRE;
+        var currentCandidates = candidates;
+        boolean electronic = kind.usesElectronicSlots();
         boolean firstExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, first.blockPos());
         boolean currentExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos());
         // Keep the hanger chosen by the first click on a composite support while that exact arm

@@ -7,6 +7,12 @@ plugins {
 apply from: rootProject.file('gradle/feature-module.gradle')
 useGenerator(project)
 
+tasks.register('runClient') {
+    group = 'mod development'
+    description = 'Launch the full development client with overhead_line.'
+    dependsOn ':distribution:runClient'
+}
+
 base {
     archivesName = "${mod_id}-${project.name}"
 }

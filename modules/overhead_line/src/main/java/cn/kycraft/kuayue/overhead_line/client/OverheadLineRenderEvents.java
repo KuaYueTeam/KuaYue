@@ -268,7 +268,7 @@ public final class OverheadLineRenderEvents {
             curves = new ArrayList<>();
             for (var segment : WireDroppers.segments(top, bottom)) {
                 curves.add(WireMeshGenerator.generate(List.of(segment.from(), segment.to()),
-                        OverheadLineMaterial.DROPPER.color(), diameter));
+                        OverheadLineMaterial.STEEL_WIRE.color(), diameter));
             }
             lastUpper = a;
             lastLower = b;
@@ -312,7 +312,7 @@ public final class OverheadLineRenderEvents {
                         var droppers = plan.installation().droppers();
                         for (int i = 0; i < geometry.droppers().size(); i++) {
                             meshes.add(WireMeshGenerator.generate(dropperPath(geometry.droppers().get(i), droppers.get(i)),
-                                    OverheadLineMaterial.DROPPER.color(), wireDia));
+                                    OverheadLineMaterial.STEEL_WIRE.color(), wireDia));
                         }
                     } else {
                         meshes.add(WireMeshGenerator.generate(geometry.primary(), cable.material().color(), wireDia));

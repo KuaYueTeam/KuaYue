@@ -1,6 +1,8 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
+import cn.kycraft.kuayue.overhead_line.block.support.EndWeight;
+import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelLayer;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportType;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportAdjustment;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadSupportPose;
@@ -56,13 +58,30 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
             fallback(stack, poses, buffers, light, overlay);
             return;
         }
+        if (EndWeight.MODEL.equals(block.model().getPath())) {
+            for (var layer : END_WEIGHT_LAYERS) {
+                if (!staticItem(layer.model()).mount()) {
+                    fallback(stack, poses, buffers, light, overlay);
+                    return;
+                }
+            }
+            for (var layer : END_WEIGHT_LAYERS) {
+                poses.pushPose();
+                try {
+                    poses.mulPose(layer.transform());
+                    renderInstance(staticItem(layer.model()).instance(), poses, buffers, light, overlay);
+                } finally {
+                    poses.popPose();
+                }
+            }
+            return;
+        }
         if (type != null && type.isComposite()) {
             renderCompositeItem(type, poses, buffers, light, overlay);
             return;
         }
         var handle = type == null
-                ? STATIC_ITEMS.computeIfAbsent(model, key -> McModelHandle.of(key, null,
-                        key.withPrefix("overhead_item/"), null).scheduleVanillaRenderer())
+                ? staticItem(model)
                 : SUPPORT_ITEMS.computeIfAbsent(type, key -> McModelHandle.of(key.model(), null,
                         key.model().withPrefix("support_item/"), null).scheduleVanillaRenderer());
         if (!handle.mount()) {
@@ -83,6 +102,15 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
         poses.pushPose();
         try { renderInstance(instance, poses, buffers, light, overlay); }
         finally { poses.popPose(); }
+    }
+
+    // Inventory stacks have neither wires nor installed weights.
+    private static final java.util.List<OverheadModelLayer> END_WEIGHT_LAYERS =
+            new EndWeight().layers(new Matrix4f(), Double.NaN);
+
+    private static McModelHandle staticItem(ResourceLocation model) {
+        return STATIC_ITEMS.computeIfAbsent(model, key -> McModelHandle.of(key, null,
+                key.withPrefix("overhead_item/"), null).scheduleVanillaRenderer());
     }
 
     private void renderCompositeItem(OverheadSupportType type, PoseStack poses, MultiBufferSource buffers,
@@ -139,7 +167,7 @@ public final class OverheadModelItemRenderer extends BlockEntityWithoutLevelRend
         String icon = switch (id.getPath()) {
             case "overhead_line_insulator_a", "overhead_line_insulator_a_wall" -> "insulator_a";
             case "overhead_line_insulator_b", "overhead_line_insulator_b_wall" -> "insulator_b";
-            case "overhead_line_insulator_bracket", "fixed_anchor", "center_anchor" -> id.getPath();
+            case "overhead_line_insulator_bracket" -> id.getPath();
             case "overhead_line_end_weight" -> "end_weight_item";
             default -> null;
         };

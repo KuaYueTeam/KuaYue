@@ -151,7 +151,7 @@ gradle.projectsEvaluated {
             def distribution = project(':distribution')
             def existingModules = [name]
             distribution.releaseModules.findAll { !existingModules.contains(it.name) }.each {
-                sourceSet(it.sourceSets.main)
+                 sourceSet(it.sourceSets.main)
             }
             sourceSet(distribution.sourceSets.main)
         }
