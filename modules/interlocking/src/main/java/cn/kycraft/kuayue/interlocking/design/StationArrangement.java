@@ -1,6 +1,8 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
+import cn.kycraft.kuayue.interlocking.survey.SurveyRails;
 import static cn.kycraft.kuayue.interlocking.design.DiagramData.*;
 import java.util.*;
 import java.util.function.Predicate;
@@ -185,6 +187,62 @@ final class StationArrangement {
                 &&(board==null||!board.needsBus()||board.terminals.size()<2);
     }
     Anchor anchor(String id){return attached.get(id);}
+
+    // A track symbol is drawn at the midpoint of its longest displayed span.
+    // Resolve that exact position, even if the track contains several branches.
+    Map<String, Anchor> railAnchors() {
+        var seats = new LinkedHashMap<String, Anchor>();
+        var terminals = new HashMap<String, String>();
+        p.plan.signals.forEach((id, gate) -> {
+            if (gate.terminal() != null) terminals.put(gate.terminal().id().toString(), id);
+        });
+        var marks = new HashMap<String, SurveyRails.Point>();
+        p.plan.axlePoints.forEach((id, axle) -> marks.put(id, axle.point()));
+        for (var sheet : p.sheets) if (area.equals(String.valueOf(sheet.id())))
+            for (var stock : sheet.stocks()) if (!stock.pending() && stock.point() != null)
+                marks.put(InterlockingPlan.key(area + "/stock/" + stock.id()), stock.point());
+
+        attached.forEach((id, seat) -> {
+            String device = seat.device();
+            if (p.panelElements.containsKey(id) || device.equals(area) || seat.dx() != 0 || seat.dy() != 0) return;
+            if (!seat.span().isEmpty() || p.plan.sites.containsKey(device)) seats.put(id, seat);
+            else if (longest.containsKey(device)) seats.put(id, new Anchor(device, longest.get(device), .5, 0, 0));
+            else if (terminals.containsKey(device)) seats.put(id, new Anchor(terminals.get(device), "", 0, 0, 0));
+            else if (marks.containsKey(device)) {
+                var point = onRail(device, marks.get(device));
+                if (point != null) seats.put(id, point);
+            }
+        });
+        return seats;
+    }
+
+    // Axle heads and stock marks are surveyed positions, not graph vertices.
+    // Use their source rail and offset to disambiguate crossings before projecting.
+    private Anchor onRail(String id, SurveyRails.Point mark) {
+        for (var span : rails.keySet()) {
+            var range = p.plan.spanRange(span);
+            if (range == null || !range.rail().edge().equals(mark.edge())
+                    || mark.at() < range.start() - SurveyRails.EPS || mark.at() > range.stop() + SurveyRails.EPS) continue;
+            if (Math.abs(mark.at() - range.start()) <= SurveyRails.EPS) return new Anchor(id, span, 0, 0, 0);
+            if (Math.abs(mark.at() - range.stop()) <= SurveyRails.EPS) return new Anchor(id, span, 1, 0, 0);
+            var line = rails.get(span);
+            double best = Double.POSITIVE_INFINITY, travelled = 0, along = 0;
+            for (int i = 1; i < line.size(); i++) {
+                var a = line.get(i - 1);
+                var b = line.get(i);
+                double t = fixed.get(id).projection(a, b);
+                double distance = fixed.get(id).dist(a.mix(b, t));
+                if (distance < best) {
+                    best = distance;
+                    along = travelled + t * a.dist(b);
+                }
+                travelled += a.dist(b);
+            }
+            if (travelled > 0) return new Anchor(id, span, along / travelled, 0, 0);
+        }
+        return null;
+    }
+
     private boolean restore(String id){
         var data=p.edits.diagram;
         var seat=data.anchors().get(id);
@@ -258,7 +316,7 @@ final class StationArrangement {
                 for(int i=1;i<line.size();i++){
                     Pt a=line.get(i-1),b=line.get(i);double len=a.dist(b);
                     if(len==0)continue;
-                    double u=Math.clamp(((cursor.x()-a.x())*(b.x()-a.x())+(cursor.y()-a.y())*(b.y()-a.y()))/(len*len),0,1);
+                    double u=cursor.projection(a,b);
                     double dist=a.mix(b,u).dist(cursor);
                     if(dist<min&&lengths.get(span)>0){
                         min=dist;best=new Anchor(track,span,(offset+u*len)/lengths.get(span),0,0);

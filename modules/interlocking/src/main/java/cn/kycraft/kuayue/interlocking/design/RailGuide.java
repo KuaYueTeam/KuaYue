@@ -4,67 +4,117 @@ import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import java.util.*;
 import static cn.kycraft.kuayue.interlocking.design.DiagramData.Anchor;
 
-/** A drawing guide, never an electrical connection. Do not guess a path across an intermediate fork. */
+/** Routes ink on this sheet only. Survey vertex IDs, never crossings on the
+ * screen, determine which edges meet. No train route or switch state is used. */
 final class RailGuide {
-    private final StationArrangement drawing;
-    private final InterlockingPlan plan;
-    private final Map<String,List<String>> exits=new HashMap<>();
-    private final Map<Pair,List<Pt>> cache=new HashMap<>();
-    private record Pair(String from,String to){}
-    private record Site(String vertex,String span,double t){}
+    // A vertex is either a survey site (t == 0), or an interior cut on a span.
+    private record Vertex(String key, double t) implements Comparable<Vertex> {
+        @Override public int compareTo(Vertex v) {
+            int c = key.compareTo(v.key);
+            return c == 0 ? Double.compare(t, v.t) : c;
+        }
+    }
+    private record Pair(Vertex from, Vertex to) {}
+    private record Arc(Vertex from, Vertex to, int id, List<Pt> shape, double length) {}
+    private record Step(Vertex vertex, double distance) {}
+    record Route(List<Pt> points, List<Integer> edges) {
+        private static final Route NONE = new Route(List.of(), List.of());
+        Route reverse() { return new Route(points.reversed(), edges.reversed()); }
+    }
 
-    RailGuide(StationArrangement drawing,InterlockingPlan plan){
-        this.drawing=drawing;this.plan=plan;
-        for(String id:drawing.rails.keySet()){
-            var ends=plan.ends.get(id);
-            if(ends==null)continue;
-            exits.computeIfAbsent(ends.a(),k->new ArrayList<>()).add(id);
-            exits.computeIfAbsent(ends.b(),k->new ArrayList<>()).add(id);
-        }
+    private final Map<String, Vertex> seats = new HashMap<>();
+    private final Map<Vertex, List<Arc>> exits = new HashMap<>();
+    private final Map<Pair, Route> cache = new HashMap<>();
+
+    RailGuide(StationArrangement drawing, InterlockingPlan plan) {
+        this(drawing.rails, plan, drawing.railAnchors());
     }
-    private Site site(Anchor anchor){
-        if(anchor==null||anchor.dx()!=0||anchor.dy()!=0)return null;
-        if(!anchor.span().isEmpty())return new Site("",anchor.span(),anchor.t());
-        String vertex=plan.sites.get(anchor.device());
-        return vertex==null?null:new Site(vertex,"",0);
-    }
-    List<Pt> between(String from,String to){
-        return cache.computeIfAbsent(new Pair(from,to),pair->find(site(drawing.anchor(from)),site(drawing.anchor(to))));
-    }
-    private List<Pt> find(Site a,Site b){
-        if(a==null||b==null||a.equals(b))return List.of();
-        if(!a.span.isEmpty()&&a.span.equals(b.span))return section(drawing.rails.get(a.span),a.t,b.t);
-        var candidates=new ArrayList<List<Pt>>();
-        if(a.span.isEmpty()){
-            for(String span:exits.getOrDefault(a.vertex,List.of()))
-                walk(span,plan.ends.get(span).a().equals(a.vertex),b,0,candidates);
-        }else{
-            walk(a.span,true,b,a.t,candidates);
-            walk(a.span,false,b,1-a.t,candidates);
-        }
-        return candidates.size()==1?candidates.getFirst():List.of();
-    }
-    private void walk(String span,boolean forward,Site target,double start,List<List<Pt>> result){
-        var line=new ArrayList<Pt>();
-        var visited=new HashSet<String>();
-        while(visited.add(span)){
-            var ends=plan.ends.get(span);
-            var path=drawing.rails.get(span);
-            if(ends==null||path==null)return;
-            boolean last=span.equals(target.span);
-            var segment=section(path,forward?start:1-start,last?target.t:forward?1:0);
-            for(var pt:segment)append(line,pt);
-            var v=forward?ends.b():ends.a();
-            if(last||v.equals(target.vertex)){
-                if(line.size()>1)result.add(line);
-                return;
+
+    RailGuide(Map<String, List<Pt>> rails, InterlockingPlan plan, Map<String, Anchor> anchors) {
+        var cuts = new HashMap<String, NavigableSet<Double>>();
+        anchors.forEach((id, seat) -> {
+            if (seat.dx() != 0 || seat.dy() != 0) return;
+            String span = seat.span();
+            if (span.isEmpty()) {
+                String site = plan.sites.get(seat.device());
+                if (site != null) seats.put(id, new Vertex(site, 0));
+            } else if (rails.containsKey(span) && plan.ends.containsKey(span)) {
+                double t = Math.clamp(seat.t(), 0, 1);
+                seats.put(id, vertex(plan, span, t));
+                if (t > 0 && t < 1) cuts.computeIfAbsent(span, k -> new TreeSet<>()).add(t);
             }
-            var choices=exits.get(v);
-            if(choices==null||choices.size()!=2)return;
-            span=choices.get(0).equals(span)?choices.get(1):choices.get(0);
-            forward=plan.ends.get(span).a().equals(v);
-            start=0;
+        });
+        // Split only the drawing at occupied positions. Keep distinct parallel
+        // spans, even when both ends coincide. Both directions share a lane ID.
+        int edge = 0;
+        for (String span : new TreeSet<>(rails.keySet())) {
+            if (!plan.ends.containsKey(span)) continue;
+            var stops = cuts.computeIfAbsent(span, key -> new TreeSet<>());
+            stops.add(1.);
+            double start = 0;
+            for (double stop : stops) {
+                var a = vertex(plan, span, start);
+                var b = vertex(plan, span, stop);
+                var line = section(rails.get(span), start, stop);
+                double length = 0;
+                for (int i = 1; i < line.size(); i++) length += line.get(i-1).dist(line.get(i));
+                exits.computeIfAbsent(a, k -> new ArrayList<>()).add(new Arc(a, b, edge, line, length));
+                exits.computeIfAbsent(b, k -> new ArrayList<>()).add(new Arc(b, a, edge, line.reversed(), length));
+                edge++;
+                start = stop;
+            }
         }
+    }
+
+    private static Vertex vertex(InterlockingPlan plan, String span, double t) {
+        var ends = plan.ends.get(span);
+        return t == 0 ? new Vertex(ends.a(), 0) : t == 1 ? new Vertex(ends.b(), 0) : new Vertex(span, t);
+    }
+
+    List<Pt> between(String from, String to) { return path(from, to).points(); }
+
+    Route path(String from, String to) {
+        var a = seats.get(from);
+        var b = seats.get(to);
+        if (a == null || b == null || a.equals(b)) return Route.NONE;
+        // Canonical direction also makes ties stable over reload and reversal.
+        boolean reverse = a.compareTo(b) > 0;
+        var route = cache.computeIfAbsent(reverse ? new Pair(b, a) : new Pair(a, b), this::find);
+        return reverse ? route.reverse() : route;
+    }
+
+    private Route find(Pair pair) {
+        var best = new HashMap<Vertex, Double>();
+        var previous = new HashMap<Vertex, Arc>();
+        var queue = new PriorityQueue<>(Comparator.comparingDouble(Step::distance).thenComparing(Step::vertex));
+        best.put(pair.from, 0.);
+        queue.add(new Step(pair.from, 0));
+        while (!queue.isEmpty()) {
+            var step = queue.remove();
+            if (step.distance > best.get(step.vertex)) continue;
+            if (step.vertex.equals(pair.to)) break;
+            for (var arc : exits.getOrDefault(step.vertex, List.of())) {
+                double distance = step.distance + arc.length;
+                if (distance >= best.getOrDefault(arc.to, Double.POSITIVE_INFINITY)) continue;
+                best.put(arc.to, distance);
+                previous.put(arc.to, arc);
+                queue.add(new Step(arc.to, distance));
+            }
+        }
+        if (!previous.containsKey(pair.to)) return Route.NONE;
+        var chain = new ArrayDeque<Arc>();
+        for (var v = pair.to; !v.equals(pair.from); ) {
+            var arc = previous.get(v);
+            chain.push(arc);
+            v = arc.from;
+        }
+        var points = new ArrayList<Pt>();
+        var edges = new ArrayList<Integer>();
+        for (var arc : chain) {
+            edges.add(arc.id);
+            for (var pt : arc.shape) append(points, pt);
+        }
+        return points.size() < 2 ? Route.NONE : new Route(List.copyOf(points), List.copyOf(edges));
     }
 
     private static void append(List<Pt> out,Pt c){
@@ -99,7 +149,10 @@ final class RailGuide {
     static List<Pt> offset(List<Pt> line,double amount){
         if(line.size()<2)return line;
         var result=new ArrayList<Pt>();
-        double sign=line.getLast().x()>=line.getFirst().x()?1:-1;
+        var start = line.getFirst();
+        var end = line.getLast();
+        double sign = end.x() == start.x() ? Math.signum(end.y() - start.y()) : Math.signum(end.x() - start.x());
+        if (sign == 0) sign = 1;
         Pt prev=null;
         for(int i=0;i<line.size();i++){
             var p=line.get(i);
@@ -110,8 +163,15 @@ final class RailGuide {
                 next=new Pt((p.y()-q.y())*k,(q.x()-p.x())*k);
             }
             if(prev==null)prev=next;
-            double scale=amount/Math.max(.5,1+prev.x()*next.x()+prev.y()*next.y());
-            result.add(p.add((prev.x()+next.x())*scale,(prev.y()+next.y())*scale));
+            double divisor = 1 + prev.x() * next.x() + prev.y() * next.y();
+            if (divisor < .5) {
+                // Across a sharp fork, bevel the corner instead of bending both arms.
+                append(result, p.add(prev.x() * amount, prev.y() * amount));
+                append(result, p.add(next.x() * amount, next.y() * amount));
+            } else {
+                double scale = amount / divisor;
+                result.add(p.add((prev.x()+next.x())*scale,(prev.y()+next.y())*scale));
+            }
             prev=next;
         }
         return result;

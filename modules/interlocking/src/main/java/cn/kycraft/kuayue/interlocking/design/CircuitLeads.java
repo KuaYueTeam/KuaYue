@@ -68,9 +68,7 @@ final class CircuitLeads {
                 var pts=path.vertices;
                 for(int i=1;i<pts.size();i++){
                     var a=pts.get(i-1);var b=pts.get(i);
-                    double dx=b.x()-a.x(),dy=b.y()-a.y();
-                    double t=Math.clamp(((at.x()-a.x())*dx+(at.y()-a.y())*dy)/Math.max(1.e-9,dx*dx+dy*dy),0,1);
-                    double d=Math.hypot(at.x()-a.x()-t*dx,at.y()-a.y()-t*dy);
+                    double d=at.distanceToSegment(a,b);
                     if(d<=radius){radius=d;closest=path;}
                 }
             }
@@ -91,7 +89,7 @@ final class CircuitLeads {
     }
     final Level bundles=new Level(),singles=new Level();
     private final Map<Socket,Pt> peers=new HashMap<>();
-    private final RailGuide guide;
+    final RailGuide guide;
     // Expanding one run must not fan out the other arms of the turnout.
     Level expand(Cable focus){
         var level=new Level();

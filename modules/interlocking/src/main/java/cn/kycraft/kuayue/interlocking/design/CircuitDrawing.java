@@ -100,7 +100,7 @@ final class CircuitDrawing extends DraftSurface {
             if(field)pt=fieldPort(id,pt);
             boxes.put(id,new DigitalLeads.Box(pt,radius,field?4:top(id),field?4:bottom(id)));
         });
-        digital=new DigitalLeads(signals,boxes,this::representative);
+        digital=new DigitalLeads(signals.links,boxes,this::representative,leads.guide);
         if(selectedPair!=null&&digital.paths.stream().noneMatch(path->path.pair().equals(selectedPair)))selectedPair=null;
         if(expanded!=null&&(!positions.containsKey(expanded.a().owner())||!positions.containsKey(expanded.b().owner())))expanded=null;
         unfolded=expanded==null?null:leads.expand(expanded);

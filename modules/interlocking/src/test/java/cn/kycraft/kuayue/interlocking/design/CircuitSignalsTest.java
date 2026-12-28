@@ -51,7 +51,7 @@ class CircuitSignalsTest {
         var seen=new HashSet<String>();
         var boxes=new LinkedHashMap<String,DigitalLeads.Box>();
         all.forEach((id,at)->boxes.put(id,new DigitalLeads.Box(at,50,25,25)));
-        var drawing=new DigitalLeads(connections,boxes,id->p.partTracks.getOrDefault(id,id));
+        var drawing=new DigitalLeads(connections.links,boxes,id->p.partTracks.getOrDefault(id,id),new RailGuide(layout,p.plan));
         for(var path:drawing.paths){
             String source=path.pair().from(),dest=path.pair().to();
             assertNotEquals(source,dest);
