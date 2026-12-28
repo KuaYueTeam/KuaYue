@@ -27,6 +27,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.neoforged.neoforge.client.gui.CreativeTabsScreenPage;
 import org.joml.Quaternionf;
 import org.lwjgl.glfw.GLFW;
@@ -38,6 +39,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -60,14 +62,15 @@ import java.util.Set;
  *     controls;</li>
  *     <li>in blueprint view the blue preview area hosts Lattice's
  *     {@link cn.kycraft.lattice.rendering.models.mc.backend.ui.ModelPreviewWidget} for the
- *     current parcel's primary schematic, while the creative grid slots are hidden; clicking a
- *     block in the preview puts the block's item on the carried stack, and clicking empty
- *     preview space while carrying an item discards it;</li>
+ *     current parcel's selected schematic, while the creative grid slots are hidden; when the
+ *     parcel has multiple schematics a switch button in the bottom-right corner of the frame
+ *     cycles through them; clicking a block in the preview puts the block's item on the carried
+ *     stack, and clicking empty preview space while carrying an item discards it;</li>
  *     <li>in item view the vanilla creative item grid and hotbar are rendered by the vanilla
  *     slot pipeline over the item texture, with a vanilla-style scrollbar;</li>
  *     <li>the vertical chin on the left shows the current parcel's display name rotated along
- *     the sidebar and holds the blue quick-acquire slot for the parcel's Create schematic item
- *     at its bottom.</li>
+ *     the sidebar and holds the blue quick-acquire slot for the selected blueprint's
+ *     server-created Create schematic item at its bottom.</li>
  * </ul>
  */
 public final class KuayueCreativeTabUi {
@@ -101,6 +104,7 @@ public final class KuayueCreativeTabUi {
     private static final int PREVIEW_TOP = 18;
     private static final int PREVIEW_WIDTH = 160;
     private static final int PREVIEW_HEIGHT = 88;
+    private static final int BLUEPRINT_SWITCH_MARGIN = 3;
 
     // Catalog canvas (the blue blueprint area) in full-texture coordinates.
     private static final int CATALOG_CANVAS_LEFT = MAIN_PANEL_LEFT + PREVIEW_LEFT;
@@ -211,8 +215,6 @@ public final class KuayueCreativeTabUi {
     private final BlueprintPreviewController preview;
     @Nullable
     private final CreativeModeInventoryScreen.ItemPickerMenu menu;
-    @Nullable
-    private final String ownerName;
     private final int panelLeft;
     private final int panelTop;
 
@@ -235,7 +237,16 @@ public final class KuayueCreativeTabUi {
     @Nullable
     private Rect nextPageButtonRect;
     @Nullable
+    private Rect blueprintSwitchRect;
+    private String blueprintSwitchLabel = "";
+    private List<String> blueprintPaths = List.of();
+    private int blueprintIndex;
+    @Nullable
+    private String blueprintPageKey;
+    @Nullable
     private SchematicQuickItem quickItem;
+    @Nullable
+    private PendingQuickClick pendingQuickClick;
     private boolean quickSlotLocked;
     private final ItemStack lockedQuickItem = new ItemStack(Items.BARRIER);
     private final Set<String> expandedSections = new LinkedHashSet<>();
@@ -262,8 +273,6 @@ public final class KuayueCreativeTabUi {
         this.menu = menu;
         this.panelLeft = panelLeft;
         this.panelTop = panelTop;
-        var player = Minecraft.getInstance().player;
-        this.ownerName = player == null ? null : player.getGameProfile().getName();
 
         UIElement root = new UIElement();
         root.layout(l -> l.widthPercent(100).heightPercent(100));
@@ -287,6 +296,7 @@ public final class KuayueCreativeTabUi {
                 this::handlePickedBlock,
                 this::handlePreviewBlankClick
         );
+        preview.setOverlayRenderer(this::renderBlueprintSwitchOverlay);
 
         // Re-draw the selected tab button after the panel, so its overlap with the panel edge
         // looks like the vanilla screen and sits below slot items and tooltips. The element is
@@ -364,6 +374,25 @@ public final class KuayueCreativeTabUi {
     /** Rebuilds the Lattice preview if it was closed by a client level change. */
     public void beforeRender() {
         preview.beforeRender();
+        applyPendingQuickClick();
+    }
+
+    private void applyPendingQuickClick() {
+        PendingQuickClick pending = pendingQuickClick;
+        if (pending == null || disposed || state.kuayueos$catalogView()) {
+            return;
+        }
+        SchematicQuickItem item = quickItem;
+        if (item == null || !item.matches(pending.key())) {
+            pendingQuickClick = null;
+            return;
+        }
+        ItemStack reference = item.cachedStack();
+        if (reference == null || reference.isEmpty()) {
+            return;
+        }
+        pendingQuickClick = null;
+        applyQuickSlotReference(reference, pending.button(), pending.shift());
     }
 
     /** Draws hover tooltips for the panel controls, the quick-acquire slot and the chin. */
@@ -427,6 +456,17 @@ public final class KuayueCreativeTabUi {
             );
             return;
         }
+        if (blueprintSwitchRect != null && blueprintSwitchRect.contains(relX, relY)) {
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.translatable("gui.kuayue.creative_tab.switch_blueprint")
+                    .withStyle(ChatFormatting.WHITE));
+            if (blueprintIndex >= 0 && blueprintIndex < blueprintPaths.size()) {
+                lines.add(Component.literal(blueprintPaths.get(blueprintIndex))
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            return;
+        }
         if (insideQuickSlot(relX, relY)) {
             if (quickSlotLocked) {
                 graphics.renderTooltip(
@@ -437,7 +477,7 @@ public final class KuayueCreativeTabUi {
                 );
                 return;
             }
-            ItemStack stack = quickItem == null ? null : quickItem.get();
+            ItemStack stack = quickItem == null ? null : quickItem.cachedStack();
             if (stack != null && !stack.isEmpty()) {
                 Minecraft minecraft = Minecraft.getInstance();
                 List<Component> lines = new ArrayList<>(stack.getTooltipLines(
@@ -522,6 +562,12 @@ public final class KuayueCreativeTabUi {
         if (nextPageButtonRect != null && nextPageButtonRect.contains(relX, relY)) {
             if (button == 0) {
                 stepPage(1);
+            }
+            return true;
+        }
+        if (blueprintSwitchRect != null && blueprintSwitchRect.contains(relX, relY)) {
+            if (button == 0) {
+                cycleBlueprint();
             }
             return true;
         }
@@ -643,6 +689,7 @@ public final class KuayueCreativeTabUi {
             return;
         }
         disposed = true;
+        pendingQuickClick = null;
         preview.dispose();
         catalogThumbnails.dispose();
     }
@@ -656,15 +703,30 @@ public final class KuayueCreativeTabUi {
 
     /**
      * Mirrors the vanilla creative item slot interaction for the synthetic quick-acquire slot:
-     * clicking takes a copy of the schematic item, clicking with the same item grows or shrinks
-     * the carried stack, shift-click takes the maximum stack, and middle-click clones it.
+     * clicking takes a copy of the server-created schematic item, clicking with the same item
+     * grows or shrinks the carried stack, shift-click takes the maximum stack, and middle-click
+     * clones it. When the server response has not arrived yet, the click is replayed once the
+     * server-created item stack becomes available.
      */
     private void handleQuickSlotClick(int button) {
-        if (menu == null || quickSlotLocked) {
+        if (menu == null || quickSlotLocked || quickItem == null) {
             return;
         }
-        ItemStack reference = quickItem == null ? null : quickItem.get();
+        boolean shift = Screen.hasShiftDown();
+        ItemStack reference = quickItem.cachedStack();
         if (reference == null || reference.isEmpty()) {
+            quickItem.request();
+            SchematicQuickItem.Key key = quickItem.key();
+            if (key != null) {
+                pendingQuickClick = new PendingQuickClick(key, button, shift);
+            }
+            return;
+        }
+        applyQuickSlotReference(reference, button, shift);
+    }
+
+    private void applyQuickSlotReference(ItemStack reference, int button, boolean shift) {
+        if (menu == null || reference.isEmpty()) {
             return;
         }
         ItemStack carried = menu.getCarried();
@@ -677,7 +739,6 @@ public final class KuayueCreativeTabUi {
         if (button != 0 && button != 1) {
             return;
         }
-        boolean shift = Screen.hasShiftDown();
         if (!carried.isEmpty() && ItemStack.isSameItemSameComponents(carried, reference)) {
             if (button == 0) {
                 if (shift) {
@@ -696,6 +757,52 @@ public final class KuayueCreativeTabUi {
         } else {
             carried.shrink(1);
         }
+    }
+
+    private void cycleBlueprint() {
+        Page page = currentPage(currentSection());
+        if (page == null) {
+            return;
+        }
+        int count = page.getSchematicPaths().size();
+        if (count <= 1) {
+            return;
+        }
+        blueprintIndex = Math.floorMod(blueprintIndex + 1, count);
+        pendingQuickClick = null;
+        refreshSelection();
+    }
+
+    /**
+     * Draws the blueprint switch button in the bottom-right corner of the blueprint frame above
+     * the Lattice preview widget (the panel background is rendered below the preview).
+     */
+    private void renderBlueprintSwitchOverlay(
+            GuiGraphics graphics,
+            int mouseX,
+            int mouseY,
+            float partialTick
+    ) {
+        Rect rect = blueprintSwitchRect;
+        if (disposed || rect == null || state.kuayueos$catalogView()) {
+            return;
+        }
+        int screenX = panelLeft - MAIN_PANEL_LEFT + rect.x();
+        int screenY = panelTop + rect.y();
+        boolean hovered = mouseX >= screenX
+                && mouseX < screenX + rect.width()
+                && mouseY >= screenY
+                && mouseY < screenY + rect.height();
+        drawButton(
+                graphics,
+                Minecraft.getInstance().font,
+                screenX,
+                screenY,
+                rect.width(),
+                rect.height(),
+                blueprintSwitchLabel,
+                hovered
+        );
     }
 
     /**
@@ -739,8 +846,14 @@ public final class KuayueCreativeTabUi {
         List<Section> sections = tab.getSections();
         if (!sections.isEmpty()) {
             int index = Mth.clamp(state.kuayueos$sectionIndex(), 0, sections.size() - 1);
-            expandedSections.add(sections.get(index).getPackId());
+            expandOnlySection(sections.get(index).getPackId());
         }
+    }
+
+    /** Expands the given section, collapsing every other section first. */
+    private void expandOnlySection(String packId) {
+        expandedSections.clear();
+        expandedSections.add(packId);
     }
 
     private void openCatalog() {
@@ -755,7 +868,7 @@ public final class KuayueCreativeTabUi {
     private void openPage(int sectionIndex, int pageIndex) {
         Section target = sectionAt(sectionIndex);
         if (target != null) {
-            expandedSections.add(target.getPackId());
+            expandOnlySection(target.getPackId());
         }
         state.kuayueos$setSectionIndex(sectionIndex);
         state.kuayueos$setPageIndex(pageIndex);
@@ -938,9 +1051,10 @@ public final class KuayueCreativeTabUi {
     }
 
     private void toggleSection(String packId) {
-        if (!expandedSections.remove(packId)) {
-            expandedSections.add(packId);
+        if (expandedSections.remove(packId)) {
+            return;
         }
+        expandOnlySection(packId);
     }
 
     private SectionButtonLayout sectionButtonsLayout(Section section, List<Integer> visiblePages) {
@@ -1498,14 +1612,38 @@ public final class KuayueCreativeTabUi {
         Section section = currentSection();
         List<Page> pages = section == null ? List.of() : section.getPages();
         Page page = currentPage(section);
-        boolean hasBlueprint = page != null && page.getPrimarySchematic().isPresent();
+        String pageKey = page == null ? null : page.getPackId() + "\u0000" + page.getParcelId();
+        if (!Objects.equals(blueprintPageKey, pageKey)) {
+            blueprintPageKey = pageKey;
+            blueprintIndex = 0;
+            pendingQuickClick = null;
+        }
+        List<String> paths = page == null ? List.of() : page.getSchematicPaths();
+        blueprintPaths = paths;
+        if (!paths.isEmpty()) {
+            if (blueprintIndex < 0 || blueprintIndex >= paths.size()) {
+                blueprintIndex = Math.floorMod(blueprintIndex, paths.size());
+            }
+        } else {
+            blueprintIndex = 0;
+        }
+        String selectedPath = paths.isEmpty() ? null : paths.get(blueprintIndex);
+        StructureTemplate selectedBlueprint = page == null || selectedPath == null
+                ? null
+                : page.getSchematic(selectedPath).orElse(null);
+        boolean hasBlueprint = selectedBlueprint != null;
         if (!hasBlueprint && state.kuayueos$blueprintView()) {
             state.kuayueos$setBlueprintView(false);
         }
         boolean blueprintView = state.kuayueos$blueprintView();
         boolean catalogView = state.kuayueos$catalogView();
 
-        quickItem = page == null ? null : SchematicQuickItem.forPage(page, ownerName);
+        quickItem = page == null || selectedPath == null
+                ? null
+                : SchematicQuickItem.forPage(page, selectedPath);
+        if (quickItem != null && !catalogView) {
+            quickItem.request();
+        }
         quickSlotLocked = !hasBlueprint;
 
         if (catalogView) {
@@ -1516,6 +1654,8 @@ public final class KuayueCreativeTabUi {
             favoriteButtonRect = null;
             prevPageButtonRect = null;
             nextPageButtonRect = null;
+            blueprintSwitchRect = null;
+            blueprintSwitchLabel = "";
             titleText = truncate(
                     font,
                     tab.getDisplayName().getString(),
@@ -1525,7 +1665,7 @@ public final class KuayueCreativeTabUi {
             chinName = null;
             chinDescription = null;
             preview.setActive(false);
-            preview.setBlueprint(page == null ? null : page.getPrimarySchematic().orElse(null));
+            preview.setBlueprint(selectedBlueprint);
             return;
         }
 
@@ -1598,8 +1738,20 @@ public final class KuayueCreativeTabUi {
             sidebarLabelText = truncate(font, label, VERTICAL_TEXT_MAX_LENGTH);
         }
 
+        blueprintSwitchRect = null;
+        blueprintSwitchLabel = "";
+        if (blueprintView && paths.size() > 1) {
+            String label = (blueprintIndex + 1) + "/" + paths.size();
+            int switchWidth = Math.max(18, font.width(label) + 8);
+            int switchX = MAIN_PANEL_LEFT + PREVIEW_LEFT + PREVIEW_WIDTH
+                    - BLUEPRINT_SWITCH_MARGIN - switchWidth;
+            int switchY = PREVIEW_TOP + PREVIEW_HEIGHT
+                    - BLUEPRINT_SWITCH_MARGIN - TITLE_BUTTON_HEIGHT;
+            blueprintSwitchRect = new Rect(switchX, switchY, switchWidth, TITLE_BUTTON_HEIGHT);
+            blueprintSwitchLabel = label;
+        }
         preview.setActive(blueprintView);
-        preview.setBlueprint(page == null ? null : page.getPrimarySchematic().orElse(null));
+        preview.setBlueprint(selectedBlueprint);
     }
 
     @Nullable
@@ -1808,6 +1960,9 @@ public final class KuayueCreativeTabUi {
     private record FavoriteTarget(int sectionIndex, int pageIndex, Page page) {
     }
 
+    private record PendingQuickClick(SchematicQuickItem.Key key, int button, boolean shift) {
+    }
+
     private record Rect(int x, int y, int width, int height) {
 
         boolean contains(int px, int py) {
@@ -1930,7 +2085,7 @@ public final class KuayueCreativeTabUi {
 
             ItemStack quick = quickSlotLocked
                     ? lockedQuickItem
-                    : (quickItem == null ? null : quickItem.get());
+                    : (quickItem == null ? null : quickItem.cachedStack());
             if (quick != null && !quick.isEmpty()) {
                 int itemX = x + QUICK_ITEM_X;
                 int itemY = y + QUICK_ITEM_Y;

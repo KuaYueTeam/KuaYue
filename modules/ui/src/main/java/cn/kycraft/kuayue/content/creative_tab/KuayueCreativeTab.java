@@ -56,7 +56,8 @@ import java.util.Optional;
  * model search box and a favorites sidebar, and renders the selected section and page through
  * LDLib2 in either a blueprint preview view or an item grid view, while the item grid keeps the
  * vanilla creative inventory interaction and the chin offers a quick-acquire Create schematic
- * item for the current parcel.</p>
+ * item for the current parcel. Parcels may own multiple schematics; the page exposes all of them
+ * in sorted order and the blueprint preview can switch between them.</p>
  */
 public class KuayueCreativeTab extends CreativeModeTab {
 
@@ -375,6 +376,34 @@ public class KuayueCreativeTab extends CreativeModeTab {
         return normalized;
     }
 
+    /**
+     * Finds the page of the registered {@link KuayueCreativeTab} matching the given pack and
+     * parcel IDs. Used by the server to validate quick-acquire blueprint requests against the
+     * authoritative pack snapshot instead of trusting client-supplied paths.
+     *
+     * @param packId  pack ID declared in {@code pack.json}
+     * @param parcelId parcel ID declared in {@code parcel.json}
+     * @return the matching page, or an empty optional when no registered tab exposes it
+     */
+    static Optional<Page> findPage(String packId, String parcelId) {
+        for (CreativeModeTab tab : BuiltInRegistries.CREATIVE_MODE_TAB) {
+            if (!(tab instanceof KuayueCreativeTab kuayueTab)) {
+                continue;
+            }
+            for (Section section : kuayueTab.getSections()) {
+                if (!section.getPackId().equals(packId)) {
+                    continue;
+                }
+                for (Page page : section.getPages()) {
+                    if (page.getParcelId().equals(parcelId)) {
+                        return Optional.of(page);
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
     private record PackBinding(String packId, String blueprintPath) {
     }
 
@@ -439,6 +468,8 @@ public class KuayueCreativeTab extends CreativeModeTab {
         private final String blueprintPath;
         @Nullable
         private volatile Map<String, BlueprintData> blueprints;
+        @Nullable
+        private volatile List<String> schematicPaths;
         @Nullable
         private volatile Map<String, StructureTemplate> schematics;
         @Nullable
@@ -530,6 +561,56 @@ public class KuayueCreativeTab extends CreativeModeTab {
         }
 
         /**
+         * Returns all readable schematic blueprint paths owned by this page, sorted by their
+         * relative path. A parcel may contain more than one schematic; the UI lets the player
+         * cycle through them in the blueprint preview.
+         *
+         * @return an unmodifiable list of relative blueprint paths in sorted order, or an empty
+         *         list when no blueprint is available
+         */
+        public List<String> getSchematicPaths() {
+            List<String> cached = schematicPaths;
+            if (cached == null) {
+                synchronized (this) {
+                    cached = schematicPaths;
+                    if (cached == null) {
+                        List<String> paths = new ArrayList<>(blueprintData().keySet());
+                        paths.sort(Comparator.naturalOrder());
+                        cached = Collections.unmodifiableList(paths);
+                        schematicPaths = cached;
+                    }
+                }
+            }
+            return cached;
+        }
+
+        /**
+         * Returns the decoded schematic blueprint for one relative path owned by this page.
+         *
+         * @param relativePath relative blueprint path as returned by
+         *                     {@link #getSchematicPaths()}
+         * @return the decoded schematic, or an empty optional when the path is unknown
+         */
+        public Optional<StructureTemplate> getSchematic(String relativePath) {
+            BlueprintData data = blueprintData().get(relativePath);
+            return data == null ? Optional.empty() : Optional.of(data.template());
+        }
+
+        /**
+         * Returns the raw compressed NBT bytes for one relative blueprint path owned by this
+         * page, suitable for writing a Create schematic file.
+         *
+         * @param relativePath relative blueprint path as returned by
+         *                     {@link #getSchematicPaths()}
+         * @return a fresh copy of the blueprint's bytes, or an empty optional when the path is
+         *         unknown
+         */
+        public Optional<byte[]> getSchematicBytes(String relativePath) {
+            BlueprintData data = blueprintData().get(relativePath);
+            return data == null ? Optional.empty() : Optional.of(data.nbt().clone());
+        }
+
+        /**
          * Returns the relative blueprint path of the schematic shown first in this page's
          * preview, chosen as the alphabetically first relative path.
          *
@@ -537,7 +618,8 @@ public class KuayueCreativeTab extends CreativeModeTab {
          *         available
          */
         public Optional<String> getPrimarySchematicPath() {
-            return blueprintData().keySet().stream().min(Comparator.naturalOrder());
+            List<String> paths = getSchematicPaths();
+            return paths.isEmpty() ? Optional.empty() : Optional.of(paths.get(0));
         }
 
         /**
@@ -548,9 +630,8 @@ public class KuayueCreativeTab extends CreativeModeTab {
          *         blueprint is available
          */
         public Optional<byte[]> getPrimarySchematicBytes() {
-            return blueprintData().entrySet().stream()
-                    .min(Map.Entry.comparingByKey())
-                    .map(entry -> entry.getValue().nbt().clone());
+            List<String> paths = getSchematicPaths();
+            return paths.isEmpty() ? Optional.empty() : getSchematicBytes(paths.get(0));
         }
 
         /**
@@ -560,9 +641,8 @@ public class KuayueCreativeTab extends CreativeModeTab {
          * @return the primary schematic, or an empty optional when no blueprint is available
          */
         public Optional<StructureTemplate> getPrimarySchematic() {
-            return blueprintData().entrySet().stream()
-                    .min(Map.Entry.comparingByKey())
-                    .map(entry -> entry.getValue().template());
+            List<String> paths = getSchematicPaths();
+            return paths.isEmpty() ? Optional.empty() : getSchematic(paths.get(0));
         }
 
         /**

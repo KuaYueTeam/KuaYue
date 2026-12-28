@@ -57,6 +57,8 @@ final class BlueprintPreviewController {
     private final Overlay overlay;
     private final Consumer<ItemStack> blockPickHandler;
     private final IntConsumer blankClickListener;
+    @Nullable
+    private Renderable overlayRenderer;
 
     @Nullable
     private KuayueCreativePreviewHost host;
@@ -115,6 +117,16 @@ final class BlueprintPreviewController {
         panX = 0;
         panY = 0;
         rebuildPreview();
+    }
+
+    /**
+     * Sets an extra renderer drawn on top of the preview widget and its hint overlay (for
+     * controls such as the blueprint switch button that must sit above the model preview).
+     *
+     * @param renderer decorator renderer, or {@code null} to clear it
+     */
+    void setOverlayRenderer(@Nullable Renderable renderer) {
+        this.overlayRenderer = renderer;
     }
 
     /**
@@ -400,7 +412,7 @@ final class BlueprintPreviewController {
         return true;
     }
 
-    private void renderOverlay(GuiGraphics graphics) {
+    private void renderOverlay(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (!active) {
             return;
         }
@@ -415,9 +427,7 @@ final class BlueprintPreviewController {
                     centerY,
                     0xFFFFFFFF
             );
-            return;
-        }
-        if (failed || (preview != null && preview.failure() != null)) {
+        } else if (failed || (preview != null && preview.failure() != null)) {
             graphics.drawCenteredString(
                     minecraft.font,
                     Component.translatable("gui.kuayue.creative_tab.preview_failed"),
@@ -425,6 +435,9 @@ final class BlueprintPreviewController {
                     centerY,
                     0xFFFFFFFF
             );
+        }
+        if (overlayRenderer != null) {
+            overlayRenderer.render(graphics, mouseX, mouseY, partialTick);
         }
     }
 
@@ -439,7 +452,7 @@ final class BlueprintPreviewController {
 
         @Override
         public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            controller.renderOverlay(graphics);
+            controller.renderOverlay(graphics, mouseX, mouseY, partialTick);
         }
     }
 }

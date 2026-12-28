@@ -1,160 +1,170 @@
 package cn.kycraft.kuayue.content.creative_tab.client;
 
+import cn.kycraft.kuayue.content.creative_tab.CreativeSchematicFiles;
+import cn.kycraft.kuayue.content.creative_tab.CreativeTabNetwork;
 import cn.kycraft.kuayue.content.creative_tab.KuayueCreativeTab.Page;
-import com.simibubi.create.content.schematics.SchematicItem;
 import com.simibubi.create.foundation.utility.CreatePaths;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
-import java.io.IOException;
-import java.nio.file.Files;
+import java.lang.ref.WeakReference;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * Lazily materializes the Create schematic item offered by the creative tab's quick-acquire
- * slot for one page.
+ * Client-side cache and request helper for the Create schematic item offered by the creative
+ * tab's quick-acquire slot for one blueprint.
  *
- * <p>Create's {@link SchematicItem} resolves its structure from the game's schematic
- * directory on the client and from the uploaded schematic directory on the server. Before the
- * item stack is created, the page's primary blueprint bytes are therefore written to both
- * locations so the item can be used in singleplayer as well as on the client side of a
- * multiplayer world. Files are only written when missing or when their size does not match the
- * packed blueprint.</p>
+ * <p>The item stack is created authoritatively on the server through
+ * {@link CreativeTabNetwork}: the client sends the selected page and blueprint path, and the
+ * server writes the uploaded schematic file and returns the schematic item stack. The client
+ * only writes its own local copy under Create's client schematic directory so the schematic
+ * renders and previews normally, and caches the server-created stack per blueprint until the
+ * client level changes.</p>
  */
 final class SchematicQuickItem {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SchematicQuickItem.class);
+    private static final Map<Key, ItemStack> STACKS = new HashMap<>();
+    private static final Set<Key> REQUESTED = new HashSet<>();
+    @Nullable
+    private static WeakReference<Level> cachedLevel;
 
+    static {
+        CreativeTabNetwork.setClientResponseHandler(SchematicQuickItem::receive);
+    }
+
+    @Nullable
+    private final Key key;
     @Nullable
     private final String fileName;
     @Nullable
     private final byte[] bytes;
-    private final String owner;
-    private boolean filesWritten;
-    private boolean failed;
-    @Nullable
-    private ItemStack stack;
 
-    private SchematicQuickItem(@Nullable String fileName, @Nullable byte[] bytes, String owner) {
+    private SchematicQuickItem(@Nullable Key key, @Nullable String fileName, @Nullable byte[] bytes) {
+        this.key = key;
         this.fileName = fileName;
         this.bytes = bytes;
-        this.owner = owner;
     }
 
-    static SchematicQuickItem forPage(Page page, @Nullable String playerName) {
-        String owner = sanitizeOwner(playerName);
-        Optional<String> path = page.getPrimarySchematicPath();
-        Optional<byte[]> data = path.isPresent()
-                ? page.getPrimarySchematicBytes()
-                : Optional.empty();
-        if (path.isEmpty() || data.isEmpty()) {
-            return new SchematicQuickItem(null, null, owner);
+    static SchematicQuickItem forPage(Page page, @Nullable String schematicPath) {
+        if (schematicPath == null) {
+            return new SchematicQuickItem(null, null, null);
         }
-        String fileName = normalizeFileName(path.get());
+        Optional<byte[]> data = page.getSchematicBytes(schematicPath);
+        if (data.isEmpty()) {
+            return new SchematicQuickItem(null, null, null);
+        }
+        String fileName = CreativeSchematicFiles.normalizeFileName(schematicPath);
         if (fileName == null) {
-            return new SchematicQuickItem(null, null, owner);
+            return new SchematicQuickItem(null, null, null);
         }
-        return new SchematicQuickItem(fileName, data.get(), owner);
+        return new SchematicQuickItem(
+                new Key(page.getPackId(), page.getParcelId(), schematicPath),
+                fileName,
+                data.get()
+        );
+    }
+
+    @Nullable
+    Key key() {
+        return key;
+    }
+
+    boolean matches(@Nullable Key other) {
+        return other != null && Objects.equals(key, other);
     }
 
     /**
-     * Returns the cached schematic item stack, writing the blueprint files and creating the
-     * stack on first use. Returns {@code null} when the page has no usable blueprint.
+     * Requests the server-created schematic item stack for this blueprint if it is not cached
+     * yet. The local client schematic copy is written when the request is first sent.
+     */
+    void request() {
+        if (key == null || fileName == null || bytes == null) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        Level level = minecraft.level;
+        if (level == null || minecraft.player == null || minecraft.getConnection() == null) {
+            return;
+        }
+        ensureLevel(level);
+        if (STACKS.containsKey(key) || !REQUESTED.add(key)) {
+            return;
+        }
+        writeClientFile(fileName, bytes);
+        try {
+            PacketDistributor.sendToServer(
+                    new CreativeTabNetwork.Request(key.packId(), key.parcelId(), key.schematicPath())
+            );
+        } catch (RuntimeException failure) {
+            REQUESTED.remove(key);
+            LOGGER.warn("Unable to request quick schematic item for {}", fileName, failure);
+        }
+    }
+
+    /**
+     * Returns the cached server-created schematic item stack, or {@code null} while the request
+     * is still in flight or when this page blueprint is unusable. Never creates an item locally
+     * or sends a request by itself.
      */
     @Nullable
-    ItemStack get() {
-        if (stack != null) {
-            return stack;
-        }
-        if (failed || fileName == null || bytes == null) {
+    ItemStack cachedStack() {
+        if (key == null) {
             return null;
         }
         Level level = Minecraft.getInstance().level;
         if (level == null) {
             return null;
         }
-        if (!filesWritten) {
-            writeFiles(fileName, bytes, owner);
-            filesWritten = true;
-        }
-        try {
-            stack = SchematicItem.create(level, fileName, owner);
-            if (stack.isEmpty()) {
-                failed = true;
-                stack = null;
-            }
-        } catch (RuntimeException failure) {
-            LOGGER.warn("Unable to create quick schematic item for {}", fileName, failure);
-            failed = true;
-            return null;
-        }
-        return stack;
+        ensureLevel(level);
+        ItemStack stack = STACKS.get(key);
+        return stack == null || stack.isEmpty() ? null : stack;
     }
 
-    private static void writeFiles(String fileName, byte[] bytes, String owner) {
+    private static void receive(CreativeTabNetwork.Response response) {
+        Level level = Minecraft.getInstance().level;
+        if (level == null) {
+            return;
+        }
+        ensureLevel(level);
+        Key key = new Key(response.packId(), response.parcelId(), response.schematicPath());
+        ItemStack stack = response.stack();
+        if (stack == null || stack.isEmpty()) {
+            REQUESTED.remove(key);
+            return;
+        }
+        STACKS.put(key, stack.copy());
+    }
+
+    private static void ensureLevel(Level level) {
+        Level previous = cachedLevel == null ? null : cachedLevel.get();
+        if (previous != level) {
+            STACKS.clear();
+            REQUESTED.clear();
+            cachedLevel = new WeakReference<>(level);
+        }
+    }
+
+    private static void writeClientFile(String fileName, byte[] bytes) {
         Path clientBase = CreatePaths.SCHEMATICS_DIR.toAbsolutePath().normalize();
-        writeIfNeeded(clientBase, clientBase.resolve(fileName).normalize(), bytes);
-        Path uploadedBase = CreatePaths.UPLOADED_SCHEMATICS_DIR.toAbsolutePath().normalize();
-        writeIfNeeded(
-                uploadedBase,
-                uploadedBase.resolve(owner).resolve(fileName).normalize(),
+        CreativeSchematicFiles.writeIfNeeded(
+                clientBase,
+                clientBase.resolve(fileName).normalize(),
                 bytes
         );
     }
 
-    private static void writeIfNeeded(Path base, Path target, byte[] bytes) {
-        if (!target.startsWith(base)) {
-            LOGGER.warn("Refusing to write quick schematic outside {}: {}", base, target);
-            return;
-        }
-        try {
-            if (Files.isRegularFile(target)
-                    && Files.size(target) == bytes.length
-                    && Arrays.equals(Files.readAllBytes(target), bytes)) {
-                return;
-            }
-            Path parent = target.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Files.write(target, bytes);
-        } catch (IOException | RuntimeException failure) {
-            LOGGER.warn("Unable to write quick schematic file {}", target, failure);
-        }
-    }
-
-    private static String sanitizeOwner(@Nullable String playerName) {
-        if (playerName == null || playerName.isBlank()) {
-            return "player";
-        }
-        String sanitized = playerName.replaceAll("[^A-Za-z0-9_.-]", "_");
-        return sanitized.isEmpty() ? "player" : sanitized;
-    }
-
-    /**
-     * Normalizes a packed blueprint path into a relative schematic file name and rejects
-     * absolute or parent-traversing paths.
-     */
-    @Nullable
-    private static String normalizeFileName(String path) {
-        String normalized = path.trim().replace('\\', '/');
-        while (normalized.startsWith("/")) {
-            normalized = normalized.substring(1);
-        }
-        if (normalized.isEmpty()) {
-            return null;
-        }
-        for (String segment : normalized.split("/")) {
-            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
-                return null;
-            }
-        }
-        return normalized;
+    record Key(String packId, String parcelId, String schematicPath) {
     }
 }
