@@ -176,9 +176,14 @@ final class KuaYueOsSession {
     }
 
     KuaYueOsSession(Screen outside, TicketOfficeComputerPanel monitor) {
+        this(outside, monitor, false);
+    }
+
+    KuaYueOsSession(Screen outside, TicketOfficeComputerPanel monitor, boolean displayOnly) {
         this.monitor = monitor;
         this.outside = outside;
         programs = KuaYueOsPrograms.load(Minecraft.getInstance().getResourceManager());
+        if (displayOnly) return;
         try {
             accounts = new KuaYueOsAccounts(Minecraft.getInstance().gameDirectory.toPath()
                     .resolve("config").resolve("kuayueos2000").resolve("accounts.properties"));
@@ -596,15 +601,15 @@ final class KuaYueOsSession {
         }
     }
 
-    private void updateProgramShortcuts() {
+    void updateProgramShortcuts() {
         var previous = shortcuts.clone();
         Arrays.fill(shortcuts, null);
         var pending = new LinkedHashSet<Program>();
         for (var program : programs) {
             String id = program.id().toString();
-            if (!available(program) || files.shortcutRemoved(id)) continue;
-            if ((isGame(program) || CONTROL_PANEL.equals(program) || CMD.equals(program) || MESSENGER.equals(program) || MAIL.equals(program)) && !files.shortcutPlaced(id)) continue;
-            int slot = KuaYueDesktop.shortcutSlot(files.preferredShortcutPosition(id));
+            if (!available(program) || files != null && files.shortcutRemoved(id)) continue;
+            if ((isGame(program) || CONTROL_PANEL.equals(program) || CMD.equals(program) || MESSENGER.equals(program) || MAIL.equals(program)) && (files == null || !files.shortcutPlaced(id))) continue;
+            int slot = files == null ? -1 : KuaYueDesktop.shortcutSlot(files.preferredShortcutPosition(id));
             if (slot >= 0 && shortcuts[slot] == null) shortcuts[slot] = program;
             else pending.add(program);
         }

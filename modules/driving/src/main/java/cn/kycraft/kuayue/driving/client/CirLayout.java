@@ -65,6 +65,10 @@ public final class CirLayout {
     }
 
     public static void draw(GuiGraphics g, CirSession.View v) {
+        draw(g, v, "");
+    }
+
+    static void draw(GuiGraphics g, CirSession.View v, String fault) {
         fill(g, 0, 0, 256, HEIGHT, 0xff28292c);
         g.pose().pushPose();
         g.pose().scale(SCALE, SCALE, 1);
@@ -73,7 +77,7 @@ public final class CirLayout {
         g.pose().pushPose();
         g.pose().translate(1, 35, 0);
         g.pose().scale(200f / 320, 150f / 240, 1);
-        lcd(g, v);
+        lcd(g, v, fault);
         g.pose().popPose();
         for (var k : KEYS) {
             keySkin(g, k);
@@ -92,10 +96,18 @@ public final class CirLayout {
     }
 
     public static void lcd(GuiGraphics g, CirSession.View v) {
+        lcd(g, v, "");
+    }
+
+    private static void lcd(GuiGraphics g, CirSession.View v, String fault) {
         fill(g, 0, 0, 320, 240, BLACK);
         fill(g, 0, 0, 320, 222, LCD);
         if (!v.radio().power()) {
             fill(g, 0, 0, 320, 240, BLACK);
+            return;
+        }
+        if (!v.message().isEmpty() || missingDepot(v)) {
+            main(g, v, fault);
             return;
         }
         var entries = CirSession.entries(v.page());
@@ -103,7 +115,7 @@ public final class CirLayout {
             list(g, v, v.page(), v.focus());
         } else
             switch (v.page()) {
-                case MAIN -> main(g, v);
+                case MAIN -> main(g, v, fault);
                 case PASSWORD, REGISTRATION, DEREGISTRATION, TAIL_ID, LOCOMOTIVE, FORWARD_NUMBER ->
                         form(g, v);
                 case SIGNAL -> signals(g, v);
@@ -157,11 +169,6 @@ public final class CirLayout {
                         }
                         text(g, "“√”为检测成功,“×”为检测失败", 8, 204, MENU_SIZE, MENU_TEXT);
                         footer(g, "[↑][↓]选行, [确认]确认, [退出]返回");
-                    } else {
-                        list(g, v, CirSession.Page.DEPOT, Integer.parseInt(v.values().get(14)));
-                        text(g, "未接入地面库检设备", 10, 180, MENU_SIZE, MENU_TEXT);
-                        text(g, "未发送请求 / 未执行检测", 10, 210, MENU_SIZE, MENU_TEXT);
-                        footer(g, "[退出]返回");
                     }
                 }
                 case DIRECTORY, NETWORK, VBS, VGCS, ADJUST, SYSTEM_INFO -> {
@@ -177,7 +184,6 @@ public final class CirLayout {
                 }
                 default -> {}
             }
-        if (!v.message().isEmpty()) message(g, v.message(), 320, 240);
     }
 
     private static void depotAddress(GuiGraphics g, CirSession.View v) {
@@ -202,13 +208,17 @@ public final class CirLayout {
         footer(g, "[←][→]选段, [确认]确认, [退出]返回");
     }
 
-    private static void main(GuiGraphics g, CirSession.View v) {
+    private static boolean missingDepot(CirSession.View v) {
+        return v.page() == CirSession.Page.DEPOT_RESULT && !v.values().get(14).equals("0");
+    }
+
+    private static void main(GuiGraphics g, CirSession.View v, String fault) {
         // NeoKuayue OperationPanel uses a 200 x 150 canvas: body 6, soft keys 8.
         // Keep the same proportions on this 320 x 240 canvas; do not use menu sizes.
         float body = 9.6f;
         fill(g, 0, 0, 320, 32, FUNCTION_BACKGROUND);
         fill(g, 0, 32, 320, 24, STATUS_BACKGROUND);
-        fill(g, 0, 56, 320, 104, 0xff333333);
+        fill(g, 0, 56, 320, 104, BLACK);
         fill(g, 0, 160, 320, 40, STATUS_BACKGROUND);
         fill(g, 0, 200, 320, 40, FUNCTION_BACKGROUND);
         g.blit(
@@ -253,8 +263,20 @@ public final class CirLayout {
         text(g, "LBJ未连接", 26, 64, body, 0xffffff00);
         String clock = time();
         text(g, clock, 314 - textWidth(clock, body), 64, body, MENU_TEXT);
-        if (!radio.online() || radio.status().contains("冲突"))
-            centered(g, radio.status(), 4, 95, 312, body, 0xffff4444);
+        // Century Oriental V2.1, main MMI alarm band. Keep status, clock, line and softkeys visible.
+        String network = !radio.online() || radio.status().contains("冲突") ? radio.status() : "";
+        if (!v.message().isEmpty() || missingDepot(v)) {
+            String message = missingDepot(v) ? "未接入地面库检设备" : v.message();
+            int color = switch (message) {
+                case "签收回执已送达", "机车功能号已注册", "已保存，入网后注册", "列尾 ID 已保存，未进行网络注册" -> SELECTED;
+                default -> 0xffff0000;
+            };
+            centered(g, message, 4, 94, 312, body, color);
+            centered(g, missingDepot(v) ? "按“退出”键返回" : "按“确认”键返回", 4, 124, 312, body, MENU_TEXT);
+        } else {
+            if (!fault.isEmpty()) centered(g, fault, 4, 94, 312, body, 0xffff0000);
+            if (!network.isEmpty()) centered(g, network, 4, fault.isEmpty() ? 94 : 109, 312, body, 0xffff0000);
+        }
         text(g, v.values().get(9).equals("0") ? "自动" : "手动", 3, 144, body, MENU_TEXT);
         fit(g, v.values().get(3) + "  GSM-R", 34, 144, 272, body, SELECTED);
         if (radio.inbox().pending() > 0) fit(g, radio.inbox().latest(), 9, 174, 303, 11, BLACK);

@@ -44,8 +44,14 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder, 
     private static final ModuleService<BiFunction<LkjWorkspaceClient, Boolean, UI>> clientViewFactory =
             new ModuleService<>("LKJ 编辑与写卡");
 
-    public static void setClientViewFactory(BiFunction<LkjWorkspaceClient, Boolean, UI> factory) {
+    private static final ModuleService<BiFunction<UI, Player, ModularUI>> clientSurface =
+            new ModuleService<>("LKJ 电脑屏幕");
+
+    /** Supply client rendering without loading a screen class on the dedicated server. */
+    public static void setClientViewFactory(BiFunction<LkjWorkspaceClient, Boolean, UI> factory,
+            BiFunction<UI, Player, ModularUI> surface) {
         clientViewFactory.bind(factory);
+        clientSurface.bind(surface);
     }
     private final Player owner;
     private final boolean card;
@@ -165,16 +171,10 @@ public final class LkjWorkspaceMenu implements PlayerUIMenuType.PlayerUIHolder, 
         };
         UI content = workspace == null ? clientView(client, card) : UI.empty();
         root.addChild(content.rootElement);
-        var ui =
-                ModularUI.of(
-                        UI.of(
-                                root,
-                                List.of(),
-                                size ->
-                                        content.dynamicSize == null
-                                                ? size
-                                                : content.dynamicSize.apply(size)),
-                        player);
+        var screen = UI.of(root, List.of(), size ->
+                content.dynamicSize == null ? size : content.dynamicSize.apply(size));
+        ModularUI ui = workspace == null ? clientSurface.require().apply(screen, player)
+                : ModularUI.of(screen, player);
         ui.shouldCloseOnEsc(false).shouldCloseOnKeyInventory(false);
         root.setFocusable(true);
         root.addEventListener(

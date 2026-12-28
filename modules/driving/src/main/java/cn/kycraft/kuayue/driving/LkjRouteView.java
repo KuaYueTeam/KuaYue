@@ -149,6 +149,13 @@ public record LkjRouteView(
                 OperatingState.UNBOUND);
     }
 
+    /** Display transport faults without overwriting the host's underlying measurements. */
+    public LkjRouteView withFault(String error) {
+        return new LkjRouteView(bound, authority, shunting, positioned, LkjMonitorHost.Status.FAULT.name(),
+                signalType, signalNumber, kilometre, signalDistance, branch, siding, features, correction,
+                trainLengthMeters, operatingState, error, branchInputAllowed, sidingInputAllowed, cabSignal, brakes);
+    }
+
     public LkjRouteView withCorrection(int value) {
         return new LkjRouteView(
                 bound,

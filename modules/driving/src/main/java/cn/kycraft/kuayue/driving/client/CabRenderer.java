@@ -37,24 +37,31 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
     private static final IdentityHashMap<Object, Mounted> MODELS = new IdentityHashMap<>();
     private static long tick;
     private static Object lastLevel, screenLevel;
-    private record Address(int entity, BlockPos pos, UUID device) {}
-    private record Screen(InstrumentViews.View view, ResourceLocation type, boolean card, long updated) {}
-    private static final Map<Address, Screen> SCREENS = new java.util.HashMap<>();
+    private record Address(int entity, BlockPos pos) {}
+    private record Screen(UUID id, InstrumentViews.View view, ResourceLocation type, boolean card, long updated) {}
+    // Slot order is physical. An assembly-time client NBT snapshot cannot describe
+    // instruments fitted, moved or removed while the locomotive is on the rails.
+    private static final Map<Address, SortedMap<Integer, Screen>> SCREENS = new HashMap<>();
 
     static void receive(CabPackets.Screen packet) {
         resetScreens();
         var item = packet.instrument();
-        var address = new Address(packet.entity(), packet.position(), packet.device());
+        var address = new Address(packet.entity(), packet.position());
         if (item == null) {
-            SCREENS.remove(address);
+            var screens = SCREENS.get(address);
+            if (screens != null) {
+                screens.values().removeIf(old -> old.id().equals(packet.device()));
+                if (screens.isEmpty()) SCREENS.remove(address);
+            }
             return;
         }
-        var previous = SCREENS.get(address);
-        var panel = previous != null && previous.type().equals(item.type())
+        var screens = SCREENS.computeIfAbsent(address, ignored -> new TreeMap<>());
+        var previous = screens.get(item.slot());
+        var panel = previous != null && previous.id().equals(item.id()) && previous.type().equals(item.type())
                 ? previous.view() : InstrumentViews.create(item.type(), (action, value) -> {});
         if (panel == null) return;
         panel.update(item);
-        SCREENS.put(address, new Screen(panel, item.type(), item.data().getBoolean("Card"), tick));
+        screens.put(item.slot(), new Screen(item.id(), panel, item.type(), item.data().getBoolean("Card"), tick));
     }
 
     private static void resetScreens() {
@@ -66,21 +73,25 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
 
     private record Displays(InstrumentViews.View lkj, InstrumentViews.View cir, boolean installed, boolean card) {}
 
-    private static Displays displays(int entity, BlockPos pos, DeviceInventory inventory) {
-        InstrumentViews.View lkj = null, cir = null;
-        boolean installed = false, card = false;
-        for (var entry : inventory.entries()) {
-            var screen = SCREENS.get(new Address(entity, pos, entry.id()));
-            if (screen != null && !screen.type().equals(entry.type().id())) screen = null;
-            if (entry.type() == BuiltinDevices.LKJ_DISPLAY && !installed) {
-                installed = true;
-                card = screen != null ? screen.card() : entry.data().contains("Card");
-                if (screen != null) lkj = screen.view();
-            } else if (entry.type() == BuiltinDevices.CIR && cir == null && screen != null) {
-                cir = screen.view();
+    private static Displays displays(int entity, BlockPos pos, DeviceInventory stationary) {
+        var screens = SCREENS.get(new Address(entity, pos));
+        Screen lkj = null, radio = null;
+        if (screens != null) {
+            for (var screen : screens.values()) {
+                if (lkj == null && BuiltinDevices.LKJ_DISPLAY.id().equals(screen.type())) lkj = screen;
+                if (radio == null && BuiltinDevices.CIR.id().equals(screen.type())) radio = screen;
             }
         }
-        return new Displays(lkj, cir, installed, card);
+        var cir = radio == null ? null : radio.view();
+        if (lkj != null) return new Displays(lkj.view(), cir, true, lkj.card());
+        // A stationary cab can still show the physical card slot outside screen reception.
+        if (stationary != null) {
+            for (var entry : stationary.entries()) {
+                if (entry.type() == BuiltinDevices.LKJ_DISPLAY)
+                    return new Displays(null, cir, true, entry.data().contains("Card"));
+            }
+        }
+        return new Displays(null, cir, false, false);
     }
 
     private record Mounted(McModelHandle handle, WorldPanel panel, WorldPanel cir, long touched) {}
@@ -102,7 +113,10 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
     public static void cleanup(ClientTickEvent.Post e) {
         tick++;
         resetScreens();
-        SCREENS.values().removeIf(screen -> tick - screen.updated() > 40);
+        SCREENS.values().removeIf(screens -> {
+            screens.values().removeIf(screen -> tick - screen.updated() > 40);
+            return screens.isEmpty();
+        });
         var iterator = MODELS.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -122,10 +136,7 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
     }
 
     private static Matrix4f local(BlockState state) {
-        return new Matrix4f()
-                .translation(.5f, 0, .5f)
-                .rotateY((float) Math.toRadians(state.getValue(CabBlock.FACING).toYRot()))
-                .translate(-.5f, 0, -.5f - state.getValue(CabBlock.OFFSET) / 16f);
+        return DriverStationPose.local(state.getValue(CabBlock.FACING), state.getValue(CabBlock.OFFSET));
     }
 
     private static void model(
@@ -195,17 +206,9 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
             MovementContext context, ContraptionMatrices matrices, MultiBufferSource buffers) {
         var p = context.localPos;
         var local = local(context.state);
-        var transform =
-                new Matrix4f(matrices.getWorld())
-                        .mul(matrices.getModel().last().pose())
-                        .translate(p.getX(), p.getY(), p.getZ())
-                        .mul(local);
-        var info = context.contraption.getBlocks().get(context.localPos);
-        var tag = info != null ? info.nbt() : context.blockEntityData;
-        var inventory = new DeviceInventory(CabBlock.LAYOUT);
-        if (tag != null) inventory.read(tag.getCompound("Cab"), context.world.registryAccess());
-        int entity = context.contraption.entity == null ? -1 : context.contraption.entity.getId();
-        var displays = displays(entity, p, inventory);
+        var transform = DriverStationPose.actor(matrices).mul(local);
+        if (context.contraption.entity == null) return;
+        var displays = displays(context.contraption.entity.getId(), p, null);
         model(context, transform, displays.lkj(), displays.cir());
         if (displays.installed()) {
             var pose = new PoseStack();

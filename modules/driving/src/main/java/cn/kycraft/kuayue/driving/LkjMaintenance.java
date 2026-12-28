@@ -291,6 +291,11 @@ public final class LkjMaintenance {
 
     private void bindCard(Workstation.Reader reader) {
         card = null;
+        // The host file list is also usable without a card. Only card operations require one.
+        if (reader == null || reader.connected() && reader.card().isEmpty()) {
+            message = "";
+            return;
+        }
         try {
             card = BoundItemSlot.bind(reader);
             message = "";
@@ -523,6 +528,12 @@ public final class LkjMaintenance {
     }
 
     private void refresh(MinecraftServer server, WorkFiles device) {
+        if (download && card == null) {
+            rows = List.of();
+            cursor = 0;
+            message = "请插入 LKJ 卡";
+            return;
+        }
         try {
             rows =
                     download

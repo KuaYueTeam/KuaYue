@@ -67,6 +67,9 @@ public final class TurnoutGroupGameTest {
             require(sel != null, "未从转辙机取得方向");
             if (sel.slot() != slot) TurnoutItem.select(stack, player, sel, slot);
         }
+        var preview = TurnoutItem.selection(stack, level);
+        require(preview != null && Arrays.stream(preview.sites()).anyMatch(k -> k == pos.asLong()),
+                "机位预览与实际安装不一致 " + pos);
         var result =
                 item.onItemUseFirst(
                         stack,
@@ -78,6 +81,71 @@ public final class TurnoutGroupGameTest {
         var be = (LogicalTurnoutBlockEntity) level.getBlockEntity(pos);
         require(be != null && be.turnout() != null, "方块无对应主机");
         return be;
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void machineSitesFollowTheFrog(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = helper.absolutePos(new BlockPos(3, 5, 3));
+        var toe = origin.getBottomCenter();
+        var up = new Vec3(0, 1, 0);
+        for (var direction : List.of(new Vec3(1, 0, 0), new Vec3(-1, 0, 1).normalize())) {
+            var graph = new TrackGraph();
+            var axis = direction.x > 0 ? direction : new Vec3(-1, 0, 1);
+            var side = new Vec3(-axis.z, 0, axis.x);
+            var site = node(graph, level, toe);
+            var stem = node(graph, level, toe.subtract(axis.scale(8)));
+            graph.connectNodes(level, stem, site, null);
+            // A real 48-block switch can have several straight edges before the frog.
+            var previous = site;
+            for (int length : new int[] {5, 15, 31, 48}) {
+                var cut = node(graph, level, toe.add(axis.scale(length)));
+                graph.connectNodes(level, previous, cut, null);
+                previous = cut;
+            }
+            var end = toe.add(axis.scale(48)).add(side.scale(6));
+            graph.connectNodes(level, site, node(graph, level, end),
+                    new BezierConnection(Couple.create(origin, BlockPos.containing(end)),
+                            Couple.create(toe, end), Couple.create(direction, direction.scale(-1)),
+                            Couple.create(up, up), true, false, TrackMaterial.ANDESITE));
+            var fan = SwitchGeometry.find(graph, site);
+            require(fan != null, "长岔几何无效");
+            var layout = new TurnoutPlacement(graph, fan);
+            double last = layout.fork(0) - 1;
+            require(last > 15 && last < 34, "心轨未按曲线分离 " + last);
+            var sites = layout.positions(0);
+            for (var pos : sites) {
+                double u = pos.getCenter().subtract(toe).dot(direction);
+                require(u >= -1.00001 && u <= last + .00001 && pos.getY() == origin.getY(),
+                        "机位越过岔前一格或心轨分开前一格 " + pos);
+            }
+            for (int sign : new int[] {-1, 1}) {
+                double furthest = sites.stream().map(pos -> pos.getCenter().subtract(toe))
+                        .filter(v -> v.dot(side) * sign > 0)
+                        .mapToDouble(direction::dot).max().orElseThrow();
+                require(furthest >= last - 1.45, "外侧机位被截断 " + furthest + " / " + last);
+            }
+            if (axis.x < 0) continue;
+            for (int u = -1; u <= last; u++)
+                require(sites.contains(origin.offset(u, 0, -2)), "直股缺失机位 " + u);
+            require(!sites.contains(origin.offset(-2, 0, -2))
+                    && !sites.contains(origin.offset((int) last + 1, 0, -2))
+                    && !sites.contains(origin.offset((int) last, 0, 2)), "允许压轨或越过前界");
+            Create.RAILWAYS.putGraphWithDefaultGroup(graph);
+            var far = origin.offset((int) last, 0, -2);
+            var near = origin.offset(-1, 0, -2);
+            try {
+                var root = place(level, graph, fan, 0, near, null);
+                var follower = place(level, graph, fan, 0, far, near);
+                require(follower.follower && follower.turnout() == root.turnout(), "远侧从机未归组");
+            } finally {
+                level.removeBlock(far, false);
+                level.removeBlock(near, false);
+                Create.RAILWAYS.removeGraphAndGroup(graph);
+            }
+        }
+        helper.succeed();
     }
 
     private static void crank(

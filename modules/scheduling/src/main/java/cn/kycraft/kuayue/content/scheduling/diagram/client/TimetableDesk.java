@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.scheduling.diagram.client;
 
+import cn.kycraft.kuayue.client.ui.ComputerWorkspace;
 import static cn.kycraft.kuayue.content.scheduling.diagram.Timetable.*;
 import static cn.kycraft.kuayue.content.scheduling.diagram.TrainDiagram.clock;
 import static cn.kycraft.kuayue.content.scheduling.diagram.client.DeskPaint.*;
@@ -316,7 +317,7 @@ public final class TimetableDesk {
                                     g.pose().popPose();
                                 }));
         var ui =
-                ModularUI.of(UI.of(root, List.of(), s -> s), player)
+                new ComputerWorkspace(UI.of(root, List.of(), s -> s), player)
                         .shouldCloseOnEsc(false)
                         .shouldCloseOnKeyInventory(false);
         ui.setAllowDebugMode(false);

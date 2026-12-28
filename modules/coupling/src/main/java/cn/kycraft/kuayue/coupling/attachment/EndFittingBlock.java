@@ -166,7 +166,7 @@ public final class EndFittingBlock extends Block implements EntityBlock, IWrench
                 && stack.is(EndFittings.CABLE.get())) {
             if (!l.isClientSide)
                 PortInteraction.operate(
-                        player, SocketHit.fixed(l, p, aimed(s, p, hit.getLocation())));
+                        player, SocketHit.fixed(l, p, aimed(s, p, hit.getLocation()), hit.getLocation()));
             return ItemInteractionResult.sidedSuccess(l.isClientSide);
         }
         return stack.isEmpty()
@@ -180,7 +180,7 @@ public final class EndFittingBlock extends Block implements EntityBlock, IWrench
         if (line.mechanical()) return InteractionResult.PASS;
         if (!level.isClientSide)
             PortInteraction.operate(
-                    player, SocketHit.fixed(level, pos, aimed(state, pos, hit.getLocation())));
+                    player, SocketHit.fixed(level, pos, aimed(state, pos, hit.getLocation()), hit.getLocation()));
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
@@ -224,6 +224,7 @@ public final class EndFittingBlock extends Block implements EntityBlock, IWrench
 
     @Override
     public InteractionResult onWrenched(BlockState s, UseOnContext context) {
+        if (!line.mechanical()) return InteractionResult.PASS;
         return onSneakWrenched(s, context);
     }
 

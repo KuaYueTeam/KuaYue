@@ -54,6 +54,29 @@ public class Station6502Test {
                 .getFirst();
     }
 
+    @Test
+    void terminalRetrofitUpdatesOneExistingInterfaceOnlyAfterRescan() throws Exception {
+        var doc = sheet("清河列车进路");
+        var original = doc.freeze();
+        var p = new InterlockingProject(List.of(original), new InterlockingProject.Edits());
+        new StationDiff(p).apply();
+        var gate = signal(p, "X");
+        assertNull(p.station.terminal(gate));
+        CorridorFixtures.wire(doc, "X", null);
+        var revised = SurveyCapture.refresh(original.copyForRevision(), doc.map).freeze();
+        var bytes = SurveyDocumentCodec.encodeScan(List.of(revised), null);
+        var next = new InterlockingProject(SurveyScan.read(bytes), p.edits.copy());
+        var diff = new StationDiff(next);
+        assertEquals(original.id(), revised.id());
+        assertNull(p.station.terminal(gate));
+        assertTrue(diff.changes.stream().anyMatch(c -> c.subject().id().equals(gate)
+                && c.description().contains("未采到端子箱") && c.description().contains("站间外线端子箱")));
+        diff.apply();
+        assertNotNull(next.station.terminal(gate));
+        assertTrue(new StationDiff(next).changes.isEmpty());
+        assertNull(p.station.terminal(gate));
+    }
+
     private static InterlockingProject raw(SurveyDocument doc) {
         for (var g : doc.map.gates)
             if (g.entry() && g.terminal() == null)

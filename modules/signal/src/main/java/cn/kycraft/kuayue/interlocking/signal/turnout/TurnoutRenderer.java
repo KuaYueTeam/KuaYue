@@ -84,16 +84,16 @@ public final class TurnoutRenderer implements BlockEntityRenderer<LogicalTurnout
         var s = held();
         if (s == null) return;
         Vec3 eye = e.getCamera().getPosition(), base = s.site().getLocation();
-        if (base.distanceToSqr(eye) > 32 * 32) return;
         var pose = e.getPoseStack();
         pose.pushPose();
         pose.translate(base.x - eye.x, base.y - eye.y, base.z - eye.z);
         var render = Minecraft.getInstance().renderBuffers().bufferSource();
         var line = render.getBuffer(RenderType.lines());
-        var center = BlockPos.containing(base);
-        for (var p : BlockPos.betweenClosed(center.offset(-6, 0, -6), center.offset(6, 0, 6))) {
-            if (!s.accepts(p) || !Minecraft.getInstance().level.getBlockState(p).canBeReplaced())
-                continue;
+        var level = Minecraft.getInstance().level;
+        for (long packed : s.sites()) {
+            var p = BlockPos.of(packed);
+            if (p.distToCenterSqr(eye) > 32 * 32 || !level.hasChunkAt(p)
+                    || !level.getBlockState(p).canBeReplaced()) continue;
             LevelRenderer.renderLineBox(
                     pose,
                     line,
@@ -107,7 +107,7 @@ public final class TurnoutRenderer implements BlockEntityRenderer<LogicalTurnout
                     .72f);
         }
         render.endBatch(RenderType.lines());
-        var rails = TurnoutRails.preview(s);
+        var rails = base.distanceToSqr(eye) > 32 * 32 ? null : TurnoutRails.preview(s);
         if (rails != null) {
             pose.pushPose();
             pose.translate(0, .018, 0);

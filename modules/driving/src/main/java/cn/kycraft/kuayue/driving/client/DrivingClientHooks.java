@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.driving.client;
 
 import cn.kycraft.kuayue.driving.CabMenu;
+import cn.kycraft.kuayue.driving.CabModule;
 import cn.kycraft.kuayue.driving.EquipmentMenu;
 import cn.kycraft.kuayue.driving.EquipmentPackets;
 import cn.kycraft.kuayue.driving.card.CardWorkspaceView;
@@ -16,6 +17,11 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 @EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
 public final class DrivingClientHooks {
     private DrivingClientHooks() {}
+
+    @SubscribeEvent
+    public static void screens(net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) {
+        event.register(CabModule.EQUIPMENT.get(), EquipmentScreen::new);
+    }
 
     /** Let the handheld scale inspect any Create carriage part before its own use action. */
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.HIGHEST)
@@ -39,7 +45,8 @@ public final class DrivingClientHooks {
                 (client, card) ->
                         card
                                 ? CardWorkspaceView.build(client)
-                                : CompilerWorkspaceView.build(client));
+                                : CompilerWorkspaceView.build(client),
+                cn.kycraft.kuayue.client.ui.ComputerWorkspace::new);
         EquipmentPackets.setIndicatorHandler(EquipmentRenderer::receive);
         cn.kycraft.kuayue.driving.CabPackets.onScreen(CabRenderer::receive);
     }

@@ -63,7 +63,8 @@ public final class DriverSeatBlock extends SeatBlock implements EntityBlock, IWr
     }
 
     public static Vec3 offset(BlockState state, int index) {
-        double side = index == 0 ? .38 : -.38;
+        // Same pair of sitting positions as NeoKuaYue, on the ground and on a carriage.
+        double side = index == 0 ? .64 : -.64;
         return switch (state.getValue(FACING)) {
             case NORTH -> new Vec3(side, 0, 0);
             case SOUTH -> new Vec3(-side, 0, 0);
@@ -132,8 +133,8 @@ public final class DriverSeatBlock extends SeatBlock implements EntityBlock, IWr
     public VoxelShape getShape(
             BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return state.getValue(FACING).getAxis() == Direction.Axis.X
-                ? Shapes.or(Block.box(2, 0, 0, 14, 16, 6), Block.box(2, 0, 10, 14, 16, 16))
-                : Shapes.or(Block.box(0, 0, 2, 6, 16, 14), Block.box(10, 0, 2, 16, 16, 14));
+                ? Shapes.or(Block.box(2, 0, -8, 14, 16, 4), Block.box(2, 0, 12, 14, 16, 24))
+                : Shapes.or(Block.box(-8, 0, 2, 4, 16, 14), Block.box(12, 0, 2, 24, 16, 14));
     }
 
     @Override

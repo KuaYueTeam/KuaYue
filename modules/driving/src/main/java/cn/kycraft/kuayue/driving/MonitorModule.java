@@ -88,6 +88,7 @@ public final class MonitorModule {
         return block;
     }
 
+    public static final DeferredBlock<AirMachineBlock> CONTROLLER = machine(BuiltinDevices.CONTROLLER);
     public static final DeferredBlock<AirMachineBlock> COMPRESSOR =
             machine(BuiltinDevices.COMPRESSOR);
     public static final DeferredBlock<AirMachineBlock> BRAKE = machine(BuiltinDevices.BRAKE);
@@ -113,6 +114,7 @@ public final class MonitorModule {
                                                     CREATE_BOX.get(),
                                                     LATTICE_BOX.get(),
                                                     LOCONAUTICS_BOX.get(),
+                                                    CONTROLLER.get(),
                                                     COMPRESSOR.get(),
                                                     BRAKE.get(),
                                                     SIMURAIL_BOX.get())
@@ -219,6 +221,7 @@ public final class MonitorModule {
                                                     CREATE_BOX.get(),
                                                     LATTICE_BOX.get(),
                                                     LOCONAUTICS_BOX.get(),
+                                                    CONTROLLER.get(),
                                                     COMPRESSOR.get(),
                                                     BRAKE.get(),
                                                     SIMURAIL_BOX.get())) {

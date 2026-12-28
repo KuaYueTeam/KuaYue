@@ -30,6 +30,10 @@ public final class BuiltinDevices {
                     "Simurail 采集箱",
                     MonitorEquipmentBlock.Kind.SIMURAIL);
 
+    public static final DeviceType CONTROLLER =
+            type("locomotive_controller", "机车控制器", DeviceType.Role.MACHINERY, 1,
+                    (id, data) -> new LocomotiveController());
+
     public static final DeviceType COMPRESSOR =
             type(
                     "air_compressor",

@@ -51,6 +51,20 @@ public final class SignalCollector implements TrainSignalProvider {
         return kind != MonitorEquipmentBlock.Kind.HOST;
     }
 
+    // A native shadow has no trustworthy Create train.speed, even when its position is stationary.
+    static MonitorEquipmentBlock.Kind carrier(Train train) {
+        if (cn.kycraft.lattice.create.compat.drive.NativeTdsCarrier.owns(train))
+            return MonitorEquipmentBlock.Kind.SIMURAIL;
+        if (cn.kycraft.lattice.create.content.train.drive.CreateDriveAdapter.isLoconauticsShadow(train))
+            return MonitorEquipmentBlock.Kind.LOCONAUTICS;
+        return MonitorEquipmentBlock.Kind.CREATE;
+    }
+
+    boolean supports(MonitorEquipmentBlock.Kind carrier) {
+        return kind == carrier || carrier == MonitorEquipmentBlock.Kind.CREATE
+                && kind == MonitorEquipmentBlock.Kind.LATTICE;
+    }
+
     public String label() {
         return switch (kind) {
             case CREATE -> "Create采集箱";
@@ -110,18 +124,32 @@ public final class SignalCollector implements TrainSignalProvider {
                         id,
                         new cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem.Capability(
                                 label(), this));
+        // TDS needs an incumbent to start its voting group. Every connected board
+        // in the group contributes, including replacements for a missing incumbent.
+        // Re-register the incumbent too, so a reloaded carriage uses the live board's group.
+        if (security.providers(location).stream().noneMatch(p -> p.selected() && !p.id().equals(id)))
+            security.selectProvider(location, id);
         resetTransientInput();
+    }
+
+    private String motionBackend() {
+        // Both boards measure the same Create motion frame. Traction mode only changes the grade model.
+        return kind == MonitorEquipmentBlock.Kind.LATTICE ? "CREATE" : kind.name();
     }
 
     public void publish(Train train, long tick) {
         if (connection == null || !connection.active()) return;
+        if (!supports(carrier(train))) {
+            offline();
+            return;
+        }
         var manager = cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(train);
         var circuit = manager.carriage(connection.location()).circuit();
         var actual =
                 cn.kycraft.lattice.create.compat.drive.ActualTrainSpeed.input(
                         train,
                         connection.location(),
-                        kind.name(),
+                        motionBackend(),
                         circuit.selectedCab(connection.location()),
                         circuit.cabPlacements(connection.location()));
         // CreateDriveAdapter uses this same resolved execution to decide whether the fixed
@@ -172,7 +200,7 @@ public final class SignalCollector implements TrainSignalProvider {
     }
 
     private Map<String, String> codes(Train train, boolean forward) {
-        return ReferenceRailContact.find(train, connection.location(), kind.name(), motion.frame(), forward)
+        return ReferenceRailContact.find(train, connection.location(), motionBackend(), motion.frame(), forward)
                 .map(contact -> TrainSignalCollector.codesAt(contact.graph(), contact.point()))
                 .orElseGet(Map::of);
     }
@@ -221,7 +249,7 @@ public final class SignalCollector implements TrainSignalProvider {
         transitions.clear();
     }
 
-    /** Selecting this source starts with its current valid level, never queued historical edges. */
+    /** Reconnecting starts with its current valid level, never queued historical edges. */
     @Override
     public void resetTransientInput() {
         publishedModel = null;
@@ -230,7 +258,7 @@ public final class SignalCollector implements TrainSignalProvider {
 
     @Override
     public String redundancyGroup() {
-        return "kuayue:" + kind.name();
+        return "kuayue:lkj";
     }
 
     @Override

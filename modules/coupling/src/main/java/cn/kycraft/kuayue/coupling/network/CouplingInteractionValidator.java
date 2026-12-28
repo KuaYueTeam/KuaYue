@@ -1,23 +1,31 @@
 package cn.kycraft.kuayue.coupling.network;
 
+import cn.kycraft.kuayue.coupling.attachment.EndFittingBlock;
+import cn.kycraft.kuayue.coupling.attachment.SocketHit;
+import cn.kycraft.lattice.create.content.train.CarriageContraptionEntityAccess;
+import cn.kycraft.lattice.create.interaction.ContraptionInteractionShapes;
+
 import com.simibubi.create.AllItems;
+import com.simibubi.create.content.contraptions.ContraptionHandler;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
-import cn.kycraft.lattice.create.content.train.CarriageContraptionEntityAccess;
-import cn.kycraft.lattice.create.interaction.ContraptionInteractionShapes;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -93,37 +101,39 @@ public final class CouplingInteractionValidator {
     }
 
     public static @Nullable AimedCarriageHit findAimedCarriage(ServerPlayer player) {
-        if (player == null || !player.isAlive() || player.isSpectator()) {
-            return null;
-        }
-        double reach = player.blockInteractionRange() + 1.0;
-        Vec3 origin = player.getEyePosition();
-        Vec3 target = origin.add(player.getLookAngle().scale(reach));
+        return findAimedCarriage(player, 1);
+    }
+
+    /**
+     * Resolves the visible part under the wrench at the given render tick fraction.
+     * The overlay and the server use the same current train index and stop at a world block
+     * or a closer interactive device. Server requests use the end of the tick.
+     */
+    public static @Nullable AimedCarriageHit findAimedCarriage(Player player, float partial) {
+        if (player == null || !player.isAlive() || player.isSpectator()
+                || SocketHit.pick(player, partial) != null) return null;
+        var level = player.level();
+        Vec3 origin = player.getEyePosition(partial);
+        Vec3 target = origin.add(player.getViewVector(partial).scale(player.blockInteractionRange() + 1));
+        var wall = level.clip(new ClipContext(origin, target, ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE, player));
+        if (wall.getType() == HitResult.Type.BLOCK) target = wall.getLocation();
         AABB searchBox = new AABB(origin, target).inflate(3.0);
-
-        List<CarriageContraptionEntity> nearby = player.serverLevel().getEntitiesOfClass(
-                CarriageContraptionEntity.class,
-                searchBox
-        );
-
         CarriageContraptionEntity bestEntity = null;
         CarriageContraption bestContraption = null;
         BlockPos bestPos = null;
         double bestDistSqr = Double.MAX_VALUE;
 
-        for (CarriageContraptionEntity cce : nearby) {
-            if (!cce.level().dimension().equals(player.level().dimension())) {
-                continue;
-            }
-            if (!(cce.getContraption() instanceof CarriageContraption cc)) {
-                continue;
-            }
-            Vec3 localOrigin = cce.toLocalVector(origin, 1.0f);
-            Vec3 localTarget = cce.toLocalVector(target, 1.0f);
+        for (var ref : ContraptionHandler.loadedContraptions.get(level).values()) {
+            if (!(ref.get() instanceof CarriageContraptionEntity cce) || cce.isRemoved()
+                    || cce.level() != level || !cce.getBoundingBox().intersects(searchBox)
+                    || !(cce.getContraption() instanceof CarriageContraption cc)) continue;
+            Vec3 localOrigin = cce.toLocalVector(origin, partial);
+            Vec3 localTarget = cce.toLocalVector(target, partial);
             BlockHitResult nativeHit = clipContraptionBlocks(cc, localOrigin, localTarget);
             BlockHitResult picked = ContraptionInteractionShapes.pick(
                     cc,
-                    player.serverLevel(),
+                    level,
                     localOrigin,
                     localTarget,
                     nativeHit
@@ -146,8 +156,8 @@ public final class CouplingInteractionValidator {
         // A moving rack, valve or cab must get the click before a train-wide split shortcut.
         if (bestContraption.getInteractors().containsKey(bestPos)) return null;
         var targeted = bestContraption.getBlocks().get(bestPos);
-        if (targeted != null && targeted.state().getBlock() instanceof
-                cn.kycraft.kuayue.coupling.attachment.EndFittingBlock fitting && !fitting.line.mechanical())
+        if (targeted != null && targeted.state().getBlock() instanceof EndFittingBlock fitting
+                && !fitting.line.mechanical())
             return null;
         Carriage carriage = bestEntity instanceof CarriageContraptionEntityAccess access
                 ? access.lattice$getCarriage()
@@ -155,7 +165,11 @@ public final class CouplingInteractionValidator {
         UUID resolvedTrainId = carriage != null && carriage.train != null
                 ? carriage.train.id
                 : bestEntity.trainId;
-        int resolvedCarriageIndex = carriage != null ? carriage.id : bestEntity.carriageIndex;
+        // Create allocates Carriage.id globally. The packet addresses a position in this train.
+        int resolvedCarriageIndex = carriage != null && carriage.train != null
+                ? carriage.train.carriages.indexOf(carriage)
+                : bestEntity.carriageIndex;
+        if (resolvedCarriageIndex < 0 || resolvedTrainId == null) return null;
         return new AimedCarriageHit(
                 resolvedTrainId,
                 resolvedCarriageIndex,
@@ -178,7 +192,7 @@ public final class CouplingInteractionValidator {
                 continue;
             }
             var state = cc.getBlocks().get(pos).state();
-            var box = state.getBlock() instanceof cn.kycraft.kuayue.coupling.attachment.EndFittingBlock
+            var box = state.getBlock() instanceof EndFittingBlock
                     ? state.getShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, pos).bounds().move(pos)
                     : new AABB(pos);
             Optional<Vec3> clip = box.clip(localOrigin, localTarget);

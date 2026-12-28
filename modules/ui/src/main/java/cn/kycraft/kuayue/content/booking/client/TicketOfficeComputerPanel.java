@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.client.ui.ComputerWorkspace;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import net.minecraft.resources.ResourceLocation;
 import cn.kycraft.kuayue.content.booking.ComputerNetwork;
 import cn.kycraft.kuayue.content.booking.DesktopCommands;
@@ -18,6 +20,12 @@ import cn.kycraft.lattice.rendering.models.mc.backend.ui.WorldUiInputScreen;
 import cn.kycraft.lattice.scene.ScenePose;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.layouts.LayoutElement;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -42,6 +50,7 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     private static final float SCREEN_PIXEL = 12.1f / (16 * WIDTH);
     private static final double MAX_DISTANCE_SQUARED = 36;
     private static final Map<BlockPos, TicketOfficeComputerPanel> computers = new HashMap<>();
+    private static final Map<BlockPos, Monitor> monitors = new HashMap<>();
     private static ClientLevel currentLevel;
     private static TicketOfficeComputerPanel focused;
 
@@ -77,6 +86,9 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     private int waitTicks;
     private UUID attachment;
     private long application;
+    private UUID screen;
+    private MonitorPicture.Capture capture;
+    private ComputerWorkspace workspace;
     private long latestWrite;
     private boolean recovering;
     private CompoundTag confirmed = new CompoundTag();
@@ -93,6 +105,12 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
         if (mc.level != currentLevel) updatePlacement();
+        if (part.getString("Op").equals("picture")) {
+            var monitor = monitors.get(BlockPos.of(part.getLong("Pos")));
+            if (monitor != null && part.hasUUID("Screen") && part.getUUID("Screen").equals(monitor.screen))
+                monitor.picture.receive(part.getByteArray("Pixels"));
+            return;
+        }
         if (part.hasUUID("Opening") && part.hasUUID("Disk")) {
             opening = ComputerNetwork.header(BlockPos.of(part.getLong("Pos")), part.getUUID("Disk"), "retryOpen", "");
             opening.putUUID("View", part.getUUID("Opening"));
@@ -125,6 +143,11 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             if (target == null || focused != target || !disk.equals(target.disk)
                     || !tag.hasUUID("View") || !tag.getUUID("View").equals(target.attachment)) return;
         }
+        if (op.equals("shutdown")) {
+            var panel = computers.remove(pos);
+            panel.dispose();
+            return;
+        }
         if (op.equals("boards")) {
             if (focused.session != null && focused.application == tag.getLong("Application")) focused.session.boards(tag);
             return;
@@ -143,6 +166,9 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             if (panel == null || focused != panel || !disk.equals(panel.disk) || panel.session == null) return;
             panel.follow(tag);
             if (op.equals("foreground")) {
+                panel.stopCapture();
+                panel.removeDisplay();
+                panel.screen = tag.hasUUID("Screen") ? tag.getUUID("Screen") : null;
                 if (tag.getString("Foreground").equals("SCANNER")) {
                     panel.inApp = true;
                     panel.awaitingMenu = false;
@@ -210,7 +236,8 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         }
         if (op.equals("open") || op.equals("resume")) {
             if (op.equals("resume") && focused == panel && mc.screen instanceof DrawingScreen) mc.setScreen(null);
-            if (mc.screen == null) panel.enter();
+            if (mc.screen == null)
+                panel.enter(op.equals("open") ? tag.getBoolean("UseMonitor") : panel.world);
             if (focused == panel) panel.follow(tag);
         } else if (mc.screen instanceof DrawingScreen scanner) {
             if (panel.application == tag.getLong("Application")) scanner.refresh(value, tag);
@@ -366,11 +393,39 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         request("launch", app.equals(KuaYueOsSession.SCANNER) ? "SCANNER" : app.software().toString());
     }
 
-    private void enter() {
+    void present(GuiGraphics g, Runnable paint) {
+        var mc = Minecraft.getInstance();
+        if (focused != this || !inApp || screen == null || mc.player == null || mc.player.isSpectator()
+                || !ComputerSettings.world() || !(mc.screen instanceof DrawingScreen
+                || mc.screen instanceof com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerScreen container
+                && container.getMenu() == mc.player.containerMenu && container.getMenu().getModularUI() == workspace)) {
+            paint.run();
+            return;
+        }
+        if (capture == null) capture = new MonitorPicture.Capture();
+        capture.present(g, paint, bytes -> {
+            var tag = ComputerNetwork.header(pos, disk, "picture", "");
+            tag.putUUID("View", attachment);
+            tag.putUUID("Screen", screen);
+            tag.putByteArray("Pixels", bytes);
+            PacketDistributor.sendToServer(new ComputerNetwork.Action(tag));
+        });
+    }
+
+    private void stopCapture() {
+        if (workspace != null) workspace.presentWith(null);
+        if (capture != null) capture.close();
+        workspace = null;
+        capture = null;
+        screen = null;
+    }
+
+    private void enter(boolean useMonitor) {
+        stopCapture();
         inApp = awaitingMenu = refreshing = false;
         var mc = Minecraft.getInstance();
         boolean wasWorld = world;
-        world = ComputerSettings.world() && Constants.UI_BACKEND != null;
+        world = useMonitor && ComputerSettings.world() && Constants.UI_BACKEND != null;
         if (!world) removeDisplay();
         if (session == null) session = new KuaYueOsSession(null, this);
         focused = this;
@@ -388,6 +443,8 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
                 session.resizeWindows(current);
                 if (current != null) initializeWindow(current);
             }
+            var monitor = monitors.get(pos);
+            if (monitor != null) monitor.hide();
             var backend = Constants.UI_BACKEND;
             if (!backend.containsRenderable(this)) backend.addRenderable(this, placement());
             updateLight(mc.level);
@@ -413,9 +470,145 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
         return focused != null && focused.world && focused.interactive() ? focused.view : null;
     }
 
+    /** Observe the block's public monitor state without attaching to the operator's session. */
+    public static void track(BlockEntity source, Supplier<CompoundTag> display) {
+        var previous = monitors.put(source.getBlockPos(), new Monitor(source, display));
+        if (previous != null) previous.hide();
+    }
+
+    // UIBackend picks only GuiEventListeners. A passive CRT must never intercept block use.
+    private static final class Monitor implements Renderable, LayoutElement {
+        final BlockEntity source;
+        final Supplier<CompoundTag> display;
+        private TicketOfficeComputerPanel surface;
+        private CompoundTag last;
+        private UUID screen;
+        private final MonitorPicture picture = new MonitorPicture();
+        private int width, height;
+
+        Monitor(BlockEntity source, Supplier<CompoundTag> display) {
+            this.source = source;
+            this.display = display;
+        }
+
+        void hide() {
+            picture.close();
+            screen = null;
+            if (surface == null) return;
+            var backend = Constants.UI_BACKEND;
+            if (backend != null && backend.containsRenderable(this)) backend.removeRenderable(this);
+            surface.dispose();
+            surface = null;
+            last = null;
+        }
+
+        boolean update(Minecraft mc) {
+            if (source.isRemoved() || source.getLevel() != mc.level) {
+                hide();
+                return false;
+            }
+            var pos = source.getBlockPos();
+            var backend = Constants.UI_BACKEND;
+            var state = display.get();
+            if (backend == null || !ComputerSettings.world() || state.getBoolean("Off")
+                    || mc.player.distanceToSqr(pos.getCenter()) > MAX_DISTANCE_SQUARED
+                    || focused != null && focused.world && !focused.inApp && !focused.awaitingMenu && focused.pos.equals(pos)) {
+                hide();
+                return true;
+            }
+            if (!source.getBlockState().is(TicketOfficeComputer.BLOCK.get())) {
+                hide();
+                return false;
+            }
+            var facing = source.getBlockState().getValue(TicketOfficeComputer.FACING);
+            if (surface != null && surface.facing != facing) hide();
+            if (surface == null) {
+                surface = new TicketOfficeComputerPanel(pos, facing);
+                surface.world = true;
+                surface.init(mc, WIDTH, HEIGHT);
+            }
+            if (last != state) {
+                UUID next = state.hasUUID("Screen") ? state.getUUID("Screen") : null;
+                if (!Objects.equals(screen, next)) {
+                    picture.close();
+                    screen = next;
+                    if (next != null) {
+                        // A late observer can see an idle, unattended program without opening it.
+                        var query = new CompoundTag();
+                        query.putString("Op", "monitor");
+                        query.putLong("Pos", pos.asLong());
+                        query.putUUID("Screen", next);
+                        PacketDistributor.sendToServer(new ComputerNetwork.Action(query));
+                    }
+                }
+                surface.display(state);
+                last = state;
+            }
+            // UIBackend multiplies LayoutElement dimensions by the HUD scale. Keep an idle CRT at
+            // native resolution even on a 6x HUD, without changing its size in the world.
+            double scale = mc.getWindow().getGuiScale();
+            int w = (int) Math.ceil(WIDTH / scale), h = (int) Math.ceil(HEIGHT / scale);
+            if (width != w || height != h || !backend.containsRenderable(this)) {
+                width = w;
+                height = h;
+                var pose = surface.placement();
+                var transform = pose.transform().scale((float) WIDTH / w, (float) HEIGHT / h, 1);
+                backend.addRenderable(this, new ScenePose(pose.origin(), transform));
+            }
+            surface.updateLight(mc.level);
+            return true;
+        }
+
+        @Override public void render(GuiGraphics g, int x, int y, float tick) {
+            if (surface == null) return;
+            physicalFrameDepth++;
+            g.pose().pushPose();
+            try {
+                g.pose().scale((float) width / WIDTH, (float) height / HEIGHT, 1);
+                if (picture.paint(g, WIDTH, HEIGHT)) return;
+                if (surface.current instanceof KuaYueOsScreen shell) shell.paintMonitor(g, tick);
+                else surface.render(g, -1, -1, tick);
+            } finally {
+                g.pose().popPose();
+                physicalFrameDepth--;
+            }
+        }
+
+        @Override public int getWidth() { return width; }
+        @Override public int getHeight() { return height; }
+        @Override public int getX() { return 0; }
+        @Override public int getY() { return 0; }
+        @Override public void setX(int x) {}
+        @Override public void setY(int y) {}
+        @Override public void visitWidgets(Consumer<AbstractWidget> visitor) {}
+    }
+
+    private void display(CompoundTag state) {
+        if (!state.getBoolean("Powered")) {
+            showScreen(null);
+            return;
+        }
+        installed.clear();
+        for (var app : SoftwareReg.entries())
+            if (state.getBoolean(SoftwareReg.key(app.id()))) installed.add(app.id());
+        if (session == null) session = new KuaYueOsSession(null, this, true);
+        var page = !state.getBoolean("Booted") ? KuaYueOsScreen.Page.LOADING
+                : state.getBoolean("Desktop") ? KuaYueOsScreen.Page.DESKTOP
+                : state.getBoolean("Create") ? KuaYueOsScreen.Page.CREATE : KuaYueOsScreen.Page.LOGIN;
+        if (page == KuaYueOsScreen.Page.DESKTOP) session.updateProgramShortcuts();
+        var shell = new KuaYueOsScreen(session, page, null);
+        showScreen(shell);
+        shell.follow(state);
+    }
+
     static void updatePlacement() {
         var mc = Minecraft.getInstance();
         if (mc.level != currentLevel) {
+            monitors.values().removeIf(monitor -> {
+                if (mc.level != null && monitor.source.getLevel() == mc.level) return false;
+                monitor.hide();
+                return true;
+            });
             for (var panel : computers.values()) panel.dispose();
             computers.clear();
             frames.reset();
@@ -425,6 +618,7 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             currentLevel = mc.level;
         }
         if (mc.level == null || mc.player == null) return;
+        monitors.values().removeIf(monitor -> !monitor.update(mc));
         if (frames.expire()) retryTransfer();
         var iterator = computers.values().iterator();
         while (iterator.hasNext()) {
@@ -441,10 +635,16 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             }
             if (panel != focused) continue;
             if (panel.awaitingMenu) {
-                if (mc.player.containerMenu instanceof com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu) {
+                if (mc.player.containerMenu instanceof ModularUIContainerMenu) {
                     panel.awaitingMenu = false;
                     panel.inApp = true;
                 } else if (++panel.waitTicks > 200) panel.awaitingMenu = false;
+            }
+            if (panel.inApp && mc.player.containerMenu instanceof ModularUIContainerMenu menu
+                    && menu.getModularUI() instanceof ComputerWorkspace workspace && workspace != panel.workspace) {
+                if (panel.workspace != null) panel.workspace.presentWith(null);
+                panel.workspace = workspace;
+                workspace.presentWith(panel::present);
             }
             if (panel.inApp && mc.screen == null && !panel.refreshing && mc.player.isAlive()) {
                 if (mc.player.isSpectator()) {
@@ -455,8 +655,8 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
                 panel.request("resume", "");
             }
             if (!panel.inApp && !panel.awaitingMenu && !panel.interactive()) {
-                panel.request("leave", "");
-                focused = null;
+                // Only release the operator. The block's display-only monitor stays mounted.
+                panel.detach();
                 continue;
             }
             if (panel.interactive()) {
@@ -537,6 +737,7 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     }
 
     private void detach() {
+        stopCapture();
         removeDisplay();
         if (focused == this) {
             if (currentLevel == minecraft.level && minecraft.player != null && disk != null) request("leave", "");
@@ -570,7 +771,10 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
             } else {
                 next.init(minecraft, width, height);
             }
-        } else detach();
+        } else {
+            if (focused == this) request("shutdown", "");
+            detach();
+        }
     }
 
     private ScenePose placement() {
@@ -615,7 +819,11 @@ public final class TicketOfficeComputerPanel extends Screen implements KuaYueFil
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (!interactive()) {
             graphics.fill(0, 0, width, height, 0xff173437);
-            graphics.drawCenteredString(minecraft.font, "KuaYueOS 2000", width / 2, height / 2, 0xffcde9ed);
+            graphics.pose().pushPose();
+            graphics.pose().translate(width / 2f, height / 2f, 0);
+            graphics.pose().scale(3, 3, 1);
+            graphics.drawCenteredString(minecraft.font, "KuaYueOS 2000", 0, -4, 0xffcde9ed);
+            graphics.pose().popPose();
             return;
         }
         dispatch("Drawing the workstation", screen -> {

@@ -64,7 +64,7 @@ public final class CouplingServerEvents {
         if (device == null) {
             return;
         }
-        int index = carriage.id;
+        int index = carriage.train.carriages.indexOf(carriage);
         if (index < 0 || index >= device.getCarriages().size()) {
             return;
         }

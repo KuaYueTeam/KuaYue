@@ -14,6 +14,21 @@ import java.util.UUID;
 
 class SignalCollectorTest {
     @Test
+    void onlyBoardsForTheActualVehicleCanVote() {
+        var create = new SignalCollector(UUID.randomUUID(), MonitorEquipmentBlock.Kind.CREATE);
+        var lattice = new SignalCollector(UUID.randomUUID(), MonitorEquipmentBlock.Kind.LATTICE);
+        var aero = new SignalCollector(UUID.randomUUID(), MonitorEquipmentBlock.Kind.LOCONAUTICS);
+        var simu = new SignalCollector(UUID.randomUUID(), MonitorEquipmentBlock.Kind.SIMURAIL);
+        assertEquals(create.redundancyGroup(), lattice.redundancyGroup());
+        assertFalse(create.redundancyGroup().isEmpty());
+        for (var board : java.util.List.of(create, lattice, aero, simu)) {
+            assertEquals(board == create || board == lattice, board.supports(MonitorEquipmentBlock.Kind.CREATE));
+            assertEquals(board == aero, board.supports(MonitorEquipmentBlock.Kind.LOCONAUTICS));
+            assertEquals(board == simu, board.supports(MonitorEquipmentBlock.Kind.SIMURAIL));
+        }
+    }
+
+    @Test
     void signedCreateUnitsAreNotReusedForExternalBackendSources() {
         for (var kind : MonitorEquipmentBlock.Kind.values()) {
             if (kind == MonitorEquipmentBlock.Kind.HOST) continue;
@@ -81,7 +96,7 @@ class SignalCollectorTest {
     }
 
     @Test
-    void choosingASourceDiscardsHistoricalEdgesAndKeepsTheCurrentBaseline() {
+    void reconnectingDiscardsHistoricalEdgesAndKeepsTheCurrentBaseline() {
         var collector = new SignalCollector(UUID.randomUUID(), MonitorEquipmentBlock.Kind.CREATE);
         collector.setIndication(OptionalInt.empty(), Optional.of(false));
         collector.setIndication(OptionalInt.empty(), Optional.of(true));

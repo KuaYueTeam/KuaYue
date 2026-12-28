@@ -67,7 +67,7 @@ final class LkjPanelLayout {
             default -> {}
         }
         LkjNoticeLayout.dialog(g, cab);
-        if (!v.message().isEmpty()) message(g, v.message(), 800, 600);
+        if (!v.message().isEmpty()) alarm(g, v.message());
         g.pose().popPose();
     }
 

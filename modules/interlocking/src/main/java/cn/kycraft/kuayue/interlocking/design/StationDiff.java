@@ -210,7 +210,8 @@ public final class StationDiff {
                             + (a.axle() && terminal != null ? terminal.named("") : "")
                             + "/"
                             + e.issue(),
-                    e.issue().isEmpty() ? a.components() : e.issue());
+                    (terminal == null ? "未采到端子箱" : "站间外线端子箱 " + terminal.id().toString().substring(0, 8))
+                            + " · " + (e.issue().isEmpty() ? a.components() : e.issue()));
         }
         var outward = new LinkedHashMap<String, List<Way>>();
         for (var w : p.plan.ways.values()) {

@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.*;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.*;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -148,6 +149,154 @@ public final class DeviceItemsGameTest {
 
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void creativePlacementMovesTheWholeRackAndFixedUnit(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 3, 2));
+        var p = player(h, "MoveRack", pos.south(2));
+        p.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+        var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+        var block = MonitorModule.CABINET.get();
+        level.setBlockAndUpdate(pos.below(), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+        var rack = block.defaultBlockState().setValue(EquipmentBlock.FACING, net.minecraft.core.Direction.SOUTH);
+        level.setBlockAndUpdate(pos, rack);
+        var front = new net.minecraft.world.phys.BlockHitResult(pos.getCenter().add(0, .25, .5),
+                net.minecraft.core.Direction.SOUTH, pos, false);
+        var base = new net.minecraft.world.phys.BlockHitResult(pos.getBottomCenter(),
+                net.minecraft.core.Direction.UP, pos.below(), false);
+        var stack = MonitorModule.HOST.get().asItem().getDefaultInstance();
+        var id = DeviceStack.identity(stack);
+        p.setItemInHand(hand, stack);
+        p.gameMode.useItemOn(p, level, stack, hand, front);
+        var installed = ((DeviceContainerEntity) level.getBlockEntity(pos)).devices();
+        h.assertTrue(p.getMainHandItem().isEmpty() && installed.locked(1)
+                && installed.entries().getFirst().id().equals(id), "Creative quick installation consumes a real host");
+        installed.setLocked(1, false);
+        block.onSneakWrenched(rack, new net.minecraft.world.item.context.UseOnContext(p, hand, front));
+        h.assertTrue(p.getMainHandItem().is(MonitorModule.CABINET_ITEM.get()), "Recovered cabinet missing");
+        p.gameMode.useItemOn(p, level, p.getMainHandItem(), hand, base);
+        installed = ((DeviceContainerEntity) level.getBlockEntity(pos)).devices();
+        h.assertTrue(p.getMainHandItem().isEmpty() && installed.entries().getFirst().id().equals(id)
+                && !installed.locked(1), "Replaced cabinet keeps one board and its catch, no extra copy in hand");
+        EquipmentMenu.open(p, pos);
+        var container = (EquipmentContainer) p.containerMenu;
+        container.broadcastChanges();
+        h.assertTrue(CabMenu.current(p) == null, "A cabinet must not accept controller commands");
+        container.clicked(1, 0, ClickType.SWAP, p);
+        p.closeContainer();
+        level.removeBlock(pos, false);
+        p.gameMode.useItemOn(p, level, p.getMainHandItem(), hand, base);
+        EquipmentMenu.open(p, pos);
+        container = (EquipmentContainer) p.containerMenu;
+        container.broadcastChanges();
+        container.session.action("unlock", 0, id, 1);
+        container.clicked(0, 0, ClickType.PICKUP, p);
+        h.assertTrue(container.form == EquipmentContainer.Form.FIXED && container.capacity == 1
+                && container.getCarried().isEmpty() && p.getMainHandItem().isEmpty()
+                && container.row(0).locked() && container.row(0).device().equals(id),
+                "A fixed unit has a single sealed row and does not duplicate the host");
+        h.assertTrue(CabMenu.current(p) == null, "A standalone host is not a controller");
+        p.closeContainer();
+        level.removeBlock(pos, false);
+        p.setItemInHand(hand, MonitorModule.CONTROLLER.get().asItem().getDefaultInstance());
+        p.gameMode.useItemOn(p, level, p.getMainHandItem(), hand, base);
+        EquipmentMenu.open(p, pos);
+        container = (EquipmentContainer) p.containerMenu;
+        container.broadcastChanges();
+        CabMenu.tick(new net.neoforged.neoforge.event.tick.PlayerTickEvent.Post(p));
+        h.assertTrue(CabMenu.current(p) != null && p.containerMenu == container
+                        && container.controllerView() == CabMenu.current(p).view
+                        && !container.controllerView().circuit().connected(),
+                "Offline controller settings and the fixed row share one menu and the same server view");
+        var settings = CabMenu.current(p);
+        level.removeBlock(pos, false);
+        CabMenu.tick(new net.neoforged.neoforge.event.tick.PlayerTickEvent.Post(p));
+        h.assertTrue(CabMenu.current(p) == null && !settings.isStillValid(p),
+                "Breaking the controller invalidates both layers");
+        p.closeContainer();
+        h.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void cabinetLocksAreSharedAndCreativeTakesTheRealStack(GameTestHelper h) {
+        var pos = h.absolutePos(new BlockPos(1, 2, 1));
+        var level = h.getLevel();
+        level.setBlockAndUpdate(pos, MonitorModule.CABINET.get().defaultBlockState());
+        var rack = (DeviceContainerEntity) level.getBlockEntity(pos);
+        var installer = player(h, "RackFitter", pos);
+        var other = player(h, "RackOperator", pos);
+        installer.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+        EquipmentMenu.open(installer, pos);
+        EquipmentMenu.open(other, pos);
+        var a = (EquipmentContainer) installer.containerMenu;
+        var b = (EquipmentContainer) other.containerMenu;
+        a.broadcastChanges();
+        b.broadcastChanges();
+        var host = MonitorModule.HOST.get().asItem().getDefaultInstance();
+        var id = DeviceStack.identity(host);
+        a.setCarried(host);
+        // Vanilla creative middle-drag would otherwise paint the same UUID into two bag slots.
+        a.clicked(-999, EquipmentContainer.getQuickcraftMask(0, 2), ClickType.QUICK_CRAFT, installer);
+        for (int index : new int[] {a.capacity, a.capacity + 1})
+            a.clicked(index, EquipmentContainer.getQuickcraftMask(1, 2), ClickType.QUICK_CRAFT, installer);
+        a.clicked(-999, EquipmentContainer.getQuickcraftMask(2, 2), ClickType.QUICK_CRAFT, installer);
+        h.assertTrue(!a.getCarried().isEmpty() && !a.getSlot(a.capacity).hasItem()
+                        && !a.getSlot(a.capacity + 1).hasItem(),
+                "Middle-drag must not duplicate the physical device in the player inventory");
+        a.clicked(7, 0, ClickType.PICKUP, installer);
+        h.assertTrue(!a.getCarried().isEmpty() && rack.devices().entries().isEmpty(),
+                "Last slot cannot take two units and must not charge the fitter");
+        a.clicked(2, 0, ClickType.PICKUP, installer);
+        h.assertTrue(a.getCarried().isEmpty() && rack.devices().locked(2) && rack.devices().locked(3)
+                        && a.row(3) == null && !a.getSlot(3).isActive(),
+                "Creative consumes one host, both units share one item and catch");
+        b.clicked(2, 0, ClickType.PICKUP, other);
+        b.broadcastChanges();
+        h.assertTrue(b.getCarried().isEmpty() && b.row(2).locked() && b.row(2).device().equals(id),
+                "Second editor sees the same installed device");
+        for (var type : List.of(ClickType.PICKUP, ClickType.QUICK_MOVE, ClickType.SWAP,
+                ClickType.THROW, ClickType.CLONE)) a.clicked(2, 0, type, installer);
+        h.assertTrue(a.getCarried().isEmpty() && installer.getMainHandItem().isEmpty()
+                        && rack.devices().locked(2), "Locked item cannot be cloned, moved or thrown");
+        b.session.action("unlock", 2, id, 1);
+        a.broadcastChanges();
+        var tag = new CompoundTag();
+        rack.devices().write(tag, level.registryAccess());
+        var restored = new DeviceInventory(EquipmentCabinetBlock.LAYOUT);
+        restored.read(tag, level.registryAccess());
+        h.assertTrue(!a.row(2).locked() && !restored.locked(2) && !restored.locked(3),
+                "Lock state is part of the mount in every menu and in the save");
+        a.clicked(3, 0, ClickType.PICKUP, installer);
+        h.assertTrue(a.getCarried().isEmpty(), "No independent item in the extension");
+        a.clicked(2, 0, ClickType.SWAP, installer);
+        b.clicked(2, 0, ClickType.PICKUP, other);
+        h.assertTrue(rack.devices().entries().isEmpty() && b.getCarried().isEmpty()
+                        && DeviceStack.identity(installer.getMainHandItem()).equals(id),
+                "A stale second click cannot also take the same host");
+        a.clicked(4, 0, ClickType.SWAP, installer);
+        b.session.action("unlock", 2, id, 2);
+        h.assertTrue(installer.getMainHandItem().isEmpty() && rack.devices().locked(4)
+                        && rack.devices().entries().getFirst().id().equals(id),
+                "Moving a host consumes the hotbar entry, preserves identity and engages its new catch");
+        int offhand = net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND;
+        a.clicked(4, offhand, ClickType.SWAP, installer);
+        h.assertTrue(installer.getOffhandItem().isEmpty(), "The offhand cannot bypass the catch");
+        a.session.action("unlock", 4, id, 1);
+        a.clicked(4, offhand, ClickType.SWAP, installer);
+        h.assertTrue(rack.devices().entries().isEmpty()
+                        && DeviceStack.identity(installer.getOffhandItem()).equals(id),
+                "The offhand takes the original device");
+        a.clicked(0, offhand, ClickType.SWAP, installer);
+        h.assertTrue(installer.getOffhandItem().isEmpty() && rack.devices().locked(0)
+                        && rack.devices().entries().getFirst().id().equals(id),
+                "Reinstalling from the offhand also consumes exactly one device");
+        installer.closeContainer();
+        other.closeContainer();
+        h.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
     public static void slotActionsKeepActualItemsAndRejectChangedOccupants(GameTestHelper h) {
         var pos = h.absolutePos(new BlockPos(1, 2, 1));
         h.getLevel().setBlockAndUpdate(pos, MonitorModule.CABINET.get().defaultBlockState());
@@ -157,23 +306,27 @@ public final class DeviceItemsGameTest {
                 net.minecraft.world.InteractionHand.MAIN_HAND,
                 MonitorModule.CREATE_BOX.get().asItem().getDefaultInstance());
         EquipmentMenu.open(p, pos);
-        var menu = (EquipmentMenu) ((ModularUIContainerMenu) p.containerMenu).uiHolder;
-        menu.action("slot", 0, null, 1);
+        var menu = (EquipmentContainer) p.containerMenu;
+        menu.broadcastChanges();
+        menu.clicked(menu.capacity + 27, 0, ClickType.QUICK_MOVE, p);
         h.assertTrue(
                 p.getMainHandItem().isEmpty() && be.devices().entries().size() == 1,
                 "Installation consumes the actual held item");
         var id = be.devices().entries().getFirst().id();
-        menu.action("slot", 0, null, 2);
-        h.assertTrue(
-                be.devices().entries().getFirst().id().equals(id),
-                "Delayed empty-slot action cannot remove a new occupant");
+        menu.session.action("unlock", 0, UUID.randomUUID(), 2);
+        menu.clicked(0, 0, ClickType.PICKUP, p);
+        h.assertTrue(be.devices().locked(0) && menu.getCarried().isEmpty()
+                && be.devices().entries().getFirst().id().equals(id),
+                "Stale unlock cannot remove a new occupant");
+        menu.session.action("unlock", 0, id, 3);
+        h.assertTrue(!be.devices().locked(0), "Correct unlock only releases the catch");
         for (int i = 0; i < p.getInventory().items.size(); i++)
             p.getInventory().setItem(i, new ItemStack(Items.STONE, 64));
-        menu.action("slot", 0, id, 3);
+        menu.clicked(0, 0, ClickType.QUICK_MOVE, p);
         h.assertTrue(
                 be.devices().entries().size() == 1, "Full inventory leaves installed item intact");
         p.getInventory().setItem(1, ItemStack.EMPTY);
-        menu.action("slot", 0, id, 4);
+        menu.clicked(0, 0, ClickType.QUICK_MOVE, p);
         h.assertTrue(
                 be.devices().entries().isEmpty()
                         && DeviceStack.identity(p.getInventory().getItem(1)).equals(id),
@@ -298,13 +451,14 @@ public final class DeviceItemsGameTest {
         CabMenu.openInstruments(first, pos, -1);
         EquipmentMenu.open(second, pos);
         var menu = (CabMenu) ((ModularUIContainerMenu) first.containerMenu).uiHolder;
-        var equipment = (EquipmentMenu) ((ModularUIContainerMenu) second.containerMenu).uiHolder;
-        h.assertTrue(menu.isStillValid(first) && equipment.isStillValid(second), "Menus open on original cab");
+        var equipment = (EquipmentContainer) second.containerMenu;
+        equipment.broadcastChanges();
+        h.assertTrue(menu.isStillValid(first) && equipment.stillValid(second), "Menus open on original cab");
         level.removeBlock(pos, false);
         level.setBlockAndUpdate(pos, cab);
-        h.assertTrue(!menu.isStillValid(first) && !equipment.isStillValid(second), "Replacement is a new installation");
+        h.assertTrue(!menu.isStillValid(first) && !equipment.stillValid(second), "Replacement is a new installation");
         second.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, MonitorModule.CIR.toStack());
-        equipment.action("slot", 0, null, 1);
+        equipment.clicked(equipment.capacity + 27, 0, ClickType.QUICK_MOVE, second);
         var replacement = (CabBlockEntity) level.getBlockEntity(pos);
         h.assertTrue(replacement.devices().entries().isEmpty(), "Old packet cannot install on a new cab");
         first.closeContainer();
@@ -343,6 +497,7 @@ public final class DeviceItemsGameTest {
         h.assertTrue(CirInstrument.view(radio.snapshot(operator)).page() == CirSession.Page.PASSWORD,
                 "No bypass without a radio port");
         radio.action(operator, "7", 0);
+        cab.devices().setLocked(0, false);
         cab.devices().exchange(operator, 0);
         var returned = operator.getInventory().items.stream().filter(i -> !i.isEmpty()).findFirst().orElseThrow();
         h.assertTrue(DeviceStack.identity(returned).equals(id), "Radio identity retained");
@@ -416,13 +571,22 @@ public final class DeviceItemsGameTest {
                 }
             }
         }
-        menu.action(null,"handle0",2,0,++req);
-        h.assertTrue(be.state.engaged && be.state.power==2,"positive control failed");
+        menu.action(null, "handle0", 1, 0, ++req);
+        h.assertTrue(be.state.engaged && be.state.power == 1, "unkeyed physical handle moves");
+        p.getInventory().add(CabModule.KEY.toStack());
+        menu.action(null, "driver_key", 1, 0, ++req);
+        h.assertTrue(be.state.keyed() && !p.getInventory().contains(CabModule.KEY.toStack()), "key enters console");
+        menu.action(null, "handle0", 2, 0, ++req);
+        h.assertTrue(be.state.power == 2, "unmounted cab retains local handles");
+        menu.action(null, "driver_key", 0, 0, ++req);
+        h.assertTrue(!be.state.keyed() && p.getInventory().contains(CabModule.KEY.toStack()), "key returns to driver");
+        menu.action(null, "driver_key", 1, 0, ++req);
         p.stopRiding();
-        menu.action(null,"handle0",5,0,++req);
-        h.assertTrue(be.state.power==2,"old menu after dismount");
+        menu.action(null, "driver_key", 0, 0, ++req);
+        menu.action(null, "handle0", 5, 0, ++req);
+        h.assertTrue(be.state.keyed() && be.state.power == 2, "old menu after dismount");
         p.closeContainer();
-        System.out.println("REVIEW3133 seats=1 LKJ query pages=7 handles unchanged, positive control=2, after dismount=2");
+        System.out.println("REVIEW3133 LKJ queries, key transfer and dismounted controls passed");
         h.succeed();
     }
 }

@@ -451,6 +451,20 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         return validSpeed() && Math.abs(signedSpeed) <= STOP_THRESHOLD;
     }
 
+    // File service can run before the first collector has been commissioned. A separate
+    // standstill check must never supply a speed pulse or authorize driving parameters.
+    String fileMaintenanceError() {
+        if (hasSpeedSample() && Math.abs(signedSpeed) > STOP_THRESHOLD)
+            return "停车后方可维护主机文件";
+        if (manager == null || location == null || manager.getTrain() == null)
+            return stoppedForMaintenance() ? "" : "无法确认列车停稳";
+        var train = manager.getTrain();
+        var speed = cn.kycraft.lattice.create.compat.drive.ActualTrainSpeed.sample(
+                train, location, SignalCollector.carrier(train).name());
+        if (speed.isEmpty() || !Double.isFinite(speed.getAsDouble())) return "无法确认列车停稳";
+        return Math.abs(speed.getAsDouble()) <= STOP_THRESHOLD ? "" : "停车后方可维护主机文件";
+    }
+
     public String deviceError(UUID display) {
         var direct=deviceErrors.get(display);
         if(direct!=null)return direct;
@@ -639,8 +653,11 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         var allowed = permission(display);
         if (!allowed.accepted()) return allowed;
         if (heldService()) return LkjRuntime.Result.no("请先缓解常用制动");
-        if (!validSpeed() || Math.abs(signedSpeed) > STOP_THRESHOLD)
-            return LkjRuntime.Result.no("停车且速度有效后重启");
+        String error = fileMaintenanceError();
+        if (!error.isEmpty()) return LkjRuntime.Result.no(error);
+        // Loading a batch also clears protection state. Missing input may not release it.
+        if (!validSpeed() && (memory.everArmed || memory.speedFault || output.emergency()))
+            return LkjRuntime.Result.no("请恢复速度信号后重启");
         memory.signalControl.reset();
         memory.startupSequence++;
         memory.persistenceDirty = true;

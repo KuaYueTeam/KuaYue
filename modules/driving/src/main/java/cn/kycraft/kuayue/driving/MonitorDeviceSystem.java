@@ -79,6 +79,14 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
         return instance == null ? null : instance.runtime();
     }
 
+    LocomotiveController controller(UUID carriageId) {
+        for (var entry : mounted.values()) {
+            if (entry.carriageId().equals(carriageId) && ready.contains(entry.id())
+                    && device(entry.id()) instanceof LocomotiveController controller) return controller;
+        }
+        return null;
+    }
+
     public List<LkjMonitorHost> hosts() {
         return devices.values().stream()
                 .map(i -> i.runtime())
@@ -181,10 +189,19 @@ public final class MonitorDeviceSystem implements CarriageDeviceSystem {
     @Override
     public void updateInputs(Level level) {
         if (level == null || level.isClientSide) return;
-        for (var id : List.copyOf(devices.keySet()))
-            if (ready.contains(id)
-                    && !attempt(id, "input", () -> devices.get(id).inputs(level.getGameTime())))
-                ready.remove(id);
+        // Collectors read the selected cab's physical facing. Resolve it before they sample,
+        // regardless of which end of the carriage was scanned first.
+        var ids = List.copyOf(devices.keySet());
+        long tick = level.getGameTime();
+        for (var id : ids)
+            if (device(id) instanceof LocomotiveController) input(id, tick);
+        for (var id : ids)
+            if (!(device(id) instanceof LocomotiveController)) input(id, tick);
+    }
+
+    private void input(UUID id, long tick) {
+        if (ready.contains(id) && !attempt(id, "input", () -> devices.get(id).inputs(tick)))
+            ready.remove(id);
     }
 
     void reconcile(MountedCabDevices.Observation observation) {

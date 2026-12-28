@@ -195,7 +195,11 @@ class LkjSignalBandTest {
                         "正常",
                         List.of(
                                 new CircuitPanelState.Device(
-                                        hostId, "LKJ", false, false, false, true, true)));
+                                        UUID.randomUUID(), "Create", false, false, true, false, false, true),
+                                new CircuitPanelState.Device(
+                                        hostId, "LKJ", false, false, false, true, true, true)));
+        assertFalse(state.offersHostChoice());
+        assertEquals(2, state.devices().size(), "The one host retains its bypass row");
         var buf = LkjCurveIntegrationTest.buffer();
         try {
             state.write(buf);

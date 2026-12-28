@@ -16,6 +16,19 @@ class LkjMaintenanceTest {
     }
 
     @Test
+    void hostFilesOpenAndCloseWithoutACardButDownloadsRequireOne() {
+        var area = new WorkFiles();
+        var menu = new LkjMaintenance();
+        menu.open(null, area);
+        assertEquals("", menu.view().message());
+        menu.action("2", 0, null, area, () -> fail(), () -> fail());
+        assertTrue(menu.view().message().contains("请插入"));
+        menu.action("confirm", 0, null, area, () -> fail(), () -> fail());
+        menu.action("cancel", 0, null, area, () -> fail(), () -> fail());
+        assertFalse(menu.active());
+    }
+
+    @Test
     void physicalDeviceFaultRejectsConfirmedMutationsButAllowsNavigation() throws Exception {
         var menu = new LkjMaintenance();
         var area = new WorkFiles();

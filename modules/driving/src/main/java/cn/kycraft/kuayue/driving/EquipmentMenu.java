@@ -14,14 +14,15 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 import java.util.*;
 
-/** Explicit command test entry for real physical devices. */
+/** Server session shared by physical device containers and the signal commissioning panel. */
 public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
     public static final ResourceLocation ID = ResourceLocation.parse("kuayue:equipment_panel");
-    private final Player owner;
+    final Player owner;
     private BlockPos pos;
     private MenuInstallation installation;
     private int entity = -1;
@@ -30,8 +31,15 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
     private final cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests requests =
             new cn.kycraft.lattice.core.ui.SharedAttachment.RecentRequests();
 
-    private EquipmentMenu(Player player) {
+    EquipmentMenu(Player player) {
         owner = player;
+    }
+
+    static EquipmentMenu current(Player player, int id) {
+        if (player.containerMenu.containerId != id) return null;
+        if (player.containerMenu instanceof EquipmentContainer container) return container.session;
+        return player.containerMenu instanceof ModularUIContainerMenu m && m.uiHolder instanceof EquipmentMenu panel
+                ? panel : null;
     }
 
     public static void register() {
@@ -48,6 +56,11 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         holder.entity = entity;
         holder.installation = MenuInstallation.capture(player, pos, entity);
         if (!holder.isStillValid(player)) return;
+        var mount = holder.devices();
+        if (mount != null) {
+            EquipmentContainer.open(player, holder, mount.inventory().layout());
+            return;
+        }
         player.openMenu(
                 new SimpleMenuProvider(
                         (id, inv, p) ->
@@ -61,7 +74,11 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         return entity < 0 ? owner.level().getBlockEntity(pos) : null;
     }
 
-    private DeviceAccess devices() {
+    CabMenu controllerSession() {
+        return CabMenu.controller(owner, pos, entity, installation);
+    }
+
+    DeviceAccess devices() {
         return DeviceAccess.find(owner, pos, entity);
     }
 
@@ -95,7 +112,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         else return false;
         if (player.distanceToSqr(target) > 64) return false;
         var be = equipment();
-        return devices() != null
+        return entity >= 0 || be instanceof DeviceContainerEntity
                 || be instanceof LogicalTurnoutBlockEntity
                 || be instanceof PassingSignalBlockEntity;
     }
@@ -124,57 +141,76 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                 .filter(item -> item.slot() == slot).map(DeviceInventory.Entry::id).findFirst().orElse(null));
     }
 
+    private cn.kycraft.lattice.create.content.train.device.CarriageDeviceManager car() {
+        var context = equipmentContext();
+        return context == null ? null : context.getFirst().carriage(context.getSecond());
+    }
+
+    // A carried mounting is a snapshot. Flush the item being removed, then read the current
+    // inventory again so the final write cannot overwrite another unit's newly saved state.
+    ItemStack transfer(int slot, UUID expected, ItemStack source) {
+        if (!(owner instanceof ServerPlayer player) || !isStillValid(player)
+                || !player.mayBuild() || player.isSpectator()) return null;
+        boolean installing = expected == null;
+        if (installing ? source.isEmpty() : !source.isEmpty()) return null;
+        var access = devices();
+        if (access == null || access.inventory().layout().fixed() != null
+                || !matches(access.inventory(), slot, expected)
+                || access.inventory().locked(slot)) return null;
+        var context = equipmentContext();
+        var car = context == null ? null : context.getFirst().carriage(context.getSecond());
+        var system = car == null ? null : car.getSystem(MonitorModule.DEVICE);
+        if (system != null && !installing) {
+            system.flush(expected);
+            access = devices();
+            if (access == null || !matches(access.inventory(), slot, expected)
+                    || access.inventory().locked(slot)) return null;
+        }
+        var inventory = access.inventory();
+        if (installing) {
+            try {
+                inventory.insert(slot, source.copyWithCount(1));
+            } catch (IllegalArgumentException rejected) {
+                player.displayClientMessage(Component.literal(rejected.getMessage()), true);
+                return null;
+            }
+        }
+        var taken = installing ? ItemStack.EMPTY : inventory.remove(slot);
+        access.save().accept(inventory);
+        if (installing) source.shrink(1);
+        else if (system != null && system.device(expected) != null)
+            system.removeDevice(context.getSecond(), expected);
+        if (car != null) MountedCabDevices.invalidate(car);
+        return taken;
+    }
+
     public void action(String action, int slot, UUID expected, long request) {
         if (!requests.add(request)
                 || !(owner instanceof ServerPlayer player)
-                || !isStillValid(player)) return;
-        if (!player.mayBuild()) {
-            result = "无操作权限";
-            return;
-        }
+                || !isStillValid(player) || !player.mayBuild() || player.isSpectator()) return;
         var be = equipment();
         try {
-            if (action.equals("slot") || action.equals("operate")) {
+            if (owner.containerMenu instanceof EquipmentContainer container && container.session == this) {
                 var access = devices();
-                if (access == null) return;
-                if (!matches(access.inventory(), slot, expected)) {
-                    result = "槽位已变化，请重试";
-                    return;
-                }
-                var context = equipmentContext();
-                var system = context == null ? null
-                        : context.getFirst().carriage(context.getSecond()).getSystem(MonitorModule.DEVICE);
-                // A carried cabinet is a snapshot. Read it again after the removed item's
-                // write-through so the exchange cannot overwrite other slots with stale data.
-                if (action.equals("slot") && system != null && expected != null) {
-                    system.flush(expected);
-                    access = devices();
-                    if (access == null || !matches(access.inventory(), slot, expected)) {
-                        result = "槽位已变化，请重试";
-                        return;
+                if (access == null || expected == null || !matches(access.inventory(), slot, expected)) return;
+                var inventory = access.inventory();
+                switch (action) {
+                    case "lock", "unlock" -> {
+                        if (inventory.setLocked(slot, action.equals("lock"))) access.save().accept(inventory);
                     }
+                    case "operate" -> {
+                        var car = car();
+                        var system = car == null ? null : car.getSystem(MonitorModule.DEVICE);
+                        var runtime = system != null ? system.device(expected)
+                                : car == null && entity < 0 ? inventory.stationaryRuntime(expected) : null;
+                        if (runtime == null || runtime.selector().isEmpty()) return;
+                        runtime.operate(owner);
+                        if (system != null) system.flush(expected);
+                        else access.save().accept(inventory);
+                    }
+                    default -> { return; }
                 }
-                if (action.equals("operate")) {
-                    if (expected == null) return;
-                    var runtime =
-                            system != null
-                                    ? system.device(expected)
-                                    : context == null && entity < 0
-                                            ? access.inventory().stationaryRuntime(expected)
-                                            : null;
-                    if (runtime == null || runtime.selector().isEmpty()) return;
-                    runtime.operate(owner);
-                    if (system != null) system.flush(expected);
-                    else access.save().accept(access.inventory());
-                    result = runtime.selector();
-                    return;
-                }
-                result = access.inventory().exchange(owner, slot);
-                access.save().accept(access.inventory());
-                if (expected != null && system != null && system.device(expected) != null
-                        && access.inventory().entries().stream().noneMatch(i -> i.id().equals(expected)))
-                    system.removeDevice(context.getSecond(), expected);
-                if (context != null) MountedCabDevices.invalidate(context.getFirst().carriage(context.getSecond()));
+                container.broadcastChanges();
                 return;
             }
             if (be instanceof PassingSignalBlockEntity signal) {
@@ -194,50 +230,40 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
         }
     }
 
-    private EquipmentPackets.State snapshot() {
+    // The nameplate displays a steady lamp. Sampling ticks are for the runtime and must
+    // not re-send a full inventory every tick. A repeated name leaves room for the lamp label.
+    static DeviceRuntime.Status panelStatus(String title, DeviceRuntime.Status status) {
+        String message = status.message();
+        if (message.replace(" ", "").equals(title.replace(" ", ""))) message = "";
+        return new DeviceRuntime.Status(status.lamp(), message, Long.MIN_VALUE);
+    }
+
+    EquipmentPackets.State snapshot(DeviceAccess access) {
         var rows = new ArrayList<String>();
         var slots = new ArrayList<EquipmentPackets.Slot>();
         var be = equipment();
-        var access = devices();
         if (access != null) {
             var inventory = access.inventory();
-            boolean fixed = inventory.layout().fixed() != null;
-            rows.add(
-                    fixed
-                            ? inventory.layout().fixed().title()
-                            : "设备槽位 · " + inventory.size() + " 槽");
-            var context = equipmentContext();
-            var system =
-                    context == null ? null : context.getFirst().carriage(context.getSecond()).getSystem(MonitorModule.DEVICE);
-            for (int i = 0; i < access.inventory().size(); i++) {
+            var car = car();
+            var system = car == null ? null : car.getSystem(MonitorModule.DEVICE);
+            var items = inventory.entries().iterator();
+            var next = items.hasNext() ? items.next() : null;
+            for (int i = 0; i < inventory.size(); i++) {
                 if (inventory.origin(i) != i) continue;
-                int slot = i;
-                var item =
-                        access.inventory().entries().stream()
-                                .filter(e -> e.slot() == slot)
-                                .findFirst();
-                var e = item.orElse(null);
-                var runtime =
-                        e == null
-                                ? null
-                                : system != null
-                                        ? system.device(e.id())
-                                        : context == null && entity < 0
-                                                ? inventory.stationaryRuntime(e.id())
-                                                : null;
-                if(runtime instanceof AirMachine machine)rows.addAll(machine.gauges());
-                slots.add(
-                        new EquipmentPackets.Slot(
-                                i,
-                                e == null ? null : e.id(),
-                                e == null ? null : e.type().id(),
-                                e == null ? "空槽位" : inventory.title(i),
-                                system != null && e != null ? system.status(e.id())
-                                        : runtime == null ? DeviceRuntime.Status.offline() : runtime.status(),
-                                runtime == null ? "" : runtime.selector(),
-                                fixed));
+                if (next == null || next.slot() != i) {
+                    slots.add(new EquipmentPackets.Slot(i, null, null, "", DeviceRuntime.Status.offline()));
+                    continue;
+                }
+                var runtime = system != null ? system.device(next.id())
+                        : car == null && entity < 0 ? inventory.stationaryRuntime(next.id()) : null;
+                if (runtime instanceof AirMachine machine) rows.addAll(machine.gauges());
+                var status = system != null ? system.status(next.id())
+                        : runtime == null ? DeviceRuntime.Status.offline() : runtime.status();
+                String title = inventory.title(i);
+                slots.add(new EquipmentPackets.Slot(i, next.id(), next.type().id(), title,
+                        panelStatus(title, status), runtime == null ? "" : runtime.selector(), inventory.locked(i)));
+                next = items.hasNext() ? items.next() : null;
             }
-            if (!fixed) rows.add("手持设备点击空槽安装，点击设备名称卸载");
         } else if (be instanceof PassingSignalBlockEntity signal) {
             rows.add("通过信号机");
             rows.add(signal.signal() == null ? "未关联轨道" : "编号：" + signal.signal().number());
@@ -256,7 +282,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                 if (l.damaged()) rows.add("挤岔损坏");
             }
         }
-        rows.add(result);
+        if (access == null) rows.add(result);
         return new EquipmentPackets.State(rows, slots);
     }
 
@@ -276,7 +302,7 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
                 p.closeContainer();
                 return;
             }
-            var next = menu.snapshot();
+            var next = menu.snapshot(null);
             if (!next.equals(menu.view)) {
                 menu.view = next;
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(
