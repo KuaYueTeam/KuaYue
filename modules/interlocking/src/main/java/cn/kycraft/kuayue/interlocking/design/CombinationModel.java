@@ -448,6 +448,10 @@ public final class CombinationModel {
         return page.owner();
     }
 
+    boolean controlled(Page page) {
+        return controlled.contains(page);
+    }
+
     public String origin(Page page) {
         if (controlled.contains(page)) return "接管";
         if (edits.graphs.containsKey(page.id()) || edits.inputs.containsKey(page.id())) return "本地";
@@ -472,7 +476,7 @@ public final class CombinationModel {
             throw new IllegalArgumentException("请选择工程中被接管的对象");
         for (var page : controlled)
             if (page.owner().equals(child)) {
-                if (inherited.containsKey(page)) edits.graphs.put(page.id(), inherited.get(page));
+                if (inherited.containsKey(page)) edits.graphs.putIfAbsent(page.id(), inherited.get(page).copy());
                 edits.removed.remove(page.id());
             }
         if (master(owner.owner()).equals(child)) edits.detachedOutputs.add(owner.owner());

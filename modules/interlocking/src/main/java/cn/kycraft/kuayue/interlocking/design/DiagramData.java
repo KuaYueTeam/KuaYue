@@ -7,7 +7,9 @@ import static cn.kycraft.kuayue.interlocking.design.CircuitBoard.*;
 record DiagramData(Map<String,Point> positions, Map<String,String> groups,
                    Set<String> basic, Set<String> explicit, Set<Cable> cables,
                    Map<String,String> origins, Map<String,String> panelTitles, Map<String,Anchor> anchors, Map<String,Boolean> vertical,
-                   Map<String,PanelLayout> desks) {
+                   Map<String,PanelLayout> desks, Map<String,String> graphOrigins,
+                   Map<String,String> externalOrigins, Map<String,Set<String>> panelParts,
+                   Set<Cable> generatedCables) {
     // A drawing anchor carries no I/O address. Many instances can refer to the same site.
     record Anchor(String device,String span,double t,int dx,int dy) {}
     record Socket(String owner,String terminal) {}
@@ -34,9 +36,14 @@ record DiagramData(Map<String,Point> positions, Map<String,String> groups,
     }
     DiagramData(){
         this(new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashSet<>(),new LinkedHashSet<>(),
-                new LinkedHashSet<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>());
+                new LinkedHashSet<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),
+                new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashMap<>(),new LinkedHashSet<>());
     }
     void copyTo(DiagramData target){
+        if(generatedCables!=null)target.generatedCables.addAll(generatedCables);
+        if(graphOrigins!=null)target.graphOrigins.putAll(graphOrigins);
+        if(externalOrigins!=null)target.externalOrigins.putAll(externalOrigins);
+        if(panelParts!=null)panelParts.forEach((area,parts)->target.panelParts.put(area,new LinkedHashSet<>(parts)));
         if(desks!=null)target.desks.putAll(desks);
         if(vertical!=null)target.vertical.putAll(vertical);
         if(anchors!=null)target.anchors.putAll(anchors);
@@ -85,6 +92,14 @@ record DiagramData(Map<String,Point> positions, Map<String,String> groups,
         p.edits.diagram.update(cable,false);
     }
     void update(Cable change, boolean add){
+        update(cables,change,add);
+        if(!add)update(generatedCables,change,false);
+    }
+    void accept(Cable change){
+        update(cables,change,true);
+        update(generatedCables,change,true);
+    }
+    private static void update(Set<Cable> cables,Cable change,boolean add){
         var fields=new LinkedHashSet<String>();
         cables.removeIf(c->{
             if(!change.sameEnds(c))return false;

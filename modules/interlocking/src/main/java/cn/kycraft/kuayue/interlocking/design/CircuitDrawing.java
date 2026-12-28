@@ -283,14 +283,15 @@ final class CircuitDrawing extends DraftSurface {
     }
     @Override void sheet(String id){root();super.sheet(id);}
     @Override void choose(DraftTool t){
-        if(previewPlot!=null){
+        boolean leavingPreview=previewPlot!=null;
+        if(leavingPreview){
             previewPlot=null;
             fit=true;
         }
         boolean showingAll=tool==TRACE;
         if(t==CHANGES){root();rebuild();}
         super.choose(t);
-        if(t!=CHANGES&&(showingAll!=(tool==TRACE)||!tracedParts.equals(traceParts(selected))))rebuild();
+        if(t!=CHANGES&&(leavingPreview||showingAll!=(tool==TRACE)||!tracedParts.equals(traceParts(selected))))rebuild();
     }
     void flip(){if(detail!=null)detail.flip();}
     boolean inDetail(){return detail!=null;}
@@ -304,6 +305,9 @@ final class CircuitDrawing extends DraftSurface {
     @Override boolean scrollInside(double delta){return detail!=null&&detail.scroll(delta);}
     @Override void cancel(){super.cancel();if(picking!=null){finishPick(null);return;}pending=null;source=null;destination=null;if(detail!=null)detail.cancel();}
     @Override void rebuild(){
+        rebuild(null);
+    }
+    private void rebuild(StationArrangement preview){
         var p=project();
         if(!scope.isEmpty()&&!p.objects.containsKey(scope))root();
         if(detail!=null&&!detail.refresh())back();
@@ -311,8 +315,8 @@ final class CircuitDrawing extends DraftSurface {
         var data=p.edits.diagram;
         cables=connections(p);
         if(wire!=null&&cables.stream().noneMatch(c->c.sameEnds(wire)&&c.fields().containsAll(wire.fields())))wire=null;
-        previewPlot=null;
-        plot=new StationArrangement(p,area);
+        previewPlot=preview;
+        plot=preview==null?new StationArrangement(p,area):preview;
         equipment.clear();
         if(scope.isEmpty()||!freeScopes.contains(scope)){
             plot.fixed.forEach((id,pt)->{
@@ -399,8 +403,9 @@ final class CircuitDrawing extends DraftSurface {
         }
     }
     void previewChanges(StationArrangement next){
-        if(tool!=CHANGES||next==null||!movable.isEmpty())return;
-        previewPlot=next;fit=true;
+        if(tool!=CHANGES||next==null)return;
+        if(movable.isEmpty())fit=true;
+        rebuild(next);
     }
     @Override void frame(){
         if(previewPlot!=null){
@@ -640,7 +645,7 @@ final class CircuitDrawing extends DraftSurface {
         var p=project();
         symbols.backplates();
         if(!equipment.isEmpty()){
-            var drawing=previewPlot==null?plot:previewPlot;
+            var drawing=plot;
             for(var path:drawing.rails.values()){
                 Pt prev=null;
                 for(var vertex:path){
@@ -731,7 +736,7 @@ final class CircuitDrawing extends DraftSurface {
             }
         }
         if(scale<.32||previewPlot!=null){
-            var drawing=previewPlot==null?plot:previewPlot;
+            var drawing=plot;
             for(var e:equipment.entrySet()){
                 var id=e.getKey();
                 var kind=p.objects.get(id).kind();

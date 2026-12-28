@@ -49,7 +49,7 @@ public final class Station6502 {
             SharedReads.combine(generated);
             RelayRows.arrange(generated.board);
         }
-        CombinationTemplate.mergeLibrary(edits, source.edits.templates);
+        CombinationTemplate.mergeGenerated(edits, source.edits.templates);
         // Creating the bus normalizes intermediate projects before all seats are known.
         // Lay out the desk against the final station, just once.
         for (var sheet : stationDocs) {

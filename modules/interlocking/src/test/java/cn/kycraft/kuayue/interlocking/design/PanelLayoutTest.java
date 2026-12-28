@@ -281,7 +281,7 @@ class PanelLayoutTest {
         assertEquals(new PanelBounds(0,0,9,9),occupied.drag(b,new PanelBounds.Edge(1,0),corner,origin));
     }
 
-    @Test void restoringAButtonUsesTheShiftedOriginAndKeepsItsLetterAndGroup(){
+    @Test void restoringAButtonUsesTheShiftedOriginAndKeepsItsLetterAndGroup() throws Exception {
         var p=reopen(base);
         var b=p.edits.panels.get(area);
         var shift=new PanelBounds(-6,-3,b.columns(),b.rows());
@@ -295,7 +295,7 @@ class PanelLayoutTest {
         PanelBrush.erase(p,area,Set.of(ca));
         p=reopen(p);
         var proposal=new DesignProposal(p);
-        proposal.panel(area);
+        proposal.panel(area,Station6502Test.standardPacks());
         var restore=proposal.steps.stream().filter(s->s.target().equals(ca)).findFirst().orElseThrow();
         p=reopen(proposal.apply(p,List.of(restore)));
         var panel=p.edits.panels.get(area);

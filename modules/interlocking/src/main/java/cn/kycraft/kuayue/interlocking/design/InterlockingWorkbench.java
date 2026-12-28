@@ -402,8 +402,18 @@ final class InterlockingWorkbench extends Editor {
             var b=c.after()==null?"":c.after().display();
             var delta=SurveyComparison.compareFields(a,b);
             var label=c.type().title+"  "+c.subject().name()+"  "+c.subject().field()+"  "+delta.before()+" → "+delta.after();
-            shelf.add(label,disk.review.keeping(c),()->{
-                active.pickObject(c.subject().id());active.focusSelection();disk.choice(c);
+            var row=shelf.bar();
+            if(c.optional()){
+                boolean accept=disk.review.selected.contains(c.key());
+                row.addChild(control("采用",accept,action(()->disk.choice(c,false)))
+                        .layout(l->l.width(45)));
+                if(c.type()==StationDiff.Type.CONFLICT)
+                    row.addChild(control("保留现状",disk.review.keeping(c),action(()->disk.choice(c,true)))
+                            .layout(l->l.width(56)));
+            }
+            if(!c.current().isEmpty())label+="  · "+c.current();
+            shelf.cell(row,label,active.selected.equals(c.subject().id()),()->{
+                active.pickObject(c.subject().id());active.focusSelection();
             });
         }
         for(var ref:disk.review.impacts(active.selected))properties.note(ref,TEXT);

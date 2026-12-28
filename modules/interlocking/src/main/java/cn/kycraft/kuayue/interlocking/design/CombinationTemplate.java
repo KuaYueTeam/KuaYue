@@ -161,6 +161,30 @@ public final class CombinationTemplate {
                 aliases.getOrDefault(i.template(), i.template()), i.children()));
     }
 
+    // Reanalysis may run after every single insertion. Resolve children first and reuse
+    // an isolated standard definition on the next pass, even across a save and reopen.
+    static void mergeGenerated(Edits edits, Map<String, CombinationTemplate> originals) {
+        if (originals.isEmpty()) return;
+        var ordered = new LinkedHashMap<String, CombinationTemplate>();
+        for (var id : edits.templates.keySet())
+            if (!ordered.containsKey(id)) ordered.putAll(collect(id, edits.templates).templates());
+        var aliases = new HashMap<String, String>();
+        var library = new LinkedHashMap<String, CombinationTemplate>();
+        originals.forEach((key, value) -> library.put(key, value.copy()));
+        ordered.forEach((id, template) -> {
+            template.roles.replaceAll((slot, r) -> aliases.containsKey(r.template())
+                    ? new Role(r.id(), r.name(), r.kind(), aliases.get(r.template()), r.x(), r.y()) : r);
+            int index=0;
+            while(library.containsKey(template.uuid) && !sameDefinition(template,library.get(template.uuid)))
+                template.uuid=cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key("6502/standard/"+id+"/"+index++);
+            if (!id.equals(template.uuid)) aliases.put(id,template.uuid);
+            library.putIfAbsent(template.uuid,template);
+        });
+        edits.templates.clear();
+        edits.templates.putAll(library);
+        edits.instances.replaceAll((id,i) -> new Instance(aliases.getOrDefault(i.template(),i.template()),i.children()));
+    }
+
     static boolean sameDefinition(CombinationTemplate a, CombinationTemplate b) {
         return a == b || JSON.toJsonTree(AuthoringCodec.TemplateData.from(a))
                 .equals(JSON.toJsonTree(AuthoringCodec.TemplateData.from(b)));

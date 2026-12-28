@@ -37,6 +37,9 @@ public final class DesignOperations {
         diagram.basic().remove(id);
         diagram.explicit().remove(id);
         diagram.origins().remove(id);
+        diagram.generatedCables().removeIf(c -> c.involves(id));
+        diagram.graphOrigins().keySet().removeIf(k -> k.startsWith(id + "/"));
+        diagram.externalOrigins().keySet().removeIf(k -> k.startsWith(id + "/"));
         p.edits.generatedAreas.remove(id);
         p.edits.instances.remove(id);
         p.edits.boards.remove(id);

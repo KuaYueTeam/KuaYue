@@ -19,7 +19,7 @@ final class DesignScope {
         });
     }
 
-    private static void move(Set<String> from, Set<String> to, Predicate<String> take) {
+    private static <T> void move(Set<T> from, Set<T> to, Predicate<T> take) {
         from.removeIf(id -> {
             if (!take.test(id)) return false;
             to.add(id);
@@ -48,13 +48,14 @@ final class DesignScope {
         move(aDiagram.positions(), bDiagram.positions(), member);
         move(aDiagram.groups(), bDiagram.groups(), member);
         move(aDiagram.origins(), bDiagram.origins(), member);
+        move(aDiagram.graphOrigins(), bDiagram.graphOrigins(), page);
+        move(aDiagram.externalOrigins(), bDiagram.externalOrigins(), page);
+        move(aDiagram.panelParts(), bDiagram.panelParts(), member);
         move(aDiagram.basic(), bDiagram.basic(), member);
         move(aDiagram.explicit(), bDiagram.explicit(), member);
-        aDiagram.cables().removeIf(c -> {
-            if (!member.test(c.a().owner()) && !member.test(c.b().owner())) return false;
-            bDiagram.cables().add(c);
-            return true;
-        });
+        Predicate<DiagramData.Cable> inScope = c -> member.test(c.a().owner()) || member.test(c.b().owner());
+        move(aDiagram.cables(), bDiagram.cables(), inScope);
+        move(aDiagram.generatedCables(), bDiagram.generatedCables(), inScope);
         move(aDiagram.panelTitles(), bDiagram.panelTitles(), member);
         move(aDiagram.desks(), bDiagram.desks(), member);
         move(from.panels, to.panels, member);

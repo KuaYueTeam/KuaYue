@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 final class WorkbenchChangesView {
     private final InterlockingWorkbench ui;
     private DraftSurface target;
+    private String area, desk;
     private DesignProposal proposal;
     private InterlockingProject reviewed;
     private Step selected;
@@ -24,16 +25,22 @@ final class WorkbenchChangesView {
         long request=epoch;
         var project=ui.project();
         var standards=List.copyOf(ui.disk.library.builtin().values());
-        String area=surface.area;
+        String area=this.area=surface.area;
+        desk=surface instanceof PanelDrawing panel?panel.panelId():null;
+        if(desk!=null&&!area.equals(desk)){
+            diagnostic="自动绘制仅适用于主盘，请切回主盘核对";
+            ui.refresh();
+            return;
+        }
         var input=project.edits.copy();
         var sheets=project.available.stream().map(s->s.copy()).toList();
         CompletableFuture.supplyAsync(()->{
             var snapshot=new InterlockingProject(sheets,input);
             var plan=new DesignProposal(snapshot);
-            if(surface.sheet==DraftTool.Sheet.PANEL)plan.panel(area);else plan.circuits(standards);
+            if(surface.sheet==DraftTool.Sheet.PANEL)plan.panel(area,standards);else plan.circuits(standards);
             return plan;
         }).whenComplete((plan,error)->net.minecraft.client.Minecraft.getInstance().execute(()->{
-            if(request!=epoch||project!=ui.project())return;
+            if(request!=epoch||project!=ui.project()||!matches(surface))return;
             if(error!=null){
                 var reason=error.getCause()==null?error:error.getCause();
                 diagnostic=Objects.toString(reason.getMessage(),reason.getClass().getSimpleName());
@@ -45,8 +52,12 @@ final class WorkbenchChangesView {
             ui.refresh();
         }));
     }
+    private boolean matches(DraftSurface surface){
+        return surface==target&&surface.tool==DraftTool.CHANGES&&area.equals(surface.area)
+                &&(!(surface instanceof PanelDrawing panel)||Objects.equals(desk,panel.panelId()));
+    }
     void present(DraftSurface surface,WorkbenchList out,WorkbenchList details){
-        if(target!=surface){analyze(surface);return;}
+        if(!matches(surface)){analyze(surface);ui.refresh();return;}
         if(proposal==null){out.note(diagnostic.isEmpty()?"正在核对…":diagnostic,diagnostic.isEmpty()?RAIL:RED);return;}
         if(proposal.steps.isEmpty()){out.note("未发现待处理变更",GREEN);return;}
         var batch=proposal.steps.stream().filter(s->s.operation()!=null&&s.type()!=Change.REMOVE).toList();
@@ -66,21 +77,25 @@ final class WorkbenchChangesView {
         ui.writable();
         var plan=proposal;
         if(plan==null||steps.isEmpty())return;
-        if(reviewed!=ui.project())throw new IllegalStateException("工程已改变，请重新核对");
+        if(reviewed!=ui.project()||!matches(ui.active)||ui.active.tool!=DraftTool.CHANGES)
+            throw new IllegalStateException("图纸已改变，请重新核对");
         var next=plan.apply(plan.source,steps);
         ui.disk.edit(next,null);
     }
     private void pick(Step step){
         selected=step;
+        if(step.patch()!=null&&target instanceof CircuitDrawing d&&d.expand(step.patch())){
+            d.pickObject("");
+            return;
+        }
         target.pickObject(step.target());
-        if(step.patch()!=null&&target instanceof CircuitDrawing d&&d.expand(step.patch()))return;
         var map=proposal.drawings.get(target.area);
         var pos=map==null?null:map.positions.get(step.target());
         if(pos==null)target.focusSelection();
         else target.restore(new DraftSurface.Camera(pos.x(),pos.y(),Math.max(.9,target.scale)));
     }
     boolean click(DraftSurface s,Pt at){
-        if(target==s)for(var e:hits.entrySet())if(e.getValue().dist(at)<=radii.get(e.getKey())){
+        if(matches(s))for(var e:hits.entrySet())if(e.getValue().dist(at)<=radii.get(e.getKey())){
             var step=e.getKey();
             if(step==selected&&step.operation()!=null)apply(List.of(step));else pick(step);
             return true;
@@ -88,7 +103,7 @@ final class WorkbenchChangesView {
         return false;
     }
     void overlay(DraftSurface s,Map<String,Pt> positions){
-        if(target!=s||proposal==null)return;
+        if(!matches(s)||proposal==null)return;
         hits.clear();radii.clear();
         var used=new HashSet<String>();
         var map=proposal.drawings.get(s.area);

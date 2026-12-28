@@ -275,6 +275,8 @@ public final class InterlockingProject {
             edits.basic.putIfAbsent(endpoints(route), route);
         rebuild();
         PanelLayout.normalize(this);
+        edits.diagram.graphOrigins().keySet().retainAll(edits.graphs.keySet());
+        edits.diagram.externalOrigins().keySet().retainAll(edits.externalBindings.keySet());
     }
 
     private List<SurveyDocument> selected(Set<UUID> managed) {

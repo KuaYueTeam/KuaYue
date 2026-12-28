@@ -57,11 +57,11 @@ final class WorkbenchDisk {
     void print(boolean block) {
         transmit(block ? PRINT_BLOCK_CABINET : PRINT, title(), DesignFiles.edits(ui.project().edits), null);
     }
-    void choice(StationDiff.Change c) {
+    void choice(StationDiff.Change c,boolean retain) {
         if (!c.optional()) return;
         var next = new StationDiff(candidate);
         next.readChoices(review.choices());
-        next.toggle(c);
+        if(retain)next.keep(c);else next.toggle(c);
         transmit(CHOOSE,"",next.choices(),r -> { review = next; ui.refresh(); });
     }
     void store(CombinationTemplate.Pack pack, boolean export) {
