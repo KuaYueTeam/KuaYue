@@ -94,7 +94,7 @@ public class OverheadLineSync {
      */
     public static AddResult add(ServerLevel level, OverheadLineConnection link, ItemStack refundStack,
                                 int fromMax, int toMax) {
-        boolean electronic = link.kind() == OverheadLineWireKind.ELECTRONIC_WIRE;
+        boolean electronic = link.kind().usesElectronicSlots();
         boolean fromExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, link.from().blockPos());
         boolean toExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, link.to().blockPos());
         var result = STORAGE.get(level.dimension()).add(link, refundStack, fromMax, toMax, fromExclusive, toExclusive);

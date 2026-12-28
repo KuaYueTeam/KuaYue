@@ -56,7 +56,7 @@ public final class WireConnectionRules {
     public static boolean isAnchorOccupied(Index existing, OverheadLineEndpoint endpoint,
                                            OverheadLineWireKind kind) {
         for (var link : existing.touching(endpoint.blockPos())) {
-            if (link.kind() != kind) continue;
+            if (link.kind() != kind && !(kind.usesElectronicSlots() && link.kind().usesElectronicSlots())) continue;
             if (sameAnchor(link.from(), endpoint) || sameAnchor(link.to(), endpoint)) return true;
         }
         return false;
@@ -65,7 +65,7 @@ public final class WireConnectionRules {
     public static boolean isAnchorOccupied(Collection<OverheadLineConnection> connections,
                                            OverheadLineEndpoint endpoint, OverheadLineWireKind kind) {
         for (var link : connections) {
-            if (link.kind() != kind) continue;
+            if (link.kind() != kind && !(kind.usesElectronicSlots() && link.kind().usesElectronicSlots())) continue;
             if (sameAnchor(link.from(), endpoint) || sameAnchor(link.to(), endpoint)) return true;
         }
         return false;
@@ -93,7 +93,7 @@ public final class WireConnectionRules {
     public static boolean canAcceptAnchor(Index existing, OverheadLineEndpoint endpoint,
                                           OverheadLineWireKind kind, int connectionMax, boolean exclusive) {
         if (countTouching(existing, endpoint.blockPos(), kind) >= connectionMax) return false;
-        return kind != OverheadLineWireKind.ELECTRONIC_WIRE || !exclusive
+        return !kind.usesElectronicSlots() || !exclusive
                 || !isAnchorOccupied(existing, endpoint, kind);
     }
 
@@ -101,7 +101,7 @@ public final class WireConnectionRules {
                                           OverheadLineEndpoint endpoint, OverheadLineWireKind kind,
                                           int connectionMax, boolean exclusive) {
         if (countTouching(connections, endpoint.blockPos(), kind) >= connectionMax) return false;
-        return kind != OverheadLineWireKind.ELECTRONIC_WIRE || !exclusive
+        return !kind.usesElectronicSlots() || !exclusive
                 || !isAnchorOccupied(connections, endpoint, kind);
     }
 
@@ -119,7 +119,7 @@ public final class WireConnectionRules {
         }
         int fromCount = countTouching(existing, from, link.kind());
         int toCount = countTouching(existing, to, link.kind());
-        boolean electronic = link.kind() == OverheadLineWireKind.ELECTRONIC_WIRE;
+        boolean electronic = link.kind().usesElectronicSlots();
         boolean fromFull = fromCount >= fromMax
                 || (electronic && fromExclusive && isAnchorOccupied(existing, link.from(), link.kind()));
         boolean toFull = toCount >= toMax

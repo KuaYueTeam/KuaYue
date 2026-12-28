@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.overhead_line.pantograph.contact;
 
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -328,12 +329,18 @@ public final class ContactQuery {
 
         Candidate candidate = current.candidate();
         double targetHeight = frame.toLocal(candidate.contactWorld()).y;
-        ElectricalState electricalState = energizedStates.stateAt(candidate.wire(), candidate.contactWorld());
+        ElectricalState electricalState = supplyState(candidate.wire(), candidate.contactWorld(), energizedStates);
         if (electricalState == null) {
             electricalState = ElectricalState.UNAVAILABLE;
         }
         return ContactQueryResult.found(targetHeight, candidate.wireRef(), candidate.contactWorld(),
                 current.collecting(), electricalState, transientEvents);
+    }
+
+    static ElectricalState supplyState(ContactWireSource.ContactWire wire, Vec3 point, EnergizedStateSource source) {
+        // Steel shares the messenger physics preset. Only the installed kind identifies the cable.
+        return wire.kind() == OverheadLineWireKind.STEEL_STRING
+                ? ElectricalState.DEENERGIZED : source.stateAt(wire, point);
     }
 
     private ContactQueryResult unavailable(UnavailableReason reason) {

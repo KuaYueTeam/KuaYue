@@ -27,6 +27,7 @@ public final class OverheadCreativeTabEvents {
             // 第一行：线材、支架和配重
             "overhead_line_wire",
             "electronic_wire",
+            "steel_string",
             "overhead_line_support_a1",
             "overhead_line_support_a2",
             "overhead_line_support_c",
@@ -43,8 +44,6 @@ public final class OverheadCreativeTabEvents {
             "overhead_line_insulator_bracket",
             "overhead_line_insulator_b",
             "overhead_line_insulator_b_wall",
-            "fixed_anchor",
-            "center_anchor",
             "truss_hanger_single",
             "truss_hanger_double",
 
@@ -66,8 +65,14 @@ public final class OverheadCreativeTabEvents {
             "overhead_square_pillar_concrete_punching",
             "overhead_pillar_steel",
             "overhead_square_pillar_steel",
+
+            // Last six entries are weathering-resistant steel materials
+            "weathering_resistant_steel_ingot",
+            "weathering_resistant_steel_nugget",
             "weathering_resistant_steel_board",
-            "weathering_resistant_steel_pole"
+            "weathering_resistant_steel_dust",
+            "weathering_resistant_steel_pole",
+            "weathering_resistant_steel_stick"
     );
 
     private static final Map<ResourceLocation, Integer> SORT_INDEX =

@@ -138,8 +138,7 @@ public final class OverheadModelRenderer implements BlockEntityRenderer<Overhead
     @Override
     public net.minecraft.world.phys.AABB getRenderBoundingBox(OverheadModelBlockEntity entity) {
         if (entity.weight() == null) return BlockEntityRenderer.super.getRenderBoundingBox(entity);
-        double bottom = Math.min(entity.weight().groups[0].bottom, entity.weight().groups[1].bottom);
-        return new net.minecraft.world.phys.AABB(entity.getBlockPos()).inflate(3).expandTowards(0, bottom, 0);
+        return cn.kycraft.kuayue.overhead_line.block.support.WeightGeometry.renderBounds(entity);
     }
 
     @Override

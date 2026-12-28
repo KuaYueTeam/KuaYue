@@ -84,12 +84,12 @@ public final class WirePairs {
     }
 
     public static boolean contact(OverheadLineConnection wire) {
-        return wire.kind() == ELECTRONIC_WIRE
+        return wire.kind().usesElectronicSlots()
                 && contactAnchor(wire.from()) && contactAnchor(wire.to());
     }
 
     private static boolean messenger(OverheadLineConnection wire) {
-        return wire.kind() == OVERHEAD_LINE_WIRE
+        return (wire.kind() == OVERHEAD_LINE_WIRE || wire.kind() == STEEL_STRING)
                 && wire.from().contactBone() == null && wire.to().contactBone() == null
                 && messengerArmPair(wire) != null;
     }

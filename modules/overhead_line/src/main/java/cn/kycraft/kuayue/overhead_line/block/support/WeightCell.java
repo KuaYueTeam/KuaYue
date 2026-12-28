@@ -4,7 +4,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -19,7 +21,7 @@ import java.util.*;
 
 /** Empty cells occupied by moving parts. Never replace a player block, fluid or unloaded cell. */
 public final class WeightCell extends Block {
-    private record Part(BlockPos owner,int group,AABB box,boolean solid) {}
+    record Part(BlockPos owner,AABB box) {}
     public record Hit(OverheadModelBlockEntity be,int group) {}
     // Integrated clients and servers update their indices on separate threads.
     private static final Map<BlockGetter,Map<BlockPos,List<Part>>> INDEX =
@@ -27,7 +29,7 @@ public final class WeightCell extends Block {
     private static final ResourceLocation ID=ResourceLocation.parse("kuayue:end_weight_cell");
 
     public WeightCell(Properties properties) {
-        super(properties.noOcclusion().dynamicShape().noLootTable().strength(-1,3600000)
+        super(properties.noOcclusion().dynamicShape().noLootTable().strength(2,3600000)
                 .pushReaction(PushReaction.BLOCK).replaceable().isViewBlocking((s,l,p)->false));
     }
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.INVISIBLE; }
@@ -35,19 +37,65 @@ public final class WeightCell extends Block {
     private static List<Part> parts(BlockGetter level,BlockPos pos) {
         return INDEX.getOrDefault(level,Map.of()).getOrDefault(pos,List.of());
     }
+    // Several independent assemblies can occupy a cell. Use the nearest ray hit,
+    // never the insertion order, and do not redirect a stale hit to another block.
+    static BlockPos miningOwner(List<Part> entries, Vec3 eye, Vec3 end) {
+        BlockPos owner = null;
+        double nearest = Double.POSITIVE_INFINITY;
+        for (Part part : entries) {
+            Vec3 hit = part.box.contains(eye) ? eye : part.box.clip(eye, end).orElse(null);
+            if (hit == null) continue;
+            double distance = eye.distanceToSqr(hit);
+            if (distance < nearest) {
+                nearest = distance;
+                owner = part.owner;
+            }
+        }
+        return owner;
+    }
+
+    private static BlockPos miningOwner(BlockGetter level, BlockPos pos, Player player) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 end = eye.add(player.getViewVector(1).scale(player.blockInteractionRange() + .1));
+        BlockPos owner = miningOwner(parts(level, pos), eye, end);
+        if (owner == null || !player.level().hasChunkAt(owner)
+                || !(level.getBlockEntity(owner) instanceof OverheadModelBlockEntity be)
+                || be.weight == null || level.getBlockState(owner).getBlock() instanceof WeightCell) return null;
+        return owner;
+    }
+
+    @Override
+    protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
+        BlockPos owner = miningOwner(level, pos, player);
+        return owner == null ? 0 : level.getBlockState(owner).getDestroyProgress(player, level, owner);
+    }
+
+    static void breakOwner(ServerPlayer player, BlockPos pos) {
+        ServerLevel level = player.serverLevel();
+        BlockPos owner = miningOwner(level, pos, player);
+        if (owner != null && level.mayInteract(player, owner)) {
+            player.gameMode.destroyBlock(owner);
+        }
+    }
+
     public static Hit hit(Level level,BlockPos pos,Vec3 at) {
         for (Part part:parts(level,pos)) {
             if (part.box.inflate(.001).contains(at) && level.hasChunkAt(part.owner)
                     && level.getBlockEntity(part.owner) instanceof OverheadModelBlockEntity be && be.weight!=null)
-                return new Hit(be,part.group);
+                return new Hit(be, EndWeight.point(be, 1).distanceToSqr(at)
+                        < EndWeight.point(be, 0).distanceToSqr(at) ? 1 : 0);
         }
         return null;
     }
 
     public static VoxelShape shape(BlockGetter level,BlockPos pos,boolean collision) {
+        // Cells index the same full box. Only independent devices can share a cell.
+        var entries = parts(level,pos);
+        if (entries.size() == 1)
+            return Shapes.create(entries.getFirst().box.move(-pos.getX(),-pos.getY(),-pos.getZ()));
         VoxelShape out=Shapes.empty();
-        for (Part part:parts(level,pos)) if (!collision || part.solid)
-            out=Shapes.or(out,Shapes.create(part.box.move(-pos.getX(),-pos.getY(),-pos.getZ())));
+        for (Part part:entries)
+            out=Shapes.joinUnoptimized(out,Shapes.create(part.box.move(-pos.getX(),-pos.getY(),-pos.getZ())),BooleanOp.OR);
         return out;
     }
     @Override protected VoxelShape getShape(BlockState state,BlockGetter level,BlockPos pos,CollisionContext context) {
@@ -70,17 +118,7 @@ public final class WeightCell extends Block {
         index.forEach((pos,list)->{
             if (list.removeIf(part->part.owner.equals(owner))) old.add(pos);
         });
-        if (!remove) for (int i=0;i<2;i++) {
-            var group=be.weight.groups[i];
-            // Empty rods are visible and must accept the first weight.
-            var p=EndWeight.point(be,i);
-            double y=owner.getY()+group.bottom;
-            double r=be.weight.config.diameter()/2;
-            double height=EndWeight.rodHeight(i,group.bottom);
-            add(index,owner,i,p,y,y+EndWeight.trayHeight(i,group.bottom)+group.count*be.weight.config.thickness(),r,true);
-            add(index,owner,i,p,y,y+height,.038,true);
-            add(index,owner,i,p,y+height,p.y+EndWeight.outletHeight(i),.035,false);
-        }
+        if (!remove) add(index, owner, WeightGeometry.bounds(be, Double.NaN));
         for (BlockPos pos:old) if (index.get(pos).isEmpty()) {
             index.remove(pos);
             if (level instanceof ServerLevel server && server.hasChunkAt(pos)
@@ -112,15 +150,15 @@ public final class WeightCell extends Block {
         return false;
     }
 
-    private static void add(Map<BlockPos,List<Part>> index,BlockPos owner,int i,Vec3 p,
-                            double lo,double hi,double r,boolean solid) {
+    private static void add(Map<BlockPos,List<Part>> index,BlockPos owner,AABB raw) {
+        AABB bounds=raw;
+        double lo=bounds.minY,hi=bounds.maxY;
         if (!(hi>lo && hi-lo<1024)) return;
-        AABB bounds=new AABB(p.x-r,lo,p.z-r,p.x+r,hi,p.z+r);
         for (BlockPos cursor:BlockPos.betweenClosed(BlockPos.containing(bounds.minX,lo,bounds.minZ),
                 BlockPos.containing(bounds.maxX,hi,bounds.maxZ))) {
             var pos=cursor.immutable();
             if (!bounds.intersects(new AABB(pos))) continue;
-            index.computeIfAbsent(pos,k->new java.util.concurrent.CopyOnWriteArrayList<>()).add(new Part(owner,i,bounds.intersect(new AABB(pos)),solid));
+            index.computeIfAbsent(pos,k->new java.util.concurrent.CopyOnWriteArrayList<>()).add(new Part(owner,bounds));
         }
     }
 }

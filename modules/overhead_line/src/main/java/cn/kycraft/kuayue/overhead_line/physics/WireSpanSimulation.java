@@ -173,7 +173,7 @@ public final class WireSpanSimulation {
                 int node = grid.dropperNodes[i];
                 double length = installation.droppers.get(i).length;
                 dropperLinks[i] = new DistanceConstraint(primaryCable.nodes[node], contactCable.nodes[node],
-                        length, OverheadLineMaterial.DROPPER);
+                        length, OverheadLineMaterial.STEEL_WIRE);
             }
             finishParticles(primaryCable.nodes);
             finishParticles(contactCable.nodes);

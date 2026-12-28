@@ -18,6 +18,10 @@ public final class OverheadLineEltricWire extends Allwires {
         super(properties, OverheadLineWireKind.ELECTRONIC_WIRE, wireDia);
     }
 
+    protected OverheadLineEltricWire(Properties properties, OverheadLineWireKind kind, double wireDia) {
+        super(properties, kind, wireDia);
+    }
+
     @Override
     protected boolean straight(ItemStack stack) {
         return stack.is(STRAIGHT_WIRES);

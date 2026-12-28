@@ -116,7 +116,7 @@ public final class WirePlacementPreview {
             var installation = OverheadLineAnchors.Span.between(fromResolved, toResolved).install(material);
             var link = new OverheadLineConnection(fromEndpoint, toEndpoint, request.kind(), material,
                     request.straight(), WireDiameter.DEFAULT, installation);
-            boolean electronic = request.kind() == OverheadLineWireKind.ELECTRONIC_WIRE;
+            boolean electronic = request.kind().usesElectronicSlots();
             boolean fromExclusive = electronic && (firstIsFrom ? request.firstExclusive() : request.aimedExclusive());
             boolean toExclusive = electronic && (firstIsFrom ? request.aimedExclusive() : request.firstExclusive());
             return WireConnectionRules.checkAdd(request.existing(), link,

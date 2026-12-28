@@ -32,7 +32,7 @@ public final class OverheadItemClientEvents {
             id("overhead_line_insulator_b"),
             id("overhead_line_insulator_bracket"),
             id("overhead_line_insulator_b_wall"),
-            id("overhead_line_end_weight"), id("fixed_anchor"), id("center_anchor")
+            id("overhead_line_end_weight")
     };
 
     private OverheadItemClientEvents() {}

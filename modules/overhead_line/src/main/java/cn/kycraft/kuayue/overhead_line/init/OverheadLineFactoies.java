@@ -10,6 +10,7 @@ import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSu
 import cn.kycraft.kuayue.overhead_line.client.OverheadModelRenderer;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineElectricRailwayWire;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEltricWire;
+import cn.kycraft.kuayue.overhead_line.wire.SteelStringWire;
 import cn.kycraft.kuayue.overhead_line.wire.WireDiameter;
 import cn.kycraft.lattice.registration.Reg;
 import cn.kycraft.lattice.registration.factory.FactoryRegistry;
@@ -29,6 +30,7 @@ public class OverheadLineFactoies {
     public static final String OVERHEAD_LINE_WIRE = "wire";
     public static final String OVERHEAD_LINE_SUPPORT = "overhead_line_support";
     public static final String ELECTRONIC_WIRE  = "electronic_wire";
+    public static final String STEEL_STRING = "steel_string";
     public static final String SUPPORT = "support";
     public static final String OVERHEAD_DIRECTIONAL = "overhead_directional";
     public static final String OVERHEAD_PILLAR = "overhead_pillar";
@@ -65,6 +67,12 @@ public class OverheadLineFactoies {
             return (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
                     (Function<Item.Properties, OverheadLineEltricWire>)
                             properties -> new OverheadLineEltricWire(properties, wireDia));
+        });
+        FactoryRegistry.registerItem(STEEL_STRING, (id, params) -> {
+            double wireDia = WireDiameter.fromParams(params);
+            return (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
+                    (Function<Item.Properties, SteelStringWire>)
+                            properties -> new SteelStringWire(properties, wireDia));
         });
 
         FactoryRegistry.register("overhead_weight_unit", (id, params) -> {

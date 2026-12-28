@@ -79,8 +79,9 @@ public final class WirePlacementBoxRenderer {
             if (state.getBlock() instanceof NormalOverheadSupportBlock) {
                 aimedPos = hit.getBlockPos();
                 aimedCompatible = WireCompatibility.accepts(state, held.kind());
-                aimedCandidates = OverheadLineAnchors.previewCandidates(level, aimedPos, held.kind(), eye);
-                aimedExclusive = held.kind() == OverheadLineWireKind.ELECTRONIC_WIRE
+                aimedCandidates = OverheadLineAnchors.previewCandidates(level, aimedPos, held.kind(),
+                        held.kind() == OverheadLineWireKind.STEEL_STRING ? hit.getLocation() : eye);
+                aimedExclusive = held.kind().usesElectronicSlots()
                         && OverheadLineAnchors.exclusiveElectronicSlots(level, aimedPos);
             }
         }
@@ -99,7 +100,7 @@ public final class WirePlacementBoxRenderer {
                 firstCompatible = state.getBlock() instanceof NormalOverheadSupportBlock
                         && WireCompatibility.accepts(state, held.kind());
                 firstCandidates = OverheadLineAnchors.previewCandidates(level, endpoint.blockPos(), held.kind(), eye);
-                firstExclusive = held.kind() == OverheadLineWireKind.ELECTRONIC_WIRE
+                firstExclusive = held.kind().usesElectronicSlots()
                         && OverheadLineAnchors.exclusiveElectronicSlots(level, endpoint.blockPos());
             }
         }

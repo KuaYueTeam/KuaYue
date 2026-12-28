@@ -103,6 +103,8 @@ public final class EndWeight {
         private transient double animated=Double.NaN;
         private transient double previous;
         public double animate(double time) {
+            if (Double.isNaN(time)) return bottom;
+            if (Double.isInfinite(time)) return Double.isFinite(animated) ? animated : bottom;
             if (!Double.isFinite(animated) || time<previous) animated=bottom;
             else animated+=(bottom-animated)*(1-Math.exp(-.35*(time-previous)));
             previous=time;
@@ -113,12 +115,12 @@ public final class EndWeight {
         }
     }
 
-    private static final float ROD_X = 15.5f / 16;
+    static final float UNIT = 1.0625f / 16;
     private static final float ROD_HEIGHT = 19f / 16;
     private static final float TRAY = 1f / 16;
 
     static float outletHeight(int index) {
-        return index == 0 ? .75f : 1.5f;
+        return index == 0 ? .75f : 1.75f;
     }
 
     static float rodHeight(int index, double bottom) {
@@ -126,57 +128,79 @@ public final class EndWeight {
     }
 
     static float trayHeight(int index, double bottom) {
-        return TRAY * (rodHeight(index, bottom) / ROD_HEIGHT);
+        return TRAY;
     }
 
     public int capacity(int index) {
         // Leave three pixels below the pulley and one for the tray.
         double space = outletHeight(index) - groups[index].bottom - 3.0 / 16 - TRAY;
-        return Math.clamp((int)Math.floor(space / config.thickness()), 0, config.capacity());
+        return Math.clamp((int)Math.floor(space / UNIT), 0, config.capacity());
     }
 
-    private Matrix4f outlet(int index) {
-        float z = index == 0 ? -.375f : .375f;
-        return new Matrix4f().translate(ROD_X, 0, z)
-                .rotateY((float) Math.toRadians(groups[index].yaw)).translate(-ROD_X, 0, -z);
+    private Matrix4f pulley(int i) {
+        float x = (float)trayPoint(i).x;
+        return new Matrix4f().translate(x, 11f/16, 0)
+                .rotateY((float)Math.toRadians(groups[i].yaw)).translate(-x,0,0).rotateY((float)Math.PI);
     }
 
     public Vec3 outletPoint(Vec3 point) {
-        var p = outlet(point.z < 0 ? 0 : 1).transformPosition((float)point.x, (float)point.y,
-                (float)point.z, new org.joml.Vector3f());
-        return new Vec3(p.x, p.y, p.z);
+        // Legacy anchor Z distinguishes the two wire types in existing saves.
+        int i = point.z < 0 ? 0 : 1;
+        var tip = pulley(i).transformPosition(-33f/16, i == 0 ? 1f/16 : 17f/16, 0, new org.joml.Vector3f());
+        return new Vec3(tip.x,tip.y,tip.z);
     }
 
-    private static OverheadModelLayer part(String name, Matrix4f pose) {
+    private static OverheadModelLayer part(String file, Matrix4f pose) {
         return new OverheadModelLayer(ResourceLocation.fromNamespaceAndPath("kuayue",
-                "models/block/overhead_line/" + name + ".geo.obj"), pose);
+                "models/block/overhead_line/neo_weight/" + file), pose);
     }
 
-    /** OBJ parts retain the parent coordinate system. Only the loose units have their own origin. */
+    // Blockbench tray-top locators (-6,-26,1) and (3.75,-26,1), rotated to face +X.
+    private static Vec3 trayPoint(int i) {
+        return new Vec3((i == 0 ? 6 : -3.75)/16,0,0);
+    }
+
     public List<OverheadModelLayer> layers(Matrix4f root, double time) {
         var layers = new ArrayList<OverheadModelLayer>();
-        layers.add(part("end_weight_mount", root));
-        for (int i = 0; i < 2; i++) {
-            String side = i == 0 ? "contact" : "messenger";
-            Group g = groups[i];
-            layers.add(part("end_weight_outlet_" + side, new Matrix4f(root).mul(outlet(i))));
-            float top = outletHeight(i);
-            float bottom = (float)g.animate(time);
-            float height = rodHeight(i, bottom);
-            float lift = bottom + height;
-            float scale = height / ROD_HEIGHT;
-            layers.add(part("end_weight_lift_" + side, new Matrix4f(root)
-                    .translate(0, lift, 0).scale(1, scale, 1)));
-            if (lift < top)
-                layers.add(part("end_weight_rope_" + side, new Matrix4f(root)
-                        .translate(0, lift, 0).scale(1, (top - lift) / top, 1)));
-            for (int n = 0; n < g.count; n++) {
-                float y = bottom + trayHeight(i, bottom) + (float)(n * config.thickness());
-                layers.add(part(g.steel ? "weight_unit_steel" : "weight_unit",
-                        new Matrix4f(root).translate(ROD_X, y, i == 0 ? -.375f : .375f)
-                                .scale((float)(config.diameter() / .375), (float)(16 * config.thickness()),
-                                        (float)(config.diameter() / .375))));
+        Matrix4f base = new Matrix4f(root).translate(0,11f/16,0).rotateY((float)Math.PI);
+        Mode state = mode();
+        boolean single = state == Mode.SINGLE && groups[0].connected;
+        float[] bottom = {(float)groups[0].animate(time), (float)groups[1].animate(time)};
+        if (state == Mode.EMPTY) {
+            layers.add(part("empty.geo.json",base));
+            if (groups[0].count == 0 && groups[1].count == 0) {
+                layers.add(part("ground.geo.json",new Matrix4f(root).translate(0,bottom[0],0).rotateY((float)Math.PI)));
+                return layers;
             }
+        } else if (single) {
+            layers.add(part("single.geo.json",new Matrix4f(root).mul(pulley(0))));
+        } else {
+            layers.add(part("mount.geo.json",base));
+            for (int i=0;i<2;i++)
+                layers.add(part(i==0 ? "contact.geo.json" : "messenger.geo.json",
+                        new Matrix4f(root).mul(pulley(i))));
+        }
+        Matrix4f frame = new Matrix4f(root).rotateY((float)Math.PI).translate(0,0,-1f/16);
+        layers.add(part("frame.bbmodel",new Matrix4f(frame).translate(0,
+                (single ? bottom[0] : Math.min(bottom[0],bottom[1])) + 29.5f/16,0)));
+        for (int i=0;i<2;i++) {
+            Group g=groups[i];
+            if (single && i==1 && g.count==0) continue;
+            float x = (float)-trayPoint(i).x;
+            float y = bottom[i] + TRAY;
+            layers.add(part(i==0 ? "left.bbmodel" : "right.bbmodel",
+                    new Matrix4f(frame).translate(0,y+26f/16,0)));
+            for (int n=0;n<g.count;n++)
+                layers.add(part(g.steel ? "light.bbmodel" : "dark.bbmodel",
+                        new Matrix4f(frame).translate(x-3.75f/16,y+n*UNIT,0)));
+            // Each visible tray carries its rope even if its pulley is disconnected.
+            boolean singleRope = single && i == 0;
+            float start = y + g.count*UNIT;
+            float top = outletHeight(i);
+            float ropeX = singleRope ? 7.75f : i==0 ? -2.25f : 7.5f;
+            if (top>start)
+                layers.add(part(singleRope ? "rope_s.geo.json" : i==0 ? "rope_c.geo.json" : "rope_m.geo.json",
+                        new Matrix4f(frame).translate(x-ropeX/16,start,1f/16).scale(1,top-start,1)));
         }
         return layers;
     }
@@ -229,8 +253,17 @@ public final class EndWeight {
     }
     @SubscribeEvent
     public static void place(net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent event) { terrain(event); }
-    @SubscribeEvent
-    public static void broken(net.neoforged.neoforge.event.level.BlockEvent.BreakEvent event) { terrain(event); }
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void broken(net.neoforged.neoforge.event.level.BlockEvent.BreakEvent event) {
+        if (event.getState().getBlock() instanceof WeightCell) {
+            // Only the owner's normal break pipeline should charge durability and drop items.
+            event.setCanceled(true);
+            if (event.getPlayer() instanceof net.minecraft.server.level.ServerPlayer player)
+                WeightCell.breakOwner(player, event.getPos());
+            return;
+        }
+        terrain(event);
+    }
     private static void terrain(net.neoforged.neoforge.event.level.BlockEvent event) {
         if (!(event instanceof net.neoforged.neoforge.event.level.BlockEvent.BreakEvent ||
                 event instanceof net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent)) return;
@@ -255,11 +288,11 @@ public final class EndWeight {
                                     OverheadModelPose.Adjustment edit) {
         var pose=((ModelledOverheadSupportBlock)state.getBlock()).modelPose(state,edit);
         for (int i=0;i<2;i++) {
-            double z=i==0?-.375:.375;
-            double top=i==0?.75:1.5;
+            double z=0;
+            double top=outletHeight(i);
             if (WeightCell.conflicts(level,pos,pose.transformBounds(
                     new AABB(.5,top-.19,z-.12,2.40,top+.19,z+.12)).move(pos))) return true;
-            Vec3 p=pose.toWorld(pos,new Vec3(15.5/16,0,z));
+            Vec3 p=pose.toWorld(pos,trayPoint(i));
             double r=equipment.diameter()/2;
             if (WeightCell.conflicts(level,pos,new AABB(p.x-r,p.y,p.z-r,p.x+r,p.y+top,p.z+r))) return true;
         }
@@ -269,7 +302,7 @@ public final class EndWeight {
     public static Vec3 point(OverheadModelBlockEntity be,int i) {
         var block=(ModelledOverheadSupportBlock)be.getBlockState().getBlock();
         return block.modelPose(be.getBlockState(),be.effectiveModelAdjustment()).toWorld(be.getBlockPos(),
-                new Vec3(15.5/16,0,i==0?-.375:.375));
+                trayPoint(i));
     }
 
     public String description(int i) {
@@ -560,9 +593,6 @@ public final class EndWeight {
                 Group end=other.weight.groups[i];
                 return new Stop(true,true,config.ideal(end.steel,end.count));
             }
-            var id=BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
-            if (id.getNamespace().equals("kuayue") && Set.of("fixed_anchor","center_anchor").contains(id.getPath()))
-                return Stop.STOP;
             return Stop.CONTINUE;
         });
         if (walk.status()!=null) { g.status=walk.status(); return; }
