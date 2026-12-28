@@ -122,7 +122,23 @@ public final class StationDiff {
                                     + " 表示器 "
                                     + (indicator == 0 ? "自动" : indicator < 0 ? "无" : indicator));
                 }
+                case JOINT -> {
+                    var position = p.plan.jointLocations.get(id);
+                    put(map, id, name, "绝缘节", position.key() + "/" + position.xyz(), position.xyz().toString());
+                }
+                case TRACK -> {
+                    var ends = p.plan.jointEnds(id);
+                    var joints = ends.stream().map(e -> name(p, e.joint())).sorted().toList();
+                    put(map, id, name, "轨道区段", id, joints.isEmpty() ? name : String.join("、", joints));
+                }
                 case POINTS -> {
+                    var measured = p.plan.measured.get(p.plan.sites.get(id));
+                    if (measured != null) {
+                        int count = measured.exits().size();
+                        put(map, id, name, "道岔出口", measured.toString(),
+                                count + " 个出口，定位第 " + (measured.normal() + 1) + " 口，已装 "
+                                        + Integer.bitCount(measured.fitted()) + " 台转辙机");
+                    }
                     String paired = p.edits.paired.getOrDefault(id, "");
                     var arm = p.normal(id);
                     var fork = s.flanks.forks.get(id);
@@ -357,6 +373,15 @@ public final class StationDiff {
         if (c.type != Type.CONFLICT || !c.optional) return;
         selected.remove(c.key);
         if (!retained.add(c.key)) retained.remove(c.key);
+    }
+
+    String changedTurnout() {
+        for (var change : changes) {
+            if (change.before == null || change.after == null) continue;
+            if (change.after.field.equals("道岔出口") || change.after.field.equals("定位与双动"))
+                return change.after.name;
+        }
+        return "";
     }
 
     public boolean keeping(Change c) {

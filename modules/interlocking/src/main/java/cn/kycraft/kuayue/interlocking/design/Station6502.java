@@ -474,13 +474,16 @@ public final class Station6502 {
         return box(library.get(code), code, name, links);
     }
 
+    static String boxId(String area, String device, String code) {
+        return InterlockingPlan.key("6502/" + area + "/" + device + "/" + code);
+    }
+
     private String box(CombinationTemplate t, String code, String name, String... links) {
         // The same role at the same surveyed device keeps its identity across a new proposal.
-        String owner = currentArea + "/" + current + "/" + code;
-        String key = InterlockingPlan.key("6502/" + owner);
+        String key = boxId(currentArea, current, code);
         if (edits.instances.containsKey(key)) {
             var sources = Arrays.toString(links);
-            key = InterlockingPlan.key("6502/" + owner + "/" + sources);
+            key = boxId(currentArea, current, code + "/" + sources);
             require(!edits.instances.containsKey(key), "标准组合来源不唯一 " + name);
         }
         return boxWithId(key, t, code, name, links);
@@ -563,7 +566,13 @@ public final class Station6502 {
 
     private Arms classify(String id) {
         var f = p.station.flanks.forks.get(id);
-        if (f == null) throw problem(id, "此处有 " + legs(id).size() + " 个轨道端，标准道岔组合需要一尖两尾");
+        if (f == null) {
+            int count = legs(id).size();
+            if (count == 3) throw problem(id, "无法确定岔尖和两条支路，请核对测绘图中的轨道连通关系");
+            throw problem(id, "此处有 " + count + " 个轨道端，标准道岔组合需要一尖两尾");
+        }
+        if (!plan.arms.get(id).contains(p.normal(id)))
+            throw problem(id, "原定位支路失效，请在站场图重新选择道岔定位");
         return new Arms(f.toe(), f.normal(), f.reverse());
     }
 

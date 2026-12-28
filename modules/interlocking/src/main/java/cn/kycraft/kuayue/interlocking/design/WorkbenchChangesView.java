@@ -60,6 +60,9 @@ final class WorkbenchChangesView {
         if(!matches(surface)){analyze(surface);ui.refresh();return;}
         if(proposal==null){out.note(diagnostic.isEmpty()?"正在核对…":diagnostic,diagnostic.isEmpty()?RAIL:RED);return;}
         if(proposal.steps.isEmpty()){out.note("未发现待处理变更",GREEN);return;}
+        var removals=proposal.steps.stream().filter(s->s.type()==Change.REMOVE&&s.operation()!=null).toList();
+        if(!removals.isEmpty())details.add("拆除可移除项  "+removals.size(),()->ui.confirm(
+                "拆除列表中标为 − 的 "+removals.size()+" 项？","拆除",()->apply(removals)));
         var batch=proposal.steps.stream().filter(s->s.operation()!=null&&s.type()!=Change.REMOVE).toList();
         if(!batch.isEmpty())details.add("预览可采用项  "+batch.size(),()->ui.confirm(
                 "采用已列出的 "+batch.size()+" 项变更？","采用",()->apply(batch)));
@@ -67,6 +70,13 @@ final class WorkbenchChangesView {
             var step=selected;
             details.note(step.text(),step.operation()==null?RED:GOLD);
             if(step.operation()!=null)details.add("采用此项",()->apply(List.of(step)));
+            else if(proposal.blockers.containsKey(step)){
+                var page=proposal.blockers.get(step);
+                details.add("查看引用接线",()->{
+                    ui.navigate(DraftTool.Sheet.CIRCUIT,area,page.owner());
+                    if(ui.active instanceof CircuitDrawing d)d.follow(page.owner(),page.member());
+                });
+            }
             else details.add("手工处理",()->surface.choose(DraftTool.SELECT));
         }
         for(var s:proposal.steps)out.add(switch(s.type()){
@@ -111,7 +121,7 @@ final class WorkbenchChangesView {
         if(selected!=null){steps.remove(selected);steps.addFirst(selected);}
         for(var step:steps){
             if(step.patch()!=null&&s instanceof CircuitDrawing d){
-                var point=d.showPatch(step.patch(),selected==step);
+                var point=d.showPatch(step.patch(),selected==step,step.type()==Change.REMOVE);
                 if(point!=null){
                     hits.put(step,point);
                     double radius=Math.clamp(s.scale*.9,1,5);
@@ -130,7 +140,7 @@ final class WorkbenchChangesView {
                 if(!id.equals(s.area)||s.sheet!=DraftTool.Sheet.PANEL)continue;
                 at=new Pt(s.cx,s.cy);
             }
-            var pt=s.screen(at);
+            var pt=s.screen(at).add(0,step.type()!=Change.ADD&&s instanceof CircuitDrawing?-20:0);
             if(pt.x()<0||pt.y()<0||pt.x()>s.width||pt.y()>s.height)continue;
             int r=step==selected?12:(int)Math.clamp(s.scale*23,4,12);
             if(step!=selected&&hits.values().stream().anyMatch(q->q.dist(pt)<r*2))continue;
@@ -142,7 +152,11 @@ final class WorkbenchChangesView {
             for(int i=0;i<4;i++)s.dashed(corners.get(i),corners.get((i+1)%4),c);
             int size=Math.max(2,r-3);
             int thick=r>6?3:1;
-            if(step.type()!=Change.CONNECT)s.line(pt.add(-size,0),pt.add(size,0),thick,c);
+            if(step.type()==Change.DECIDE){
+                var points=List.of(pt.add(-size,0),pt.add(0,-size),pt.add(size,0),pt.add(0,size));
+                for(int i=0;i<4;i++)s.line(points.get(i),points.get((i+1)%4),thick,c);
+            }
+            if(step.type()==Change.REMOVE||step.type()==Change.ADD)s.line(pt.add(-size,0),pt.add(size,0),thick,c);
             if(step.type()==Change.ADD)s.line(pt.add(0,-size),pt.add(0,size),thick,c);
             if(hover)s.tag(pt.add(0,17),step.text(),c);
         }

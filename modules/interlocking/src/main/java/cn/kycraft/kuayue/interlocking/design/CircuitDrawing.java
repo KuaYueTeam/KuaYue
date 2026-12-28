@@ -1047,7 +1047,7 @@ final class CircuitDrawing extends DraftSurface {
         wire=null;
         return true;
     }
-    Pt showPatch(Cable patch,boolean selected){
+    Pt showPatch(Cable patch,boolean selected,boolean remove){
         boolean individual=level()!=leads.bundles&&expanded!=null&&expanded.sameEnds(patch);
         Collection<String> fields=individual?patch.fields():List.of("");
         Pt center=null;
@@ -1058,9 +1058,13 @@ final class CircuitDrawing extends DraftSurface {
             for(int i=1;i<vertices.size();i++){
                 var a=screen(vertices.get(i-1));var b=screen(vertices.get(i));
                 if(selected)line(a,b,2,0x88ffbe50);
-                dashed(a,b,GOLD);
+                dashed(a,b,remove?RED:GOLD);
             }
             if(center==null)center=screen(path.focus());
+        }
+        if(remove&&center!=null){
+            dot(center,6,RED);
+            line(center.add(-4,0),center.add(4,0),2,TEXT);
         }
         return center;
     }

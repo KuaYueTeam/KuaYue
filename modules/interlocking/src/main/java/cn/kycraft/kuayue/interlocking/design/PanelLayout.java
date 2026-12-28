@@ -36,6 +36,18 @@ record PanelLayout(Point origin, int columns, Map<String, Unit> units,
         return new PanelLayout(new Point(0, 0), 0, Map.of(), lettering, new Point(0, 0));
     }
 
+    // Track station captions separately from element captions. Free text placed
+    // by the player has no owner and survives a change to the station grid.
+    PanelLayout stationLabels(String area, int start, int end) {
+        var occupied = new HashSet<Integer>();
+        lettering.values().forEach(occupied::addAll);
+        var next = new LinkedHashMap<>(lettering);
+        var labels = new ArrayList<>(lettering.getOrDefault(area, List.of()));
+        for (int i = start; i < end; i++) if (!occupied.contains(i)) labels.add(i);
+        if (!labels.isEmpty()) next.put(area, labels);
+        return new PanelLayout(origin, columns, units, next, drawingOffset);
+    }
+
     String owner(String part) {
         for (var e : units.entrySet()) if (e.getValue().parts.contains(part)) return e.getKey();
         return part;
@@ -182,7 +194,7 @@ record PanelLayout(Point origin, int columns, Map<String, Unit> units,
         }
         if (next.equals(units)) return this;
         var owned = new LinkedHashMap<>(lettering);
-        owned.keySet().retainAll(desk.elements().keySet());
+        owned.keySet().removeIf(id -> !id.equals(desk.area()) && !desk.elements().containsKey(id));
         return new PanelLayout(origin,columns,next,owned,drawingOffset);
     }
 

@@ -13,6 +13,10 @@ final class TerminalPorts {
 
     record Pin(String template, String member, Port port, Direction direction) {}
 
+    static String mark(InterlockingProject.ExternalBinding binding) {
+        return cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key(CombinationTemplate.JSON.toJson(binding));
+    }
+
     /** Local YX contacts only. No remote station, cable or live repeater is required to compile. */
     static List<Pin> directionPins(Profile profile) {
         if (!profile.directionCircuit()) return List.of();
@@ -61,7 +65,11 @@ final class TerminalPorts {
         var profiles = new HashMap<UUID, Profile>();
         var dimensions = new HashMap<UUID, String>();
         var heads = new HashSet<UUID>();
+        var generatedEnds = new HashMap<String, String>();
         for (var end : p.station.ends.values()) {
+            String area = p.edits.blockCabinet ? "" : end.area();
+            for (var code : List.of("YX", "LXZ", "64D_B1", "64D_B2", "64D_B3", "64F_FB", "64F_JB", "JZ"))
+                generatedEnds.put(Station6502.boxId(area, end.gate(), code), end.gate());
             var profile = p.station.profile(end.gate());
             var t = p.station.terminal(end.gate());
             if (profile.equipment() != BlockEquipment.UNKNOWN && t != null) {
@@ -102,6 +110,16 @@ final class TerminalPorts {
                 if (code.startsWith("64D_") || code.startsWith("64F_") || code.equals("JZ"))
                     throw new IllegalArgumentException("闭塞端子不能改接公共输入");
                 continue;
+            }
+            // Two terminals of the same type can exchange places without changing
+            // the station's set of pins. Check the gate of an unchanged standard wire.
+            String original = p.edits.diagram.externalOrigins().get(entry.getKey());
+            String gateId = generatedEnds.get(page.owner());
+            if (gateId != null && (original == null || original.equals(mark(binding)))) {
+                var terminal = p.station.terminal(gateId);
+                if (terminal == null || !terminal.id().equals(local.terminalId()))
+                    throw new IllegalArgumentException("站口端子与组合接线不符 " + p.name(page.owner())
+                            + " " + page.member() + "，请核对 " + p.name(gateId) + " 的本站端子");
             }
             if (local.port().isLineSide()) {
                 UUID id = local.terminalId();

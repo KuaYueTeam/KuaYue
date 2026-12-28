@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import java.util.*;
 
 /** Domain editing rules shared by graphical and headless callers. */
@@ -30,6 +31,47 @@ public final class DesignOperations {
         if (DiagramData.connections(p).stream().anyMatch(c -> c.involves(id))
                 || diagram.groups().containsValue(id))
             throw new IllegalArgumentException("请先移出子组合、断开接线");
+        eraseGroup(p,id);
+    }
+
+    // Standard units such as LXZ and LXF refer back to each other. They may leave
+    // together only after every connection to the rest of the drawing is clear.
+    static String removalBlocker(InterlockingProject p, Set<String> ids) {
+        var e = p.edits;
+        for (String id : ids) {
+            if (!e.instances.containsKey(id) || !e.diagram.origins().containsKey(id))
+                return "非生成组合 " + p.name(id);
+            if (e.diagram.groups().containsValue(id)) return "子组合 " + p.name(id);
+            // Inherited role feeds (e.g. DY collecting requests) are recomputed
+            // when their contributing unit leaves. Check the actual authored
+            // connections below, plus circuit-board reads outside those pages.
+            for (var ref : p.references(id,null))
+                if (!ids.contains(ref.page().owner()) && ref.page().member().startsWith("%")) return ref.title();
+        }
+        for (var wire : DiagramData.connections(p))
+            if (ids.contains(wire.a().owner()) || ids.contains(wire.b().owner()))
+                return p.name(wire.a().owner()) + " ↔ " + p.name(wire.b().owner());
+        for (var entry : e.instances.entrySet())
+            if (!ids.contains(entry.getKey()) && entry.getValue().children().values().stream()
+                    .anyMatch(c -> ids.contains(c.target()))) return p.name(entry.getKey());
+        for (var entry : e.graphs.entrySet()) {
+            var owner = Page.parse(entry.getKey()).owner();
+            if (ids.contains(owner) || entry.getValue().nodes.stream()
+                    .anyMatch(n -> n.op == LogicGraph.Op.READ && ids.contains(n.target))) return p.name(owner);
+        }
+        for (var pages : List.of(e.externalBindings.keySet(), e.definitions.keySet(), e.inputs.keySet()))
+            for (var key : pages) if (ids.contains(Page.parse(key).owner())) return p.name(Page.parse(key).owner());
+        return "";
+    }
+
+    static void removeGenerated(InterlockingProject p, Set<String> ids) {
+        String blocker = removalBlocker(p,ids);
+        if (!blocker.isEmpty()) throw new IllegalArgumentException("请先处理 " + blocker);
+        for (String id : ids) eraseGroup(p,id);
+    }
+
+    private static void eraseGroup(InterlockingProject p, String id) {
+        var diagram = p.edits.diagram;
         diagram.groups().remove(id);
         diagram.positions().remove(id);
         diagram.anchors().remove(id);

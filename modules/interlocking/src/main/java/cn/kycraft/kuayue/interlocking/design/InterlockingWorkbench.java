@@ -395,7 +395,12 @@ final class InterlockingWorkbench extends Editor {
         else {active.inspect(properties);active.palette(shelf);}
     }
     private void review(){
-        option(options,"采用底图",false,()->disk.send(APPLY));
+        option(options,"采用底图",false,()->{
+            String point=disk.review.changedTurnout();
+            if(!point.isEmpty()&&!project().edits.instances.isEmpty())
+                confirm(point+" 等道岔资料已变。保留现有电路和盘面，仅采用底图？","仅采用底图",()->disk.send(APPLY));
+            else disk.send(APPLY);
+        });
         option(options,"取消",false,()->disk.send(CANCEL));
         for(var c:disk.review.changes){
             var a=c.before()==null?"":c.before().display();

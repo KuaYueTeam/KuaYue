@@ -54,6 +54,27 @@ public final class SurveyDocument {
         return map;
     }
 
+    /** Acquisition order affects default equipment numbers. Reuse the previous
+     * enumeration only for an exact permutation, never for a changed observation. */
+    public SurveyDocument inScanOrderOf(SurveyDocument previous) {
+        var old = previous.map;
+        if (old == null || map == null || !Objects.equals(id, previous.id)) return this;
+        var result = copy();
+        result.map = new SurveyRails(
+                orderLike(map.rails, old.rails), orderLike(map.gates, old.gates),
+                orderLike(map.insulators, old.insulators), map.turns, map.forks,
+                orderLike(map.divisions, old.divisions), orderLike(map.axleCounters, old.axleCounters));
+        return result;
+    }
+
+    private static <T> List<T> orderLike(List<T> incoming, List<T> previous) {
+        if (incoming.size() != previous.size() || incoming.equals(previous)) return incoming;
+        var counts = new HashMap<T, Integer>();
+        for (var item : incoming) counts.merge(item, 1, Integer::sum);
+        for (var item : previous) if (counts.merge(item, -1, Integer::sum) < 0) return incoming;
+        return previous;
+    }
+
     public List<Line> lines() {
         return List.copyOf(lines);
     }

@@ -17,6 +17,8 @@ final class DesignProposal {
     private final Set<String> excluded=new LinkedHashSet<>();
     private final Set<String> replacedButtons=new HashSet<>();
     private final Map<Step,Page> connections=new IdentityHashMap<>();
+    final Map<Step,Page> blockers=new IdentityHashMap<>();
+    private InterlockingProject goalProject;
 
     DesignProposal(InterlockingProject source){this.source=source;}
     private Step propose(Change kind,String id,String label,Consumer<InterlockingProject> op){
@@ -36,22 +38,28 @@ final class DesignProposal {
         // Check the accepted subset after all its additions. A preview may also contain
         // drawings the player hasn't accepted, or devices still waiting for a free slot.
         for(var s:selected){
-            if(s.type()==Change.CONNECT&&s.patch()!=null&&!DiagramData.valid(p.bus,s.patch()))
-                throw new IllegalArgumentException("请先补齐两端的组合及端子");
-            var page=connections.get(s);
-            if(page==null)continue;
-            if(!p.objects.containsKey(page.owner())
-                    ||p.definition(page)==null&&!p.combinations.inputs.containsKey(page.id()))
-                throw new IllegalArgumentException(s.text()+"：请先插入接收组合或盘面元件");
-            var graph=p.edits.graphs.get(page.id());
-            if(graph==null)continue;
-            for(var node:graph.nodes)if(node.op==LogicGraph.Op.READ){
-                if(!p.objects.containsKey(node.target)
-                        ||!p.visiblePorts(p.combinations.scope(page),node.target,node.range).containsAll(node.states()))
-                    throw new IllegalArgumentException(s.text()+"：请先补齐读取对象及其接点");
-            }
+            String issue=missing(p,s);
+            if(issue!=null)throw new IllegalArgumentException(s.text()+"：请先补齐"+issue);
         }
         return p;
+    }
+    private String missing(InterlockingProject p,Step step){
+        if(step.type()==Change.CONNECT&&step.patch()!=null&&!DiagramData.valid(p.bus,step.patch()))
+            return "两端的组合及端子";
+        var page=connections.get(step);
+        if(page==null)return null;
+        if(!p.objects.containsKey(page.owner())
+                ||p.definition(page)==null&&!p.combinations.inputs.containsKey(page.id()))
+            return "接收组合或盘面元件";
+        var graph=p.edits.graphs.get(page.id());
+        if(graph==null)return null;
+        for(var node:graph.nodes)if(node.op==LogicGraph.Op.READ){
+            if(!p.objects.containsKey(node.target))return "读取对象 "+goalProject.name(node.target);
+            var ports=p.visiblePorts(p.combinations.scope(page),node.target,node.range);
+            for(String port:node.states())if(!ports.contains(port))
+                return p.name(node.target)+" 的接点 "+goalProject.portName(node.target,port);
+        }
+        return null;
     }
     void panel(String area,Collection<CombinationTemplate.Pack> standards){
         var paper=source.sheets.stream().filter(s->s.id().toString().equals(area)).findFirst().orElseThrow();
@@ -76,7 +84,7 @@ final class DesignProposal {
                 &&now.cuts().isEmpty()&&now.junctions().isEmpty()&&!source.edits.diagram.panelTitles().containsKey(area)){
             propose(Change.ADD,area,"绘制 "+source.name(area)+" 主盘",p->{
                 p.edits.panels.put(area,generated.copy());
-                p.edits.diagram.desks().put(area,layout);
+                p.edits.diagram.desks().put(area,layout.stationLabels(area,0,generated.labels().size()));
                 p.edits.diagram.panelParts().put(area,new LinkedHashSet<>(generated.elements().keySet()));
             });
             ready.addAll(generated.elements().keySet());
@@ -86,11 +94,37 @@ final class DesignProposal {
         var offset=source.edits.diagram.desks().get(area).drawingOffset();
         var goal=new PanelBounds(-offset.x(),-offset.y(),generated.columns()-offset.x(),generated.rows()-offset.y()).apply(generated);
         var standard=source.edits.diagram.panelParts().getOrDefault(area,Set.of());
+        boolean retiring=false;
         for(String id:standard){
             var present=now.elements().get(id);
-            if(present!=null&&!goal.elements().containsKey(id))question(id,"核对原盘面元件  "+present.name());
+            if(present==null||goal.elements().containsKey(id))continue;
+            retiring=true;
+            var use=panelUse(id);
+            if(use!=null){
+                var step=propose(Change.DECIDE,id,present.name()+" 尚接有 "+use.label()+"，请先处理接线",null);
+                if(use.page()!=null)blockers.put(step,use.page());
+            }
+            else propose(Change.REMOVE,id,"拆除盘面元件  "+present.name(),p->{
+                PanelBrush.erase(p,area,Set.of(id));
+                p.edits.diagram.panelParts().get(area).remove(id);
+            });
         }
         ready.addAll(now.elements().keySet());
+        // A regenerated station may stretch whole columns. New coordinates cannot then
+        // be superimposed on the old desk, even where an individual cell looks vacant.
+        if(PanelReflow.needed(now,goal,standard)){
+            if(retiring){
+                question(area,source.name(area)+" 主盘需重排，请先处理待拆盘面元件");
+                return;
+            }
+            try{
+                var change=PanelReflow.plan(now,source.edits.diagram.desks().get(area),goal,desired,standard);
+                propose(Change.CONNECT,area,"按站场重排 "+source.name(area)+" 主盘的标准元件、光带与标注",change::apply);
+            }catch(IllegalArgumentException error){
+                question(area,source.name(area)+" 主盘无法重排，"+error.getMessage());
+            }
+            return;
+        }
         for(var entry:goal.elements().entrySet()){
             String id=entry.getKey();
             var e=entry.getValue();
@@ -102,6 +136,12 @@ final class DesignProposal {
             if(replacedButtons.contains(id))continue;
             var fixtures=goal.fixtures().stream().filter(f->f.element().equals(id)).toList();
             var strips=goal.strips().stream().filter(s->s.element().equals(id)).toList();
+            var conflict=now.strips().stream().filter(a->strips.stream().anyMatch(b->PanelReflow.overlap(a.path(),b.path()))).findFirst();
+            if(conflict.isPresent()){
+                String part=conflict.get().element();
+                question(part,e.name()+" 与原光带 "+source.name(part)+" 重叠，请先调整原光带");
+                continue;
+            }
             if(source.panelElements.containsKey(id)
                     ||desired.lettering().getOrDefault(id,List.of()).stream()
                             .anyMatch(i->outside(goal.labels().get(i).pos(),now))
@@ -122,6 +162,20 @@ final class DesignProposal {
             });
         }
         decorations(area,desired,goal,now);
+    }
+    private record PanelUse(String label,Page page){}
+    private PanelUse panelUse(String id){
+        for(var e:source.edits.graphs.entrySet()){
+            var page=Page.parse(e.getKey());
+            if(id.equals(page.owner()))return new PanelUse(source.portName(id,page.member()),page);
+            if(e.getValue().nodes.stream().anyMatch(n->n.op==LogicGraph.Op.READ&&id.equals(n.target)))
+                return new PanelUse(source.name(page.owner())+" · "+source.portName(page.owner(),page.member()),page);
+        }
+        for(var e:source.edits.instances.entrySet())
+            if(e.getValue().children().values().stream().anyMatch(l->id.equals(l.target())))
+                return new PanelUse(source.name(e.getKey()),null);
+        var refs=source.references(id,null);
+        return refs.isEmpty()?null:new PanelUse(refs.getFirst().title(),null);
     }
     private void decorations(String area,PanelLayout desired,Td5Layout goal,Td5Layout now){
         var owned=new HashSet<Integer>();
@@ -153,7 +207,9 @@ final class DesignProposal {
         if(!labels.isEmpty()||!junctions.isEmpty()||!cuts.isEmpty())
             propose(Change.ADD,area,"补入文字 "+labels.size()+"、岔形 "+junctions.size()+"、绝缘节 "+cuts.size(),p->{
                 var b=p.edits.panels.get(area);
+                int start=b.labels().size();
                 b.labels().addAll(labels);
+                p.edits.diagram.desks().computeIfPresent(area,(key,l)->l.stationLabels(area,start,b.labels().size()));
                 b.junctions().addAll(junctions);
                 b.cuts().addAll(cuts);
             });
@@ -232,6 +288,7 @@ final class DesignProposal {
         if(desired==null)return;
         desired.normalize();
         DiagramData.freeze(desired);
+        goalProject=desired;
         var goal=desired.edits;
         for(var sheet:desired.sheets){
             var area=sheet.id().toString();
@@ -246,21 +303,7 @@ final class DesignProposal {
         var insertions=new ArrayList<Step>();
         findReplacements(desired);
         goal.panels.forEach((id,desk)->panel(desk,goal.diagram.desks().get(id)));
-        for(var entry:original.diagram.origins().entrySet()){
-            var id=entry.getKey();
-            if(skipped(id)||goal.instances.containsKey(id)||!original.instances.containsKey(id))continue;
-            var connected=seen.stream().anyMatch(c->c.involves(id))||
-                    original.graphs.keySet().stream().anyMatch(key->Page.parse(key).owner().equals(id))||
-                    original.externalBindings.keySet().stream().anyMatch(key->Page.parse(key).owner().equals(id))||
-                    original.diagram.groups().containsValue(id)||
-                    source.references(id,null).stream().anyMatch(r->!id.equals(r.page().owner()))||
-                    original.instances.values().stream().anyMatch(i->i.children().values().stream().anyMatch(l->id.equals(l.target())));
-            if(connected)question(id,"拆除前处理接线  "+source.name(id));
-            else propose(Change.REMOVE,id,"拆除  "+source.name(id),p->{
-                DesignOperations.removeGroup(p,id);
-                p.edits.diagram.origins().remove(id);p.edits.diagram.explicit().remove(id);
-            });
-        }
+        retire(goal);
         ready.addAll(source.objects.keySet());
         var takeovers=new HashSet<String>();
         for(var entry:source.combinations.controllers.entrySet()){
@@ -286,8 +329,28 @@ final class DesignProposal {
             var current=original.instances.get(id);
             if(current!=null){
                 if(!current.equals(inst)){
-                    question(id,"核对组合接口  "+source.name(id));
-                    ready.remove(id);
+                    var changes=new ArrayList<String>();
+                    boolean known=original.diagram.origins().containsKey(id)
+                            &&current.template().equals(inst.template())&&current.children().keySet().equals(inst.children().keySet());
+                    for(var role:inst.children().entrySet()){
+                        var old=current.children().get(role.getKey());
+                        if(old==null||old.equals(role.getValue()))continue;
+                        String target=role.getValue().target();
+                        if(old.bound()&&source.objects.containsKey(old.target())&&!source.plan.devices.containsKey(old.target())
+                                &&!original.diagram.origins().containsKey(old.target())&&!source.panelElements.containsKey(old.target()))
+                            known=false;
+                        var spec=goal.templates.get(inst.template()).roles.get(role.getKey());
+                        changes.add((spec==null?"接点":spec.name())+" "+(old.bound()?source.name(old.target()):"空")
+                                +" → "+(target.isBlank()?"空":desired.name(target)));
+                    }
+                    String detail=source.name(id)+" · "+String.join("、",changes);
+                    if(!known){
+                        question(id,"核对组合接口  "+detail);
+                        ready.remove(id);
+                    }else insertions.add(propose(Change.CONNECT,id,"改接  "+detail,p->{
+                        p.edits.instances.put(id,new CombinationTemplate.Instance(inst.template(),new LinkedHashMap<>(inst.children())));
+                        p.edits.diagram.origins().put(id,desired.combinations.master(id));
+                    }));
                 }
                 continue;
             }
@@ -313,22 +376,83 @@ final class DesignProposal {
                 if(goal.boards.containsKey(id))out.boards.put(id,goal.boards.get(id).copy());
             }));
         }
+        // Remove ineligible hosts to a fixed point. Two new combinations can refer
+        // to one another, but a refused host must not strand its dependent units.
+        boolean changed;
+        do {
+            changed=false;
+            for(var it=insertions.iterator();it.hasNext();){
+                var step=it.next();
+                for(var link:goal.instances.get(step.target()).children().values()){
+                    if(!goal.instances.containsKey(link.target())||ready.contains(link.target()))continue;
+                    ready.remove(step.target());
+                    waitFor(step,desired.name(link.target()));
+                    it.remove();
+                    changed=true;
+                    break;
+                }
+            }
+        }while(changed);
         cables(desired,seen);
         wiring(desired);
         preview(insertions,desired);
     }
+    private void retire(InterlockingProject.Edits goal){
+        var adjacent=new LinkedHashMap<String,Set<String>>();
+        for(String id:source.edits.diagram.origins().keySet())
+            if(!skipped(id)&&!goal.instances.containsKey(id)&&source.edits.instances.containsKey(id))
+                adjacent.put(id,new LinkedHashSet<>());
+        adjacent.forEach((id,neighbors)->{
+            for(var link:source.edits.instances.get(id).children().values()){
+                if(!adjacent.containsKey(link.target()))continue;
+                neighbors.add(link.target());
+                adjacent.get(link.target()).add(id);
+            }
+        });
+        while(!adjacent.isEmpty()){
+            String first=adjacent.keySet().iterator().next();
+            var ids=new LinkedHashSet<String>();
+            var pending=new ArrayDeque<String>();
+            pending.add(first);
+            while(!pending.isEmpty()){
+                var id=pending.remove();
+                if(ids.add(id))pending.addAll(adjacent.remove(id));
+            }
+            String label=String.join("、",ids.stream().map(source::name).toList());
+            String blocker=DesignOperations.removalBlocker(source,ids);
+            if(!blocker.isEmpty())question(first,"拆除 "+label+" 前请处理 "+blocker);
+            else propose(Change.REMOVE,first,"拆除  "+label,p->DesignOperations.removeGenerated(p,ids));
+        }
+    }
+    private void waitFor(Step step,String name){
+        steps.set(steps.indexOf(step),new Step(Change.DECIDE,step.target(),step.text()+" 等待 "+name,null,null));
+        connections.remove(step);
+    }
     // The grid dilates a whole station when a cell needs space. Reserve the proposed
     // seats alongside existing seats, including custom boxes and manually moved ones.
     private void preview(List<Step> insertions,InterlockingProject desired){
+        if(insertions.isEmpty()&&connections.isEmpty())return;
+        // A receiver can itself publish a contact used further downstream. Recheck
+        // the proposed batch without deferred operations until all reads resolve.
+        InterlockingProject projected;
+        boolean changed;
+        do {
+            projected=new InterlockingProject(source.available,source.edits.copy());
+            for(var step:steps)if(step.operation()!=null&&step.type()!=Change.REMOVE)
+                step.operation().accept(projected);
+            projected.normalize();
+            changed=false;
+            for(var step:List.copyOf(steps)){
+                String issue=missing(projected,step);
+                if(issue==null)continue;
+                waitFor(step,issue);
+                changed=true;
+            }
+        }while(changed);
         if(insertions.isEmpty())return;
-        var projected=new InterlockingProject(source.available,source.edits.copy());
-        for(var step:insertions)step.operation().accept(projected);
-        for(var step:steps)if(step.type()==Change.CONNECT&&step.patch()!=null)
-            step.operation().accept(projected);
-        projected.normalize();
         for(var sheet:desired.sheets){
             var area=sheet.id().toString();
-            if(insertions.stream().anyMatch(s->area.equals(projected.edits.generatedAreas.get(s.target()))))
+            if(insertions.stream().anyMatch(s->area.equals(desired.edits.generatedAreas.get(s.target()))))
                 drawings.put(area,new StationArrangement(projected,area));
         }
     }
@@ -375,9 +499,6 @@ final class DesignProposal {
                 +new TreeMap<>(graph.leads)+"|"+data.definitions.get(key)+"|"
                 +data.directionOutlets.get(key)+"|"+data.departureOutlets.get(key));
     }
-    private static String mark(InterlockingProject.ExternalBinding binding){
-        return InterlockingPlan.key(CombinationTemplate.JSON.toJson(binding));
-    }
     private boolean generated(String key){
         var original=source.edits;
         String accepted=original.diagram.graphOrigins().get(key);
@@ -387,7 +508,7 @@ final class DesignProposal {
                                         InterlockingProject.ExternalBinding next){
         var diagram=source.edits.diagram;
         String accepted=diagram.externalOrigins().get(page.id());
-        if(accepted!=null)return accepted.equals(mark(old));
+        if(accepted!=null)return accepted.equals(TerminalPorts.mark(old));
         var before=old.channel().local();
         var after=next.channel().local();
         return diagram.origins().containsKey(page.owner())&&before!=null&&after!=null
@@ -458,7 +579,7 @@ final class DesignProposal {
             }
             var step=propose(Change.CONNECT,owner,(old==null?"外线  ":"改接本站端子  ")+label,p->{
                 p.edits.externalBindings.put(key,binding);
-                p.edits.diagram.externalOrigins().put(key,mark(binding));
+                p.edits.diagram.externalOrigins().put(key,TerminalPorts.mark(binding));
             });
             connections.put(step,page);
         });
@@ -466,7 +587,7 @@ final class DesignProposal {
             var page=Page.parse(key);
             if(goal.externalBindings.containsKey(key)||skipped(page.owner()))return;
             String label=source.name(page.owner())+" · "+source.portName(page.owner(),page.member());
-            if(!mark(old).equals(original.diagram.externalOrigins().get(key))){
+            if(!TerminalPorts.mark(old).equals(original.diagram.externalOrigins().get(key))){
                 question(page.owner(),"核对原外线  "+label);return;
             }
             propose(Change.REMOVE,page.owner(),"拆除外线  "+label,p->{

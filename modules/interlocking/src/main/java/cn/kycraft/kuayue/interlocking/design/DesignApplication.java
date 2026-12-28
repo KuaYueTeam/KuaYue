@@ -134,7 +134,8 @@ public final class DesignApplication {
             var previous = seen.putIfAbsent(sheet.id(), sheet);
             if (previous != null && !previous.equals(sheet))
                 throw new IllegalArgumentException("同一图幅有不同扫描件，请只保留一份 " + sheet.name());
-            available.put(sheet.id(), sheet);
+            var old = available.get(sheet.id());
+            available.put(sheet.id(), old == null ? sheet : sheet.inScanOrderOf(old));
         }
         if (seen.isEmpty()) throw new IllegalArgumentException("扫描件中没有可更新或新增的图幅");
         return new Preview(before, new InterlockingProject(List.copyOf(available.values()), edits.copy()));
@@ -273,7 +274,8 @@ public final class DesignApplication {
                     state.pending = null;
                     send = accepted;
                     applied = true;
-                    message = "已应用底图，保存后生效";
+                    message = accepted.edits.instances.isEmpty() && accepted.edits.panels.isEmpty()
+                            ? "已应用底图，保存后生效" : "已应用底图，原电路和盘面未改动，请在组合图核对变更";
                 }
                 case UNDO_SURVEY, REDO_SURVEY -> {
                     boolean forward = operation == Operation.REDO_SURVEY;
