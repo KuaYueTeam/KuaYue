@@ -37,7 +37,7 @@ class LkjSavedIntervalsTest {
         assertEquals(2,down.size());assertEquals(1,up.size());
         assertEquals(Set.of(300d,440d),down.stream().map(LkjSurveyImport.ImportOption::length).collect(java.util.stream.Collectors.toSet()));
         var longer=down.stream().max(Comparator.comparingDouble(LkjSurveyImport.ImportOption::length)).orElseThrow();
-        var p=LkjSurveyImport.append(LkjData.Project.empty("选长路"),docs,up.getFirst().id(),longer.id(),"长路");
+        var p=LkjSurveyImport.append(LkjSurveyImportTest.reviewed(LkjData.Project.empty("选长路"),docs),up.getFirst().id(),longer.id(),"长路");
         assertEquals(440,p.route(p.journeys().getFirst().downRouteId()).orElseThrow().length());
     }
     @Test void duplicatePhysicalSurveyDoesNotCreateAnotherRouteOption() {
@@ -52,7 +52,7 @@ class LkjSavedIntervalsTest {
     }
     @Test void missingIntervalCannotAppendHalfAJourney() {
         var docs=papers(false);var options=LkjSurveyImport.options(docs);var old=LkjData.Project.empty("保留");
-        assertThrows(IllegalArgumentException.class,() -> LkjSurveyImport.append(old,docs.subList(0,2),
+        assertThrows(IllegalArgumentException.class,() -> LkjSurveyImport.append(LkjSurveyImportTest.reviewed(old,docs.subList(0,2)),
                 options.stream().filter(o -> o.direction()==LkjData.LineDirection.UP).findFirst().orElseThrow().id(),
                 options.stream().filter(o -> o.direction()==LkjData.LineDirection.DOWN).findFirst().orElseThrow().id(),"失败"));
         assertTrue(old.journeys().isEmpty());assertTrue(old.routes().isEmpty());

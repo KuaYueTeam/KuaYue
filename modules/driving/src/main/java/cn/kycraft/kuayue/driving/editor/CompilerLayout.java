@@ -1639,7 +1639,7 @@ final class CompilerLayout {
     }
 
     private void beginImport() {
-        send(IMPORT_OPTIONS, null);
+        send(SURVEY_LIBRARY, null);
     }
 
     private void importDialog(ImportDraft draft) {
@@ -3243,6 +3243,17 @@ final class CompilerLayout {
                                 down = routeId.equals(journey.downRouteId());
                                 routeField.setValue("" + route, false);
                             });
+        }
+        if (!failed && !workspace.dismissed() && (operation == SURVEY_LIBRARY
+                || operation == SURVEY_PREVIEW || operation == SURVEY_APPLY)) {
+            var review = workspace.view;
+            new CompilerSurveyDialog(dialogs, review, next -> {
+                dialogs.hideResult();
+                send(next, null);
+            }, choices -> {
+                if (recordRequest.submit(() -> workspace.applySurvey(review, choices))) dialogs.hideResult();
+            }).show();
+            dialogs.shareResult(workspace::dismiss);
         }
         if (!failed && operation == IMPORT_OPTIONS && !workspace.dismissed()) {
             importDialog(new ImportDraft());

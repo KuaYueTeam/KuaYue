@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.interlocking.survey;
 
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 import static cn.kycraft.kuayue.interlocking.survey.LkjSurveyImportTest.append;
+import static cn.kycraft.kuayue.interlocking.survey.LkjSurveyImportTest.reviewed;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.driving.data.*;
@@ -23,7 +24,7 @@ class LkjSurveyDataTest {
         var options = LkjSurveyImport.options(docs);
         var up = options.stream().filter(o -> o.direction() == LineDirection.UP).findFirst().orElseThrow();
         var detour = options.stream().filter(o -> o.length() == 440).findFirst().orElseThrow();
-        var project = LkjSurveyImport.append(Project.empty("区间"), docs, up.id(), detour.id(), "经绕行线");
+        var project = LkjSurveyImport.append(reviewed(Project.empty("区间"), docs), up.id(), detour.id(), "经绕行线");
         var disk = UUID.randomUUID();
         try (var volume = new PathWorkVolume(disk, root)) {
             new LkjProjectService(volume).save("work/project.nbt", project);
@@ -79,7 +80,10 @@ class LkjSurveyDataTest {
         var plan = target.routes.getFirst().adopted;
         plan.end = new SurveyDocument.Waypoint(rail.point(250));
         plan.path = List.of(new SurveyRails.Leg("down", 100, 250));
-        var current = LkjSurveyImport.refresh(both, docs,
+        var revised = reviewed(both, docs);
+        assertEquals(both.survey().snapshots(), revised.survey().snapshots());
+        assertEquals(both.routes(), revised.routes());
+        var current = LkjSurveyImport.refresh(revised,
                 both.survey().path(a.upRouteId()).orElseThrow().optionId(),
                 both.survey().path(a.downRouteId()).orElseThrow().optionId(), a.id());
         var reopened = LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(current));
@@ -98,6 +102,43 @@ class LkjSurveyDataTest {
         adoptedA.document().name = "编辑副本";
         assertEquals("甲改", adoptedA.document().name());
         assertEquals("甲", first.survey().library().getFirst().document().name());
+    }
+
+    @Test
+    void replacementAndAdditionCanBeSkippedWithoutLosingUnscannedSheets() {
+        var docs = LkjSurveyImportTest.papers();
+        var project = reviewed(Project.empty("清单"), docs);
+        var renamed = docs.getFirst().copy();
+        renamed.name = "甲改";
+        var another = LkjSurveyImportTest.papers().getLast();
+        assertEquals(docs.getLast().name(), another.name());
+        var preview = new LkjSurveyUpdate(project.survey(), List.of(another, renamed));
+        renamed.name = "预览后又改了";
+        assertEquals(List.of(LkjSurveyUpdate.Change.UPDATED, LkjSurveyUpdate.Change.RETAINED,
+                        LkjSurveyUpdate.Change.ADDED),
+                preview.rows().stream().map(LkjSurveyUpdate.Row::change).toList());
+        var skip = preview.apply(Collections.nCopies(3, LkjSurveyUpdate.Decision.KEEP));
+        assertSame(project, project.withLibrary(skip));
+        var accepted = project.withLibrary(preview.apply(
+                preview.rows().stream().map(LkjSurveyUpdate.Row::proposed).toList()));
+        assertEquals(List.of("甲改", "乙", "乙"), accepted.survey().documents().stream().map(SurveyDocument::name).toList());
+        assertEquals(List.of(renamed.id(), docs.getLast().id(), another.id()),
+                accepted.survey().library().stream().map(LkjSurveyData.Drawing::id).toList());
+        assertEquals(docs, project.survey().documents());
+    }
+
+    @Test
+    void repeatedSheetInOneScanMustAgreeBeforeAnyReplacement() {
+        var docs = LkjSurveyImportTest.papers();
+        var sheet = docs.getFirst();
+        var copy = sheet.copy();
+        var once = new LkjSurveyUpdate(LkjSurveyData.EMPTY, List.of(sheet, copy));
+        assertEquals(1, once.rows().size());
+        copy.name = "另一份修订";
+        var project = reviewed(Project.empty("重复图"), docs);
+        assertThrows(IllegalArgumentException.class,
+                () -> new LkjSurveyUpdate(project.survey(), List.of(sheet, copy)));
+        assertEquals(docs, project.survey().documents());
     }
 
     @Test

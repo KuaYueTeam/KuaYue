@@ -192,7 +192,7 @@ public class LkjReverseJourneyTest {
         var options = LkjSurveyImport.options(docs);
         var up = options.stream().filter(o -> o.direction() == UP).findFirst().orElseThrow();
         var down = options.stream().filter(o -> o.direction() == DOWN).findFirst().orElseThrow();
-        return LkjSurveyImport.refresh(p, docs, up.id(), down.id(), normal);
+        return LkjSurveyImport.refresh(reviewed(p, docs), up.id(), down.id(), normal);
     }
 
     @Test

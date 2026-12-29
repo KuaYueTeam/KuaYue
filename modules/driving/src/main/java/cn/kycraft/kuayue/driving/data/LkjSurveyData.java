@@ -30,6 +30,16 @@ public record LkjSurveyData(List<Drawing> library, List<Snapshot> snapshots) {
         @Override
         public SurveyDocument document() { return document.copy(); }
 
+        /** The drawing title, with the surveyed line names as a fallback for untitled intervals. */
+        public String name() {
+            if (!document.name().isBlank()) return document.name();
+            return document.lines().stream().map(SurveyDocument.Line::name)
+                    .filter(n -> !n.isBlank()).distinct().collect(java.util.stream.Collectors.joining(" / "));
+        }
+
+        /** Whether the drawing belongs to a station. */
+        public boolean station() { return document.stationId() != null; }
+
         /** Identity on the scanner, also for automatically inferred intervals. */
         public UUID id() { return document.id(); }
     }
@@ -99,21 +109,23 @@ public record LkjSurveyData(List<Drawing> library, List<Snapshot> snapshots) {
         }
     }
 
+    /** Editable copies for resolving journey candidates, even after the original scan is removed. */
+    public List<SurveyDocument> documents() {
+        return library.stream().map(Drawing::document).toList();
+    }
+
     /** A hand-written route has no surveyed path. */
     public Optional<Path> path(UUID routeId) {
         return snapshots.stream().flatMap(s -> s.paths().stream())
                 .filter(p -> p.routeId().equals(routeId)).findFirst();
     }
 
-    /** Commit the scanned drawings and one chosen pair together, retaining unscanned sheets. */
-    public LkjSurveyData adopt(Collection<Drawing> scanned, Snapshot snapshot) {
-        var latest = new LinkedHashMap<UUID, Drawing>();
-        for (var drawing : library) latest.put(drawing.id(), drawing);
-        for (var drawing : scanned) latest.put(drawing.id(), drawing);
+    /** Store a journey pair's selection independently of later changes to the library. */
+    public LkjSurveyData adopt(Snapshot snapshot) {
         var updated = new LinkedHashMap<UUID, Snapshot>();
         for (var previous : snapshots) updated.put(previous.journeyId(), previous);
         updated.put(snapshot.journeyId(), snapshot);
-        return new LkjSurveyData(List.copyOf(latest.values()), List.copyOf(updated.values()));
+        return new LkjSurveyData(library, List.copyOf(updated.values()));
     }
 
     /** Removing route records releases only their adopted paths. */

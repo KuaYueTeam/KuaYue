@@ -46,11 +46,16 @@ public class LkjSurveyImportTest {
         return result;
     }
 
+    static LkjData.Project reviewed(LkjData.Project old, List<SurveyDocument> docs) {
+        var update = new LkjSurveyUpdate(old.survey(), docs);
+        return old.withLibrary(update.apply(update.rows().stream().map(LkjSurveyUpdate.Row::proposed).toList()));
+    }
+
     static LkjData.Project append(LkjData.Project old, List<SurveyDocument> docs) {
         var options = LkjSurveyImport.options(docs);
         var up = options.stream().filter(o -> o.direction() == LkjData.LineDirection.UP).findFirst().orElseThrow();
         var down = options.stream().filter(o -> o.direction() == LkjData.LineDirection.DOWN).findFirst().orElseThrow();
-        return LkjSurveyImport.append(old, docs, up.id(), down.id(), "甲乙交路");
+        return LkjSurveyImport.append(reviewed(old, docs), up.id(), down.id(), "甲乙交路");
     }
 
     @Test
@@ -94,7 +99,7 @@ public class LkjSurveyImportTest {
         var docs = papers();
         docs.getFirst().routes.forEach(r -> r.adopted = null);
         assertTrue(LkjSurveyImport.options(docs).isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> LkjSurveyImport.append(LkjData.Project.empty("工程"), docs,
+        assertThrows(IllegalArgumentException.class, () -> LkjSurveyImport.append(reviewed(LkjData.Project.empty("工程"), docs),
                 UUID.randomUUID(), UUID.randomUUID(), "无效"));
     }
     @Test void fractionalLegSumsDoNotProduceCollapsedTerminalMileageRanges() {

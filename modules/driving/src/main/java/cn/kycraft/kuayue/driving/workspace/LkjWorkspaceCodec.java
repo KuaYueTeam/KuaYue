@@ -138,6 +138,16 @@ public final class LkjWorkspaceCodec {
             options.add(item);
         }
         tag.put("options", options);
+        var sheets = new ListTag();
+        for (var row : view.surveyRows()) {
+            var sheet = new CompoundTag();
+            sheet.putUUID("id", row.id());
+            sheet.putString("name", row.name());
+            sheet.putBoolean("station", row.station());
+            sheet.putString("change", row.change().name());
+            sheets.add(sheet);
+        }
+        tag.put("surveyRows", sheets);
         var rows = new ListTag();
         view.dutyRows().forEach(s -> rows.add(StringTag.valueOf(s)));
         tag.put("duty", rows);
@@ -189,6 +199,12 @@ public final class LkjWorkspaceCodec {
                             item.getString("path"),
                             item.getDouble("length")));
         }
+        var sheets = new ArrayList<LkjSurveyUpdate.Row>();
+        for (var value : tag.getList("surveyRows", Tag.TAG_COMPOUND)) {
+            var sheet = (CompoundTag) value;
+            sheets.add(new LkjSurveyUpdate.Row(sheet.getUUID("id"), sheet.getString("name"),
+                    sheet.getBoolean("station"), LkjSurveyUpdate.Change.valueOf(sheet.getString("change"))));
+        }
         return new LkjWorkspace.Snapshot(
                 tag.getLong("sequence"),
                 tag.getLong("revision"),
@@ -209,6 +225,7 @@ public final class LkjWorkspaceCodec {
                 tag.getBoolean("busy"),
                 tag.getLong("cardBytes"),
                 List.copyOf(options),
+                List.copyOf(sheets),
                 tag.getList("duty", Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
                 tag.contains("surveyChart") ? readChart(tag.getCompound("surveyChart")) : null);
     }

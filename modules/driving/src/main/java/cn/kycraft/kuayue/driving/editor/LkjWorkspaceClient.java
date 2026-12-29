@@ -68,6 +68,25 @@ public final class LkjWorkspaceClient {
         return request.requestId();
     }
 
+    /** Only the server review that produced this exact row order may consume the choices. */
+    public long applySurvey(LkjWorkspace.Snapshot reviewed, List<LkjSurveyUpdate.Decision> decisions) {
+        var values = new ArrayList<String>();
+        values.add(Long.toString(reviewed.sequence()));
+        var chunk = new StringBuilder();
+        for (var decision : decisions) {
+            chunk.append(decision.code());
+            if (chunk.length() == LkjWorkspace.MAX_TEXT_LENGTH) {
+                values.add(chunk.toString());
+                chunk.setLength(0);
+            }
+        }
+        if (!chunk.isEmpty()) values.add(chunk.toString());
+        var request = new LkjWorkspace.Request(key(), reviewed.revision(), LkjWorkspace.Operation.SURVEY_APPLY,
+                null, values, null, null);
+        sender.accept(request);
+        return request.requestId();
+    }
+
     /** Refresh the pair selected when the user opened the survey dialog. */
     public long refreshSurvey(UUID normal, long revision, String up, String down) {
         if (view == null) return -1;

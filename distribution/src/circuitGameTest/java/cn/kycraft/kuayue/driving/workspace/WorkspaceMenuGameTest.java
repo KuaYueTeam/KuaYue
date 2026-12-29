@@ -58,7 +58,11 @@ public final class WorkspaceMenuGameTest {
                                         UUID.randomUUID(),
                                         "Destination",
                                         "Route",
-                                        1234)));
+                                        1234)),
+                        List.of(new LkjSurveyUpdate.Row(UUID.randomUUID(), "甲站", true, LkjSurveyUpdate.Change.UPDATED),
+                                new LkjSurveyUpdate.Row(UUID.randomUUID(), "甲乙区间", false, LkjSurveyUpdate.Change.ADDED)),
+                        List.of(),
+                        null);
         var decoded = LkjWorkspaceCodec.readSnapshot(LkjWorkspaceCodec.writeSnapshot(original));
         helper.assertTrue(original.equals(decoded), "Workspace snapshot survives NBT encoding");
         var text = (TranslatableContents) decoded.status().getContents();

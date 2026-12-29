@@ -299,6 +299,13 @@ public final class LkjData {
             this(id, name, outputDirectory, stations, routes, journeys, List.of(), LkjSurveyData.EMPTY);
         }
 
+        /** Replace the reviewed library without touching any journey or its adopted paths. */
+        public Project withLibrary(List<LkjSurveyData.Drawing> drawings) {
+            if (survey.library().equals(drawings)) return this;
+            return new Project(id, name, outputDirectory, stations, routes, journeys, surveyEdits,
+                    new LkjSurveyData(drawings, survey.snapshots()));
+        }
+
         /** Keep the same editor data when the output directory changes. */
         public Project withOutputDirectory(String directory) {
             return new Project(id, name, directory, stations, routes, journeys, surveyEdits, survey);

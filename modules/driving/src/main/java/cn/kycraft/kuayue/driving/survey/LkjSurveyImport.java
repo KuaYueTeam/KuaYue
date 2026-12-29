@@ -27,16 +27,11 @@ public final class LkjSurveyImport {
 
     /** Collect the actual traversals while the resolved station and interval parts are available. */
     static final class Adoption {
-        private final Map<UUID, LkjSurveyData.Drawing> drawings = new LinkedHashMap<>();
+        private final Map<UUID, LkjSurveyData.Drawing> drawings = new HashMap<>();
         private final List<LkjSurveyData.Path> paths = new ArrayList<>();
 
-        Adoption(List<SurveyDocument> documents) {
-            for (var document : documents) {
-                var drawing = new LkjSurveyData.Drawing(document);
-                var previous = drawings.putIfAbsent(drawing.id(), drawing);
-                if (previous != null && !previous.equals(drawing))
-                    throw new IllegalArgumentException("同一次导入含有内容不同的同号测绘图 " + document.name());
-            }
+        Adoption(LkjSurveyData survey) {
+            for (var drawing : survey.library()) drawings.put(drawing.id(), drawing);
         }
 
         void record(UUID routeId, Candidate chosen, List<Part> actual) {
@@ -51,7 +46,7 @@ public final class LkjSurveyImport {
         }
 
         LkjSurveyData finish(LkjSurveyData old, UUID normal) {
-            return old.adopt(drawings.values(), new LkjSurveyData.Snapshot(normal, paths));
+            return old.adopt(new LkjSurveyData.Snapshot(normal, paths));
         }
     }
 
@@ -125,22 +120,20 @@ public final class LkjSurveyImport {
     }
 
     /** Append distinct physical paths as a numbered pair. A shared bidirectional line needs only one number. */
-    public static Project append(Project old, List<SurveyDocument> documents,
-            UUID upOption, UUID downOption, String name) {
-        return importPair(old, documents, upOption, downOption, name, null);
+    public static Project append(Project old, UUID upOption, UUID downOption, String name) {
+        return importPair(old, upOption, downOption, name, null);
     }
 
-    /** Regenerate the selected journey and its optional reverse from a single bound survey. */
-    public static Project refresh(Project old, List<SurveyDocument> documents, UUID upOption,
-            UUID downOption, UUID normalId) {
+    /** Regenerate only the selected journey pair from the reviewed project drawings. */
+    public static Project refresh(Project old, UUID upOption, UUID downOption, UUID normalId) {
         var normal = old.journey(normalId).filter(j -> !j.reverse()).orElseThrow(
                 () -> new IllegalArgumentException("请重新选择正向交路"));
-        return importPair(old, documents, upOption, downOption, normal.name(), normal);
+        return importPair(old, upOption, downOption, normal.name(), normal);
     }
 
-    private static Project importPair(Project old, List<SurveyDocument> documents, UUID upOption,
-            UUID downOption, String name, Journey existing) {
-        var choices = candidates(documents);
+    private static Project importPair(Project old, UUID upOption, UUID downOption, String name,
+            Journey existing) {
+        var choices = candidates(old.survey().documents());
         var up = choices.stream().filter(c -> c.option().id().equals(upOption)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("上行路线候选已失效"));
         var down = choices.stream().filter(c -> c.option().id().equals(downOption)).findFirst()
@@ -159,7 +152,7 @@ public final class LkjSurveyImport {
         int number = existing == null ? LkjProjectEdits.nextNumber(old) : existing.number();
         String title = name.isBlank() ? down.option().startStationName() + "—" + down.option().endStationName() : name;
         UUID normal = existing == null ? UUID.randomUUID() : existing.id();
-        var adoption = new Adoption(documents);
+        var adoption = new Adoption(old.survey());
         var upPath = appendEntry(up, normal, number, routes, stations, null, existing, adoption);
         var downPath = appendEntry(down, normal, number, routes, stations, null, existing, adoption);
         if (existing == null) journeys.add(new Journey(normal, number, title, upPath.id(), downPath.id()));

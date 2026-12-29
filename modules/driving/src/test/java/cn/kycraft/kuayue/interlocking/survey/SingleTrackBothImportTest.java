@@ -100,7 +100,8 @@ class SingleTrackBothImportTest {
                         .orElseThrow();
         var project =
                 LkjSurveyImport.append(
-                        LkjData.Project.empty("单线工程"), docs, upOption.id(), downOption.id(), "甲乙单线");
+                        LkjSurveyImportTest.reviewed(LkjData.Project.empty("单线工程"), docs),
+                        upOption.id(), downOption.id(), "甲乙单线");
         assertEquals(before, docs);
         assertEquals(1, project.journeys().size());
         var journey = project.journeys().getFirst();

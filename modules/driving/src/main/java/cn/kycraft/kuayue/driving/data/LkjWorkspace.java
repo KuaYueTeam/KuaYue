@@ -23,6 +23,9 @@ public final class LkjWorkspace {
         SAVE,
         CHECK,
         COMPILE,
+        SURVEY_LIBRARY,
+        SURVEY_PREVIEW,
+        SURVEY_APPLY,
         IMPORT_OPTIONS,
         IMPORT,
         JOIN,
@@ -141,6 +144,7 @@ public final class LkjWorkspace {
             boolean busy,
             long cardContainerBytes,
             List<LkjSurveyImport.ImportOption> importOptions,
+            List<LkjSurveyUpdate.Row> surveyRows,
             List<String> dutyRows,
             NoticeSurvey.Chart chart) {
         public Snapshot(
@@ -179,6 +183,7 @@ public final class LkjWorkspace {
                     busy,
                     cardContainerBytes,
                     importOptions,
+                    List.of(),
                     List.of(),
                     null);
         }
@@ -228,6 +233,8 @@ public final class LkjWorkspace {
     public boolean dismiss(long operationNumber) {
         if (card || operationNumber != sequence || dismissed) return false;
         dismissed = true;
+        surveyReview = null;
+        importOptions = List.of();
         return true;
     }
 
@@ -238,13 +245,16 @@ public final class LkjWorkspace {
         sequence++;
         dismissed = false;
         operation = request.operation();
+        if (operation != Operation.SURVEY_APPLY) surveyReview = null;
+        if (operation != Operation.IMPORT) importOptions = List.of();
         chart = null;
         dutyRows = List.of();
         failed = false;
         conflict = false;
         try {
             boolean editor = switch (request.operation()) {
-                case NEW, OPEN, SAVE, CHECK, COMPILE, IMPORT_OPTIONS, IMPORT, JOIN, OUTPUT, EDIT,
+                case NEW, OPEN, SAVE, CHECK, COMPILE, SURVEY_LIBRARY, SURVEY_PREVIEW, SURVEY_APPLY,
+                        IMPORT_OPTIONS, IMPORT, JOIN, OUTPUT, EDIT,
                         RENUMBER, BRANCH, DELETE, UNDO -> true;
                 case DISK, WRITE_CARD, READ_CARD, DELETE_CARD, DELETE_DISK, ERASE_CARD,
                         DUTY_FOLDERS, NOTICE_SHEETS, NOTICE_PATHS, NOTICE_FILES, NOTICE_CHART,
@@ -260,6 +270,8 @@ public final class LkjWorkspace {
             act(request);
         } catch (Exception failure) {
             failed = true;
+            surveyReview = null;
+            importOptions = List.of();
             status = failureText(failure);
         }
     }
@@ -316,6 +328,7 @@ public final class LkjWorkspace {
                 busy(),
                 bytes,
                 importOptions,
+                surveyReview == null ? List.of() : surveyReview.rows(),
                 dutyRows,
                 chart);
     }
@@ -365,7 +378,7 @@ public final class LkjWorkspace {
     int completed, total;
     String current = "";
     boolean writing;
-    List<cn.kycraft.kuayue.interlocking.survey.SurveyDocument> surveySnapshot = List.of();
+    private LkjSurveyUpdate surveyReview;
     List<LkjSurveyImport.ImportOption> importOptions = List.of();
     private final Deque<WorkFiles.Entry> queue = new ArrayDeque<>();
     private boolean completeSet;
@@ -437,9 +450,28 @@ public final class LkjWorkspace {
                 directory = project.outputDirectory();
                 diskDirty = true;
             }
+            case SURVEY_LIBRARY, SURVEY_PREVIEW -> {
+                boolean scan = q.operation() == Operation.SURVEY_PREVIEW;
+                surveyReview = new LkjSurveyUpdate(project.survey(), scan ? host.survey() : List.of());
+                status = scan
+                        ? Component.translatable("workspace.kuayue.survey_review", host.selectedScan())
+                        : Component.translatable("workspace.kuayue.survey_library", surveyReview.rows().size());
+            }
+            case SURVEY_APPLY -> {
+                var review = surveyReview;
+                surveyReview = null;
+                if (review == null || v.isEmpty() || !Long.toString(sequence - 1).equals(v.getFirst())) {
+                    conflict = true;
+                    throw new Failure(Component.translatable("workspace.kuayue.survey_expired"));
+                }
+                var decisions = v.stream().skip(1).flatMapToInt(String::chars)
+                        .mapToObj(LkjSurveyUpdate.Decision::read).toList();
+                project = project.withLibrary(review.apply(decisions));
+                surveyReview = new LkjSurveyUpdate(project.survey(), List.of());
+                status = Component.translatable("workspace.kuayue.survey_applied", surveyReview.rows().size());
+            }
             case IMPORT_OPTIONS -> {
-                surveySnapshot = host.survey().stream().map(d -> d.copy()).toList();
-                importOptions = LkjSurveyImport.options(surveySnapshot);
+                importOptions = LkjSurveyImport.options(project.survey().documents());
                 status =
                         Component.translatable(
                                 importOptions.isEmpty()
@@ -447,17 +479,18 @@ public final class LkjWorkspace {
                                         : "workspace.kuayue.choose_import");
             }
             case IMPORT -> {
-                if (v.size() != 3 || surveySnapshot.isEmpty())
+                if (v.size() != 3 || importOptions.isEmpty())
                     throw new Failure(
                             Component.translatable(
                                     "workspace.kuayue.error.import_options_required"));
-                host.survey(); // The original item slot must still be bound.
+                importOptions = List.of();
                 var up = UUID.fromString(v.get(0));
                 var down = UUID.fromString(v.get(1));
                 project = q.route() == null
-                        ? LkjSurveyImport.append(project, surveySnapshot, up, down, v.get(2))
-                        : LkjSurveyImport.refresh(project, surveySnapshot, up, down, q.route());
-                status = Component.translatable("workspace.kuayue.imported");
+                        ? LkjSurveyImport.append(project, up, down, v.get(2))
+                        : LkjSurveyImport.refresh(project, up, down, q.route());
+                status = Component.translatable(q.route() == null
+                        ? "workspace.kuayue.imported" : "workspace.kuayue.journey_updated");
             }
             case JOIN ->
                     throw new Failure(
@@ -712,7 +745,7 @@ public final class LkjWorkspace {
 
     private static boolean changesProject(Operation operation) {
         return switch (operation) {
-            case NEW, OPEN, SAVE, COMPILE, IMPORT, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
+            case NEW, OPEN, SAVE, COMPILE, SURVEY_APPLY, IMPORT, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
             default -> false;
         };
     }
