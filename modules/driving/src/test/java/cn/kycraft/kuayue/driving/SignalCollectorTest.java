@@ -31,7 +31,10 @@ class SignalCollectorTest {
     @Test
     void signedCreateUnitsAreNotReusedForExternalBackendSources() {
         for (var kind : MonitorEquipmentBlock.Kind.values()) {
-            if (kind == MonitorEquipmentBlock.Kind.HOST) continue;
+            if (kind == MonitorEquipmentBlock.Kind.HOST || kind == MonitorEquipmentBlock.Kind.GPS) {
+                assertThrows(IllegalArgumentException.class, () -> new SignalCollector(UUID.randomUUID(), kind));
+                continue;
+            }
             var collector = new SignalCollector(UUID.randomUUID(), kind);
             collector.updateExistingSpeed(-.5);
             var input = collector.sample();

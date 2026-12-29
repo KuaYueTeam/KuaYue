@@ -50,7 +50,7 @@ public final class LkjConfig {
             case LATTICE -> TrainGradeModel.lattice();
             case LOCONAUTICS -> new TrainGradeModel(TrainGradeModel.Backend.LOCONAUTICS, value(LOCONAUTICS_GRAVITY));
             case SIMURAIL -> new TrainGradeModel(TrainGradeModel.Backend.SIMURAIL, value(SIMURAIL_GRAVITY));
-            case HOST -> throw new IllegalArgumentException("A host is not an acquisition device");
+            case HOST, GPS -> throw new IllegalArgumentException("No speed acquisition board");
         };
     }
 }

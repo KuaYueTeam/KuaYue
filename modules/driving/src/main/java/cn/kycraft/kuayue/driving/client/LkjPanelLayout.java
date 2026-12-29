@@ -152,11 +152,15 @@ final class LkjPanelLayout {
         }
         fit(g, "0自动 1手动", 150, 359, 112, 19, BLACK);
         input(g, value(v, 12), 265, 355, 42, 26, edit && v.focus() == 12);
-        fit(g, value(v, 16), 381, 359, 250, 19, BLACK);
-        fit(g, "加速度", 150, 391, 80, 19, BLACK);
-        fit(g, "制动减速度", 381, 391, 100, 19, BLACK);
-        input(g, value(v, 13), 233, 387, 94, 26, edit && v.focus() == 13);
-        input(g, value(v, 14), 483, 387, 94, 26, edit && v.focus() == 14);
+        fit(g, v.values().getLast(), 381, 359, 250, 19, BLACK);
+        fit(g, "加速度", 150, 387, 80, 19, BLACK);
+        fit(g, "制动减速度", 381, 387, 100, 19, BLACK);
+        input(g, value(v, 13), 233, 383, 94, 26, edit && v.focus() == 13);
+        input(g, value(v, 14), 483, 383, 94, 26, edit && v.focus() == 14);
+        fit(g, "过节校正(m)", 150, 414, 81, 19, BLACK);
+        fit(g, "手动校正(m)", 381, 414, 100, 19, BLACK);
+        input(g, windowValue(v, 16, LkjConfig.automaticWindowMeters()), 233, 410, 94, 26, edit && v.focus() == 16);
+        input(g, windowValue(v, 17, LkjConfig.manualWindowMeters()), 483, 410, 94, 26, edit && v.focus() == 17);
         fit(g, "单位 0.01 m/s²", 150, 441, 155, 19, BLACK);
         fit(g, "最少相同路数", 310, 441, 120, 19, BLACK);
         input(g, value(v, 15), 433, 438, 85, 26, edit && v.focus() == 15);
@@ -401,6 +405,12 @@ final class LkjPanelLayout {
         return v.values().get(index).isEmpty() ? "--" : v.values().get(index);
     }
 
+    private static String windowValue(LkjPanels.View v, int index, double serverDefault) {
+        if (!v.values().get(index).isEmpty() || (v.page() == LkjPanels.Page.MAINTENANCE && v.focus() == index))
+            return value(v, index);
+        return java.math.BigDecimal.valueOf(serverDefault).stripTrailingZeros().toPlainString();
+    }
+
     static void clickNative(
             float x, float y, LkjDisplayData.View cab, BiConsumer<String, Integer> send) {
         var v = cab.panels();
@@ -418,8 +428,10 @@ final class LkjPanelLayout {
                     }
                 if (v.page() == LkjPanels.Page.MAINTENANCE) {
                     if (inside(x, y, 265, 355, 42, 26)) send.accept("panel_focus", 12);
-                    if (inside(x, y, 233, 387, 94, 26)) send.accept("panel_focus", 13);
-                    if (inside(x, y, 483, 387, 94, 26)) send.accept("panel_focus", 14);
+                    if (inside(x, y, 233, 383, 94, 26)) send.accept("panel_focus", 13);
+                    if (inside(x, y, 483, 383, 94, 26)) send.accept("panel_focus", 14);
+                    if (inside(x, y, 233, 410, 94, 26)) send.accept("panel_focus", 16);
+                    if (inside(x, y, 483, 410, 94, 26)) send.accept("panel_focus", 17);
                     if (inside(x, y, 433, 438, 85, 26)) send.accept("panel_focus", 15);
                     if (inside(x, y, 530, 438, 62, 26)) send.accept("cancel", 0);
                     if (inside(x, y, 605, 438, 62, 26)) send.accept("confirm", 0);

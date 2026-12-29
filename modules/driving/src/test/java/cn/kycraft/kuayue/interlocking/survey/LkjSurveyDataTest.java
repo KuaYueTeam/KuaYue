@@ -167,7 +167,7 @@ class LkjSurveyDataTest {
         var project = append(Project.empty("表格"), docs);
         var up = project.journeys().getFirst().upRouteId();
         var edited = LkjProjectEdits.edit(project, up, LkjProjectEdits.Kind.SIGNAL, -1,
-                Map.of("number", "T9", "kind", "BLOCK", "direction", "FORWARD", "at", "170", "station", ""));
+                Map.of("number", "T9", "kind", "BLOCK", "direction", "FORWARD", "at", "170", "station", "", "automatic", "false"));
         var reopened = LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(edited));
         var signal = reopened.route(up).orElseThrow().signals().stream()
                 .filter(s -> s.number().equals("T9")).findFirst().orElseThrow();

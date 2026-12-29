@@ -76,6 +76,7 @@ public final class MonitorModule {
             LKJ_DISPLAY = device(BuiltinDevices.LKJ_DISPLAY),
             CIR = device(BuiltinDevices.CIR),
             HOST_BOARD = device(BuiltinDevices.HOST),
+            GPS_BOARD = device(BuiltinDevices.GPS),
             CREATE_BOARD = device(BuiltinDevices.CREATE),
             LATTICE_BOARD = device(BuiltinDevices.LATTICE),
             LOCONAUTICS_BOARD = device(BuiltinDevices.LOCONAUTICS),
@@ -94,6 +95,8 @@ public final class MonitorModule {
     public static final DeferredBlock<AirMachineBlock> BRAKE = machine(BuiltinDevices.BRAKE);
     public static final DeferredBlock<MonitorEquipmentBlock> HOST =
             block("lkj_monitor_host", MonitorEquipmentBlock.Kind.HOST);
+    public static final DeferredBlock<MonitorEquipmentBlock> GPS =
+            block("gps2000_receiver", MonitorEquipmentBlock.Kind.GPS);
     public static final DeferredBlock<MonitorEquipmentBlock> CREATE_BOX =
             block("create_signal_collector", MonitorEquipmentBlock.Kind.CREATE);
     public static final DeferredBlock<MonitorEquipmentBlock> LATTICE_BOX =
@@ -111,6 +114,7 @@ public final class MonitorModule {
                                     BlockEntityType.Builder.of(
                                                     MonitorEquipmentBlockEntity::new,
                                                     HOST.get(),
+                                                    GPS.get(),
                                                     CREATE_BOX.get(),
                                                     LATTICE_BOX.get(),
                                                     LOCONAUTICS_BOX.get(),
@@ -130,6 +134,7 @@ public final class MonitorModule {
         var type =
                 switch (kind) {
                     case HOST -> BuiltinDevices.HOST;
+                    case GPS -> BuiltinDevices.GPS;
                     case CREATE -> BuiltinDevices.CREATE;
                     case LATTICE -> BuiltinDevices.LATTICE;
                     case LOCONAUTICS -> BuiltinDevices.LOCONAUTICS;
@@ -152,6 +157,7 @@ public final class MonitorModule {
     static Item boardReplacement(String id) {
         return switch (id) {
             case "kuayue:lkj_host_board" -> HOST.get().asItem();
+            case "kuayue:gps2000_board" -> GPS.get().asItem();
             case "kuayue:create_collector_board" -> CREATE_BOX.get().asItem();
             case "kuayue:lattice_collector_board" -> LATTICE_BOX.get().asItem();
             case "kuayue:loconautics_collector_board" -> LOCONAUTICS_BOX.get().asItem();
@@ -218,6 +224,7 @@ public final class MonitorModule {
                                             java.util.List.of(
                                                     CABINET.get(),
                                                     HOST.get(),
+                                                    GPS.get(),
                                                     CREATE_BOX.get(),
                                                     LATTICE_BOX.get(),
                                                     LOCONAUTICS_BOX.get(),

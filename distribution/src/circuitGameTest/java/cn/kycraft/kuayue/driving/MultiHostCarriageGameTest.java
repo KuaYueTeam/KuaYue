@@ -159,6 +159,7 @@ public final class MultiHostCarriageGameTest {
         final BlockPos start;
         final Set<ChunkPos> chunks = new HashSet<>();
         final List<String> checks = new ArrayList<>();
+        GpsReceiver.Reading gps;
         final List<LkjHostEvents.Result> wrongHostResults = new ArrayList<>();
         final List<LkjHostEvents.Result> faultyDisplayResults = new ArrayList<>();
         final Map<Integer, List<LkjHostEvents.Result>> operationResults = new HashMap<>();
@@ -207,6 +208,20 @@ public final class MultiHostCarriageGameTest {
                     .thenIdle(45)
                     .thenExecute(this::discoverAndBind)
                     .thenIdle(4)
+                    .thenExecute(() -> {
+                        checkGps();
+                        for (int i = -5; i <= 5; i++)
+                            level.setBlockAndUpdate(start.east(i).above(6), Blocks.STONE.defaultBlockState());
+                        gps = null;
+                    })
+                    .thenIdle(4)
+                    .thenExecute(() -> {
+                        check(gps != null && gps.forward() == null && gps.reverse() == null,
+                                "no stale positions under cover");
+                        for (int i = -5; i <= 5; i++) level.removeBlock(start.east(i).above(6), false);
+                    })
+                    .thenIdle(4)
+                    .thenExecute(this::checkGps)
                     .thenExecute(() -> manager.security().minimumSources(displays.getFirst().location(), 2))
                     .thenIdle(4)
                     .thenExecute(() -> {
@@ -280,6 +295,18 @@ public final class MultiHostCarriageGameTest {
             station.edgePoint.read(tag, level.registryAccess(), false);
         }
 
+        void checkGps() {
+            check(gps != null && gps.forward() != null && gps.reverse() != null,
+                    "a mounted GPS receiver reports both reference axles under open sky");
+            var bogey = train.carriages.getFirst().bogeys.getFirst();
+            var contact = bogey.leading();
+            var point = contact.edge.getPosition(null, contact.position / contact.edge.getLength());
+            check(gps.forward().dimension().equals(level.dimension().location().toString())
+                            && gps.forward().point().distanceTo(point) < 1e-5
+                            && !gps.reverse().point().equals(gps.forward().point()),
+                    "GPS reports rail coordinates for the selected end on a separate carriage message");
+        }
+
         void assemble() {
             check(station.enterAssemblyMode(null), "station enters assembly mode");
             var direction = station.getAssemblyDirection();
@@ -314,6 +341,10 @@ public final class MultiHostCarriageGameTest {
             level.setBlockAndUpdate(control, unit.defaultBlockState());
             unit.setPlacedBy(level, control, level.getBlockState(control), null, unit.asItem().getDefaultInstance());
             var second = bogey.above().relative(direction.getOpposite()).north();
+            var receiver = bogey.above(2);
+            level.setBlockAndUpdate(receiver, MonitorModule.GPS.get().defaultBlockState());
+            ((DeviceContainerEntity) level.getBlockEntity(receiver)).devices()
+                    .insert(0, MonitorModule.GPS_BOARD.toStack());
             level.setBlockAndUpdate(second, MonitorModule.LATTICE_BOX.get().defaultBlockState());
             ((DeviceContainerEntity) level.getBlockEntity(second)).devices()
                     .insert(0, MonitorModule.LATTICE_BOARD.toStack());
@@ -349,6 +380,7 @@ public final class MultiHostCarriageGameTest {
             manager = TrainDeviceManager.getManager(train);
             monitors = manager.carriages().getFirst().getSystem(MonitorModule.DEVICE);
             var mounted = MountedCabDevices.observe(manager.carriages().getFirst(), level).mounted();
+            var receiver = mounted.stream().filter(m -> m.type() == BuiltinDevices.GPS).findFirst().orElseThrow();
             displays =
                     mounted.stream()
                             .filter(m -> m.type() == BuiltinDevices.LKJ_DISPLAY)
@@ -417,6 +449,7 @@ public final class MultiHostCarriageGameTest {
                                         displays.get(i).id(),
                                         TrainSecuritySystem.Capability.endpoint(
                                                 "startup result observer"));
+                if (i == 0) endpoint.subscribe(GpsReceiver.POSITION, receiver.id(), m -> gps = m.payload());
                 endpoint.subscribe(
                         LkjHostEvents.RESULT,
                         hosts[i].id(),

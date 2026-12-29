@@ -392,7 +392,9 @@ public final class LkjRecordSchema {
                                 true,
                                 "",
                                 Reference.STATION,
-                                "screen.kuayue.compiler.station")));
+                                "screen.kuayue.compiler.station"),
+                        field("automatic", Type.BOOLEAN, false, "false", Reference.NONE,
+                                "screen.kuayue.compiler.field.signal.5")));
         FIELDS.put(
                 Kind.BOUNDARY,
                 List.of(

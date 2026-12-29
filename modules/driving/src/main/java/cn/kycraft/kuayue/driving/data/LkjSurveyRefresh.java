@@ -197,8 +197,12 @@ public final class LkjSurveyRefresh {
                 a.facilities().stream().map(v -> v.kind() == FacilityKind.CROSSING
                         ? new Facility(v.id(), v.kind(), v.name(), move.at(v.from()), move.at(v.from()))
                         : new Facility(v.id(), v.kind(), v.name(), move.start(v.from(), v.to()), move.at(v.to()))).toList(),
-                a.corrections().stream().map(v -> new Correction(v.id(), v.signalId(), move.at(v.at()),
-                        v.direction(), v.automatic())).toList(),
+                a.corrections().stream().map(v -> {
+                    var before = required(a, v.signalId());
+                    var after = signals.stream().filter(s -> s.id().equals(v.signalId())).findFirst();
+                    double at = before.at() == v.at() && after.isPresent() ? after.get().at() : move.at(v.at());
+                    return new Correction(v.id(), v.signalId(), at, v.direction(), v.automatic());
+                }).toList(),
                 connections, a.journeyId(), a.lineDirection(), b.lineId(), b.lineName(), tracks, a.combinations());
     }
 

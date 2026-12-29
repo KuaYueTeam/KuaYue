@@ -233,17 +233,21 @@ public final class LkjRuntime {
         return candidate;
     }
 
-    public Result start(long tick, double signedSpeed) {
-        if (initialRoute == null || !Double.isFinite(length) || !Double.isFinite(signedSpeed))
-            return Result.no("初始化或速度输入不可用");
+    double departureAt() {
         var route = data.route(initialRoute).orElseThrow();
         var point =
                 route.stations().stream()
                         .filter(s -> s.stationId().equals(station))
                         .findFirst()
                         .orElseThrow();
+        return pieces.getFirst().axis(point.alignmentAt());
+    }
+
+    public Result start(long tick, double signedSpeed) {
+        if (initialRoute == null || !Double.isFinite(length) || !Double.isFinite(signedSpeed))
+            return Result.no("初始化或速度输入不可用");
         if (pieces.isEmpty()) build();
-        position = pieces.getFirst().axis(point.alignmentAt());
+        position = departureAt();
         positioned = true;
         distance = 0;
         lastDisplacement = 0;
@@ -341,10 +345,23 @@ public final class LkjRuntime {
             }
         }
         if (matches.size() != 1) return Result.no(matches.isEmpty() ? "校正条件不符" : "校正目标不唯一");
-        double offset = matches.getFirst();
+        shift(tick, matches.getFirst());
+        return Result.yes();
+    }
+
+    /** Accept a matched route distance without changing wheel travel or clearing stop orders. */
+    boolean alignPosition(long tick, double at) {
+        if (!positioned || previousTick != tick || !Double.isFinite(at)
+                || at < 0 || at > pieces.getLast().end()) return false;
+        for (var signal : signals())
+            if (signal.at() > position && signal.at() <= at && redSignals.contains(signal.id())) return false;
+        shift(tick, at - position);
+        return true;
+    }
+
+    private void shift(long tick, double offset) {
         position += offset;
         history.replaceAll((t, p) -> t >= tick ? p + offset : p);
-        return Result.yes();
     }
 
     /** The switch signal's corrections come from the route entered at that splice. */
@@ -484,6 +501,34 @@ public final class LkjRuntime {
     private LkjData.Choice selected(LkjData.Connection connection) {
         UUID id = choices.getOrDefault(connection.id(), connection.defaultChoiceId());
         return connection.choices().stream().filter(c -> c.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    record Alternative(LkjData.ChoiceKind kind, Piece piece) {}
+
+    /** Resolve a different number with the same 00, transfer and combination rules as driving. */
+    List<Alternative> alternatives(int index) {
+        var piece = pieces.get(index);
+        var route = route(piece);
+        var result = new ArrayList<Alternative>();
+        for (var connection : route.connections()) {
+            if (!connection.selectable()
+                    || piece.axis(signal(route, connection.switchSignalId()).at()) != piece.end()) continue;
+            var selected = selected(connection);
+            for (var choice : connection.choices()) {
+                if (choice.equals(selected)) continue;
+                var trial = departureCandidate();
+                trial.choices.put(connection.id(), choice.id());
+                try {
+                    trial.build();
+                } catch (IllegalArgumentException invalid) {
+                    // A number without a valid continuation cannot explain the observed coordinates.
+                    continue;
+                }
+                var other = trial.pieces.get(index + 1);
+                if (!other.equals(pieces.get(index + 1))) result.add(new Alternative(connection.kind(), other));
+            }
+        }
+        return List.copyOf(result);
     }
 
     /** Internal single-choice entry; physical displays submit the captured connection identities. */

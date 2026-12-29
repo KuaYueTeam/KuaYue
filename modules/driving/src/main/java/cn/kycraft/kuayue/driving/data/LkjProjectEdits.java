@@ -103,7 +103,8 @@ public final class LkjProjectEdits {
                             v.kind(),
                             v.direction(),
                             v.at(),
-                            v.stationId()));
+                            v.stationId(),
+                            r.corrections().stream().anyMatch(c -> c.signalId().equals(v.id()) && c.automatic())));
         }
         for (int i = 0; i < r.boundaries().size(); i++) {
             var v = r.boundaries().get(i);
@@ -396,18 +397,16 @@ public final class LkjProjectEdits {
                             new Mileage(v.number("from"), v.number("to"), v.number("kilometreAtFrom"), v.integer("sign")));
             case GRADE -> set(b.grades, index, new Grade(v.number("from"), v.number("to"), v.number("perMille")));
             case LIMIT -> set(b.limits, index, new SpeedLimit(v.number("from"), v.number("to"), v.number("kmh")));
-            case SIGNAL ->
-                    set(
-                            b.signals,
-                            index,
-                            new Signal(
-                                    index < 0 ? UUID.randomUUID() : r.signals().get(index).id(),
-                                    v.text("number"),
-                                    v.enumeration("kind", SignalKind.class),
-                                    v.enumeration("direction", Direction.class),
-                                    v.number("at"),
-                                    v.enumeration("kind", SignalKind.class) == SignalKind.BLOCK ? null : station(p, v.text("station")),
-                                    index < 0 ? null : r.signals().get(index).sourceSignalId()));
+            case SIGNAL -> {
+                var old = index < 0 ? null : r.signals().get(index);
+                var type = v.enumeration("kind", SignalKind.class);
+                var next = new Signal(old == null ? UUID.randomUUID() : old.id(), v.text("number"), type,
+                        v.enumeration("direction", Direction.class), v.number("at"),
+                        type == SignalKind.BLOCK ? null : station(p, v.text("station")),
+                        old == null ? null : old.sourceSignalId());
+                set(b.signals, index, next);
+                signalCorrection(b, old, next, v.bool("automatic"));
+            }
             case BOUNDARY ->
                     set(
                             b.boundaries,
@@ -555,6 +554,21 @@ public final class LkjProjectEdits {
         return project(p, stations, r, b.build());
     }
 
+    /** The switch edits this route's existing correction records, never the field equipment. */
+    private static void signalCorrection(Builder b, Signal old, Signal next, boolean enabled) {
+        var points = b.corrections.stream().filter(c -> c.signalId().equals(next.id())).toList();
+        if (points.isEmpty()) {
+            if (enabled) b.corrections.add(new Correction(UUID.randomUUID(), next.id(),
+                    next.at(), next.direction(), true));
+            return;
+        }
+        if (enabled && points.size() > 1 && points.stream().noneMatch(Correction::automatic))
+            throw new IllegalArgumentException("该信号机有多个校正点，请在校正点表中选择启用项");
+        b.corrections.replaceAll(c -> !c.signalId().equals(next.id()) ? c :
+                new Correction(c.id(), next.id(), c.at() == old.at() ? next.at() : c.at(),
+                        next.direction(), enabled && (points.size() == 1 || c.automatic())));
+    }
+
     /** Deleting a main entry removes its sidings and paired return path, even when unnumbered. */
     public static Project delete(Project p, UUID route, Kind kind, int index) {
         if (kind == Kind.ROUTE) {
@@ -683,7 +697,10 @@ public final class LkjProjectEdits {
             case MILEAGE -> b.mileage.remove(index);
             case GRADE -> b.grades.remove(index);
             case LIMIT -> b.limits.remove(index);
-            case SIGNAL -> b.signals.remove(index);
+            case SIGNAL -> {
+                var removed = b.signals.remove(index);
+                b.corrections.removeIf(c -> c.signalId().equals(removed.id()));
+            }
             case BOUNDARY -> b.boundaries.remove(index);
             case NEUTRAL -> b.neutral.remove(index);
             case CURVE -> b.curves.remove(index);

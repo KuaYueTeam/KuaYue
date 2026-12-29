@@ -25,7 +25,7 @@ class LkjSurveyRefreshTest {
 
     private static Project manual(Project p, String name) {
         return LkjProjectEdits.edit(p, down(p).id(), SIGNAL, -1,
-                Map.of("number", name, "direction", "FORWARD", "kind", "BLOCK", "at", "60", "station", ""));
+                Map.of("number", name, "direction", "FORWARD", "kind", "BLOCK", "at", "60", "station", "", "automatic", "false"));
     }
 
     private static Signal signal(Project project, String name) {
@@ -38,6 +38,31 @@ class LkjSurveyRefreshTest {
         gates.add(new SurveyRails.Gate(sheet.map.rails.getFirst().point(at), true,
                 SurveyRails.SignalKind.BLOCK, equipment, number));
         sheet.map = new SurveyRails(sheet.map.rails, gates, sheet.map.turns);
+    }
+
+    @Test
+    void enablingOneRouteFollowsItsResurveyedSignalWithoutFreezingItsNameOrEnablingOtherRoutes()
+            throws Exception {
+        var docs = papers();
+        var p = append(Project.empty("测试"), docs);
+        var old = signal(p, "T0");
+        var route = down(p);
+        int index = route.signals().indexOf(old);
+        var row = LkjProjectEdits.rows(p, route.id()).stream()
+                .filter(r -> r.kind() == SIGNAL && r.index() == index).findFirst().orElseThrow();
+        var fields = LkjRecordSchema.displayFields(SIGNAL, row.values());
+        fields.put("automatic", "true");
+        var enabled = LkjProjectEdits.edit(p, route.id(), SIGNAL, index, fields);
+        block(docs.getFirst(), old.sourceSignalId(), 58, "新T0");
+        var next = review(LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(enabled)), docs).apply(List.of());
+        assertEquals(58, signal(next, "新T0").at());
+        var points = down(next).corrections();
+        assertEquals(1, points.size());
+        assertTrue(points.getFirst().automatic());
+        assertEquals(58, points.getFirst().at());
+        assertEquals(old.id(), points.getFirst().signalId());
+        assertTrue(next.routes().stream().filter(r -> !r.id().equals(route.id()))
+                .allMatch(r -> r.corrections().isEmpty()));
     }
 
     @Test

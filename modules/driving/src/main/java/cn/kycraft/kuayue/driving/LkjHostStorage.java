@@ -72,6 +72,7 @@ final class LkjHostStorage {
             r.putDouble("Length", runtime.trainLength());
             r.putDouble("Position", runtime.position());
             r.putDouble("Distance", runtime.distanceTravelled());
+            r.putLong("GpsReferenceTick", memory.gpsReferenceTick);
             memory.history.save(r);
             var orders = new ListTag();
             for (var held : memory.signalControl.held()) {
@@ -112,6 +113,7 @@ final class LkjHostStorage {
         memory.filesValid = loaded.valid();
         memory.runtime = loaded.valid() ? new LkjRuntime(loaded.data()) : null;
         memory.gps = Optional.empty();
+        memory.gpsReferenceTick = Long.MIN_VALUE;
         memory.gpsError = "";
         if (loaded.valid()) {
             try {
@@ -145,9 +147,9 @@ final class LkjHostStorage {
         m.speedFault = tag.getBoolean("SpeedFault");
         if (tag.contains("Maintenance")) {
             m.maintenance = tag.getList("Maintenance", Tag.TAG_STRING).stream().map(Tag::getAsString).toList();
-            if (m.maintenance.size() == LkjPerformance.MIN_SOURCES) {
+            if (m.maintenance.size() >= LkjPerformance.MIN_SOURCES && m.maintenance.size() < LkjPerformance.SIZE) {
                 var fields = new java.util.ArrayList<>(m.maintenance);
-                fields.add("1");
+                fields.addAll(LkjPerformance.defaults().subList(fields.size(), LkjPerformance.SIZE));
                 m.maintenance = java.util.List.copyOf(fields);
             }
             m.manual = LkjPerformance.manual(m.maintenance);
@@ -220,6 +222,8 @@ final class LkjHostStorage {
                             r.getBoolean("Positioned"),
                             choices,
                             reds);
+                    m.gpsReferenceTick = r.contains("GpsReferenceTick", Tag.TAG_LONG)
+                            ? r.getLong("GpsReferenceTick") : m.lastSpeedTick;
                     // Every alignment/correction is on the selected path. Allow a genuine
                     // overrun, but never a position further outside than all measured travel.
                     double travel = m.runtime.distanceTravelled();
@@ -242,7 +246,7 @@ final class LkjHostStorage {
                 }
             }
             if (m.reference == null) m.runtime.missingInput();
-            m.runtime.windows(LkjConfig.automaticWindowMeters(), LkjConfig.manualWindowMeters());
+            LkjPerformance.applyWindows(m.runtime, m.maintenance);
         }
         if (m.runtime != null)
             m.runtime.notices(

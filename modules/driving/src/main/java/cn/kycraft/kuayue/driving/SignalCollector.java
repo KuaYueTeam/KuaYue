@@ -35,8 +35,7 @@ public final class SignalCollector implements TrainSignalProvider {
     public SignalCollector(UUID id, MonitorEquipmentBlock.Kind kind) {
         this.id = Objects.requireNonNull(id);
         this.kind = Objects.requireNonNull(kind);
-        if (kind == MonitorEquipmentBlock.Kind.HOST)
-            throw new IllegalArgumentException("host is not a collector");
+        if (!speedSupported()) throw new IllegalArgumentException("Not a speed collector");
     }
 
     public UUID id() {
@@ -48,7 +47,7 @@ public final class SignalCollector implements TrainSignalProvider {
     }
 
     public boolean speedSupported() {
-        return kind != MonitorEquipmentBlock.Kind.HOST;
+        return kind != MonitorEquipmentBlock.Kind.HOST && kind != MonitorEquipmentBlock.Kind.GPS;
     }
 
     // A native shadow has no trustworthy Create train.speed, even when its position is stationary.
@@ -71,7 +70,7 @@ public final class SignalCollector implements TrainSignalProvider {
             case LATTICE -> "Lattice采集箱";
             case LOCONAUTICS -> "Loconautics采集箱";
             case SIMURAIL -> "Simurail采集箱";
-            case HOST -> throw new IllegalStateException("host is not a collector");
+            case HOST, GPS -> throw new IllegalStateException("Not a speed collector");
         };
     }
 

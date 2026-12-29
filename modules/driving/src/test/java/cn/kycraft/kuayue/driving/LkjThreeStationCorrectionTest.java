@@ -192,6 +192,25 @@ class LkjThreeStationCorrectionTest {
     }
 
     @Test
+    void entrySwitchUsesTheSelectedStockRecordAndKeepsItsSurveyedOffset() throws IOException {
+        var project = point(imported, bSide, "X乙", 4, false);
+        var id = project.route(bSide).orElseThrow().corrections().getFirst().id();
+        project = LkjJointSettingsTest.toggle(project, bSide, "X乙", true);
+        var points = project.route(bSide).orElseThrow().corrections();
+        assertEquals(1, points.size());
+        assertEquals(id, points.getFirst().id());
+        var straight = new Run(project);
+        straight.advance(START_TO_CHOICE + 15);
+        assertEquals(1090, straight.runtime.position());
+        assertFalse(straight.joint().accepted());
+        var side = new Run(project);
+        side.sideAtB();
+        side.advance(15);
+        assertTrue(side.joint().accepted());
+        assertEquals(1104, side.runtime.position());
+    }
+
+    @Test
     void automaticWindowIncludesPositiveAndNegativeLimits() throws IOException {
         var project = bothSidings();
         for (int error : List.of(-51, -50, 0, 50, 51)) {

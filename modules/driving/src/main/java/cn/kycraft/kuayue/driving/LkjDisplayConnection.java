@@ -130,6 +130,13 @@ public final class LkjDisplayConnection implements AutoCloseable {
                             if (!physical.watching() && pending.isEmpty()) close();
                         }));
 
+        subscriptions.add(port.subscribe(LkjHostEvents.ROUTE_WARNING, target.id(), m -> {
+            var panels = physical.session.panels;
+            if (panels.active()) return;
+            panels.open(LkjPanels.Page.MESSAGE);
+            panels.notice(m.payload());
+            physical.session.epoch++;
+        }));
         subscriptions.add(
                 port.subscribe(
                         LkjHostEvents.CORRECTION,
