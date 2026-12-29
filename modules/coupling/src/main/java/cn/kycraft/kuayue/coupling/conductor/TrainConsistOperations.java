@@ -9,6 +9,7 @@ import cn.kycraft.kuayue.mixins.CarriageBogeyAccessor;
 import cn.kycraft.kuayue.mixins.CarriageContraptionAccessor;
 import cn.kycraft.kuayue.mixins.ContraptionAccessor;
 import cn.kycraft.kuayue.mixins.TrainAccessor;
+import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblies;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceProvider;
 import com.mojang.logging.LogUtils;
@@ -136,13 +137,10 @@ public final class TrainConsistOperations {
         }
 
         if (joinLeftIndex >= 0 && joinLeftIndex + 1 < mergedCarriages.size()) {
-            Conductable leftTail = mergedCarriages.get(joinLeftIndex).getSecondConductor();
-            Conductable rightHead = mergedCarriages.get(joinLeftIndex + 1).getFirstConductor();
-            if (leftTail != null && rightHead != null) {
-                mergedCarriages.get(joinLeftIndex).ports.joinMechanical(mergedCarriages.get(joinLeftIndex + 1).ports);
-                leftTail.setConnected(rightHead);
-                rightHead.setConnected(leftTail);
-            }
+            CouplingDeviceSystem.connectMechanicalJoint(
+                    mergedCarriages.get(joinLeftIndex),
+                    mergedCarriages.get(joinLeftIndex + 1)
+            );
         }
 
         for (int idx = 0; idx < mergedCarriages.size(); idx++) {
@@ -386,6 +384,9 @@ public final class TrainConsistOperations {
         }
 
         refreshCarriageAnchorsSafely(carriage);
+        if (!isClientSide) {
+            TrainExtensionSystem.getInstance().flipCarriageEnds(TrainAssemblies.identity(carriage));
+        }
         return appliedTransform;
     }
 
@@ -663,11 +664,11 @@ public final class TrainConsistOperations {
             loco.carriageSpacing.addAll(attachedSpacing);
         }
 
+        boolean fallbackDoubleEnded = loco.doubleEnded || attached.doubleEnded;
         reindexCarriages(loco);
         if (loco instanceof TrainAccessor accessor) {
             accessor.kuayue$setStress(new double[loco.carriageSpacing.size()]);
         }
-        updateDoubleEnded(loco, attached, shouldReverseCarriages);
 
         if (inelastic != null) {
             loco.speed = inelastic.getFirst();
@@ -687,6 +688,7 @@ public final class TrainConsistOperations {
                         attached.id, loco.id);
             }
         }
+        recomputeDoubleEnded(loco, fallbackDoubleEnded);
         ScheduleHandler.get().handleMerge(
                 loco, attached, isLocoHead, shouldReverseCarriages, oldLocoSize, oldAttachedSize
         );
@@ -778,11 +780,11 @@ public final class TrainConsistOperations {
             loco.carriageSpacing.add(joinSpacing);
             loco.carriageSpacing.addAll(attachedSpacing);
         }
+        boolean fallbackDoubleEnded = loco.doubleEnded || attached.doubleEnded;
         reindexCarriages(loco);
         if (loco instanceof TrainAccessor accessor) {
             accessor.kuayue$setStress(new double[loco.carriageSpacing.size()]);
         }
-        updateDoubleEnded(loco, attached, shouldReverseCarriages);
         if (migrateDevices) {
             mergeCouplingDevices(
                     loco.id,
@@ -797,6 +799,7 @@ public final class TrainConsistOperations {
                 cd.extremitiesInitialized = false;
             }
         }
+        recomputeDoubleEnded(loco, fallbackDoubleEnded);
         manager.removeTrain(attached.id);
         return true;
     }
@@ -877,11 +880,9 @@ public final class TrainConsistOperations {
         newTrain.speed = original.speed;
         newTrain.name = original.name.copy();
 
+        boolean originalDoubleEnded = original.doubleEnded;
         reindexCarriages(original);
         reindexCarriages(newTrain);
-
-        recomputeDoubleEnded(original);
-        recomputeDoubleEnded(newTrain);
 
         CouplingDeviceSystem splitData = CouplingDeviceSystem.getOrCreate(newTrain);
         if (migrateDevices && splitData != null) {
@@ -901,6 +902,8 @@ public final class TrainConsistOperations {
                 cd.extremitiesInitialized = false;
             }
         }
+        recomputeDoubleEnded(original, originalDoubleEnded);
+        recomputeDoubleEnded(newTrain, originalDoubleEnded);
         if (!isClientSide) {
             ScheduleHandler.get().handleDivide(original, newTrain, splitIndex);
         }
@@ -967,9 +970,8 @@ public final class TrainConsistOperations {
         splitTarget.replaceCarriages(split);
 
         if (registerCooldown && leftTail != null && rightHead != null) {
-            TrainExtensionSystem.getInstance().getConductorsCoolingDown().put(
-                    Couple.create(leftTail.getLoc(), rightHead.getLoc()),
-                    new TrainExtensionSystem.ConductorCooldownInfo(leftTail, rightHead)
+            TrainExtensionSystem.getInstance().registerCooldown(
+                    original.getTrain(), leftTail, splitTarget.getTrain(), rightHead
             );
         }
         return true;
@@ -998,21 +1000,53 @@ public final class TrainConsistOperations {
         }
     }
 
-    private static void recomputeDoubleEnded(Train train) {
+    /**
+     * Recomputes {@link Train#doubleEnded} strictly from the actual forward/backward controls
+     * installed on each carriage (loaded contraption, serialized contraption NBT, or persisted
+     * {@link CarriageAdditionalData} control facts), never inferring double-ended capability from
+     * whether a consist merge involved carriage reversal.
+     */
+    public static void recomputeDoubleEnded(Train train) {
+        recomputeDoubleEnded(train, train != null && train.doubleEnded);
+    }
+
+    static void recomputeDoubleEnded(Train train, boolean fallbackDoubleEnded) {
+        if (train == null || train.carriages == null) {
+            return;
+        }
+        CouplingDeviceSystem device = CouplingDeviceSystem.get(train);
+        List<CarriageAdditionalData> cached =
+                (device != null && device.getCarriages().size() == train.carriages.size())
+                        ? device.getCarriages()
+                        : null;
         boolean hasForward = false;
         boolean hasBackward = false;
         boolean allInspectable = true;
-        for (Carriage c : train.carriages) {
+        for (int i = 0; i < train.carriages.size(); i++) {
+            Carriage c = train.carriages.get(i);
             CarriageContraptionEntity entity = c.anyAvailableEntity();
             if (entity != null && entity.getContraption() instanceof CarriageContraptionAccessor ccAccessor) {
-                hasForward |= ccAccessor.kuayue$hasForwardControls();
-                hasBackward |= ccAccessor.kuayue$hasBackwardControls();
+                boolean fwd = ccAccessor.kuayue$hasForwardControls();
+                boolean bwd = ccAccessor.kuayue$hasBackwardControls();
+                hasForward |= fwd;
+                hasBackward |= bwd;
+                if (cached != null) {
+                    cached.get(i).recordControls(fwd, bwd);
+                }
             } else if (c instanceof CarriageAccessor ca
                     && ca.kuayue$getSerialisedEntity() != null
                     && ca.kuayue$getSerialisedEntity().contains("Contraption", Tag.TAG_COMPOUND)) {
                 CompoundTag contraptionTag = ca.kuayue$getSerialisedEntity().getCompound("Contraption");
-                hasForward |= contraptionTag.getBoolean("FrontControls");
-                hasBackward |= contraptionTag.getBoolean("BackControls");
+                boolean fwd = contraptionTag.getBoolean("FrontControls");
+                boolean bwd = contraptionTag.getBoolean("BackControls");
+                hasForward |= fwd;
+                hasBackward |= bwd;
+                if (cached != null) {
+                    cached.get(i).recordControls(fwd, bwd);
+                }
+            } else if (cached != null && cached.get(i).controlsKnown) {
+                hasForward |= cached.get(i).hasForwardControls;
+                hasBackward |= cached.get(i).hasBackwardControls;
             } else {
                 allInspectable = false;
             }
@@ -1021,26 +1055,9 @@ public final class TrainConsistOperations {
             train.doubleEnded = true;
         } else if (allInspectable) {
             train.doubleEnded = false;
+        } else {
+            train.doubleEnded = fallbackDoubleEnded;
         }
-    }
-
-    private static void updateDoubleEnded(Train loco, Train attached, boolean reversed) {
-        boolean hasForward = false;
-        boolean hasBackward = false;
-        for (Carriage c : loco.carriages) {
-            CarriageContraptionEntity entity = c.anyAvailableEntity();
-            if (entity != null && entity.getContraption() instanceof CarriageContraptionAccessor ccAccessor) {
-                hasForward |= ccAccessor.kuayue$hasForwardControls();
-                hasBackward |= ccAccessor.kuayue$hasBackwardControls();
-            } else if (c instanceof CarriageAccessor ca
-                    && ca.kuayue$getSerialisedEntity() != null
-                    && ca.kuayue$getSerialisedEntity().contains("Contraption", Tag.TAG_COMPOUND)) {
-                CompoundTag contraptionTag = ca.kuayue$getSerialisedEntity().getCompound("Contraption");
-                hasForward |= contraptionTag.getBoolean("FrontControls");
-                hasBackward |= contraptionTag.getBoolean("BackControls");
-            }
-        }
-        loco.doubleEnded = loco.doubleEnded || attached.doubleEnded || reversed || (hasForward && hasBackward);
     }
 
     private static void flipDirectionalBogeyType(CarriageBogeyAccessor accessor) {

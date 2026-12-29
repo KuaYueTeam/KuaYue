@@ -218,8 +218,15 @@ public record SocketHit(
 
     /** Applies the requested use or detach gesture only to the port hit by the server's own ray. */
     public static void use(Player player, UUID requested, boolean detach) {
-        var aimed = pick(player, 1);
+        if (requested == null
+                || !(player instanceof ServerPlayer serverPlayer)
+                || !serverPlayer.isAlive()
+                || serverPlayer.isSpectator()
+                || !PortInteraction.accepts(serverPlayer.getMainHandItem())) {
+            return;
+        }
+        var aimed = pick(serverPlayer, 1);
         if (aimed != null && aimed.port().id().equals(requested))
-            PortInteraction.operate(player, aimed, detach);
+            PortInteraction.operate(serverPlayer, aimed, detach);
     }
 }

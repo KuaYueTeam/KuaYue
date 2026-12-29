@@ -58,7 +58,7 @@ public final class CouplerOverlayHandler {
         if (train == null) return null;
         boolean leading = CouplingInteractionValidator.computeIsLeading(hit.localPos(), hit.assemblyDirection());
         return new AimedCouplerTarget(train, hit.carriageIndex(),
-                ConductorHelper.canDivideTrain(train, hit.carriageIndex(), leading),
+                hit.nearTargetEnd() && ConductorHelper.canDivideTrain(train, hit.carriageIndex(), leading),
                 CouplingInteractionValidator.computeSplitIndex(hit.carriageIndex(), leading));
     }
 

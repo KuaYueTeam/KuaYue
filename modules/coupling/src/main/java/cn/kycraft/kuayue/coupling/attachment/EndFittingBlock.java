@@ -244,9 +244,13 @@ public final class EndFittingBlock extends Block implements EntityBlock, IWrench
 
     public static void dropCable(Level level, BlockPos pos, EndPort... ports) {
         if (level.isClientSide) return;
-        for (var port : ports)
-            if (port != null && port.takeCable())
+        for (var port : ports) {
+            if (port == null) continue;
+            int cables = port.drainRefundableCables();
+            for (int i = 0; i < cables; i++) {
                 popResource(level, pos, new ItemStack(EndFittings.CABLE.get()));
+            }
+        }
     }
 
     @Override

@@ -170,14 +170,25 @@ public class CarriageSystemGameTest {
         var cab = first.circuit().registerCab(cabId, "A");
         first.circuit().selectCab(cabId);
         cab.submit(new TrainCircuitSystem.CabInput(CabCommand.Reverser.FORWARD, 1, 0, 0, false));
-        join(h, a, b);
-        // A consist change invalidates the previous train's dynamics reports. Install
-        // the powered rear car on the current mapping before exercising its jumper.
-        train.remapConsistIfNeeded();
+        // Report dynamics before consist merge: cross-train rebinding must clear stale equipment
+        // so the rear carriage cannot draw traction until it re-reports on the new consist (A12-020).
         rear.reportDynamics(
                 new TrainDynamicsSystem.CarEquipment(
                         40000, List.of(new TrainDynamicsSystem.Axle(80000, 120000)), 0, 400));
+        join(h, a, b);
+        train.remapConsistIfNeeded();
+        tail.toggle(head);
         train.prepareControl(null, 1);
+        h.assertTrue(
+                rear.equipment() == null
+                        && rear.circuit().resolution().command().traction() == 0,
+                "Consist change clears stale pre-merge dynamics; no traction without fresh report");
+        tail.toggle(head);
+        // Re-report powered rear car on the current consist before exercising the control jumper.
+        rear.reportDynamics(
+                new TrainDynamicsSystem.CarEquipment(
+                        40000, List.of(new TrainDynamicsSystem.Axle(80000, 120000)), 0, 400));
+        train.prepareControl(null, 2);
         h.assertTrue(
                 rear == train.carriages().getLast()
                         && rear.index() == 1
@@ -189,12 +200,12 @@ public class CarriageSystemGameTest {
                         && rear.circuit().resolution().command().traction() == 0,
                 "Coupling alone cannot send traction");
         tail.toggle(head);
-        train.prepareControl(null, 2);
+        train.prepareControl(null, 3);
         h.assertTrue(
                 rear.circuit().resolution().command().traction() == 1,
                 "Only paired physical control ends pass the request");
         tail.toggle(head);
-        train.prepareControl(null, 3);
+        train.prepareControl(null, 4);
         h.assertTrue(
                 rear.circuit().resolution().command().traction() == 0
                         && first.circuit().resolution().command().traction() == 1,
@@ -204,7 +215,7 @@ public class CarriageSystemGameTest {
         rear.circuit()
                 .registerMonitor(hostId, "LKJ")
                 .drive(new TrainCircuitSystem.MonitorOutput(true, 1, true));
-        train.prepareControl(null, 4);
+        train.prepareControl(null, 5);
         h.assertTrue(
                 rear.circuit().resolution().emergency()
                         && !first.circuit().resolution().emergency(),
@@ -222,7 +233,7 @@ public class CarriageSystemGameTest {
                         false),
                 "Separate the trailing unit");
         var back = TrainDeviceManager.getManager(separated);
-        back.prepareControl(null, 5);
+        back.prepareControl(null, 6);
         h.assertTrue(
                 head.mate() == null
                         && tail.mate() == null
@@ -232,7 +243,7 @@ public class CarriageSystemGameTest {
                         && rear.circuit().resolution().emergency(),
                 "Split drops cable and preserves equipment and emergency latch");
         join(h, a, separated);
-        train.prepareControl(null, 6);
+        train.prepareControl(null, 7);
         h.assertTrue(
                 !train.controlConnected(first.id(), rear.id())
                         && CarriagePorts.TYPE.get(rear).at(BlockPos.ZERO).port() == head,

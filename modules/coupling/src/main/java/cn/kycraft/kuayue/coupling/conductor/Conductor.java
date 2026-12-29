@@ -34,14 +34,4 @@ public class Conductor extends Conductable {
         }
         return other.type().equals(this.type());
     }
-
-    @Override
-    public boolean connect(
-            Level level,
-            Train otherTrain,
-            Carriage otherCarriage,
-            Conductable other
-    ) {
-        return false;
-    }
 }

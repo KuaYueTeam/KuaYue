@@ -144,11 +144,13 @@ public final class PortInteraction extends MovingInteractionBehaviour {
             if (port.mate() == null) return message(player, "cancel");
             var peer = hit.peer();
             if (peer == null || !port.coupled(peer.port())) return message(player, "missing");
-            boolean refund = port.takeCable() | peer.port().takeCable();
+            int refundCount =
+                    port.drainRefundableCables() + peer.port().drainRefundableCables();
             port.toggle(peer.port());
-            if (refund)
+            for (int r = 0; r < refundCount; r++) {
                 player.getInventory()
                         .placeItemBackInInventory(new ItemStack(EndFittings.CABLE.get()));
+            }
             peer.changed();
             hit.changed();
             sound(hit, SoundEvents.CHAIN_BREAK, 1.2f);
@@ -161,9 +163,15 @@ public final class PortInteraction extends MovingInteractionBehaviour {
                 feedback(player, hit, false);
                 return message(player, "missing");
             }
+            int priorRefunds =
+                    source.port().takePendingRefundCables() + port.takePendingRefundCables();
+            for (int r = 0; r < priorRefunds; r++) {
+                player.getInventory()
+                        .placeItemBackInInventory(new ItemStack(EndFittings.CABLE.get()));
+            }
             if (cable) {
-                source.port().installCable(port, true);
-                held.shrink(1);
+                source.port().installCable(port, !player.isCreative());
+                held.consume(1, player);
             } else source.port().toggle(port);
             PENDING.remove(player);
             source.changed();
@@ -217,10 +225,15 @@ public final class PortInteraction extends MovingInteractionBehaviour {
     }
 
     public static void update(AbstractContraptionEntity entity, CarriagePorts.Mount fitting) {
-        if (fitting.socket() != null
-                || entity == null
-                || entity.level().isClientSide
-                || entity.getContraption() == null) return;
+        if (entity == null || entity.level().isClientSide || entity.getContraption() == null) {
+            return;
+        }
+        if (fitting.port().pendingRefundCables() > 0
+                && entity instanceof CarriageContraptionEntity cce
+                && cce.getContraption() instanceof com.simibubi.create.content.trains.entity.CarriageContraption cc) {
+            FittingPlacement.settlePendingCables(cce, cc.getAssemblyDirection(), fitting);
+        }
+        if (fitting.socket() != null) return;
         var info = entity.getContraption().getBlocks().get(fitting.pos());
         if (info == null || !(info.state().getBlock() instanceof EndFittingBlock)) return;
         var tag = info.nbt() == null ? new net.minecraft.nbt.CompoundTag() : info.nbt().copy();
