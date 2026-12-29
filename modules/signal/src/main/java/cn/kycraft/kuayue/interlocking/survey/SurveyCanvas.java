@@ -50,6 +50,7 @@ final class SurveyCanvas {
     boolean signals = true, joints, mileage = true;
     double panX, panY, zoom = 1;
     int width, top, bottom;
+    private int inset;
     private GuiGraphics g;
     private SurveyEditorView traced;
     private SurveyEditorView resolved;
@@ -102,8 +103,8 @@ final class SurveyCanvas {
     void reveal(Point point) {
         if (point == null) return;
         int u = x(point.xyz()), v = y(point.xyz());
-        if (u < 16 || u > width - 16 || v < top + 16 || v > bottom - 16) {
-            panX += width * .5 - u;
+        if (u < inset + 16 || u > width - 16 || v < top + 16 || v > bottom - 16) {
+            panX += (width + inset) * .5 - u;
             panY += (top + bottom) * .5 - v;
         }
     }
@@ -137,7 +138,7 @@ final class SurveyCanvas {
             }
         }
         if (xs.getCount() == 0) return;
-        double zx = (width - 48) / Math.max(1, (xs.getMax() - xs.getMin()) * sx);
+        double zx = (width - inset - 48) / Math.max(1, (xs.getMax() - xs.getMin()) * sx);
         double zy = (bottom - top - 42) / Math.max(1, (zs.getMax() - zs.getMin()) * sy);
         double next = Math.clamp(zoom * Math.min(zx, zy), .5, 128);
         panX = (cx - (xs.getMin() + xs.getMax()) / 2) * sx * next / zoom;
@@ -489,12 +490,14 @@ final class SurveyCanvas {
             int w,
             int t,
             int b,
+            int toolWidth,
             int mx,
             int my,
             Point selected,
             UUID focus) {
         g = graphics;
         width = w;
+        inset = Math.min(toolWidth, w / 3);
         top = t;
         bottom = b;
         hits.clear();
@@ -502,10 +505,10 @@ final class SurveyCanvas {
         lenses.clear();
         stockLabels.clear();
         labels.clear();
-        double fitX = Math.max(20, w - 52) / dx, fitY = Math.max(20, b - t - 78) / dz;
+        double fitX = Math.max(20, w - inset - 52) / dx, fitY = Math.max(20, b - t - 78) / dz;
         sx = Math.min(fitX, fitY * 4) * zoom;
         sy = Math.min(fitY, fitX * 5) * zoom;
-        offsetX = w * .5 + panX;
+        offsetX = (w + inset) * .5 + panX;
         offsetY = (t + b) * .5 + panY;
         layoutSignals();
         g.fill(0, t, w, b, BG);
@@ -667,7 +670,7 @@ final class SurveyCanvas {
                 } else {
                     for (int x = 10; x < w - 10; x += 7)
                         line(x, yy, x + 3, yy, 1, 0xff75959f);
-                    label(font.width(c.name) / 2 + 8, yy, c.name, TEXT, 0xff203841);
+                    label(inset + font.width(c.name) / 2 + 8, yy, c.name, TEXT, 0xff203841);
                 }
             }
             for (var route : d.routes)

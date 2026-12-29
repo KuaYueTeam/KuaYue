@@ -1,9 +1,11 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.client.DrawingToolbar;
 import java.util.List;
+import java.util.Locale;
 
 /** A mode of one drawing surface. Palette entries and menu commands never become modes. */
-enum DraftTool {
+enum DraftTool implements DrawingToolbar.Tool {
     SELECT("选择"), PAIR("双动道岔"), ROUTE("进路"),
     GUARD("防护道岔"), FOLLOW("带动道岔"), SIDING("股道"), SECTION("区段"),
     SIGNAL("信号显示"), BLOCK("闭塞"), SCOPE("管辖"),
@@ -12,7 +14,10 @@ enum DraftTool {
     CHANGES("设计变更");
 
     final String title;
+    private final String icon = name().toLowerCase(Locale.ROOT);
     DraftTool(String title) { this.title = title; }
+    @Override public String title() { return title; }
+    @Override public String icon() { return icon; }
 
     enum Sheet {
         STATION("站场图", SELECT, PAIR, ROUTE, GUARD, FOLLOW, SIDING, SECTION, SIGNAL, BLOCK, SCOPE),

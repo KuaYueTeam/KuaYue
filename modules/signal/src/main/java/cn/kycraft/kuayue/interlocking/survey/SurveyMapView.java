@@ -1,12 +1,22 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.interlocking.client.DrawingToolbar;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 
-/** Only track geometry is custom drawn. The enclosing LDLib view supplies layout, clipping and input. */
+import java.util.ArrayList;
+import java.util.List;
+
+/** The map and its tools share the drawing viewport, including after redocking. */
 final class SurveyMapView extends UIElement {
+    private record Tool(String icon, String title, Runnable action) implements DrawingToolbar.Tool {
+        @Override public boolean enabled() { return action != null; }
+    }
+
+    private final List<Tool> tools = new ArrayList<>();
+    private Tool selected;
     private final SurveyWorkspaceLayout workspace;
     private boolean pressed, dragged, drawing;
     private float startX, startY, lastX, lastY;
@@ -15,7 +25,14 @@ final class SurveyMapView extends UIElement {
         this.workspace = workspace;
         setId("survey_canvas");
         addEventListener(UIEvents.MOUSE_DOWN, e -> {
-            if (e.button != 0 || e.target != this) return;
+            if (e.target != this) return;
+            var tool = toolAt(x(e), y(e));
+            if (tool != null) {
+                e.stopPropagation();
+                if (e.button == 0 && tool.enabled()) tool.action().run();
+                return;
+            }
+            if (e.button != 0) return;
             pressed = true;
             dragged = false;
             startX = lastX = x(e);
@@ -27,14 +44,16 @@ final class SurveyMapView extends UIElement {
             float x = x(e), y = y(e);
             if (!dragged && Math.hypot(x - startX, y - startY) < 2) return;
             dragged = true;
-            if (drawing) workspace.dragLine(lastX, lastY, x, y);
-            else workspace.pan(x - lastX, y - lastY);
+            if (!drawing) workspace.pan(x - lastX, y - lastY);
+            else if (toolAt(x, y) == null && toolAt(lastX, lastY) == null)
+                workspace.dragLine(lastX, lastY, x, y);
             lastX = x;
             lastY = y;
         });
         addEventListener(UIEvents.MOUSE_UP, e -> {
             if (e.button != 0 || !pressed) return;
             pressed = false;
+            if (toolAt(x(e), y(e)) != null) return;
             if (drawing) workspace.endLine(x(e), y(e), dragged);
             else if (!dragged) workspace.selectAt(x(e), y(e));
         });
@@ -42,9 +61,28 @@ final class SurveyMapView extends UIElement {
             pressed = false;
         });
         addEventListener(UIEvents.MOUSE_WHEEL, e -> {
-            workspace.zoom(e.deltaY, x(e), y(e));
+            if (toolAt(x(e), y(e)) == null) workspace.zoom(e.deltaY, x(e), y(e));
             e.stopPropagation();
         });
+    }
+
+    void clearTools() {
+        tools.clear();
+        selected = null;
+    }
+
+    void tool(String icon, String title, boolean active, Runnable action) {
+        var tool = new Tool(icon, title, action);
+        tools.add(tool);
+        if (active) selected = tool;
+    }
+
+    int toolWidth(int height) {
+        return DrawingToolbar.width(tools.size(), height);
+    }
+
+    private Tool toolAt(float x, float y) {
+        return DrawingToolbar.hit(tools, (int) getSizeHeight(), (int) x, (int) y);
     }
 
     private float x(UIEvent event) {
@@ -65,8 +103,11 @@ final class SurveyMapView extends UIElement {
         graphics.pose().pushPose();
         try {
             graphics.pose().translate(x, y, 0);
-            workspace.drawMap(graphics, (int) getSizeWidth(), (int) getSizeHeight(),
-                    Math.round(mouse.x - x), Math.round(mouse.y - y));
+            int height = (int) getSizeHeight();
+            int mx = (int) (mouse.x - x), my = (int) (mouse.y - y);
+            boolean covered = toolAt(mx, my) != null;
+            workspace.drawMap(graphics, (int) getSizeWidth(), height, covered ? -1 : mx, covered ? -1 : my);
+            DrawingToolbar.draw(graphics, tools, selected, height, mx, my);
             graphics.flush();
         } finally {
             graphics.pose().popPose();

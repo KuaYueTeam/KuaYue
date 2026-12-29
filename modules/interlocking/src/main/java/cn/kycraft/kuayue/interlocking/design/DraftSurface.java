@@ -3,7 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import static cn.kycraft.kuayue.interlocking.design.WorkbenchWidgets.*;
 import static cn.kycraft.kuayue.interlocking.design.DraftTool.*;
 
-import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
+import cn.kycraft.kuayue.interlocking.client.DrawingToolbar;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
@@ -14,7 +14,6 @@ import java.util.*;
 
 /** A view owns its camera, gesture and overlaid tool hit regions. All drawings use the same transform. */
 abstract class DraftSurface extends UIElement {
-    private static final EnumMap<DraftTool,SpriteTexture> textures = new EnumMap<>(DraftTool.class);
     record Camera(double x, double y, double scale) {}
     final InterlockingWorkbench ui;
     final Sheet sheet;
@@ -192,32 +191,12 @@ abstract class DraftSurface extends UIElement {
         if (z>=.005&&z<=16) restore(new Camera(tag.getDouble("x"),tag.getDouble("y"),z));
     }
 
-    // The strip is painted after the world pass inside this view's scissor. It consumes no dock.
-    private int across() { return Math.max(1,(height-12)/22); }
-    private int sx(int i){return 6+22*(i/across());}
-    private int sy(int i){return 6+22*(i%across());}
     List<DraftTool> available(){
         if(!ui.testing()) return sheet.tools;
         return sheet==Sheet.CIRCUIT ? List.of(SELECT,TRACE) : List.of(SELECT);
     }
     private DraftTool toolAt(){
-        var tools=available();
-        for(int i=0;i<tools.size();i++)
-            if(mx>=sx(i)-1 && mx<=sx(i)+20 && my>=sy(i)-1 && my<=sy(i)+20) return tools.get(i);
-        return null;
-    }
-    private void overlay(){
-        var over=inView?toolAt():null;
-        var tools=available();
-        for(int i=0;i<tools.size();i++){
-            var op=tools.get(i);
-            int x=sx(i),y=sy(i);
-            g.fill(x-1,y-1,x+21,y+21,0xcc11151b);
-            g.fill(x,y,x+20,y+20,tool==op?0xff296990:over==op?0xff4d5466:0xff373844);
-            textures.computeIfAbsent(op,k -> SpriteTexture.of("kuayue:textures/gui/interlocking/operations/"
-                    +k.name().toLowerCase(Locale.ROOT)+".png")).draw(g,mx,my,x+2,y+2,16,16,0);
-        }
-        if(over!=null) tag(new Pt(sx(tools.indexOf(over))+28+fontWidth(over.title)/2.,sy(tools.indexOf(over))+10),over.title,TEXT);
+        return DrawingToolbar.hit(available(),height,mx,my);
     }
     static String fitText(String s,int width){return Minecraft.getInstance().font.plainSubstrByWidth(s,width);}
     static int fontWidth(String s){return Minecraft.getInstance().font.width(s);}
@@ -266,7 +245,7 @@ abstract class DraftSurface extends UIElement {
             if(project()!=null){
                 if(fit){frame();fit=false;}
                 paint();
-                overlay();
+                DrawingToolbar.draw(g,available(),tool,height,inView?mx:-1,inView?my:-1);
             }
             g.flush();
         } finally {
