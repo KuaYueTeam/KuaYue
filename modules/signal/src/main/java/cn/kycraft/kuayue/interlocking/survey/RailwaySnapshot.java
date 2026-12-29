@@ -40,7 +40,7 @@ public record RailwaySnapshot(List<Area> areas) {
         }
     }
 
-    public record Mark(Location location, long millimetres) {}
+    public record Mark(Location location, long millimetres, Long after) {}
 
     public record Reference(Location location, UUID sourceRoute, Location source) {}
 
@@ -56,6 +56,9 @@ public record RailwaySnapshot(List<Area> areas) {
             PaperMileage mileage,
             List<Mark> marks,
             List<Reference> references) {
+        public int sign() { return mileage.sign; }
+        public String title() { return RouteMileage.title(sign()); }
+
         public Route {
             path = List.copyOf(path);
             waypoints = List.copyOf(waypoints);
@@ -74,10 +77,12 @@ public record RailwaySnapshot(List<Area> areas) {
             SurveyRails map,
             List<Line> lines,
             List<Stock> stocks,
+            List<Location> centres,
             List<Route> routes) {
         public Area {
             lines = List.copyOf(lines);
             stocks = List.copyOf(stocks);
+            centres = List.copyOf(centres);
             routes = List.copyOf(routes);
         }
     }

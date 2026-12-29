@@ -429,13 +429,6 @@ public final class PaperMenu implements PlayerUIMenuType.PlayerUIHolder {
         }
         if (sheet.mode() == Mode.ROUTE) {
             if (sheet.document.selection.line == null) return "请先在平面图中放入正式线路卡";
-            if (op.equals("routeChoice")) {
-                var dir = RouteService.Direction.parse(arg);
-                if (dir == null) return "";
-                sheet.direction(dir);
-                remember(player, sheet);
-                return "已选线路径路";
-            }
             if (op.equals("next") || op.equals("prev")) {
                 sheet.passage(op.equals("next") ? 1 : -1);
                 remember(player, sheet);

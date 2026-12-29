@@ -26,22 +26,22 @@ public class LkjSurveyImportTest {
             var downRail = new Rail("down", "d" + station, "d" + (station + 1), station * 100, (station + 1) * 100,
                     List.of(new Vec3(station * 100, 0, 0), new Vec3((station + 1) * 100, 0, 0)));
             var upRail = new Rail("up", "u" + station, "u" + (station + 1), station * 150, (station + 1) * 150,
-                    List.of(new Vec3(station * 150, 0, 10), new Vec3((station + 1) * 150, 0, 10)));
+                    List.of(new Vec3(station * 100, 0, 10), new Vec3((station + 1) * 100, 0, 10)));
             d.map = new SurveyRails(List.of(downRail, upRail), List.of(
                     new Gate(downRail.point(station * 100 + 75), true, SignalKind.EXIT, UUID.randomUUID(), "S" + station),
                     new Gate(upRail.point(station * 150 + 25), false, SignalKind.EXIT, UUID.randomUUID(), "XS" + station),
                     new Gate(downRail.point(station * 100 + 50), true, SignalKind.BLOCK, UUID.randomUUID(), "T" + station)), Set.of());
-            for (var dir : List.of(RouteService.Direction.DOWN, RouteService.Direction.UP)) {
-                boolean up = dir == RouteService.Direction.UP;
+            for (boolean up : List.of(false, true)) {
                 var rail = up ? upRail : downRail;
-                var r = new Route(new RouteService(up ? upLine : downLine, dir, 0));
+                var r = new Route(new RouteService(up ? upLine : downLine, false, 0));
                 double from = up ? rail.hi() : rail.lo(), to = up ? rail.lo() : rail.hi();
                 r.adopted = new RoutePlan(); r.adopted.path = List.of(new Leg(rail.edge(), from, to));
                 r.adopted.start = new Waypoint(rail.point(from)); r.adopted.end = new Waypoint(rail.point(to));
-                r.centres.add(new Located(rail.point(rail.lo() + 25)));
+                if (d.centres.isEmpty()) d.centres.add(new Located(rail.point(rail.lo() + 25)));
                 if (station == (up ? count - 1 : 0)) {
                     var mark = new MileageMark(); mark.point = rail.point(from); mark.millimetres = up ? 20_000_000 : 10_000_000;
                     r.mileage.add(mark);
+                    r.mileage.add(SurveyFixtures.mark(rail.point(to), mark.millimetres + Math.round((to - from) * 1000)));
                 }
                 d.routes.add(r);
             }
@@ -113,7 +113,7 @@ public class LkjSurveyImportTest {
     }
     @Test void fractionalLegSumsDoNotProduceCollapsedTerminalMileageRanges() {
         var document=new SurveyDocument();document.id=UUID.randomUUID();var line=UUID.randomUUID();
-        document.lines.add(new Line(line,"精度"));var source=new Route(new RouteService(line,RouteService.Direction.DOWN,0));
+        document.lines.add(new Line(line,"精度"));var source=new Route(new RouteService(line,false,0));
         var rails=new ArrayList<Rail>();var legs=new ArrayList<Leg>();
         for(int n=0;n<10;n++) {
             rails.add(new Rail("fraction"+n,"p"+n,"p"+(n+1),0,.1,
@@ -135,11 +135,12 @@ public class LkjSurveyImportTest {
     }
     @Test void physicalReversalKeepsItsMileageSignChangeWithoutGeometricSplitRows() {
         var document=new SurveyDocument();document.id=UUID.randomUUID();var line=UUID.randomUUID();
-        document.lines.add(new Line(line,"折返"));var source=new Route(new RouteService(line,RouteService.Direction.DOWN,0));
+        document.lines.add(new Line(line,"折返"));var source=new Route(new RouteService(line,false,0));
         var rail=new Rail("reversal","a","b",0,10,List.of(new Vec3(0,0,0),new Vec3(10,0,0)));
         document.map=new SurveyRails(List.of(rail),List.of(),Set.of());source.adopted=new RoutePlan();
         source.adopted.path=List.of(new Leg("reversal",0,4),new Leg("reversal",4,10),new Leg("reversal",10,0));
-        var mark=new MileageMark();mark.point=rail.point(0);mark.millimetres=10_000_000;source.mileage.add(mark);document.routes.add(source);
+        var mark=new MileageMark();mark.point=rail.point(0);mark.millimetres=10_000_000;source.mileage.add(mark);
+        source.mileage.add(SurveyFixtures.mark(rail.point(10), 10_010_000));document.routes.add(source);
         var route=cn.kycraft.kuayue.driving.survey.LkjImportTestAccess.extract(LkjData.Project.empty("折返"),List.of(document),Set.of(source.id())).routes().getFirst();
         assertEquals(2,route.mileage().size());assertEquals(1,route.mileage().getFirst().sign());assertEquals(-1,route.mileage().getLast().sign());
         assertEquals(10.005,route.kilometre(5),1e-9);assertEquals(10.005,route.kilometre(15),1e-9);
@@ -182,7 +183,7 @@ public class LkjSurveyImportTest {
         var rail = new Rail("bend", "a", "b", 0, 50 * Math.PI, List.copyOf(shape));
         document.map = new SurveyRails(List.of(rail), List.of(), Set.of());
         for (boolean reverse : List.of(false, true)) {
-            var source = new Route(new RouteService(line, reverse ? RouteService.Direction.UP : RouteService.Direction.DOWN, 0));
+            var source = new Route(new RouteService(line, false, 0));
             source.adopted = new RoutePlan();
             source.adopted.path = List.of(new Leg(rail.edge(), reverse ? rail.hi() : 0,
                     reverse ? 0 : rail.hi()));
@@ -209,7 +210,7 @@ public class LkjSurveyImportTest {
         var rail=new Rail("slope","a","b",0,20,List.of(new Vec3(0,0,0),new Vec3(10,1,0),new Vec3(20,2,0)));
         document.map=new SurveyRails(List.of(rail),List.of(),Set.of());
         for(boolean reverse:List.of(false,true)) {
-            var source=new Route(new RouteService(line,reverse?RouteService.Direction.UP:RouteService.Direction.DOWN,0));source.adopted=new RoutePlan();
+            var source=new Route(new RouteService(line,false,0));source.adopted=new RoutePlan();
             source.adopted.path=List.of(new Leg("slope",reverse?20:0,reverse?0:20));document.routes.add(source);
         }
         var imported=cn.kycraft.kuayue.driving.survey.LkjImportTestAccess.extract(LkjData.Project.empty("真实坡度"),List.of(document),

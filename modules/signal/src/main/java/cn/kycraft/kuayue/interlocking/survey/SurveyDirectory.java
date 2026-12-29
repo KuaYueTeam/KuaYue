@@ -56,10 +56,14 @@ final class SurveyDirectory {
                     stock.pending ? "待核对" : Math.round(SurveyRails.length(stock.path)) + " 格",
                     stock.pending, stock);
         }
+        for (var centre : doc.centres) {
+            repair(centre, centre.name, false, false, null);
+            add(Group.MARKS, centre.id, centre.name, doc.name(), centre.pending, new Mark(null, centre));
+        }
         var editing = new HashSet<UUID>();
         for (var row : view.rows()) {
             editing.add(row.id());
-            String dir = row.service() == null ? "股道" : row.service().direction().title;
+            String dir = row.service() == null ? "股道" : row.service().layout();
             add(Group.DRAW, row.id(), dir + "  " + names.getOrDefault(row.stock(), ""),
                     row.complete() ? "已接通" : "待接线", !row.complete(), row);
         }
@@ -67,7 +71,7 @@ final class SurveyDirectory {
             add(Group.LINES, line.id(), line.name(), "", false, line);
             for (var r : doc.routes) {
                 if (!line.id().equals(r.service.line())) continue;
-                String dir = r.service.direction().title
+                String dir = r.title()
                         + (r.service.pass() == 0 ? "" : " #" + (r.service.pass() + 1));
                 String key = line.name() + " · " + dir + " · ";
                 repair(r.start(), key + "起端", true, true, r.id);
@@ -80,15 +84,12 @@ final class SurveyDirectory {
                 }
                 i = 0;
                 for (var ref : r.references) repair(ref, key + "对应断面 " + (++i), false, true, r.id);
-                i = 0;
-                for (var centre : r.centres) repair(centre, key + "站中心 " + (++i), false, false, r.id);
                 for (var m : r.mileage) repair(m, key + PaperMileage.format(m.millimetres), false, false, r.id);
-                String via = r.via().stream().filter(v -> names.containsKey(v.stock))
-                        .map(v -> names.get(v.stock)).findFirst().orElse("区间");
+                String via = doc.station == null ? "区间" : doc.stocks.stream()
+                        .filter(s -> !s.pending && SurveyRails.overlaps(r.path(), s.path))
+                        .map(s -> s.name).collect(java.util.stream.Collectors.joining("、"));
                 if (!editing.contains(r.id))
                     add(Group.LINES, r.id, dir, r.pending() ? "待核对" : via, r.pending(), r);
-                for (var centre : r.centres)
-                    add(Group.MARKS, centre.id, "站中心", dir, centre.pending, new Mark(r, centre));
                 for (var m : r.mileage)
                     add(Group.MARKS, m.id, PaperMileage.format(m.millimetres), dir, m.pending, new Mark(r, m));
             }

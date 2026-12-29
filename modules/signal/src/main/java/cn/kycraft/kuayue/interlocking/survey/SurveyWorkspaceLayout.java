@@ -34,12 +34,12 @@ final class SurveyWorkspaceLayout extends Editor {
         STATION,
         LINES,
         TRACK,
-        STOCK,
+        MAINLINE,
         POINT,
         ROUTE,
         SIGNAL,
         SERVICE,
-        MILEAGE,
+        CENTRE, MILEAGE,
         AREAS,
         CHOOSE, REBIND
     }
@@ -50,8 +50,6 @@ final class SurveyWorkspaceLayout extends Editor {
     private SurveyDocument doc;
     private StationSheet sheet;
     private UUID line, focus;
-    private final Map<RouteService.Direction, UUID> assignments =
-            new EnumMap<>(RouteService.Direction.class);
     private Point point;
     private Gate gate;
     private List<Point> choices = List.of();
@@ -79,10 +77,11 @@ final class SurveyWorkspaceLayout extends Editor {
     private UUID match;
     private UUID inspected;
     private long inspectedAt;
-    private final Map<Integer, Map<RouteService.Direction, UUID>> inProgress = new HashMap<>();
-    private RouteService.Direction brush = RouteService.Direction.DOWN;
+    private boolean singleTrack;
+    private UUID replacing;
+    private SurveyLinePreview stroke;
+    private boolean leftFork;
     private boolean repeatStock;
-    private SurveyLinePreview preview = SurveyLinePreview.EMPTY;
     private long noticeUntil;
     private final Set<SurveyDirectory.Group> collapsed = EnumSet.noneOf(SurveyDirectory.Group.class);
     private boolean selectedFromTree, revealRow, resetInspector, dirty, dirtyTree;
@@ -357,15 +356,16 @@ final class SurveyWorkspaceLayout extends Editor {
             } : track ? () -> activate(properties) : null);
             boolean wiring = current != null && !track;
             tool(station ? "定正线" : "区间径路",
-                    wiring || page == Page.STOCK || page == Page.SERVICE, idle ? () -> {
+                    wiring || page == Page.MAINLINE || page == Page.SERVICE, idle ? () -> {
                 if (line == null) show(Page.LINES);
-                else if (station) chooseStocks(pass);
+                else if (station) drawLine(null);
                 else {
                     point = null;
                     focus = null;
                     show(Page.SERVICE);
                 }
             } : wiring ? () -> page(Page.PLAN) : null);
+            if (station) tool("站中心", page == Page.CENTRE, idle ? () -> show(Page.CENTRE) : null);
             tool("里程", page == Page.MILEAGE, idle ? () -> show(Page.MILEAGE) : null);
             row(toolbox, new UIElement(), 8);
             tool("车站资料", page == Page.STATION, idle ? () -> show(Page.STATION) : null);
@@ -392,22 +392,14 @@ final class SurveyWorkspaceLayout extends Editor {
                 commitOption("确认 " + view.rows().size() + " 条", 48, ready ? () -> send("apply") : null);
             }
         } else if (idle && !doc.sealed && line != null) {
-            if (page == Page.STOCK || page == Page.SERVICE && !sheet.isStation()) {
-                boolean station = sheet.isStation();
-                for (var dir : RouteService.Direction.values()) {
-                    option(dir == RouteService.Direction.BOTH ? "双向" : dir.title, 32,
-                            dir == (station ? brush : intervalDirection), () -> {
-                                if (station) brush = dir;
-                                else intervalDirection = dir;
-                            });
-                }
-                if (station) {
-                    option("清除", 32, false, assignments.isEmpty() ? null : assignments::clear);
-                    commitOption("接线", 42, assignments.isEmpty() ? null : this::wire);
-                } else {
-                    boolean boundary = point != null && doc.map.boundaryAt(point);
-                    option("起端", 32, false, boundary ? () -> intervalEndpoint("START") : null);
-                    option("终端", 32, false, boundary ? () -> intervalEndpoint("END") : null);
+            if (page == Page.MAINLINE || page == Page.SERVICE && !sheet.isStation()) {
+                option("单线", 32, singleTrack, () -> singleTrack = true);
+                option("复线", 32, !singleTrack, () -> singleTrack = false);
+                if (page == Page.MAINLINE) {
+                    option("撤销", 32, false, stroke == null ? null : this::undoLine);
+                    option("放弃", 32, false, () -> page(Page.PLAN));
+                    commitOption("确认", 42, stroke != null && stroke.complete()
+                            && stroke.failure(singleTrack, replacing).isEmpty() ? this::saveLine : null);
                 }
             } else if (page == Page.MILEAGE && !visits().isEmpty()) {
                 option("− 0.5", 38, false, () -> nudge(-.5));
@@ -430,6 +422,10 @@ final class SurveyWorkspaceLayout extends Editor {
     }
 
     private void page(Page next) {
+        if (page == Page.MAINLINE && next != page) {
+            stroke = null;
+            replacing = null;
+        }
         page = next;
         removing = false;
         if (next != Page.REBIND && next != Page.CHOOSE) repair = null;
@@ -458,6 +454,10 @@ final class SurveyWorkspaceLayout extends Editor {
 
     private void load(SurveyEditorView incoming) {
         var previous = view;
+        if (stroke != null && previous != null && previous.revision() != incoming.revision()) {
+            stroke = null;
+            replacing = null;
+        }
         view = incoming;
         doc = incoming.sheet();
         directory = new SurveyDirectory(view);
@@ -560,7 +560,7 @@ final class SurveyWorkspaceLayout extends Editor {
                 page(
                         SurveyClient.state.tool() == SurveyToolState.Tool.MILEAGE
                                 ? Page.MILEAGE
-                                : Page.SERVICE);
+                                : sheet.isStation() && line != null ? Page.MAINLINE : Page.SERVICE);
             else if (!sheet.isStation()
                     && doc.map.gates.stream().anyMatch(Gate::entry)
                     && !doc.sealed) page(Page.STATION);
@@ -571,6 +571,10 @@ final class SurveyWorkspaceLayout extends Editor {
     }
 
     private String location() {
+        return location(point);
+    }
+
+    private String location(Point point) {
         if (point == null) throw new IllegalStateException("缺少图纸选点");
         var hit = SurveyTarget.of(doc.map, point);
         return "\t" + hit.rail() + "\t" + hit.metres();
@@ -629,7 +633,7 @@ final class SurveyWorkspaceLayout extends Editor {
         line = r.service.line();
         focus = r.id;
         pass = r.service.pass();
-        intervalDirection = r.service.direction();
+        singleTrack = r.service.singleTrack();
         point = RouteSection.of(r).map(RouteSection::start).orElse(r.startPoint());
         if (r.draft != null && !doc.sealed) {
             var first = r.draft.start != null ? r.draft.start : r.draft.end;
@@ -715,10 +719,13 @@ final class SurveyWorkspaceLayout extends Editor {
                 relocate(stock.id);
                 return;
             }
-            if (page == Page.TRACK || page == Page.STOCK) page(Page.PLAN);
+            if (page == Page.TRACK || page == Page.MAINLINE) page(Page.PLAN);
             pick(stock.point);
         } else if (item.target() instanceof Gate signal) {
-            if (page == Page.MILEAGE || page == Page.REBIND) pick(signal.point());
+            if (page == Page.MAINLINE && signal.entry()) {
+                if (stroke == null) startAt(signal.point());
+                else finishAt(signal.point());
+            } else if (page == Page.MILEAGE || page == Page.CENTRE || page == Page.REBIND) pick(signal.point());
             else showGate(signal);
         } else if (item.target() instanceof SurveyDirectory.Repair fix) {
             relocate(fix.id());
@@ -728,8 +735,9 @@ final class SurveyWorkspaceLayout extends Editor {
                 relocate(m.location().id);
                 return;
             }
-            page(doc.sealed ? Page.POINT : Page.MILEAGE);
-            locate(m.route(), m.location().point);
+            page(doc.sealed ? Page.POINT : m.route() == null ? Page.CENTRE : Page.MILEAGE);
+            if (m.route() != null) locate(m.route(), m.location().point);
+            else point = m.location().point;
         }
         selected = item.id();
         canvas.reveal(point);
@@ -793,9 +801,10 @@ final class SurveyWorkspaceLayout extends Editor {
     private void routeRow(UUID id, RouteService service, String from, String via, String to,
             String info, Runnable action) {
         boolean current = id.equals(view.active() == null ? focus : view.active())
-                || page == Page.STOCK && id.equals(selected);
+                || page == Page.MAINLINE && id.equals(selected);
         var item = horizontal();
-        String name = lineName(service.line()) + " · " + service.direction().title;
+        String name = lineName(service.line()) + " · " + doc.routes.stream()
+                .filter(r -> r.id.equals(id)).map(SurveyDocument.Route::title).findFirst().orElse(service.layout());
         if (service.pass() > 0) name += " #" + (service.pass() + 1);
         for (String value : List.of(name, from, via, to, info)) {
             var cell = control(value, current, action);
@@ -826,18 +835,8 @@ final class SurveyWorkspaceLayout extends Editor {
                         if (!draft.id().equals(view.active())) send("focus\t" + draft.id());
                     });
         }
-        preview = page == Page.STOCK && !busy()
-                ? SurveyLinePreview.of(doc, line, pass, assignments) : SurveyLinePreview.EMPTY;
-        preview.changes().forEach((service, id) -> routeRow(id, service, "—", stockName(id), "—", "待接线", () -> {
-            brush = service.direction();
-            doc.stocks.stream().filter(t -> t.id.equals(id)).findFirst().ifPresent(t -> {
-                point = t.point;
-                select(SurveyDirectory.Group.STOCKS, t.id);
-                canvas.reveal(point);
-            });
-        }));
         for (var r : doc.routes) {
-            if (editing.contains(r.id) || preview.replaces(r)) continue;
+            if (editing.contains(r.id)) continue;
             if (r.draft != null) {
                 var draft = r.draft;
                 var activePoint = draft.start != null ? draft.start : draft.end;
@@ -848,7 +847,7 @@ final class SurveyWorkspaceLayout extends Editor {
                         busy() || activePoint == null || activePoint.point == null ? null : () -> {
                             focus = r.id;
                             line = r.service.line();
-                            intervalDirection = r.service.direction();
+                            singleTrack = r.service.singleTrack();
                             pass = r.service.pass();
                             point = activePoint.point;
                             page(Page.SERVICE);
@@ -856,8 +855,9 @@ final class SurveyWorkspaceLayout extends Editor {
                         });
                 continue;
             }
-            String track = r.via().stream().filter(v -> v.stock != null).findFirst()
-                    .map(v -> stockName(v.stock)).orElse("区间");
+            String track = sheet.isStation() ? doc.stocks.stream()
+                    .filter(s -> !s.pending && SurveyRails.overlaps(r.path(), s.path))
+                    .map(s -> stockName(s.id)).collect(java.util.stream.Collectors.joining("、")) : "区间";
             routeRow(r.id, r.service, routeEnd(r, true), track, routeEnd(r, false),
                     r.pending() ? "待核对" : r.path().isEmpty() ? "自动推导" : Math.round(length(r.path())) + " 格", busy() ? null : () -> {
                         openRoute(r);
@@ -865,7 +865,7 @@ final class SurveyWorkspaceLayout extends Editor {
                         canvas.reveal(point);
                     });
         }
-        if (doc.routes.isEmpty() && editing.isEmpty() && preview.changes().isEmpty())
+        if (doc.routes.isEmpty() && editing.isEmpty())
             row(routeList, label("尚未登记正线", MUTED), 17);
     }
 
@@ -881,7 +881,7 @@ final class SurveyWorkspaceLayout extends Editor {
         }
         if (noticeUntil > 0 && net.minecraft.Util.getMillis() >= noticeUntil) {
             noticeUntil = 0;
-            if (local.isBlank() && view.warning().isEmpty()) status.setText("", false);
+            if (stroke == null && local.isBlank() && view.warning().isEmpty()) status.setText("", false);
         }
         if (dirty || dirtyTree) rebuildTree();
         if (!dirty) return;
@@ -895,11 +895,12 @@ final class SurveyWorkspaceLayout extends Editor {
         resetInspector = false;
         heading.setText(inspectorTitle(), false);
         panel();
-        String message = !local.isBlank() ? local : noticeUntil == 0 ? ""
+        String failure = stroke == null ? "" : stroke.failure(singleTrack, replacing);
+        String message = !failure.isEmpty() ? failure : !local.isBlank() ? local : noticeUntil == 0 ? ""
                 : !view.warning().isBlank() ? view.warning() : view.notice();
         if (message.isBlank()) message = doc.sealed ? "已封装 · 仅查看" : "";
         status.setText(message, false);
-        status.textStyle(t -> t.textColor(local.isBlank() && view.warning().isBlank() ? TEXT : GOLD));
+        status.textStyle(t -> t.textColor(failure.isEmpty() && local.isBlank() && view.warning().isBlank() ? TEXT : GOLD));
     }
 
     void drawMap(net.minecraft.client.gui.GuiGraphics graphics, int width, int height, int mx, int my) {
@@ -910,9 +911,9 @@ final class SurveyWorkspaceLayout extends Editor {
         }
         canvas.highlight = selected;
         canvas.searchHit = match;
-        canvas.markPoint = page == Page.MILEAGE || page == Page.REBIND || page == Page.SERVICE || page == Page.POINT && stocks().isEmpty();
+        canvas.markPoint = page == Page.MILEAGE || page == Page.CENTRE || page == Page.REBIND || page == Page.SERVICE || page == Page.POINT && stocks().isEmpty();
         canvas.comparing = page == Page.MILEAGE;
-        canvas.candidates = preview;
+        canvas.stroke = stroke;
         canvas.render(graphics, view, sheet, width, 0, height, mx, my, point, focus);
     }
 
@@ -939,12 +940,13 @@ final class SurveyWorkspaceLayout extends Editor {
             case STATION -> "车站";
             case LINES -> "线路卡";
             case TRACK -> "股道";
-            case STOCK -> "正线与股道";
+            case MAINLINE -> "定正线";
             case POINT -> stocks().size() == 1 ? "股道 " + stocks().getFirst().name : "轨道";
             case ROUTE -> "正线径路";
             case SIGNAL -> "信号机";
             case SERVICE -> "径路";
-            case MILEAGE -> "里程与站中心";
+            case MILEAGE -> "里程";
+            case CENTRE -> "站中心";
             case AREAS -> "测绘范围";
             case REBIND -> "重新定位";
             case CHOOSE -> "选择轨道";
@@ -976,7 +978,7 @@ final class SurveyWorkspaceLayout extends Editor {
             note(
                     stockName(row.stock())
                             + " · "
-                            + row.service().direction().title
+                            + row.service().layout()
                             + "   "
                             + Math.round(length(row.path()))
                             + " 格",
@@ -985,128 +987,140 @@ final class SurveyWorkspaceLayout extends Editor {
         }
     }
 
-    private void begin(RouteService.Direction dir, int visit) {
-        send("row" + location() + "\t" + line + "\t" + dir.token + "\t" + visit);
-    }
-
-    private void chooseStocks(int visit) {
-        if (page == Page.STOCK) inProgress.put(pass, Map.copyOf(assignments));
-        else {
-            inProgress.clear();
-            brush = RouteService.Direction.DOWN;
+    private void drawLine(SurveyDocument.Route existing) {
+        stroke = null;
+        replacing = existing == null ? null : existing.id;
+        if (existing != null) {
+            singleTrack = existing.service.singleTrack();
+            line = existing.service.line();
+            pass = existing.service.pass();
         }
-        var prior = stocks();
-        boolean retain = pass == visit && prior.size() == 1;
-        if (!retain) point = null;
-        pass = visit;
-        assignments.clear();
-        assignments.putAll(inProgress.getOrDefault(visit, Map.of()));
-        focus = null;
-        selected = retain ? prior.getFirst().id : line;
-        page(Page.STOCK);
+        if (existing == null && sheet.endpoint(point)) startAt(point);
+        focus = replacing;
+        point = null;
+        show(Page.MAINLINE);
     }
 
-    private void stockList() {
-        if (line == null) {
-            action("登记线路卡", true, () -> page(Page.LINES));
+    private void mainline() {
+        action(lineName(line), false, stroke == null ? () -> page(Page.LINES) : null);
+        if (replacing == null && stroke == null)
+            pair("− 经过次数", pass > 0 ? () -> pass-- : null, "第 " + (pass + 1) + " 次 ＋", () -> pass++);
+        if (stroke == null) return;
+        note("起端   " + end(stroke.start), TEXT);
+        if (stroke.target() != null || stroke.complete()) note("终端   " + end(stroke.target() == null ? stroke.tip() : stroke.target()), TEXT);
+        else note(stroke.blocked() ? "未到进站机，请撤销重选" : "拖向岔后钢轨", GOLD);
+        note(Math.round(length(stroke.path())) + " 格", MAIN);
+    }
+
+    boolean startLine(double x, double y) {
+        if (canvas == null || previewOld || page != Page.MAINLINE || doc.sealed || busy() || line == null)
+            return false;
+        if (stroke != null) {
+            leftFork = !canvas.near(stroke.lastFork(), x, y, 5);
+            return canvas.arrowAt(stroke, x, y) >= 0 || !canvas.hitsAt(x, y).isEmpty() || canvas.endpointAt(doc, x, y) != null;
+        }
+        var start = canvas.endpointAt(doc, x, y);
+        if (start == null) return false;
+        startAt(start);
+        return true;
+    }
+
+    private void startAt(Point start) {
+        try {
+            stroke = new SurveyLinePreview(sheet, start);
+            local = "";
+        } catch (IllegalArgumentException bad) {
+            local = bad.getMessage();
+        }
+        dirty = true;
+    }
+
+    void dragLine(double x, double y, double toX, double toY) {
+        if (stroke == null) return;
+        int steps = Math.max(1, (int) Math.ceil(Math.hypot(toX - x, toY - y) / 2));
+        for (int i = 1; i <= steps; i++) {
+            double mx = x + (toX - x) * i / steps, my = y + (toY - y) * i / steps;
+            if (leftFork && canvas.near(stroke.lastFork(), mx, my, 3)) {
+                stroke.undo();
+                leftFork = false;
+                dirty = true;
+                continue;
+            }
+            if (canvas.near(stroke.tip(), mx, my, 4)) continue;
+            if (!canvas.near(stroke.lastFork(), mx, my, 6)) leftFork = true;
+            var hits = canvas.hitsAt(mx, my);
+            if (hits.size() == 1 && stroke.drag(hits.getFirst())) {
+                leftFork = !canvas.near(stroke.lastFork(), mx, my, 6);
+                local = "";
+                dirty = true;
+            }
+        }
+    }
+
+    void endLine(double x, double y, boolean dragged) {
+        if (stroke == null) return;
+        int arrow = canvas.arrowAt(stroke, x, y);
+        if (!dragged && arrow >= 0) {
+            stroke.choose(arrow);
+            local = "";
+            rejectOpposingStroke();
+            dirty = true;
             return;
         }
-        action(lineName(line) + " · 选择线路", false, () -> page(Page.LINES));
-        pair(
-                "上一次经过",
-                pass > 0 ? () -> chooseStocks(pass - 1) : null,
-                "第 " + (pass + 1) + " 次 ＋",
-                () -> chooseStocks(pass + 1));
-        for (var dir : RouteService.Direction.values()) {
-            var id = assignments.get(dir);
-            if (id == null) continue;
-            var stock = doc.stocks.stream().filter(t -> t.id.equals(id)).findFirst().orElse(null);
-            if (stock != null) action(dir.title + "   " + stock.name, false, () -> {
-                point = stock.point;
-                brush = dir;
-                select(SurveyDirectory.Group.STOCKS, stock.id);
-                canvas.reveal(point);
-            });
+        finishAt(canvas.endpointAt(doc, x, y));
+    }
+
+    private void finishAt(Point end) {
+        try {
+            stroke.finish(end);
+            local = "";
+            rejectOpposingStroke();
+        } catch (IllegalArgumentException bad) {
+            local = bad.getMessage();
         }
-
+        dirty = true;
     }
 
-    private void wire() {
-        if (assignments.isEmpty()) return;
-        var cmd = new StringBuilder("batch\t").append(line).append('\t').append(pass);
-        // The server prefers unfinished work, otherwise it focuses the last stock picked.
-        assignments.entrySet().stream().sorted(Comparator.comparing(e -> !e.getValue().equals(selected)))
-                .forEach(e -> cmd.append('\t').append(e.getKey().token).append('\t').append(e.getValue()));
-        send(cmd.toString());
-    }
-
-    private void assign(SurveyDocument.Stock stock) {
-        if (stock.id.equals(assignments.get(brush))) assignments.remove(brush);
-        else {
-            assignments.values().removeIf(stock.id::equals);
-            assignments.put(brush, stock.id);
+    private void rejectOpposingStroke() {
+        String failure = stroke.failure(singleTrack, replacing);
+        if (failure.isEmpty()) return;
+        local = failure;
+        while (!stroke.failure(singleTrack, replacing).isEmpty()) {
+            if (stroke.undo()) continue;
+            stroke = null;
+            break;
         }
-        select(SurveyDirectory.Group.STOCKS, stock.id);
     }
 
-    private void intervalEndpoint(String endpoint) {
-        page(Page.SERVICE);
-        send(intervalCommand() + endpoint + "\t");
+    private void undoLine() {
+        if (!stroke.undo()) stroke = null;
+        local = "";
     }
 
-    private String intervalCommand() {
-        return "interval" + location() + "\t" + line + "\t" + intervalDirection.token + "\t" + pass + "\t";
+    private String serviceArgs() {
+        return "\t" + line + "\t" + (singleTrack ? "single" : "double") + "\t" + pass;
+    }
+
+    private void saveLine() {
+        if (stroke == null || !stroke.complete()) return;
+        send("mainline" + location(stroke.start) + serviceArgs() + location(stroke.tip())
+                + "\t" + (replacing == null ? "" : replacing) + "\t" + stroke.choices());
     }
 
     private void service() {
-        var tracks = stocks();
-        if (!tracks.isEmpty()) note("经过 " + tracks.getFirst().name, MAIN);
         if (line == null) {
             action("登记线路卡", true, () -> page(Page.LINES));
             return;
         }
-        action(lineName(line), false, view.current() == null ? () -> page(Page.LINES) : null);
+        if (sheet.isStation()) {
+            action("定正线", true, () -> drawLine(null));
+            return;
+        }
+        action(lineName(line), false, () -> page(Page.LINES));
         pair("− 经过次数", pass > 0 ? () -> pass-- : null, "第 " + (pass + 1) + " 次 ＋", () -> pass++);
-        if (tracks.size() == 1) {
-            for (var dir : RouteService.Direction.values()) {
-                var route =
-                        doc.routes.stream()
-                                .filter(r -> r.service.equals(new RouteService(line, dir, pass)))
-                                .findFirst();
-                boolean same =
-                        route.isPresent()
-                                && route.get().via().stream()
-                                        .anyMatch(v -> tracks.getFirst().id.equals(v.stock));
-                boolean taken = route.isPresent() && !route.get().path().isEmpty() && !same;
-                action(
-                        dir.label + (same ? " · 编辑已有径路" : taken ? " · 改经此股道" : " · 选择接线"),
-                        same,
-                        () -> begin(dir, pass));
-            }
-            note("新径路先点起端站口或岔后钢轨", MUTED);
-        } else if (!sheet.isStation()) interval();
-        else note("请先登记一条股道", GOLD);
-    }
-
-    private RouteService.Direction intervalDirection = RouteService.Direction.BOTH;
-
-    private void interval() {
         if (point == null) return;
-        String cmd = intervalCommand();
-        var service = new RouteService(line, intervalDirection, pass);
-        var route = doc.routes.stream().filter(r -> r.service.equals(service)).findFirst().orElse(null);
-        var draft = route == null ? null : route.draft;
-        boolean inner = !doc.map.boundaryAt(point);
-        pair("必经点", inner ? () -> send(cmd + "VIA\t") : null,
-                "折返点", inner ? () -> send(cmd + "TURNBACK\t") : null);
-        pair("采用径路", draft == null || draft.preview.isEmpty() ? null : () -> send(cmd + "adopt\t"),
-                "撤销预览", draft == null ? null : () -> send(cmd + "reset\t"));
-        boolean pin = route != null && (draft == null ? route.via() : draft.via).stream()
-                .anyMatch(v -> v.point != null && PaperNetwork.matches(v.point, point));
-        pair("移除经由", pin ? () -> send(cmd + "removeVia\t") : null, "恢复自动推导",
-                route != null && route.adopted != null && draft == null ? () -> send(cmd + "automatic\t") : null);
         box(field, "");
-        action("标定公里标", false, () -> send(cmd + "MILEAGE\t" + field.getValue()));
+        action("标定公里标", false, () -> send("interval" + location() + serviceArgs() + "\tMILEAGE\t" + field.getValue()));
     }
 
     private void mileage() {
@@ -1122,7 +1136,7 @@ final class SurveyWorkspaceLayout extends Editor {
         String label =
                 lineName(r.service.line())
                         + " · "
-                        + r.service.direction().title
+                        + r.title()
                         + " · 第 "
                         + (r.service.pass() + 1)
                         + " 次";
@@ -1137,22 +1151,19 @@ final class SurveyWorkspaceLayout extends Editor {
                 TEXT);
         String cmd = "mark" + location() + "\t" + r.id + "\t";
         box(field, "");
-        pair(
-                "标定里程",
-                () -> send(cmd + "MILEAGE\t" + field.getValue()),
-                "设站中心",
-                () -> send(cmd + "CENTRE\t"));
+        action("标定里程", true, () -> send(cmd + "MILEAGE\t" + field.getValue()));
         action("取基准断面", false, () -> send(cmd + "BASE\t"));
         boolean pairable = doc.base != null && !doc.base.pending && doc.routes.stream()
                 .anyMatch(source -> source.id.equals(doc.base.visit) && !source.id.equals(r.id)
                         && source.service.line().equals(r.service.line()));
         action("对应基准断面", pairable, pairable ? () -> send(cmd + "PAIR\t") : null);
 
-        for (var c : r.centres)
+        var centres = doc.centresOn(r.path());
+        for (var c : centres)
             if (!c.pending && c.point != null)
                 action("定位站中心 " + sheet.mileageText(r, c.point), false, () -> locate(r, c.point));
         for (var m : r.mileage)
-            if (!m.pending && m.point != null && r.centres.stream().noneMatch(c -> !c.pending
+            if (!m.pending && m.point != null && centres.stream().noneMatch(c -> !c.pending
                     && c.point != null && PaperNetwork.matches(c.point, m.point)))
                 action("定位 " + PaperMileage.format(m.millimetres), false, () -> locate(r, m.point));
     }
@@ -1199,7 +1210,7 @@ final class SurveyWorkspaceLayout extends Editor {
                         + old.map.gates.size() + " → " + after.map.gates.size(), TEXT);
                 for (var stock : after.stocks) if (stock.pending) note(stock.name + " · 中断", GOLD);
                 for (var r : after.routes) if (r.pending())
-                    note(lineName(r.service.line()) + " · " + r.service.direction().title + " · 待核对", GOLD);
+                    note(lineName(r.service.line()) + " · " + r.title() + " · 待核对", GOLD);
                 var replace = control("替换全部范围", false, previewOld ? null : () -> send("apply"));
                 if (!previewOld) replace.buttonStyle(s -> s.baseTexture(new ColorRectTexture(0xff903d37)));
                 row(inspector, horizontal().addChildren(
@@ -1245,7 +1256,7 @@ final class SurveyWorkspaceLayout extends Editor {
                     note(Math.round(length(stock.path)) + " 格", TEXT);
                 }
             }
-            case STOCK -> stockList();
+            case MAINLINE -> mainline();
             case STATION -> {
                 note("车站名称", MUTED);
                 box(field, doc.name);
@@ -1268,7 +1279,8 @@ final class SurveyWorkspaceLayout extends Editor {
                                 select(SurveyDirectory.Group.LINES, line);
                                 pass = 0;
                                 focus = null;
-                                page(point == null ? Page.PLAN : Page.SERVICE);
+                                if (sheet.isStation()) drawLine(null);
+                                else page(Page.SERVICE);
                             });
                 if (!doc.sealed) {
                     if (doc.lines.isEmpty()) note("背包中的正式线路卡", MUTED);
@@ -1293,7 +1305,7 @@ final class SurveyWorkspaceLayout extends Editor {
                     return;
                 }
                 note(lineName(route.service.line()), MAIN);
-                note(route.service.direction().title + "   第 " + (route.service.pass() + 1) + " 次", TEXT);
+                note(route.title() + "   第 " + (route.service.pass() + 1) + " 次", TEXT);
                 note("起端   " + routeEnd(route, true), TEXT);
                 for (var via : route.via())
                     if (via.stock != null) note("经由   " + stockName(via.stock), TEXT);
@@ -1302,17 +1314,12 @@ final class SurveyWorkspaceLayout extends Editor {
                 if (route.pending() || point == null) note("定位失效，请重新核对径路", GOLD);
                 if (!doc.sealed) {
                     if (point != null && !route.pending()) {
-                        action("编辑径路", true, () -> {
-                            if (sheet.isStation() && stocks().size() == 1)
-                                begin(route.service.direction(), route.service.pass());
-                            else page(Page.SERVICE);
-                        });
                         action("里程与站中心", false, () -> {
                             page(Page.MILEAGE);
                             locate(route, point);
                         });
                     }
-                    if (sheet.isStation()) action("重选正线股道", false, () -> chooseStocks(route.service.pass()));
+                    if (sheet.isStation()) action("重画正线", false, () -> drawLine(route));
                 }
             }
             case POINT -> {
@@ -1323,7 +1330,7 @@ final class SurveyWorkspaceLayout extends Editor {
                     note(
                             lineName(r.service.line())
                                     + " · "
-                                    + r.service.direction().title
+                                    + r.title()
                                     + "   "
                                     + sheet.mileageText(r, point),
                             TEXT);
@@ -1387,17 +1394,24 @@ final class SurveyWorkspaceLayout extends Editor {
                             "保存图纸编号",
                             true,
                             () -> send("signal\t" + gate.id() + "\t" + field.getValue()));
-                    if (!sheet.isStation() && gate.boundary())
-                        action("设置区间端点", false, () -> page(Page.SERVICE));
                 }
             }
             case REBIND -> {
                 note(repair.title(), GOLD);
-                boolean eligible = point != null && (!repair.boundary() || doc.map.boundaryAt(point));
-                action(eligible ? "采用选点" : repair.boundary() ? "选取站口或管界" : "选取轨道", eligible,
+                boolean eligible = point != null && (!repair.boundary() || sheet.endpoint(point));
+                action(eligible ? "采用选点" : repair.boundary() ? "选取进站机或站中心" : "选取轨道", eligible,
                         eligible ? () -> send("rebind" + location() + "\t" + repair.id()) : null);
             }
             case SERVICE -> service();
+            case CENTRE -> {
+                box(field, "");
+                if (point != null) {
+                    action("设站中心", true, () -> send("centre" + location() + "\t" + field.getValue()));
+                    for (var c : doc.centres)
+                        if (PaperNetwork.matches(point, c.point))
+                            action("删除站中心", false, () -> send("removeCentre\t" + c.id));
+                }
+            }
             case MILEAGE -> mileage();
             case AREAS -> {
                 note("工作图自动采集范围内的设备", MAIN);
@@ -1425,14 +1439,14 @@ final class SurveyWorkspaceLayout extends Editor {
 
     private void pick(Point at) {
         if (page == Page.CHOOSE) page(priorPage);
-        boolean fromStock = page == Page.STOCK;
+        boolean fromStock = page == Page.MAINLINE;
         boolean keepMileage = page == Page.MILEAGE;
         point = at;
         removing = false;
         focus = null;
         var row = view.current();
         var tracks = stocks();
-        if (page == Page.REBIND) return;
+        if (page == Page.REBIND || page == Page.CENTRE) return;
         if (page == Page.TRACK && row == null) {
             send("stock" + location());
             return;
@@ -1468,13 +1482,7 @@ final class SurveyWorkspaceLayout extends Editor {
         }
         else if (focus != null) select(SurveyDirectory.Group.LINES, focus);
         else selected = null;
-        if (fromStock) {
-            if (tracks.size() == 1) {
-                assign(tracks.getFirst());
-                local = "";
-            } else local = "请选择一条已登记股道";
-            return;
-        }
+        if (fromStock) return;
         page(keepMileage ? Page.MILEAGE : Page.POINT);
     }
 
@@ -1488,15 +1496,15 @@ final class SurveyWorkspaceLayout extends Editor {
                             .findFirst()
                             .orElse(null);
             if (gate != null) {
-                if (view.current() != null || page == Page.MILEAGE || page == Page.REBIND
-                        || page == Page.TRACK || page == Page.STOCK
+                if (view.current() != null || page == Page.MILEAGE || page == Page.CENTRE || page == Page.REBIND
+                        || page == Page.TRACK || page == Page.MAINLINE
                         || page == Page.SERVICE && !sheet.isStation()) pick(gate.point());
                 else showGate(gate);
                 return;
             }
         }
         // A printed track name is an object target. Mileage and in-progress wiring use exact coordinates.
-        if (view.current() == null && page != Page.MILEAGE && page != Page.REBIND) {
+        if (view.current() == null && page != Page.MILEAGE && page != Page.CENTRE && page != Page.REBIND) {
             var stock = canvas.stockAt(x, y);
             if (stock != null) {
                 pick(stock);
@@ -1505,7 +1513,7 @@ final class SurveyWorkspaceLayout extends Editor {
         }
         choices = canvas.hitsAt(x, y);
         if (choices.isEmpty()) {
-            if (busy() || page == Page.STOCK || page == Page.TRACK || page == Page.MILEAGE
+            if (busy() || page == Page.MAINLINE || page == Page.TRACK || page == Page.MILEAGE || page == Page.CENTRE
                     || page == Page.REBIND || page == Page.SERVICE) return;
             page(Page.PLAN);
             point = null;

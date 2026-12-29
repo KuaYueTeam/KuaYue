@@ -66,11 +66,13 @@ class CompilerJourneySelectionTest {
         var normal = full.journeys().getFirst();
         var reduced = full.withLibrary(full.survey().library().subList(0, 2));
         var network = LkjJourneyPlan.network(reduced, normal.id());
+        assertEquals(1, network.options().size(), "删去唯一的上行标定图后，不得把未定行别当成下行");
         var draft = new CompilerJourneySelection(reduced, normal.id(), network.options(), network.plan());
         assertFalse(draft.ready());
         draft.compare = true;
         assertEquals(Set.of(normal.upRouteId()), draft.colors().keySet());
-        assertEquals(450, network.plan().map().strokes().stream()
+        assertEquals(450, full.route(normal.upRouteId()).orElseThrow().length());
+        assertEquals(300, network.plan().map().strokes().stream()
                 .filter(s -> normal.upRouteId().equals(s.visit()))
                 .flatMap(s -> s.points().stream()).mapToDouble(p -> p.x).max().orElseThrow());
         assertEquals(2, network.plan().map().stations().size());

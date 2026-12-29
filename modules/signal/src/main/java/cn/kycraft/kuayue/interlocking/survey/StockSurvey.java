@@ -300,7 +300,7 @@ final class StockSurvey {
             focus(SurveyDraft.stock(sheet.document, point));
         } else if (tool == Tool.MAINLINE) {
             openEditor(point);
-            return report("请选择线路及本次行别");
+            return report("请选择线路并拖动定正线");
         }
         return message;
     }
@@ -417,7 +417,7 @@ final class StockSurvey {
                                     .findFirst()
                                     .orElse("")
                             + " · "
-                            + service.direction().title
+                            + service.layout()
                             + " · "
                             + s.draft.stock.name;
         }

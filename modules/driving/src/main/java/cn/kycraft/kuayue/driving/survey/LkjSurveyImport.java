@@ -61,7 +61,7 @@ public final class LkjSurveyImport {
     static List<Candidate> routes(List<Part> parts) {
         var result = new ArrayList<Candidate>();
         for (var part : parts)
-            if (part.document().stationId() != null)
+            if (part.document().stationId() != null && part.source().sign() != 0)
                 collect(parts, new ArrayList<>(List.of(part)), result);
         return List.copyOf(result);
     }
@@ -79,12 +79,13 @@ public final class LkjSurveyImport {
             String identity = chain.stream().map(p -> p.document().id() + "/" + p.source().id())
                     .collect(java.util.stream.Collectors.joining("/"));
             String via = chain.stream().filter(p -> p.document().stationId() != null)
-                    .map(p -> p.document().name() + p.source().waypoints().stream()
-                            .filter(w -> w.stockId() != null).map(w -> " " + w.name() + "道")
+                    .map(p -> p.document().name() + p.document().stocks().stream()
+                            .filter(s -> s.hasUsablePath() && SurveyRails.overlaps(p.source().path(), s.path()))
+                            .map(s -> " " + s.name() + "道")
                             .collect(java.util.stream.Collectors.joining()))
                     .collect(java.util.stream.Collectors.joining(" → "));
             result.add(new Candidate(new ImportOption(stable(identity), lineId, line,
-                    first.source().service().direction() == cn.kycraft.kuayue.interlocking.survey.RouteService.Direction.UP ? LineDirection.UP : LineDirection.DOWN,
+                    first.source().sign() < 0 ? LineDirection.UP : LineDirection.DOWN,
                     first.document().stationId(), stations.getFirst(), last.document().stationId(),
                     stations.getLast(), via + intervalDescription(chain), chain.stream().mapToDouble(p -> StationSheet.length(p.source().path())).sum()),
                     List.copyOf(chain)));
@@ -100,7 +101,9 @@ public final class LkjSurveyImport {
     }
 
     static boolean connects(Part last, Part next) {
-        return SurveySnapshots.connects(last, next);
+        // LKJ keeps separate mileage axes and switches at the common signal.
+        return last.source().service().line().equals(next.source().service().line())
+                && SurveySnapshots.connects(last, next);
     }
 
     static SurveyRails.Rail railFor(RailwaySnapshot.Area doc, SurveyRails.Leg leg) {
@@ -458,7 +461,7 @@ public final class LkjSurveyImport {
                                 routes.size() + 1,
                                 line
                                         + " · "
-                                        + source.service().direction().title
+                                        + source.title()
                                         + " #"
                                         + (source.service().pass() + 1),
                                 length,
@@ -574,7 +577,7 @@ public final class LkjSurveyImport {
             final double offset = length;
             var source = documents.stream().flatMap(d -> d.routes().stream())
                     .filter(r -> r.id().equals(route.id())).findFirst().orElseThrow();
-            spans.add(new Span(offset, offset + route.length(), source.service().direction().sign));
+            spans.add(new Span(offset, offset + route.length(), source.sign()));
             mileageBreaks(source).forEach(at -> explicitMileageBreaks.add(offset + at));
             double firstMapped = route.mileage().isEmpty() ? route.length() : route.mileage().getFirst().from();
             boolean sameLine = source.service().line().equals(previousLine);
@@ -584,7 +587,7 @@ public final class LkjSurveyImport {
                 if (boundaryCalibration != null || Math.abs(prior.to() - offset) < 1e-6) {
                     double kilometre = boundaryCalibration != null ? boundaryCalibration
                             : prior.kilometreAtFrom() + (prior.to() - prior.from()) * prior.sign() / 1000;
-                    mileage.add(new Mileage(offset, offset + firstMapped, kilometre, source.service().direction().sign));
+                    mileage.add(new Mileage(offset, offset + firstMapped, kilometre, source.sign()));
                 }
             }
             route.mileage()

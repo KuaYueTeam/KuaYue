@@ -90,11 +90,12 @@ class RailAddressTest {
                 new SurveyDocument.Route(
                         new RouteService(
                                 line,
-                                up ? RouteService.Direction.UP : RouteService.Direction.DOWN,
+                                false,
                                 0));
+        route.projectedSign = up ? -1 : 1;
         var localLabel = new SurveyDocument.Located();
         localLabel.name = UUID.randomUUID().toString();
-        route.centres.add(localLabel);
+        sheet.document.centres.add(localLabel);
         return new PaperNetwork.Visit(sheet, route);
     }
 }

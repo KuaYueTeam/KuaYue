@@ -133,19 +133,11 @@ record StockPreview(
             paths.add(
                     new Path(
                             route.id,
-                            line + " · " + route.service.direction().title,
+                            line + " · " + route.title(),
                             active ? Role.ACTIVE : Role.MAINLINE,
                             active ? draftPath : route.path()));
             for (var mark : route.mileage) {
-                if (mark.pending
-                        || mark.point == null
-                        || route.centres.stream()
-                                .anyMatch(
-                                        c ->
-                                                !c.pending
-                                                        && c.point != null
-                                                        && c.point.key().equals(mark.point.key())))
-                    continue;
+                if (mark.pending || mark.point == null) continue;
                 markers.putIfAbsent(
                         mark.id,
                         new Marker(
@@ -156,36 +148,11 @@ record StockPreview(
                                 PaperMileage.format(mark.millimetres),
                                 Role.MAINLINE));
             }
-            for (var centre : route.centres) {
-                if (centre.pending || centre.point == null) continue;
-                markers.putIfAbsent(
-                        centre.id,
-                        new Marker(
-                                centre.id,
-                                MarkerKind.STATION,
-                                centre.point,
-                                map.tangent(centre.point),
-                                document.name
-                                        + "站中心"
-                                        + route.mileage.stream()
-                                                .filter(
-                                                        m ->
-                                                                !m.pending
-                                                                        && m.point != null
-                                                                        && m.point
-                                                                                .key()
-                                                                                .equals(
-                                                                                        centre.point
-                                                                                                .key()))
-                                                .map(
-                                                        m ->
-                                                                " · "
-                                                                        + PaperMileage.format(
-                                                                                m.millimetres))
-                                                .findFirst()
-                                                .orElse(""),
-                                Role.MAINLINE));
-            }
+        }
+        for (var centre : document.centres) {
+            if (centre.pending || centre.point == null) continue;
+            markers.putIfAbsent(centre.id, new Marker(centre.id, MarkerKind.STATION, centre.point,
+                    map.tangent(centre.point), document.name + centre.name, Role.MAINLINE));
         }
         if (editing
                 && activeTrack == null

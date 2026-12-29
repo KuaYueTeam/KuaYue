@@ -47,7 +47,7 @@ final class StockPreviewTransport {
                 row.putUUID("Track", draft.stock.id);
                 if (draft.mainline) {
                     row.putUUID("Line", draft.route.service.line());
-                    row.putString("Dir", draft.route.service.direction().token);
+                    row.putBoolean("SingleTrack", draft.route.service.singleTrack());
                     row.putInt("Pass", draft.route.service.pass());
                 }
                 row.putString("Start", draft.end(true));
@@ -75,7 +75,7 @@ final class StockPreviewTransport {
                     tag.hasUUID("Line")
                             ? new RouteService(
                                     tag.getUUID("Line"),
-                                    RouteService.Direction.parse(tag.getString("Dir")),
+                                    tag.getBoolean("SingleTrack"),
                                     tag.getInt("Pass"))
                             : null;
             var path =

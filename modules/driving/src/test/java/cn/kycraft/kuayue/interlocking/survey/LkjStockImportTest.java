@@ -17,6 +17,10 @@ class LkjStockImportTest {
     }
 
     private static List<SurveyDocument> papers(double sideLength, int count) {
+        return papers(sideLength, count, false);
+    }
+
+    static List<SurveyDocument> papers(double sideLength, int count, boolean separate) {
         UUID line = UUID.randomUUID();
         var result = new ArrayList<SurveyDocument>();
         for (int n = 0; n < count; n++) {
@@ -46,18 +50,42 @@ class LkjStockImportTest {
                 turns.add(tail.edge()+"->"+stockRail.edge()+"-");
                 turns.add(stockRail.edge()+"->"+approach.edge()+"-");
             }
-            d.map = new SurveyRails(List.of(approach, main, side, tail), gates, turns);
-            for (var dir : List.of(RouteService.Direction.DOWN, RouteService.Direction.UP)) {
-                boolean up = dir == RouteService.Direction.UP;
-                var r = new Route(new RouteService(line, dir, 0)); r.adopted = new RoutePlan();
-                r.adopted.path = up ? List.of(new Leg(tail.edge(),20,0),new Leg(main.edge(),100,0),new Leg(approach.edge(),40,20))
-                        : List.of(new Leg(approach.edge(),20,40),new Leg(main.edge(),0,100),new Leg(tail.edge(),0,20));
-                r.adopted.start = new Waypoint(up ? tail.point(20) : approach.point(20));
-                r.adopted.end = new Waypoint(up ? approach.point(20) : tail.point(20));
-                r.centres.add(new Located(main.point(50)));
-                var mark = new MileageMark(); mark.point = r.startPoint(); mark.millimetres = up ? 20_000_000 : 10_000_000; r.mileage.add(mark);
-                d.routes.add(r);
+            var rails = new ArrayList<>(List.of(approach, main, side, tail));
+            var r = new Route(new RouteService(line, !separate, 0));
+            r.adopted = new RoutePlan();
+            r.adopted.path = List.of(new Leg(approach.edge(), 20, 40),
+                    new Leg(main.edge(), 0, 100), new Leg(tail.edge(), 0, 20));
+            r.adopted.start = new Waypoint(approach.point(20));
+            r.adopted.end = new Waypoint(tail.point(20));
+            d.centres.add(new Located(main.point(50)));
+            r.mileage.add(SurveyFixtures.mark(r.startPoint(), 10_000_000L + n * 140_000L));
+            r.mileage.add(SurveyFixtures.mark(r.endPoint(), 10_140_000L + n * 140_000L));
+            d.routes.add(r);
+            if (separate) {
+                var west = new Rail("up" + n, "w" + n, approach.b(), 20, 40, approach.shape());
+                var east = new Rail("up" + (n + 1), tail.a(), "e" + n, 0, 20, tail.shape());
+                rails.addAll(List.of(west, east));
+                gates.add(gate(west, 5, true, SignalKind.BLOCK, "B"));
+                gates.add(gate(west, 10, true, SignalKind.ENTRY, "XF"));
+                gates.add(gate(east, 15, false, SignalKind.BLOCK, "SA"));
+                gates.add(gate(east, 10, false, SignalKind.ENTRY, "S"));
+                for (var stock : List.of(main, side)) {
+                    turns.add(west.edge() + "+>" + stock.edge() + "+");
+                    turns.add(stock.edge() + "+>" + east.edge() + "+");
+                    turns.add(east.edge() + "->" + stock.edge() + "-");
+                    turns.add(stock.edge() + "->" + west.edge() + "-");
+                }
+                var up = new Route(r.service);
+                up.adopted = new RoutePlan();
+                up.adopted.start = new Waypoint(east.point(20));
+                up.adopted.end = new Waypoint(west.point(20));
+                up.adopted.path = List.of(new Leg(east.edge(), 20, 0),
+                        new Leg(side.edge(), sideLength, 0), new Leg(west.edge(), 40, 20));
+                up.mileage.add(SurveyFixtures.mark(up.startPoint(), 20_000_000L + n * 120_000L));
+                up.mileage.add(SurveyFixtures.mark(up.endPoint(), 19_880_000L + n * 120_000L));
+                d.routes.add(up);
             }
+            d.map = new SurveyRails(rails, gates, turns);
             result.add(d);
         }
         return result;
@@ -106,7 +134,11 @@ class LkjStockImportTest {
         var d = docs.getFirst();
         var rails = d.map.rails;
         var cuts = List.of(rails.getFirst().point(20), rails.getLast().point(20));
-        var now = new SurveyRails(rails, d.map.gates, List.of(), d.map.turns, Map.of(), cuts);
+        var entries = new ArrayList<>(d.map.gates);
+        entries.removeIf(Gate::entry);
+        entries.add(new Gate(cuts.getFirst(), true, SignalKind.ENTRY, UUID.randomUUID(), "X0"));
+        entries.add(new Gate(cuts.getLast(), false, SignalKind.ENTRY, UUID.randomUUID(), "S0"));
+        var now = new SurveyRails(rails, entries, List.of(), d.map.turns, Map.of(), List.of());
         var before = new ArrayList<>(rails);
         var oldSide = new Rail("s0", "fork0", "merge0", 0, 180,
                 List.of(new Vec3(20, 0, 0), new Vec3(70, 0, 8), new Vec3(120, 0, 0)));

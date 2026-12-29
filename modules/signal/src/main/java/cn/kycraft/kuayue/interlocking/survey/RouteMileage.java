@@ -6,11 +6,7 @@ import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/**
- * Single source of truth for globally fixed mileage orientation (increasing = DOWN/+1,
- * decreasing = UP/-1), automatic route orientation, cross-sheet propagation for single-track
- * (BOTH) routes, and deterministic projection of oriented BOTH routes into DOWN/UP logical views.
- */
+/** Resolve mileage along the drawn path. Only read-only single-track views need a return path. */
 public final class RouteMileage {
     private RouteMileage() {}
 
@@ -19,7 +15,7 @@ public final class RouteMileage {
     public static final String CONFLICT_SAME_POS = "同一位置存在冲突的公里标";
     public static final String CONFLICT_DUPLICATE_KM = "不同位置存在相同的公里标，无法确定上下行方向";
     public static final String CONFLICT_NON_MONOTONIC = "公里标非单调变化，无法确定上下行方向";
-    public static final String CONFLICT_NEIGHBOR = "相邻图幅的公里标方向冲突，无法确定单线上下行方向";
+    public static final String CONFLICT_NEIGHBOR = "相邻图幅的公里标方向冲突，无法确定上下行方向";
 
     public enum Orientation {
         UNKNOWN,
@@ -28,7 +24,7 @@ public final class RouteMileage {
         CONFLICT
     }
 
-    public record Result(Orientation orientation, List<Leg> path, boolean reversed, String problem) {
+    public record Result(Orientation orientation, List<Leg> path, String problem) {
         public Result {
             path = path == null ? List.of() : List.copyOf(path);
             problem = problem == null ? "" : problem;
@@ -60,139 +56,107 @@ public final class RouteMileage {
         public Result result(SurveyDocument doc, Route route) {
             return results.getOrDefault(
                     new RouteKey(doc.id, route.id),
-                    new Result(Orientation.UNKNOWN, List.of(), false, ""));
+                    new Result(Orientation.UNKNOWN, List.of(), ""));
         }
 
         public Result result(UUID sheetId, UUID routeId) {
             return results.getOrDefault(
                     new RouteKey(sheetId, routeId),
-                    new Result(Orientation.UNKNOWN, List.of(), false, ""));
+                    new Result(Orientation.UNKNOWN, List.of(), ""));
         }
     }
 
-    public static Orientation desired(RouteService.Direction direction) {
-        return direction == RouteService.Direction.UP
-                ? Orientation.DECREASING
-                : Orientation.INCREASING;
+    public static String title(int sign) {
+        return sign > 0 ? "下行" : sign < 0 ? "上行" : "行别待定";
     }
 
-    public static UUID derivedId(UUID routeId, RouteService.Direction direction) {
-        if (direction == RouteService.Direction.BOTH)
-            throw new IllegalArgumentException("Derived route direction must be DOWN or UP");
-        return UUID.nameUUIDFromBytes(
-                (routeId + "/" + direction.name()).getBytes(StandardCharsets.UTF_8));
+    public static UUID derivedId(UUID routeId, int sign) {
+        if (Math.abs(sign) != 1) throw new IllegalArgumentException("未确定公里标方向");
+        return UUID.nameUUIDFromBytes((routeId + "/" + sign).getBytes(StandardCharsets.UTF_8));
     }
 
     /** Measure mileage monotonicity strictly along the supplied directed path. */
     public static Result measure(List<Leg> path, List<MileageMark> marks) {
         if (path == null || path.isEmpty() || marks == null || marks.isEmpty())
-            return new Result(Orientation.UNKNOWN, path == null ? List.of() : path, false, "");
+            return new Result(Orientation.UNKNOWN, path == null ? List.of() : path, "");
         var axis = PaperMileage.Axis.of(path);
-        record Sample(double pos, long mm) {}
+        record Sample(double pos, long mm, Long after) {}
         var raw = new ArrayList<Sample>();
         for (var mark : marks) {
             if (mark.pending || mark.point == null) continue;
             var at = offsets(path, mark.point);
-            if (at.size() != 1) continue;
-            raw.add(new Sample(axis.position(at.getFirst()), mark.millimetres));
+            if (at.isEmpty()) continue;
+            double position = axis.position(at.getFirst());
+            if (at.stream().anyMatch(d -> Math.abs(axis.position(d) - position) > EPS)) continue;
+            raw.add(new Sample(position, mark.millimetres, mark.after));
         }
-        if (raw.isEmpty()) return new Result(Orientation.UNKNOWN, path, false, "");
+        if (raw.isEmpty()) return new Result(Orientation.UNKNOWN, path, "");
         raw.sort(Comparator.comparingDouble(Sample::pos));
         var samples = new ArrayList<Sample>();
         for (var sample : raw) {
             if (!samples.isEmpty() && Math.abs(sample.pos - samples.getLast().pos) <= EPS) {
-                if (sample.mm != samples.getLast().mm)
-                    return new Result(Orientation.CONFLICT, path, false, CONFLICT_SAME_POS);
+                if (sample.mm != samples.getLast().mm || !Objects.equals(sample.after, samples.getLast().after))
+                    return new Result(Orientation.CONFLICT, path, CONFLICT_SAME_POS);
                 continue;
             }
             samples.add(sample);
         }
-        if (samples.size() < 2) return new Result(Orientation.UNKNOWN, path, false, "");
+        if (samples.size() < 2) return new Result(Orientation.UNKNOWN, path, "");
         int trend = 0;
         for (int i = 1; i < samples.size(); i++) {
-            int step = Long.compare(samples.get(i).mm, samples.get(i - 1).mm);
+            var previous = samples.get(i - 1);
+            // Never compare the size or sign of a jump itself with the running gradient.
+            int step = Long.compare(samples.get(i).mm, previous.after == null ? previous.mm : previous.after);
             if (step == 0)
-                return new Result(Orientation.CONFLICT, path, false, CONFLICT_DUPLICATE_KM);
+                return new Result(Orientation.CONFLICT, path, CONFLICT_DUPLICATE_KM);
             if (trend == 0) trend = step;
             else if (step != trend)
-                return new Result(Orientation.CONFLICT, path, false, CONFLICT_NON_MONOTONIC);
+                return new Result(Orientation.CONFLICT, path, CONFLICT_NON_MONOTONIC);
         }
         return new Result(
-                trend > 0 ? Orientation.INCREASING : Orientation.DECREASING, path, false, "");
+                trend > 0 ? Orientation.INCREASING : Orientation.DECREASING, path, "");
     }
 
-    /** Orient an adopted route in place to match the globally fixed mileage convention. */
-    public static Result orient(Route route) {
-        return orient(route, null);
-    }
-
-    /**
-     * Orient a route in place. Adopted routes reverse start/end/via/path when marks run opposite
-     * to the canonical direction; annotation-only interval routes resolve a unique boundary-free
-     * path and flip {@code route.section} when present.
-     */
-    public static Result orient(Route route, SurveyRails map) {
+    public static Result resolve(Route route, SurveyRails map) {
         if (route == null || route.editing() || route.pending())
-            return new Result(Orientation.UNKNOWN, List.of(), false, "");
-        if (route.adopted != null) {
-            if (route.adopted.path.isEmpty())
-                return new Result(Orientation.UNKNOWN, List.of(), false, "");
-            var measured = measure(route.adopted.path, route.mileage);
-            if (!measured.oriented()) return measured;
-            var target = desired(route.service.direction());
-            if (measured.orientation() == target) return measured;
-            reverseInPlace(route);
-            return new Result(target, route.adopted.path, true, "");
-        }
-        if (map == null) return new Result(Orientation.UNKNOWN, List.of(), false, "");
+            return new Result(Orientation.UNKNOWN, List.of(), "");
+        if (route.adopted != null) return measure(route.adopted.path, route.mileage);
+        if (map == null) return new Result(Orientation.UNKNOWN, List.of(), "");
         var found = resolveAnnotation(map, route);
-        if (found.conflict()) return found;
-        var path = found.path();
-        if (path.isEmpty()) return new Result(Orientation.UNKNOWN, List.of(), false, "");
-        var measured = measure(path, route.mileage);
-        if (!measured.oriented()) return new Result(measured.orientation(), path, false, measured.problem());
-        var target = desired(route.service.direction());
-        if (measured.orientation() == target) return new Result(target, path, false, "");
-        var reversed = SurveyRails.reverse(path);
-        if (route.section != null && !route.section.pending())
-            route.section = new RouteSection(route.section.end(), route.section.start(), false);
-        return new Result(target, reversed, true, "");
+        return found.conflict() ? found : measure(found.path(), route.mileage);
     }
 
     private static Result resolveAnnotation(SurveyRails map, Route route) {
         if (route.section != null) {
             if (route.section.pending())
-                return new Result(Orientation.UNKNOWN, List.of(), false, "");
+                return new Result(Orientation.UNKNOWN, List.of(), "");
             var path = uniquePath(map, route.section.start(), route.section.end());
-            return new Result(Orientation.UNKNOWN, path, false, "");
+            return new Result(Orientation.UNKNOWN, path, "");
         }
         var byKey = new LinkedHashMap<String, MileageMark>();
         for (var mark : route.mileage) {
             if (mark.pending || mark.point == null) continue;
             var prior = byKey.putIfAbsent(mark.point.key(), mark);
-            if (prior != null && prior.millimetres != mark.millimetres)
-                return new Result(Orientation.CONFLICT, List.of(), false, CONFLICT_SAME_POS);
+            if (prior != null && (prior.millimetres != mark.millimetres || !Objects.equals(prior.after, mark.after)))
+                return new Result(Orientation.CONFLICT, List.of(), CONFLICT_SAME_POS);
         }
-        if (byKey.size() < 2) return new Result(Orientation.UNKNOWN, List.of(), false, "");
+        if (byKey.size() < 2) return new Result(Orientation.UNKNOWN, List.of(), "");
         var marks =
                 byKey.values().stream()
                         .sorted(Comparator.comparingLong(MileageMark::millimetres))
                         .toList();
-        for (int i = 1; i < marks.size(); i++)
-            if (marks.get(i).millimetres == marks.get(i - 1).millimetres)
-                return new Result(Orientation.CONFLICT, List.of(), false, CONFLICT_DUPLICATE_KM);
         // Fast path: extreme mileage marks span the unique boundary-free track.
         var span = uniquePath(map, marks.getFirst().point, marks.getLast().point);
         if (!span.isEmpty() && coversAll(span, marks))
-            return new Result(Orientation.UNKNOWN, span, false, "");
+            return new Result(Orientation.UNKNOWN, span, "");
         // Non-monotonic case: check whether any pair spans all marks along one unique simple path.
         for (int i = 0; i < marks.size(); i++)
             for (int j = i + 1; j < marks.size(); j++) {
                 var candidate = uniquePath(map, marks.get(i).point, marks.get(j).point);
                 if (!candidate.isEmpty() && coversAll(candidate, marks))
-                    return new Result(Orientation.UNKNOWN, candidate, false, "");
+                    return new Result(Orientation.UNKNOWN, candidate, "");
             }
-        return new Result(Orientation.UNKNOWN, List.of(), false, "");
+        return new Result(Orientation.UNKNOWN, List.of(), "");
     }
 
     private static boolean coversAll(List<Leg> path, List<MileageMark> marks) {
@@ -200,7 +164,7 @@ public final class RouteMileage {
         return true;
     }
 
-    private static List<Leg> uniquePath(SurveyRails map, Point start, Point end) {
+    static List<Leg> uniquePath(SurveyRails map, Point start, Point end) {
         var paths = map.paths(start, end, first -> true, last -> true);
         if (paths.size() != 1) return List.of();
         var path = paths.getFirst();
@@ -212,6 +176,13 @@ public final class RouteMileage {
 
     /** Reverse a route's adopted geometry and section endpoints in place, preserving all marks. */
     public static void reverseInPlace(Route route) {
+        for (var m : route.mileage) {
+            if (m.after == null) continue;
+            long before = m.millimetres;
+            m.millimetres = m.after;
+            m.after = before;
+        }
+        route.projectedSign = -route.projectedSign;
         if (route.adopted != null) {
             var plan = route.adopted;
             var start = plan.start;
@@ -224,32 +195,29 @@ public final class RouteMileage {
             route.section = new RouteSection(route.section.end(), route.section.start(), false);
     }
 
-    /** Copy documents, orient every route locally, and propagate orientation to unoriented BOTH routes. */
+    /** Copy documents, orient every route locally, and propagate orientation to connected routes. */
     public static Oriented orientAll(List<SurveyDocument> source) {
         var docs = source.stream().map(SurveyDocument::copy).toList();
         var results = new LinkedHashMap<RouteKey, Result>();
         record Entry(SurveyDocument doc, Route route, RouteKey key) {}
         var entries = new ArrayList<Entry>();
-        var byKey = new HashMap<RouteKey, Entry>();
 
         for (var doc : docs) {
             for (var route : doc.routes) {
                 var key = new RouteKey(doc.id, route.id);
-                var result = orient(route, doc.map);
+                var result = resolve(route, doc.map);
                 results.put(key, result);
                 var entry = new Entry(doc, route, key);
                 entries.add(entry);
-                byKey.put(key, entry);
             }
         }
 
-        // Propagate orientation strictly among BOTH routes on the same dimension and line.
+        // Propagate gradients through physical continuations without modifying the drawings.
         boolean changed = true;
         while (changed) {
             changed = false;
             var claims = new ArrayList<Claim>();
             for (var a : entries) {
-                if (a.route.service.direction() != RouteService.Direction.BOTH) continue;
                 var resA = results.get(a.key);
                 if (!resA.oriented() || resA.path().isEmpty()) continue;
                 var pathA = resA.path();
@@ -260,7 +228,7 @@ public final class RouteMileage {
 
                 // Direct boundary contact and physical overlap on same dimension & line.
                 for (var b : entries) {
-                    if (b == a || !a.route.service.equals(b.route.service)
+                    if (b == a || !samePass(a.route, a.doc, b.route, b.doc)
                             || !a.doc.dimension.equals(b.doc.dimension)) continue;
                     var resB = results.get(b.key);
                     if (resB.conflict() || resB.path().isEmpty()) continue;
@@ -294,34 +262,33 @@ public final class RouteMileage {
             // The absolute mileage can jump at a boundary. Only a reversal is contradictory.
             var conflicts = new HashSet<RouteKey>();
             for (var claim : claims) {
-                if (claim.flip && results.get(claim.target).oriented()) {
+                var from = results.get(claim.source);
+                var to = results.get(claim.target);
+                if (to.oriented() && (from.sign() != to.sign()) != claim.flip) {
                     conflicts.add(claim.source);
                     conflicts.add(claim.target);
                 }
             }
             for (var key : conflicts) {
                 var prev = results.get(key);
-                results.put(key, new Result(Orientation.CONFLICT, prev.path(), prev.reversed(), CONFLICT_NEIGHBOR));
+                results.put(key, new Result(Orientation.CONFLICT, prev.path(), CONFLICT_NEIGHBOR));
             }
             var suggestions = new HashMap<RouteKey, Set<Boolean>>();
             for (var claim : claims) {
                 var target = results.get(claim.target);
                 if (!conflicts.contains(claim.source) && !target.oriented() && !target.conflict())
-                    suggestions.computeIfAbsent(claim.target, k -> new HashSet<>()).add(claim.flip);
+                    suggestions.computeIfAbsent(claim.target, k -> new HashSet<>()).add(claim.flip ^ (results.get(claim.source).sign() < 0));
             }
             for (var entry : suggestions.entrySet()) {
                 var key = entry.getKey();
                 var set = entry.getValue();
-                var target = byKey.get(key);
                 var prev = results.get(key);
                 if (set.size() > 1) {
-                    results.put(key, new Result(Orientation.CONFLICT, prev.path(), false, CONFLICT_NEIGHBOR));
+                    results.put(key, new Result(Orientation.CONFLICT, prev.path(), CONFLICT_NEIGHBOR));
                     changed = true;
                 } else if (set.size() == 1) {
-                    boolean flip = set.iterator().next();
-                    var path = flip ? SurveyRails.reverse(prev.path()) : prev.path();
-                    if (flip) reverseInPlace(target.route);
-                    results.put(key, new Result(Orientation.INCREASING, path, flip, ""));
+                    var trend = set.iterator().next() ? Orientation.DECREASING : Orientation.INCREASING;
+                    results.put(key, new Result(trend, prev.path(), ""));
                     changed = true;
                 }
             }
@@ -331,19 +298,21 @@ public final class RouteMileage {
         for (var entry : entries) {
             var res = results.get(entry.key);
             if (res.conflict()) problems.put(entry.route.id, res.problem());
-            else if (entry.route.service.direction() == RouteService.Direction.BOTH
+            else if (entry.route.service.singleTrack()
                     && !res.oriented()
                     && !entry.route.editing()
                     && !entry.route.pending()
                     && !(isAutoIntervalAnnotation(entry.doc, entry.route, res)
-                            && connectedToOrientedBoth(
+                            && connectedToCalibratedTrack(
                                     docs, results, entry.doc, entry.route)))
                 problems.put(entry.route.id, MISSING_BOTH_MARKS);
         }
+        for (var doc : docs)
+            problems.putAll(SurveyMainlines.conflicts(doc, r -> results.get(new RouteKey(doc.id, r.id)).sign()));
         return new Oriented(List.copyOf(docs), Map.copyOf(results), Map.copyOf(problems));
     }
 
-    private static boolean connectedToOrientedBoth(
+    private static boolean connectedToCalibratedTrack(
             List<SurveyDocument> docs,
             Map<RouteKey, Result> results,
             SurveyDocument targetDoc,
@@ -354,7 +323,7 @@ public final class RouteMileage {
         for (var doc : docs) {
             if (!doc.dimension.equals(targetDoc.dimension) || doc.map == null) continue;
             for (var route : doc.routes) {
-                if (route.service.direction() != RouteService.Direction.BOTH
+                if (!route.service.singleTrack()
                         || !route.service.line().equals(line)) continue;
                 var res = results.get(new RouteKey(doc.id, route.id));
                 if (res == null || !res.oriented() || res.path().isEmpty()) continue;
@@ -413,6 +382,14 @@ public final class RouteMileage {
             }
         }
         return false;
+    }
+
+    private static boolean samePass(Route a, SurveyDocument from, Route b, SurveyDocument to) {
+        if (a.service.equals(b.service)) return true;
+        if (!a.service.line().equals(b.service.line()) || a.service.singleTrack() != b.service.singleTrack())
+            return false;
+        return a.declarations.stream().anyMatch(d -> d.station.equals(to.station) && d.remotePass == b.service.pass())
+                || b.declarations.stream().anyMatch(d -> d.station.equals(from.station) && d.remotePass == a.service.pass());
     }
 
     private record Claim(RouteKey source, RouteKey target, boolean flip) {}
@@ -479,7 +456,7 @@ public final class RouteMileage {
                     for (var targetDoc : docs) {
                         if (!targetDoc.dimension.equals(originDoc.dimension)) continue;
                         for (var route : targetDoc.routes) {
-                            if (!route.service.equals(originRoute.service)) continue;
+                            if (!samePass(originRoute, originDoc, route, targetDoc)) continue;
                             var key = new RouteKey(targetDoc.id, route.id);
                             if (origin.equals(key)) continue;
                             var res = results.get(key);
@@ -516,7 +493,7 @@ public final class RouteMileage {
         }
     }
 
-    private static int overlapHeading(List<Leg> a, List<Leg> b) {
+    static int overlapHeading(List<Leg> a, List<Leg> b) {
         int seen = 0;
         for (var la : a)
             for (var lb : b) {
@@ -547,61 +524,35 @@ public final class RouteMileage {
         return projectDirected(oriented.documents().getFirst(), oriented);
     }
 
-    /**
-     * Expand oriented BOTH routes into deterministic DOWN (canonical, +1) and UP (reversed, -1)
-     * routes. Unoriented or conflicting BOTH routes are omitted so downstream never guesses, while
-     * non-conflicting unsectioned interval mileage annotations are retained for attachment once the
-     * interval's physical path and direction are resolved from oriented stations. All output routes
-     * have references targeting projected BOTH routes rewritten to the matching derived ID.
-     */
+    /** Preserve a double-track drawing as drawn. A single track supplies both directed paths. */
     public static SurveyDocument projectDirected(SurveyDocument source, Oriented oriented) {
         var out = source.copy();
-        var projectedBothIds = new HashSet<UUID>();
+        var split = new HashSet<UUID>();
         for (var r : source.routes) {
-            if (r.service.direction() != RouteService.Direction.BOTH) continue;
-            if (canProjectBoth(source, r, oriented.result(source, r))) projectedBothIds.add(r.id);
+            if (!r.service.singleTrack() || r.projectedSign != 0) continue;
+            var result = oriented.result(source, r);
+            if (result.oriented() || isAutoIntervalAnnotation(source, r, result)) split.add(r.id);
         }
         out.routes.clear();
-        for (var route : source.routes) {
-            if (route.service.direction() != RouteService.Direction.BOTH) {
-                var copy = route.copy();
-                remapReferences(copy, projectedBothIds, copy.service.direction());
+        for (var r : source.routes) {
+            var measured = oriented.result(source, r);
+            if (r.projectedSign != 0 || !r.service.singleTrack()) {
+                var copy = r.copy();
+                if (copy.projectedSign == 0) copy.projectedSign = measured.sign();
+                remapReferences(copy, split);
                 out.routes.add(copy);
-                continue;
+            } else if (split.contains(r.id)) {
+                for (int sign : List.of(1, -1)) {
+                    var copy = r.copy();
+                    copy.id = derivedId(r.id, sign);
+                    if (measured.sign() == -sign) reverseInPlace(copy);
+                    copy.projectedSign = sign;
+                    remapReferences(copy, split);
+                    out.routes.add(copy);
+                }
             }
-            var res = oriented.result(source, route);
-            if (!projectedBothIds.contains(route.id)) continue;
-
-            var down = route.copy();
-            down.id = derivedId(route.id, RouteService.Direction.DOWN);
-            down.service =
-                    new RouteService(
-                            route.service.line(), RouteService.Direction.DOWN, route.service.pass());
-            if (down.adopted != null && res.orientation() == Orientation.DECREASING)
-                reverseInPlace(down);
-            remapReferences(down, projectedBothIds, RouteService.Direction.DOWN);
-            out.routes.add(down);
-
-            var up = route.copy();
-            up.id = derivedId(route.id, RouteService.Direction.UP);
-            up.service =
-                    new RouteService(
-                            route.service.line(), RouteService.Direction.UP, route.service.pass());
-            if (up.adopted != null && res.orientation() == Orientation.INCREASING)
-                reverseInPlace(up);
-            else if (up.adopted == null && up.section != null && !up.section.pending()
-                    && res.orientation() == Orientation.INCREASING)
-                up.section = new RouteSection(up.section.end(), up.section.start(), false);
-            remapReferences(up, projectedBothIds, RouteService.Direction.UP);
-            out.routes.add(up);
         }
         return out;
-    }
-
-    private static boolean canProjectBoth(SurveyDocument source, Route route, Result res) {
-        if (res.conflict()) return false;
-        if (res.oriented() && !res.path().isEmpty()) return true;
-        return isAutoIntervalAnnotation(source, route, res);
     }
 
     private static boolean isAutoIntervalAnnotation(SurveyDocument source, Route route, Result res) {
@@ -614,10 +565,10 @@ public final class RouteMileage {
                 && route.mileage.stream().anyMatch(m -> !m.pending && m.point != null);
     }
 
-    private static void remapReferences(
-            Route route, Set<UUID> bothIds, RouteService.Direction direction) {
+    private static void remapReferences(Route route, Set<UUID> split) {
+        if (route.sign() == 0) return;
         for (var ref : route.references)
-            if (ref.source != null && ref.source.visit != null && bothIds.contains(ref.source.visit))
-                ref.source.visit = derivedId(ref.source.visit, direction);
+            if (ref.source != null && ref.source.visit != null && split.contains(ref.source.visit))
+                ref.source.visit = derivedId(ref.source.visit, route.sign());
     }
 }

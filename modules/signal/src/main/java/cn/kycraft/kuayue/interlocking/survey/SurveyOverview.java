@@ -31,7 +31,7 @@ public record SurveyOverview(List<Station> stations, List<Stroke> strokes) {
             for (var rail : doc.map.rails) strokes.add(new Stroke(doc.station, null, rail.shape()));
             if (doc.station == null) continue;
             var rail = doc.map.rails.getFirst();
-            Vec3 point = doc.routes.stream().flatMap(r -> r.centres().stream())
+            Vec3 point = doc.centres.stream()
                     .filter(c -> !c.pending() && c.point() != null).map(c -> c.point().xyz())
                     .findFirst().orElseGet(() -> doc.seed != null ? doc.seed.xyz() : rail.xyz((rail.lo() + rail.hi()) / 2));
             stations.putIfAbsent(doc.station, new Station(doc.station, doc.name, point));

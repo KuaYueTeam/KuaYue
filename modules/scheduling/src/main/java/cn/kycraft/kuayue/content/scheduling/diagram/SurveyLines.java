@@ -16,7 +16,7 @@ public final class SurveyLines {
 
     private record Path(List<Part> parts, List<Part> stations, List<Double> sections) {
         boolean up() {
-            return stations.getFirst().source().service().direction() == RouteService.Direction.UP;
+            return stations.getFirst().source().sign() < 0;
         }
 
         UUID line() {
@@ -45,11 +45,17 @@ public final class SurveyLines {
             for (var q : parts) {
                 if (p == q || !SurveySnapshots.connects(p, q)) continue;
                 next.computeIfAbsent(p.source().id(), k -> new ArrayList<>()).add(q);
-                incoming.add(q.source().id());
+                if (p.source().service().line().equals(q.source().service().line()))
+                    incoming.add(q.source().id());
             }
         for (var p : parts)
-            if (p.document().stationId() != null && !incoming.contains(p.source().id()))
+            if (p.document().stationId() != null && !incoming.contains(p.source().id())) {
+                if (p.source().sign() == 0) {
+                    errors.add(p.document().name() + " 缺少公里标，无法确定行别");
+                    continue;
+                }
                 walk(next, new ArrayList<>(List.of(p)), paths, errors);
+            }
         var lines = new ArrayList<Line>();
         // Compare the complete path, including any interval-only sheets. Matching station lists,
         // track names and equal lengths alone do not identify the same stretch of rail.
@@ -58,7 +64,7 @@ public final class SurveyLines {
             if (down.up()) continue;
             boolean shared = false;
             for (var up : paths) {
-                if (!up.up() || paired.contains(up) || !down.line().equals(up.line())) continue;
+                if (!up.up() || paired.contains(up) || !down.line().equals(up.parts().getLast().source().service().line())) continue;
                 if (SurveySnapshots.sameLineReversed(down.parts(), up.parts())) {
                     paired.add(up);
                     shared = true;
@@ -80,7 +86,8 @@ public final class SurveyLines {
         check(chain.size() <= 512 && paths.size() < 128, "径路过长或分支过多，请缩小图册范围");
         var last = chain.getLast();
         var choices = next.getOrDefault(last.source().id(), List.of());
-        if (choices.isEmpty() && chain.size() > 1 && last.document().stationId() != null) {
+        if (chain.size() > 1 && last.document().stationId() != null
+                && choices.stream().noneMatch(p -> p.source().service().line().equals(last.source().service().line()))) {
             try {
                 paths.add(measure(chain));
             } catch (IllegalArgumentException e) {
@@ -99,6 +106,7 @@ public final class SurveyLines {
         var stations = new ArrayList<Part>();
         var sections = new ArrayList<Double>();
         double metres = 0;
+        Part previous = null;
         for (var p : chain) {
             var path = p.source().path();
             if (p.document().stationId() == null) {
@@ -113,10 +121,15 @@ public final class SurveyLines {
                             .toList();
             check(centres.size() == 1, p.document().name() + " 请在该行别正线上标定唯一车站中心");
             double centre = centres.getFirst();
-            if (!stations.isEmpty()) sections.add(metres + centre);
-            stations.add(p);
+            // Two half routes at a common centre count as one station with no extra distance.
+            if (previous == null || !previous.sheetId().equals(p.sheetId())) {
+                if (!stations.isEmpty()) sections.add(metres + centre);
+                stations.add(p);
+            }
+            previous = p;
             metres = SurveyRails.length(path) - centre;
         }
+        check(stations.size() >= 2, "交接点两侧没有连通的车站");
         return new Path(List.copyOf(chain), stations, sections);
     }
 
@@ -131,7 +144,7 @@ public final class SurveyLines {
             int main = mainTrack(tracks, part);
             var mains = new LinkedHashSet<UUID>();
             for (var other : doc.routes()) {
-                if (!other.service().line().equals(path.line())) continue;
+                if (!other.service().line().equals(part.source().service().line())) continue;
                 int index = findTrack(tracks, new Part(doc, other));
                 if (index >= 0) mains.add(tracks.get(index).id());
             }

@@ -24,7 +24,7 @@ class Phase0RegressionTest {
                 new SurveyDocument.Route(
                         new RouteService(
                                 line,
-                                up ? RouteService.Direction.UP : RouteService.Direction.DOWN,
+                                false,
                                 0));
         r.adopted = new SurveyDocument.RoutePlan();
         r.adopted.start = new SurveyDocument.Waypoint(start);

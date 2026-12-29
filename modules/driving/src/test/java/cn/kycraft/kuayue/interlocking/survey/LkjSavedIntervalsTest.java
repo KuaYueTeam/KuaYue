@@ -12,20 +12,20 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class LkjSavedIntervalsTest {
-
-
-
-
-
-
     @Test void unadoptedSavedIntervalAutomaticallyConnectsBothDirectionsWithoutChangingPaper() {
-        var docs=papers(false);var before=docs.stream().map(SurveyDocument::copy).toList();
-        var p=LkjSurveyImportTest.append(LkjData.Project.empty("自动接入"),docs);
+        var docs=SurveyFixtures.papers(false, true);var before=docs.stream().map(SurveyDocument::copy).toList();
+        var options = LkjSurveyImport.options(docs);
+        var project = LkjSurveyImportTest.reviewed(LkjData.Project.empty("自动接入"), docs);
+        var upId = options.stream().filter(o -> o.lineId().equals(docs.getFirst().lines.getLast().id())
+                && o.direction() == LkjData.LineDirection.UP).findFirst().orElseThrow().id();
+        var downId = options.stream().filter(o -> o.lineId().equals(docs.getFirst().lines.getFirst().id())
+                && o.direction() == LkjData.LineDirection.DOWN).findFirst().orElseThrow().id();
+        var p = LkjSurveyImport.append(project, upId, downId, "甲乙交路");
         assertEquals(before,docs);assertTrue(docs.getLast().routes.stream().allMatch(r -> r.adopted==null));
         var j=p.journeys().getFirst();var down=p.route(j.downRouteId()).orElseThrow();var up=p.route(j.upRouteId()).orElseThrow();
         assertEquals(300,down.length());assertEquals(300,up.length());
-        assertEquals(List.of(0d,100d,200d),down.mileage().stream().map(LkjData.Mileage::from).toList());
-        assertEquals(List.of(0d,100d,200d),up.mileage().stream().map(LkjData.Mileage::from).toList());
+        assertEquals(List.of(0d,25d,100d,200d),down.mileage().stream().map(LkjData.Mileage::from).toList());
+        assertEquals(List.of(0d,25d,100d,200d),up.mileage().stream().map(LkjData.Mileage::from).toList());
         assertEquals(10.15,down.kilometre(150),1e-9);assertEquals(19.85,up.kilometre(150),1e-9);
         assertTrue(down.signals().stream().anyMatch(s -> s.kind()==LkjData.SignalKind.BLOCK));
         assertEquals(10.55,down.kilometre(250),1e-9);assertEquals(19.55,up.kilometre(250),1e-9);
@@ -80,7 +80,7 @@ class LkjSavedIntervalsTest {
     }
     @Test void explicitCalibrationAtPaperEndGovernsNextPaperAndIsNeverMergedAway() {
         for(long millimetres:List.of(10_050_000L,30_000_000L)) {
-            var docs=papers(false);var source=docs.getFirst().routes.stream().filter(r -> r.service().direction()==RouteService.Direction.DOWN).findFirst().orElseThrow();
+            var docs=papers(false);var source=docs.getFirst().routes.stream().filter(r -> r.sign() > 0).findFirst().orElseThrow();
             source.mileage.add(mark(source.endPoint(),millimetres));
             var project=LkjSurveyImportTest.append(LkjData.Project.empty("图幅接缝重标"),docs);
             var down=project.route(project.journeys().getFirst().downRouteId()).orElseThrow();

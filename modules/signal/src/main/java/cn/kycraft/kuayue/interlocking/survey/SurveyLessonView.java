@@ -17,21 +17,13 @@ public final class SurveyLessonView {
     }
 
     public void direction(GuiGraphics g, boolean up, boolean save, float partial) {
-        direction(g, up ? RouteService.Direction.UP : RouteService.Direction.DOWN, save, partial);
-    }
-
-    public void direction(
-            GuiGraphics g, RouteService.Direction value, boolean save, float partial) {
         int x = g.guiWidth()-170;
         int y = 30;
         var font = Minecraft.getInstance().font;
         g.fill(x,y,x+162,y+96,0xff17252c);
         g.drawString(font, "清河线 · 第 1 次", x+9, y+8, SurveyCanvas.MAIN, false);
-        for (var d : RouteService.Direction.values()) {
-            y += 22;
-            g.fill(x+8,y,x+154,y+18,d==value ? 0xff205044 : 0xff223740);
-            g.drawCenteredString(font, d.label+" · 选择接线", x+81, y+5, d==value?SurveyCanvas.MAIN:SurveyCanvas.TEXT);
-        }
+        g.drawString(font, "拖动定正线", x+9, y+30, SurveyCanvas.TEXT, false);
+        g.drawString(font, "进站机 ↔ 进站机 / 站中心", x+9, y+52, SurveyCanvas.TEXT, false);
     }
 
     private int w, h;

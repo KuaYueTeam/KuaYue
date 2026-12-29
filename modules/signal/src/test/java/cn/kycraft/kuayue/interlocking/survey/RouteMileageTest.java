@@ -23,7 +23,7 @@ class RouteMileageTest {
         return m;
     }
 
-    private static Route adopted(UUID line, RouteService.Direction dir, Rail rail, boolean forward) {
+    private static Route adopted(UUID line, boolean dir, Rail rail, boolean forward) {
         var r = new Route(new RouteService(line, dir, 0));
         r.adopted = new RoutePlan();
         double from = forward ? rail.lo() : rail.hi();
@@ -36,9 +36,8 @@ class RouteMileageTest {
 
     @Test
     void fixedGlobalConventionAndManualDecreasingRemoved() {
-        assertEquals(1, RouteService.Direction.DOWN.sign);
-        assertEquals(-1, RouteService.Direction.UP.sign);
-        assertEquals(1, RouteService.Direction.BOTH.sign);
+        assertEquals("下行", RouteMileage.title(1));
+        assertEquals("上行", RouteMileage.title(-1));
         assertThrows(
                 NoSuchFieldException.class, () -> SurveyDocument.Route.class.getDeclaredField("decreasing"));
         assertThrows(
@@ -50,18 +49,17 @@ class RouteMileageTest {
     }
 
     @Test
-    void autoOrientsDownUpAndBothRegardlessOfClickOrder() {
+    void gradientNeverReordersDrawnEndpointsOrWaypoints() {
         var line = UUID.randomUUID();
         var r = rail("main", 0, 100);
 
         // DOWN drawn backwards (100 -> 0) with larger km at 100 and smaller km at 0.
-        var down = adopted(line, RouteService.Direction.DOWN, r, false);
+        var down = adopted(line, false, r, false);
         var viaA = new Waypoint(r.point(80));
         viaA.name = "A";
         var viaB = new Waypoint(r.point(20));
         viaB.name = "B";
         down.adopted.via.addAll(List.of(viaA, viaB));
-        down.centres.add(new Located(r.point(50)));
         down.mileage.addAll(List.of(mark(r.point(10), 10_010_000), mark(r.point(90), 10_090_000)));
         var decl = new Declaration();
         decl.local = new Located(r.point(100));
@@ -71,38 +69,21 @@ class RouteMileageTest {
         ref.point = r.point(50);
         down.references.add(ref);
 
-        var downResult = RouteMileage.orient(down);
-        assertEquals(RouteMileage.Orientation.INCREASING, downResult.orientation());
-        assertTrue(downResult.reversed());
-        assertEquals(0, down.adopted.start.point.at(), 1e-9);
-        assertEquals(100, down.adopted.end.point.at(), 1e-9);
-        assertEquals(List.of(new Leg("main", 0, 100)), down.adopted.path);
-        assertEquals(List.of("B", "A"), down.adopted.via.stream().map(v -> v.name).toList());
-        assertEquals(1, down.centres.size());
-        assertEquals(2, down.mileage.size());
-        assertEquals(1, down.declarations.size());
-        assertEquals(1, down.references.size());
-        assertEquals(1, PaperMileage.local(down).sign);
+        var original = down.copy();
+        assertEquals(-1, RouteMileage.resolve(down, null).sign());
+        assertEquals(original, down);
+        assertEquals(-1, PaperMileage.local(down).sign);
 
-        // UP drawn forwards (0 -> 100) with larger km at 100 flips to 100 -> 0 (decreasing).
-        var up = adopted(line, RouteService.Direction.UP, r, true);
+        var up = adopted(line, false, r, true);
         up.mileage.addAll(List.of(mark(r.point(10), 10_010_000), mark(r.point(90), 10_090_000)));
-        var upResult = RouteMileage.orient(up);
-        assertEquals(RouteMileage.Orientation.DECREASING, upResult.orientation());
-        assertTrue(upResult.reversed());
-        assertEquals(100, up.adopted.start.point.at(), 1e-9);
-        assertEquals(0, up.adopted.end.point.at(), 1e-9);
-        assertEquals(-1, PaperMileage.local(up).sign);
+        assertEquals(1, RouteMileage.resolve(up, null).sign());
+        assertEquals(0, up.adopted.start.point.at(), 1e-9);
+        assertEquals(1, PaperMileage.local(up).sign);
 
-        // BOTH drawn backwards (100 -> 0) flips to canonical increasing-km order (0 -> 100).
-        var both = adopted(line, RouteService.Direction.BOTH, r, false);
-        both.mileage.addAll(List.of(mark(r.point(20), 5_020_000), mark(r.point(80), 5_080_000)));
-        var bothResult = RouteMileage.orient(both);
-        assertEquals(RouteMileage.Orientation.INCREASING, bothResult.orientation());
-        assertTrue(bothResult.reversed());
-        assertEquals(0, both.adopted.start.point.at(), 1e-9);
-        assertEquals(100, both.adopted.end.point.at(), 1e-9);
-        assertEquals(1, PaperMileage.local(both).sign);
+        var single = adopted(line, true, r, false);
+        single.mileage.addAll(List.of(mark(r.point(20), 5_020_000), mark(r.point(80), 5_080_000)));
+        assertEquals(-1, RouteMileage.resolve(single, null).sign());
+        assertEquals(100, single.adopted.start.point.at(), 1e-9);
     }
 
     @Test
@@ -116,15 +97,14 @@ class RouteMileageTest {
                                 new Gate(r.point(0), false, SignalKind.ENTRY),
                                 new Gate(r.point(100), true, SignalKind.ENTRY)),
                         Set.of());
-        var route = new Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        var route = new Route(new RouteService(line, true, 0));
         route.section = new RouteSection(r.point(100), r.point(0), false);
         route.mileage.addAll(List.of(mark(r.point(20), 1_020_000), mark(r.point(80), 1_080_000)));
-        var res = RouteMileage.orient(route, map);
-        assertEquals(RouteMileage.Orientation.INCREASING, res.orientation());
-        assertTrue(res.reversed());
-        assertEquals(0, route.section.start().at(), 1e-9);
-        assertEquals(100, route.section.end().at(), 1e-9);
-        assertEquals(List.of(new Leg("seg", 0, 100)), res.path());
+        var res = RouteMileage.resolve(route, map);
+        assertEquals(RouteMileage.Orientation.DECREASING, res.orientation());
+        assertEquals(100, route.section.start().at(), 1e-9);
+        assertEquals(0, route.section.end().at(), 1e-9);
+        assertEquals(List.of(new Leg("seg", 100, 0)), res.path());
     }
 
     @Test
@@ -132,28 +112,50 @@ class RouteMileageTest {
         var line = UUID.randomUUID();
         var r = rail("main", 0, 100);
 
-        var nonMono = adopted(line, RouteService.Direction.BOTH, r, true);
+        var nonMono = adopted(line, true, r, true);
         nonMono.mileage.addAll(
                 List.of(
                         mark(r.point(10), 1_000_000),
                         mark(r.point(50), 1_080_000),
                         mark(r.point(90), 1_040_000)));
-        var nmRes = RouteMileage.orient(nonMono);
+        var nmRes = RouteMileage.resolve(nonMono, null);
         assertTrue(nmRes.conflict());
         assertEquals(RouteMileage.CONFLICT_NON_MONOTONIC, nmRes.problem());
         assertEquals(0, nonMono.adopted.start.point.at(), 1e-9);
 
-        var dup = adopted(line, RouteService.Direction.DOWN, r, true);
+        var dup = adopted(line, false, r, true);
         dup.mileage.addAll(List.of(mark(r.point(10), 2_000_000), mark(r.point(90), 2_000_000)));
-        var dupRes = RouteMileage.orient(dup);
+        var dupRes = RouteMileage.resolve(dup, null);
         assertTrue(dupRes.conflict());
         assertEquals(RouteMileage.CONFLICT_DUPLICATE_KM, dupRes.problem());
 
-        var same = adopted(line, RouteService.Direction.UP, r, false);
+        var same = adopted(line, false, r, false);
         same.mileage.addAll(List.of(mark(r.point(50), 2_000_000), mark(r.point(50), 2_001_000)));
-        var sameRes = RouteMileage.orient(same);
+        var sameRes = RouteMileage.resolve(same, null);
         assertTrue(sameRes.conflict());
         assertEquals(RouteMileage.CONFLICT_SAME_POS, sameRes.problem());
+    }
+
+    @Test
+    void explicitBreakResetsTheReadingAndSwapsSidesInReverse() {
+        var rail = rail("a", 0, 100);
+        for (long after : List.of(2_345_000L, 1_023_000L)) {
+            var route = adopted(UUID.randomUUID(), false, rail, true);
+            var at = mark(rail.point(50), 1_123_000);
+            at.after = after;
+            route.mileage.addAll(List.of(mark(rail.point(0), 1_073_000), at,
+                    mark(rail.point(100), after + 50_000)));
+            assertEquals(1, route.sign());
+            var forward = PaperMileage.local(route);
+            assertEquals(new PaperMileage.Reading(1_123_000L, after), forward.at(50));
+            assertEquals(after + 2_000, forward.at(52).after());
+            RouteMileage.reverseInPlace(route);
+            assertEquals(-1, route.sign());
+            var back = PaperMileage.local(route);
+            assertEquals(new PaperMileage.Reading(after, 1_123_000L), back.at(50));
+            assertEquals(1_121_000L, back.at(52).after());
+            assertEquals(100, length(route.path()), EPS);
+        }
     }
 
     @Test
@@ -171,8 +173,8 @@ class RouteMileageTest {
                 List.of(new Gate(left.point(50), false, SignalKind.ENTRY)), Set.of());
         b.map = new SurveyRails(List.of(right),
                 List.of(new Gate(cut, false, SignalKind.ENTRY)), Set.of());
-        var ra = adopted(line, RouteService.Direction.BOTH, left, true);
-        var rb = adopted(line, RouteService.Direction.BOTH, right, false);
+        var ra = adopted(line, true, left, true);
+        var rb = adopted(line, true, right, false);
         a.routes.add(ra);
         b.routes.add(rb);
         ra.mileage.addAll(List.of(mark(left.point(0), 0), mark(left.point(50), 50_000)));
@@ -201,7 +203,7 @@ class RouteMileageTest {
                                 new Gate(ra.point(0), true, SignalKind.ENTRY),
                                 new Gate(aEnd, false, SignalKind.ENTRY)),
                         Set.of());
-        var routeA = adopted(line, RouteService.Direction.BOTH, ra, true);
+        var routeA = adopted(line, true, ra, true);
         routeA.mileage.addAll(List.of(mark(ra.point(10), 10_010_000), mark(ra.point(40), 10_040_000)));
         docA.routes.add(routeA);
 
@@ -226,15 +228,15 @@ class RouteMileageTest {
                                 new Gate(rb.point(200), false, SignalKind.ENTRY)),
                         Set.of());
         // Station B drawn backwards (200 -> 150) with no marks.
-        var routeB = adopted(line, RouteService.Direction.BOTH, rb, false);
+        var routeB = adopted(line, true, rb, false);
         docB.routes.add(routeB);
 
         var oriented = RouteMileage.orientAll(List.of(docA, docI, docB));
         assertTrue(oriented.routeProblems().isEmpty(), oriented.routeProblems()::toString);
         var bOriented = oriented.documents().get(2).routes.getFirst();
-        assertEquals(150, bOriented.adopted.start.point.at(), 1e-9);
-        assertEquals(200, bOriented.adopted.end.point.at(), 1e-9);
-        assertTrue(oriented.result(docB.id, routeB.id).reversed());
+        assertEquals(200, bOriented.adopted.start.point.at(), 1e-9);
+        assertEquals(150, bOriented.adopted.end.point.at(), 1e-9);
+        assertEquals(-1, oriented.result(docB.id, routeB.id).sign());
         // Source document remains unmodified.
         assertEquals(200, routeB.adopted.start.point.at(), 1e-9);
     }

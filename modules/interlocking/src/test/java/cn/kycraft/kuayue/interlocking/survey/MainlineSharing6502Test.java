@@ -15,7 +15,7 @@ import java.util.*;
 
 /** Several line cards may register the same physical mainline at a shared station end. */
 class MainlineSharing6502Test {
-    static void addLine(List<SurveyDocument> docs, int document, RouteService.Direction dir, boolean reversed) {
+    static void addLine(List<SurveyDocument> docs, int document, boolean dir, boolean reversed) {
         var doc = docs.get(document);
         var first = doc.routes.getFirst();
         var line = new Line(UUID.randomUUID(), "乙线");
@@ -36,8 +36,8 @@ class MainlineSharing6502Test {
         doc.routes.add(copy);
     }
 
-    private static List<SurveyDocument> shared(RouteService.Direction dir, boolean reversed) {
-        var docs = corridor(RouteService.Direction.DOWN, false, 2);
+    private static List<SurveyDocument> shared(boolean dir, boolean reversed) {
+        var docs = corridor(false, false, 2);
         addLine(docs, 0, dir, reversed);
         addLine(docs, 1, dir, reversed);
         return docs;
@@ -45,7 +45,7 @@ class MainlineSharing6502Test {
 
     @Test
     void twoLinesSameDirectionShareAnEndWithoutErrors() {
-        var p = project(shared(RouteService.Direction.DOWN, false));
+        var p = project(shared(false, false));
         for (String number : List.of("X", "XF")) {
             var end = endByNumber(p, number);
             assertEquals(2, end.lineIds().size(), number);
@@ -58,19 +58,19 @@ class MainlineSharing6502Test {
 
     @Test
     void oppositeDirectionOnTheSameEndIsReported() {
-        var p = project(shared(RouteService.Direction.UP, true));
+        var p = project(shared(false, true));
         assertFalse(endByNumber(p, "X").issue().isEmpty());
     }
 
     @Test
     void singleAndDoubleOnTheSameEndIsReported() {
-        var p = project(shared(RouteService.Direction.BOTH, false));
+        var p = project(shared(true, false));
         assertTrue(endByNumber(p, "X").issue().contains("混用"), endByNumber(p, "X").issue());
     }
 
     @Test
     void unmarkedCardIsIgnoredButNoMeasuredDirectionIsAnError() {
-        var docs = shared(RouteService.Direction.UP, false);
+        var docs = shared(false, false);
         for (var doc : docs) doc.routes.getLast().mileage.clear();
         var p = project(docs);
         var x = endByNumber(p, "X");
@@ -87,7 +87,7 @@ class MainlineSharing6502Test {
 
     @Test
     void opposingMileageWithTheSameDeclaredHeadingCannotHideAConflict() {
-        var p = project(shared(RouteService.Direction.DOWN, true));
+        var p = project(shared(false, true));
         assertTrue(endByNumber(p, "X").issue().contains("方向冲突"));
         assertTrue(p.plan.ways.values().stream().filter(w -> w.block())
                 .allMatch(w -> !p.station.blockIssue(w).isEmpty()));
@@ -95,9 +95,9 @@ class MainlineSharing6502Test {
 
     @Test
     void sharedSingleTrackUsesOppositeBandsForOppositeMovements() {
-        var docs = corridor(RouteService.Direction.BOTH, false, 2);
+        var docs = corridor(true, false, 2);
         for (int i = 0; i < 2; i++) {
-            addLine(docs, i, RouteService.Direction.BOTH, false);
+            addLine(docs, i, true, false);
             RouteMileage.reverseInPlace(docs.get(i).routes.getLast());
         }
         var p = project(docs);
@@ -114,8 +114,8 @@ class MainlineSharing6502Test {
 
     @Test
     void mixedLayoutsOnTheIntervalAloneAreRejectedInBothDirections() {
-        var docs = corridor(RouteService.Direction.DOWN, false, 2);
-        addLine(docs, 1, RouteService.Direction.BOTH, false);
+        var docs = corridor(false, false, 2);
+        addLine(docs, 1, true, false);
         var p = project(docs);
         assertEquals("", endByNumber(p, "X").issue());
         var blocks = p.plan.ways.values().stream().filter(w -> w.block()).toList();
@@ -128,7 +128,7 @@ class MainlineSharing6502Test {
 
     @Test
     void doubleTrackReverseRunningKeepsItsBandAtTheCbiBoundary() {
-        var p = project(shared(RouteService.Direction.DOWN, false));
+        var p = project(shared(false, false));
         var table = CbiInterlockingTable.generate(p);
         var xf = endByNumber(p, "XF").gate();
         assertTrue(p.plan.ways.values().stream().anyMatch(w -> w.block() && w.to().equals(xf)
@@ -158,9 +158,9 @@ class MainlineSharing6502Test {
                 new Gate(de.point(0), true, SignalKind.ENTRY, UUID.randomUUID(), "D"),
                 new Gate(de.point(200), false, SignalKind.ENTRY, UUID.randomUUID(), "F")),
                 Set.of("ab+>c+", "ab+>g+", "c->ab-", "g->ab-"));
-        main(doc, a, RouteService.Direction.DOWN, ab.point(0), c.point(100), b);
-        main(doc, a, RouteService.Direction.UP, de.point(0), de.point(200), de.point(100));
-        main(doc, g, RouteService.Direction.BOTH, b, branch.point(100), b);
+        main(doc, a, false, false, ab.point(0), c.point(100), b);
+        main(doc, a, false, true, de.point(0), de.point(200), de.point(100));
+        main(doc, g, true, false, b, branch.point(100), b);
         var p = Phase1MultiAreaTest.configured(List.of(doc), List.of(doc.id()));
         for (String number : List.of("A", "C", "D", "F", "G")) {
             var end = endByNumber(p, number);
@@ -178,22 +178,22 @@ class MainlineSharing6502Test {
         assertEquals("", endByNumber(conflict, "D").issue());
     }
 
-    private static void main(SurveyDocument doc, UUID line, RouteService.Direction direction,
+    private static void main(SurveyDocument doc, UUID line, boolean singleTrack, boolean up,
                              Point from, Point to, Point centre) {
-        var route = new Route(new RouteService(line, direction, 0));
+        var route = new Route(new RouteService(line, singleTrack, 0));
         route.adopted = new RoutePlan();
         route.adopted.start = new Waypoint(from);
         route.adopted.end = new Waypoint(to);
         route.adopted.path = doc.map.path(List.of(from, to));
         assertFalse(route.path().isEmpty());
-        route.centres.add(new Located(centre));
-        Station6502Test.markEnds(route);
+        doc.centres.add(new Located(centre));
+        Station6502Test.markEnds(route, up);
         doc.routes.add(route);
     }
 
     @Test
     void sharedEndUsesTheUnionOfServices() {
-        var p = project(shared(RouteService.Direction.DOWN, false));
+        var p = project(shared(false, false));
         assertEquals(StationDesign.LineLayout.DOUBLE, endByNumber(p, "X").layout());
     }
 }

@@ -32,37 +32,6 @@ final class SurveyOperation {
         return next;
     }
 
-    /** Start all selected services together. A failed choice must leave no partial session. */
-    SurveyDraft beginLine(
-            StationSheet sheet,
-            UUID line,
-            int pass,
-            Map<RouteService.Direction, UUID> assignments) {
-        if (!rows.isEmpty() || assignments.isEmpty()) throw new IllegalArgumentException("请选择正线股道");
-        if (sheet.document.lines.stream().noneMatch(l -> l.id().equals(line))
-                || pass < 0
-                || pass == Integer.MAX_VALUE) throw new IllegalArgumentException("请核对线路和经过次数");
-        var batch = new LinkedHashMap<RouteService, SurveyDraft>();
-        for (var entry : assignments.entrySet()) {
-            var stock =
-                    sheet.document.stocks.stream()
-                            .filter(t -> !t.pending && t.id.equals(entry.getValue()))
-                            .findFirst()
-                            .orElseThrow(() -> new IllegalArgumentException("请重新选择股道"));
-            var service = new RouteService(line, entry.getKey(), pass);
-            sheet.restoreChoice(service);
-            sheet.document.selection.route = null;
-            var draft = SurveyDraft.mainline(sheet.document, stock.point);
-            if (!draft.stock.id.equals(stock.id)) throw new IllegalArgumentException("股道选点有重叠");
-            batch.put(service, draft);
-        }
-        // The UI sends the active service first. Keep the table in its natural direction order.
-        var preferred = batch.values().iterator().next();
-        batch.entrySet().stream().sorted(Comparator.comparing(e -> e.getKey().direction()))
-                .forEach(e -> rows.put(e.getKey(), e.getValue()));
-        return batch.values().stream().filter(row -> !row.complete()).findFirst().orElse(preferred);
-    }
-
     String select(SurveyDraft row, Point target) {
         int before = row.steps();
         String result = row.select(target);

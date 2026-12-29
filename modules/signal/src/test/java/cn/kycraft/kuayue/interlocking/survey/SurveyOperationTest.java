@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
-import static cn.kycraft.kuayue.interlocking.survey.RouteService.Direction.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyFixtures.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
@@ -14,7 +13,7 @@ class SurveyOperationTest {
     @Test
     void repairTargetsBelongToTheSelectedObjectEvenWhenLabelsRepeat() {
         var doc = parallelApproaches();
-        var route = new SurveyDocument.Route(new RouteService(doc.selection.line, DOWN, 0));
+        var route = new SurveyDocument.Route(new RouteService(doc.selection.line, false, 0));
         route.adopted = new SurveyDocument.RoutePlan();
         var stock = doc.stocks.getFirst();
         stock.pending = true;
@@ -56,15 +55,15 @@ class SurveyOperationTest {
     @Test
     void indexRetainsParentWhileFilteringAndReplacesSavedRouteWithLiveDraft() {
         var doc = parallelApproaches();
-        var route = new SurveyDocument.Route(new RouteService(doc.selection.line, DOWN, 0));
+        var route = new SurveyDocument.Route(new RouteService(doc.selection.line, false, 0));
         doc.routes.add(route);
         var original = doc.copy();
         var index = new SurveyDirectory(new SurveyEditorView(
                 1, 1, doc, List.of(), null, null, "", "", List.of()));
         var lines = SurveyDirectory.Group.LINES;
         assertEquals(2, index.entries(lines, "实测线").size());
-        assertSame(route, index.entries(lines, "下行").getLast().target());
-        assertSame(doc.lines.getFirst(), index.entries(lines, "下行").getFirst().target());
+        assertSame(route, index.entries(lines, "行别待定").getLast().target());
+        assertSame(doc.lines.getFirst(), index.entries(lines, "行别待定").getFirst().target());
         assertEquals(2, index.entries(SurveyDirectory.Group.GATES, "STOCK").size());
         var row = new SurveyEditorView.Row(route.id, doc.stocks.getFirst().id, route.service,
                 List.of(), "X", "S", false, true);
@@ -131,54 +130,24 @@ class SurveyOperationTest {
     }
 
     @Test
-    void twoServicesAreVisibleAndCommitTogetherOrNotAtAll() {
+    void twoSuccessiveStrokesHaveIndependentIdentitiesAndAreBothVisible() {
         var d = parallelApproaches();
-        var op = new SurveyOperation();
-        var id = d.stocks.getFirst().id;
-        assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        op.beginLine(
-                                new StationSheet(d),
-                                d.selection.line,
-                                0,
-                                Map.of(DOWN, id, UP, UUID.randomUUID())));
-        assertTrue(op.rows().isEmpty());
-        op.beginLine(new StationSheet(d), d.selection.line, 0, Map.of(DOWN, id, UP, id));
-        for (var row : op.rows()) {
-            assertThrows(IllegalArgumentException.class, () -> op.commit(d));
-            boolean down = row.route.service.direction() == DOWN;
-            var a = d.map.pointAt("straight", 12);
-            var b = d.map.pointAt("out", 12);
-            op.select(row, down ? a : b);
-            op.select(row, down ? b : a);
+        var sheet = new StationSheet(d);
+        var start = d.map.pointAt("in", 0);
+        var service = new RouteService(d.selection.line, false, 0);
+        for (var branch : List.of("straight", "detour")) {
+            var stroke = new SurveyLinePreview(sheet, start);
+            assertThrows(IllegalArgumentException.class, () -> stroke.adopt(service, null));
+            assertTrue(stroke.drag(d.map.pointAt(branch, 10)));
+            assertTrue(stroke.complete());
+            stroke.adopt(service, null);
         }
-        var result = op.commit(d).document;
         assertTrue(d.routes.isEmpty());
-        var edit = new SurveyOperation();
-        var both = new java.util.LinkedHashMap<RouteService.Direction, UUID>();
-        both.put(UP, id);
-        both.put(DOWN, id);
-        var active = edit.beginLine(new StationSheet(result), d.selection.line, 0, both);
-        assertEquals(UP, active.route.service.direction());
-        assertEquals(DOWN, edit.rows().iterator().next().route.service.direction());
-        var replacement = UUID.randomUUID();
-        var picks = SurveyLinePreview.of(result, d.selection.line, 0, Map.of(DOWN, replacement, UP, id));
-        assertEquals(Map.of(new RouteService(d.selection.line, DOWN, 0), replacement), picks.changes());
-        for (var saved : result.routes) assertEquals(saved.service.direction() == DOWN, picks.replaces(saved));
-        assertTrue(SurveyLinePreview.of(result, d.selection.line, 0, Map.of(DOWN, id)).changes().isEmpty());
-        assertEquals(1, SurveyLinePreview.of(result, d.selection.line, 1, Map.of(DOWN, id)).changes().size());
+        var result = sheet.snapshot();
+        assertEquals(2, result.routes.size());
+        assertNotEquals(result.routes.getFirst().id, result.routes.getLast().id);
         var visible = StockPreview.of(result, d.selection.line, null, null, null, null);
-        assertEquals(
-                2,
-                visible.paths().stream()
-                        .filter(p -> p.role() == StockPreview.Role.MAINLINE)
-                        .count());
-        var concurrent = d.copy();
-        concurrent.routes.add(result.routes.getLast());
-        var before = concurrent.copy();
-        assertThrows(IllegalArgumentException.class, () -> op.commit(concurrent));
-        assertEquals(before, concurrent);
+        assertEquals(2, visible.paths().stream().filter(p -> p.role() == StockPreview.Role.MAINLINE).count());
     }
 
     @Test

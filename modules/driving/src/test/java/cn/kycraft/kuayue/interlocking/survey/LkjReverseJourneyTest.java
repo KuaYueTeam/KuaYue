@@ -197,16 +197,7 @@ public class LkjReverseJourneyTest {
 
     @Test
     void twoMainPathsOnTheSameCardRetainAllReverseStockPathsAcrossRefresh() throws Exception {
-        var docs = LkjStockImportTest.papers(80);
-        for (var d : docs) {
-            var side = d.map.rails.get(2);
-            var up = d.routes.getLast();
-            var legs = new ArrayList<>(up.adopted.path);
-            legs.set(1, new SurveyRails.Leg(side.edge(), side.hi(), side.lo()));
-            up.adopted.path = legs;
-            up.centres.clear();
-            up.centres.add(new SurveyDocument.Located(side.point(40)));
-        }
+        var docs = LkjStockImportTest.papers(80, 2, true);
         var p = append(Project.empty("同卡异线"), docs);
         var normal = p.journeys().getFirst();
         var reverse = p.reverseOf(normal.id()).orElseThrow();

@@ -28,12 +28,16 @@ final class SheetMerge {
         var target = result.map();
         mapped.revalidate(target);
         result.revalidate(target, base.map());
+        if (!mileageOnly)
+            combine(result.document.centres, mapped.document.centres,
+                    (a, b) -> Objects.equals(a.id, b.id) || PaperNetwork.matches(a, b), Located::copy);
         var visitIds = new HashMap<UUID, UUID>();
         for (var source : mapped.document.routes)
             for (var dest : result.document.routes)
                 if (dest.service.equals(source.service)
-                        && (sameStation || sameSection(dest, source))) {
-                    if (sameStation && !dest.id.equals(source.id) && !sameSection(dest, source)
+                        && (sameSection(dest, source) || sameStation && dest.sign() != 0
+                                && dest.sign() == source.sign())) {
+                    if (sameStation && !sameSection(dest, source)
                             && dest.adopted != null && source.adopted != null)
                         throw new IllegalArgumentException("同一线路、行别和经过次数对应不同正线，请核对经过次数");
                     visitIds.put(source.id, dest.id);
@@ -76,7 +80,6 @@ final class SheetMerge {
                 if (pin.stock != null) pin.stock = stockIds.getOrDefault(pin.stock, pin.stock);
             if (mileageOnly) {
                 if (other.mileage.isEmpty()) continue;
-                other.centres.clear();
                 other.declarations.clear();
                 other.references.clear();
                 if (other.via().stream().anyMatch(p -> p.stock != null)) {
@@ -111,7 +114,7 @@ final class SheetMerge {
             var local =
                     result.document.routes.stream()
                             .filter(p -> p.service.equals(other.service))
-                            .filter(p -> sameStation || sameSection(p, other))
+                            .filter(p -> sameSection(p, other))
                             .findFirst()
                             .orElse(null);
             if (local == null) {
@@ -123,11 +126,6 @@ final class SheetMerge {
                     other.mileage,
                     (a, b) -> Objects.equals(a.id, b.id) || PaperNetwork.matches(a, b),
                     MileageMark::copy);
-            combine(
-                    local.centres,
-                    other.centres,
-                    (a, b) -> Objects.equals(a.id, b.id) || a.name.equals(b.name),
-                    Located::copy);
             combine(
                     local.references,
                     other.references,
@@ -144,11 +142,13 @@ final class SheetMerge {
             result.activate(result.document.lines.getFirst().id());
         result.revalidate(result.map());
         for (var r : result.document.routes) {
-            var resultMileage = RouteMileage.orient(r, result.map());
+            var resultMileage = RouteMileage.resolve(r, result.map());
             if (resultMileage.conflict())
-                throw new IllegalArgumentException(result.document.name() + " · " + r.service.direction().title
+                throw new IllegalArgumentException(result.document.name() + " · " + r.title()
                         + " · " + resultMileage.problem());
         }
+        var conflicts = SurveyMainlines.conflicts(result.document, Route::sign);
+        if (!conflicts.isEmpty()) throw new IllegalArgumentException(conflicts.values().iterator().next());
         return result;
     }
 

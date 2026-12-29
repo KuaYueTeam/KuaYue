@@ -101,7 +101,7 @@ public final class PaperDiagram {
                         .distinct()
                         .toList();
         var lines = d.lines.stream().map(SurveyDocument.Line::name).distinct().toList();
-        var dirs = d.routes.stream().map(r -> r.service.direction().title).distinct().toList();
+        var dirs = d.routes.stream().map(r -> r.title()).distinct().toList();
         return (d.name.isBlank() ? "区间" : d.name)
                 + " "
                 + String.join("/", lines)
@@ -142,7 +142,7 @@ public final class PaperDiagram {
             for (var v : routes)
                 for (var l : pathOf(v))
                     if (l.contains(g.point()) && ((l.to() > l.from()) == g.forward()))
-                        dirs.add(v.service.direction().title);
+                        dirs.add(v.title());
             String label = g.withDirection(SurveySignalNumbers.label(g)) + (g.division() ? "〔分管〕" : "");
             if (!dirs.isEmpty()) label += " " + String.join("/", dirs);
             markers.putIfAbsent(
@@ -190,7 +190,7 @@ public final class PaperDiagram {
                             .findFirst()
                             .orElse("");
             if (network != null) line = network.lines.getOrDefault(r.service.line(), line);
-            String name = line + " " + r.service.direction().title;
+            String name = line + " " + r.title();
             double next = SurveyRails.length(path) / 2;
             for (var leg : path) {
                 var rail = part(snap, leg);
@@ -215,7 +215,7 @@ public final class PaperDiagram {
                             : network.mileage(new PaperNetwork.VisitId(s.id(), r.id));
             for (var mark :
                     java.util.stream.Stream.<SurveyDocument.Located>concat(
-                                    r.mileage.stream(), r.centres.stream())
+                                    r.mileage.stream(), s.document.centresOn(path).stream())
                             .toList()) {
                 var p = mark.point;
                 var offsets = offsets(path, p);

@@ -8,7 +8,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 /** Only track geometry is custom drawn. The enclosing LDLib view supplies layout, clipping and input. */
 final class SurveyMapView extends UIElement {
     private final SurveyWorkspaceLayout workspace;
-    private boolean pressed, dragged;
+    private boolean pressed, dragged, drawing;
     private float startX, startY, lastX, lastY;
 
     SurveyMapView(SurveyWorkspaceLayout workspace) {
@@ -20,22 +20,27 @@ final class SurveyMapView extends UIElement {
             dragged = false;
             startX = lastX = x(e);
             startY = lastY = y(e);
+            drawing = workspace.startLine(startX, startY);
         });
         addEventListener(UIEvents.MOUSE_MOVE, e -> {
             if (!pressed) return;
             float x = x(e), y = y(e);
             if (!dragged && Math.hypot(x - startX, y - startY) < 2) return;
             dragged = true;
-            workspace.pan(x - lastX, y - lastY);
+            if (drawing) workspace.dragLine(lastX, lastY, x, y);
+            else workspace.pan(x - lastX, y - lastY);
             lastX = x;
             lastY = y;
         });
         addEventListener(UIEvents.MOUSE_UP, e -> {
             if (e.button != 0 || !pressed) return;
             pressed = false;
-            if (!dragged) workspace.selectAt(x(e), y(e));
+            if (drawing) workspace.endLine(x(e), y(e), dragged);
+            else if (!dragged) workspace.selectAt(x(e), y(e));
         });
-        addEventListener(UIEvents.MOUSE_LEAVE, e -> pressed = false);
+        addEventListener(UIEvents.MOUSE_LEAVE, e -> {
+            pressed = false;
+        });
         addEventListener(UIEvents.MOUSE_WHEEL, e -> {
             workspace.zoom(e.deltaY, x(e), y(e));
             e.stopPropagation();

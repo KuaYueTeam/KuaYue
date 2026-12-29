@@ -20,7 +20,7 @@ public final class SavedIntervalRoutes {
             UUID documentId,
             SurveyRails map,
             UUID lineId,
-            RouteService.Direction direction,
+            boolean singleTrack,
             int pass,
             Point start,
             Point end,
@@ -32,9 +32,7 @@ public final class SavedIntervalRoutes {
         }
 
         boolean matchesService(RouteService service) {
-            return lineId.equals(service.line())
-                    && (direction == RouteService.Direction.BOTH
-                            || direction == service.direction());
+            return lineId.equals(service.line());
         }
 
         boolean blocksStart(Point portStart, RouteService service) {
@@ -43,7 +41,7 @@ public final class SavedIntervalRoutes {
             if (path.isEmpty() && start == null && end == null) return marks.isEmpty();
             if (pass != service.pass()) return false;
             if (start != null && PaperNetwork.matches(start, portStart)) return true;
-            return direction == RouteService.Direction.BOTH
+            return singleTrack
                     && end != null
                     && PaperNetwork.matches(end, portStart);
         }
@@ -51,14 +49,17 @@ public final class SavedIntervalRoutes {
         boolean blocksPath(SurveyRails candidateMap, List<Leg> candidate, RouteService service) {
             if (!matchesService(service)) return false;
             if (pass != service.pass() && !conflict) return false;
+            if (!singleTrack && start != null && end != null
+                    && matchesEndpoints(end, start, pointAt(candidateMap, candidate, true),
+                            pointAt(candidateMap, candidate, false), false)) return false;
             if (!path.isEmpty()
                     && (overlaps(path, candidate)
-                            || samePhysicalPath(map, path, candidateMap, candidate, direction)))
+                            || samePhysicalPath(map, path, candidateMap, candidate, singleTrack)))
                 return true;
             if (path.isEmpty() && start != null && end != null && !candidate.isEmpty()) {
                 var candStart = pointAt(candidateMap, candidate, true);
                 var candEnd = pointAt(candidateMap, candidate, false);
-                if (matchesEndpoints(start, end, candStart, candEnd, direction)) return true;
+                if (matchesEndpoints(start, end, candStart, candEnd, singleTrack)) return true;
             }
             if (!marks.isEmpty())
                 return marks.stream()
@@ -85,12 +86,15 @@ public final class SavedIntervalRoutes {
                 .sorted(Comparator.comparing(SurveyDocument::id)).toList();
         var oriented = RouteMileage.orientAll(filtered);
         for (var doc : oriented.documents()) {
+            var conflicts = SurveyMainlines.conflicts(doc, r -> oriented.result(doc, r).sign());
+            if (!conflicts.isEmpty())
+                throw new IllegalArgumentException(doc.name() + " · " + conflicts.values().iterator().next());
             for (var route : doc.routes) {
                 var res = oriented.result(doc, route);
                 boolean conflict = res.conflict();
                 if (conflict) conflictingRouteIds.add(route.id);
                 boolean omittedManualBoth =
-                        route.service.direction() == RouteService.Direction.BOTH
+                        route.service.singleTrack()
                                 && route.adopted != null
                                 && (!res.oriented() || res.path().isEmpty());
                 if (!conflict && !omittedManualBoth) continue;
@@ -119,7 +123,7 @@ public final class SavedIntervalRoutes {
                                         doc.id,
                                         doc.map,
                                         route.service.line(),
-                                        route.service.direction(),
+                                        route.service.singleTrack(),
                                         route.service.pass(),
                                         start,
                                         end,
@@ -147,6 +151,10 @@ public final class SavedIntervalRoutes {
     static Resolution resolve(List<SurveyDocument> documents, boolean includeLocal) {
         var builder = new SavedIntervalRoutes(documents);
         for (var station : builder.stations) {
+            for (var next : station.document().routes)
+                if (!builder.conflictingRouteIds.contains(next.id)
+                        && SurveyMainlines.meetsAtCentre(station.document(), station.source(), next))
+                    builder.successors.computeIfAbsent(station.source().id, k -> new HashSet<>()).add(next.id);
             var last = station.source().path().getLast();
             builder.follow(station,new Port(station.source().endPoint(),last.to()>last.from()),new HashSet<>(),new ArrayList<>());
         }
@@ -182,6 +190,7 @@ public final class SavedIntervalRoutes {
         try {
             var arrivals = stations.stream().filter(s -> !s.document().stationId().equals(origin.document().stationId())
                     && s.document().dimension().equals(origin.document().dimension())
+                    && (chain.isEmpty() || s.document().map().entryFaces(s.source().startPoint(), from.positive()))
                     && compatible(origin,s) && PaperNetwork.matches(s.source().startPoint(),from.point())
                     && (s.source().path().getFirst().to()>s.source().path().getFirst().from()) == from.positive()).toList();
             if (!arrivals.isEmpty()) {
@@ -196,6 +205,8 @@ public final class SavedIntervalRoutes {
                     successors.computeIfAbsent(last, k -> new HashSet<>()).add(arrival.source().id());
                 return;
             }
+            // Adjacent adopted station fragments joined above have no interval to infer.
+            if (chain.isEmpty() && !origin.document().map().entryFaces(from.point(), !from.positive())) return;
             // A station boundary cannot be crossed as if it were another interval fragment.
             if (!chain.isEmpty() && stations.stream().anyMatch(s -> PaperNetwork.matches(s.source().startPoint(),from.point())
                     || PaperNetwork.matches(s.source().endPoint(),from.point()))) return;
@@ -253,10 +264,10 @@ public final class SavedIntervalRoutes {
             List<Leg> left,
             SurveyRails b,
             List<Leg> right,
-            RouteService.Direction direction) {
+            boolean singleTrack) {
         if (a == null || b == null) return false;
         return SurveyRails.samePath(a, left, b, right)
-                || direction == RouteService.Direction.BOTH
+                || singleTrack
                         && SurveyRails.samePath(a, SurveyRails.reverse(left), b, right);
     }
 
@@ -271,10 +282,10 @@ public final class SavedIntervalRoutes {
             Point end,
             Point candStart,
             Point candEnd,
-            RouteService.Direction direction) {
+            boolean singleTrack) {
         if (PaperNetwork.matches(start, candStart) && PaperNetwork.matches(end, candEnd))
             return true;
-        return direction == RouteService.Direction.BOTH
+        return singleTrack
                 && PaperNetwork.matches(start, candEnd)
                 && PaperNetwork.matches(end, candStart);
     }
@@ -329,7 +340,7 @@ public final class SavedIntervalRoutes {
         for (var declaration:origin.source().declarations)
             if (declaration.station.equals(destination.document().stationId())
                     && PaperNetwork.matches(declaration.local,origin.source().end())) pass=declaration.remotePass;
-        return a.line().equals(b.line()) && a.direction()==b.direction() && b.pass()==pass;
+        return a.line().equals(b.line()) && origin.source().sign()==destination.source().sign() && b.pass()==pass;
     }
     private UUID materialise(Part origin, Section section) {
         var map=section.document().map();var path=section.path();
@@ -343,28 +354,30 @@ public final class SavedIntervalRoutes {
         if (section.manual()!=null) route=section.manual().copy();
         else {
             var sheet=new StationSheet(copy);
-            var annotations=copy.routes().stream().filter(r -> r.adopted==null && r.service().equals(origin.source().service()))
+            var annotations=copy.routes().stream().filter(r -> r.adopted==null && r.service().equals(origin.source().service())
+                    && (!r.service().singleTrack() || r.sign() == 0 || r.sign() == origin.source().sign()))
                     .map(r -> new PaperNetwork.Visit(sheet,r)).toList();
             route=RouteAnnotations.forSection(annotations,origin.source().service(),new RouteSection(start,end),path);
             route.id=UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
             route.adopted=new RoutePlan();route.adopted.start=new Waypoint(start);route.adopted.end=new Waypoint(end);route.adopted.path=path;
         }
+        route.projectedSign = origin.source().sign();
         var existing=resolved.get(key);
         if (existing!=null) {
             var kept=existing.source();
             for (var mark:route.mileage)
-                if (kept.mileage.stream().anyMatch(m -> PaperNetwork.matches(m.point,mark.point) && m.millimetres!=mark.millimetres))
+                if (kept.mileage.stream().anyMatch(m -> PaperNetwork.matches(m.point,mark.point) && (m.millimetres != mark.millimetres || !Objects.equals(m.after, mark.after))))
                     throw new IllegalArgumentException("重复区间图的公里标标定冲突");
             var sheet=new StationSheet(copy);
             var merged=RouteAnnotations.forSection(List.of(new PaperNetwork.Visit(sheet,kept),new PaperNetwork.Visit(sheet,route)),
                     route.service(),new RouteSection(start,end),path);
-            merged.id=kept.id();merged.adopted=kept.adopted.copy();
+            merged.id=kept.id();merged.adopted=kept.adopted.copy();merged.projectedSign=kept.sign();
             route=merged;
         }
         // Two separately monotone sets of marks can contradict each other after joining.
         var mileage = RouteMileage.measure(route.path(), route.mileage);
         if (mileage.conflict()) throw new IllegalArgumentException(section.document().name() + " · "
-                + route.service.direction().title + " · " + mileage.problem());
+                + route.title() + " · " + mileage.problem());
         UUID id=route.id();
         copy.id=UUID.nameUUIDFromBytes((section.document().id()+"/"+id).getBytes(StandardCharsets.UTF_8));
         copy.routes.removeIf(r -> r.id().equals(id));copy.routes.add(route);

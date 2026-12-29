@@ -57,7 +57,7 @@ public final class NoticeSurvey {
             terminal = false;
             extend(b, chain, next, covered);
         }
-        if (terminal) {
+        if (terminal && chain.getFirst().source().sign() != 0) {
             var first = chain.getFirst();
             var service = first.source().service();
             String line =
@@ -77,7 +77,7 @@ public final class NoticeSurvey {
                             id,
                             service.line(),
                             line,
-                            service.direction() == RouteService.Direction.UP ? LkjData.LineDirection.UP : LkjData.LineDirection.DOWN,
+                            first.source().sign() < 0 ? LkjData.LineDirection.UP : LkjData.LineDirection.DOWN,
                             first.document().stationId(),
                             first.document().name(),
                             p.document().stationId(),

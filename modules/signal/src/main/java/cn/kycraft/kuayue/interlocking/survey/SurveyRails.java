@@ -315,6 +315,34 @@ public final class SurveyRails {
         return l.edge + (l.to > l.from ? "+" : "-");
     }
 
+    /** A station section is normal to its anchor's horizontal tangent, even on a grade. */
+    List<Point> crossings(Point anchor, List<Leg> path) {
+        if (rail(anchor) == null) return List.of();
+        var normal = tangent(anchor).multiply(1, 0, 1).normalize();
+        var hits = new LinkedHashMap<String, Point>();
+        for (var leg : path) {
+            for (var r : rails) {
+                if (!r.edge.equals(leg.edge)) continue;
+                double lo = Math.max(r.lo, Math.min(leg.from, leg.to));
+                double hi = Math.min(r.hi, Math.max(leg.from, leg.to));
+                if (hi - lo <= EPS) continue;
+                double from = lo;
+                for (int i = 1; i < r.shape.size() && from < hi; i++) {
+                    double to = Math.min(hi, r.lo + (r.hi - r.lo) * i / (r.shape.size() - 1));
+                    if (to <= from) continue;
+                    double a = r.xyz(from).subtract(anchor.xyz).dot(normal);
+                    double b = r.xyz(to).subtract(anchor.xyz).dot(normal);
+                    if (Math.abs(a - b) > EPS && Math.min(a, b) <= EPS && Math.max(a, b) >= -EPS) {
+                        var hit = r.point(from + (to - from) * Math.clamp(a / (a - b), 0, 1));
+                        hits.putIfAbsent(hit.key(), hit);
+                    }
+                    from = to;
+                }
+            }
+        }
+        return List.copyOf(hits.values());
+    }
+
     public Rail rail(Point p) {
         return matchingRails(p).findFirst().orElse(null);
     }
@@ -386,6 +414,12 @@ public final class SurveyRails {
 
     boolean boundaryAt(Point p) {
         return p != null && boundaries.stream().anyMatch(q -> q.key().equals(p.key()));
+    }
+
+    /** The entry signal faces a train moving into the station. */
+    boolean entryFaces(Point point, boolean positive) {
+        return gates.stream().anyMatch(g -> g.entry() && g.forward == positive
+                && PaperNetwork.matches(g.point, point));
     }
 
     boolean entryAt(Point p) {
@@ -719,6 +753,41 @@ public final class SurveyRails {
 
     static boolean overlaps(List<Leg> old, Leg next) {
         return old.stream().anyMatch(next::overlaps);
+    }
+
+    /** Outgoing arms at the pencil tip. The first step follows the entry signal into the station. */
+    List<List<Leg>> arms(Point start, List<Leg> path) {
+        var prev = path.isEmpty() ? null : path.getLast();
+        var from = prev == null ? start : pointAt(prev.edge, prev.to);
+        if (prev != null && boundaryAt(from)) return List.of();
+        var rail = rail(from);
+        if (rail == null) return List.of();
+        var pins = new ArrayList<>(divisions);
+        pins.add(start);
+        var adj = split(pins);
+        var result = new ArrayList<List<Leg>>();
+        for (var step : adj.getOrDefault(rail.vertex(from.at), List.of())) {
+            var leg = step.leg;
+            if (prev == null) {
+                if (!leg.edge.equals(start.edge)) continue;
+                if (entryAt(start) && !entryFaces(start, leg.to > leg.from)) continue;
+            } else if (!continues(prev, leg)) continue;
+            if (overlaps(path, leg)) continue;
+            var arm = new ArrayList<Leg>();
+            var current = step;
+            while (true) {
+                arm.add(current.leg);
+                if (boundaryAt(pointAt(current.leg.edge, current.leg.to))) break;
+                var incoming = current;
+                var next = adj.getOrDefault(current.to, List.of()).stream()
+                        .filter(s -> permits(incoming, s) && !overlaps(arm, s.leg) && !overlaps(path, s.leg))
+                        .toList();
+                if (next.size() != 1) break;
+                current = next.getFirst();
+            }
+            result.add(List.copyOf(arm));
+        }
+        return List.copyOf(result);
     }
 
     /** Walk out of both stock exits, stopping at the next choice or entry signal. */

@@ -267,7 +267,7 @@ public final class StationDesign {
                 if (route.pending() || route.editing()) continue;
                 var res = oriented.result(sheet, route);
                 if (res.conflict() && !res.problem().isEmpty()) {
-                    String title = sheet.name() + " · " + route.service().direction().title;
+                    String title = sheet.name() + " · " + route.title();
                     issues.add(title + " · " + res.problem());
                 }
             }
@@ -302,7 +302,7 @@ public final class StationDesign {
                     for (var route : sheet.routes()) {
                         if (route.pending() || route.editing()) continue;
                         var res = oriented.result(sheet, route);
-                        boolean single = route.service().direction() == RouteService.Direction.BOTH;
+                        boolean single = route.service().singleTrack();
                         var path = !route.path().isEmpty() ? route.path() : res.path();
                         // A same-position contradiction can precede path resolution. Scope it to
                         // rails bearing those marks. Propagation then follows real block chains.
@@ -441,7 +441,7 @@ public final class StationDesign {
 
     private record Service(
             UUID line,
-            RouteService.Direction direction,
+            boolean singleTrack,
             boolean incoming,
             UUID routeId,
             RouteMileage.Result mileage) {}
@@ -532,35 +532,11 @@ public final class StationDesign {
         }
     }
 
-    // Two lines may share only part of a stock before diverging to different gates.
-    // Compare mileage along each physical edge. Layout is local to the gate or interval.
-    private Set<UUID> conflictingDirections(
-            SurveyDocument sheet, List<SurveyDocument.Route> routes) {
-        record Reading(SurveyRails.Leg leg, boolean increasing, UUID source) {}
-        var byEdge = new HashMap<String, List<Reading>>();
-        var conflicts = new HashSet<UUID>();
-        for (var route : routes) {
-            var result = oriented.result(sheet, route);
-            if (route.automatic() || !result.oriented()) continue;
-            for (var leg : result.path()) {
-                boolean increasing = (leg.to() > leg.from()) == (result.sign() > 0);
-                var readings = byEdge.computeIfAbsent(leg.edge(), k -> new ArrayList<>());
-                for (var other : readings) {
-                    if (other.increasing() == increasing || !other.leg().overlaps(leg)) continue;
-                    conflicts.add(other.source());
-                    conflicts.add(route.id());
-                }
-                readings.add(new Reading(leg, increasing, route.id()));
-            }
-        }
-        return conflicts;
-    }
-
     private void discover(SurveyDocument sheet) {
         String area = sheet.id().toString();
         var at = new LinkedHashMap<String, Set<Service>>();
         var routes = sheet.routes();
-        var conflicting = conflictingDirections(sheet, routes);
+        var conflicting = SurveyMainlines.conflicts(sheet, r -> oriented.result(sheet, r).sign());
         for (var stock : sheet.stocks()) {
             if (stock.pending() || stock.path().isEmpty()) continue;
             var services = new LinkedHashSet<String>();
@@ -576,7 +552,7 @@ public final class StationDesign {
                                 .map(SurveyDocument.Line::name)
                                 .findFirst()
                                 .orElse("");
-                services.add(line + r.service().direction().title);
+                services.add(line + r.title());
             }
             stockUse.put(
                     InterlockingPlan.key(area + "/stock/" + stock.id()),
@@ -597,9 +573,9 @@ public final class StationDesign {
                 var s = r.service();
                 var result = oriented.result(sheet, r);
                 if (PaperNetwork.matches(gate.point(), r.startPoint()))
-                    services.add(new Service(s.line(), s.direction(), true, r.id(), result));
+                    services.add(new Service(s.line(), s.singleTrack(), true, r.id(), result));
                 if (PaperNetwork.matches(gate.point(), r.endPoint()))
-                    services.add(new Service(s.line(), s.direction(), false, r.id(), result));
+                    services.add(new Service(s.line(), s.singleTrack(), false, r.id(), result));
             }
             at.put(id, services);
         }
@@ -625,9 +601,9 @@ public final class StationDesign {
             for (var service : e.getValue()) {
                 var result = service.mileage();
                 if (result.conflict()) directionIssue = result.problem();
-                if (conflicting.contains(service.routeId())) directionIssue = "共用正线公里标方向冲突";
+                if (conflicting.containsKey(service.routeId())) directionIssue = conflicting.get(service.routeId());
                 if (!result.oriented()) continue;
-                boolean single = service.direction() == RouteService.Direction.BOTH;
+                boolean single = service.singleTrack();
                 layouts.add(single ? LineLayout.SINGLE : LineLayout.DOUBLE);
                 boolean increasing = result.sign() > 0;
                 // Compare the change of mileage into the station on the same rail.
@@ -643,7 +619,7 @@ public final class StationDesign {
             if (directionIssue.isEmpty() && !e.getValue().isEmpty()) {
                 if (measured.isEmpty()) {
                     boolean single = e.getValue().stream()
-                            .allMatch(s -> s.direction() == RouteService.Direction.BOTH);
+                            .allMatch(s -> s.singleTrack());
                     if (single) {
                         layout = LineLayout.SINGLE;
                         use = Use.BOTH;

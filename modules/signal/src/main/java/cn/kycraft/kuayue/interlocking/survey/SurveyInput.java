@@ -48,7 +48,7 @@ public record SurveyInput(
                             b.writeNullable(m.pos, (buf, p) -> buf.writeBlockPos(p));
                             b.writeNullable(m.curve, BezierTrackPointLocation.STREAM_CODEC);
                             b.writeByte(m.step);
-                            b.writeUtf(m.value, 256);
+                            b.writeUtf(m.value, 4096);
                             b.writeLong(m.token);
                         },
                         b ->
@@ -58,7 +58,7 @@ public record SurveyInput(
                                         b.readNullable(RegistryFriendlyByteBuf::readBlockPos),
                                         b.readNullable(BezierTrackPointLocation.STREAM_CODEC),
                                         b.readByte(),
-                                        b.readUtf(256),
+                                        b.readUtf(4096),
                                         b.readLong()));
         var registrar = event.registrar("3");
         SurveyToolState.register(registrar);

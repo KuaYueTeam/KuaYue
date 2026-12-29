@@ -15,7 +15,7 @@ import java.util.*;
 
 class CarrierBand6502Test {
     static List<SurveyDocument> corridor(
-            RouteService.Direction dir, boolean reversedDraw, int markCount) {
+            boolean dir, boolean reversedDraw, int markCount) {
         UUID line = UUID.randomUUID();
         var station = SurveyFixtures.document(line);
         station.station = UUID.randomUUID();
@@ -137,9 +137,9 @@ class CarrierBand6502Test {
 
     @Test
     void doubleTrackDownAndUpFixCarrierBandToPhysicalMainlineIncludingReverseRunning() {
-        for (var dir : List.of(RouteService.Direction.DOWN, RouteService.Direction.UP)) {
-            String band = dir.title;
-            var p = project(corridor(dir, dir == RouteService.Direction.UP, 2));
+        for (boolean up : List.of(false, true)) {
+            String band = up ? "上行" : "下行";
+            var p = project(corridor(false, up, 2));
             for (String number : List.of("X", "XF")) {
                 var end = endByNumber(p, number);
                 assertEquals(StationDesign.LineLayout.DOUBLE, end.layout(), number);
@@ -155,7 +155,7 @@ class CarrierBand6502Test {
 
     @Test
     void singleTrackBothUsesMileageDirectionPerTravelHeadingEvenWhenDrawnReversed() {
-        var p = project(corridor(RouteService.Direction.BOTH, true, 2));
+        var p = project(corridor(true, true, 2));
         var issues = Station6502.signalProblems(p);
         assertTrue(
                 issues.stream()
@@ -185,7 +185,7 @@ class CarrierBand6502Test {
 
     @Test
     void singleTrackBothWithoutTwoMarksOrWithConflictReportsDiagnosticAndLeavesBandEmpty() {
-        var missing = project(corridor(RouteService.Direction.BOTH, false, 1));
+        var missing = project(corridor(true, false, 1));
         var xMissing = endByNumber(missing, "X");
         assertEquals(StationDesign.LineLayout.SINGLE, xMissing.layout());
         assertEquals("", xMissing.receivingBand());
@@ -199,7 +199,7 @@ class CarrierBand6502Test {
                                                 || s.contains(RouteMileage.MISSING_BOTH_MARKS)),
                 missingProblems::toString);
 
-        var conflict = project(corridor(RouteService.Direction.BOTH, false, 3));
+        var conflict = project(corridor(true, false, 3));
         var xConflict = endByNumber(conflict, "X");
         assertEquals("", xConflict.receivingBand());
         var conflictProblems = Station6502.signalProblems(conflict);

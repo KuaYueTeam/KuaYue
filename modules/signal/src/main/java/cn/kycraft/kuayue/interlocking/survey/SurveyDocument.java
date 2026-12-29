@@ -30,6 +30,7 @@ public final class SurveyDocument {
     }
     Selection selection = new Selection();
     final List<Line> lines = new ArrayList<>();
+    final List<Located> centres = new ArrayList<>();
     final List<Stock> stocks = new ArrayList<>();
     final List<Route> routes = new ArrayList<>();
     MileageSource base;
@@ -81,6 +82,25 @@ public final class SurveyDocument {
 
     public List<Route> routes() {
         return routes.stream().map(Route::copy).toList();
+    }
+
+    public List<Located> centres() {
+        return centres.stream().map(Located::copy).toList();
+    }
+
+    /** Intersect the sheet's transverse station sections with this actual path. */
+    public List<Located> centresOn(List<Leg> path) {
+        if (map == null || path.isEmpty()) return List.of();
+        var hits = new LinkedHashMap<String, Located>();
+        for (var c : centres) {
+            if (c.pending || c.point == null) continue;
+            for (var p : map.crossings(c.point, path)) {
+                var hit = c.copy();
+                hit.point = p;
+                hits.putIfAbsent(p.key(), hit);
+            }
+        }
+        return List.copyOf(hits.values());
     }
 
     public List<Stock> stocks() {
@@ -147,6 +167,7 @@ public final class SurveyDocument {
         d.sealed = sealed;
         d.selection = selection.copy();
         d.lines.addAll(lines);
+        centres.forEach(p -> d.centres.add(p.copy()));
         stocks.forEach(s -> d.stocks.add(s.copy()));
         routes.forEach(r -> d.routes.add(r.copy()));
         d.base = base == null ? null : base.copy();
@@ -170,6 +191,7 @@ public final class SurveyDocument {
                 && Objects.equals(seed, d.seed)
                 && selection.equals(d.selection)
                 && lines.equals(d.lines)
+                && centres.equals(d.centres)
                 && stocks.equals(d.stocks)
                 && routes.equals(d.routes)
                 && Objects.equals(base, d.base);
@@ -187,6 +209,7 @@ public final class SurveyDocument {
                 seed, sealed, extensions,
                 selection,
                 lines,
+                centres,
                 stocks,
                 routes,
                 base);
@@ -213,7 +236,7 @@ public final class SurveyDocument {
 
     static final class Selection {
         UUID line, route, filter;
-        RouteService.Direction direction = RouteService.Direction.DOWN;
+        boolean singleTrack;
         int pass, page, pageCount;
         StationSheet.Mode mode = StationSheet.Mode.SURVEY;
 
@@ -222,7 +245,7 @@ public final class SurveyDocument {
             s.line = line;
             s.route = route;
             s.filter = filter;
-            s.direction = direction;
+            s.singleTrack = singleTrack;
             s.pass = pass;
             s.page = page;
             s.pageCount = pageCount;
@@ -236,7 +259,7 @@ public final class SurveyDocument {
                     && Objects.equals(line, s.line)
                     && Objects.equals(route, s.route)
                     && Objects.equals(filter, s.filter)
-                    && direction == s.direction
+                    && singleTrack == s.singleTrack
                     && pass == s.pass
                     && page == s.page
                     && pageCount == s.pageCount
@@ -245,7 +268,7 @@ public final class SurveyDocument {
 
         @Override
         public int hashCode() {
-            return Objects.hash(line, route, filter, direction, pass, page, pageCount, mode);
+            return Objects.hash(line, route, filter, singleTrack, pass, page, pageCount, mode);
         }
     }
 
@@ -391,23 +414,28 @@ public final class SurveyDocument {
         }
 
         long millimetres;
+        Long after;
+
+        public Long after() { return after; }
 
         @Override
         MileageMark copy() {
             var p = new MileageMark();
             copyTo(p);
             p.millimetres = millimetres;
+            p.after = after;
             return p;
         }
 
         @Override
         public boolean equals(Object o) {
-            return super.equals(o) && o instanceof MileageMark p && millimetres == p.millimetres;
+            return super.equals(o) && o instanceof MileageMark p && millimetres == p.millimetres
+                    && Objects.equals(after, p.after);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(super.hashCode(), millimetres);
+            return Objects.hash(super.hashCode(), millimetres, after);
         }
     }
 
@@ -594,11 +622,21 @@ public final class SurveyDocument {
 
         UUID id = UUID.randomUUID();
         RouteService service;
+        // Only a detached atlas view has a resolved sign. Never written to a drawing.
+        int projectedSign;
+
+        public int sign() {
+            return projectedSign != 0 ? projectedSign : RouteMileage.measure(path(), mileage).sign();
+        }
+
+        public String title() {
+            if (service.singleTrack() && projectedSign == 0) return "单线";
+            return RouteMileage.title(sign());
+        }
         RoutePlan adopted;
         RouteDraft draft;
         RouteSection section;
         final List<MileageMark> mileage = new ArrayList<>();
-        final List<Located> centres = new ArrayList<>();
         final List<MileageReference> references = new ArrayList<>();
         final List<Declaration> declarations = new ArrayList<>();
 
@@ -626,7 +664,6 @@ public final class SurveyDocument {
             return via().stream().map(Waypoint::copy).toList();
         }
 
-        public List<Located> centres() { return centres.stream().map(Located::copy).toList(); }
         public List<MileageReference> references() {
             return references.stream().map(MileageReference::copy).toList();
         }
@@ -638,11 +675,11 @@ public final class SurveyDocument {
         Route copy() {
             var r = new Route(service);
             r.id = id;
+            r.projectedSign = projectedSign;
             r.adopted = adopted == null ? null : adopted.copy();
             r.draft = draft == null ? null : draft.copy();
             r.section = section;
             mileage.forEach(p -> r.mileage.add(p.copy()));
-            centres.forEach(p -> r.centres.add(p.copy()));
             references.forEach(p -> r.references.add(p.copy()));
             declarations.forEach(d -> r.declarations.add(d.copy()));
             return r;
@@ -657,7 +694,6 @@ public final class SurveyDocument {
                     && Objects.equals(draft, r.draft)
                     && Objects.equals(section, r.section)
                     && mileage.equals(r.mileage)
-                    && centres.equals(r.centres)
                     && references.equals(r.references)
                     && declarations.equals(r.declarations);
         }
@@ -671,7 +707,6 @@ public final class SurveyDocument {
                     draft,
                     section,
                     mileage,
-                    centres,
                     references,
                     declarations);
         }

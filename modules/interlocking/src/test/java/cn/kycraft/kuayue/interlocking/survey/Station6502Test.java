@@ -169,7 +169,7 @@ public class Station6502Test {
                         .findFirst()
                         .orElseThrow()
                         .point();
-        var r = new SurveyDocument.Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        var r = new SurveyDocument.Route(new RouteService(line, true, 0));
         r.adopted = new SurveyDocument.RoutePlan();
         r.adopted.start = new SurveyDocument.Waypoint(a);
         r.adopted.end = new SurveyDocument.Waypoint(b);
@@ -183,7 +183,10 @@ public class Station6502Test {
     }
 
     static void markEnds(SurveyDocument.Route route) {
-        boolean up = route.service.direction() == RouteService.Direction.UP;
+        markEnds(route, false);
+    }
+
+    static void markEnds(SurveyDocument.Route route, boolean up) {
         long length = Math.round(SurveyRails.length(route.path()) * 1000);
         route.mileage.add(SurveyFixtures.mark(route.startPoint(), up ? length : 0));
         route.mileage.add(SurveyFixtures.mark(route.endPoint(), up ? 0 : length));
@@ -202,13 +205,13 @@ public class Station6502Test {
                         .findFirst()
                         .orElseThrow()
                         .point();
-        var r = new SurveyDocument.Route(new RouteService(line, up ? RouteService.Direction.UP : RouteService.Direction.DOWN, 0));
+        var r = new SurveyDocument.Route(new RouteService(line, false, 0));
         r.adopted = new SurveyDocument.RoutePlan();
         r.adopted.start = new SurveyDocument.Waypoint(a);
         r.adopted.end = new SurveyDocument.Waypoint(b);
         r.adopted.path = doc.map.path(List.of(a, b));
         assertFalse(r.path().isEmpty());
-        markEnds(r);
+        markEnds(r, up);
         doc.routes.add(r);
     }
 
@@ -223,12 +226,12 @@ public class Station6502Test {
             station.routes.clear();
             var both =
                     new SurveyDocument.Route(
-                            new RouteService(line, RouteService.Direction.BOTH, 0));
+                            new RouteService(line, true, 0));
             both.adopted = new SurveyDocument.RoutePlan();
             both.adopted.path = List.of(new SurveyRails.Leg("main", lo, hi));
             both.adopted.start = new SurveyDocument.Waypoint(rail.point(lo));
             both.adopted.end = new SurveyDocument.Waypoint(rail.point(hi));
-            both.centres.add(new SurveyDocument.Located(rail.point((lo + hi) / 2)));
+            station.centres.add(new SurveyDocument.Located(rail.point((lo + hi) / 2)));
             both.mileage.add(SurveyFixtures.mark(rail.point(lo), 10_000_000 + Math.round(lo * 1000)));
             both.mileage.add(SurveyFixtures.mark(rail.point(hi), 10_000_000 + Math.round(hi * 1000)));
             station.routes.add(both);
@@ -238,7 +241,7 @@ public class Station6502Test {
         var r = map.rails.get(1);
         doc.routes.clear();
         var annotation =
-                new SurveyDocument.Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+                new SurveyDocument.Route(new RouteService(line, true, 0));
         annotation.mileage.add(SurveyFixtures.mark(r.point(100), 10_100_000));
         annotation.mileage.add(SurveyFixtures.mark(r.point(200), 10_200_000));
         doc.routes.add(annotation);

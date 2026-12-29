@@ -35,7 +35,7 @@ final class SurveyEditorActions {
                 session.cancel();
                 return;
             }
-            if (!session.hasAddition() && (input.equals("apply") || input.startsWith("name\t")))
+            if (!session.hasAddition() && (input.equals("apply") || input.startsWith("name\t") || input.startsWith("mainline\t")))
                 session.update(data);
             if (revision != data.revision) {
                 session.refresh();
@@ -86,29 +86,13 @@ final class SurveyEditorActions {
                     return;
                 }
                 case "remove" -> result = sheet.removeTrack(point(sheet, a), "");
-                case "batch" -> {
-                    var assignments =
-                            new LinkedHashMap<RouteService.Direction, UUID>();
-                    for (int i = 3; i < a.length; i += 2) {
-                        var dir = RouteService.Direction.parse(a[i]);
-                        if (assignments.put(dir, UUID.fromString(a[i + 1])) != null)
-                            throw new IllegalArgumentException("行别重复");
-                    }
-                    session.focus(
-                            session.operation.beginLine(
-                                    sheet,
-                                    UUID.fromString(a[1]),
-                                    Integer.parseInt(a[2]),
-                                    assignments));
-                    return;
-                }
-                case "row" -> {
+                case "mainline" -> {
                     var service = service(sheet, a, 3);
-                    sheet.restoreChoice(service);
-                    doc.selection.route = null;
-                    var row = session.operation.begin(sheet, point(sheet, a), session.draft);
-                    session.focus(row);
-                    return;
+                    var end = new SurveyTarget(Integer.parseInt(a[6]), Double.parseDouble(a[7])).resolve(sheet.map());
+                    var preview = SurveyLinePreview.replay(sheet, point(sheet, a), a[9], end);
+                    var replace = a[8].isBlank() ? null : UUID.fromString(a[8]);
+                    preview.adopt(service, replace);
+                    result = "已采用正线";
                 }
                 case "focus" -> {
                     if (session.draft == null) return;
@@ -148,6 +132,19 @@ final class SurveyEditorActions {
                     session.done("股道已保存");
                     return;
                 }
+                case "centre" -> {
+                    var pt = point(sheet, a);
+                    result = sheet.annotate(Mark.CENTRE, pt, a[3], sheet.map().tangent(pt), false);
+                }
+                case "removeCentre" -> {
+                    var id = UUID.fromString(a[1]);
+                    var centre = doc.centres.stream().filter(c -> c.id.equals(id)).findFirst().orElseThrow();
+                    var used = doc.routes.stream().anyMatch(r ->
+                            sheet.onSection(centre, r.startPoint()) || sheet.onSection(centre, r.endPoint()));
+                    if (used) throw new IllegalArgumentException("请先调整以此站中心为端点的正线");
+                    doc.centres.remove(centre);
+                    result = "已删除站中心";
+                }
                 case "mark" -> {
                     var pt = point(sheet, a);
                     var id = UUID.fromString(a[3]);
@@ -159,7 +156,7 @@ final class SurveyEditorActions {
                     sheet.restoreChoice(route.service);
                     doc.selection.route = route.id;
                     var mark = Mark.valueOf(a[4]);
-                    if (!Set.of(Mark.CENTRE, Mark.MILEAGE, Mark.BASE, Mark.PAIR).contains(mark))
+                    if (!Set.of(Mark.MILEAGE, Mark.BASE, Mark.PAIR).contains(mark))
                         return;
                     result = sheet.annotate(mark, pt, a[5], sheet.map().tangent(pt), false);
                 }
@@ -168,23 +165,8 @@ final class SurveyEditorActions {
                     var pt = point(sheet, a);
                     sheet.restoreChoice(service(sheet, a, 3));
                     sheet.selectVisitAt(pt);
-                    String op = a[6];
-                    if (op.equals("adopt")) result = sheet.adopt();
-                    else if (op.equals("removeVia")) result = sheet.removeVia(pt);
-                    else if (op.equals("reset")) result = sheet.cancelPreview();
-                    else if (op.equals("automatic")) result = sheet.restoreAutomatic();
-                    else {
-                        var mark = Mark.valueOf(op);
-                        if (!Set.of(Mark.START, Mark.END, Mark.VIA, Mark.TURNBACK, Mark.MILEAGE)
-                                .contains(mark)) return;
-                        result =
-                                sheet.annotate(
-                                        mark,
-                                        pt,
-                                        a[7],
-                                        sheet.map().tangent(pt),
-                                        sheet.map().boundaryAt(pt));
-                    }
+                    if (!a[6].equals("MILEAGE")) throw new IllegalArgumentException("区间由进站信号机自动推导");
+                    result = sheet.annotate(Mark.MILEAGE, pt, a[7], sheet.map().tangent(pt), false);
                 }
                 case "rebind" -> {
                     var p = point(sheet, a);
@@ -218,6 +200,10 @@ final class SurveyEditorActions {
             throw new IllegalArgumentException("请先登记线路");
         int pass = Integer.parseInt(a[offset + 2]);
         if (pass < 0 || pass >= Integer.MAX_VALUE) throw new IllegalArgumentException("请检查经过次数");
-        return new RouteService(line, RouteService.Direction.parse(a[offset + 1]), pass);
+        return new RouteService(line, switch (a[offset + 1]) {
+            case "single" -> true;
+            case "double" -> false;
+            default -> throw new IllegalArgumentException("请选择单线或复线");
+        }, pass);
     }
 }

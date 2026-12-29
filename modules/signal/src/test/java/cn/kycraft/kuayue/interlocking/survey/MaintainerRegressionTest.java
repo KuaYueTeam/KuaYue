@@ -19,7 +19,7 @@ class MaintainerRegressionTest {
     }
 
     private static Route route(StationSheet sheet, UUID line, Rail rail) {
-        var r = new Route(new RouteService(line, RouteService.Direction.DOWN, 0));
+        var r = new Route(new RouteService(line, false, 0));
         r.adopted = new RoutePlan();
         r.adopted.start = new Waypoint(rail.point(0));
         r.adopted.end = new Waypoint(rail.point(rail.hi()));
@@ -83,7 +83,7 @@ class MaintainerRegressionTest {
         document.id = UUID.randomUUID();
         document.name = "Original";
         var sheet = new StationSheet(document);
-        var route = new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0));
+        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
         var visit = new PaperNetwork.Visit(sheet, route);
         document.name = "Changed constructor input";
         sheet.document.name = "Changed caller-owned sheet";
@@ -240,6 +240,7 @@ class MaintainerRegressionTest {
     void removingViaProducesAnEditablePreviewWithoutChangingAdoptedRoute() {
         var rail = rail("r", "a", "b", new Vec3(0, 64, 0), new Vec3(30, 64, 0));
         var sheet = new StationSheet();
+        sheet.document.station = UUID.randomUUID();
         sheet.document.map =
                 new SurveyRails(
                         List.of(rail),
@@ -271,7 +272,7 @@ class MaintainerRegressionTest {
         var stock = new Stock();
         stock.name = "I";
         sheet.document.stocks.add(stock);
-        var route = new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0));
+        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
         route.adopted = new RoutePlan();
         route.adopted.path = List.of(new Leg("r", 0, 30));
         sheet.document.routes.add(route);
@@ -295,7 +296,7 @@ class MaintainerRegressionTest {
         var sheet = new StationSheet();
         var stock = new Stock();
         sheet.document.stocks.add(stock);
-        var route = new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0));
+        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
         route.adopted = new RoutePlan();
         route.adopted.path = List.of(new Leg("old", 0, 30));
         sheet.document.routes.add(route);

@@ -404,7 +404,7 @@ public final class CorridorFixtures {
             Point end,
             long startMm,
             long endMm) {
-        var r = new Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        var r = new Route(new RouteService(line, true, 0));
         r.adopted = new RoutePlan();
         r.adopted.path = path;
         r.adopted.start = new Waypoint(start);

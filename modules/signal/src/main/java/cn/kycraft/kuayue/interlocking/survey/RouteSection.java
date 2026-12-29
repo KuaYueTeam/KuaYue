@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.interlocking.survey;
 
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.Point;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,8 +28,7 @@ record RouteSection(Point start, Point end, boolean pending) {
     /** Match the server's point-selection rule. Ambiguous sections have no drawable automatic path. */
     List<SurveyRails.Leg> inferredPath(SurveyRails map) {
         if (pending || start == null || end == null) return List.of();
-        var result = map.shortest(List.of(start, end), Collections.nCopies(2, null), l -> true, l -> true, true);
-        return result.unique() ? result.legs() : List.of();
+        return RouteMileage.uniquePath(map, start, end);
     }
 
     boolean matches(RouteSection other) {

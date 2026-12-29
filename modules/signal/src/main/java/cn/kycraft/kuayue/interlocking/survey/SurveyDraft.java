@@ -420,7 +420,7 @@ final class SurveyDraft {
             saved.adopted = plan;
             saved.draft = null;
             saved.section = null;
-            var measured = RouteMileage.orient(saved, latest.map);
+            var measured = RouteMileage.resolve(saved, latest.map);
             if (measured.conflict()) throw new IllegalArgumentException(measured.problem());
             sheet.document.routes.removeIf(r -> route.id.equals(r.id));
             sheet.document.routes.add(saved);

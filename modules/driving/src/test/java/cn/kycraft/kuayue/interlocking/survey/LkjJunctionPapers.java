@@ -66,12 +66,12 @@ public final class LkjJunctionPapers {
 
     private static void single(SurveyDocument doc, UUID line, Point start, Point end, Point centre,
             List<Leg> path, long mm) {
-        var route = new Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        var route = new Route(new RouteService(line, true, 0));
         route.adopted = new RoutePlan();
         route.adopted.start = new Waypoint(start);
         route.adopted.end = new Waypoint(end);
         route.adopted.path = path;
-        route.centres.add(new Located(centre));
+        doc.centres.add(new Located(centre));
         route.mileage.add(mark(start, mm));
         route.mileage.add(mark(end, mm + Math.round(length(path) * 1000)));
         doc.routes.add(route);

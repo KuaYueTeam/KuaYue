@@ -36,7 +36,10 @@ final class SurveyCanvas {
     UUID searchHit;
     UUID highlight;
     boolean comparing;
-    SurveyLinePreview candidates = SurveyLinePreview.EMPTY;
+    SurveyLinePreview stroke;
+    private record Arrow(int x, int y, double angle) {}
+    private final List<Arrow> arrows = new ArrayList<>();
+    private List<List<Leg>> displayedArms = List.of();
     boolean markPoint;
 
     private final Map<String, List<Rail>> edges = new HashMap<>();
@@ -180,6 +183,24 @@ final class SurveyCanvas {
         return candidate;
     }
 
+    Point endpointAt(SurveyDocument doc, double mx, double my) {
+        UUID symbol = gateAt(mx, my);
+        if (symbol != null) return map.gates.stream().filter(g -> g.id().equals(symbol) && g.entry())
+                .map(Gate::point).findFirst().orElse(null);
+        var hits = new LinkedHashMap<String, Point>();
+        for (var gate : map.gates)
+            if (gate.entry() && Math.hypot(x(gate.point().xyz()) - mx, y(gate.point().xyz()) - my) <= 6)
+                hits.put(gate.point().key(), gate.point());
+        for (var rail : map.rails) {
+            var path = List.of(new Leg(rail.edge(), rail.lo(), rail.hi()));
+            for (var c : doc.centresOn(path)) {
+                var p = c.point;
+                if (Math.hypot(x(p.xyz()) - mx, y(p.xyz()) - my) <= 6) hits.put(p.key(), p);
+            }
+        }
+        return hits.size() == 1 ? hits.values().iterator().next() : null;
+    }
+
     List<Point> hitsAt(double x, double y) {
         // A division marker represents a surveyed cut. Projecting the click onto a nearby
         // rail instead moves it a fraction away from the exact address required by the server.
@@ -241,6 +262,56 @@ final class SurveyCanvas {
         pose.translate(0, -.5, 0);
         g.fill(0, 0, 1, 1, color);
         pose.popPose();
+    }
+
+    boolean near(Point p, double mx, double my, int radius) {
+        return p != null && Math.hypot(x(p.xyz()) - mx, y(p.xyz()) - my) <= radius;
+    }
+
+    int arrowAt(SurveyLinePreview current, double mx, double my) {
+        if (displayedArms != current.arms()) return -1;
+        double best = 8;
+        int index = -1;
+        for (int i = 0; i < arrows.size(); i++) {
+            var a = arrows.get(i);
+            double distance = Math.hypot(mx - a.x, my - a.y);
+            if (distance < best) {
+                index = i;
+                best = distance;
+            }
+        }
+        return index;
+    }
+
+    /** Follow each outgoing curve, keeping the two pencil targets apart at the current zoom. */
+    private void drawArrows(double mx, double my) {
+        arrows.clear();
+        displayedArms = stroke == null ? List.of() : stroke.arms();
+        for (var arm : displayedArms) {
+            double extent = length(arm);
+            double target = 24;
+            Arrow selected = null;
+            for (int i = 0; i < 5; i++) {
+                var point = map.along(arm, Math.min(extent * .8, target / Math.max(sx, sy)));
+                var leg = arm.stream().filter(l -> l.contains(point)).findFirst().orElseThrow();
+                var tangent = map.tangent(point).scale(Math.signum(leg.to() - leg.from()));
+                var next = new Arrow(x(point.xyz()), y(point.xyz()), Math.atan2(tangent.z * sy, tangent.x * sx));
+                selected = next;
+                if (arrows.stream().noneMatch(a -> Math.hypot(a.x - next.x, a.y - next.y) < 14)) break;
+                target += 16;
+            }
+            arrows.add(selected);
+        }
+        int hovered = stroke == null ? -1 : arrowAt(stroke, mx, my);
+        for (int i = 0; i < arrows.size(); i++) {
+            var a = arrows.get(i);
+            for (int width : new int[]{5, 2}) {
+                int color = width == 5 ? BG : i == hovered ? TEXT : GOLD;
+                for (double angle : new double[]{a.angle - .58, a.angle + .58}) {
+                    line(a.x, a.y, a.x - (int) (9 * Math.cos(angle)), a.y - (int) (9 * Math.sin(angle)), width, color);
+                }
+            }
+        }
     }
 
     private void path(List<Leg> path, int color, float stroke, boolean arrows) {
@@ -459,31 +530,21 @@ final class SurveyCanvas {
                 RouteSection.of(route).ifPresent(section -> inferred.put(route.id, section.inferredPath(map)));
         }
         var routes = new LinkedHashMap<UUID, List<Leg>>();
-        var directions = new HashMap<UUID, RouteService.Direction>();
+        var directions = new HashMap<UUID, String>();
+        var undirected = new HashSet<UUID>();
         for (var r : d.routes) {
             if (r.pending() || r.draft != null && !r.draft.preview.isEmpty()) continue;
-            if (candidates.replaces(r)) continue;
             routes.put(r.id, inferred.getOrDefault(r.id, r.path()));
-            directions.put(r.id, r.service.direction());
+            directions.put(r.id, r.title());
+            if (r.service.singleTrack()) undirected.add(r.id);
         }
         for (var stock : d.stocks) if (!stock.pending) path(stock.path, 0xffb8cbd4, 2, false);
         for (var row : view.rows()) {
             routes.put(row.id(), row.path());
-            if (row.service() != null) directions.put(row.id(), row.service().direction());
-        }
-        if (!candidates.changes().isEmpty()) {
-            for (var stock : d.stocks) {
-                candidates.changes().forEach((service, id) -> {
-                    if (stock.id.equals(id)) {
-                        routes.put(stock.id, stock.path);
-                        directions.put(stock.id, service.direction());
-                    }
-                });
-            }
+            if (row.service() != null) directions.put(row.id(), row.service().layout());
         }
         var current = view.active() != null ? view.active() : focus;
-        var undirected = new HashSet<>(candidates.changes().values());
-        var drafting = new HashSet<>(undirected);
+        var drafting = new HashSet<UUID>();
         for (var row : view.rows()) {
             drafting.add(row.id());
             if (!row.directed()) undirected.add(row.id());
@@ -494,22 +555,25 @@ final class SurveyCanvas {
                         e.getValue(),
                         MAIN,
                         2.4f,
-                        !undirected.contains(e.getKey())
-                                && directions.get(e.getKey()) != RouteService.Direction.BOTH, drafting.contains(e.getKey()));
+                        !undirected.contains(e.getKey()), drafting.contains(e.getKey()));
         if (routes.containsKey(current))
             path(
                     routes.get(current),
                     GOLD,
                     3,
                     !undirected.contains(current)
-                            && directions.get(current) != null
-                            && directions.get(current) != RouteService.Direction.BOTH, drafting.contains(current));
+                            && directions.get(current) != null, drafting.contains(current));
         for (var stock : d.stocks)
             if (stock.id.equals(highlight) && !stock.pending && view.current() == null)
                 path(stock.path, GOLD, 3, false, drafting.contains(stock.id));
         path(view.addition(), GOLD, 2, false);
+        if (stroke != null) {
+            path(stroke.path(), GOLD, 3, true, true);
+            dot(stroke.tip(), GOLD, 4);
+            if (stroke.target() != null) dot(stroke.target(), GOLD, 4);
+        }
         for (var r : d.routes) if (r.draft != null) path(r.draft.preview, GOLD, 2.5f,
-                r.service.direction() != RouteService.Direction.BOTH, true);
+                !r.service.singleTrack(), true);
         var draft = view.current();
         if (draft != null && !draft.complete() && !draft.path().isEmpty()) {
             for (boolean first : List.of(true, false)) {
@@ -552,8 +616,8 @@ final class SurveyCanvas {
             boolean chosen = stock.id.equals(highlight);
             for (var e : routes.entrySet())
                 if (directions.containsKey(e.getKey())
-                        && !offsets(e.getValue(), stock.point).isEmpty()) {
-                    dirs.add(directions.get(e.getKey()).title);
+                        && overlaps(e.getValue(), stock.path)) {
+                    dirs.add(directions.get(e.getKey()));
                     if (e.getKey().equals(current)) chosen = true;
                 }
             var pt = stock.point.xyz();
@@ -577,37 +641,26 @@ final class SurveyCanvas {
         }
         if (mileage) {
             var used = new HashSet<String>();
+            for (var c : d.centres) {
+                if (c.pending || c.point == null) continue;
+                int xx = x(c.point.xyz()), yy = y(c.point.xyz());
+                var tangent = map.tangent(c.point);
+                boolean horizontal = Math.abs(tangent.x) > Math.abs(tangent.z);
+                if (!used.add((horizontal ? "x" + xx : "z" + yy) + "/" + c.name)) continue;
+                if (horizontal) {
+                    for (int y = t + 30; y < b - 16; y += 7)
+                        line(xx, y, xx, y + 3, 1, 0xff75959f);
+                    label(xx, t + 17, c.name, TEXT, 0xff203841);
+                } else {
+                    for (int x = 10; x < w - 10; x += 7)
+                        line(x, yy, x + 3, yy, 1, 0xff75959f);
+                    label(font.width(c.name) / 2 + 8, yy, c.name, TEXT, 0xff203841);
+                }
+            }
             for (var route : d.routes)
                 if (!route.pending()) {
-                    for (var c : route.centres)
-                        if (!c.pending && c.point != null) {
-                            int xx = x(c.point.xyz()), yy = y(c.point.xyz());
-                            String v = sheet.mileageText(route, c.point);
-                            var tangent = map.tangent(c.point);
-                            boolean horizontal = Math.abs(tangent.x) > Math.abs(tangent.z);
-                            String section = (horizontal ? "x" + xx : "z" + yy) + "/" + v;
-                            if (used.add(section)) {
-                                if (horizontal) {
-                                    for (int y = t + 30; y < b - 16; y += 7)
-                                        line(xx, y, xx, y + 3, 1, 0xff75959f);
-                                    label(xx, t + 17, "站中心 " + v, TEXT, 0xff203841);
-                                } else {
-                                    for (int x = 10; x < w - 10; x += 7)
-                                        line(x, yy, x + 3, yy, 1, 0xff75959f);
-                                    label(
-                                            font.width("站中心 " + v) / 2 + 8,
-                                            yy,
-                                            "站中心 " + v,
-                                            TEXT,
-                                            0xff203841);
-                                }
-                            }
-                        }
                     for (var m : route.mileage)
-                        if (!m.pending
-                                && m.point != null
-                                && route.centres.stream()
-                                        .noneMatch(c -> PaperNetwork.matches(c.point, m.point)))
+                        if (!m.pending && m.point != null)
                             label(
                                     x(m.point.xyz()),
                                     y(m.point.xyz()) + 13,
@@ -620,6 +673,7 @@ final class SurveyCanvas {
         for (var stock : d.stocks)
             if (stock.id.equals(highlight) && !stock.pending) extent(stock.path);
         if (draft != null && draft.service() == null) extent(draft.path());
+        drawArrows(mx, my);
         if (comparing && selected != null) {
             for (var route : d.routes) for (var ref : route.references) {
                 if (ref.pending || ref.point == null || ref.source == null

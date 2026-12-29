@@ -25,17 +25,17 @@ public final class SharedQinghe {
         var doc = base.copyForRevision();
         doc.lines.add(second);
         for (var a : List.copyOf(doc.routes)) {
-            boolean down = a.service.direction() == RouteService.Direction.DOWN;
+            boolean down = a.sign() > 0;
             if (!bothTracks && !down) continue;
             var path = a.path();
             var middle = doc.map.along(path, length(path) / 2);
             var boundary = doc.map.along(path, length(path) / 2 + (down ? offset : -offset));
-            var b = new Route(new RouteService(second.id(), a.service.direction(), 0));
-            setPath(doc, b, down ? boundary : a.startPoint(), down ? a.endPoint() : boundary);
-            b.centres.add(new Located(boundary));
+            var b = new Route(new RouteService(second.id(), false, 0));
+            setPath(doc, b, down ? boundary : a.startPoint(), down ? a.endPoint() : boundary, !down);
+            doc.centres.add(new Located(boundary));
             doc.routes.add(b);
-            if (!through) setPath(doc, a, down ? a.startPoint() : middle, down ? middle : a.endPoint());
-            a.centres.add(new Located(middle));
+            if (!through) setPath(doc, a, down ? a.startPoint() : middle, down ? middle : a.endPoint(), !down);
+            doc.centres.add(new Located(middle));
         }
         return doc.freeze();
     }
@@ -43,16 +43,16 @@ public final class SharedQinghe {
     public SurveyDocument missingThroat() {
         var doc = base.copyForRevision();
         var route = doc.routes.getFirst();
-        setPath(doc, route, doc.map.along(route.path(), 10), route.endPoint());
+        setPath(doc, route, doc.map.along(route.path(), 10), route.endPoint(), route.sign() < 0);
         return doc.freeze();
     }
 
-    private static void setPath(SurveyDocument doc, Route route, Point from, Point to) {
+    private static void setPath(SurveyDocument doc, Route route, Point from, Point to, boolean up) {
         route.adopted = new RoutePlan();
         route.adopted.start = new Waypoint(from);
         route.adopted.end = new Waypoint(to);
         route.adopted.path = doc.map.path(List.of(from, to));
         route.mileage.clear();
-        Station6502Test.markEnds(route);
+        Station6502Test.markEnds(route, up);
     }
 }
