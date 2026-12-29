@@ -179,6 +179,7 @@ public class Phase1MultiAreaTest {
         r.adopted.end = new SurveyDocument.Waypoint(b);
         r.adopted.path = doc.map.path(List.of(a, b));
         assertFalse(r.path().isEmpty());
+        Station6502Test.markEnds(r);
         return r;
     }
 
@@ -254,6 +255,7 @@ public class Phase1MultiAreaTest {
         route.adopted.end = new SurveyDocument.Waypoint(r3.point(100));
         route.adopted.path =
                 List.of(new Leg("iv1", 0, 100), new Leg("iv2", 0, 100), new Leg("iv3", 0, 100));
+        Station6502Test.markEnds(route);
         doc.routes.add(route);
         return doc;
     }
@@ -365,6 +367,8 @@ public class Phase1MultiAreaTest {
                             new Leg(w1.edge(), 0, w1.hi()),
                             new Leg(mainW.edge(), 0, mainW.hi()),
                             new Leg(stock.edge(), 0, stock.hi() - 10));
+            Station6502Test.markEnds(rA);
+            Station6502Test.markEnds(rB);
             routes.addAll(List.of(rA, rB));
         } else {
             gates.add(
@@ -776,6 +780,7 @@ public class Phase1MultiAreaTest {
                         new Leg("b1", 0, b1.hi()),
                         new Leg("b2", 0, b2.hi()),
                         new Leg("e", 0, e.hi()));
+        Station6502Test.markEnds(rMain);
         doc.routes.add(rMain);
 
         var pWithMain = new InterlockingProject(List.of(doc), new InterlockingProject.Edits());

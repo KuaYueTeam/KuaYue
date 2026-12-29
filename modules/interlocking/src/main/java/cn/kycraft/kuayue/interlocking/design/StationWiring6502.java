@@ -821,8 +821,11 @@ public final class StationWiring6502 {
         for (var way : p.plan.ways.values()) {
             if (!board.area().equals(way.area())) continue;
             var end = p.station.ends.get(way.from());
-            if (end == null || end.receivingBand().isEmpty() || !p.enabledRoutes.contains(way.id())
+            if (end == null || !p.enabledRoutes.contains(way.id())
                     || p.plan.signals.get(way.to()).kind() != SignalKind.EXIT) continue;
+            if (!end.issue().isEmpty())
+                throw new IllegalArgumentException(p.name(way.from()) + " · " + end.issue());
+            if (end.receivingBand().isEmpty()) continue; // No surveyed mainline at this entry.
             String head = main.get(way.from());
             if (head == null) continue;
             var band = end.receivingBand();

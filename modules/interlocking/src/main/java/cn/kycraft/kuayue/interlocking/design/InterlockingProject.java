@@ -368,7 +368,7 @@ public final class InterlockingProject {
         return mainLineRank(way, false);
     }
 
-    private int mainLineRank(Way way, boolean surveyedOnly) {
+    int mainLineRank(Way way, boolean surveyedOnly) {
         if (way == null || way.spans().isEmpty()) return 1;
         var doc =
                 sheets.stream()
@@ -376,11 +376,21 @@ public final class InterlockingProject {
                         .findFirst()
                         .orElse(null);
         if (doc == null) return 1;
+        // A departure begins beyond the stock. Check its stock even when no stock span
+        // appears in the itinerary. Arrivals may end part way along a multi-span stock.
+        var exit = plan.signals.get(station.ends.containsKey(way.from()) ? way.to() : way.from());
+        var stocks = doc.stocks().stream()
+                .filter(s -> !s.pending() && exit != null && exit.exit()
+                        && s.path().stream().anyMatch(leg -> leg.contains(exit.point())))
+                .toList();
         for (var r : doc.routes()) {
             if (r.pending() || r.editing() || r.path().isEmpty() || (surveyedOnly && r.automatic()))
                 continue;
+            if (!stocks.isEmpty() && stocks.stream().noneMatch(s -> SurveyRails.overlaps(r.path(), s.path())))
+                continue;
             boolean allCovered = true;
             for (var spanId : way.spans()) {
+                if (!stocks.isEmpty() && plan.stockSpan(spanId)) continue;
                 var range = plan.spanRange(spanId);
                 if (range == null) {
                     allCovered = false;
@@ -397,13 +407,6 @@ public final class InterlockingProject {
                                                                 <= sLo + SurveyRails.EPS
                                                         && Math.max(leg.from(), leg.to())
                                                                 >= sHi - SurveyRails.EPS);
-                // A stock only needs a positive overlap: a line card may begin inside it.
-                boolean stock = plan.members.values().stream()
-                        .anyMatch(tracks -> tracks.contains(plan.spans.get(spanId).track()));
-                if (!hit && stock)
-                    hit = r.path().stream().anyMatch(leg -> leg.edge().equals(range.rail().edge())
-                            && Math.min(Math.max(leg.from(), leg.to()), sHi)
-                                    - Math.max(Math.min(leg.from(), leg.to()), sLo) > SurveyRails.EPS);
                 if (!hit) {
                     allCovered = false;
                     break;

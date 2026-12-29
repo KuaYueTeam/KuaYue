@@ -275,6 +275,12 @@ public final class StationDesign {
         return issues;
     }
 
+    private static final String MISSING_MARKS = "正线缺少至少两个公里标，无法确定上下行发码方向";
+
+    private static String opposite(String band) {
+        return band.equals("下行") ? "上行" : "下行";
+    }
+
     private void ensureBlockBands() {
         if (blockBands != null) return;
         blockBands = new HashMap<>();
@@ -285,24 +291,9 @@ public final class StationDesign {
                 this(area, leg.edge(), leg.to() > leg.from());
             }
         }
-        record Reading(SurveyRails.Leg leg, String band) {
-            boolean overlaps(SurveyRails.Leg other) {
-                return Math.max(leg.from(), leg.to())
-                                > Math.min(other.from(), other.to()) + SurveyRails.EPS
-                        && Math.min(leg.from(), leg.to())
-                                < Math.max(other.from(), other.to()) - SurveyRails.EPS;
-            }
-        }
-        record IssueReading(SurveyRails.Leg leg, String issue) {
-            boolean overlaps(SurveyRails.Leg other) {
-                return Math.max(leg.from(), leg.to())
-                                > Math.min(other.from(), other.to()) + SurveyRails.EPS
-                        && Math.min(leg.from(), leg.to())
-                                < Math.max(other.from(), other.to()) - SurveyRails.EPS;
-            }
-        }
+        record Reading(SurveyRails.Leg leg, String band, String direction, LineLayout layout) {}
+        record IssueReading(SurveyRails.Leg leg, String issue) {}
         var readings = new HashMap<Edge, List<Reading>>();
-        var dirReadings = new HashMap<Edge, List<Reading>>();
         var conflictsByEdge = new HashMap<Edge, List<IssueReading>>();
         var missingByEdge = new HashMap<Edge, List<IssueReading>>();
         sheets.forEach(
@@ -311,7 +302,7 @@ public final class StationDesign {
                     for (var route : sheet.routes()) {
                         if (route.pending() || route.editing()) continue;
                         var res = oriented.result(sheet, route);
-                        var dir = route.service().direction();
+                        boolean single = route.service().direction() == RouteService.Direction.BOTH;
                         var path = !route.path().isEmpty() ? route.path() : res.path();
                         // A same-position contradiction can precede path resolution. Scope it to
                         // rails bearing those marks. Propagation then follows real block chains.
@@ -322,79 +313,29 @@ public final class StationDesign {
                                 var rail = sheet.map().rail(mark.point());
                                 if (rail != null) rails.add(new SurveyRails.Leg(rail.edge(), rail.lo(), rail.hi()));
                             }
-                            if (rails.isEmpty()) continue;
+                            path = List.copyOf(rails);
+                        }
+                        if (!res.oriented()) {
+                            String issue = res.conflict() ? res.problem()
+                                    : single ? RouteMileage.MISSING_BOTH_BAND_MARKS : MISSING_MARKS;
                             var target = res.conflict() ? conflictsByEdge : missingByEdge;
-                            var message = res.conflict() ? res.problem() : RouteMileage.MISSING_BOTH_BAND_MARKS;
-                            for (var leg : rails)
-                                for (boolean positive : List.of(false, true))
-                                    target.computeIfAbsent(new Edge(area, leg.edge(), positive), k -> new ArrayList<>())
-                                            .add(new IssueReading(leg, message));
-                            continue;
-                        }
-                        if (dir == RouteService.Direction.BOTH) {
-                            if (res.oriented() && !res.path().isEmpty()) {
-                                String forwardBand =
-                                        res.orientation() == RouteMileage.Orientation.INCREASING
-                                                ? "下行"
-                                                : "上行";
-                                String reverseBand = forwardBand.equals("下行") ? "上行" : "下行";
-                                for (var leg : res.path()) {
-                                    var key = new Edge(area, leg);
-                                    readings.computeIfAbsent(key, k -> new ArrayList<>())
-                                            .add(new Reading(leg, forwardBand));
-                                    dirReadings.computeIfAbsent(key, k -> new ArrayList<>())
-                                            .add(new Reading(leg, forwardBand));
-                                }
-                                for (var leg : SurveyRails.reverse(res.path())) {
-                                    var key = new Edge(area, leg);
-                                    readings.computeIfAbsent(key, k -> new ArrayList<>())
-                                            .add(new Reading(leg, reverseBand));
-                                    dirReadings.computeIfAbsent(key, k -> new ArrayList<>())
-                                            .add(new Reading(leg, reverseBand));
-                                }
-                            } else {
-                                boolean hard = res.conflict();
-                                String msg =
-                                        hard ? res.problem() : RouteMileage.MISSING_BOTH_BAND_MARKS;
-                                var target = hard ? conflictsByEdge : missingByEdge;
-                                for (var leg : path)
-                                    for (boolean pos : List.of(false, true))
-                                        target.computeIfAbsent(new Edge(area, leg.edge(), pos), k -> new ArrayList<>())
-                                                .add(new IssueReading(leg, msg));
-                            }
-                            continue;
-                        }
-                        if (res.conflict()) {
-                            String msg = res.problem();
                             for (var leg : path)
                                 for (boolean pos : List.of(false, true))
-                                    conflictsByEdge.computeIfAbsent(new Edge(area, leg.edge(), pos), k -> new ArrayList<>())
-                                            .add(new IssueReading(leg, msg));
+                                    target.computeIfAbsent(new Edge(area, leg.edge(), pos), k -> new ArrayList<>())
+                                            .add(new IssueReading(leg, issue));
+                            continue;
                         }
-                        // ZPW-2000A double-track carrier band follows the physical mainline
-                        // in BOTH travel directions (including reverse running).
-                        String band = dir.title;
-                        for (var leg : path)
-                            for (boolean pos : List.of(false, true))
-                                readings.computeIfAbsent(
-                                                new Edge(area, leg.edge(), pos),
-                                                k -> new ArrayList<>())
-                                        .add(new Reading(leg, band));
-                        // Train running direction follows mileage when oriented (increasing = 下行),
-                        // otherwise the route's declared heading.
-                        String forwardDir =
-                                res.oriented()
-                                        ? (res.orientation() == RouteMileage.Orientation.INCREASING
-                                                ? "下行"
-                                                : "上行")
-                                        : dir.title;
-                        String reverseDir = forwardDir.equals("下行") ? "上行" : "下行";
-                        for (var leg : path)
-                            dirReadings.computeIfAbsent(new Edge(area, leg), k -> new ArrayList<>())
-                                    .add(new Reading(leg, forwardDir));
-                        for (var leg : SurveyRails.reverse(path))
-                            dirReadings.computeIfAbsent(new Edge(area, leg), k -> new ArrayList<>())
-                                    .add(new Reading(leg, reverseDir));
+                        // A double-track mainline keeps its band in reverse running. On a
+                        // single track the selected direction determines the band as well.
+                        var layout = single ? LineLayout.SINGLE : LineLayout.DOUBLE;
+                        String forward = res.sign() > 0 ? "下行" : "上行";
+                        for (var leg : path) {
+                            for (boolean pos : List.of(false, true)) {
+                                String run = pos == (leg.to() > leg.from()) ? forward : opposite(forward);
+                                readings.computeIfAbsent(new Edge(area, leg.edge(), pos), k -> new ArrayList<>())
+                                        .add(new Reading(leg, single ? run : forward, run, layout));
+                            }
+                        }
                     }
                 });
         var blocks = p.plan.ways.values().stream().filter(Way::block).toList();
@@ -420,6 +361,7 @@ public final class StationDesign {
             var chain = new HashSet<String>();
             var bands = new LinkedHashSet<String>();
             var directions = new LinkedHashSet<String>();
+            var layouts = new LinkedHashSet<LineLayout>();
             var conflicts = new LinkedHashSet<String>();
             var missing = new LinkedHashSet<String>();
             pending.add(first);
@@ -430,6 +372,7 @@ public final class StationDesign {
                 var end = ends.get(w.to());
                 if (start != null) {
                     bands.add(start.departingBand());
+                    if (!start.departingBand().isEmpty()) layouts.add(start.layout());
                     if (start.layout() == LineLayout.SINGLE)
                         directions.add(start.departingBand());
                     if (!start.directionIssue().isEmpty()) conflicts.add(start.directionIssue());
@@ -438,6 +381,7 @@ public final class StationDesign {
                 }
                 if (end != null) {
                     bands.add(end.receivingBand());
+                    if (!end.receivingBand().isEmpty()) layouts.add(end.layout());
                     if (end.layout() == LineLayout.SINGLE) directions.add(end.receivingBand());
                     if (!end.directionIssue().isEmpty()) conflicts.add(end.directionIssue());
                     if (end.receivingBand().isEmpty() && !end.missingIssue().isEmpty())
@@ -448,19 +392,23 @@ public final class StationDesign {
                     var leg = path.get(i);
                     var area = p.plan.spans.get(w.spans().get(i)).area();
                     var edgeKey = new Edge(area, leg);
-                    for (var reading : readings.getOrDefault(edgeKey, List.of()))
-                        if (reading.overlaps(leg)) bands.add(reading.band());
-                    for (var reading : dirReadings.getOrDefault(edgeKey, List.of()))
-                        if (reading.overlaps(leg)) directions.add(reading.band());
+                    for (var reading : readings.getOrDefault(edgeKey, List.of())) {
+                        if (!reading.leg().overlaps(leg)) continue;
+                        bands.add(reading.band());
+                        directions.add(reading.direction());
+                        layouts.add(reading.layout());
+                    }
                     for (var found : conflictsByEdge.getOrDefault(edgeKey, List.of()))
-                        if (found.overlaps(leg)) conflicts.add(found.issue());
+                        if (found.leg().overlaps(leg)) conflicts.add(found.issue());
                     for (var found : missingByEdge.getOrDefault(edgeKey, List.of()))
-                        if (found.overlaps(leg)) missing.add(found.issue());
+                        if (found.leg().overlaps(leg)) missing.add(found.issue());
                 }
                 pending.addAll(adjacent.getOrDefault(w, List.of()));
             }
             bands.remove("");
             directions.remove("");
+            if (layouts.size() > 1) conflicts.add("同一区间混用单线与复线正线");
+            if (directions.size() > 1) conflicts.add("区间正线公里标方向冲突");
             String band;
             String issue;
             if (!conflicts.isEmpty()) {
@@ -495,7 +443,8 @@ public final class StationDesign {
             UUID line,
             RouteService.Direction direction,
             boolean incoming,
-            SurveyDocument.Route route) {}
+            UUID routeId,
+            RouteMileage.Result mileage) {}
 
     public StationDesign(InterlockingProject p) {
         this(p, false);
@@ -583,18 +532,43 @@ public final class StationDesign {
         }
     }
 
+    // Two lines may share only part of a stock before diverging to different gates.
+    // Compare mileage along each physical edge. Layout is local to the gate or interval.
+    private Set<UUID> conflictingDirections(
+            SurveyDocument sheet, List<SurveyDocument.Route> routes) {
+        record Reading(SurveyRails.Leg leg, boolean increasing, UUID source) {}
+        var byEdge = new HashMap<String, List<Reading>>();
+        var conflicts = new HashSet<UUID>();
+        for (var route : routes) {
+            var result = oriented.result(sheet, route);
+            if (route.automatic() || !result.oriented()) continue;
+            for (var leg : result.path()) {
+                boolean increasing = (leg.to() > leg.from()) == (result.sign() > 0);
+                var readings = byEdge.computeIfAbsent(leg.edge(), k -> new ArrayList<>());
+                for (var other : readings) {
+                    if (other.increasing() == increasing || !other.leg().overlaps(leg)) continue;
+                    conflicts.add(other.source());
+                    conflicts.add(route.id());
+                }
+                readings.add(new Reading(leg, increasing, route.id()));
+            }
+        }
+        return conflicts;
+    }
+
     private void discover(SurveyDocument sheet) {
         String area = sheet.id().toString();
         var at = new LinkedHashMap<String, Set<Service>>();
         var routes = sheet.routes();
+        var conflicting = conflictingDirections(sheet, routes);
         for (var stock : sheet.stocks()) {
-            if (stock.pending() || stock.point() == null) continue;
+            if (stock.pending() || stock.path().isEmpty()) continue;
             var services = new LinkedHashSet<String>();
             for (var r : routes) {
                 if (r.pending()
                         || r.editing()
                         || r.automatic()
-                        || r.path().stream().noneMatch(part -> part.contains(stock.point())))
+                        || !SurveyRails.overlaps(r.path(), stock.path()))
                     continue;
                 var line =
                         sheet.lines().stream()
@@ -621,16 +595,19 @@ public final class StationDesign {
                         || r.startPoint() == null
                         || r.endPoint() == null) continue;
                 var s = r.service();
+                var result = oriented.result(sheet, r);
                 if (PaperNetwork.matches(gate.point(), r.startPoint()))
-                    services.add(new Service(s.line(), s.direction(), true, r));
+                    services.add(new Service(s.line(), s.direction(), true, r.id(), result));
                 if (PaperNetwork.matches(gate.point(), r.endPoint()))
-                    services.add(new Service(s.line(), s.direction(), false, r));
+                    services.add(new Service(s.line(), s.direction(), false, r.id(), result));
             }
             at.put(id, services);
         }
         for (var e : at.entrySet()) {
             String id = e.getKey();
-            var lines = e.getValue().stream().map(Service::line).distinct().toList();
+            var measured = e.getValue().stream()
+                    .filter(s -> s.mileage().oriented()).toList();
+            var lines = measured.stream().map(Service::line).distinct().toList();
             String lineId = lines.size() == 1 ? lines.getFirst().toString() : "";
             var lineObj =
                     sheet.lines().stream()
@@ -640,81 +617,46 @@ public final class StationDesign {
             String lineName = lineObj == null ? "" : lineObj.name();
             UUID approvalId = lineObj == null ? null : lineObj.approvalId();
             String directionName = lineObj == null ? "" : lineObj.directionName();
-            var dirs =
-                    e.getValue().stream()
-                            .map(Service::direction)
-                            .distinct()
-                            .toList();
-            boolean hasBoth = dirs.contains(RouteService.Direction.BOTH);
-            LineLayout layout = LineLayout.UNKNOWN;
-            Use use = Use.UNKNOWN;
-            String receivingBand = "";
-            String departingBand = "";
+            var layouts = EnumSet.noneOf(LineLayout.class);
+            var bands = new LinkedHashSet<String>();
+            var uses = EnumSet.noneOf(Use.class);
             String directionIssue = "";
             String missingIssue = "";
-            if (!e.getValue().isEmpty()) {
-                if (hasBoth) {
-                    layout = LineLayout.SINGLE;
-                    use = Use.BOTH;
-                    if (dirs.size() > 1) {
-                        directionIssue = "站口混用单线与复线正线";
-                    } else {
-                        var recvBands = new LinkedHashSet<String>();
-                        var deptBands = new LinkedHashSet<String>();
-                        String conflictIssue = "";
-                        String lackIssue = "";
-                        for (var sv : e.getValue()) {
-                            var res = oriented.result(sheet, sv.route);
-                            if (res.conflict()) {
-                                conflictIssue = res.problem();
-                                continue;
-                            }
-                            if (!res.oriented()) {
-                                lackIssue = RouteMileage.MISSING_BOTH_BAND_MARKS;
-                                continue;
-                            }
-                            boolean atSmallKm =
-                                    sv.incoming
-                                            == (res.orientation()
-                                                    == RouteMileage.Orientation.INCREASING);
-                            recvBands.add(atSmallKm ? "下行" : "上行");
-                            deptBands.add(atSmallKm ? "上行" : "下行");
-                        }
-                        if (!conflictIssue.isEmpty()) {
-                            directionIssue = conflictIssue;
-                        } else if (!lackIssue.isEmpty()) {
-                            missingIssue = lackIssue;
-                        } else if (recvBands.size() == 1 && deptBands.size() == 1) {
-                            receivingBand = recvBands.iterator().next();
-                            departingBand = deptBands.iterator().next();
-                        } else {
-                            directionIssue = "单线站口发码方向冲突";
-                        }
+            for (var service : e.getValue()) {
+                var result = service.mileage();
+                if (result.conflict()) directionIssue = result.problem();
+                if (conflicting.contains(service.routeId())) directionIssue = "共用正线公里标方向冲突";
+                if (!result.oriented()) continue;
+                boolean single = service.direction() == RouteService.Direction.BOTH;
+                layouts.add(single ? LineLayout.SINGLE : LineLayout.DOUBLE);
+                boolean increasing = result.sign() > 0;
+                // Compare the change of mileage into the station on the same rail.
+                // When running in reverse on double track, the band's direction stays fixed.
+                boolean smallEnd = service.incoming() == increasing;
+                bands.add((single ? smallEnd : increasing) ? "下行" : "上行");
+                uses.add(single ? Use.BOTH : service.incoming() ? Use.IN : Use.OUT);
+            }
+            LineLayout layout = layouts.size() == 1 ? layouts.iterator().next() : LineLayout.UNKNOWN;
+            Use use = uses.isEmpty() ? Use.UNKNOWN : uses.size() == 1 ? uses.iterator().next() : Use.BOTH;
+            String receivingBand = "";
+            String departingBand = "";
+            if (directionIssue.isEmpty() && !e.getValue().isEmpty()) {
+                if (measured.isEmpty()) {
+                    boolean single = e.getValue().stream()
+                            .allMatch(s -> s.direction() == RouteService.Direction.BOTH);
+                    if (single) {
+                        layout = LineLayout.SINGLE;
+                        use = Use.BOTH;
                     }
-                } else if (dirs.size() == 1) {
-                    // ZPW-2000A double-track carrier band strictly follows the physical mainline,
-                    // including reverse-running incoming and outgoing movements.
-                    layout = LineLayout.DOUBLE;
-                    long dirCount =
-                            e.getValue().stream().map(Service::incoming).distinct().count();
-                    use =
-                            dirCount == 2
-                                    ? Use.BOTH
-                                    : e.getValue().iterator().next().incoming ? Use.IN : Use.OUT;
-                    String conflictIssue = "";
-                    for (var sv : e.getValue()) {
-                        var res = oriented.result(sheet, sv.route);
-                        if (res.conflict()) conflictIssue = res.problem();
-                    }
-                    if (!conflictIssue.isEmpty()) {
-                        directionIssue = conflictIssue;
-                    } else {
-                        receivingBand = dirs.getFirst().title;
-                        departingBand = dirs.getFirst().title;
-                    }
+                    missingIssue = single ? RouteMileage.MISSING_BOTH_BAND_MARKS : MISSING_MARKS;
+                } else if (layouts.size() > 1) {
+                    directionIssue = "站口混用单线与复线正线";
+                } else if (bands.size() > 1) {
+                    directionIssue = layout == LineLayout.SINGLE
+                            ? "单线站口发码方向冲突" : "站口同时绑定上行与下行正线，请核对公里标方向";
                 } else {
-                    use = Use.BOTH;
-                    directionIssue = "站口同时绑定上行与下行正线，请改用单线(上下行)正线";
+                    receivingBand = bands.getFirst();
+                    departingBand = layout == LineLayout.SINGLE ? opposite(receivingBand) : receivingBand;
                 }
             }
             var intervals = intervals(id);
@@ -788,6 +730,13 @@ public final class StationDesign {
                                         || signals.contains(w.to())
                                         || !Collections.disjoint(tracks, w.tracks()))
                 .toList();
+    }
+
+    Set<String> linesForDisplay(String gate) {
+        if (data.lines.containsKey(gate)) return Set.of(data.lines.get(gate));
+        var lines = new HashSet<String>();
+        for (var id : ends.get(gate).lineIds()) lines.add(id.toString());
+        return lines;
     }
 
     public String line(String id) {

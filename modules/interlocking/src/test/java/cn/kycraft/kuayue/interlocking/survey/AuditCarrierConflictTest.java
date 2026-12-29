@@ -251,8 +251,11 @@ public class AuditCarrierConflictTest {
     }
 
     @Test
-    void singleTrackBothControlKeepsIndependentBands() {
-        var orig = new InterlockingProject(blockCorridor(BOTH, false), new InterlockingProject.Edits());
+    void sharedSingleTrackSelectsOneBandByDirectionFeedback() {
+        var docs = blockCorridor(BOTH, false);
+        MainlineSharing6502Test.addLine(docs, 0, BOTH, false);
+        RouteMileage.reverseInPlace(docs.getFirst().routes.getLast());
+        var orig = new InterlockingProject(docs, new InterlockingProject.Edits());
         var p = Station6502.generate(orig, standard).project();
         var blocks = p.plan.ways.values().stream().filter(w -> w.block()).toList();
         var w =
@@ -286,9 +289,15 @@ public class AuditCarrierConflictTest {
         trial.set(opp.to(), "显示 H", ON);
         sim.input(opp.to(), "显示 H", ON);
         assertEquals("L", stepTrial(trial, p, track).get("下行"));
-        assertEquals("HU", stepTrial(trial, p, track).get("上行"));
+        assertEquals("无码", stepTrial(trial, p, track).get("上行"));
         assertEquals("L", stepRuntime(sim, track, 5).get("下行"));
-        assertEquals("HU", stepRuntime(sim, track, 5).get("上行"));
+        assertEquals("无码", stepRuntime(sim, track, 5).get("上行"));
+
+        setDirection(trial, sim, p, OFF, ON);
+        assertEquals("无码", stepTrial(trial, p, track).get("下行"));
+        assertEquals("HU", stepTrial(trial, p, track).get("上行"));
+        assertEquals("无码", stepRuntime(sim, track, 10).get("下行"));
+        assertEquals("HU", stepRuntime(sim, track, 10).get("上行"));
     }
 
     @Test

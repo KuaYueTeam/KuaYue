@@ -149,6 +149,13 @@ public final class SurveyRails {
             return Math.abs(to - from);
         }
 
+        /** Whether the two legs share positive rail length in either direction. */
+        public boolean overlaps(Leg other) {
+            return edge.equals(other.edge)
+                    && Math.min(Math.max(from, to), Math.max(other.from, other.to))
+                            - Math.max(Math.min(from, to), Math.min(other.from, other.to)) > EPS;
+        }
+
         public boolean contains(Point p) {
             return edge.equals(p.edge)
                     && p.at >= Math.min(from, to) - EPS
@@ -704,11 +711,13 @@ public final class SurveyRails {
                 .orElse(List.of());
     }
 
-    /** Complete the chosen side of a mainline only while each saved continuation is unique. */
+    /** Positive common rail length, independent of direction. Touching endpoints do not count. */
+    public static boolean overlaps(List<Leg> left, List<Leg> right) {
+        return right.stream().anyMatch(leg -> overlaps(left, leg));
+    }
+
     static boolean overlaps(List<Leg> old, Leg next) {
-        return old.stream().anyMatch(l -> l.edge().equals(next.edge())
-                && Math.min(Math.max(l.from(), l.to()), Math.max(next.from(), next.to()))
-                    - Math.max(Math.min(l.from(), l.to()), Math.min(next.from(), next.to())) > 1e-5);
+        return old.stream().anyMatch(next::overlaps);
     }
 
     /** Walk out of both stock exits, stopping at the next choice or entry signal. */

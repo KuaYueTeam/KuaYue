@@ -182,6 +182,13 @@ public class Station6502Test {
         doc.routes.add(r);
     }
 
+    static void markEnds(SurveyDocument.Route route) {
+        boolean up = route.service.direction() == RouteService.Direction.UP;
+        long length = Math.round(SurveyRails.length(route.path()) * 1000);
+        route.mileage.add(SurveyFixtures.mark(route.startPoint(), up ? length : 0));
+        route.mileage.add(SurveyFixtures.mark(route.endPoint(), up ? 0 : length));
+    }
+
     private static void route(SurveyDocument doc, UUID line, boolean up, String from, String to) {
         var a =
                 doc.map.gates.stream()
@@ -201,6 +208,7 @@ public class Station6502Test {
         r.adopted.end = new SurveyDocument.Waypoint(b);
         r.adopted.path = doc.map.path(List.of(a, b));
         assertFalse(r.path().isEmpty());
+        markEnds(r);
         doc.routes.add(r);
     }
 
@@ -253,6 +261,9 @@ public class Station6502Test {
         t.set(last.from(), "显示 L", LogicGraph.Value.ON);
         t.set(last.to(), "显示 H", LogicGraph.Value.OFF);
         t.set(last.to(), "显示 UUS", LogicGraph.Value.ON);
+        assertEquals("无码", t.advance(p, "", null).trackCodes().get(last.tracks().getFirst()).get("下行"));
+        t.set(prior.from(), "接收方向", LogicGraph.Value.OFF);
+        t.set(last.to(), "接收方向", LogicGraph.Value.ON);
         var sent = t.advance(p,"",null).trackCodes();
         assertEquals("UUS", sent.get(last.tracks().getFirst()).get("下行"));
         assertEquals("U2S", sent.get(prior.tracks().getFirst()).get("下行"));
@@ -266,6 +277,8 @@ public class Station6502Test {
         p.edits.graphs.put(new InterlockingProject.Page(track, "U2S码条件").id(), manual);
         p.rebuild();
         var revised = new DesignTrial(p);
+        revised.set(prior.from(), "接收方向", LogicGraph.Value.OFF);
+        revised.set(last.to(), "接收方向", LogicGraph.Value.ON);
         revised.set(last.from(), "开放", LogicGraph.Value.ON);
         revised.set(last.from(), "显示 L", LogicGraph.Value.ON);
         revised.set(last.to(), "显示 H", LogicGraph.Value.OFF);

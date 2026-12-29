@@ -99,11 +99,11 @@ public final class Departure6502 {
         if (groups.containsKey(true) && groups.containsKey(false))
             alternate.addAll(groups.get(true));
         for (var members : groups.values()) {
+            var lines = members.stream().map(station::linesForDisplay).toList();
             boolean otherLines = false;
-            for (var x : members)
-                for (var y : members)
-                    otherLines |= Collections.disjoint(
-                            station.ends.get(x).lineIds(), station.ends.get(y).lineIds());
+            for (int i = 0; i < lines.size(); i++)
+                for (int j = i + 1; j < lines.size(); j++)
+                    otherLines |= Collections.disjoint(lines.get(i), lines.get(j));
             if (otherLines || members.stream().filter(k -> !reverse.contains(k)).count() > 1)
                 indicate.addAll(members);
         }

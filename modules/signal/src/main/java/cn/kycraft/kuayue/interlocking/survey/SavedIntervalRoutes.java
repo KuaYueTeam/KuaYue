@@ -248,17 +248,6 @@ public final class SavedIntervalRoutes {
         } finally { visited.remove(portKey); }
     }
 
-    private static boolean overlaps(List<Leg> a, List<Leg> b) {
-        for (var la : a)
-            for (var lb : b) {
-                if (!la.edge().equals(lb.edge())) continue;
-                double lo = Math.max(Math.min(la.from(), la.to()), Math.min(lb.from(), lb.to()));
-                double hi = Math.min(Math.max(la.from(), la.to()), Math.max(lb.from(), lb.to()));
-                if (hi - lo > EPS) return true;
-            }
-        return false;
-    }
-
     private static boolean samePhysicalPath(
             SurveyRails a,
             List<Leg> left,

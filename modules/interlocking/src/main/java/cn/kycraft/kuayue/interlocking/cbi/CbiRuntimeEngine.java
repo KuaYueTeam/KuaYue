@@ -616,8 +616,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
         for (var ar : activeRoutes.values()) {
             if (!ar.lockedSections.contains(sectionId) || !ar.signalCommandedOpen) continue;
             var entry = table.route(ar.routeId).orElse(null);
-            if (entry == null || !entry.trainRoute()) continue;
-            if ("上行".equals(entry.direction()) || "下行".equals(entry.direction())) {
+            if (entry != null && entry.hasCodeDirection()) {
                 return Map.of(entry.direction(), code);
             }
         }

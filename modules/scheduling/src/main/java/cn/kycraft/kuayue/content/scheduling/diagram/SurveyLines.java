@@ -153,20 +153,10 @@ public final class SurveyLines {
     }
 
     private static int findTrack(List<Track> tracks, Part station) {
-        for (var wp : station.source().waypoints())
-            for (int i = 0; i < tracks.size(); i++)
-                if (tracks.get(i).id().equals(wp.stockId())) return i;
-        var matches =
-                station.document().stocks().stream()
-                        .filter(
-                                s ->
-                                        s.hasUsablePath()
-                                                && s.point() != null
-                                                && !SurveyRails.offsets(
-                                                                station.source().path(), s.point())
-                                                        .isEmpty())
-                        .map(RailwaySnapshot.Stock::id)
-                        .toList();
+        var matches = station.document().stocks().stream()
+                .filter(s -> s.hasUsablePath() && SurveyRails.overlaps(station.source().path(), s.path()))
+                .map(RailwaySnapshot.Stock::id)
+                .toList();
         if (matches.size() == 1)
             for (int i = 0; i < tracks.size(); i++)
                 if (tracks.get(i).id().equals(matches.getFirst())) return i;

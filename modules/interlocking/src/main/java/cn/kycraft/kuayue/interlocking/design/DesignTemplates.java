@@ -468,14 +468,8 @@ public final class DesignTemplates {
                                 break;
                             }
                             String runDir = project.station.blockDirection(block);
-                            boolean sharedBand = blocks.stream().anyMatch(other ->
-                                    other != block
-                                            && project.station.blockBand(other).equals(direction)
-                                            && (runDir.isEmpty()
-                                                    || !project.station
-                                                            .blockDirection(other)
-                                                            .equals(runDir)));
-                            if (sharedBand) {
+                            // Opposing requests need proof even if their bands differ (single track).
+                            if (!sameRunDir) {
                                 String destGate = chainBoundaryGate(block, true, arriving, leaving);
                                 String originGate =
                                         chainBoundaryGate(block, false, arriving, leaving);

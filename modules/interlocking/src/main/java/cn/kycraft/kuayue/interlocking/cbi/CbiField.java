@@ -44,7 +44,7 @@ public final class CbiField {
                 inputs.add(gate.terminalId().toString());
         for (var route : table.routes().values()) {
             locked.addAll(route.sections());
-            if (!route.trainRoute() || !Set.of("上行", "下行").contains(route.direction())) continue;
+            if (!route.hasCodeDirection()) continue;
             for (var section : route.sections())
                 if (!route.trackCode().isEmpty() || plan.hooks().forDevice(section).trackCode() != null)
                     coded.add(section);
