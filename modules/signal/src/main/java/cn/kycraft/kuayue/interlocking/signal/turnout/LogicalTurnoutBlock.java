@@ -59,7 +59,7 @@ public class LogicalTurnoutBlock extends Block implements IBE<LogicalTurnoutBloc
         if (!com.simibubi.create.AllItems.WRENCH.isIn(stack))
             return net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof LogicalTurnoutBlockEntity be)
-            p.displayClientMessage(Component.literal(be.wrench()), true);
+            p.displayClientMessage(Component.literal(be.wrench(p.getUUID())), true);
         return net.minecraft.world.ItemInteractionResult.SUCCESS;
     }
 

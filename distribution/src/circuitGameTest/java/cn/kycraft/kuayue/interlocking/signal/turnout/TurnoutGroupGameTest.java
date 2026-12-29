@@ -148,6 +148,18 @@ public final class TurnoutGroupGameTest {
         helper.succeed();
     }
 
+    private static void wrench(ServerLevel level, LogicalTurnoutBlockEntity machine) {
+        var player = FakePlayerFactory.getMinecraft(level);
+        var pos = machine.getBlockPos();
+        var state = level.getBlockState(pos);
+        var stack = com.simibubi.create.AllItems.WRENCH.asStack();
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        var result = ((LogicalTurnoutBlock) state.getBlock()).useItemOn(
+                stack, state, level, pos, player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(pos.getCenter(), Direction.UP, pos, false));
+        require(result == net.minecraft.world.ItemInteractionResult.SUCCESS, "扳手操作未处理");
+    }
+
     private static void crank(
             ServerLevel l,
             TrackGraph graph,
@@ -435,8 +447,18 @@ public final class TurnoutGroupGameTest {
             second.turnout().motor.singleLock(true);
             require(!turnout.setNormalExit(g, 4).isEmpty() && turnout.normalExit() == 2, "单锁不能改定位");
             second.turnout().motor.singleLock(false);
-            var reason = turnout.setNormalExit(g, 4);
-            require(reason.isEmpty(), "改定位失败 " + reason);
+            wrench(l, slave);
+            wrench(l, slave);
+            require(turnout.normalExit() == 2, "从机不能改定位");
+            root.wrench(java.util.UUID.randomUUID());
+            wrench(l, root);
+            require(turnout.normalExit() == 2, "首次操作不能替别的玩家确认");
+            wrench(l, root);
+            require(turnout.normalExit() == 3, "二次操作未改变定位");
+            wrench(l, root);
+            require(turnout.normalExit() == 3, "确认未复位");
+            wrench(l, root);
+            require(turnout.normalExit() == 4, "扳手未选下一出口");
             var changed = SwitchGeometry.find(g, site);
             require(changed != null && changed.normal() == 4
                     && CreateSurveyRails.capture(seed).forks.values().iterator().next().normal() == 4,
