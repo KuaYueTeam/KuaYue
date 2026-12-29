@@ -370,7 +370,8 @@ public final class SurveyRails {
         return true;
     }
 
-    Point along(List<Leg> path, double distance) {
+    /** Walk signed legs in order and return the measured point, or null beyond the path. */
+    public Point along(List<Leg> path, double distance) {
         for (var leg : path) {
             if (distance <= leg.length() + EPS)
                 return pointAt(

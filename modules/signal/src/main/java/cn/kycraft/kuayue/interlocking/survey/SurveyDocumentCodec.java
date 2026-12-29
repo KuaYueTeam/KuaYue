@@ -94,7 +94,8 @@ public final class SurveyDocumentCodec {
                 t.getString("Address"));
     }
 
-    static CompoundTag leg(Leg l) {
+    /** Encode a directed rail segment for a stored survey path. */
+    public static CompoundTag leg(Leg l) {
         var t = new CompoundTag();
         t.putString("Edge", l.edge());
         t.putDouble("From", l.from());
@@ -102,7 +103,8 @@ public final class SurveyDocumentCodec {
         return t;
     }
 
-    static Leg leg(CompoundTag t) {
+    /** Read a directed rail segment in drawing coordinates. */
+    public static Leg leg(CompoundTag t) {
         return new Leg(t.getString("Edge"), t.getDouble("From"), t.getDouble("To"));
     }
 

@@ -303,7 +303,8 @@ public final class LkjProjectEdits {
                         j.reverseOf())).toList();
         var routes = p.routes().stream().map(r -> numbers.containsKey(r.journeyId())
                 && r.number() != numbers.get(r.journeyId()) ? r.withNumber(numbers.get(r.journeyId())) : r).toList();
-        return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys, p.surveyEdits());
+        return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys,
+                p.surveyEdits(), p.survey());
     }
 
     public static Project edit(Project p, UUID route, Kind kind, int index, Map<String, String> fields) {
@@ -342,7 +343,8 @@ public final class LkjProjectEdits {
                 journeys.add(new Journey(b.journeyId, number, b.name, null, id));
                 journeys.add(new Journey(reverse.journeyId, reverse.number, b.name,
                         reverse.id, null, b.journeyId));
-                return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys, p.surveyEdits());
+                return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys,
+                        p.surveyEdits(), p.survey());
             }
             var replacement = b.build();
             routes.set(index, replacement);
@@ -350,7 +352,7 @@ public final class LkjProjectEdits {
             journeys.set(journeys.indexOf(journey), new Journey(journey.id(), number, b.name,
                     journey.upRouteId(), journey.downRouteId(), journey.reverseOf()));
             var edited = new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys,
-                    LkjSurveyEdits.changed(p, old, replacement));
+                    LkjSurveyEdits.changed(p, old, replacement), p.survey());
             var normal = journey.reverse() ? p.journey(journey.reverseOf()).orElseThrow() : journey;
             var pair = p.reverseOf(normal.id()).orElse(null);
             String reverse = pair == null || pair.inactive() ? "" : Integer.toString(pair.number());
@@ -654,7 +656,8 @@ public final class LkjProjectEdits {
             }
             return new Project(
                     p.id(), p.name(), p.outputDirectory(), p.stations(), cleanedRoutes, journeys,
-                    p.surveyEdits().stream().filter(e -> !ids.contains(e.route())).toList());
+                    p.surveyEdits().stream().filter(e -> !ids.contains(e.route())).toList(),
+                    p.survey().withoutRoutes(ids));
         }
         if (kind == Kind.BRANCH) {
             // The listed branch index addresses one row of this snapshot; deleting it goes through
@@ -760,7 +763,7 @@ public final class LkjProjectEdits {
     private static Project project(Project p, List<Station> stations, Route before, Route after) {
         var routes = p.routes().stream().map(r -> r.id().equals(before.id()) ? after : r).toList();
         return new Project(p.id(), p.name(), p.outputDirectory(), stations, routes, p.journeys(),
-                LkjSurveyEdits.changed(p, before, after));
+                LkjSurveyEdits.changed(p, before, after), p.survey());
     }
 
     private static final class Builder {

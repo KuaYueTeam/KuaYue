@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.driving.survey;
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
 import cn.kycraft.kuayue.driving.data.LkjData;
+import cn.kycraft.kuayue.driving.data.LkjSurveyData;
 import cn.kycraft.kuayue.driving.data.LkjSurveyEdits;
 import cn.kycraft.kuayue.driving.data.LkjProjectEdits;
 import cn.kycraft.kuayue.interlocking.survey.*;
@@ -23,6 +24,36 @@ public final class LkjSurveyImport {
 
 
     record Candidate(ImportOption option, List<Part> parts) {}
+
+    /** Collect the actual traversals while the resolved station and interval parts are available. */
+    static final class Adoption {
+        private final Map<UUID, LkjSurveyData.Drawing> drawings = new LinkedHashMap<>();
+        private final List<LkjSurveyData.Path> paths = new ArrayList<>();
+
+        Adoption(List<SurveyDocument> documents) {
+            for (var document : documents) {
+                var drawing = new LkjSurveyData.Drawing(document);
+                var previous = drawings.putIfAbsent(drawing.id(), drawing);
+                if (previous != null && !previous.equals(drawing))
+                    throw new IllegalArgumentException("同一次导入含有内容不同的同号测绘图 " + document.name());
+            }
+        }
+
+        void record(UUID routeId, Candidate chosen, List<Part> actual) {
+            var sections = new ArrayList<LkjSurveyData.Section>();
+            for (int i = 0; i < actual.size(); i++) {
+                var selected = chosen.parts().get(i);
+                var drawing = drawings.get(selected.sheetId());
+                if (drawing == null) throw new IllegalArgumentException("找不到径路采用的原图 " + selected.document().name());
+                sections.add(new LkjSurveyData.Section(drawing, selected.source().id(), actual.get(i).source().path()));
+            }
+            paths.add(new LkjSurveyData.Path(routeId, chosen.option().id(), sections));
+        }
+
+        LkjSurveyData finish(LkjSurveyData old, UUID normal) {
+            return old.adopt(drawings.values(), new LkjSurveyData.Snapshot(normal, paths));
+        }
+    }
 
     public static List<ImportOption> options(List<SurveyDocument> documents) {
         return candidates(documents).stream().map(Candidate::option).toList();
@@ -128,14 +159,15 @@ public final class LkjSurveyImport {
         int number = existing == null ? LkjProjectEdits.nextNumber(old) : existing.number();
         String title = name.isBlank() ? down.option().startStationName() + "—" + down.option().endStationName() : name;
         UUID normal = existing == null ? UUID.randomUUID() : existing.id();
-        var upPath = appendEntry(up, normal, number, routes, stations, null, existing);
-        var downPath = appendEntry(down, normal, number, routes, stations, null, existing);
+        var adoption = new Adoption(documents);
+        var upPath = appendEntry(up, normal, number, routes, stations, null, existing, adoption);
+        var downPath = appendEntry(down, normal, number, routes, stations, null, existing, adoption);
         if (existing == null) journeys.add(new Journey(normal, number, title, upPath.id(), downPath.id()));
         if (separate) {
             int reverseNumber = pair == null ? LkjProjectEdits.availableAfter(old, number) : pair.number();
             UUID reverse = pair == null ? UUID.randomUUID() : pair.id();
-            var reverseUp = appendEntry(opposite(down), reverse, reverseNumber, routes, stations, downPath, pair);
-            var reverseDown = appendEntry(opposite(up), reverse, reverseNumber, routes, stations, upPath, pair);
+            var reverseUp = appendEntry(opposite(down), reverse, reverseNumber, routes, stations, downPath, pair, adoption);
+            var reverseDown = appendEntry(opposite(up), reverse, reverseNumber, routes, stations, upPath, pair, adoption);
             if (pair == null) journeys.add(new Journey(reverse, reverseNumber, title, reverseUp.id(), reverseDown.id(), normal));
         }
 
@@ -157,7 +189,8 @@ public final class LkjSurveyImport {
             }
             result.addAll(fresh.values());
         }
-        return new Project(old.id(), old.name(), old.outputDirectory(), stations, result, journeys, old.surveyEdits());
+        return new Project(old.id(), old.name(), old.outputDirectory(), stations, result, journeys,
+                old.surveyEdits(), adoption.finish(old.survey(), normal));
     }
 
     private static Candidate opposite(Candidate original) {
@@ -169,7 +202,8 @@ public final class LkjSurveyImport {
     }
 
     private static LkjData.Route appendEntry(Candidate chosen, UUID owner, int number,
-            List<LkjData.Route> routes, List<Station> stations, LkjData.Route normal, Journey existing) {
+            List<LkjData.Route> routes, List<Station> stations, LkjData.Route normal, Journey existing,
+            Adoption adoption) {
         UUID id = existing == null ? UUID.randomUUID() : existing.routeId(chosen.option().direction());
         if (id == null) throw new IllegalArgumentException("该方向没有原径路，请另建交路");
         var route = compose(chosen, owner, number, id);
@@ -182,7 +216,8 @@ public final class LkjSurveyImport {
                         m.kilometreAtFrom() + m.sign() * (m.to() - m.from()) / 1000, -m.sign()));
             route = route.withMileage(mileage);
         }
-        var withStocks = LkjStockImport.attach(chosen, route, owner, number);
+        adoption.record(id, chosen, chosen.parts());
+        var withStocks = LkjStockImport.attach(chosen, route, owner, number, adoption);
         routes.addAll(withStocks);
         for (var part : chosen.parts()) {
             var doc = part.document();
@@ -680,7 +715,7 @@ public final class LkjSurveyImport {
                 project.outputDirectory(),
                 project.stations(),
                 routes,
-                project.journeys());
+                project.journeys(), project.surveyEdits(), project.survey());
     }
 
     /** Only calibration, reference and physical reversal points change the mileage mapping. */

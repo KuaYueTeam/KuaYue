@@ -1,8 +1,9 @@
 package cn.kycraft.kuayue.driving.data;
 
-import cn.kycraft.kuayue.storage.RailwayNbt;
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
+import cn.kycraft.kuayue.interlocking.survey.SurveyDocumentCodec;
+import cn.kycraft.kuayue.storage.RailwayNbt;
 import cn.kycraft.kuayue.storage.WorkFiles;
 
 import net.minecraft.nbt.*;
@@ -21,6 +22,9 @@ public final class LkjDataCodec {
 
     // The first disk release predated format tags. An explicit, unrecognised format is never guessed.
     private static final int LINE_VERSION = 1;
+    private static final int PROJECT_VERSION = 2;
+    // Match the survey reader for projects with embedded drawings, independently of vehicle files.
+    private static final long PROJECT_BUDGET = 256L << 20;
 
     private static ListTag elements(CompoundTag owner, String key, int type) {
         required(owner, key, Tag.TAG_LIST);
@@ -90,11 +94,14 @@ public final class LkjDataCodec {
     }
 
     public static byte[] encodeProject(Project p) throws IOException {
-        return compress(writeProject(p));
+        var tag = writeProject(p);
+        if (tag.sizeInBytes() > PROJECT_BUDGET) throw new IOException("DMKF2000 工程过大，无法保存");
+        return compress(tag);
     }
 
     public static Project decodeProject(byte[] bytes) throws IOException {
-        return readProject(decompress(bytes));
+        return readProject(NbtIo.readCompressed(
+                new ByteArrayInputStream(bytes), NbtAccounter.create(PROJECT_BUDGET)));
     }
 
     public static CompoundTag writeStation(Station v) {
@@ -477,9 +484,67 @@ public final class LkjDataCodec {
                 list(t, "combinations", LkjDataCodec::readCombinedChoice));
     }
 
-    public static CompoundTag writeProject(Project v) {
+    private static ListTag drawings(List<LkjSurveyData.Drawing> drawings) {
+        return list(drawings, drawing -> SurveyDocumentCodec.encode(drawing.document()));
+    }
+
+    private static Map<UUID, LkjSurveyData.Drawing> readDrawings(CompoundTag t, String key) {
+        var drawings = new LinkedHashMap<UUID, LkjSurveyData.Drawing>();
+        for (var document : list(t, key, SurveyDocumentCodec::decode)) {
+            var drawing = new LkjSurveyData.Drawing(document);
+            if (drawings.put(drawing.id(), drawing) != null)
+                throw new IllegalArgumentException("重复的测绘图 " + document.name());
+        }
+        return drawings;
+    }
+
+    private static CompoundTag writeSurveySnapshot(LkjSurveyData.Snapshot snapshot) {
         var t = new CompoundTag();
-        RailwayNbt.stamp(t, 1);
+        t.putUUID("journey", snapshot.journeyId());
+        t.put("drawings", drawings(snapshot.drawings()));
+        t.put("paths", list(snapshot.paths(), path -> {
+            var row = new CompoundTag();
+            row.putUUID("route", path.routeId());
+            row.putUUID("option", path.optionId());
+            row.put("sections", list(path.sections(), section -> {
+                var part = new CompoundTag();
+                part.putUUID("sheet", section.drawing().id());
+                part.putUUID("visit", section.visitId());
+                part.put("legs", list(section.legs(), SurveyDocumentCodec::leg));
+                return part;
+            }));
+            return row;
+        }));
+        return t;
+    }
+
+    private static LkjSurveyData.Snapshot readSurveySnapshot(CompoundTag t) {
+        var drawings = readDrawings(t, "drawings");
+        var paths = list(t, "paths", row -> new LkjSurveyData.Path(
+                uuid(row, "route"), uuid(row, "option"), list(row, "sections", part -> {
+                    var drawing = drawings.get(uuid(part, "sheet"));
+                    if (drawing == null) throw new IllegalArgumentException("交路副本缺少径路采用的测绘图");
+                    return new LkjSurveyData.Section(drawing, uuid(part, "visit"),
+                            list(part, "legs", SurveyDocumentCodec::leg));
+                })));
+        return new LkjSurveyData.Snapshot(uuid(t, "journey"), paths);
+    }
+
+    /** Project-only survey data is never included in the three vehicle files. */
+    public static CompoundTag writeProject(Project v) {
+        return writeProject(v, v.survey());
+    }
+
+    /** Ordinary table synchronization never sends the full library and each journey's drawings. */
+    public static CompoundTag writeTableView(Project project) {
+        return writeProject(project, LkjSurveyData.EMPTY);
+    }
+
+    private static CompoundTag writeProject(Project v, LkjSurveyData survey) {
+        var t = new CompoundTag();
+        RailwayNbt.stamp(t, PROJECT_VERSION);
+        t.put("surveyLibrary", drawings(survey.library()));
+        t.put("surveySnapshots", list(survey.snapshots(), LkjDataCodec::writeSurveySnapshot));
         t.putUUID("id", v.id());
         t.putString("name", v.name());
         t.putString("outputDirectory", v.outputDirectory());
@@ -496,10 +561,11 @@ public final class LkjDataCodec {
         return t;
     }
 
+    /** Read the current editor format, including the drawings adopted by each journey pair. */
     public static Project readProject(CompoundTag t) {
-        if (!RailwayNbt.isVersion(t, 1))
+        if (!RailwayNbt.isVersion(t, PROJECT_VERSION))
             throw new IllegalArgumentException(
-                    "Unsupported LKJ project version " + t.get("SchemaVersion"));
+                    "DMKF2000 工程版本 " + t.get("SchemaVersion") + " 不受支持，请使用 V" + PROJECT_VERSION + " 工程");
         return new Project(
                 uuid(t, "id"),
                 string(t, "name"),
@@ -507,9 +573,11 @@ public final class LkjDataCodec {
                 list(t, "stations", LkjDataCodec::readStation),
                 list(t, "routes", LkjDataCodec::readRoute),
                 list(t, "journeys", LkjDataCodec::readJourney),
-                t.contains("surveyEdits") ? list(t, "surveyEdits", row -> new SurveyEdit(
+                list(t, "surveyEdits", row -> new SurveyEdit(
                         uuid(row, "route"), SurveyField.valueOf(string(row, "field")),
-                        optionalUuid(row, "record"))) : List.of());
+                        optionalUuid(row, "record"))),
+                new LkjSurveyData(List.copyOf(readDrawings(t, "surveyLibrary").values()),
+                        list(t, "surveySnapshots", LkjDataCodec::readSurveySnapshot)));
     }
 
     public static CompoundTag writeFileArea(WorkFiles area) {

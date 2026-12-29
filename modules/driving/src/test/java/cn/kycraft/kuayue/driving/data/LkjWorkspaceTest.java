@@ -95,6 +95,34 @@ class LkjWorkspaceTest {
     }
 
     @Test
+    void onlyTheSavedProjectCarriesDrawingsThroughWorkspaceEdits() throws Exception {
+        var host = new Host();
+        host.drawings = cn.kycraft.kuayue.interlocking.survey.LkjSurveyImportTest.papers();
+        var workspace = new LkjWorkspace(host, false);
+        act(workspace, 1, IMPORT_OPTIONS);
+        var options = workspace.snapshot().importOptions();
+        var up = options.stream().filter(o -> o.direction() == LkjData.LineDirection.UP).findFirst().orElseThrow();
+        var down = options.stream().filter(o -> o.direction() == LkjData.LineDirection.DOWN).findFirst().orElseThrow();
+        act(workspace, 2, IMPORT, up.id().toString(), down.id().toString(), "甲乙");
+        assertFalse(workspace.snapshot().failed());
+        var imported = workspace.snapshot().project();
+        assertEquals(1, imported.survey().snapshots().size());
+        var wire = LkjDataCodec.writeTableView(imported);
+        var client = LkjDataCodec.readProject(wire);
+        assertEquals(imported.routes(), client.routes());
+        assertEquals(imported.journeys(), client.journeys());
+        assertEquals(LkjSurveyData.EMPTY, client.survey());
+
+        host.drawings = List.of();
+        act(workspace, 3, OUTPUT, "lkj/other");
+        act(workspace, 4, SAVE, "lkj/project.nbt");
+        assertFalse(workspace.snapshot().failed());
+        var fresh = new LkjWorkspace(host, false);
+        act(fresh, 1, OPEN, "lkj/project.nbt");
+        assertEquals(imported.withOutputDirectory("lkj/other"), fresh.snapshot().project());
+    }
+
+    @Test
     void pairedNumberEditIsOneRevisionAndUndoRestoresBothNumbers() throws Exception {
         var host = new Host();
         var w = new LkjWorkspace(host, false);

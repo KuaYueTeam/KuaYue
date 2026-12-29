@@ -6,7 +6,7 @@ import static cn.kycraft.kuayue.driving.data.LkjData.SurveyField.*;
 import java.util.*;
 import java.util.function.Function;
 
-/** Keep manual changes across surveys without storing a second copy of the survey. */
+/** Track manual changes separately from the adopted survey drawings. */
 public final class LkjSurveyEdits {
     private LkjSurveyEdits() {}
 

@@ -92,7 +92,7 @@ public final class SurveySnapshots {
         var area = area(doc);
         var reversed = area.routes().stream().filter(r -> r.id().equals(part.source().id()))
                 .findFirst().orElseThrow();
-        return new RailwaySnapshot.Part(area, reversed);
+        return new RailwaySnapshot.Part(area, reversed, part.sheetId(), Optional.empty());
     }
 
     /** True when two selected surveys traverse the very same physical line in opposite order. */
@@ -222,6 +222,7 @@ public final class SurveySnapshots {
                                             .filter(r -> r.id().equals(p.source().id()))
                                             .findFirst()
                                             .orElseThrow(),
+                                    p.sheetId(),
                                     Optional.of(resolved.successors().getOrDefault(p.source().id(), Set.of())));
                         })
                 .toList();

@@ -107,7 +107,7 @@ public final class LkjWorkspaceCodec {
         tag.putBoolean("conflict", view.conflict());
         if (view.operation() != null) tag.putString("operation", view.operation().name());
         tag.putBoolean("failed", view.failed());
-        tag.put("project", LkjDataCodec.writeProject(view.project()));
+        tag.put("project", LkjDataCodec.writeTableView(view.project()));
         tag.putString("projectPath", view.projectPath());
         tag.putString("directory", view.directory());
         tag.put("disk", writeFiles(view.disk()));

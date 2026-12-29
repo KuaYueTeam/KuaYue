@@ -16,7 +16,8 @@ final class LkjStockImport {
     private static final double EPS = 1e-6;
     private LkjStockImport() {}
 
-    static List<LkjData.Route> attach(Candidate chosen, LkjData.Route main, UUID journeyId, int number) {
+    static List<LkjData.Route> attach(Candidate chosen, LkjData.Route main, UUID journeyId, int number,
+            Adoption adoption) {
         var paths = new ArrayList<LkjData.Route>(List.of(main));
         var tracks = new ArrayList<Track>();
         double prefix = 0;
@@ -59,6 +60,7 @@ final class LkjStockImport {
                                 option.pathName() + " · " + doc.name() + " " + stock.name() + "道", option.length());
                         actual = LkjSurveyImport.compose(new Candidate(stockOption, parts), journeyId, number, alternativeId);
                         actual = stockCentres(doc, main, actual, doc.stationId(), entry, exit, correction);
+                        adoption.record(actual.id(), chosen, parts);
                         paths.add(actual);
                     }
                 }

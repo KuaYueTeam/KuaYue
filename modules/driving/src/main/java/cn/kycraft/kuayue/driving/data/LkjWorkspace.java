@@ -388,14 +388,7 @@ public final class LkjWorkspace {
                 status = failureText(error);
             }
         }
-        project =
-                new LkjData.Project(
-                        project.id(),
-                        project.name(),
-                        directory,
-                        project.stations(),
-                        project.routes(),
-                        project.journeys(), project.surveyEdits());
+        project = project.withOutputDirectory(directory);
     }
 
     void act(Request q) throws IOException {
@@ -406,16 +399,8 @@ public final class LkjWorkspace {
         switch (q.operation()) {
             case NEW -> {
                 LkjProjectService.checkPaths(v.get(1), directory);
-                project = LkjData.Project.empty(v.get(0));
+                project = LkjData.Project.empty(v.get(0)).withOutputDirectory(directory);
                 projectPath = v.get(1);
-                project =
-                        new LkjData.Project(
-                                project.id(),
-                                project.name(),
-                                directory,
-                                project.stations(),
-                                project.routes(),
-                                project.journeys(), project.surveyEdits());
                 status = Component.translatable("workspace.kuayue.created");
             }
             case OPEN -> {
@@ -481,14 +466,7 @@ public final class LkjWorkspace {
                 LkjProjectService.checkPaths(projectPath, v.getFirst());
                 directory = v.get(0);
                 diskDirty = true;
-                project =
-                        new LkjData.Project(
-                                project.id(),
-                                project.name(),
-                                directory,
-                                project.stations(),
-                                project.routes(),
-                                project.journeys(), project.surveyEdits());
+                project = project.withOutputDirectory(directory);
                 status = Component.translatable("workspace.kuayue.output_set");
             }
             case RENUMBER -> {

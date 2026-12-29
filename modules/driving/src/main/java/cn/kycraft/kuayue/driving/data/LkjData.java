@@ -291,14 +291,21 @@ public final class LkjData {
     /** Editable project. Survey overrides and unnumbered reverse paths are never published to the train. */
     public record Project(
             UUID id, String name, String outputDirectory, List<Station> stations,
-            List<Route> routes, List<Journey> journeys, List<SurveyEdit> surveyEdits) {
+            List<Route> routes, List<Journey> journeys, List<SurveyEdit> surveyEdits,
+            LkjSurveyData survey) {
         /** Construct a project without manual survey overrides. */
         public Project(UUID id, String name, String outputDirectory, List<Station> stations,
                 List<Route> routes, List<Journey> journeys) {
-            this(id, name, outputDirectory, stations, routes, journeys, List.of());
+            this(id, name, outputDirectory, stations, routes, journeys, List.of(), LkjSurveyData.EMPTY);
+        }
+
+        /** Keep the same editor data when the output directory changes. */
+        public Project withOutputDirectory(String directory) {
+            return new Project(id, name, directory, stations, routes, journeys, surveyEdits, survey);
         }
 
         public Project {
+            Objects.requireNonNull(survey);
             surveyEdits = List.copyOf(surveyEdits);
             stations = List.copyOf(stations);
             routes = List.copyOf(routes);

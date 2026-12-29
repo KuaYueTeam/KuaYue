@@ -82,9 +82,13 @@ public record RailwaySnapshot(List<Area> areas) {
         }
     }
 
-    /** Resolved routes retain verified successors, including explicit changes of passage number. */
-    public record Part(Area document, Route source, Optional<Set<UUID>> successors) {
-        public Part(Area document, Route source) { this(document, source, Optional.empty()); }
+    /**
+     * A resolved path and its verified successors. The original sheet ID survives materialising
+     * an inferred interval as a separate area and reversing it for the return journey.
+     */
+    public record Part(Area document, Route source, UUID sheetId, Optional<Set<UUID>> successors) {
+        /** A locally selected path on the original drawing. */
+        public Part(Area document, Route source) { this(document, source, document.id(), Optional.empty()); }
         public Part { successors = successors.map(Set::copyOf); }
     }
 }
