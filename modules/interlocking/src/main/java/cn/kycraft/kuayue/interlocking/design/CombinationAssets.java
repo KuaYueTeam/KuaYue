@@ -22,7 +22,7 @@ import java.util.*;
 
 /** Docked independently of the current tool. LDLib owns the grid, the computer owns its contents. */
 final class CombinationAssets extends View {
-    private enum Source {
+    enum Source {
         BUILTIN("内置库"), PERSONAL("本机库"), PROJECT("工程库"), EXCHANGE("交换文件");
         final String title;
         Source(String title) { this.title = title; }
@@ -49,7 +49,8 @@ final class CombinationAssets extends View {
         search.textFieldStyle(s -> s.placeholder(Component.literal("搜索组合")));
         search.setTextResponder(s -> filter());
         var header = row();
-        header.addChildren(ui.button("＋ 自定义组合", () -> ui.place(null)),
+        header.addChildren(ui.button("＋ 模板", ui::createTemplate),
+                ui.button("＋ 自定义组合", () -> ui.place(null)),
                 source.layout(l -> l.width(72)), category.layout(l -> l.width(86)),
                 search.layout(l -> l.flex(1).minWidth(40)),
                 ui.button("导入", () -> ui.disk.pick(IMPORT_TEMPLATE,"导入组合",null,new byte[0])),
@@ -116,7 +117,35 @@ final class CombinationAssets extends View {
     }
 
     private TreeBuilder.Menu menu(Pack item) {
-        var menu = TreeBuilder.Menu.start().leaf("放置组合", ui.action(() -> ui.place(item.checked())));
+        var from = source.getValue();
+        var menu = TreeBuilder.Menu.start().leaf("打开模板", ui.action(() -> ui.openTemplate(item.checked(), from, false)));
+        if (ui.active instanceof TemplateDrawing tab) {
+            menu.leaf("添加为子组合", ui.action(() -> tab.addRole(item.checked(), 0, 0)));
+            menu.leaf("从公开成员创建引用接口", ui.action(() -> tab.signature(item.main())));
+            if (tab.template().roles.values().stream().anyMatch(r -> r.template().equals(item.root())))
+                menu.leaf("更新当前模板中的子组合", ui.action(() ->
+                        ui.edit(p -> DesignOperations.refreshTemplateChild(p, item.checked()))));
+        } else if (ui.project() != null)
+            menu.leaf("放置组合", ui.action(() -> ui.place(item.checked())));
+        if (ui.project() != null && from != Source.PROJECT) {
+            boolean replace = ui.project().edits.templates.containsKey(item.root());
+            Runnable publish = () -> ui.publishTemplate(item.checked(), null);
+            menu.leaf(replace ? "更新工程库" : "导入工程库", ui.action(() -> {
+                if (replace) ui.confirm("更新工程库中的 " + item.main().name + "？", "更新", publish);
+                else publish.run();
+            }));
+        }
+        if (from == Source.PROJECT || from == Source.PERSONAL)
+            menu.leaf("重命名", ui.action(() -> ui.prompt("模板名称", item.main().name, name -> {
+                var revised = CombinationTemplate.edit(item);
+                revised.edits.draft.name = CircuitBoard.name(name);
+                var next = CombinationTemplate.export(revised);
+                if (from == Source.PERSONAL) ui.disk.store(next, false);
+                else ui.publishTemplate(next, null);
+            })));
+        if (from == Source.PROJECT)
+            menu.leaf("从工程库移除", ui.action(() -> ui.confirm("移除 " + item.main().name + "？",
+                    "移除", () -> ui.removeTemplate(item.root()))));
         if (source.getValue() != Source.PERSONAL)
             menu.leaf("存入本机库", ui.action(() -> save(item.checked())));
         menu.leaf("另存本机副本…", ui.action(() -> ui.prompt("副本名称",item.main().name + " 副本",
@@ -175,7 +204,11 @@ final class CombinationAssets extends View {
             });
             tile.addEventListener(UIEvents.CLICK,e -> {
                 if (e.button == 0 && !e.isCtrlDown() && !e.isShiftDown())
-                    ui.attempt(() -> ui.place(pack.checked()));
+                    ui.attempt(() -> {
+                        if (ui.project() == null && !(ui.active instanceof TemplateDrawing))
+                            ui.openTemplate(pack.checked(), source.getValue(), false);
+                        else ui.place(pack.checked());
+                    });
             });
             return tile;
         }

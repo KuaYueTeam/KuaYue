@@ -12,7 +12,7 @@ import static cn.kycraft.kuayue.interlocking.design.DiagramData.*;
 import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 
 /** The top sheet and its focused subcircuits share one camera stack, selection and tool strip. */
-final class CircuitDrawing extends DraftSurface {
+class CircuitDrawing extends DraftSurface {
     final Map<String,Pt> positions=new LinkedHashMap<>();
     private CircuitLeads leads;
     private DigitalLeads digital;
@@ -38,7 +38,7 @@ final class CircuitDrawing extends DraftSurface {
     private Pack stamp;
     private final Deque<Camera> parents=new ArrayDeque<>();
     private String scope="";
-    private CircuitDetailView detail;
+    CircuitDetailView detail;
     private final Deque<CircuitDetailView> visits=new ArrayDeque<>();
 
     private record Picking(CircuitDetailView previous, Camera camera, String scope, String owner,
@@ -132,7 +132,7 @@ final class CircuitDrawing extends DraftSurface {
     }
 
     private List<Page> receivers(String id){
-        if(panels.cards.containsKey(id))return pins(id,false);
+        if(panels!=null&&panels.cards.containsKey(id))return pins(id,false);
         return project().combinations.publicPins(id).stream().map(key->new Page(id,key))
                 .filter(page->CircuitAttributes.receiver(project(),page)).toList();
     }
@@ -172,6 +172,7 @@ final class CircuitDrawing extends DraftSurface {
         });
     }
     private String displayName(String id){
+        if(panels==null)return project().name(id);
         var desk=panels.desks.get(id);
         if(desk!=null)return desk.title();
         var card=panels.cards.get(id);
@@ -186,7 +187,7 @@ final class CircuitDrawing extends DraftSurface {
         return contactName(page)+(jack.output()&&CircuitAttributes.panelInput(project(),page)?"（读取）":"");
     }
     private List<Page> pins(String id,boolean output){
-        var card=panels.cards.get(id);
+        var card=panels==null?null:panels.cards.get(id);
         var targets=card==null?List.of(id):card.parts();
         var result=new ArrayList<Page>();
         for(var target:targets){
@@ -256,9 +257,9 @@ final class CircuitDrawing extends DraftSurface {
             if(e.dragHandler==null||!(e.dragHandler.draggingObject instanceof Pack pack))return;
             e.stopPropagation();
             ui.attempt(()->{
+                ui.activate(this);
                 ui.writable();
                 if(detail!=null||picking!=null)throw new IllegalArgumentException("请先返回组合图");
-                ui.activate(this);
                 locate(e.x,e.y);
                 place(pack.checked());
                 add(mouse());
@@ -449,7 +450,7 @@ final class CircuitDrawing extends DraftSurface {
         var desk=panels.desks.get("desk/"+id);
         return desk==null?null:desk.corner().add(PanelLayout.STEP*.5,PanelRegions.HEADER*.5);
     }
-    private void back(){
+    void back(){
         if(detail!=null)detail.hideFields();
         if(detail!=null&&!visits.isEmpty()){
             detail=visits.pop();selected=detail.owner;
@@ -489,7 +490,7 @@ final class CircuitDrawing extends DraftSurface {
             }));
 
     }
-    private void open(String id,String member,String circuit){
+    void open(String id,String member,String circuit){
         var next=new CircuitDetailView(this,id,member,circuit);
         if(!next.refresh())return;
         if(detail==null)parents.push(camera());
@@ -1117,7 +1118,7 @@ final class CircuitDrawing extends DraftSurface {
         var point=anchor==null?pos:plot.resolve(anchor);
         ui.edit(q->StationArrangement.persist(q.edits.diagram,id,point,anchor),()->pickObject(id));
     }
-    private void add(Pt pt){
+    void add(Pt pt){
         var pack=stamp;
         var anchor=snap(pt,"");
         var point=anchor==null?pt:plot.resolve(anchor);
@@ -1273,7 +1274,7 @@ final class CircuitDrawing extends DraftSurface {
         var p=project();var template=p.edits.templates.get(inst.template());
         if(template==null)return;
         var pack=CombinationTemplate.collect(template.uuid,p.edits.templates);
-        out.note("链接  "+template.name,BLUE);
+        out.add("编辑模板  "+template.name,()->ui.openTemplate(pack,CombinationAssets.Source.PROJECT,false));
         out.add("创建独立副本",()->ui.prompt("副本名称",template.name+" 副本",name->ui.edit(q->{
             var copy=pack.duplicate(name);
             q.combinations.install(copy,false);

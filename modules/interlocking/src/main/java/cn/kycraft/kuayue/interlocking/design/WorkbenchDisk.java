@@ -65,9 +65,14 @@ final class WorkbenchDisk {
         transmit(CHOOSE,"",next.choices(),r -> { review = next; ui.refresh(); });
     }
     void store(CombinationTemplate.Pack pack, boolean export) {
+        store(pack, export, null);
+    }
+    void store(CombinationTemplate.Pack pack, boolean export, Runnable saved) {
         var data = TemplateLibrary.encode(pack);
         if (export) pick(EXPORT_TEMPLATE,"导出组合",pack.main().name,data);
-        else transmit(STORE_TEMPLATE,"",data,null);
+        else transmit(STORE_TEMPLATE,"",data,r -> {
+            if (r.stored() && saved != null) saved.run();
+        });
     }
     void deleteTemplate(String key) { transmit(DELETE_TEMPLATE,key,new byte[0],null); }
     void tick() {

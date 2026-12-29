@@ -200,6 +200,14 @@ final class CircuitDetailView {
         });
     }
     void cancel(){source=0;origin="";input=null;}
+    void selectNode(int id){
+        if(graph.get(id)==null)return;
+        node=id;
+        arrange();
+        var at=nodes.get(id);
+        if(at!=null)view.restore(new Camera(at.x(),at.y(),Math.max(1,view.scale)));
+        ui.refresh();
+    }
     void frame(){
         if(pane!=null){
             pane.scroll=pane.lowerScroll=0;

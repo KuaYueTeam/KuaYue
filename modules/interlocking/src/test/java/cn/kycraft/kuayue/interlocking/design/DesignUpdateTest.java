@@ -235,6 +235,60 @@ class DesignUpdateTest {
     }
 
     @Test
+    void nestedTemplateRoundTripsThroughUsbAndPersonalLibrary(@TempDir Path root) throws Exception {
+        var diskId = UUID.randomUUID();
+        var usbId = UUID.randomUUID();
+        var path = new VolumeFile(true, usbId, "外发/复示组合.nbt");
+        var child = Station6502Test.standardPacks().stream()
+                .filter(pack -> pack.main().id.equals("Q")).findFirst().orElseThrow();
+        var parent = new CombinationTemplate();
+        parent.id = "QF";
+        parent.name = "复示组合";
+        parent.addRole(new CombinationTemplate.Role("section", "区段",
+                cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.COMBINATION, child.root(), 22, 148));
+        var templates = new LinkedHashMap<>(child.templates());
+        templates.put(parent.uuid, parent);
+        var pack = CombinationTemplate.collect(parent.uuid, templates);
+        try (var disk = new PathWorkVolume(diskId, root.resolve("disk"));
+                var usb = new PathWorkVolume(usbId, root.resolve("usb"))) {
+            var app = new DesignApplication(new Host(disk) {
+                @Override public WorkVolume usb() { return usb; }
+            });
+            var export = app.execute(EXPORT_TEMPLATE, path.token(), TemplateLibrary.encode(pack));
+            assertFalse(export.error(), export.message());
+            assertTrue(disk.paths().isEmpty());
+            assertTrue(usb.paths().contains(path.path()));
+        }
+        try (var disk = new PathWorkVolume(diskId, root.resolve("disk"));
+                var usb = new PathWorkVolume(usbId, root.resolve("usb"))) {
+            var host = new Host(disk) {
+                @Override public WorkVolume usb() { return usb; }
+            };
+            host.scans = List.of(SurveyFixtures.station());
+            var app = new DesignApplication(host);
+            var station = app.execute(IMPORT, "", EMPTY).project();
+            var result = app.execute(IMPORT_TEMPLATE, path.token(), EMPTY);
+            assertFalse(result.error(), result.message());
+            var received = result.catalog().exchange().get(pack.root());
+            assertEquals(pack.templates().keySet(), received.templates().keySet());
+            var edited = CombinationTemplate.edit(received);
+            edited.edits.draft.name = "本机复示";
+            var save = app.execute(STORE_TEMPLATE, "", TemplateLibrary.encode(CombinationTemplate.export(edited)));
+            assertTrue(save.stored(), save.message());
+            assertSame(station, app.current());
+            assertEquals("复示组合", TemplateLibrary.read(usb, path.path()).main().name);
+        }
+        try (var disk = new PathWorkVolume(diskId, root.resolve("disk"))) {
+            var app = new DesignApplication(new Host(disk));
+            var restored = app.execute(LIBRARY, "", EMPTY).catalog().personal().get(pack.root());
+            assertEquals("本机复示", restored.main().name);
+            assertTrue(CombinationTemplate.sameDefinition(child.main(), restored.templates().get(child.root())));
+            assertFalse(app.execute(DELETE_TEMPLATE, pack.root(), EMPTY).error());
+            assertTrue(disk.paths().isEmpty());
+        }
+    }
+
+    @Test
     void templateWriteAndDeleteSurviveIndexFailure(@TempDir Path root) throws Exception {
         try (var disk = new PathWorkVolume(UUID.randomUUID(), root)) {
             var host = new Host((WorkVolume) Proxy.newProxyInstance(WorkVolume.class.getClassLoader(),

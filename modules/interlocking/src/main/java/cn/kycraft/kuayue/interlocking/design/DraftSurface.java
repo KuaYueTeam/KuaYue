@@ -196,7 +196,7 @@ abstract class DraftSurface extends UIElement {
     private int across() { return Math.max(1,(height-12)/22); }
     private int sx(int i){return 6+22*(i/across());}
     private int sy(int i){return 6+22*(i%across());}
-    private List<DraftTool> available(){
+    List<DraftTool> available(){
         if(!ui.testing()) return sheet.tools;
         return sheet==Sheet.CIRCUIT ? List.of(SELECT,TRACE) : List.of(SELECT);
     }

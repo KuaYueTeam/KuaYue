@@ -70,14 +70,22 @@ final class InterlockingWorkbench extends Editor {
         resources.addChild(shelf.list);
         resources.setDynamicName(()->Component.literal(shelfName()));
         menu("工程",m->{
+            m.leaf("新建组合模板",action(this::createTemplate));
+            m.leaf("导入组合",action(()->disk.pick(IMPORT_TEMPLATE,"导入组合",null,new byte[0])));
+            m.leaf("刷新组合库",action(()->disk.send(LIBRARY)));
+            if(active instanceof TemplateDrawing t){
+                m.leaf("保存模板",action(()->t.save(false)));
+                m.leaf("另存本机副本",action(()->t.save(true)));
+                m.leaf("导出模板",action(t::export));
+                m.leaf("关闭模板",action(()->closeTemplate(t)));
+                return;
+            }
             m.leaf("从扫描件新建",action(()->disk.open(IMPORT)));
             m.leaf("打开工程",action(()->disk.open(OPEN)));
             if(project()==null)return;
             m.leaf("保存",action(()->disk.save(false)));
             m.leaf("另存为",action(()->disk.save(true)));
             m.leaf("更新测绘底图",action(()->disk.open(UPDATE)));
-            m.leaf("导入组合",action(()->disk.pick(IMPORT_TEMPLATE,"导入组合",null,new byte[0])));
-            m.leaf("刷新组合库",action(()->disk.send(LIBRARY)));
         });
         menu("编辑",m->{
             m.leaf("撤销",action(()->history(false)));
@@ -87,12 +95,16 @@ final class InterlockingWorkbench extends Editor {
         });
         menu("视图",m->{
             for(var type:Sheet.values())m.leaf(type.title,()->show(primary.get(type)));
-            m.leaf("新建同图视口",action(this::duplicate));
+            if(!(active instanceof TemplateDrawing))m.leaf("新建同图视口",action(this::duplicate));
             m.leaf("全图",()->active.fit=true);
             m.leaf("聚焦选择",()->active.focusSelection());
             for(var v:List.of(objects,inspector,resources,assets))m.leaf(v.getName(),()->reveal(v));
         });
         menu("检查与出图",m->{
+            if(active instanceof TemplateDrawing t){
+                m.leaf("检查模板", action(()->{t.pack();report("模板检查通过");}));
+                return;
+            }
             if(project()==null)return;
             m.leaf("检查设计变更",action(()->{
                 if(active.sheet==Sheet.STATION) navigate(Sheet.CIRCUIT,active.area,active.selected);
@@ -112,7 +124,8 @@ final class InterlockingWorkbench extends Editor {
         for(var kind: Sheet.values())primary.put(kind,addSheet(kind,false));
         var start=row().layout(l->l.height(20));
         start.addChildren(button("从扫描件新建",()->disk.open(IMPORT)).layout(l->l.width(106)),
-                button("打开工程",()->disk.open(OPEN)).layout(l->l.width(90)));
+                button("打开工程",()->disk.open(OPEN)).layout(l->l.width(90)),
+                button("新建组合模板",this::createTemplate).layout(l->l.width(92)));
         welcome.layout(l->l.widthPercent(100).flex(1).gapAll(8)
                 .justifyContent(dev.vfyjxf.taffy.style.AlignContent.CENTER)
                 .alignItems(dev.vfyjxf.taffy.style.AlignItems.CENTER));
@@ -127,19 +140,21 @@ final class InterlockingWorkbench extends Editor {
                 case GLFW.GLFW_KEY_DELETE -> active::delete;
                 case GLFW.GLFW_KEY_ENTER -> active::enter;
                 case GLFW.GLFW_KEY_F -> !testing()&&!e.isCtrlDown()&&active instanceof CircuitDrawing c?c::flip:null;
-                case GLFW.GLFW_KEY_S -> e.isCtrlDown()?()->disk.save(false):null;
+                case GLFW.GLFW_KEY_S -> e.isCtrlDown()?()->{
+                    if(active instanceof TemplateDrawing t)t.save(e.isShiftDown());else disk.save(e.isShiftDown());
+                }:null;
                 case GLFW.GLFW_KEY_Z -> e.isCtrlDown()?()->history(e.isShiftDown()):null;
                 case GLFW.GLFW_KEY_Y -> e.isCtrlDown()?()->history(true):null;
                 default -> null;
             };
-            if(command!=null&&project()!=null){attempt(command);e.stopPropagation();}
+            if(command!=null&&active.project()!=null){attempt(command);e.stopPropagation();}
         });
-        shareAfterReply=SharedPanel.bind(player,this,()->project()!=null,()->{
+        shareAfterReply=SharedPanel.bind(player,this,()->project()!=null&&!(active instanceof TemplateDrawing),()->{
             var state=new CompoundTag();
             active.share(state);
             return state;
         },state->{
-            if(!state.contains("sheet"))return;
+            if(active instanceof TemplateDrawing||!state.contains("sheet"))return;
             var type=Sheet.valueOf(state.getString("sheet"));
             if(active.sheet!=type)show(primary.get(type));
             active.accept(state);
@@ -185,8 +200,64 @@ final class InterlockingWorkbench extends Editor {
         if(group!=null){group.expand();group.selectView(view);}
     }
     void showAssets(){reveal(assets);}
+
+    void createTemplate(){
+        prompt("新建组合模板","",name->{
+            var t=new CombinationTemplate();
+            t.id="C"+(disk.library.personal().size()+1);
+            t.name=CircuitBoard.name(name);
+            openTemplate(CombinationTemplate.collect(t.uuid,Map.of(t.uuid,t)),CombinationAssets.Source.PERSONAL,true);
+        });
+    }
+
+    void openTemplate(CombinationTemplate.Pack pack,CombinationAssets.Source source,boolean fresh){
+        if(disk.busy()||disk.review!=null||testing())throw new IllegalArgumentException("请先完成当前操作");
+        for(var surface:sheets.values())if(surface instanceof TemplateDrawing tab&&tab.source==source
+                &&tab.template().uuid.equals(pack.root())){
+            show(tab);
+            return;
+        }
+        var tab=new TemplateDrawing(this,pack,source,fresh);
+        var view=new View("模板");
+        prepare(view);
+        view.setCanRemove(false);
+        view.setDynamicName(()->Component.literal(tab.title()));
+        view.addChild(tab);
+        sheets.put(view,tab);
+        centerWindow.getLeftTop().addView(view);
+        show(tab);
+    }
+
+    void closeTemplate(TemplateDrawing tab){
+        Runnable close=()->{
+            var view=sheets.entrySet().stream().filter(e->e.getValue()==tab).findFirst().orElseThrow().getKey();
+            sheets.remove(view);
+            view.getViewContainer().removeView(view);
+            show(sheets.values().stream().filter(s->s instanceof TemplateDrawing).reduce((a,b)->b)
+                    .orElse(primary.get(Sheet.CIRCUIT)));
+        };
+        if(tab.session.modified())confirm("放弃「"+tab.template().name+"」的未保存修改？","关闭",close);
+        else close.run();
+    }
+
+    void removeTemplate(String root){
+        editStation(p->DesignOperations.removeTemplate(p,root),null);
+    }
+
+    void publishTemplate(CombinationTemplate.Pack pack,Runnable after){
+        editStation(p->p.combinations.update(pack,Map.of()),after);
+    }
+
+    private void editStation(Consumer<InterlockingProject> operation,Runnable after){
+        if(project()==null||disk.review!=null||disk.busy()||testing())throw new IllegalArgumentException("请先打开可编辑的站场工程");
+        var next=new InterlockingProject(project().available,project().edits.copy());
+        operation.accept(next);
+        next.normalize();
+        disk.edit(next,after);
+    }
     void place(CombinationTemplate.Pack pack){
         writable();
+        if(active instanceof TemplateDrawing tab){tab.addRole(pack,0,0);return;}
         var target=active instanceof CircuitDrawing c?c:(CircuitDrawing)primary.get(Sheet.CIRCUIT);
         if(target.inDetail()||target.isPicking())throw new IllegalArgumentException("请先返回组合图");
         show(target);
@@ -252,11 +323,18 @@ final class InterlockingWorkbench extends Editor {
     }
     void edit(Consumer<InterlockingProject> operation){edit(operation,null);}
     void writable(){
-        if(project()==null || disk.busy() || disk.review!=null)throw new IllegalArgumentException("请等当前工程操作完成");
+        if(active.project()==null || disk.busy() || disk.review!=null)throw new IllegalArgumentException("请等当前工程操作完成");
         if(testing())throw new IllegalArgumentException("请先结束试验");
     }
     void edit(Consumer<InterlockingProject> operation,Runnable after){
         writable();
+        if(active instanceof TemplateDrawing t){
+            t.session.edit(operation);
+            t.sync(false);
+            if(after!=null)after.run();
+            refresh();
+            return;
+        }
         var p=new InterlockingProject(project().available,project().edits.copy());
         operation.accept(p);
         p.normalize();
@@ -265,7 +343,7 @@ final class InterlockingWorkbench extends Editor {
     void changed(boolean replace){
         trial.stop();
         changes.clear();
-        sheets.values().forEach(s->s.sync(replace));
+        sheets.values().stream().filter(s->!(s instanceof TemplateDrawing)).forEach(s->s.sync(replace));
         if(replace)show(primary.get(Sheet.STATION));
         if(active.tool==CHANGES)changes.analyze(active);
         refresh();
@@ -273,7 +351,9 @@ final class InterlockingWorkbench extends Editor {
     private void history(boolean forward){
         if(active instanceof PanelDrawing p && p.undoStroke(forward))return;
         writable();
-        disk.send(forward?REDO:UNDO);
+        if(active instanceof TemplateDrawing t){
+            if(forward?t.session.redo():t.session.undo()){t.sync(false);refresh();}
+        }else disk.send(forward?REDO:UNDO);
     }
     private void export(DesignApplication.Operation op){
         disk.pick(op,"导出",disk.title(),DesignFiles.edits(project().edits));
@@ -373,8 +453,18 @@ final class InterlockingWorkbench extends Editor {
         var p=project();
         boolean blank=p==null;
         bottom(!blank&&disk.review==null&&!testing()&&active instanceof CircuitDrawing c&&c.browsingAssets());
-        tray(!blank&&disk.review==null&&!testing()&&active instanceof CircuitDrawing sheet&&sheet.inDetail());
-        for(var ent:sheets.entrySet())ent.getValue().setDisplay(!blank);
+        tray(active instanceof CircuitDrawing sheet && sheet.inDetail()
+                && (sheet instanceof TemplateDrawing || !blank && disk.review==null && !testing()));
+        for(var s:sheets.values())s.setDisplay(!blank||s instanceof TemplateDrawing);
+        if(active instanceof TemplateDrawing t){
+            welcome.setDisplay(false);
+            title.setText(Component.literal("   "+t.title()));
+            t.options(options);
+            t.catalog(tree,filter);
+            t.inspect(properties);
+            t.palette(shelf);
+            return;
+        }
         if(blank){
             var host=active.getParent();
             if(welcome.getParent()!=host)host.addChild(welcome);
@@ -444,6 +534,8 @@ final class InterlockingWorkbench extends Editor {
     }
     @Override public void close(){
         if(disk.busy())report("正在同步工程");
+        else if(sheets.values().stream().anyMatch(s->s instanceof TemplateDrawing t&&t.session.modified()))
+            confirm("有未保存的模板，关闭设计台？","关闭",player::closeContainer);
         else if(disk.session.modified())confirm("工程未保存，关闭设计台？","关闭",player::closeContainer);
         else player.closeContainer();
     }
