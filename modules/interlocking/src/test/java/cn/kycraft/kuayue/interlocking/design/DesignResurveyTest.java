@@ -87,6 +87,64 @@ class DesignResurveyTest {
         throw new AssertionError("生成变更未收敛");
     }
 
+    private static void sameDesign(InterlockingProject expected, InterlockingProject actual, String round) {
+        assertEquals(expected.edits.instances, actual.edits.instances, round);
+        assertEquals(expected.edits.graphs.keySet(), actual.edits.graphs.keySet(), round);
+        assertEquals(expected.edits.diagram.cables(), actual.edits.diagram.cables(), round);
+        assertEquals(expected.edits.externalBindings, actual.edits.externalBindings, round);
+        assertEquals(expected.panelElements, actual.panelElements, round);
+        var want = expected.edits.panels.get(area);
+        var desk = actual.edits.panels.get(area);
+        assertEquals(want.cuts().size(), desk.cuts().size(), round);
+        assertTrue(desk.cuts().containsAll(want.cuts()), round);
+        assertEquals(want.strips().size(), desk.strips().size(), round);
+        assertTrue(desk.strips().containsAll(want.strips()), round);
+        assertEquals(want.labels().size(), desk.labels().size(), round);
+        assertTrue(desk.labels().containsAll(want.labels()), round);
+    }
+
+    // Each script entry is one complete scan, including an optional return to the original site.
+    private void replay(List<SurveyDocument> scans) throws Exception {
+        var p = reopen(original);
+        int round = 0;
+        for (var doc : scans) {
+            round++;
+            var next = revise(p, doc);
+            try {
+                p = accept(next);
+                sameDesign(generated(doc), p, "第 " + round + " 次复测");
+            } catch (AssertionError | RuntimeException e) {
+                throw new AssertionError("第 " + round + " 次复测失败", e);
+            }
+        }
+    }
+
+    @Test void successiveRebuildsRetainOnlyTheCurrentStation() throws Exception {
+        var shunt = edit(paper, SHUNT);
+        var joint = edit(shunt, MAIN_JOINT);
+        var replaced = edit(joint, REPLACE_EXIT);
+        var divided = edit(replaced, DIVIDE);
+        replay(List.of(shunt, joint, replaced, divided, edit(divided, SWAP_TERMINALS), replaced, shunt, paper));
+    }
+
+    @Test void splitScissorsWithoutACommonRailMustNotProposeAPartialRebuild() {
+        var p = reopen(original);
+        var a = p.edits.paired.keySet().stream()
+                .filter(id -> p.station.flanks.transposedWith(id) != null).findFirst().orElseThrow();
+        var b = p.edits.paired.get(a);
+        p.bus.pair(a, "");
+        var split = reopen(p);
+        assertFalse(split.edits.paired.containsKey(b));
+        var plan = analyze(split);
+        assertEquals(1, plan.steps.size());
+        var problem = plan.steps.getFirst();
+        assertEquals(DECIDE, problem.type());
+        assertNull(problem.operation());
+        assertTrue(problem.text().contains("区段没有所有进路共用的轨道"), problem.text());
+        split.bus.pair(b, a);
+        sameDesign(original, accept(reopen(split)), "恢复交叉渡线双动");
+    }
+
     @Test void scanOrderIsNotEquipmentIdentity() throws Exception {
         var p = revise(original, edit(paper, REORDER));
         assertTrue(new StationDiff(p).changes.isEmpty());
@@ -94,12 +152,72 @@ class DesignResurveyTest {
         assertEquals(original.edits.panels, p.edits.panels);
     }
 
-    @Test void existingTerminalSetCannotConcealTwoExchangedEnds() throws Exception {
-        var p = revise(original, edit(paper, SWAP_TERMINALS));
-        var error = assertThrows(IllegalArgumentException.class, () -> RelayEquipment.planPrint(p));
-        assertTrue(error.getMessage().contains("站口端子"), error.getMessage());
-        assertEquals(26, analyze(p).steps.size());
-        accept(p);
+    private static void printedAsDrawn(InterlockingProject p) {
+        var plan = RelayPlanCodec.decode(RelayPlanCodec.encode(RelayEquipment.planPrint(p).plan()));
+        var drawing = DesignFiles.decode(plan.source());
+        assertEquals(p.edits.externalBindings, drawing.edits.externalBindings);
+        p.edits.externalBindings.forEach((key, binding) -> {
+            var page = Page.parse(key);
+            if (binding.subscribe()) assertEquals(binding.channel(), plan.externalReads.get(page).channel(), key);
+            if (binding.publish()) assertTrue(plan.externalWrites.stream().anyMatch(w ->
+                    w.sourceOwner().equals(page.owner()) && w.channel().equals(binding.channel())), key);
+        });
+    }
+
+    @Test void exchangedTerminalsOfferRewiringButDoNotRequireItForPrinting() throws Exception {
+        var doc = edit(paper, SWAP_TERMINALS);
+        var p = revise(original, doc);
+        assertEquals(original.edits.externalBindings, p.edits.externalBindings);
+        printedAsDrawn(p);
+        var plan = analyze(p);
+        assertEquals(26, plan.steps.size());
+        assertTrue(plan.steps.stream().allMatch(s -> s.type() == CONNECT));
+        var adopted = accept(p);
+        assertEquals(generated(doc).edits.externalBindings, adopted.edits.externalBindings);
+        printedAsDrawn(adopted);
+    }
+
+    @Test void individualCompatiblePinsMayCrossBetweenTerminals() {
+        var raw = Phase1MultiAreaTest.configured(List.of(paper), List.of(paper.id()));
+        for (var number : List.of("X", "XF")) {
+            var gate = Station64DTest.signalByNumber(raw, number);
+            raw.station.configure(gate, new StationDesign.Profile(
+                    StationDesign.LineLayout.DOUBLE, StationDesign.Use.BOTH, StationDesign.BlockEquipment.D64,
+                    StationDesign.Detection.NONE, StationDesign.BlockMode.SEMI_AUTOMATIC, false, false));
+        }
+        raw.normalize();
+        new StationDiff(raw).apply();
+        var p = Station6502.generate(raw, standards).project();
+        var bindings = p.edits.externalBindings;
+        var pins = bindings.keySet().stream().filter(k -> Page.parse(k).member().equals("#linePosIn")).toList();
+        assertEquals(2, pins.size());
+        var a = pins.getFirst();
+        var b = pins.getLast();
+        var first = bindings.get(a);
+        bindings.put(a, bindings.get(b));
+        bindings.put(b, first);
+        printedAsDrawn(reopen(p));
+    }
+
+    @Test void manualCrossConnectionsArePrintedAsDrawnAndNeverRewiredByBatch() {
+        var p = reopen(original);
+        var goal = generated(edit(paper, SWAP_TERMINALS));
+        int exchanged = 0;
+        for (var entry : goal.edits.externalBindings.entrySet()) {
+            var old = p.edits.externalBindings.get(entry.getKey());
+            if (old.equals(entry.getValue())) continue;
+            exchanged++;
+            p.edits.externalBindings.put(entry.getKey(), entry.getValue());
+        }
+        assertEquals(26, exchanged);
+        for (boolean keepOrigins : List.of(true, false)) {
+            var authored = reopen(p);
+            if (!keepOrigins) authored.edits.diagram.externalOrigins().clear();
+            printedAsDrawn(authored);
+            var plan = analyze(authored);
+            assertEquals(26, plan.steps.size());
+            assertTrue(plan.steps.stream().allMatch(s -> s.type() == DECIDE && s.operation() == null));
+        }
     }
 
     @Test void endpointsAndCrossingsDoNotCountAsCoincidentRails() {
@@ -194,16 +312,7 @@ class DesignResurveyTest {
             var next = revise(original,doc);
             var done = accept(next);
             var goal = generated(doc);
-            assertEquals(goal.edits.instances, done.edits.instances, edit.name());
-            assertEquals(goal.edits.graphs.keySet(),done.edits.graphs.keySet(), edit.name());
-            assertEquals(goal.edits.diagram.cables(),done.edits.diagram.cables(), edit.name());
-            assertEquals(goal.panelElements,done.panelElements, edit.name());
-            var actual = done.edits.panels.get(area);
-            var expected = goal.edits.panels.get(area);
-            assertEquals(expected.strips().size(), actual.strips().size(), edit.name());
-            assertTrue(actual.strips().containsAll(expected.strips()), edit.name());
-            assertEquals(expected.labels().size(), actual.labels().size(), edit.name());
-            assertTrue(actual.labels().containsAll(expected.labels()), edit.name());
+            sameDesign(goal, done, edit.name());
             var signal = Station64DTest.signalByNumber(done, "X");
             var trial = new DesignTrial(done);
             AutomaticBlockTest.press(done,trial,"X");

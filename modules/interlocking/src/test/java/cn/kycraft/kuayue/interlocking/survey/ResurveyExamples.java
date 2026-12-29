@@ -20,7 +20,7 @@ public final class ResurveyExamples {
         return sheet.document.freeze();
     }
 
-    public enum Edit { REORDER, REMARK, DIVIDE, SHORTEN, BREAK, MAIN_JOINT, SHUNT, SWAP_TERMINALS }
+    public enum Edit { REORDER, REMARK, DIVIDE, SHORTEN, BREAK, MAIN_JOINT, SHUNT, SWAP_TERMINALS, REPLACE_EXIT }
 
     public static SurveyDocument edit(SurveyDocument source, Edit edit) {
         var doc = source.copyForRevision();
@@ -55,6 +55,8 @@ public final class ResurveyExamples {
                 joints.replaceAll(j -> j.point().edge().equals(side.edge()) && j.point().at() > 300
                         ? new Insulator(end, j.id()) : j);
             }
+            case REPLACE_EXIT -> gates.replaceAll(g -> g.number().equals("X3")
+                    ? new Gate(g.point(), g.forward(), g.kind(), UUID.randomUUID(), g.number(), g.configuration()) : g);
             case SWAP_TERMINALS -> {
                 var a = gates.stream().filter(g -> g.number().equals("X")).findFirst().orElseThrow();
                 var b = gates.stream().filter(g -> g.number().equals("XF")).findFirst().orElseThrow();

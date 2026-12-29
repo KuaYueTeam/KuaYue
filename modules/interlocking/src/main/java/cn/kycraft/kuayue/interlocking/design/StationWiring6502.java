@@ -1195,14 +1195,10 @@ public final class StationWiring6502 {
                         terminal.id(),
                         port,
                         tx ? ChannelKey.Direction.TX : ChannelKey.Direction.RX);
-        p.edits.externalBindings.put(
-                new Page(owner, pin).id(),
-                new ExternalBinding(
-                        channel,
-                        tx,
-                        !tx && port != ChannelKey.Port.AXLE,
-                        true,
-                        terminal.id().toString()));
+        String key = new Page(owner, pin).id();
+        var binding = new ExternalBinding(channel, tx, !tx && port != ChannelKey.Port.AXLE,
+                true, terminal.id().toString());
+        TerminalPorts.connectGenerated(p.edits, key, binding);
     }
 
     private void wireDirectionPorts(
@@ -1296,7 +1292,7 @@ public final class StationWiring6502 {
         var id = p.station.terminal(gate).id();
         var channel = ChannelKey.device(gateDimension(p.station.ends.get(gate).area()),
                 "cbi_64d:" + id, pin.substring(1));
-        p.edits.externalBindings.put(new Page(owner, pin).id(),
+        TerminalPorts.connectGenerated(p.edits, new Page(owner, pin).id(),
                 new ExternalBinding(channel, false, true, true, id.toString()));
     }
 

@@ -504,17 +504,6 @@ final class DesignProposal {
         String accepted=original.diagram.graphOrigins().get(key);
         return accepted!=null&&accepted.equals(mark(original,key));
     }
-    private boolean terminalReplacement(Page page,InterlockingProject.ExternalBinding old,
-                                        InterlockingProject.ExternalBinding next){
-        var diagram=source.edits.diagram;
-        String accepted=diagram.externalOrigins().get(page.id());
-        if(accepted!=null)return accepted.equals(TerminalPorts.mark(old));
-        var before=old.channel().local();
-        var after=next.channel().local();
-        return diagram.origins().containsKey(page.owner())&&before!=null&&after!=null
-                &&before.port()==after.port()&&before.direction()==after.direction()
-                &&old.channel().dimension().equals(next.channel().dimension());
-    }
     private void wiring(InterlockingProject desired){
         var goal=desired.edits;
         var original=source.edits;
@@ -574,20 +563,18 @@ final class DesignProposal {
             if(!binding.publish()&&original.graphs.containsKey(key)){
                 question(owner,"接入外线会替换已有输入  "+label);return;
             }
-            if(old!=null&&!terminalReplacement(page,old,binding)){
+            if(old!=null&&!TerminalPorts.generated(original,key,old)){
                 question(owner,"核对外线  "+label);return;
             }
-            var step=propose(Change.CONNECT,owner,(old==null?"外线  ":"改接本站端子  ")+label,p->{
-                p.edits.externalBindings.put(key,binding);
-                p.edits.diagram.externalOrigins().put(key,TerminalPorts.mark(binding));
-            });
+            var step=propose(Change.CONNECT,owner,(old==null?"外线  ":"改接本站端子  ")+label,
+                    p->TerminalPorts.connectGenerated(p.edits,key,binding));
             connections.put(step,page);
         });
         original.externalBindings.forEach((key,old)->{
             var page=Page.parse(key);
             if(goal.externalBindings.containsKey(key)||skipped(page.owner()))return;
             String label=source.name(page.owner())+" · "+source.portName(page.owner(),page.member());
-            if(!TerminalPorts.mark(old).equals(original.diagram.externalOrigins().get(key))){
+            if(!TerminalPorts.generated(original,key,old)){
                 question(page.owner(),"核对原外线  "+label);return;
             }
             propose(Change.REMOVE,page.owner(),"拆除外线  "+label,p->{
