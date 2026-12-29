@@ -495,6 +495,85 @@ class WorkbenchTest {
         assertTrue(at.get("bottom").y()-at.get("aux2").y()>=56);
     }
 
+    @Test void previewEveryManualSpanAndOnlySpliceTheConfirmedBundle() throws Exception {
+        var packs=Station6502Test.standardPacks();
+        var p=Station6502.generate(station(),packs).project();
+        var area=p.sheets.getFirst().id().toString();
+        var all=connections(p);
+        var id=p.edits.instances.keySet().stream().filter(k->p.bus.board(k)!=null
+                &&p.bus.board(k).terminals.size()==2&&all.stream().filter(c->c.involves(k)).count()==2)
+                .findFirst().orElseThrow();
+        var pair=all.stream().filter(c->c.involves(id)).toList();
+        var left=pair.getFirst();var right=pair.getLast();
+        var start=left.a().owner().equals(id)?left.b():left.a();
+        var end=right.a().owner().equals(id)?right.b():right.a();
+        var old=new ArrayList<Cable>();
+        for(var c:pair)disconnect(p,c);
+        var at=start;
+        for(var name:List.of("D","E")){
+            var extra=p.addGroup(Kind.COMBINATION,name);
+            p.edits.generatedAreas.put(extra,area);
+            StationArrangement.persist(p.edits.diagram,extra,new Pt(0,100*old.size()),null);
+            var board=p.bus.edit(extra);
+            board.add(left.circuit(),List.copyOf(left.fields()));
+            var keys=List.copyOf(board.terminals.keySet());
+            old.add(new Cable(at,new Socket(extra,keys.getFirst()),left.circuit(),left.fields()));
+            at=new Socket(extra,keys.getLast());
+        }
+        old.add(new Cable(at,end,left.circuit(),left.fields()));
+        p.normalize();
+        for(var c:old)connect(p,c);
+        p.normalize();
+        var before=DesignFiles.encodeProject(p);
+        var proposal=new DesignProposal(p);proposal.circuits(packs);
+        var step=proposal.choices.keySet().stream().filter(s->s.target().equals(id)).findFirst()
+                .orElseThrow(()->new AssertionError(proposal.steps.stream().map(DesignProposal.Step::text).limit(10).toList()));
+        var options=proposal.choices.get(step);
+        assertEquals(3,options.size());
+        var leads=proposal.previewLeads(area,new StationArrangement(p,area));
+        for(var candidate:options){
+            for(var wire:List.of(candidate.cut(),candidate.first(),candidate.second()))
+                assertNotNull(leads.bundles.trace(wire,""),wire.toString());
+            var result=proposal.insert(p,step,candidate);
+            var expected=new HashSet<>(connections(p));
+            assertTrue(expected.remove(candidate.cut()));
+            expected.add(candidate.first());expected.add(candidate.second());
+            assertEquals(expected,connections(result));
+            assertEquals(before,DesignFiles.encodeProject(p));
+            var again=new DesignProposal(result);again.circuits(packs);
+            assertTrue(again.steps.isEmpty(),()->again.steps.stream().map(DesignProposal.Step::text).limit(8).toList().toString());
+            assertThrows(IllegalArgumentException.class,()->proposal.insert(result,step,candidate));
+        }
+        // Repeat with the proposed host still absent. A confirmed preview adds it in the same edit.
+        var pending=new InterlockingProject(p.available,p.edits.copy());
+        pending.edits.instances.remove(id);
+        pending.edits.groups.remove(id);
+        pending.edits.diagram.basic().remove(id);
+        pending.edits.diagram.explicit().remove(id);
+        pending.normalize();
+        var addition=new DesignProposal(pending);addition.circuits(packs);
+        var choose=addition.choices.keySet().stream().filter(s->s.target().equals(id)).findFirst().orElseThrow();
+        var middle=addition.choices.get(choose).get(1);
+        var future=addition.previewLeads(area,addition.drawings.get(area)).bundles;
+        assertNotNull(future.trace(middle.first(),""));
+        assertNotNull(future.trace(middle.second(),""));
+        var inserted=addition.insert(pending,choose,middle);
+        assertTrue(inserted.edits.instances.containsKey(id));
+        assertFalse(pending.edits.instances.containsKey(id));
+        assertTrue(connections(inserted).containsAll(List.of(middle.first(),middle.second())));
+        assertFalse(connections(inserted).contains(middle.cut()));
+
+        var branch=new Cable(start,end,left.circuit(),left.fields());
+        connect(p,branch);p.normalize();
+        var split=new DesignProposal(p);split.circuits(packs);
+        assertTrue(split.choices.isEmpty());
+        disconnect(p,branch);
+        disconnect(p,old.get(1).only(left.fields().iterator().next()));
+        p.normalize();
+        var partial=new DesignProposal(p);partial.circuits(packs);
+        assertTrue(partial.choices.isEmpty());
+    }
+
     @Test void brushSamplesHaveNoIdentityOrConnection(){
         var board=new Td5Layout("test",20,10,new LinkedHashMap<>(),new ArrayList<>(),new ArrayList<>(),
                 new ArrayList<>(),new ArrayList<>(),new ArrayList<>());

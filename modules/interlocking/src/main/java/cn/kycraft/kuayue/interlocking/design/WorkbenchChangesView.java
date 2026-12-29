@@ -13,12 +13,13 @@ final class WorkbenchChangesView {
     private DesignProposal proposal;
     private InterlockingProject reviewed;
     private Step selected;
+    private InsertionPreview insertion;
     private String diagnostic="";
     private final Map<Step,Pt> hits=new LinkedHashMap<>();
     private final Map<Step,Double> radii=new HashMap<>();
     private long epoch;
     WorkbenchChangesView(InterlockingWorkbench ui){this.ui=ui;}
-    void clear(){epoch++;proposal=null;reviewed=null;target=null;selected=null;hits.clear();radii.clear();diagnostic="";}
+    void clear(){epoch++;proposal=null;reviewed=null;target=null;selected=null;insertion=null;hits.clear();radii.clear();diagnostic="";}
     void analyze(DraftSurface surface){
         clear();
         target=surface;
@@ -70,6 +71,13 @@ final class WorkbenchChangesView {
             var step=selected;
             details.note(step.text(),step.operation()==null?RED:GOLD);
             if(step.operation()!=null)details.add("采用此项",()->apply(List.of(step)));
+            else if(insertion!=null){
+                var plan=proposal;
+                insertion.details(details,choice->{
+                    verify(plan);
+                    ui.disk.edit(plan.insert(plan.source,step,choice),null);
+                });
+            }
             else if(proposal.blockers.containsKey(step)){
                 var page=proposal.blockers.get(step);
                 details.add("查看引用接线",()->{
@@ -84,17 +92,27 @@ final class WorkbenchChangesView {
             case ADD -> "＋ ";case REMOVE -> "－ ";case CONNECT -> "↔ ";case DECIDE -> "◇ ";
         }+s.text(),selected==s,()->pick(s));
     }
-    private void apply(List<Step> steps){
+    private void verify(DesignProposal plan){
         ui.writable();
+        if(plan!=proposal||reviewed!=ui.project()||!matches(ui.active))
+            throw new IllegalStateException("图纸已改变，请重新核对");
+    }
+    private void apply(List<Step> steps){
         var plan=proposal;
         if(plan==null||steps.isEmpty())return;
-        if(reviewed!=ui.project()||!matches(ui.active)||ui.active.tool!=DraftTool.CHANGES)
-            throw new IllegalStateException("图纸已改变，请重新核对");
+        verify(plan);
         var next=plan.apply(plan.source,steps);
         ui.disk.edit(next,null);
     }
     private void pick(Step step){
         selected=step;
+        insertion=null;
+        if(proposal.choices.containsKey(step)){
+            target.pickObject(step.target());
+            insertion=new InsertionPreview(proposal,step,target);
+            ui.refresh();
+            return;
+        }
         if(step.patch()!=null&&target instanceof CircuitDrawing d&&d.expand(step.patch())){
             d.pickObject("");
             return;
@@ -106,6 +124,7 @@ final class WorkbenchChangesView {
         else target.restore(new DraftSurface.Camera(pos.x(),pos.y(),Math.max(.9,target.scale)));
     }
     boolean click(DraftSurface s,Pt at){
+        if(matches(s)&&insertion!=null)return insertion.click(at);
         if(matches(s))for(var e:hits.entrySet())if(e.getValue().dist(at)<=radii.get(e.getKey())){
             var step=e.getKey();
             if(step==selected&&step.operation()!=null)apply(List.of(step));else pick(step);
@@ -116,6 +135,7 @@ final class WorkbenchChangesView {
     void overlay(DraftSurface s,Map<String,Pt> positions){
         if(!matches(s)||proposal==null)return;
         hits.clear();radii.clear();
+        if(insertion!=null){insertion.draw();return;}
         var used=new HashSet<String>();
         var map=proposal.drawings.get(s.area);
         var steps=new ArrayList<>(proposal.steps);

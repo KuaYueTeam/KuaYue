@@ -18,7 +18,8 @@ final class DesignProposal {
     private final Set<String> replacedButtons=new HashSet<>();
     private final Map<Step,Page> connections=new IdentityHashMap<>();
     final Map<Step,Page> blockers=new IdentityHashMap<>();
-    private InterlockingProject goalProject;
+    final Map<Step,List<CableInsertion>> choices=new LinkedHashMap<>();
+    private InterlockingProject goalProject, previewProject;
 
     DesignProposal(InterlockingProject source){this.source=source;}
     private Step propose(Change kind,String id,String label,Consumer<InterlockingProject> op){
@@ -43,6 +44,26 @@ final class DesignProposal {
         }
         return p;
     }
+    InterlockingProject insert(InterlockingProject current,Step step,CableInsertion choice){
+        if(!choices.getOrDefault(step,List.of()).contains(choice))
+            throw new IllegalArgumentException("插入位置已变化，请重新核对");
+        var add=steps.stream().filter(s->s.type()==Change.ADD&&s.target().equals(step.target())).toList();
+        var p=apply(current,add);
+        for(var host:add)for(var link:p.edits.instances.get(host.target()).children().values())
+            if(link.bound()&&!p.objects.containsKey(link.target()))
+                throw new IllegalArgumentException("请先插入 "+goalProject.name(link.target()));
+        choice.apply(p);
+        p.normalize();
+        return p;
+    }
+
+    InterlockingProject previewProject(){return previewProject==null?source:previewProject;}
+
+    CircuitLeads previewLeads(String area,StationArrangement plot){
+        var p=drawings.containsKey(area)?previewProject:source;
+        return new CircuitLeads(p.bus,plot.positions,DiagramData.connections(p),plot);
+    }
+
     private String missing(InterlockingProject p,Step step){
         if(step.type()==Change.CONNECT&&step.patch()!=null&&!DiagramData.valid(p.bus,step.patch()))
             return "两端的组合及端子";
@@ -500,6 +521,7 @@ final class DesignProposal {
             }
         }while(changed);
         if(insertions.isEmpty())return;
+        previewProject=projected;
         for(var sheet:desired.sheets){
             var area=sheet.id().toString();
             if(insertions.stream().anyMatch(s->area.equals(desired.edits.generatedAreas.get(s.target()))))
@@ -520,9 +542,17 @@ final class DesignProposal {
             var label="拆线  "+source.name(a)+" ↔ "+source.name(b)+" · "+old.circuit()+" "+String.join("、",redundant);
             steps.add(new Step(Change.REMOVE,a,label,p->DiagramData.disconnect(p,patch),patch));
         }
+        var retained=new LinkedHashSet<>(seen);
+        for(var step:steps)if(step.type()==Change.REMOVE&&step.patch()!=null)
+            retained.removeIf(c->c.sameEnds(step.patch()));
+        var runs=new CableInsertion.Runs(source,retained,wanted);
+        runs.choices(desired,ready).forEach((id,options)->{
+            var step=propose(Change.DECIDE,id,"选择插入点  "+desired.name(id)+" · "+options.getFirst().cut().circuit(),null);
+            choices.put(step,options);
+        });
         for(var cable:wanted){
             String a=cable.a().owner(),b=cable.b().owner();
-            if(seen.contains(cable)||!ready.contains(a)||!ready.contains(b))continue;
+            if(runs.satisfied(cable)||seen.contains(cable)||!ready.contains(a)||!ready.contains(b))continue;
             var missing=new LinkedHashSet<>(cable.fields());
             for(var link:seen)if(cable.sameEnds(link))missing.removeAll(link.fields());
             if(missing.isEmpty())continue;
@@ -532,7 +562,7 @@ final class DesignProposal {
                     occupied.addAll(link.fields());
             }
             String text=desired.name(a)+" ↔ "+desired.name(b)+" · "+cable.circuit();
-            if(missing.removeAll(occupied))question(a,"选择插入点  "+text);
+            if(missing.removeAll(occupied))question(a,"核对已占用端子  "+text);
             if(!missing.isEmpty()){
                 var patch=new DiagramData.Cable(cable.a(),cable.b(),cable.circuit(),missing);
                 String label=missing.size()==cable.fields().size()?text:text+" "+String.join("、",missing);
