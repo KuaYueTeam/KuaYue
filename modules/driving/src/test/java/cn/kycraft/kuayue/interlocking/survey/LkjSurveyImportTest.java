@@ -13,11 +13,15 @@ import java.util.*;
 
 public class LkjSurveyImportTest {
     public static List<SurveyDocument> papers() {
+        return papers(2);
+    }
+
+    public static List<SurveyDocument> papers(int count) {
         UUID downLine = UUID.randomUUID(), upLine = UUID.randomUUID();
         var result = new ArrayList<SurveyDocument>();
-        for (int station = 0; station < 2; station++) {
+        for (int station = 0; station < count; station++) {
             var d = new SurveyDocument();
-            d.id = UUID.randomUUID(); d.station = UUID.randomUUID(); d.name = station == 0 ? "甲" : "乙";
+            d.id = UUID.randomUUID(); d.station = UUID.randomUUID(); d.name = "甲乙丙丁".substring(station, station + 1);
             d.lines.add(new Line(downLine, "下行实际线")); d.lines.add(new Line(upLine, "上行实际线"));
             var downRail = new Rail("down", "d" + station, "d" + (station + 1), station * 100, (station + 1) * 100,
                     List.of(new Vec3(station * 100, 0, 0), new Vec3((station + 1) * 100, 0, 0)));
@@ -35,7 +39,7 @@ public class LkjSurveyImportTest {
                 r.adopted = new RoutePlan(); r.adopted.path = List.of(new Leg(rail.edge(), from, to));
                 r.adopted.start = new Waypoint(rail.point(from)); r.adopted.end = new Waypoint(rail.point(to));
                 r.centres.add(new Located(rail.point(rail.lo() + 25)));
-                if (station == (up ? 1 : 0)) {
+                if (station == (up ? count - 1 : 0)) {
                     var mark = new MileageMark(); mark.point = rail.point(from); mark.millimetres = up ? 20_000_000 : 10_000_000;
                     r.mileage.add(mark);
                 }

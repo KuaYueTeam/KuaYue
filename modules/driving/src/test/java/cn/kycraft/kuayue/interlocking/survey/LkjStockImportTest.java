@@ -13,9 +13,13 @@ import org.junit.jupiter.api.Test;
 
 class LkjStockImportTest {
     static List<SurveyDocument> papers(double sideLength) {
+        return papers(sideLength, 2);
+    }
+
+    private static List<SurveyDocument> papers(double sideLength, int count) {
         UUID line = UUID.randomUUID();
         var result = new ArrayList<SurveyDocument>();
-        for (int n = 0; n < 2; n++) {
+        for (int n = 0; n < count; n++) {
             var d = new SurveyDocument(); d.id = UUID.randomUUID(); d.station = UUID.randomUUID(); d.name = "站" + n;
             d.lines.add(new Line(line, "实测线"));
             double x = n * 140;
@@ -63,6 +67,37 @@ class LkjStockImportTest {
     }
     static Gate gate(Rail rail,double at,boolean forward,SignalKind kind,String number) {
         return new Gate(rail.point(rail.lo()+at),forward,kind,UUID.randomUUID(),number);
+    }
+
+    @Test
+    void shorteningDropsOnlyGeneratedStockPathsFromTheExcludedStation() {
+        var docs = papers(180, 3);
+        var project = LkjSurveyImportTest.reviewed(LkjData.Project.empty("股道"), docs);
+        var options = LkjSurveyImport.options(docs);
+        var up = LkjData.LineDirection.UP;
+        var down = LkjData.LineDirection.DOWN;
+        var full = LkjSurveyImport.append(project,
+                options.stream().filter(o -> o.direction() == up && o.length() == 420).findFirst().orElseThrow().id(),
+                options.stream().filter(o -> o.direction() == down && o.length() == 420).findFirst().orElseThrow().id(), "");
+        var normal = full.journeys().getFirst();
+        var shortenUp = options.stream().filter(o -> o.direction() == up && o.length() == 280
+                && o.endStationId().equals(docs.getFirst().stationId())).findFirst().orElseThrow();
+        var shortenDown = options.stream().filter(o -> o.direction() == down && o.length() == 280
+                && o.startStationId().equals(docs.getFirst().stationId())).findFirst().orElseThrow();
+        var shortTrip = LkjSurveyImport.refresh(full, shortenUp.id(), shortenDown.id(), normal.id());
+        assertEquals(6, shortTrip.routes().size());
+        for (var route : shortTrip.routes()) {
+            assertTrue(shortTrip.survey().path(route.id()).isPresent());
+            assertTrue(route.tracks().stream().noneMatch(t -> t.stationId().equals(docs.getLast().stationId())));
+            assertTrue(route.connections().stream().flatMap(c -> c.choices().stream())
+                    .allMatch(c -> shortTrip.route(c.routeId()).isPresent()));
+        }
+        var side = full.route(normal.downRouteId()).orElseThrow().tracks().stream()
+                .filter(t -> !t.mainLine() && t.stationId().equals(docs.getLast().stationId())).findFirst().orElseThrow();
+        var edited = LkjProjectEdits.edit(full, side.pathRouteId(), LkjProjectEdits.Kind.LIMIT, -1,
+                Map.of("from", "0", "to", "180", "kmh", "60"));
+        assertThrows(IllegalArgumentException.class,
+                () -> LkjSurveyImport.refresh(edited, shortenUp.id(), shortenDown.id(), normal.id()));
     }
 
     @Test

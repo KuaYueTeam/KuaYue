@@ -148,6 +148,7 @@ public final class LkjWorkspaceCodec {
             sheets.add(sheet);
         }
         tag.put("surveyRows", sheets);
+        JourneyPlanCodec.write(tag, view.plan());
         var rows = new ListTag();
         view.dutyRows().forEach(s -> rows.add(StringTag.valueOf(s)));
         tag.put("duty", rows);
@@ -226,6 +227,7 @@ public final class LkjWorkspaceCodec {
                 tag.getLong("cardBytes"),
                 List.copyOf(options),
                 List.copyOf(sheets),
+                JourneyPlanCodec.read(tag),
                 tag.getList("duty", Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
                 tag.contains("surveyChart") ? readChart(tag.getCompound("surveyChart")) : null);
     }

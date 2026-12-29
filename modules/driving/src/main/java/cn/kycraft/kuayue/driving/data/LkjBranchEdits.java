@@ -237,6 +237,31 @@ public final class LkjBranchEdits {
         return null;
     }
 
+    /** Apply one confirmed network proposal at its common physical exit, with or without a stock row. */
+    static Project connect(Project project, UUID source, UUID exit, UUID destination, int number) {
+        var owner = project.route(source).orElseThrow();
+        var target = project.route(destination).orElseThrow();
+        var signal = LkjBranches.exits(owner, null).stream().filter(s -> exit.equals(s.id())).findFirst().orElseThrow();
+        var entry = LkjBranches.exits(target, signal.stationId()).stream()
+                .filter(s -> exit.equals(s.id())).findFirst().orElseThrow();
+        var previous = LkjBranches.previousSignal(owner, signal);
+        if (previous == null) throw new IllegalArgumentException("找不到出站信号机前的同方向信号机");
+        LkjBranches.identityProblem(target, signal.stationId(), entry).ifPresent(problem -> {
+            throw new IllegalArgumentException(problem);
+        });
+        var existing = owner.connections().stream().filter(c -> exit.equals(c.switchSignalId())).toList();
+        var connection = existing.isEmpty() ? null : existing.getFirst();
+        if (existing.size() > 1 || connection != null && connection.kind() != ChoiceKind.BRANCH)
+            throw new IllegalArgumentException("出站信号机已有其他分区，请核对编制数据");
+        var choices = new ArrayList<>(connection == null ? List.of(LkjBranches.continuation(owner, signal))
+                : connection.choices());
+        if (number < 1 || choices.stream().anyMatch(c -> c.number() == number || c.routeId().equals(destination)))
+            throw new IllegalArgumentException("支线号必须是正数，且同一出站信号机的支线号和去向不能重复");
+        choices.add(new Choice(UUID.randomUUID(), number, entry.number(), destination, entry.at(), target.direction()));
+        return store(project, owner, connection, previous, signal, choices,
+                connection == null ? choices.getFirst().id() : connection.defaultChoiceId());
+    }
+
     private static Project store(
             Project project,
             Route owner,

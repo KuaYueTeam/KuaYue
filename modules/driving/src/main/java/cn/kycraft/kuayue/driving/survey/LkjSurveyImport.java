@@ -55,7 +55,10 @@ public final class LkjSurveyImport {
     }
 
     private static List<Candidate> candidates(List<SurveyDocument> documents) {
-        var parts = SurveySnapshots.resolved(documents);
+        return routes(SurveySnapshots.resolved(documents));
+    }
+
+    static List<Candidate> routes(List<Part> parts) {
         var result = new ArrayList<Candidate>();
         for (var part : parts)
             if (part.document().stationId() != null)
@@ -133,7 +136,11 @@ public final class LkjSurveyImport {
 
     private static Project importPair(Project old, UUID upOption, UUID downOption, String name,
             Journey existing) {
-        var choices = candidates(old.survey().documents());
+        return importPair(old, upOption, downOption, name, existing, candidates(old.survey().documents()));
+    }
+
+    static Project importPair(Project old, UUID upOption, UUID downOption, String name,
+            Journey existing, List<Candidate> choices) {
         var up = choices.stream().filter(c -> c.option().id().equals(upOption)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("上行路线候选已失效"));
         var down = choices.stream().filter(c -> c.option().id().equals(downOption)).findFirst()
@@ -175,15 +182,35 @@ public final class LkjSurveyImport {
             for (var route : old.routes()) {
                 if (normal.equals(route.journeyId()) || pair != null && pair.id().equals(route.journeyId())) {
                     var update = fresh.remove(route.id());
-                    if (update == null)
+                    if (update == null) {
+                        if (outsideSelection(old, route, routes)) continue;
                         throw new IllegalArgumentException("原股道径路已不存在，请核对测绘图或另建交路");
+                    }
                     result.add(LkjSurveyEdits.refresh(route, update, edits));
                 } else result.add(route);
             }
             result.addAll(fresh.values());
         }
-        return new Project(old.id(), old.name(), old.outputDirectory(), stations, result, journeys,
+        var next = new Project(old.id(), old.name(), old.outputDirectory(), stations, result, journeys,
                 old.surveyEdits(), adoption.finish(old.survey(), normal));
+        if (existing != null) LkjSurveyEdits.checkBranchReferences(old, next);
+        return next;
+    }
+
+    // A shortened selection drops generated sidings of excluded stations. A lost siding at a
+    // retained station, or a siding with its own compilation records, still requires review.
+    private static boolean outsideSelection(Project old, LkjData.Route side, List<LkjData.Route> selected) {
+        var mainId = old.journey(side.journeyId()).orElseThrow().routeId(side.lineDirection());
+        var track = old.route(mainId).orElseThrow().tracks().stream()
+                .filter(t -> side.id().equals(t.pathRouteId())).findFirst().orElse(null);
+        if (track == null || selected.stream().filter(r -> r.id().equals(mainId))
+                .flatMap(r -> r.stations().stream()).anyMatch(s -> s.stationId().equals(track.stationId())))
+            return false;
+        return old.surveyEdits().stream().noneMatch(e -> e.route().equals(side.id())
+                        || e.route().equals(mainId) && track.id().equals(e.recordId()))
+                && side.limits().isEmpty() && side.facilities().isEmpty() && side.corrections().isEmpty()
+                && side.boundaries().isEmpty() && side.neutralSections().isEmpty() && side.combinations().isEmpty()
+                && side.connections().stream().allMatch(c -> c.kind() == ChoiceKind.SIDING);
     }
 
     private static Candidate opposite(Candidate original) {

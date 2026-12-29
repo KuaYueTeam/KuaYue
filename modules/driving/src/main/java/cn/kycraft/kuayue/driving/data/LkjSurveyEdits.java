@@ -47,21 +47,46 @@ public final class LkjSurveyEdits {
         return result;
     }
 
+    /** Refuse an update that would silently send an existing branch to a different signal. */
+    public static void checkBranchReferences(Project before, Project after) {
+        for (var owner : after.routes()) {
+            for (var c : owner.connections()) {
+                if (c.kind() != ChoiceKind.BRANCH) continue;
+                var source = before.route(owner.id()).orElse(null);
+                if (source != owner && (owner.signals().stream().noneMatch(s -> s.id().equals(c.switchSignalId()))
+                        || owner.signals().stream().noneMatch(s -> s.id().equals(c.previousSignalId()))))
+                    throw new IllegalArgumentException("交路 " + owner.number() + " 的支线分区信号机已不在所选径路内");
+                for (var choice : c.choices()) {
+                    var old = before.route(choice.routeId()).orElse(null);
+                    var current = after.route(choice.routeId()).orElse(null);
+                    if (old == null || old == current) continue;
+                    var exits = LkjBranches.at(old, null, choice.entryAt());
+                    var exit = LkjBranches.named(exits, choice.name())
+                            .orElse(exits.size() == 1 ? exits.getFirst() : null);
+                    if (current == null || exit != null && LkjBranches.at(current, exit.stationId(), choice.entryAt())
+                            .stream().noneMatch(s -> s.id().equals(exit.id())))
+                        throw new IllegalArgumentException("交路 " + owner.number() + " 的支线 " + choice.number()
+                                + " 接入位置已改变，请先核对支线记录");
+                }
+            }
+        }
+    }
+
     /** Refresh measured rows only. Operator-entered limits, branches and corrections stay local. */
     public static Route refresh(Route a, Route b, Set<SurveyEdit> edits) {
         UUID id = a.id();
-        if (!id.equals(b.id()) || !a.lineId().equals(b.lineId())
-                || !Objects.equals(a.startStationId(), b.startStationId())
-                || !Objects.equals(a.endStationId(), b.endStationId()))
-            throw new IllegalArgumentException("线路或起终站已改变，请为新径路另建交路");
+        if (!id.equals(b.id()) || (!Objects.equals(a.lineId(), b.lineId())
+                && !Objects.equals(a.startStationId(), b.startStationId())
+                && !Objects.equals(a.endStationId(), b.endStationId())))
+            throw new IllegalArgumentException("线路及起终站均已改变，请为新径路另建交路");
         var connections = overlay(edits, id, CONNECTION, a.connections(), b.connections(), Connection::id);
         // The dedicated branch editor also manages branches outside the ordinary record forms.
         for (var c : a.connections())
             if (c.kind() == ChoiceKind.BRANCH && !connections.contains(c)) connections.add(c);
-        return new Route(id, a.number(), a.name(),
+        return new Route(id, a.number(), b.name(),
                 edits.contains(new SurveyEdit(id, LENGTH, null)) ? a.length() : b.length(),
                 edits.contains(new SurveyEdit(id, DIRECTION, null)) ? a.direction() : b.direction(),
-                a.startStationId(), a.endStationId(),
+                b.startStationId(), b.endStationId(),
                 edits.contains(new SurveyEdit(id, MILEAGE, null)) ? a.mileage() : b.mileage(),
                 edits.contains(new SurveyEdit(id, GRADE, null)) ? a.grades() : b.grades(),
                 a.limits(), overlay(edits, id, SIGNAL, a.signals(), b.signals(), Signal::id),
@@ -69,7 +94,7 @@ public final class LkjSurveyEdits {
                 a.boundaries(), a.neutralSections(),
                 edits.contains(new SurveyEdit(id, CURVE, null)) ? a.curves() : b.curves(),
                 a.facilities(), a.corrections(), connections, a.journeyId(), a.lineDirection(),
-                a.lineId(), b.lineName(), overlay(edits, id, TRACK, a.tracks(), b.tracks(), Track::id),
+                b.lineId(), b.lineName(), overlay(edits, id, TRACK, a.tracks(), b.tracks(), Track::id),
                 a.combinations());
     }
 }

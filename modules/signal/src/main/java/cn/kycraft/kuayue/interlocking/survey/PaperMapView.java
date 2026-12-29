@@ -48,6 +48,33 @@ public final class PaperMapView extends GraphView {
         return detail;
     }
 
+    private SurveyOverview overview;
+    private Supplier<Map<UUID, Integer>> highlights;
+
+    /** Pan and zoom the network while picking station labels, dots or station rails. */
+    public static PaperMapView network(SurveyOverview overview, Supplier<Map<UUID, Integer>> highlights,
+            java.util.function.Consumer<UUID> select) {
+        var diagram = new PaperDiagram();
+        for (var station : overview.stations()) {
+            diagram.origins.put(station.id(), station.name());
+            diagram.bounds.add(station.point());
+        }
+        for (var stroke : overview.strokes()) {
+            var base = stroke.visit() == null;
+            var line = new PaperDiagram.Stroke(stroke.points(), base ? PaperDiagram.RAIL : PaperDiagram.MAIN,
+                    base ? 1.5 : 4);
+            diagram.strokes.add(line);
+            diagram.bounds.addAll(line.points());
+            diagram.owners.put(line, base ? stroke.station() : stroke.visit());
+        }
+        var graph = new PaperMapView(() -> diagram, true);
+        graph.overview = overview;
+        graph.highlights = highlights;
+        return graph.selection(() -> null, ids -> {
+            if (ids.size() == 1) select.accept(ids.getFirst());
+        });
+    }
+
     private Vec3 centre;
     private double span;
 
@@ -217,8 +244,16 @@ public final class PaperMapView extends GraphView {
             hovered.clear();
             hovered.add(selected);
         }
+        Map<UUID, Integer> colors = highlights == null ? null : highlights.get();
         for (var line : d.strokes) {
-            boolean lit = hovered.contains(d.owners.get(line));
+            var owner = d.owners.get(line);
+            boolean lit = hovered.contains(owner);
+            int color = line.color();
+            if (colors != null && color == PaperDiagram.MAIN) {
+                if (!colors.containsKey(owner)) continue;
+                color = colors.get(owner);
+                lit = true;
+            }
             for (int i = 1; i < line.points().size(); i++) {
                 var a = line.points().get(i - 1);
                 var b = line.points().get(i);
@@ -245,7 +280,7 @@ public final class PaperMapView extends GraphView {
                         0,
                         1,
                         1,
-                        line.color() | (hovered.isEmpty() || lit ? 0xff000000 : 0x33000000));
+                        color | (hovered.isEmpty() || lit ? 0xff000000 : 0x33000000));
                 pose.popPose();
             }
         }
@@ -350,6 +385,32 @@ public final class PaperMapView extends GraphView {
                     used.add(box);
                     g.drawString(font, text, lx, ly, 0xff000000 | PaperDiagram.WHITE, true);
                     break;
+                }
+            }
+            if (overview != null) {
+                for (var station : overview.stations()) {
+                    int cx = (int) (left + scale * view.x(station.point()));
+                    int cy = (int) (top + scale * view.y(station.point()));
+                    if (cx < x || cx > x + w || cy < y || cy > y + h) continue;
+                    int tw = font.width(station.name());
+                    int lx = Math.clamp(cx - tw / 2, (int) x + 2, (int) Math.max(x + 2, x + w - tw - 2));
+                    int ly = cy - 16;
+                    for (int dy : new int[] {-16, 8, -29, 21, -42, 34}) {
+                        var box = new ScreenRectangle(lx - 2, cy + dy - 1, tw + 4, 11);
+                        if (cy + dy < y || cy + dy + 10 > y + h || used.stream().anyMatch(box::overlaps)) continue;
+                        ly = cy + dy;
+                        used.add(box);
+                        break;
+                    }
+                    if (mx >= x && mx < x + w && my >= y && my < y + h
+                            && (Math.hypot(mx - cx, my - cy) <= 6
+                            || mx >= lx && mx <= lx + tw && my >= ly && my <= ly + 10))
+                        hit = List.of(station.id());
+                    int color = 0xff000000 | colors.getOrDefault(station.id(), PaperDiagram.WHITE);
+                    g.fill(cx - 4, cy - 4, cx + 4, cy + 4, 0xff151515);
+                    g.fill(cx - 3, cy - 3, cx + 3, cy + 3, color);
+                    g.fill(lx - 1, ly - 1, lx + tw + 1, ly + 9, 0xcc151515);
+                    g.drawString(font, station.name(), lx, ly, color, true);
                 }
             }
             var lastLineLabels =

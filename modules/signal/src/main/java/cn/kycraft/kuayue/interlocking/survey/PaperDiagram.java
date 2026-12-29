@@ -257,7 +257,7 @@ public final class PaperDiagram {
                 .orElse(null);
     }
 
-    private void draw(SurveyRails snap, List<Leg> path, int color, double width) {
+    void draw(SurveyRails snap, List<Leg> path, int color, double width) {
         for (var l : path) {
             var r = part(snap, l);
             if (r == null) continue;

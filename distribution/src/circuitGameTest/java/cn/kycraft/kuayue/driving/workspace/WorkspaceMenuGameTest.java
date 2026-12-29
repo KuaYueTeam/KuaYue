@@ -2,6 +2,9 @@ package cn.kycraft.kuayue.driving.workspace;
 
 import cn.kycraft.kuayue.driving.data.*;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport.ImportOption;
+import cn.kycraft.kuayue.driving.survey.LkjJourneyPlan;
+import cn.kycraft.kuayue.interlocking.survey.SurveyOverview;
+import net.minecraft.world.phys.Vec3;
 import cn.kycraft.lattice.core.ui.SharedFrames;
 
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
@@ -29,6 +32,11 @@ public final class WorkspaceMenuGameTest {
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
     public static void ldlibSynchronizesWorkspaceAndPreservesLocalizedMessages(
             GameTestHelper helper) {
+        var option = UUID.randomUUID();
+        var station = UUID.randomUUID();
+        var visit = UUID.randomUUID();
+        var overview = new SurveyOverview(List.of(new SurveyOverview.Station(station, "甲站", Vec3.ZERO)),
+                List.of(new SurveyOverview.Stroke(station, visit, List.of(Vec3.ZERO, new Vec3(40, 2, 7)))));
         var original =
                 new LkjWorkspace.Snapshot(
                         7,
@@ -49,11 +57,11 @@ public final class WorkspaceMenuGameTest {
                         42,
                         List.of(
                                 new ImportOption(
-                                        UUID.randomUUID(),
+                                        option,
                                         UUID.randomUUID(),
                                         "Line",
                                         LkjData.LineDirection.UP,
-                                        UUID.randomUUID(),
+                                        station,
                                         "Origin",
                                         UUID.randomUUID(),
                                         "Destination",
@@ -61,6 +69,7 @@ public final class WorkspaceMenuGameTest {
                                         1234)),
                         List.of(new LkjSurveyUpdate.Row(UUID.randomUUID(), "甲站", true, LkjSurveyUpdate.Change.UPDATED),
                                 new LkjSurveyUpdate.Row(UUID.randomUUID(), "甲乙区间", false, LkjSurveyUpdate.Change.ADDED)),
+                        new LkjJourneyPlan(overview, Map.of(option, List.of(visit)), Map.of(), List.of(), List.of(), null),
                         List.of(),
                         null);
         var decoded = LkjWorkspaceCodec.readSnapshot(LkjWorkspaceCodec.writeSnapshot(original));

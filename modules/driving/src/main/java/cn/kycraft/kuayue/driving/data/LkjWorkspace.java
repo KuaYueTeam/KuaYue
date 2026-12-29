@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.time.RailwayClock;
 
 import cn.kycraft.kuayue.driving.card.*;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport;
+import cn.kycraft.kuayue.driving.survey.LkjJourneyPlan;
 import cn.kycraft.kuayue.driving.survey.NoticeSurvey;
 import cn.kycraft.kuayue.storage.WorkFiles;
 import cn.kycraft.kuayue.storage.WorkVolume;
@@ -26,6 +27,9 @@ public final class LkjWorkspace {
         SURVEY_LIBRARY,
         SURVEY_PREVIEW,
         SURVEY_APPLY,
+        FIND_JOURNEYS,
+        ADD_JOURNEYS,
+        ADD_TURNS,
         IMPORT_OPTIONS,
         IMPORT,
         JOIN,
@@ -145,6 +149,7 @@ public final class LkjWorkspace {
             long cardContainerBytes,
             List<LkjSurveyImport.ImportOption> importOptions,
             List<LkjSurveyUpdate.Row> surveyRows,
+            LkjJourneyPlan plan,
             List<String> dutyRows,
             NoticeSurvey.Chart chart) {
         public Snapshot(
@@ -184,6 +189,7 @@ public final class LkjWorkspace {
                     cardContainerBytes,
                     importOptions,
                     List.of(),
+                    LkjJourneyPlan.EMPTY,
                     List.of(),
                     null);
         }
@@ -235,6 +241,7 @@ public final class LkjWorkspace {
         dismissed = true;
         surveyReview = null;
         importOptions = List.of();
+        plan = LkjJourneyPlan.EMPTY;
         return true;
     }
 
@@ -247,6 +254,7 @@ public final class LkjWorkspace {
         operation = request.operation();
         if (operation != Operation.SURVEY_APPLY) surveyReview = null;
         if (operation != Operation.IMPORT) importOptions = List.of();
+        if (operation != Operation.ADD_JOURNEYS && operation != Operation.ADD_TURNS) plan = LkjJourneyPlan.EMPTY;
         chart = null;
         dutyRows = List.of();
         failed = false;
@@ -254,7 +262,7 @@ public final class LkjWorkspace {
         try {
             boolean editor = switch (request.operation()) {
                 case NEW, OPEN, SAVE, CHECK, COMPILE, SURVEY_LIBRARY, SURVEY_PREVIEW, SURVEY_APPLY,
-                        IMPORT_OPTIONS, IMPORT, JOIN, OUTPUT, EDIT,
+                        FIND_JOURNEYS, ADD_JOURNEYS, ADD_TURNS, IMPORT_OPTIONS, IMPORT, JOIN, OUTPUT, EDIT,
                         RENUMBER, BRANCH, DELETE, UNDO -> true;
                 case DISK, WRITE_CARD, READ_CARD, DELETE_CARD, DELETE_DISK, ERASE_CARD,
                         DUTY_FOLDERS, NOTICE_SHEETS, NOTICE_PATHS, NOTICE_FILES, NOTICE_CHART,
@@ -272,6 +280,7 @@ public final class LkjWorkspace {
             failed = true;
             surveyReview = null;
             importOptions = List.of();
+            plan = LkjJourneyPlan.EMPTY;
             status = failureText(failure);
         }
     }
@@ -329,6 +338,7 @@ public final class LkjWorkspace {
                 bytes,
                 importOptions,
                 surveyReview == null ? List.of() : surveyReview.rows(),
+                plan,
                 dutyRows,
                 chart);
     }
@@ -379,6 +389,7 @@ public final class LkjWorkspace {
     String current = "";
     boolean writing;
     private LkjSurveyUpdate surveyReview;
+    private LkjJourneyPlan plan = LkjJourneyPlan.EMPTY;
     List<LkjSurveyImport.ImportOption> importOptions = List.of();
     private final Deque<WorkFiles.Entry> queue = new ArrayDeque<>();
     private boolean completeSet;
@@ -466,12 +477,43 @@ public final class LkjWorkspace {
                 }
                 var decisions = v.stream().skip(1).flatMapToInt(String::chars)
                         .mapToObj(LkjSurveyUpdate.Decision::read).toList();
-                project = project.withLibrary(review.apply(decisions));
-                surveyReview = new LkjSurveyUpdate(project.survey(), List.of());
+                var next = project.withLibrary(review.apply(decisions));
+                surveyReview = new LkjSurveyUpdate(next.survey(), List.of());
                 status = Component.translatable("workspace.kuayue.survey_applied", surveyReview.rows().size());
+                if (previousProject != next) {
+                    try {
+                        plan = LkjJourneyPlan.review(LkjJourneyPlan.complete(next), List.of(), null);
+                    } catch (IllegalArgumentException invalid) {
+                        // Incomplete drawings can still be filed. Report why no pairs were offered.
+                        status = status.copy().append("\n").append(failureText(invalid));
+                    }
+                }
+                project = next;
+            }
+            case FIND_JOURNEYS -> {
+                plan = LkjJourneyPlan.review(LkjJourneyPlan.complete(project), List.of(), null);
+                status = Component.translatable("workspace.kuayue.journeys_found", plan.proposals().size());
+            }
+            case ADD_JOURNEYS -> {
+                var rows = selected(v, plan.proposals().size());
+                var next = LkjJourneyPlan.append(project, rows.keySet().stream().map(plan.proposals()::get).toList());
+                finishImport(next, null);
+                status = Component.translatable("workspace.kuayue.imported");
+            }
+            case ADD_TURNS -> {
+                var next = project;
+                for (var row : selected(v, plan.turns().size()).entrySet()) {
+                    var turn = plan.turns().get(row.getKey());
+                    next = LkjBranchEdits.connect(next, turn.owner(), turn.exit(), turn.target(), row.getValue());
+                }
+                project = next;
+                plan = LkjJourneyPlan.EMPTY;
+                status = Component.translatable("workspace.kuayue.edited");
             }
             case IMPORT_OPTIONS -> {
-                importOptions = LkjSurveyImport.options(project.survey().documents());
+                var network = LkjJourneyPlan.network(project, q.route());
+                plan = network.plan();
+                importOptions = network.options();
                 status =
                         Component.translatable(
                                 importOptions.isEmpty()
@@ -486,9 +528,10 @@ public final class LkjWorkspace {
                 importOptions = List.of();
                 var up = UUID.fromString(v.get(0));
                 var down = UUID.fromString(v.get(1));
-                project = q.route() == null
+                var next = q.route() == null
                         ? LkjSurveyImport.append(project, up, down, v.get(2))
                         : LkjSurveyImport.refresh(project, up, down, q.route());
+                finishImport(next, q.route());
                 status = Component.translatable(q.route() == null
                         ? "workspace.kuayue.imported" : "workspace.kuayue.journey_updated");
             }
@@ -743,9 +786,38 @@ public final class LkjWorkspace {
         }
     }
 
+    private void finishImport(LkjData.Project next, UUID updated) {
+        var changed = new LinkedHashSet<UUID>();
+        if (updated != null) changed.add(updated);
+        else for (var j : next.journeys())
+            if (!j.reverse() && project.journey(j.id()).isEmpty()) changed.add(j.id());
+        var turns = LkjBranchDiscovery.find(next, changed, updated == null);
+        plan = LkjJourneyPlan.review(List.of(), turns, changed.getLast());
+        project = next;
+    }
+
+    private Map<Integer, Integer> selected(List<String> values, int size) {
+        if (size == 0 || values.size() < 2 || !Long.toString(sequence - 1).equals(values.getFirst())) {
+            conflict = true;
+            throw new Failure(Component.translatable("workspace.kuayue.survey_expired"));
+        }
+        var rows = new LinkedHashMap<Integer, Integer>();
+        for (var chunk : values.subList(1, values.size())) {
+            for (var item : chunk.split(",", -1)) {
+                int split = item.indexOf('=');
+                if (split < 1) throw new IllegalArgumentException("请核对所选行和支线号");
+                int index = Integer.parseInt(item.substring(0, split));
+                int number = Integer.parseInt(item.substring(split + 1));
+                if (index < 0 || index >= size || number < 1 || rows.put(index, number) != null)
+                    throw new IllegalArgumentException("请核对所选行和支线号");
+            }
+        }
+        return rows;
+    }
+
     private static boolean changesProject(Operation operation) {
         return switch (operation) {
-            case NEW, OPEN, SAVE, COMPILE, SURVEY_APPLY, IMPORT, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
+            case NEW, OPEN, SAVE, COMPILE, SURVEY_APPLY, ADD_JOURNEYS, ADD_TURNS, IMPORT, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
             default -> false;
         };
     }

@@ -85,9 +85,12 @@ final class CompilerSurveyDialog {
         } else {
             button(panel, "survey_scan", text("survey_scan"), 22, 480, 228, 32,
                     () -> open.accept(SURVEY_PREVIEW));
-            if (rows.stream().anyMatch(row -> row.change() != ADDED))
+            if (rows.stream().anyMatch(row -> row.change() != ADDED)) {
+                button(panel, "survey_auto", text("survey_auto"), 264, 480, 212, 32,
+                        () -> open.accept(FIND_JOURNEYS));
                 button(panel, "survey_routes", text("survey_routes"), 490, 480, 208, 32,
                         () -> open.accept(IMPORT_OPTIONS));
+            }
             button(panel, "survey_close", text("back"), 718, 480, 160, 32, dialogs::dismiss);
         }
     }

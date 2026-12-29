@@ -87,11 +87,32 @@ public final class LkjWorkspaceClient {
         return request.requestId();
     }
 
-    /** Refresh the pair selected when the user opened the survey dialog. */
-    public long refreshSurvey(UUID normal, long revision, String up, String down) {
+    /** Bind the selected rows and edited branch numbers to this particular shared review. */
+    public long confirmJourneys(LkjWorkspace.Snapshot review, Map<Integer, Integer> rows) {
+        var values = new ArrayList<String>();
+        values.add(Long.toString(review.sequence()));
+        var chunk = new StringJoiner(",");
+        for (var row : rows.entrySet()) {
+            var item = row.getKey() + "=" + row.getValue();
+            if (chunk.length() + item.length() + 1 > LkjWorkspace.MAX_TEXT_LENGTH) {
+                values.add(chunk.toString());
+                chunk = new StringJoiner(",");
+            }
+            chunk.add(item);
+        }
+        if (chunk.length() > 0) values.add(chunk.toString());
+        var operation = review.plan().turns().isEmpty() ? LkjWorkspace.Operation.ADD_JOURNEYS
+                : LkjWorkspace.Operation.ADD_TURNS;
+        var request = new LkjWorkspace.Request(key(), review.revision(), operation, null, values, null, null);
+        sender.accept(request);
+        return request.requestId();
+    }
+
+    /** Create or replace exactly the journey selected in the network dialog. */
+    public long importJourney(long revision, UUID normal, String up, String down, String name) {
         if (view == null) return -1;
         var request = new LkjWorkspace.Request(key(), revision, LkjWorkspace.Operation.IMPORT,
-                normal, List.of(up, down, ""), null, null);
+                normal, List.of(up, down, name), null, null);
         sender.accept(request);
         return request.requestId();
     }

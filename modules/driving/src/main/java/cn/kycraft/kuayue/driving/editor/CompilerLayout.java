@@ -1631,265 +1631,8 @@ final class CompilerLayout {
                 .orElse("");
     }
 
-    private final class ImportDraft {
-        final long revision = workspace.view.revision();
-        final UUID normal = project().journey(journeyId)
-                .map(j -> j.reverse() ? j.reverseOf() : j.id()).orElse(null);
-        String upLine = "", downLine = "", start = "", end = "", up = "", down = "", name = "";
-    }
-
     private void beginImport() {
         send(SURVEY_LIBRARY, null);
-    }
-
-    private void importDialog(ImportDraft draft) {
-        var options =
-                workspace.view == null
-                        ? List.<cn.kycraft.kuayue.driving.survey.LkjSurveyImport.ImportOption>of()
-                        : workspace.view.importOptions();
-        if (options.isEmpty()) {
-            message(
-                    I18n.get("screen.kuayue.compiler.import_the_bound_survey_document"),
-                    I18n.get(
-                            "screen.kuayue.compiler.no_complete_routes_are_available_save_the_line_stations_and_conn"));
-            return;
-        }
-        var panel =
-                modal(
-                        I18n.get("screen.kuayue.compiler.import_the_bound_survey_document"),
-                        1000,
-                        570);
-        label(
-                panel,
-                I18n.get(
-                        "screen.kuayue.compiler.choose_lines_endpoints_and_actual_routes_in_both_directions_to_c"),
-                24,
-                42,
-                BLACK);
-        label(panel, I18n.get("screen.kuayue.compiler.up_line"), 24, 85, BLACK);
-        label(panel, I18n.get("screen.kuayue.compiler.down_line"), 510, 85, BLACK);
-        var upLines =
-                options.stream()
-                        .filter(option -> option.direction() == LkjData.LineDirection.UP)
-                        .map(
-                                option ->
-                                        new CompilerReferencePicker.Option(
-                                                option.lineId().toString(), option.lineName()))
-                        .distinct()
-                        .toList();
-        var downLines =
-                options.stream()
-                        .filter(option -> option.direction() == LkjData.LineDirection.DOWN)
-                        .map(
-                                option ->
-                                        new CompilerReferencePicker.Option(
-                                                option.lineId().toString(), option.lineName()))
-                        .distinct()
-                        .toList();
-        referenceField(
-                panel,
-                "import_up_line",
-                draft.upLine,
-                upLines,
-                24,
-                106,
-                460,
-                27,
-                value -> {
-                    draft.upLine = value;
-                    draft.start = draft.end = draft.up = draft.down = "";
-                    importDialog(draft);
-                });
-        referenceField(
-                panel,
-                "import_down_line",
-                draft.downLine,
-                downLines,
-                510,
-                106,
-                460,
-                27,
-                value -> {
-                    draft.downLine = value;
-                    draft.down = "";
-                    importDialog(draft);
-                });
-        var upper =
-                options.stream()
-                        .filter(
-                                option ->
-                                        option.direction() == LkjData.LineDirection.UP
-                                                && option.lineId().toString().equals(draft.upLine))
-                        .toList();
-        label(panel, I18n.get("screen.kuayue.compiler.up_origin_station"), 24, 157, BLACK);
-        label(panel, I18n.get("screen.kuayue.compiler.up_destination_station"), 510, 157, BLACK);
-        referenceField(
-                panel,
-                "import_start",
-                draft.start,
-                upper.stream()
-                        .map(
-                                option ->
-                                        new CompilerReferencePicker.Option(
-                                                option.startStationId().toString(),
-                                                option.startStationName()))
-                        .distinct()
-                        .toList(),
-                24,
-                178,
-                460,
-                27,
-                value -> {
-                    draft.start = value;
-                    draft.end = draft.up = draft.down = "";
-                    importDialog(draft);
-                });
-        referenceField(
-                panel,
-                "import_end",
-                draft.end,
-                upper.stream()
-                        .filter(option -> option.startStationId().toString().equals(draft.start))
-                        .map(
-                                option ->
-                                        new CompilerReferencePicker.Option(
-                                                option.endStationId().toString(),
-                                                option.endStationName()))
-                        .distinct()
-                        .toList(),
-                510,
-                178,
-                460,
-                27,
-                value -> {
-                    draft.end = value;
-                    draft.up = draft.down = "";
-                    importDialog(draft);
-                });
-        label(panel, I18n.get("screen.kuayue.compiler.up_route"), 24, 229, BLACK);
-        label(
-                panel,
-                I18n.get("screen.kuayue.compiler.down_route_with_reversed_endpoints"),
-                510,
-                229,
-                BLACK);
-        var upPaths =
-                upper.stream()
-                        .filter(
-                                option ->
-                                        option.startStationId().toString().equals(draft.start)
-                                                && option.endStationId()
-                                                        .toString()
-                                                        .equals(draft.end))
-                        .map(
-                                option ->
-                                        new CompilerReferencePicker.Option(
-                                                option.id().toString(),
-                                                option.pathName()
-                                                        + " · "
-                                                        + number(option.length())
-                                                        + "m"))
-                        .toList();
-        var downPaths =
-                options.stream()
-                        .filter(
-                                option ->
-                                        option.direction() == LkjData.LineDirection.DOWN
-                                                && option.lineId().toString().equals(draft.downLine)
-                                                && option.startStationId()
-                                                        .toString()
-                                                        .equals(draft.end)
-                                                && option.endStationId()
-                                                        .toString()
-                                                        .equals(draft.start))
-                        .map(
-                                option ->
-                                        new CompilerReferencePicker.Option(
-                                                option.id().toString(),
-                                                option.pathName()
-                                                        + " · "
-                                                        + number(option.length())
-                                                        + "m"))
-                        .toList();
-        referenceField(
-                panel,
-                "import_up_path",
-                draft.up,
-                upPaths,
-                24,
-                250,
-                460,
-                27,
-                value -> draft.up = value);
-        referenceField(
-                panel,
-                "import_down_path",
-                draft.down,
-                downPaths,
-                510,
-                250,
-                460,
-                27,
-                value -> draft.down = value);
-        label(panel, I18n.get("screen.kuayue.compiler.new_journey_name"), 24, 312, BLACK);
-        var name = input(panel, "import_name", draft.name, 160, 305, 810, 28);
-        name.addEventListener(UIEvents.TICK, event -> draft.name = name.getValue());
-        label(
-                panel,
-                I18n.get(
-                        "screen.kuayue.compiler.read_each_selected_route_independently_and_preserve_existing_jou"),
-                24,
-                370,
-                BLACK);
-        label(
-                panel,
-                I18n.get(
-                        "screen.kuayue.compiler.validation_and_export_include_every_journey_no_additional_endpoi"),
-                24,
-                398,
-                BLACK);
-        var error = new UIElement();
-        at(panel, error, 24, 444, 940, 24);
-        String[] problem = {""};
-        paint(error, p -> p.text(problem[0], 0, 0, 0xffb00000));
-        if (draft.normal != null && project().journey(draft.normal).isPresent()) {
-            button(panel, "import_update", I18n.get("screen.kuayue.compiler.update_pair",
-                    project().journey(draft.normal).orElseThrow().number()), 455, 510, 235, 32, () -> {
-                if (draft.up.isBlank() || draft.down.isBlank()) {
-                    problem[0] = I18n.get("screen.kuayue.compiler.select_complete_routes_in_both_directions");
-                    return;
-                }
-                if (recordRequest.submit(() -> workspace.refreshSurvey(draft.normal, draft.revision,
-                        draft.up, draft.down))) dismissDialog();
-            });
-        }
-        button(
-                panel,
-                "import_confirm",
-                I18n.get("screen.kuayue.compiler.create_journey"),
-                710,
-                510,
-                120,
-                32,
-                () -> {
-                    if (draft.up.isBlank() || draft.down.isBlank()) {
-                        problem[0] =
-                                I18n.get(
-                                        "screen.kuayue.compiler.select_complete_routes_in_both_directions");
-                        return;
-                    }
-                    send(IMPORT, null, draft.up, draft.down, name.getValue());
-                    dismissDialog();
-                });
-        button(
-                panel,
-                "import_cancel",
-                I18n.get("screen.kuayue.compiler.cancel"),
-                850,
-                510,
-                120,
-                32,
-                this::dismissDialog);
     }
 
     private CompilerReferencePicker referenceField(
@@ -3192,7 +2935,7 @@ final class CompilerLayout {
         }
         if (!failed
                 && (operation == EDIT
-                        || operation == IMPORT
+                        || operation == IMPORT || operation == ADD_JOURNEYS || operation == ADD_TURNS
                         || operation == RENUMBER
                         || operation == BRANCH
                         || operation == DELETE
@@ -3207,9 +2950,10 @@ final class CompilerLayout {
                     12,
                     SHADOW);
         }
-        if (!failed && operation == IMPORT && !project().journeys().isEmpty())
-                selectJourney(project().journeys().reversed().stream().filter(j -> !j.reverse())
-                        .findFirst().orElseThrow().id(), false);
+        if (!failed && (operation == IMPORT || operation == ADD_JOURNEYS) && workspace.view.plan().focus() != null) {
+            var focus = workspace.view.plan().focus();
+            selectJourney(focus, focus.equals(journeyId) && down);
+        }
         if (project().journeys().isEmpty()) {
             routeId = null;
             journeyId = null;
@@ -3244,19 +2988,30 @@ final class CompilerLayout {
                                 routeField.setValue("" + route, false);
                             });
         }
-        if (!failed && !workspace.dismissed() && (operation == SURVEY_LIBRARY
+        if (!failed && !workspace.dismissed() && workspace.view != null && (operation == FIND_JOURNEYS
+                || !workspace.view.plan().proposals().isEmpty() || !workspace.view.plan().turns().isEmpty())) {
+            var review = workspace.view;
+            new CompilerJourneyReview(dialogs, review, choices -> {
+                if (recordRequest.submit(() -> workspace.confirmJourneys(review, choices))) dialogs.hideResult();
+            }).show();
+            dialogs.shareResult(workspace::dismiss);
+        } else if (!failed && !workspace.dismissed() && (operation == SURVEY_LIBRARY
                 || operation == SURVEY_PREVIEW || operation == SURVEY_APPLY)) {
             var review = workspace.view;
             new CompilerSurveyDialog(dialogs, review, next -> {
                 dialogs.hideResult();
-                send(next, null);
+                send(next, next == IMPORT_OPTIONS ? journeyId : null);
             }, choices -> {
                 if (recordRequest.submit(() -> workspace.applySurvey(review, choices))) dialogs.hideResult();
             }).show();
             dialogs.shareResult(workspace::dismiss);
         }
         if (!failed && operation == IMPORT_OPTIONS && !workspace.dismissed()) {
-            importDialog(new ImportDraft());
+            var review = workspace.view;
+            new CompilerJourneyDialog(dialogs, review, review.plan().focus(), selection -> {
+                if (recordRequest.submit(() -> workspace.importJourney(review.revision(), selection.normal(),
+                        selection.up().toString(), selection.down().toString(), selection.name()))) dialogs.hideResult();
+            }).show();
             dialogs.shareResult(workspace::dismiss);
         }
         table.offset(table.offset());
