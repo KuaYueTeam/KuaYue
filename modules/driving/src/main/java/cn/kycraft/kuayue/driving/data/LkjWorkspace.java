@@ -5,6 +5,7 @@ import cn.kycraft.kuayue.time.RailwayClock;
 import cn.kycraft.kuayue.driving.card.*;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport;
 import cn.kycraft.kuayue.driving.survey.LkjJourneyPlan;
+import cn.kycraft.kuayue.driving.survey.LkjLineMap;
 import cn.kycraft.kuayue.driving.survey.NoticeSurvey;
 import cn.kycraft.kuayue.storage.WorkFiles;
 import cn.kycraft.kuayue.storage.WorkVolume;
@@ -27,6 +28,8 @@ public final class LkjWorkspace {
         SURVEY_LIBRARY,
         SURVEY_PREVIEW,
         SURVEY_APPLY,
+        LINE_MAP,
+        LINK_PATH,
         FIND_JOURNEYS,
         ADD_JOURNEYS,
         ADD_TURNS,
@@ -265,7 +268,7 @@ public final class LkjWorkspace {
         try {
             boolean editor = switch (request.operation()) {
                 case NEW, OPEN, SAVE, CHECK, COMPILE, SURVEY_LIBRARY, SURVEY_PREVIEW, SURVEY_APPLY,
-                        FIND_JOURNEYS, ADD_JOURNEYS, ADD_TURNS, IMPORT_OPTIONS, IMPORT, RESOLVE_SIGNALS, JOIN, OUTPUT, EDIT,
+                        LINE_MAP, LINK_PATH, FIND_JOURNEYS, ADD_JOURNEYS, ADD_TURNS, IMPORT_OPTIONS, IMPORT, RESOLVE_SIGNALS, JOIN, OUTPUT, EDIT,
                         RENUMBER, BRANCH, DELETE, UNDO -> true;
                 case DISK, WRITE_CARD, READ_CARD, DELETE_CARD, DELETE_DISK, ERASE_CARD,
                         DUTY_FOLDERS, NOTICE_SHEETS, NOTICE_PATHS, NOTICE_FILES, NOTICE_CHART,
@@ -494,6 +497,17 @@ public final class LkjWorkspace {
                     }
                 }
                 project = next;
+            }
+            case LINK_PATH -> {
+                if (v.size() != 4) throw new IllegalArgumentException("请选择来源和目标信号机");
+                project = LkjBranchEdits.link(project, q.route(), UUID.fromString(v.get(0)), UUID.fromString(v.get(1)),
+                        UUID.fromString(v.get(2)), Integer.parseInt(v.get(3)));
+                status = Component.translatable("workspace.kuayue.edited");
+            }
+            case LINE_MAP -> {
+                plan = LkjLineMap.view(project, q.route());
+                status = Component.translatable(plan.lines().isEmpty()
+                        ? "screen.kuayue.compiler.no_line_map" : "screen.kuayue.compiler.line_map");
             }
             case FIND_JOURNEYS -> {
                 plan = LkjJourneyPlan.review(LkjJourneyPlan.complete(project), List.of(), null);
@@ -849,7 +863,7 @@ public final class LkjWorkspace {
 
     private static boolean changesProject(Operation operation) {
         return switch (operation) {
-            case NEW, OPEN, SAVE, COMPILE, SURVEY_APPLY, ADD_JOURNEYS, ADD_TURNS, IMPORT, RESOLVE_SIGNALS, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
+            case NEW, OPEN, SAVE, COMPILE, LINK_PATH, SURVEY_APPLY, ADD_JOURNEYS, ADD_TURNS, IMPORT, RESOLVE_SIGNALS, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
             default -> false;
         };
     }

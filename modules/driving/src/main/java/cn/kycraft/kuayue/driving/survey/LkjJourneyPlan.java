@@ -12,7 +12,8 @@ import java.util.*;
 
 /** Transient choices for one workspace operation. Never part of the project or train data. */
 public record LkjJourneyPlan(SurveyOverview map, Map<UUID, List<UUID>> visits,
-        Map<UUID, Pair> adopted, List<Proposal> proposals, List<Turn> turns, UUID focus, List<Conflict> conflicts) {
+        Map<UUID, Pair> adopted, List<Proposal> proposals, List<Turn> turns, UUID focus, List<Conflict> conflicts,
+        Map<UUID, List<LkjLineMap.Vertex>> lines) {
     public static final LkjJourneyPlan EMPTY = review(List.of(), List.of(), null);
 
     /** IDs of the two selected survey options, independent of assigned journey numbers. */
@@ -30,17 +31,18 @@ public record LkjJourneyPlan(SurveyOverview map, Map<UUID, List<UUID>> visits,
         proposals = List.copyOf(proposals);
         turns = List.copyOf(turns);
         conflicts = List.copyOf(conflicts);
+        lines = Map.copyOf(lines);
     }
 
     /** Network, complete journey proposals and turn proposals do not carry device decisions. */
     public LkjJourneyPlan(SurveyOverview map, Map<UUID, List<UUID>> visits, Map<UUID, Pair> adopted,
             List<Proposal> proposals, List<Turn> turns, UUID focus) {
-        this(map, visits, adopted, proposals, turns, focus, List.of());
+        this(map, visits, adopted, proposals, turns, focus, List.of(), Map.of());
     }
 
     /** The candidate project remains server-side until this review has been resolved. */
     public static LkjJourneyPlan reviewSignals(List<Conflict> conflicts) {
-        return new LkjJourneyPlan(SurveyOverview.EMPTY, Map.of(), Map.of(), List.of(), List.of(), null, conflicts);
+        return new LkjJourneyPlan(SurveyOverview.EMPTY, Map.of(), Map.of(), List.of(), List.of(), null, conflicts, Map.of());
     }
 
     /** The map is only sent while selecting paths. Confirmation dialogs need just the proposed rows. */

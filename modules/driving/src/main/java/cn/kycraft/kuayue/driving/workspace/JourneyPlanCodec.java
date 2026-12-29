@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.driving.workspace;
 import cn.kycraft.kuayue.driving.data.LkjData.SignalKind;
 import cn.kycraft.kuayue.driving.data.LkjSurveyRefresh.Conflict;
 import cn.kycraft.kuayue.driving.survey.LkjJourneyPlan;
+import cn.kycraft.kuayue.driving.survey.LkjLineMap.Vertex;
 import cn.kycraft.kuayue.driving.survey.LkjJourneyPlan.*;
 import cn.kycraft.kuayue.interlocking.survey.SurveyOverview;
 
@@ -106,6 +107,11 @@ final class JourneyPlanCodec {
                 v.putString("replacement", row.replacement());
             }
         });
+        rows(tag, "lines", plan.lines().entrySet(), (v, e) -> {
+            v.putUUID("route", e.getKey());
+            points(v, e.getValue().stream().map(Vertex::point).toList());
+            v.putLongArray("at", e.getValue().stream().mapToLong(p -> Double.doubleToLongBits(p.at())).toArray());
+        });
         root.put("journeyPlan", tag);
     }
 
@@ -126,6 +132,15 @@ final class JourneyPlanCodec {
             var item = (CompoundTag) value;
             adopted.put(item.getUUID("id"), pair(item));
         }
+        var lines = new LinkedHashMap<UUID, List<Vertex>>();
+        for (var value : tag.getList("lines", Tag.TAG_COMPOUND)) {
+            var item = (CompoundTag) value;
+            var points = points(item);
+            var at = item.getLongArray("at");
+            var line = new ArrayList<Vertex>();
+            for (int i = 0; i < at.length; i++) line.add(new Vertex(points.get(i), Double.longBitsToDouble(at[i])));
+            lines.put(item.getUUID("route"), List.copyOf(line));
+        }
         return new LkjJourneyPlan(map, visits, adopted,
                 rows(tag, "proposals", v -> new Proposal(pair(v), v.getString("upName"),
                         v.getString("downName"), v.getBoolean("checked"))),
@@ -135,6 +150,6 @@ final class JourneyPlanCodec {
                 rows(tag, "conflicts", v -> new Conflict(v.getUUID("id"), v.getString("route"),
                         v.getDouble("at"), SignalKind.valueOf(v.getString("kind")), v.getString("original"),
                         v.contains("newKind") ? SignalKind.valueOf(v.getString("newKind")) : null,
-                        v.contains("replacement") ? v.getString("replacement") : null)));
+                        v.contains("replacement") ? v.getString("replacement") : null)), lines);
     }
 }

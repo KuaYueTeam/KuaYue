@@ -154,6 +154,15 @@ public final class LkjWorkspaceClient {
         return request.requestId();
     }
 
+    /** Bind both selected signals and the destination to the revision shown in the drawing. */
+    public long link(UUID origin, long revision, UUID source, UUID destination, UUID target, int number) {
+        if (view == null) return -1;
+        var request = new LkjWorkspace.Request(key(), revision, LkjWorkspace.Operation.LINK_PATH, origin,
+                List.of(source.toString(), destination.toString(), target.toString(), String.valueOf(number)), null, null);
+        sender.accept(request);
+        return request.requestId();
+    }
+
     public long branch(UUID route, long revision, LkjWorkspace.BranchChange change) {
         if (view == null) return -1;
         var request =

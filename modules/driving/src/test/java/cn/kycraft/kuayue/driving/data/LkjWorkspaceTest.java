@@ -162,6 +162,52 @@ class LkjWorkspaceTest {
     }
 
     @Test
+    void drawingReadsOnlyAdoptedRailsAndExplicitLinksAreOneUndoableRevision() {
+        var host = new Host();
+        host.drawings = SurveyFixtures.papers(true);
+        var w = new LkjWorkspace(host, false);
+        act(w, 1, SURVEY_PREVIEW);
+        applyProposed(w);
+        var options = w.snapshot().plan().proposals();
+        var first = options.getFirst();
+        var second = java.util.stream.IntStream.range(1, options.size())
+                .filter(i -> options.get(i).pair().up().equals(first.pair().up())).findFirst().orElseThrow();
+        w.execute(confirm(w.snapshot(), Map.of(0, 1, second, 1)));
+        var originals = w.project.journeys().stream().filter(j -> !j.reverse()).toList();
+        var route = w.project.route(originals.getFirst().downRouteId()).orElseThrow();
+        var target = w.project.route(originals.getLast().downRouteId()).orElseThrow();
+        var exit = LkjBranches.exits(route, route.startStationId()).getFirst();
+        var targetExit = LkjBranches.exits(target, target.startStationId()).getFirst();
+        var saved = w.project.withLibrary(List.of());
+        w.project = saved;
+        var rev = w.snapshot().revision();
+        w.execute(new LkjWorkspace.Request(4, rev, LINE_MAP, route.id(), List.of(), null, null));
+        assertFalse(w.snapshot().failed());
+        assertEquals(rev, w.snapshot().revision());
+        assertEquals(Set.of(route.id()), w.snapshot().plan().lines().keySet());
+        var sent = new ArrayList<LkjWorkspace.Request>();
+        var client = new LkjWorkspaceClient(sent::add);
+        client.accept(w.snapshot());
+        client.link(route.id(), rev, exit.id(), target.id(), targetExit.id(), 5);
+        client.link(route.id(), rev, exit.id(), target.id(), targetExit.id(), 0);
+        w.execute(LkjWorkspaceCodec.readRequest(LkjWorkspaceCodec.writeRequest(sent.removeFirst())));
+        assertFalse(w.snapshot().failed(), () -> w.snapshot().status().getString());
+        assertTrue(w.snapshot().plan().lines().isEmpty());
+        assertEquals(rev + 1, w.snapshot().revision());
+        var added = w.project.route(route.id()).orElseThrow().connections().getFirst();
+        assertEquals(List.of(0, 5), added.choices().stream().map(LkjData.Choice::number).toList());
+        assertEquals(targetExit.id(), added.choices().getLast().targetSignalId());
+        w.execute(sent.removeFirst());
+        assertTrue(w.snapshot().conflict());
+        act(w, 5, UNDO);
+        assertEquals(saved, w.project);
+        client.link(route.id(), w.snapshot().revision(), exit.id(), target.id(), targetExit.id(), 0);
+        w.execute(sent.removeFirst());
+        assertFalse(w.snapshot().failed());
+        assertEquals(LkjData.ChoiceKind.TRANSFER, w.project.route(route.id()).orElseThrow().connections().getFirst().kind());
+    }
+
+    @Test
     void dismissedOrSupersededSignalQuestionsCannotChangeTheJourneyAndUndoRestoresItsOwnDrawing() {
         var host = new Host();
         var w = new LkjWorkspace(host, false);

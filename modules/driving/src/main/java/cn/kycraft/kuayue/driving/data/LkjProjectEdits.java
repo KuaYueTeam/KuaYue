@@ -224,9 +224,7 @@ public final class LkjProjectEdits {
     /** The target signal identity read back from the stored coordinate and kept number. */
     private static String signalId(Route target, UUID stationId, Choice choice) {
         if (target == null) return "";
-        var candidates = LkjBranches.at(target, stationId, choice.entryAt());
-        return LkjBranches.named(candidates, choice.name())
-                .or(() -> candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty())
+        return LkjBranches.targetSignal(target, stationId, choice)
                 .map(signal -> signal.id().toString())
                 .orElse("");
     }

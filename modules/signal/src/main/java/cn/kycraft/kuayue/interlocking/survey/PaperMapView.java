@@ -75,6 +75,27 @@ public final class PaperMapView extends GraphView {
         });
     }
 
+    /** Caller-drawn annotations use the survey map's actual pan, zoom, projection and clipping. */
+    @FunctionalInterface
+    public interface Overlay {
+        void draw(GuiGraphics graphics, float mouseX, float mouseY,
+                java.util.function.ToDoubleFunction<Vec3> x, java.util.function.ToDoubleFunction<Vec3> y);
+    }
+
+    private Overlay overlay;
+    private Runnable pick;
+
+    /** Create an interactive drawing with an optional initial crop around the selected record. */
+    public static PaperMapView annotated(SurveyOverview data, Vec3 centre, double span, Overlay overlay, Runnable pick) {
+        var graph = network(data, Map::of, id -> {});
+        graph.centre = centre;
+        graph.span = span;
+        graph.overlay = overlay;
+        graph.pick = pick;
+        graph.graphViewStyle(s -> s.maxScale(512f));
+        return graph;
+    }
+
     private Vec3 centre;
     private double span;
 
@@ -105,10 +126,9 @@ public final class PaperMapView extends GraphView {
         addEventListener(
                 com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.MOUSE_UP,
                 e -> {
-                    if (choose != null
-                            && !hit.isEmpty()
-                            && e.button == 0
-                            && Math.hypot(e.x - downX, e.y - downY) < 3) choose.accept(hit);
+                    if (e.button != 0 || Math.hypot(e.x - downX, e.y - downY) >= 3) return;
+                    if (pick != null) pick.run();
+                    else if (choose != null && !hit.isEmpty()) choose.accept(hit);
                 });
         return this;
     }
@@ -475,6 +495,11 @@ public final class PaperMapView extends GraphView {
                         (int) (y + h) - 12,
                         0xffbbbbbb,
                         true);
+        }
+        if (overlay != null) {
+            boolean inside = mx >= x && mx < x + w && my >= y && my < y + h;
+            overlay.draw(g, inside ? mx : Float.NaN, inside ? my : Float.NaN,
+                    point -> left + scale * view.x(point), point -> top + scale * view.y(point));
         }
         g.disableScissor();
         for (var id : hit) {

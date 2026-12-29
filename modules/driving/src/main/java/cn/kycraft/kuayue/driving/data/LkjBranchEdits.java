@@ -269,6 +269,11 @@ public final class LkjBranchEdits {
 
     /** Zero creates an unconditional handover. Positive numbers are confirmed branch proposals. */
     static Project connect(Project project, UUID source, UUID anchor, UUID destination, int number) {
+        return link(project, source, anchor, destination, null, number);
+    }
+
+    /** Explicit signal-to-signal link from the line drawing. Number zero is automatic. */
+    static Project link(Project project, UUID source, UUID anchor, UUID destination, UUID signalId, int number) {
         var owner = project.route(source).orElseThrow();
         var target = project.route(destination).orElseThrow();
         var local = owner.signals().stream().filter(s -> anchor.equals(s.id()) && s.direction() == owner.direction())
@@ -276,9 +281,15 @@ public final class LkjBranchEdits {
         var signal = local == null ? LkjStationTransfer.exit(project, owner, target) : local;
         if (signal == null || !signal.id().equals(anchor)) throw new IllegalArgumentException("原分区信号机已不存在");
         var entries = target.signals().stream().filter(s -> s.direction() == target.direction()
-                && signal.equipment().equals(s.equipment())).toList();
+                && (signalId == null ? signal.equipment().equals(s.equipment()) : signalId.equals(s.id()))).toList();
         if (entries.size() != 1) throw new IllegalArgumentException("共同信号机已不存在或不唯一");
         var entry = entries.getFirst();
+        if (signalId != null && local == null) throw new IllegalArgumentException("请在来源径路选择分区信号机");
+        if (source.equals(destination) && (entry.at() - signal.at()) * owner.direction().sign() <= 0)
+            throw new IllegalArgumentException("同一径路只能转移到前方信号机");
+        if (LkjBranches.hasStockAt(project, owner, signal) && number > 0
+                && (entry.kind() != SignalKind.EXIT || !Objects.equals(entry.stationId(), signal.stationId())))
+            throw new IllegalArgumentException("股道出站支线请选择同站的目标出站信号机");
         var previous = local != null ? LkjBranches.previousSignal(owner, signal)
                 : owner.signals().stream().filter(s -> s.direction() == owner.direction()).reduce((a,b) -> b).orElse(null);
         var existing = owner.connections().stream().filter(c -> anchor.equals(c.switchSignalId())).toList();
@@ -297,7 +308,7 @@ public final class LkjBranchEdits {
         var connection = existing.stream().filter(c -> c.kind() == ChoiceKind.BRANCH).findFirst().orElse(null);
         var choices = new ArrayList<>(connection == null ? List.of(LkjBranches.continuation(owner, signal))
                 : connection.choices());
-        if (number < 1 || choices.stream().anyMatch(c -> c.number() == number || c.routeId().equals(destination)))
+        if (number < 1 || choices.stream().anyMatch(c -> c.number() == number || c.routeId().equals(destination) && entry.id().equals(c.targetSignalId())))
             throw new IllegalArgumentException("同一分区支线号须为正数，支线号和去向不能重复");
         choices.add(into);
         return store(project, owner, connection, previous, signal, choices,
