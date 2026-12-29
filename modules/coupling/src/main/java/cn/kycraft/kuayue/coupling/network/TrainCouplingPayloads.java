@@ -28,7 +28,10 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,7 +40,30 @@ public final class TrainCouplingPayloads {
 
     public static final String PROTOCOL_VERSION = "4";
 
+    private record PendingHeightUpdate(ServerPlayer player, CarriageHeightUpdatePayload payload) {}
+
+    private static final Map<UUID, PendingHeightUpdate> PENDING_HEIGHT_UPDATES = new HashMap<>();
+
     private TrainCouplingPayloads() {}
+
+    public static void clearPendingHeightUpdates() {
+        PENDING_HEIGHT_UPDATES.clear();
+    }
+
+    /**
+     * Flushes coalesced per-player carriage height updates at most once per server tick so rapid
+     * UI clicks do not run redundant contraption raycasts or mark TDS dirty multiple times per tick.
+     */
+    public static void flushPendingHeightUpdates() {
+        if (PENDING_HEIGHT_UPDATES.isEmpty()) {
+            return;
+        }
+        List<PendingHeightUpdate> batch = new ArrayList<>(PENDING_HEIGHT_UPDATES.values());
+        PENDING_HEIGHT_UPDATES.clear();
+        for (PendingHeightUpdate entry : batch) {
+            applyHeightUpdate(entry.player(), entry.payload());
+        }
+    }
 
     public record TrainMergePayload(
             UUID locoId,
@@ -280,15 +306,25 @@ public final class TrainCouplingPayloads {
             if (!(context.player() instanceof ServerPlayer player)) {
                 return;
             }
+            if (payload.trainId() == null) {
+                return;
+            }
             CouplingInteractionValidator.PlayerContext playerCtx =
                     CouplingInteractionValidator.PlayerContext.from(player);
+            if (!playerCtx.alive() || playerCtx.spectator() || !playerCtx.holdingWrench()) {
+                return;
+            }
+            Train original = Create.RAILWAYS.trains.get(payload.trainId());
+            if (original == null
+                    || original.derailed
+                    || original.carriages.size() <= 1
+                    || payload.splitIndex() < 0
+                    || payload.splitIndex() >= original.carriages.size() - 1) {
+                return;
+            }
             CouplingInteractionValidator.AimedCarriageHit aimed =
                     CouplingInteractionValidator.findAimedCarriage(player);
             if (aimed == null) {
-                return;
-            }
-            Train original = Create.RAILWAYS.trains.get(aimed.trainId());
-            if (original == null) {
                 return;
             }
             CouplingInteractionValidator.ValidatedDivide validated =
@@ -356,40 +392,62 @@ public final class TrainCouplingPayloads {
             if (!(context.player() instanceof ServerPlayer player)) {
                 return;
             }
+            if (payload.trainId() == null || !Float.isFinite(payload.heightOffset())) {
+                return;
+            }
             CouplingInteractionValidator.PlayerContext playerCtx =
                     CouplingInteractionValidator.PlayerContext.from(player);
-            CouplingInteractionValidator.AimedCarriageHit aimed =
-                    CouplingInteractionValidator.findAimedCarriage(player);
-            if (aimed == null) {
+            if (!playerCtx.alive() || playerCtx.spectator() || !playerCtx.holdingWrench()) {
                 return;
             }
-            Train train = Create.RAILWAYS.trains.get(aimed.trainId());
-            if (train == null) {
+            Train train = Create.RAILWAYS.trains.get(payload.trainId());
+            if (train == null
+                    || train.derailed
+                    || payload.carriageIndex() < 0
+                    || payload.carriageIndex() >= train.carriages.size()) {
                 return;
             }
-            CouplingInteractionValidator.ValidatedHeightUpdate validated =
-                    CouplingInteractionValidator.validateHeightUpdate(
-                            playerCtx,
-                            aimed,
-                            CouplingInteractionValidator.TrainSnapshot.from(train),
-                            payload.trainId(),
-                            payload.carriageIndex(),
-                            payload.heightOffset()
-                    );
-            if (validated == null) {
-                return;
-            }
-            CouplingDeviceSystem device = ConductorHelper.ensureTrainIndexed(train);
-            if (device == null || !device.isIndexedFor(train)) {
-                return;
-            }
-            int idx = validated.carriageIndex();
-            if (idx < 0 || idx >= device.getCarriages().size()) {
-                return;
-            }
-            CarriageAdditionalData data = device.getCarriages().get(idx);
-            data.heightOffset = validated.clampedOffset();
-            device.markHeightDirty();
+            PENDING_HEIGHT_UPDATES.put(player.getUUID(), new PendingHeightUpdate(player, payload));
         });
+    }
+
+    private static void applyHeightUpdate(ServerPlayer player, CarriageHeightUpdatePayload payload) {
+        if (player == null || player.hasDisconnected()) {
+            return;
+        }
+        CouplingInteractionValidator.PlayerContext playerCtx =
+                CouplingInteractionValidator.PlayerContext.from(player);
+        if (!playerCtx.alive() || playerCtx.spectator() || !playerCtx.holdingWrench()) {
+            return;
+        }
+        Train train = Create.RAILWAYS.trains.get(payload.trainId());
+        if (train == null
+                || train.derailed
+                || payload.carriageIndex() < 0
+                || payload.carriageIndex() >= train.carriages.size()) {
+            return;
+        }
+        CouplingInteractionValidator.AimedCarriageHit aimed =
+                CouplingInteractionValidator.findAimedCarriage(player);
+        if (aimed == null) {
+            return;
+        }
+        CouplingInteractionValidator.ValidatedHeightUpdate validated =
+                CouplingInteractionValidator.validateHeightUpdate(
+                        playerCtx,
+                        aimed,
+                        CouplingInteractionValidator.TrainSnapshot.from(train),
+                        payload.trainId(),
+                        payload.carriageIndex(),
+                        payload.heightOffset()
+                );
+        if (validated == null) {
+            return;
+        }
+        CouplingDeviceSystem device = ConductorHelper.ensureTrainIndexed(train);
+        if (device == null || !device.isIndexedFor(train)) {
+            return;
+        }
+        device.setCarriageHeightOffset(validated.carriageIndex(), validated.clampedOffset());
     }
 }

@@ -47,10 +47,10 @@ public final class FittingEntity extends BlockEntity
     static boolean cleanOrphan(EndPort port, EndPort other, Runnable refundCable) {
         if (port == null || port.coupled(other)) return false;
         boolean hadMate = port.mate() != null;
-        boolean hadCable = port.takeCable();
-        if (hadCable) refundCable.run();
+        int cables = port.drainRefundableCables();
+        for (int i = 0; i < cables; i++) refundCable.run();
         if (hadMate) port.detach();
-        return hadMate || hadCable;
+        return hadMate || cables > 0;
     }
 
     public EndPort take(Direction outward, boolean moving) {

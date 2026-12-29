@@ -1,10 +1,18 @@
 package cn.kycraft.kuayue.coupling.attachment;
 
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
-/** The interface specifies the mating type and size. A line specifies what the car carries. */
+/**
+ * Describes a physical through-line carried between carriages.
+ *
+ * <p>The {@code connector} identifies physical mating shell compatibility; {@code id} identifies
+ * the logical function carried over the line. Addons should register custom lines during mod
+ * initialization before trains are loaded or scanned. Registration is thread-safe and rejects
+ * duplicate IDs with {@link IllegalArgumentException}.
+ */
 public record TrainLine(
         ResourceLocation id, boolean valve, boolean mechanical, ResourceLocation connector) {
     private static final Map<ResourceLocation, TrainLine> TYPES = new LinkedHashMap<>();
@@ -17,6 +25,11 @@ public record TrainLine(
     public static final TrainLine INFORMATION =
             builtin("train_communication", false, false, "communication_plug");
     public static final TrainLine POWER = builtin("train_power", false, false, "power_plug");
+
+    public TrainLine {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(connector, "connector");
+    }
 
     public TrainLine(ResourceLocation id, boolean valve, boolean mechanical) {
         this(id, valve, mechanical, id);
@@ -37,23 +50,30 @@ public record TrainLine(
 
     public boolean fits(TrainLine other) {
         return equals(other)
-                || (!mechanical
+                || (other != null
+                        && !mechanical
                         && !other.mechanical
                         && valve == other.valve
                         && connector.equals(other.connector));
     }
 
-    public static TrainLine register(TrainLine line) {
+    /**
+     * Registers a line type globally. Must be called with a unique {@link #id()}; attempting to
+     * register a duplicate ID throws {@link IllegalArgumentException}.
+     */
+    public static synchronized TrainLine register(TrainLine line) {
+        Objects.requireNonNull(line, "line");
         if (TYPES.putIfAbsent(line.id(), line) != null)
             throw new IllegalArgumentException("Duplicate line " + line.id());
         return line;
     }
 
-    public static TrainLine get(ResourceLocation id) {
-        return TYPES.get(id);
+    public static synchronized @Nullable TrainLine get(@Nullable ResourceLocation id) {
+        return id == null ? null : TYPES.get(id);
     }
 
-    public static List<TrainLine> types() {
+    /** Returns an immutable snapshot of all registered line types in registration order. */
+    public static synchronized List<TrainLine> types() {
         return List.copyOf(TYPES.values());
     }
 }

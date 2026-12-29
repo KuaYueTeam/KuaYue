@@ -48,20 +48,32 @@ public final class ConductorType {
         return id;
     }
 
+    /**
+     * Registers a conductor type in the thread-safe global registry.
+     *
+     * <p>Addons should register custom types during mod initialization before trains are scanned or
+     * loaded. Re-registering the exact same instance is idempotent; registering a different
+     * {@link ConductorType} under an already-registered {@link #id()} throws
+     * {@link IllegalArgumentException}.
+     */
     public static ConductorType register(ConductorType type) {
         Objects.requireNonNull(type, "type");
-        REGISTRY.put(type.id(), type);
+        ConductorType existing = REGISTRY.putIfAbsent(type.id(), type);
+        if (existing != null && existing != type) {
+            throw new IllegalArgumentException("Duplicate conductor type: " + type.id());
+        }
         return type;
     }
 
-    public static @Nullable ConductorType get(ResourceLocation id) {
-        return REGISTRY.get(id);
+    public static @Nullable ConductorType get(@Nullable ResourceLocation id) {
+        return id == null ? null : REGISTRY.get(id);
     }
 
-    public static boolean contains(ResourceLocation id) {
-        return REGISTRY.containsKey(id);
+    public static boolean contains(@Nullable ResourceLocation id) {
+        return id != null && REGISTRY.containsKey(id);
     }
 
+    /** Returns an unmodifiable view of all registered conductor types. */
     public static Map<ResourceLocation, ConductorType> all() {
         return Collections.unmodifiableMap(REGISTRY);
     }

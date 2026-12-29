@@ -192,8 +192,15 @@ public record SocketHit(
     }
 
     public static void use(Player player, UUID requested) {
-        var aimed = pick(player, 1);
+        if (requested == null
+                || !(player instanceof ServerPlayer serverPlayer)
+                || !serverPlayer.isAlive()
+                || serverPlayer.isSpectator()
+                || !PortInteraction.accepts(serverPlayer.getMainHandItem())) {
+            return;
+        }
+        var aimed = pick(serverPlayer, 1);
         if (aimed != null && aimed.port().id().equals(requested))
-            PortInteraction.operate(player, aimed);
+            PortInteraction.operate(serverPlayer, aimed);
     }
 }

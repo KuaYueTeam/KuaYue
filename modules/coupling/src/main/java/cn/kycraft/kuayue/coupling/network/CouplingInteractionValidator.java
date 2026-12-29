@@ -1,6 +1,12 @@
 package cn.kycraft.kuayue.coupling.network;
 
+import cn.kycraft.kuayue.coupling.CarriageAdditionalData;
+import cn.kycraft.kuayue.coupling.attachment.EndFittingBlock;
+import cn.kycraft.kuayue.coupling.attachment.SocketHit;
+import cn.kycraft.kuayue.coupling.conductor.Conductable;
+import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import com.simibubi.create.AllItems;
+import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
@@ -11,9 +17,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -29,6 +39,11 @@ public final class CouplingInteractionValidator {
 
     public static final float MIN_HEIGHT_OFFSET = -1.0f;
     public static final float MAX_HEIGHT_OFFSET = 1.0f;
+    /**
+     * Maximum distance (in blocks along the carriage's assembly axis) between the aimed block and
+     * the target coupler/extremity for a wrench uncoupling shortcut to be accepted.
+     */
+    public static final int MAX_COUPLER_END_DISTANCE = 4;
 
     public record PlayerContext(
             UUID playerId,
@@ -56,8 +71,20 @@ public final class CouplingInteractionValidator {
             ResourceKey<Level> dimension,
             double distance,
             BlockPos localPos,
-            Direction assemblyDirection
-    ) {}
+            Direction assemblyDirection,
+            boolean nearTargetEnd
+    ) {
+        public AimedCarriageHit(
+                UUID trainId,
+                int carriageIndex,
+                ResourceKey<Level> dimension,
+                double distance,
+                BlockPos localPos,
+                Direction assemblyDirection
+        ) {
+            this(trainId, carriageIndex, dimension, distance, localPos, assemblyDirection, true);
+        }
+    }
 
     public record TrainSnapshot(
             UUID trainId,
@@ -79,9 +106,12 @@ public final class CouplingInteractionValidator {
 
     private CouplingInteractionValidator() {}
 
+    /**
+     * Determines whether {@code localPos} belongs to the leading half of a carriage assembled along
+     * {@code assemblyDirection}. Matches {@code TrainConductorScanner}'s {@code coord <= 0} rule.
+     */
     public static boolean computeIsLeading(BlockPos localPos, Direction assemblyDirection) {
-        int coord = assemblyDirection.getAxis() == Direction.Axis.X ? localPos.getX() : localPos.getZ();
-        return coord * assemblyDirection.getAxisDirection().getStep() < 0;
+        return axisCoord(localPos, assemblyDirection) <= 0;
     }
 
     public static int computeSplitIndex(int carriageIndex, boolean isLeading) {
@@ -92,13 +122,87 @@ public final class CouplingInteractionValidator {
         return Math.max(MIN_HEIGHT_OFFSET, Math.min(MAX_HEIGHT_OFFSET, value));
     }
 
+    public static boolean isWithinCouplerEndRange(
+            BlockPos hitPos,
+            BlockPos endAnchorPos,
+            Direction assemblyDirection
+    ) {
+        if (hitPos == null || endAnchorPos == null || assemblyDirection == null) {
+            return false;
+        }
+        return Math.abs(axisCoord(hitPos, assemblyDirection) - axisCoord(endAnchorPos, assemblyDirection))
+                <= MAX_COUPLER_END_DISTANCE;
+    }
+
+    /**
+     * Checks whether {@code hitPos} is within {@link #MAX_COUPLER_END_DISTANCE} blocks along the
+     * assembly axis of the targeted coupler/end on {@code cc} so the middle of a long coach cannot
+     * act as a remote uncoupling trigger.
+     */
+    public static boolean isNearCouplerEnd(
+            BlockPos hitPos,
+            Direction assemblyDirection,
+            CarriageContraption cc,
+            @Nullable Train train,
+            int carriageIndex,
+            boolean isLeading
+    ) {
+        if (hitPos == null || assemblyDirection == null || cc == null) {
+            return false;
+        }
+        CouplingDeviceSystem device = CouplingDeviceSystem.get(train);
+        if (device != null && carriageIndex >= 0 && carriageIndex < device.getCarriages().size()) {
+            CarriageAdditionalData data = device.getCarriages().get(carriageIndex);
+            Conductable conductor = isLeading ? data.getFirstConductor() : data.getSecondConductor();
+            if (conductor != null && conductor.isLocalPosInitialized()) {
+                return isWithinCouplerEndRange(hitPos, conductor.getLocalPos(), assemblyDirection);
+            }
+            if (data.extremitiesInitialized) {
+                BlockPos ext = isLeading ? data.leadingExtremityPos : data.trailingExtremityPos;
+                return isWithinCouplerEndRange(hitPos, ext, assemblyDirection);
+            }
+        }
+        int hitCoord = axisCoord(hitPos, assemblyDirection);
+        int targetCoord = isLeading ? Integer.MAX_VALUE : Integer.MIN_VALUE;
+        boolean foundAny = false;
+        for (BlockPos pos : cc.getBlocks().keySet()) {
+            int c = axisCoord(pos, assemblyDirection);
+            if (isLeading ? c < targetCoord : c > targetCoord) {
+                targetCoord = c;
+                foundAny = true;
+            }
+        }
+        return foundAny && Math.abs(hitCoord - targetCoord) <= MAX_COUPLER_END_DISTANCE;
+    }
+
+    private static int axisCoord(BlockPos pos, Direction assemblyDirection) {
+        int coord = assemblyDirection.getAxis() == Direction.Axis.X ? pos.getX() : pos.getZ();
+        return coord * assemblyDirection.getAxisDirection().getStep();
+    }
+
     public static @Nullable AimedCarriageHit findAimedCarriage(ServerPlayer player) {
         if (player == null || !player.isAlive() || player.isSpectator()) {
+            return null;
+        }
+        // Integrated non-mechanical sockets (hoses, electrical sockets) take precedence over
+        // whole-carriage wrench shortcuts on both client and server.
+        if (SocketHit.pick(player, 1.0f) != null) {
             return null;
         }
         double reach = player.blockInteractionRange() + 1.0;
         Vec3 origin = player.getEyePosition();
         Vec3 target = origin.add(player.getLookAngle().scale(reach));
+        // Respect world block occlusion so players cannot uncouple or adjust carriages through walls.
+        BlockHitResult worldHit = player.serverLevel().clip(new ClipContext(
+                origin,
+                target,
+                ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE,
+                player
+        ));
+        if (worldHit.getType() != HitResult.Type.MISS) {
+            target = worldHit.getLocation();
+        }
         AABB searchBox = new AABB(origin, target).inflate(3.0);
 
         List<CarriageContraptionEntity> nearby = player.serverLevel().getEntitiesOfClass(
@@ -112,7 +216,7 @@ public final class CouplingInteractionValidator {
         double bestDistSqr = Double.MAX_VALUE;
 
         for (CarriageContraptionEntity cce : nearby) {
-            if (!cce.level().dimension().equals(player.level().dimension())) {
+            if (cce.isRemoved() || !cce.level().dimension().equals(player.level().dimension())) {
                 continue;
             }
             if (!(cce.getContraption() instanceof CarriageContraption cc)) {
@@ -140,58 +244,81 @@ public final class CouplingInteractionValidator {
             }
         }
 
-        if (bestEntity == null || bestContraption == null || bestPos == null) {
+        if (bestEntity == null || bestContraption == null || bestPos == null || bestEntity.isRemoved()) {
             return null;
         }
         // A moving rack, valve or cab must get the click before a train-wide split shortcut.
-        if (bestContraption.getInteractors().containsKey(bestPos)) return null;
-        var targeted = bestContraption.getBlocks().get(bestPos);
-        if (targeted != null && targeted.state().getBlock() instanceof
-                cn.kycraft.kuayue.coupling.attachment.EndFittingBlock fitting && !fitting.line.mechanical())
+        if (bestContraption.getInteractors().containsKey(bestPos)) {
             return null;
+        }
+        var targeted = bestContraption.getBlocks().get(bestPos);
+        if (targeted != null && targeted.state().getBlock() instanceof EndFittingBlock fitting
+                && !fitting.line.mechanical()) {
+            return null;
+        }
+        // Require a live carriage bound to an authoritative active Train; never fall back to
+        // stale residual trainId / carriageIndex fields on a detached or removed entity.
         Carriage carriage = bestEntity instanceof CarriageContraptionEntityAccess access
                 ? access.lattice$getCarriage()
                 : null;
-        UUID resolvedTrainId = carriage != null && carriage.train != null
-                ? carriage.train.id
-                : bestEntity.trainId;
-        int resolvedCarriageIndex = carriage != null ? carriage.id : bestEntity.carriageIndex;
+        if (carriage == null || carriage.train == null) {
+            return null;
+        }
+        Train liveTrain = Create.RAILWAYS.trains.get(carriage.train.id);
+        if (liveTrain != carriage.train) {
+            return null;
+        }
+        int resolvedCarriageIndex = liveTrain.carriages.indexOf(carriage);
+        if (resolvedCarriageIndex < 0) {
+            return null;
+        }
+        Direction assemblyDirection = bestContraption.getAssemblyDirection();
+        boolean isLeading = computeIsLeading(bestPos, assemblyDirection);
+        boolean nearTargetEnd = isNearCouplerEnd(
+                bestPos, assemblyDirection, bestContraption, liveTrain, resolvedCarriageIndex, isLeading
+        );
         return new AimedCarriageHit(
-                resolvedTrainId,
+                liveTrain.id,
                 resolvedCarriageIndex,
                 bestEntity.level().dimension(),
                 Math.sqrt(bestDistSqr),
                 bestPos,
-                bestContraption.getAssemblyDirection()
+                assemblyDirection,
+                nearTargetEnd
         );
     }
 
+    /**
+     * Traverses only the contraption voxels intersected by the local ray segment using voxel DDA
+     * ({@link BlockGetter#traverseBlocks}), avoiding O(total contraption blocks) scans.
+     */
     public static @Nullable BlockHitResult clipContraptionBlocks(
             CarriageContraption cc,
             Vec3 localOrigin,
             Vec3 localTarget
     ) {
-        BlockHitResult bestHit = null;
-        double bestDistSqr = Double.MAX_VALUE;
-        for (BlockPos pos : cc.getBlocks().keySet()) {
-            if (cc.isHiddenInPortal(pos)) {
-                continue;
-            }
-            var state = cc.getBlocks().get(pos).state();
-            var box = state.getBlock() instanceof cn.kycraft.kuayue.coupling.attachment.EndFittingBlock
-                    ? state.getShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, pos).bounds().move(pos)
-                    : new AABB(pos);
-            Optional<Vec3> clip = box.clip(localOrigin, localTarget);
-            if (clip.isEmpty()) {
-                continue;
-            }
-            double distSqr = localOrigin.distanceToSqr(clip.get());
-            if (distSqr < bestDistSqr) {
-                bestDistSqr = distSqr;
-                bestHit = new BlockHitResult(clip.get(), Direction.UP, pos, false);
-            }
+        if (cc == null || cc.getBlocks().isEmpty()) {
+            return null;
         }
-        return bestHit;
+        return BlockGetter.traverseBlocks(
+                localOrigin,
+                localTarget,
+                cc,
+                (contraption, pos) -> {
+                    var info = contraption.getBlocks().get(pos);
+                    if (info == null || contraption.isHiddenInPortal(pos)) {
+                        return null;
+                    }
+                    var state = info.state();
+                    var box = state.getBlock() instanceof EndFittingBlock
+                            ? state.getShape(EmptyBlockGetter.INSTANCE, pos).bounds().move(pos)
+                            : new AABB(pos);
+                    Optional<Vec3> clip = box.clip(localOrigin, localTarget);
+                    return clip.map(vec -> new BlockHitResult(vec, Direction.UP, pos.immutable(), false))
+                            .orElse(null);
+                },
+                contraption -> null
+        );
     }
 
     public static @Nullable ValidatedDivide validateDivideRequest(
@@ -202,6 +329,9 @@ public final class CouplingInteractionValidator {
             int requestedSplitIndex
     ) {
         if (!validateCommon(player, aimed, train, requestedTrainId)) {
+            return null;
+        }
+        if (!aimed.nearTargetEnd()) {
             return null;
         }
         if (train.carriageCount() <= 1) {

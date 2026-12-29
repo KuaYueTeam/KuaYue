@@ -76,12 +76,22 @@ public abstract class Conductable {
             Conductable other
     );
 
-    public abstract boolean connect(
+    /**
+     * Unused legacy hook; consist merging and mechanical linking are performed directly by
+     * {@link TrainConsistOperations} and {@link cn.kycraft.kuayue.coupling.event.CouplingServerEvents}.
+     * Override {@link #canConnectTo(Level, Train, Carriage, Conductable)} to control compatibility.
+     *
+     * @deprecated Not invoked by the coupling pipeline; kept only for source/binary compatibility.
+     */
+    @Deprecated(forRemoval = true)
+    public boolean connect(
             Level level,
             Train otherTrain,
             Carriage otherCarriage,
             Conductable other
-    );
+    ) {
+        return false;
+    }
 
     public ConductorType type() {
         return type;
