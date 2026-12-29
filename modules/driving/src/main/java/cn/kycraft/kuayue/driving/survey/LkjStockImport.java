@@ -100,7 +100,7 @@ final class LkjStockImport {
                     var b = target.signals().stream().filter(s -> s.id().equals(group.getKey())).findFirst().orElse(null);
                     if (b == null) continue;
                     UUID choiceId = stable(main.id() + "/choice/" + track.stockId());
-                    choices.add(new Choice(choiceId, track.number(), track.name(), target.id(), b.at(), target.direction()));
+                    choices.add(new Choice(choiceId, track.number(), track.name(), target.id(), b.at(), target.direction(), b.id()));
                     if (track.mainLine()) defaultChoice = choiceId;
                 }
                 if (defaultChoice != null && choices.size() > 1)

@@ -98,7 +98,16 @@ public final class LkjData {
             SignalKind kind,
             Direction direction,
             double at,
-            UUID stationId) {}
+            UUID stationId,
+            UUID sourceSignalId) {
+        /** A manually entered signal has no field device until matched by a survey. */
+        public Signal(UUID id, String number, SignalKind kind, Direction direction, double at, UUID stationId) {
+            this(id, number, kind, direction, at, stationId, null);
+        }
+
+        /** Equipment identity used for comparing drawings of the same field signal. */
+        public UUID equipment() { return sourceSignalId == null ? id : sourceSignalId; }
+    }
 
     public record StationPoint(UUID stationId, double at, double alignmentAt, UUID alignmentSignalId) {
         public StationPoint(UUID stationId, double at, double alignmentAt) {
@@ -122,7 +131,13 @@ public final class LkjData {
             UUID id, UUID signalId, double at, Direction direction, boolean automatic) {}
 
     public record Choice(
-            UUID id, int number, String name, UUID routeId, double entryAt, Direction direction) {}
+            UUID id, int number, String name, UUID routeId, double entryAt, Direction direction,
+            UUID targetSignalId) {
+        /** A coordinate-only connection, for example an end-of-line splice. */
+        public Choice(UUID id, int number, String name, UUID routeId, double entryAt, Direction direction) {
+            this(id, number, name, routeId, entryAt, direction, null);
+        }
+    }
 
     public record Connection(
             UUID id,
@@ -243,6 +258,14 @@ public final class LkjData {
                     tracks, combinations);
         }
 
+        /** Replace decision points after resolving the adopted target signals. */
+        public Route withConnections(List<Connection> values) {
+            return new Route(id, number, name, length, direction, startStationId, endStationId,
+                    mileage, grades, limits, signals, stations, boundaries, neutralSections, curves,
+                    facilities, corrections, values, journeyId, lineDirection, lineId, lineName,
+                    tracks, combinations);
+        }
+
         public Route withCombinations(List<CombinedChoice> values) {
             return new Route(id, number, name, length, direction, startStationId, endStationId,
                     mileage, grades, limits, signals, stations, boundaries, neutralSections, curves,
@@ -281,11 +304,15 @@ public final class LkjData {
     }
 
     /** Project-only ownership of a manually amended survey record, including a deletion. */
-    public record SurveyEdit(UUID route, SurveyField field, UUID recordId) {}
+    public record SurveyEdit(UUID route, SurveyField field, UUID recordId, Double from, Double to) {
+        public SurveyEdit(UUID route, SurveyField field, UUID recordId) {
+            this(route, field, recordId, null, null);
+        }
+    }
 
-    /** Interval series have no stable row IDs and are edited as a whole. */
+    /** Anonymous series use the changed interval on the adopted path, including cleared ranges. */
     public enum SurveyField {
-        LENGTH, DIRECTION, MILEAGE, GRADE, CURVE, SIGNAL, STATION, TRACK, CONNECTION
+        LENGTH, DIRECTION, MILEAGE, GRADE, CURVE, SIGNAL, SIGNAL_POSITION, STATION, TRACK, CONNECTION
     }
 
     /** Editable project. Survey overrides and unnumbered reverse paths are never published to the train. */

@@ -73,8 +73,8 @@ class LkjSavedIntervalsTest {
             for(int n=0;n<2;n++) {
                 var station=docs.get(n);double boundary=n==0?50:250;
                 var gate=station.map.gates.stream().filter(g -> g.kind()==SignalKind.ENTRY&&g.point().at()==boundary).findFirst().orElseThrow();
-                assertEquals(station.stationId(),route.signals().stream().filter(v -> v.id().equals(gate.id())).findFirst().orElseThrow().stationId());
-                assertEquals(1,route.signals().stream().filter(v -> v.id().equals(gate.id())).count());
+                assertEquals(station.stationId(),route.signals().stream().filter(v -> gate.id().equals(v.sourceSignalId())).findFirst().orElseThrow().stationId());
+                assertEquals(1,route.signals().stream().filter(v -> gate.id().equals(v.sourceSignalId())).count());
             }
         }
     }

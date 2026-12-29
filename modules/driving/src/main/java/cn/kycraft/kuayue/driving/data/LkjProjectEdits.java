@@ -408,7 +408,8 @@ public final class LkjProjectEdits {
                                     v.enumeration("kind", SignalKind.class),
                                     v.enumeration("direction", Direction.class),
                                     v.number("at"),
-                                    v.enumeration("kind", SignalKind.class) == SignalKind.BLOCK ? null : station(p, v.text("station"))));
+                                    v.enumeration("kind", SignalKind.class) == SignalKind.BLOCK ? null : station(p, v.text("station")),
+                                    index < 0 ? null : r.signals().get(index).sourceSignalId()));
             case BOUNDARY ->
                     set(
                             b.boundaries,
@@ -533,7 +534,8 @@ public final class LkjProjectEdits {
                                 v.text("name"),
                                 targetRoute.id(),
                                 v.number("entryAt"),
-                                v.enumeration("direction", Direction.class));
+                                v.enumeration("direction", Direction.class),
+                                LkjSurveyEdits.target(targetRoute, v.number("entryAt"), v.text("name")));
                 set(choices, ix, choice);
                 b.connections.set(
                         ci,

@@ -218,7 +218,7 @@ class LkjSurveyDataTest {
     void missingAdoptedDrawingCannotFallBackToLatestAndV1IsRejected() {
         var p = append(Project.empty("损坏测试"), LkjSurveyImportTest.papers());
         var file = LkjDataCodec.writeProject(p);
-        assertEquals(2, file.getInt("SchemaVersion"));
+        assertEquals(3, file.getInt("SchemaVersion"));
         var snapshot = file.getList("surveySnapshots", Tag.TAG_COMPOUND).getCompound(0);
         snapshot.getList("drawings", Tag.TAG_COMPOUND).clear();
         assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readProject(file));

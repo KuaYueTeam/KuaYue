@@ -70,18 +70,29 @@ public final class LkjWorkspaceClient {
 
     /** Only the server review that produced this exact row order may consume the choices. */
     public long applySurvey(LkjWorkspace.Snapshot reviewed, List<LkjSurveyUpdate.Decision> decisions) {
+        return decisions(reviewed, LkjWorkspace.Operation.SURVEY_APPLY,
+                decisions.stream().map(LkjSurveyUpdate.Decision::code).toList());
+    }
+
+    /** Confirm every device against the exact drawing and route review displayed. */
+    public long resolveSignals(LkjWorkspace.Snapshot reviewed, List<Boolean> answers) {
+        return decisions(reviewed, LkjWorkspace.Operation.RESOLVE_SIGNALS,
+                answers.stream().map(b -> b ? 'Y' : 'N').toList());
+    }
+
+    private long decisions(LkjWorkspace.Snapshot reviewed, LkjWorkspace.Operation op, List<Character> decisions) {
         var values = new ArrayList<String>();
         values.add(Long.toString(reviewed.sequence()));
         var chunk = new StringBuilder();
         for (var decision : decisions) {
-            chunk.append(decision.code());
+            chunk.append(decision);
             if (chunk.length() == LkjWorkspace.MAX_TEXT_LENGTH) {
                 values.add(chunk.toString());
                 chunk.setLength(0);
             }
         }
         if (!chunk.isEmpty()) values.add(chunk.toString());
-        var request = new LkjWorkspace.Request(key(), reviewed.revision(), LkjWorkspace.Operation.SURVEY_APPLY,
+        var request = new LkjWorkspace.Request(key(), reviewed.revision(), op,
                 null, values, null, null);
         sender.accept(request);
         return request.requestId();

@@ -30,6 +30,8 @@ public record LkjSurveyData(List<Drawing> library, List<Snapshot> snapshots) {
         @Override
         public SurveyDocument document() { return document.copy(); }
 
+        SurveyRails geometry() { return document.map(); }
+
         /** The drawing title, with the surveyed line names as a fallback for untitled intervals. */
         public String name() {
             if (!document.name().isBlank()) return document.name();

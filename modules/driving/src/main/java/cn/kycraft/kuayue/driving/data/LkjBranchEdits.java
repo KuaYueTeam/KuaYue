@@ -102,7 +102,7 @@ public final class LkjBranchEdits {
             choices.add(
                     new Choice(
                             UUID.randomUUID(), wanted, signal.number(), target.id(), signal.at(),
-                            target.direction()));
+                            target.direction(), signal.id()));
             next = store(next, owner, connection, previous, switchSignal, choices, continuation.id());
         }
         return new Result(next, "");
@@ -162,7 +162,7 @@ public final class LkjBranchEdits {
                 found.index(),
                 new Choice(
                         found.choice().id(), number, signal.number(), target.id(), signal.at(),
-                        target.direction()));
+                        target.direction(), signal.id()));
         var connection = found.connection();
         var owner = found.owner();
         var defaultId =
@@ -243,7 +243,7 @@ public final class LkjBranchEdits {
         var target = project.route(destination).orElseThrow();
         var signal = LkjBranches.exits(owner, null).stream().filter(s -> exit.equals(s.id())).findFirst().orElseThrow();
         var entry = LkjBranches.exits(target, signal.stationId()).stream()
-                .filter(s -> exit.equals(s.id())).findFirst().orElseThrow();
+                .filter(s -> signal.equipment().equals(s.equipment())).findFirst().orElseThrow();
         var previous = LkjBranches.previousSignal(owner, signal);
         if (previous == null) throw new IllegalArgumentException("找不到出站信号机前的同方向信号机");
         LkjBranches.identityProblem(target, signal.stationId(), entry).ifPresent(problem -> {
@@ -257,7 +257,7 @@ public final class LkjBranchEdits {
                 : connection.choices());
         if (number < 1 || choices.stream().anyMatch(c -> c.number() == number || c.routeId().equals(destination)))
             throw new IllegalArgumentException("支线号必须是正数，且同一出站信号机的支线号和去向不能重复");
-        choices.add(new Choice(UUID.randomUUID(), number, entry.number(), destination, entry.at(), target.direction()));
+        choices.add(new Choice(UUID.randomUUID(), number, entry.number(), destination, entry.at(), target.direction(), entry.id()));
         return store(project, owner, connection, previous, signal, choices,
                 connection == null ? choices.getFirst().id() : connection.defaultChoiceId());
     }

@@ -21,7 +21,11 @@ class LkjJourneyPlanCodecTest {
         var id = created.journeys().getFirst().id();
         var turn = new LkjJourneyPlan.Turn(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 9);
         for (var plan : List.of(network.plan(), LkjJourneyPlan.review(proposals, List.of(), null),
-                LkjJourneyPlan.review(List.of(), List.of(turn), id), LkjJourneyPlan.EMPTY)) {
+                LkjJourneyPlan.review(List.of(), List.of(turn), id),
+                LkjJourneyPlan.reviewSignals(List.of(
+                        new LkjSurveyRefresh.Conflict(id, "甲", 77, LkjData.SignalKind.BLOCK, "3", null, null),
+                        new LkjSurveyRefresh.Conflict(id, "乙", 45, LkjData.SignalKind.EXIT, "4", LkjData.SignalKind.BLOCK, "9"))),
+                LkjJourneyPlan.EMPTY)) {
             var tag = new CompoundTag();
             JourneyPlanCodec.write(tag, plan);
             assertEquals(plan, JourneyPlanCodec.read(tag));

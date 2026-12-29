@@ -4,7 +4,7 @@ import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
 import cn.kycraft.kuayue.driving.data.LkjData;
 import cn.kycraft.kuayue.driving.data.LkjSurveyData;
-import cn.kycraft.kuayue.driving.data.LkjSurveyEdits;
+import cn.kycraft.kuayue.driving.data.LkjSurveyRefresh;
 import cn.kycraft.kuayue.driving.data.LkjProjectEdits;
 import cn.kycraft.kuayue.interlocking.survey.*;
 import cn.kycraft.kuayue.interlocking.survey.RailwaySnapshot.Part;
@@ -129,9 +129,14 @@ public final class LkjSurveyImport {
 
     /** Regenerate only the selected journey pair from the reviewed project drawings. */
     public static Project refresh(Project old, UUID upOption, UUID downOption, UUID normalId) {
+        return review(old, upOption, downOption, normalId).apply(List.of());
+    }
+
+    /** Compare with adopted drawings before replacing the journey or changing inbound choices. */
+    public static LkjSurveyRefresh review(Project old, UUID upOption, UUID downOption, UUID normalId) {
         var normal = old.journey(normalId).filter(j -> !j.reverse()).orElseThrow(
                 () -> new IllegalArgumentException("请重新选择正向交路"));
-        return importPair(old, upOption, downOption, normal.name(), normal);
+        return new LkjSurveyRefresh(old, importPair(old, upOption, downOption, normal.name(), normal), normalId);
     }
 
     private static Project importPair(Project old, UUID upOption, UUID downOption, String name,
@@ -178,7 +183,6 @@ public final class LkjSurveyImport {
         } else {
             var fresh = new LinkedHashMap<UUID, LkjData.Route>();
             for (var route : routes) fresh.put(route.id(), route);
-            var edits = Set.copyOf(old.surveyEdits());
             for (var route : old.routes()) {
                 if (normal.equals(route.journeyId()) || pair != null && pair.id().equals(route.journeyId())) {
                     var update = fresh.remove(route.id());
@@ -186,15 +190,13 @@ public final class LkjSurveyImport {
                         if (outsideSelection(old, route, routes)) continue;
                         throw new IllegalArgumentException("原股道径路已不存在，请核对测绘图或另建交路");
                     }
-                    result.add(LkjSurveyEdits.refresh(route, update, edits));
+                    result.add(update);
                 } else result.add(route);
             }
             result.addAll(fresh.values());
         }
-        var next = new Project(old.id(), old.name(), old.outputDirectory(), stations, result, journeys,
+        return new Project(old.id(), old.name(), old.outputDirectory(), stations, result, journeys,
                 old.surveyEdits(), adoption.finish(old.survey(), normal));
-        if (existing != null) LkjSurveyEdits.checkBranchReferences(old, next);
-        return next;
     }
 
     // A shortened selection drops generated sidings of excluded stations. A lost siding at a
@@ -284,6 +286,10 @@ public final class LkjSurveyImport {
     }
 
     static UUID signalId(RailwaySnapshot.Area doc, SurveyRails.Gate gate) {
+        return stable("lkj/signal/" + equipment(doc, gate));
+    }
+
+    private static UUID equipment(RailwaySnapshot.Area doc, SurveyRails.Gate gate) {
         if (gate.division())
             return stable(
                     doc.dimension()
@@ -391,7 +397,8 @@ public final class LkjSurveyImport {
                                                 SignalKind.valueOf(gate.kind().name()),
                                                 direction,
                                                 at,
-                                                gate.kind() == SurveyRails.SignalKind.BLOCK ? null : doc.stationId()));
+                                                gate.kind() == SurveyRails.SignalKind.BLOCK ? null : doc.stationId(),
+                                                equipment(doc, gate)));
                         }
                     cursor += leg.length();
                     last = rail.xyz(leg.to());
@@ -613,7 +620,7 @@ public final class LkjSurveyImport {
                     // Keep the explicit station assignment when its station sheet is encountered.
                     if (previous.stationId() == null && v.stationId() != null)
                         signals.set(signals.indexOf(previous), new Signal(previous.id(), previous.number(),
-                                previous.kind(), previous.direction(), previous.at(), v.stationId()));
+                                previous.kind(), previous.direction(), previous.at(), v.stationId(), previous.sourceSignalId()));
                 } else
                     signals.add(
                             new Signal(
@@ -622,7 +629,7 @@ public final class LkjSurveyImport {
                                     v.kind(),
                                     v.direction(),
                                     v.at() + offset,
-                                    v.stationId()));
+                                    v.stationId(), v.sourceSignalId()));
             }
             route.stations()
                     .forEach(

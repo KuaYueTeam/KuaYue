@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving.workspace;
 
+import cn.kycraft.kuayue.driving.data.LkjData.SignalKind;
+import cn.kycraft.kuayue.driving.data.LkjSurveyRefresh.Conflict;
 import cn.kycraft.kuayue.driving.survey.LkjJourneyPlan;
 import cn.kycraft.kuayue.driving.survey.LkjJourneyPlan.*;
 import cn.kycraft.kuayue.interlocking.survey.SurveyOverview;
@@ -93,6 +95,17 @@ final class JourneyPlanCodec {
             v.putUUID("target", row.target());
             v.putInt("number", row.number());
         });
+        rows(tag, "conflicts", plan.conflicts(), (v, row) -> {
+            v.putUUID("id", row.id());
+            v.putString("route", row.route());
+            v.putDouble("at", row.at());
+            v.putString("kind", row.kind().name());
+            v.putString("original", row.original());
+            if (row.replacement() != null) {
+                v.putString("newKind", row.newKind().name());
+                v.putString("replacement", row.replacement());
+            }
+        });
         root.put("journeyPlan", tag);
     }
 
@@ -118,6 +131,10 @@ final class JourneyPlanCodec {
                         v.getString("downName"), v.getBoolean("checked"))),
                 rows(tag, "turns", v -> new Turn(v.getUUID("owner"), v.getUUID("exit"),
                         v.getUUID("target"), v.getInt("number"))),
-                tag.hasUUID("focus") ? tag.getUUID("focus") : null);
+                tag.hasUUID("focus") ? tag.getUUID("focus") : null,
+                rows(tag, "conflicts", v -> new Conflict(v.getUUID("id"), v.getString("route"),
+                        v.getDouble("at"), SignalKind.valueOf(v.getString("kind")), v.getString("original"),
+                        v.contains("newKind") ? SignalKind.valueOf(v.getString("newKind")) : null,
+                        v.contains("replacement") ? v.getString("replacement") : null)));
     }
 }

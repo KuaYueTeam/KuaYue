@@ -26,7 +26,7 @@ final class LkjBranchDiscovery {
                 if (path == null) continue;
                 for (var signal : LkjBranches.exits(route, null)) {
                     if (signal.stationId() == null || signal.at() >= route.length() - EPSILON) continue;
-                    exits.computeIfAbsent(signal.id(), k -> new ArrayList<>()).add(new Exit(route, signal, path));
+                    exits.computeIfAbsent(signal.equipment(), k -> new ArrayList<>()).add(new Exit(route, signal, path));
                 }
             }
         }
@@ -95,7 +95,7 @@ final class LkjBranchDiscovery {
                 for (var exit : LkjBranches.exits(from.route, null)) {
                     double offset = exit.at() - from.signal.at();
                     if (offset > EPSILON && offset <= shared + EPSILON
-                            && to.route.signals().stream().anyMatch(s -> s.id().equals(exit.id())
+                            && to.route.signals().stream().anyMatch(s -> s.equipment().equals(exit.equipment())
                             && Math.abs(s.at() - to.signal.at() - offset) <= EPSILON)) return false;
                 }
                 return true;

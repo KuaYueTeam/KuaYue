@@ -50,6 +50,11 @@ public class LkjSurveyImportTest {
         return result;
     }
 
+    public static void removeBlock(SurveyDocument sheet) {
+        sheet.map = new SurveyRails(sheet.map.rails,
+                sheet.map.gates.stream().filter(g -> g.kind() != SignalKind.BLOCK).toList(), sheet.map.turns);
+    }
+
     static LkjData.Project reviewed(LkjData.Project old, List<SurveyDocument> docs) {
         var update = new LkjSurveyUpdate(old.survey(), docs);
         return old.withLibrary(update.apply(update.rows().stream().map(LkjSurveyUpdate.Row::proposed).toList()));

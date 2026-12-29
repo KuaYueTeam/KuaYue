@@ -22,7 +22,7 @@ public final class LkjDataCodec {
 
     // The first disk release predated format tags. An explicit, unrecognised format is never guessed.
     private static final int LINE_VERSION = 1;
-    private static final int PROJECT_VERSION = 2;
+    private static final int PROJECT_VERSION = 3;
     // Match the survey reader for projects with embedded drawings, independently of vehicle files.
     private static final long PROJECT_BUDGET = 256L << 20;
 
@@ -178,6 +178,7 @@ public final class LkjDataCodec {
 
     public static CompoundTag writeSignal(Signal v) {
         var t = new CompoundTag();
+        if (v.sourceSignalId() != null) t.putUUID("sourceSignal", v.sourceSignalId());
         t.putUUID("id", v.id());
         t.putString("number", v.number());
         t.putString("kind", v.kind().name());
@@ -194,7 +195,7 @@ public final class LkjDataCodec {
                 SignalKind.valueOf(string(t, "kind")),
                 Direction.valueOf(string(t, "direction")),
                 number(t, "at"),
-                t.contains("stationId") ? uuid(t, "stationId") : null);
+                optionalUuid(t, "stationId"), optionalUuid(t, "sourceSignal"));
     }
 
     public static CompoundTag writeStationPoint(StationPoint v) {
@@ -290,6 +291,7 @@ public final class LkjDataCodec {
 
     public static CompoundTag writeChoice(Choice v) {
         var t = new CompoundTag();
+        if (v.targetSignalId() != null) t.putUUID("targetSignal", v.targetSignalId());
         t.putUUID("id", v.id());
         t.putInt("number", v.number());
         t.putString("name", v.name());
@@ -306,7 +308,7 @@ public final class LkjDataCodec {
                 string(t, "name"),
                 uuid(t, "routeId"),
                 number(t, "entryAt"),
-                Direction.valueOf(string(t, "direction")));
+                Direction.valueOf(string(t, "direction")), optionalUuid(t, "targetSignal"));
     }
 
     public static CompoundTag writeConnection(Connection v) {
@@ -555,6 +557,10 @@ public final class LkjDataCodec {
             var row = new CompoundTag();
             row.putUUID("route", edit.route());
             row.putString("field", edit.field().name());
+            if (edit.from() != null) {
+                row.putDouble("from", edit.from());
+                row.putDouble("to", edit.to());
+            }
             if (edit.recordId() != null) row.putUUID("record", edit.recordId());
             return row;
         }));
@@ -575,7 +581,8 @@ public final class LkjDataCodec {
                 list(t, "journeys", LkjDataCodec::readJourney),
                 list(t, "surveyEdits", row -> new SurveyEdit(
                         uuid(row, "route"), SurveyField.valueOf(string(row, "field")),
-                        optionalUuid(row, "record"))),
+                        optionalUuid(row, "record"), row.contains("from") ? number(row, "from") : null,
+                        row.contains("to") ? number(row, "to") : null)),
                 new LkjSurveyData(List.copyOf(readDrawings(t, "surveyLibrary").values()),
                         list(t, "surveySnapshots", LkjDataCodec::readSurveySnapshot)));
     }

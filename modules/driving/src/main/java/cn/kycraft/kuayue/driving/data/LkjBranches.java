@@ -261,7 +261,7 @@ public final class LkjBranches {
     /** The hidden number-0 record: continue this route from the stock's own exit signal. */
     public static Choice continuation(Route owner, Signal switchSignal) {
         return new Choice(
-                UUID.randomUUID(), 0, CONTINUATION, owner.id(), switchSignal.at(), owner.direction());
+                UUID.randomUUID(), 0, CONTINUATION, owner.id(), switchSignal.at(), owner.direction(), switchSignal.id());
     }
 
     /** "支 X 转 Y 上行 信号 Z", the compiler record-list format for one positive branch. */

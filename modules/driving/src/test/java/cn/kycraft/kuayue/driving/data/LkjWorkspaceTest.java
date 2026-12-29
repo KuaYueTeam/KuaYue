@@ -158,7 +158,50 @@ class LkjWorkspaceTest {
         w.execute(new LkjWorkspace.Request(request + 1, w.snapshot().revision(), IMPORT, normal,
                 List.of(pair.up().toString(), pair.down().toString(), ""), null, null));
         assertFalse(w.snapshot().failed(), () -> w.snapshot().status().getString());
+        if (w.snapshot().plan().conflicts().isEmpty()) assertEquals(normal, w.snapshot().plan().focus());
+    }
+
+    @Test
+    void dismissedOrSupersededSignalQuestionsCannotChangeTheJourneyAndUndoRestoresItsOwnDrawing() {
+        var host = new Host();
+        var w = new LkjWorkspace(host, false);
+        host.drawings = LkjSurveyImportTest.papers();
+        act(w, 1, SURVEY_PREVIEW);
+        applyProposed(w);
+        w.execute(confirm(w.snapshot(), Map.of(0, 1)));
+        var normal = w.project.journeys().getFirst().id();
+        LkjSurveyImportTest.removeBlock(host.drawings.getFirst());
+        act(w, 2, SURVEY_PREVIEW);
+        applyProposed(w);
+        var before = w.project;
+        long revision = w.snapshot().revision();
+        refresh(w, normal, 3);
+        assertEquals(1, w.snapshot().plan().conflicts().size());
+        assertEquals(revision, w.snapshot().revision());
+        assertSame(before, w.project);
+        var stale = w.snapshot();
+        assertTrue(w.dismiss(stale.sequence()));
+        var sent = new ArrayList<LkjWorkspace.Request>();
+        var client = new LkjWorkspaceClient(sent::add);
+        client.resolveSignals(stale, List.of(true));
+        w.execute(sent.removeFirst());
+        assertTrue(w.snapshot().conflict());
+        refresh(w, normal, 5);
+        client.resolveSignals(w.snapshot(), List.of(true));
+        refresh(w, normal, 7);
+        w.execute(sent.removeFirst());
+        assertTrue(w.snapshot().conflict());
+        assertSame(before, w.project);
+        refresh(w, normal, 9);
+        client.resolveSignals(w.snapshot(), List.of(false));
+        w.execute(LkjWorkspaceCodec.readRequest(LkjWorkspaceCodec.writeRequest(sent.removeFirst())));
+        assertFalse(w.snapshot().failed());
+        assertEquals(revision + 1, w.snapshot().revision());
         assertEquals(normal, w.snapshot().plan().focus());
+        assertTrue(w.project.routes().stream().flatMap(r -> r.signals().stream())
+                .anyMatch(s -> "T0".equals(s.number()) && s.sourceSignalId() == null));
+        act(w, 11, UNDO);
+        assertEquals(before, w.project);
     }
 
     @Test
@@ -231,7 +274,8 @@ class LkjWorkspaceTest {
         var moved = LkjProjectEdits.edit(result, target.id(), LkjProjectEdits.Kind.SIGNAL, target.signals().indexOf(exit),
                 Map.of("number", exit.number(), "kind", "EXIT", "direction", exit.direction().name(),
                         "at", "43", "station", exit.stationId().toString()));
-        assertThrows(IllegalArgumentException.class, () -> LkjSurveyEdits.checkBranchReferences(result, moved));
+        assertEquals(exit.id(), connection.choices().getLast().targetSignalId());
+        assertTrue(LkjValidator.check(moved).stream().anyMatch(i -> i.message().contains("接入位置已改变")));
         refresh(w, source.id(), 7);
         assertEquals(1, w.snapshot().plan().turns().size());
         assertNotEquals(turn.owner(), w.snapshot().plan().turns().getFirst().owner());

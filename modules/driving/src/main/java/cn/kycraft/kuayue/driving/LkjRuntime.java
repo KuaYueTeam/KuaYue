@@ -511,10 +511,17 @@ public final class LkjRuntime {
 
     public Result signal(UUID id, boolean red, boolean valid) {
         if (!valid) return Result.no("信号来源失效");
-        if (signals().stream().noneMatch(s -> s.id().equals(id))) return Result.no("信号不属于所选径路");
-        if (red) redSignals.add(id);
-        else redSignals.remove(id);
-        return Result.yes();
+        boolean matched = false;
+        for (var piece : pieces) {
+            for (var s : route(piece).signals()) {
+                if (!s.equipment().equals(id) || !piece.contains(piece.axis(s.at()))
+                        || piece.direction() != s.direction().sign()) continue;
+                if (red) redSignals.add(s.id());
+                else redSignals.remove(s.id());
+                matched = true;
+            }
+        }
+        return matched ? Result.yes() : Result.no("信号不属于所选径路");
     }
 
     public List<SignalView> signals() {

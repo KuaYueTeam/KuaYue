@@ -2935,7 +2935,7 @@ final class CompilerLayout {
         }
         if (!failed
                 && (operation == EDIT
-                        || operation == IMPORT || operation == ADD_JOURNEYS || operation == ADD_TURNS
+                        || operation == IMPORT || operation == RESOLVE_SIGNALS || operation == ADD_JOURNEYS || operation == ADD_TURNS
                         || operation == RENUMBER
                         || operation == BRANCH
                         || operation == DELETE
@@ -2950,7 +2950,7 @@ final class CompilerLayout {
                     12,
                     SHADOW);
         }
-        if (!failed && (operation == IMPORT || operation == ADD_JOURNEYS) && workspace.view.plan().focus() != null) {
+        if (!failed && (operation == IMPORT || operation == RESOLVE_SIGNALS || operation == ADD_JOURNEYS) && workspace.view.plan().focus() != null) {
             var focus = workspace.view.plan().focus();
             selectJourney(focus, focus.equals(journeyId) && down);
         }
@@ -2988,7 +2988,13 @@ final class CompilerLayout {
                                 routeField.setValue("" + route, false);
                             });
         }
-        if (!failed && !workspace.dismissed() && workspace.view != null && (operation == FIND_JOURNEYS
+        if (!failed && !workspace.dismissed() && workspace.view != null && !workspace.view.plan().conflicts().isEmpty()) {
+            var review = workspace.view;
+            new CompilerSurveyConflicts(dialogs, review.plan().conflicts(), answers -> {
+                if (recordRequest.submit(() -> workspace.resolveSignals(review, answers))) dialogs.hideResult();
+            }).show();
+            dialogs.shareResult(workspace::dismiss);
+        } else if (!failed && !workspace.dismissed() && workspace.view != null && (operation == FIND_JOURNEYS
                 || !workspace.view.plan().proposals().isEmpty() || !workspace.view.plan().turns().isEmpty())) {
             var review = workspace.view;
             new CompilerJourneyReview(dialogs, review, choices -> {

@@ -32,6 +32,7 @@ public final class LkjWorkspace {
         ADD_TURNS,
         IMPORT_OPTIONS,
         IMPORT,
+        RESOLVE_SIGNALS,
         JOIN,
         OUTPUT,
         EDIT,
@@ -239,6 +240,7 @@ public final class LkjWorkspace {
     public boolean dismiss(long operationNumber) {
         if (card || operationNumber != sequence || dismissed) return false;
         dismissed = true;
+        signalReview = null;
         surveyReview = null;
         importOptions = List.of();
         plan = LkjJourneyPlan.EMPTY;
@@ -252,6 +254,7 @@ public final class LkjWorkspace {
         sequence++;
         dismissed = false;
         operation = request.operation();
+        if (operation != Operation.RESOLVE_SIGNALS) signalReview = null;
         if (operation != Operation.SURVEY_APPLY) surveyReview = null;
         if (operation != Operation.IMPORT) importOptions = List.of();
         if (operation != Operation.ADD_JOURNEYS && operation != Operation.ADD_TURNS) plan = LkjJourneyPlan.EMPTY;
@@ -262,7 +265,7 @@ public final class LkjWorkspace {
         try {
             boolean editor = switch (request.operation()) {
                 case NEW, OPEN, SAVE, CHECK, COMPILE, SURVEY_LIBRARY, SURVEY_PREVIEW, SURVEY_APPLY,
-                        FIND_JOURNEYS, ADD_JOURNEYS, ADD_TURNS, IMPORT_OPTIONS, IMPORT, JOIN, OUTPUT, EDIT,
+                        FIND_JOURNEYS, ADD_JOURNEYS, ADD_TURNS, IMPORT_OPTIONS, IMPORT, RESOLVE_SIGNALS, JOIN, OUTPUT, EDIT,
                         RENUMBER, BRANCH, DELETE, UNDO -> true;
                 case DISK, WRITE_CARD, READ_CARD, DELETE_CARD, DELETE_DISK, ERASE_CARD,
                         DUTY_FOLDERS, NOTICE_SHEETS, NOTICE_PATHS, NOTICE_FILES, NOTICE_CHART,
@@ -278,6 +281,7 @@ public final class LkjWorkspace {
             act(request);
         } catch (Exception failure) {
             failed = true;
+            signalReview = null;
             surveyReview = null;
             importOptions = List.of();
             plan = LkjJourneyPlan.EMPTY;
@@ -389,6 +393,7 @@ public final class LkjWorkspace {
     String current = "";
     boolean writing;
     private LkjSurveyUpdate surveyReview;
+    private LkjSurveyRefresh signalReview;
     private LkjJourneyPlan plan = LkjJourneyPlan.EMPTY;
     List<LkjSurveyImport.ImportOption> importOptions = List.of();
     private final Deque<WorkFiles.Entry> queue = new ArrayDeque<>();
@@ -528,12 +533,39 @@ public final class LkjWorkspace {
                 importOptions = List.of();
                 var up = UUID.fromString(v.get(0));
                 var down = UUID.fromString(v.get(1));
-                var next = q.route() == null
-                        ? LkjSurveyImport.append(project, up, down, v.get(2))
-                        : LkjSurveyImport.refresh(project, up, down, q.route());
-                finishImport(next, q.route());
-                status = Component.translatable(q.route() == null
-                        ? "workspace.kuayue.imported" : "workspace.kuayue.journey_updated");
+                if (q.route() == null) {
+                    finishImport(LkjSurveyImport.append(project, up, down, v.get(2)), null);
+                    status = Component.translatable("workspace.kuayue.imported");
+                } else {
+                    var review = LkjSurveyImport.review(project, up, down, q.route());
+                    if (review.conflicts().isEmpty()) {
+                        finishImport(review.apply(List.of()), review.normal());
+                        status = Component.translatable("workspace.kuayue.journey_updated");
+                    } else {
+                        signalReview = review;
+                        plan = LkjJourneyPlan.reviewSignals(review.conflicts());
+                        status = Component.translatable("screen.kuayue.compiler.signal_review");
+                    }
+                }
+            }
+            case RESOLVE_SIGNALS -> {
+                var review = signalReview;
+                signalReview = null;
+                if (review == null || v.size() < 2 || !Long.toString(sequence - 1).equals(v.getFirst())) {
+                    conflict = true;
+                    throw new Failure(Component.translatable("workspace.kuayue.survey_expired"));
+                }
+                var answers = new ArrayList<Boolean>();
+                for (var chunk : v.subList(1, v.size())) {
+                    for (int i = 0; i < chunk.length(); i++)
+                        answers.add(switch (chunk.charAt(i)) {
+                            case 'Y' -> true;
+                            case 'N' -> false;
+                            default -> throw new IllegalArgumentException("请核对信号机处理选择");
+                        });
+                }
+                finishImport(review.apply(answers), review.normal());
+                status = Component.translatable("workspace.kuayue.journey_updated");
             }
             case JOIN ->
                     throw new Failure(
@@ -817,7 +849,7 @@ public final class LkjWorkspace {
 
     private static boolean changesProject(Operation operation) {
         return switch (operation) {
-            case NEW, OPEN, SAVE, COMPILE, SURVEY_APPLY, ADD_JOURNEYS, ADD_TURNS, IMPORT, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
+            case NEW, OPEN, SAVE, COMPILE, SURVEY_APPLY, ADD_JOURNEYS, ADD_TURNS, IMPORT, RESOLVE_SIGNALS, OUTPUT, EDIT, RENUMBER, BRANCH, DELETE, UNDO -> true;
             default -> false;
         };
     }

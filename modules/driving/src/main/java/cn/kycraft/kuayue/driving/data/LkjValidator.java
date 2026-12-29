@@ -249,6 +249,10 @@ public final class LkjValidator {
                         error(errors, loc + "/选择 " + choice.number(), "可选径路未包含在输出中");
                     else {
                         point(choice.entryAt(), target, loc + "/选择 " + choice.number(), errors);
+                        if (choice.targetSignalId() != null && target.signals().stream().noneMatch(
+                                s -> s.id().equals(choice.targetSignalId()) && s.direction() == choice.direction()
+                                        && Math.abs(s.at() - choice.entryAt()) <= LkjBranches.EPSILON))
+                            error(errors, loc + "/选择 " + choice.number(), "目标信号机已移除或接入位置已改变");
                         if (choice.direction() != target.direction())
                             error(errors, loc + "/选择 " + choice.number(), "接入方向与目标径路不一致");
                     }

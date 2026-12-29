@@ -80,7 +80,7 @@ class ShuntSignalTest {
         var compiled = LkjSurveyImportTest.append(LkjData.Project.empty("试验"), papers);
         var all = compiled.routes().stream().flatMap(r -> r.signals().stream()).toList();
         assertFalse(all.isEmpty());
-        assertTrue(all.stream().anyMatch(s -> s.id().equals(gates.getFirst().id())));
-        assertFalse(all.stream().anyMatch(s -> s.id().equals(gates.getLast().id())));
+        assertTrue(all.stream().anyMatch(s -> s.sourceSignalId().equals(gates.getFirst().id())));
+        assertFalse(all.stream().anyMatch(s -> s.sourceSignalId().equals(gates.getLast().id())));
     }
 }

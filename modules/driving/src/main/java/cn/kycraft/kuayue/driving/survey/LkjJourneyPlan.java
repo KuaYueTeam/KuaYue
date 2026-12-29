@@ -2,6 +2,7 @@ package cn.kycraft.kuayue.driving.survey;
 
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
+import cn.kycraft.kuayue.driving.data.LkjSurveyRefresh.Conflict;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport.Candidate;
 import cn.kycraft.kuayue.driving.survey.LkjSurveyImport.ImportOption;
 import cn.kycraft.kuayue.interlocking.survey.SurveyOverview;
@@ -11,7 +12,7 @@ import java.util.*;
 
 /** Transient choices for one workspace operation. Never part of the project or train data. */
 public record LkjJourneyPlan(SurveyOverview map, Map<UUID, List<UUID>> visits,
-        Map<UUID, Pair> adopted, List<Proposal> proposals, List<Turn> turns, UUID focus) {
+        Map<UUID, Pair> adopted, List<Proposal> proposals, List<Turn> turns, UUID focus, List<Conflict> conflicts) {
     public static final LkjJourneyPlan EMPTY = review(List.of(), List.of(), null);
 
     /** IDs of the two selected survey options, independent of assigned journey numbers. */
@@ -28,6 +29,18 @@ public record LkjJourneyPlan(SurveyOverview map, Map<UUID, List<UUID>> visits,
         adopted = Map.copyOf(adopted);
         proposals = List.copyOf(proposals);
         turns = List.copyOf(turns);
+        conflicts = List.copyOf(conflicts);
+    }
+
+    /** Network, complete journey proposals and turn proposals do not carry device decisions. */
+    public LkjJourneyPlan(SurveyOverview map, Map<UUID, List<UUID>> visits, Map<UUID, Pair> adopted,
+            List<Proposal> proposals, List<Turn> turns, UUID focus) {
+        this(map, visits, adopted, proposals, turns, focus, List.of());
+    }
+
+    /** The candidate project remains server-side until this review has been resolved. */
+    public static LkjJourneyPlan reviewSignals(List<Conflict> conflicts) {
+        return new LkjJourneyPlan(SurveyOverview.EMPTY, Map.of(), Map.of(), List.of(), List.of(), null, conflicts);
     }
 
     /** The map is only sent while selecting paths. Confirmation dialogs need just the proposed rows. */
