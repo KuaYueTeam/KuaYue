@@ -88,19 +88,12 @@ public final class SurveyDocument {
         return centres.stream().map(Located::copy).toList();
     }
 
-    /** Intersect the sheet's transverse station sections with this actual path. */
+    /** Return only the explicit station centres on the rails traversed by this path. */
     public List<Located> centresOn(List<Leg> path) {
-        if (map == null || path.isEmpty()) return List.of();
-        var hits = new LinkedHashMap<String, Located>();
-        for (var c : centres) {
-            if (c.pending || c.point == null) continue;
-            for (var p : map.crossings(c.point, path)) {
-                var hit = c.copy();
-                hit.point = p;
-                hits.putIfAbsent(p.key(), hit);
-            }
-        }
-        return List.copyOf(hits.values());
+        return centres.stream()
+                .filter(c -> !c.pending && c.point != null && path.stream().anyMatch(l -> l.contains(c.point)))
+                .map(Located::copy)
+                .toList();
     }
 
     public List<Stock> stocks() {

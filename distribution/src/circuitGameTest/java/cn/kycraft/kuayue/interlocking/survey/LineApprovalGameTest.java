@@ -192,6 +192,12 @@ public final class LineApprovalGameTest {
             route.adopted.start = new Waypoint(start);
             route.adopted.end = new Waypoint(end);
             route.adopted.path = List.of(new Leg(edge, 0, 100));
+            for (int metres : List.of(0, 100)) {
+                var mark = new MileageMark();
+                mark.point = rail.point(metres);
+                mark.millimetres = metres * 1_000L;
+                route.mileage.add(mark);
+            }
             sheet.document.routes.add(route);
         }
         sheet.document.map = new SurveyRails(rails, gates, Set.of());

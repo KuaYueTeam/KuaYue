@@ -375,7 +375,8 @@ final class SurveyWorkspaceLayout extends Editor {
                 show(Page.TRACK);
             } : track ? () -> activate(properties) : null);
             mapView.tool("mainline", station ? "定正线" : "区间径路", route, idle ? () -> {
-                if (line == null) show(Page.LINES);
+                if (page == Page.MAINLINE) activate(properties);
+                else if (line == null) show(Page.LINES);
                 else if (station) drawLine(null);
                 else {
                     point = null;
@@ -402,7 +403,7 @@ final class SurveyWorkspaceLayout extends Editor {
                 commitOption("确认 " + view.rows().size() + " 条", 48, ready ? () -> send("apply") : null);
             }
         } else if (idle && !doc.sealed && line != null) {
-            if (page == Page.MAINLINE || page == Page.SERVICE && !sheet.isStation()) {
+            if (page == Page.MAINLINE || intervalForm()) {
                 option("单线", 32, singleTrack, () -> singleTrack = true);
                 option("复线", 32, !singleTrack, () -> singleTrack = false);
                 if (page == Page.MAINLINE) {
@@ -432,6 +433,7 @@ final class SurveyWorkspaceLayout extends Editor {
     }
 
     private void page(Page next) {
+        if (next != page) mapView.cancelMarking();
         if (page == Page.MAINLINE && next != page) {
             stroke = null;
             replacing = null;
@@ -463,6 +465,7 @@ final class SurveyWorkspaceLayout extends Editor {
     }
 
     private void load(SurveyEditorView incoming) {
+        mapView.cancelMarking();
         var previous = view;
         if (stroke != null && previous != null && previous.revision() != incoming.revision()) {
             stroke = null;
@@ -521,10 +524,8 @@ final class SurveyWorkspaceLayout extends Editor {
                             .findFirst()
                             .orElse(null);
         if (line == null || doc.lines.stream().noneMatch(l -> l.id().equals(line)))
-            line =
-                    doc.selection.line != null
-                            ? doc.selection.line
-                            : doc.lines.isEmpty() ? null : doc.lines.getFirst().id();
+            selectLine(doc.selection.line != null ? doc.selection.line
+                    : doc.lines.isEmpty() ? null : doc.lines.getFirst().id());
         if (view.current() != null && view.current().service() != null)
             line = view.current().service().line();
         if (page == Page.SIGNAL && gate == null) {
@@ -558,7 +559,7 @@ final class SurveyWorkspaceLayout extends Editor {
                         || !Objects.equals(doc.stationCode, previous.sheet().stationCode)
                         || !Objects.equals(doc.station, previous.sheet().station))) page(Page.PLAN);
         if (previous != null && previous.sheet().lines.size() < doc.lines.size()) {
-            line = doc.selection.line;
+            selectLine(doc.selection.line);
             page(Page.PLAN);
         }
         if (page == Page.PLAN && view.current() == null) selected = line;
@@ -606,22 +607,13 @@ final class SurveyWorkspaceLayout extends Editor {
                 .orElse("股道");
     }
 
-    private String end(Point p) {
-        if (p == null) return "待选";
-        return doc.map.gates.stream()
-                .filter(g -> PaperNetwork.matches(g.point(), p))
-                .map(Gate::number)
-                .findFirst()
-                .orElse("管界");
-    }
-
     private String end(SurveyDocument.Waypoint mark) {
-        return mark == null ? "待选" : mark.pending || mark.point == null ? "待核对" : end(mark.point);
+        return mark == null ? "待选" : mark.pending || mark.point == null ? "待核对" : sheet.endpointName(mark.point);
     }
 
     private String routeEnd(SurveyDocument.Route route, boolean first) {
         if (route.automatic() && route.section != null)
-            return route.section.pending() ? "待核对" : end(first ? route.section.start() : route.section.end());
+            return route.section.pending() ? "待核对" : sheet.endpointName(first ? route.section.start() : route.section.end());
         return end(first ? route.start() : route.end());
     }
 
@@ -637,6 +629,16 @@ final class SurveyWorkspaceLayout extends Editor {
         return point == null
                 ? List.of()
                 : doc.routes.stream().filter(r -> !offsets(r.path(), point).isEmpty()).toList();
+    }
+
+    private void selectLine(UUID id) {
+        line = id;
+        pass = 0;
+        if (id != null && !sheet.isStation()) {
+            var service = view.intervalService(id);
+            singleTrack = service.singleTrack();
+            pass = service.pass();
+        }
     }
 
     private void openRoute(SurveyDocument.Route r) {
@@ -717,10 +719,9 @@ final class SurveyWorkspaceLayout extends Editor {
             return;
         }
         if (item.target() instanceof SurveyDocument.Line value) {
-            line = value.id();
+            selectLine(value.id());
             point = null;
             focus = null;
-            pass = 0;
             page(Page.PLAN);
         } else if (item.target() instanceof SurveyDocument.Route route) {
             openRoute(route);
@@ -853,8 +854,7 @@ final class SurveyWorkspaceLayout extends Editor {
                 var draft = r.draft;
                 var activePoint = draft.start != null ? draft.start : draft.end;
                 routeRow(r.id, r.service,
-                        end(draft.start == null ? null : draft.start.point), "区间",
-                        end(draft.end == null ? null : draft.end.point),
+                        end(draft.start), "区间", end(draft.end),
                         draft.preview.isEmpty() ? "待接线" : "预览 " + Math.round(length(draft.preview)) + " 格",
                         busy() || activePoint == null || activePoint.point == null ? null : () -> {
                             focus = r.id;
@@ -1020,10 +1020,36 @@ final class SurveyWorkspaceLayout extends Editor {
         if (replacing == null && stroke == null)
             pair("− 经过次数", pass > 0 ? () -> pass-- : null, "第 " + (pass + 1) + " 次 ＋", () -> pass++);
         if (stroke == null) return;
-        note("起端   " + end(stroke.start), TEXT);
-        if (stroke.target() != null || stroke.complete()) note("终端   " + end(stroke.target() == null ? stroke.tip() : stroke.target()), TEXT);
+        note("起端   " + sheet.endpointName(stroke.start), TEXT);
+        if (stroke.target() != null || stroke.complete())
+            note("终端   " + sheet.endpointName(stroke.target() == null ? stroke.tip() : stroke.target()), TEXT);
         else note(stroke.blocked() ? "未到进站机，请撤销重选" : "拖向岔后钢轨", GOLD);
         note(Math.round(length(stroke.path())) + " 格", MAIN);
+    }
+
+    boolean startCentres(double x, double y) {
+        if (canvas == null || previewOld || page != Page.CENTRE || doc.sealed || busy() || !sheet.isStation())
+            return false;
+        var hits = canvas.hitsAt(x, y);
+        if (hits.size() == 1 && canvas.near(hits.getFirst(), x, y, 1.5))
+            canvas.centreLine = SurveyCentreLine.across(doc.map, hits.getFirst(), 0);
+        return true;
+    }
+
+    void dragCentres(double x, double y, double toX, double toY) {
+        canvas.centreLine = SurveyCentreLine.extend(doc.map, canvas.centreLine,
+                canvas.plan(x, y), canvas.plan(toX, toY));
+    }
+
+    void finishCentres() {
+        var line = canvas.centreLine;
+        cancelCentres();
+        if (line == null) return;
+        send("centres" + location(line.first()) + "\t" + line.span() + "\t" + field.getValue());
+    }
+
+    void cancelCentres() {
+        canvas.centreLine = null;
     }
 
     boolean startLine(double x, double y) {
@@ -1121,6 +1147,11 @@ final class SurveyWorkspaceLayout extends Editor {
                 + "\t" + (replacing == null ? "" : replacing) + "\t" + stroke.choices());
     }
 
+    // Automatic intervals have no adopted path. The server resolves the visit at the picked rail.
+    private boolean intervalForm() {
+        return !sheet.isStation() && (page == Page.SERVICE || page == Page.MILEAGE && visits().isEmpty());
+    }
+
     private void service() {
         if (line == null) {
             action("登记线路卡", true, () -> page(Page.LINES));
@@ -1142,7 +1173,6 @@ final class SurveyWorkspaceLayout extends Editor {
         if (routes.isEmpty()) {
             if (point == null) return;
             note("未命中已采用的正线", GOLD);
-            if (!sheet.isStation()) action("区间里程与径路", true, () -> page(Page.SERVICE));
             return;
         }
         chosen = Math.min(chosen, routes.size() - 1);
@@ -1190,6 +1220,10 @@ final class SurveyWorkspaceLayout extends Editor {
         chosen = Math.max(0, visits().indexOf(r));
         focus = r.id;
         line = r.service.line();
+        if (r.automatic()) {
+            singleTrack = r.service.singleTrack();
+            pass = r.service.pass();
+        }
         canvas.reveal(p);
     }
 
@@ -1292,9 +1326,8 @@ final class SurveyWorkspaceLayout extends Editor {
                             l.name(),
                             l.id().equals(line),
                             () -> {
-                                line = l.id();
+                                selectLine(l.id());
                                 select(SurveyDirectory.Group.LINES, line);
-                                pass = 0;
                                 focus = null;
                                 if (sheet.isStation()) drawLine(null);
                                 else page(Page.SERVICE);
@@ -1429,7 +1462,10 @@ final class SurveyWorkspaceLayout extends Editor {
                             action("删除站中心", false, () -> send("removeCentre\t" + c.id));
                 }
             }
-            case MILEAGE, PAIR -> mileage();
+            case MILEAGE, PAIR -> {
+                if (intervalForm()) service();
+                else mileage();
+            }
             case AREAS -> {
                 note("工作图自动采集范围内的设备", MAIN);
                 note("独立测绘起点 " + (1 + doc.extensions.size()) + " 处", TEXT);
@@ -1516,6 +1552,13 @@ final class SurveyWorkspaceLayout extends Editor {
                         || page == Page.TRACK || page == Page.MAINLINE
                         || page == Page.SERVICE && !sheet.isStation()) pick(gate.point());
                 else showGate(gate);
+                return;
+            }
+        }
+        if (view.current() == null && (page == Page.CENTRE || page == Page.PLAN || page == Page.POINT)) {
+            var centre = canvas.centreAt(doc, x, y);
+            if (centre != null) {
+                pick(centre);
                 return;
             }
         }

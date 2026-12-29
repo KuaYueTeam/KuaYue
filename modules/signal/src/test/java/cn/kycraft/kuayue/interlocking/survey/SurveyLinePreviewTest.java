@@ -116,7 +116,46 @@ class SurveyLinePreviewTest {
     }
 
     @Test
-    void sheetSectionCanPrecedeRegistrationAndEndsWithoutCuttingTheStock() {
+    void parallelRailsRequireSeparateCentrePicksEvenAtTheSameCrossSection() {
+        var a = rail("I", 0, 100, "a", "b", 0, 100);
+        var b = new Rail("II", "c", "d", 0, 100, List.of(new Vec3(0, 0, 5), new Vec3(100, 0, 5)));
+        var d = document(UUID.randomUUID());
+        d.station = UUID.randomUUID();
+        d.selection.line = d.lines.getFirst().id();
+        d.map = new SurveyRails(List.of(a, b), List.of(
+                gate(a, 0, true, SignalKind.ENTRY), gate(a, 100, false, SignalKind.ENTRY),
+                gate(b, 0, true, SignalKind.ENTRY), gate(b, 100, false, SignalKind.ENTRY)), Set.of());
+        var sheet = new StationSheet(d);
+        sheet.annotate(StationSheet.Mark.CENTRE, a.point(50), "一场", Vec3.ZERO, false);
+        assertEquals("一场", sheet.endpointName(a.point(50)));
+        assertEquals("待核对", sheet.endpointName(b.point(50)));
+        assertTrue(sheet.endpoint(a.point(50)));
+        assertFalse(sheet.endpoint(b.point(50)));
+        assertThrows(IllegalArgumentException.class, () -> new SurveyLinePreview(sheet, b.point(50)));
+        var stroke = new SurveyLinePreview(sheet, b.point(0));
+        assertThrows(IllegalArgumentException.class, () -> stroke.finish(b.point(50)));
+        assertTrue(sheet.document.centresOn(List.of(new Leg("II", 100, 0))).isEmpty());
+        assertTrue(sheet.document.centresOn(List.of(new Leg("I", 51, 100))).isEmpty());
+        assertEquals(1, sheet.document.centresOn(List.of(new Leg("I", 100, 50))).size());
+
+        sheet.annotate(StationSheet.Mark.CENTRE, b.point(50), "", Vec3.ZERO, false);
+        stroke.finish(b.point(50));
+        stroke.adopt(sheet.selectedService(), null);
+        var saved = new StationSheet(SurveyDocumentCodec.decode(SurveyDocumentCodec.encode(sheet.document)));
+        saved.revalidate(d.map);
+        assertEquals(2, saved.document.centres().size());
+        assertEquals("一场", saved.endpointName(a.point(50)));
+        assertEquals("站中心", saved.endpointName(b.point(50)));
+        var route = SurveySnapshots.area(saved.document).routes().getFirst();
+        assertEquals(1, route.centres().size());
+        assertEquals(b.point(50), route.centres().getFirst().point());
+        saved.centreAt(b.point(50)).orElseThrow().pending = true;
+        assertFalse(saved.endpoint(b.point(50)));
+        assertTrue(saved.document.centresOn(route.path()).isEmpty());
+    }
+
+    @Test
+    void centreCanPrecedeRegistrationAndEndsWithoutCuttingTheStock() {
         var sheet = junction();
         var map = sheet.map();
         var mid = map.pointAt("stock", 45);
@@ -183,6 +222,7 @@ class SurveyLinePreviewTest {
         var cut = d.map.pointAt("stock", 55);
         d.map = new SurveyRails(d.map.rails, d.map.gates, List.of(), d.map.turns, Map.of(), List.of(cut));
         var sheet = new StationSheet(d);
+        assertEquals("管界", sheet.endpointName(cut));
         assertThrows(IllegalArgumentException.class, () -> new SurveyLinePreview(sheet, cut));
         var stroke = new SurveyLinePreview(sheet, d.map.pointAt("in", 0));
         assertThrows(IllegalArgumentException.class, () -> stroke.finish(cut));

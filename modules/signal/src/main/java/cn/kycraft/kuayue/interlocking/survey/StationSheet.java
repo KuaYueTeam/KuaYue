@@ -572,16 +572,31 @@ public final class StationSheet {
         return result;
     }
 
-    boolean onSection(Located centre, Point point) {
-        if (centre.pending || centre.point == null || point == null) return false;
-        if (PaperNetwork.matches(centre.point, point)) return true;
-        var rail = map().rail(point);
-        return rail != null && map().crossings(centre.point, List.of(new Leg(rail.edge(), rail.lo(), rail.hi())))
-                .stream().anyMatch(p -> PaperNetwork.matches(p, point));
+    int markCentres(Point first, double span, String name) {
+        if (!isStation()) throw new IllegalArgumentException("请在车站图上标记站中心");
+        int added = 0;
+        for (var p : SurveyCentreLine.across(map(), first, span).points()) {
+            if (centreAt(p).isPresent()) continue;
+            annotate(Mark.CENTRE, p, name, Vec3.ZERO, false);
+            added++;
+        }
+        return added;
+    }
+
+    Optional<Located> centreAt(Point point) {
+        return document.centres.stream().filter(c -> !c.pending && samePoint(c, point)).findFirst();
     }
 
     boolean endpoint(Point p) {
-        return p != null && (map().entryAt(p) || document.centres.stream().anyMatch(c -> onSection(c, p)));
+        return p != null && (map().entryAt(p) || centreAt(p).isPresent());
+    }
+
+    String endpointName(Point p) {
+        if (p == null) return "待选";
+        for (var gate : map().gates)
+            if (gate.boundary() && PaperNetwork.matches(gate.point(), p)) return gate.number();
+        return centreAt(p).map(c -> c.name.isBlank() ? "站中心" : c.name)
+                .orElse(map().boundaryAt(p) ? "管界" : "待核对");
     }
 
     private boolean entryEndpoint(SurveyRails snap, Waypoint pin) {

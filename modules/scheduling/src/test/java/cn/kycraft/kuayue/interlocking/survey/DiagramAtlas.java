@@ -59,6 +59,16 @@ public class DiagramAtlas {
         return scan(false, false);
     }
 
+    /** The up rail at the second station has its own measured centre or no mark at all. */
+    public static byte[] upCentre(Double shift) throws java.io.IOException {
+        var pages = SurveyScan.read(scan());
+        var station = pages.get(1);
+        var centre = station.centres.stream().filter(c -> c.point.edge().equals("u")).findFirst().orElseThrow();
+        if (shift == null) station.centres.remove(centre);
+        else centre.point = station.map.pointAt("u", centre.point.at() + shift);
+        return SurveyDocumentCodec.encodeScan(pages, new SurveyDocument());
+    }
+
     public static byte[] scan(boolean gap, boolean includeInterval) throws java.io.IOException {
         return scan(gap, includeInterval, Layout.DOUBLE);
     }
@@ -142,7 +152,7 @@ public class DiagramAtlas {
                 r.adopted.path = List.of(new Leg(edge, from, to));
                 r.adopted.start = new Waypoint(rail.point(from));
                 r.adopted.end = new Waypoint(rail.point(to));
-                if (d.centres.isEmpty()) d.centres.add(new Located(rail.point(mid)));
+                if (!second || otherRail) d.centres.add(new Located(rail.point(mid)));
                 var stock = second && !otherRail ? d.stocks.getFirst() : new Stock();
                 stock.name = otherRail ? "Ⅱ" : "Ⅰ";
                 stock.path = List.of(new Leg(edge, mid - 200, mid + 200));

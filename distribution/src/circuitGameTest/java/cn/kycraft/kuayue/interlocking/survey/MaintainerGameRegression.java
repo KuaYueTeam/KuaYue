@@ -32,6 +32,48 @@ import java.util.*;
 public class MaintainerGameRegression {
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe")
+    public static void heldFileCentreStrokePersistsIndependentRailMarks(GameTestHelper h) throws Exception {
+        var player = new FakePlayer(h.getLevel(), new GameProfile(UUID.randomUUID(), "survey-centre"));
+        var item = new ItemStack(SignalModule.STATION_PLAN.getEntry());
+        var sheet = new StationSheet();
+        sheet.id();
+        var rails = new ArrayList<Rail>();
+        for (int z : List.of(0, 5, 10)) {
+            rails.add(new Rail("rail" + z, "a" + z, "b" + z, 0, 20,
+                    List.of(new Vec3(0, 64, z), new Vec3(20, 64, z))));
+        }
+        sheet.document.map = new SurveyRails(rails, List.of(), Set.of());
+        sheet.station("星河", "XH");
+        sheet.save(item);
+        player.setItemInHand(InteractionHand.MAIN_HAND, item);
+        var session = StockSurvey.get(player);
+        session.openEditor(null);
+        var revision = PaperArchive.get(item).revision;
+        SurveyEditorActions.handle(player, session, "centres\t0\t7\t6\t正场", revision);
+        var saved = StationSheet.of(item);
+        h.assertTrue(saved.document.centres.size() == 2 && saved.centreAt(rails.getLast().point(7)).isEmpty(),
+                "one gesture marks only the two crossed rails");
+        var first = saved.centreAt(rails.getFirst().point(7)).orElseThrow();
+        var other = saved.centreAt(rails.get(1).point(7)).orElseThrow();
+        h.assertTrue(!first.id.equals(other.id), "each centre has an independent identity");
+        SurveyEditorActions.handle(player, session, "centres\t0\t7\t11\t过期", revision);
+        h.assertTrue(StationSheet.of(item).document.centres.size() == 2, "a stale gesture cannot extend the stroke");
+        var scanner = new SurveyScan();
+        var scan = scanner.scan(item);
+        SurveyEditorActions.handle(player, session, "removeCentre\t" + first.id, PaperArchive.get(item).revision);
+        var remaining = StationSheet.of(item).document.centres;
+        h.assertTrue(remaining.size() == 1 && remaining.getFirst().id.equals(other.id),
+                "removing one centre leaves the other rail intact");
+        var printed = StationSheet.of(scanner.print(scan, new ItemStack(Items.PAPER)));
+        h.assertTrue(printed.document.centres.size() == 2 && printed.document.centres.stream()
+                        .allMatch(c -> c.name.equals("正场") && c.point.at() == 7),
+                "printed snapshot retains independent measured positions and labels");
+        session.closeEditor();
+        h.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe")
     public static void surveySealScanAndRevise(GameTestHelper h) throws Exception {
         var player = new FakePlayer(h.getLevel(), new GameProfile(UUID.randomUUID(), "survey-desk"));
         var work = new ItemStack(SignalModule.STATION_PLAN.getEntry());

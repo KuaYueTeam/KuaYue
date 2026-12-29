@@ -57,11 +57,10 @@ public class RailGameTests {
             event.register(SignalInsulatorCoexistenceGameTest.class);
             event.register(cn.kycraft.kuayue.driving.MultiHostCarriageGameTest.class);
             try {
-                event.register(
-                        cn.kycraft.kuayue.interlocking.survey.MaintainerGameRegression.class
-                                .getDeclaredMethod(
-                                        "heldFileDraftPausesAndLogoutDiscardsOnlyTheDraft",
-                                        net.minecraft.gametest.framework.GameTestHelper.class));
+                for (String method : java.util.List.of("heldFileDraftPausesAndLogoutDiscardsOnlyTheDraft",
+                        "heldFileCentreStrokePersistsIndependentRailMarks"))
+                    event.register(cn.kycraft.kuayue.interlocking.survey.MaintainerGameRegression.class
+                            .getDeclaredMethod(method, net.minecraft.gametest.framework.GameTestHelper.class));
             } catch (NoSuchMethodException e) {
                 throw new IllegalStateException("Missing survey lifecycle GameTest", e);
             }

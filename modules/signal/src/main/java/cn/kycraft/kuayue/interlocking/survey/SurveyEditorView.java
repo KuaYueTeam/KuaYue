@@ -31,6 +31,14 @@ record SurveyEditorView(
             boolean complete,
             boolean directed) {}
 
+    RouteService intervalService(UUID line) {
+        var selection = sheet.selection;
+        if (line.equals(selection.line)) return new RouteService(line, selection.singleTrack, selection.pass);
+        var services = sheet.routes.stream().map(r -> r.service).filter(s -> line.equals(s.line()))
+                .distinct().limit(2).toList();
+        return services.size() == 1 ? services.getFirst() : new RouteService(line, false, 0);
+    }
+
     Row current() {
         return rows.stream().filter(r -> r.id.equals(active)).findFirst().orElse(null);
     }

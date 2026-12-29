@@ -18,7 +18,7 @@ final class SurveyMapView extends UIElement {
     private final List<Tool> tools = new ArrayList<>();
     private Tool selected;
     private final SurveyWorkspaceLayout workspace;
-    private boolean pressed, dragged, drawing;
+    private boolean pressed, dragged, drawing, marking;
     private float startX, startY, lastX, lastY;
 
     SurveyMapView(SurveyWorkspaceLayout workspace) {
@@ -37,14 +37,16 @@ final class SurveyMapView extends UIElement {
             dragged = false;
             startX = lastX = x(e);
             startY = lastY = y(e);
-            drawing = workspace.startLine(startX, startY);
+            marking = e.isCtrlDown() && workspace.startCentres(startX, startY);
+            drawing = !marking && workspace.startLine(startX, startY);
         });
         addEventListener(UIEvents.MOUSE_MOVE, e -> {
             if (!pressed) return;
             float x = x(e), y = y(e);
             if (!dragged && Math.hypot(x - startX, y - startY) < 2) return;
             dragged = true;
-            if (!drawing) workspace.pan(x - lastX, y - lastY);
+            if (marking) workspace.dragCentres(lastX, lastY, x, y);
+            else if (!drawing) workspace.pan(x - lastX, y - lastY);
             else if (toolAt(x, y) == null && toolAt(lastX, lastY) == null)
                 workspace.dragLine(lastX, lastY, x, y);
             lastX = x;
@@ -53,17 +55,33 @@ final class SurveyMapView extends UIElement {
         addEventListener(UIEvents.MOUSE_UP, e -> {
             if (e.button != 0 || !pressed) return;
             pressed = false;
+            if (marking) {
+                marking = false;
+                if (dragged && toolAt(x(e), y(e)) == null) {
+                    workspace.dragCentres(lastX, lastY, x(e), y(e));
+                    workspace.finishCentres();
+                    return;
+                }
+                workspace.cancelCentres();
+            }
             if (toolAt(x(e), y(e)) != null) return;
             if (drawing) workspace.endLine(x(e), y(e), dragged);
             else if (!dragged) workspace.selectAt(x(e), y(e));
         });
         addEventListener(UIEvents.MOUSE_LEAVE, e -> {
             pressed = false;
+            cancelMarking();
         });
         addEventListener(UIEvents.MOUSE_WHEEL, e -> {
-            if (toolAt(x(e), y(e)) == null) workspace.zoom(e.deltaY, x(e), y(e));
+            if (!marking && toolAt(x(e), y(e)) == null) workspace.zoom(e.deltaY, x(e), y(e));
             e.stopPropagation();
         });
+    }
+
+    void cancelMarking() {
+        if (!marking) return;
+        pressed = marking = false;
+        workspace.cancelCentres();
     }
 
     void clearTools() {

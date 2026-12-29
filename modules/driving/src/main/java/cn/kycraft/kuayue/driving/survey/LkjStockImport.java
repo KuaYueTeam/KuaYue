@@ -65,8 +65,9 @@ final class LkjStockImport {
                         var stockOption = new ImportOption(option.id(), option.lineId(), option.lineName(), option.direction(),
                                 option.startStationId(), option.startStationName(), option.endStationId(), option.endStationName(),
                                 option.pathName() + " · " + doc.name() + " " + stock.name() + "道", option.length());
+                        // The alternative has its own measured centres. The distance difference
+                        // between exit signals belongs to the track record only.
                         actual = LkjSurveyImport.compose(new Candidate(stockOption, parts), journeyId, number, alternativeId);
-                        actual = stockCentres(doc, main, actual, doc.stationId(), entry, exit, correction);
                         adoption.record(actual.id(), chosen, parts);
                         paths.add(actual);
                     }
@@ -117,30 +118,6 @@ final class LkjStockImport {
             result.add(copy(route, route.id().equals(main.id()) ? tracks : List.of(), connections));
         }
         return List.copyOf(result);
-    }
-
-    /** Reconstruct the stock's station centre using the agreed same-entry correction distance. */
-    private static LkjData.Route stockCentres(RailwaySnapshot.Area doc, LkjData.Route main, LkjData.Route stock,
-            UUID station, Gate entry, Gate exit, Double correction) {
-        if (entry == null || exit == null || correction == null) return stock;
-        UUID entryId = id(doc, entry), exitId = id(doc, exit);
-        var mainEntry = main.signals().stream().filter(s -> s.id().equals(entryId)).findFirst().orElse(null);
-        var stockEntry = stock.signals().stream().filter(s -> s.id().equals(entryId)).findFirst().orElse(null);
-        var stockExit = stock.signals().stream().filter(s -> s.id().equals(exitId)).findFirst().orElse(null);
-        if (mainEntry == null || stockEntry == null || stockExit == null) return stock;
-        var centres = new ArrayList<>(stock.stations().stream()
-                .filter(s -> !s.stationId().equals(station)).toList());
-        for (var centre : main.stations()) {
-            if (!centre.stationId().equals(station)) continue;
-            double at = stockEntry.at() + (centre.at() - mainEntry.at()) + correction;
-            centres.add(new StationPoint(station, at, stockExit.at(), stockExit.id()));
-        }
-        centres.sort(Comparator.comparingDouble(StationPoint::at));
-        return new LkjData.Route(stock.id(), stock.number(), stock.name(), stock.length(), stock.direction(),
-                stock.startStationId(), stock.endStationId(), stock.mileage(), stock.grades(), stock.limits(),
-                stock.signals(), centres, stock.boundaries(), stock.neutralSections(), stock.curves(),
-                stock.facilities(), stock.corrections(), stock.connections(), stock.journeyId(),
-                stock.lineDirection(), stock.lineId(), stock.lineName(), stock.tracks(), stock.combinations());
     }
 
     private static List<Leg> stockPath(Part part, RailwaySnapshot.Stock stock) {

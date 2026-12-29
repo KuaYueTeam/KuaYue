@@ -37,7 +37,7 @@ public class LkjSurveyImportTest {
                 double from = up ? rail.hi() : rail.lo(), to = up ? rail.lo() : rail.hi();
                 r.adopted = new RoutePlan(); r.adopted.path = List.of(new Leg(rail.edge(), from, to));
                 r.adopted.start = new Waypoint(rail.point(from)); r.adopted.end = new Waypoint(rail.point(to));
-                if (d.centres.isEmpty()) d.centres.add(new Located(rail.point(rail.lo() + 25)));
+                d.centres.add(new Located(rail.point(rail.lo() + (rail.hi() - rail.lo()) / 4)));
                 if (station == (up ? count - 1 : 0)) {
                     var mark = new MileageMark(); mark.point = rail.point(from); mark.millimetres = up ? 20_000_000 : 10_000_000;
                     r.mileage.add(mark);
@@ -93,6 +93,20 @@ public class LkjSurveyImportTest {
         assertNotNull(down.stations().getFirst().alignmentSignalId());
         assertTrue(down.signals().stream().filter(s -> s.kind() == LkjData.SignalKind.BLOCK).allMatch(s -> s.stationId() == null));
         assertEquals(p, LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(p)));
+    }
+
+    @Test
+    void unmarkedUpRailDoesNotAcquireTheDownRailStationCentre() {
+        var docs = papers();
+        docs.getFirst().centres.removeIf(c -> c.point.edge().equals("up"));
+        var project = append(LkjData.Project.empty("工程"), docs);
+        var journey = project.journeys().getFirst();
+        var up = project.route(journey.upRouteId()).orElseThrow();
+        var down = project.route(journey.downRouteId()).orElseThrow();
+        assertEquals(1, up.stations().size());
+        assertEquals(112.5, up.stations().getFirst().at());
+        assertEquals(2, down.stations().size());
+        assertEquals(25, down.stations().getFirst().at());
     }
 
     @Test

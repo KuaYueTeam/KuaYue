@@ -136,11 +136,19 @@ final class SurveyEditorActions {
                     var pt = point(sheet, a);
                     result = sheet.annotate(Mark.CENTRE, pt, a[3], sheet.map().tangent(pt), false);
                 }
+                case "centres" -> {
+                    int added = sheet.markCentres(point(sheet, a), Double.parseDouble(a[3]), a[4]);
+                    if (added == 0) {
+                        session.report("所选位置已有站中心");
+                        return;
+                    }
+                    result = "已标记 " + added + " 处站中心";
+                }
                 case "removeCentre" -> {
                     var id = UUID.fromString(a[1]);
                     var centre = doc.centres.stream().filter(c -> c.id.equals(id)).findFirst().orElseThrow();
-                    var used = doc.routes.stream().anyMatch(r ->
-                            sheet.onSection(centre, r.startPoint()) || sheet.onSection(centre, r.endPoint()));
+                    var used = !centre.pending && doc.routes.stream().anyMatch(r ->
+                            PaperNetwork.matches(centre, r.startPoint()) || PaperNetwork.matches(centre, r.endPoint()));
                     if (used) throw new IllegalArgumentException("请先调整以此站中心为端点的正线");
                     doc.centres.remove(centre);
                     result = "已删除站中心";

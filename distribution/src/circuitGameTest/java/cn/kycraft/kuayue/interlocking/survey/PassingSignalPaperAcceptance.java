@@ -2,6 +2,8 @@ package cn.kycraft.kuayue.interlocking.survey;
 
 
 import cn.kycraft.kuayue.driving.data.LkjData;
+import cn.kycraft.kuayue.driving.data.LkjProjectEdits;
+import cn.kycraft.kuayue.driving.data.LkjRecordSchema;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 
 import net.minecraft.core.BlockPos;
@@ -146,27 +148,41 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         forwardId = forward;
         reverseId = reverse;
         sheet = survey("通过信号验收站", "PS", 20, 0);
-        // Exercise the current visual tool flow: stock -> name -> mainline context -> ends ->
-        // Finish.
         toolClick(sheet, StationSheet.Mode.TRACK, rail.apply(50, 0), false);
         var tools = StockSurvey.get(player);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         tools.answer(player, "answer", "Ⅰ股", tools.dialogToken());
         check(StationSheet.of(sheet).document.stocks.size() == 1, "当前工具完成股道登记");
         toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(50, 0), false);
-        check(tools.editor && tools.target != null, "现场选股道后在同一张图中选择行别");
+        check(tools.editor && tools.target != null, "现场选股道后打开同一张工作图");
         var data = PaperArchive.get(sheet);
         var point = SurveyTarget.of(data.sheet.map, tools.target);
+        var entries = data.sheet.map.gates.stream().filter(SurveyRails.Gate::entry)
+                .map(SurveyRails.Gate::point)
+                .sorted(java.util.Comparator.comparingDouble(p -> p.xyz().x)).toList();
+        check(entries.size() == 2, "实测两端进站信号机");
+        var west = SurveyTarget.of(data.sheet.map, entries.getFirst());
+        var east = SurveyTarget.of(data.sheet.map, entries.getLast());
         SurveyEditorActions.handle(player, tools,
-                "row\t" + point.rail() + "\t" + point.metres() + "\t" + data.sheet.selection.line + "\tdown\t0",
-                data.revision);
-        check(tools.draft != null && tools.draft.mainline, "图上选定下行股道");
+                "centre\t" + point.rail() + "\t" + point.metres() + "\t正场", data.revision);
+        check(StationSheet.of(sheet).document.centres.size() == 1, "在Ⅰ股单独标站中心");
+        SurveyEditorActions.handle(player, tools,
+                "mainline\t" + west.rail() + "\t" + west.metres() + "\t" + data.sheet.selection.line
+                        + "\tsingle\t0\t" + east.rail() + "\t" + east.metres() + "\t\t",
+                PaperArchive.get(sheet).revision);
+        var routes = StationSheet.of(sheet).document.routes;
+        check(routes.size() == 1, "单线只画一条正线");
+        var id = routes.getFirst().id();
+        SurveyEditorActions.handle(player, tools,
+                "mark\t" + west.rail() + "\t" + west.metres() + "\t" + id + "\tMILEAGE\tK0+000",
+                PaperArchive.get(sheet).revision);
+        SurveyEditorActions.handle(player, tools,
+                "mark\t" + east.rail() + "\t" + east.metres() + "\t" + id + "\tMILEAGE\tK0+090",
+                PaperArchive.get(sheet).revision);
         tools.closeEditor();
-        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(10, 0), false);
-        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(90, 0), false);
-        tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
-        check(!StationSheet.pathOf(StationSheet.of(sheet).visit(false)).isEmpty(), "当前工具保存完整正线");
         var saved = PaperArchive.read(test.getLevel(), PaperArchive.id(sheet)).orElseThrow();
+        check(saved.routes().size() == 1 && saved.centresOn(saved.routes().getFirst().path()).size() == 1,
+                "两端进站信号机间的正线经过实标站中心");
         check(
                 saved.map().gates.stream()
                                 .filter(g -> g.kind() == SurveyRails.SignalKind.BLOCK)
@@ -230,32 +246,32 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
                         && combined.configuration()
                                 .equals(SignalConfiguration.Preset.EXIT_SHUNT.configuration()),
                 "出站兼调车仍属出站，改回普通出站后存档图纸保留月白灯");
+        var source = restored.routes().getFirst().id();
+        var down = RouteMileage.derivedId(source, 1);
+        var up = RouteMileage.derivedId(source, -1);
         var project =
                 cn.kycraft.kuayue.driving.survey.SurveyImportGameTestAccess.extract(
                         LkjData.Project.empty("通过信号快照提取"),
-                        List.of(restored),
-                        restored.routes().stream()
-                                .map(SurveyDocument.Route::id)
-                                .collect(java.util.stream.Collectors.toSet()));
-        check(project.routes().size() == 1, "明确采用的实测径路离线提取（不是完整交路导入验收）");
-        var route = project.routes().getFirst();
+                        List.of(restored), java.util.Set.of(down, up));
+        check(project.routes().size() == 2, "单线测绘快照按公里标生成上、下行两条径路");
+        var route = project.route(down).orElseThrow();
         check(
                 route.signals().stream()
                                 .filter(
                                         s ->
-                                                s.id().equals(exitId)
+                                                s.equipment().equals(exitId)
                                                         && s.kind() == LkjData.SignalKind.EXIT)
                                 .count()
                         == 1,
                 "出站兼调车在 LKJ 径路中保留为一架出站信号机");
         var a =
                 route.signals().stream()
-                        .filter(s -> s.id().equals(forwardId))
+                        .filter(s -> s.equipment().equals(forwardId))
                         .findFirst()
                         .orElseThrow();
         var b =
                 route.signals().stream()
-                        .filter(s -> s.id().equals(reverseId))
+                        .filter(s -> s.equipment().equals(reverseId))
                         .findFirst()
                         .orElseThrow();
         check(
@@ -271,6 +287,21 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
                 route.signals().stream().filter(s -> s.kind() == LkjData.SignalKind.BLOCK).count()
                         == 2,
                 "导入无重复通过信号");
+        var opposite = project.route(up).orElseThrow().signals().stream()
+                .filter(s -> s.equipment().equals(forwardId)).findFirst().orElseThrow();
+        check(opposite.direction() == LkjData.Direction.REVERSE && Math.abs(opposite.at() - 55) < .001,
+                "同一通过信号机在上行径路中反向经过");
+        var kind = LkjProjectEdits.Kind.SIGNAL;
+        var row = LkjProjectEdits.rows(project, down).stream()
+                .filter(r -> r.kind() == kind && r.index() == route.signals().indexOf(a)).findFirst().orElseThrow();
+        var fields = LkjRecordSchema.displayFields(kind, row.values());
+        fields.put("automatic", "true");
+        var edited = LkjProjectEdits.edit(project, down, kind, row.index(), fields);
+        var corrections = edited.route(down).orElseThrow().corrections();
+        check(corrections.size() == 1 && corrections.getFirst().automatic()
+                        && corrections.getFirst().signalId().equals(a.id())
+                        && edited.route(up).orElseThrow().corrections().isEmpty(),
+                "开启下行 T401 过节校正不改变上行同一架信号机");
         System.out.println(
                 "LKJ PASSING SIGNAL SURVEY PASS: actual blocks -> TEP -> paper actions ->"
                         + " archive/codec -> offline import; T401 +35m forward, T602 +55m reverse");

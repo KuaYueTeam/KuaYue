@@ -37,6 +37,7 @@ final class SurveyCanvas {
     UUID highlight;
     boolean comparing;
     SurveyLinePreview stroke;
+    SurveyCentreLine centreLine;
     private record Arrow(int x, int y, double angle) {}
     private final List<Arrow> arrows = new ArrayList<>();
     private List<List<Leg>> displayedArms = List.of();
@@ -154,6 +155,10 @@ final class SurveyCanvas {
         return (int) Math.round(offsetY + (p.z - cz) * sy);
     }
 
+    Vec3 plan(double x, double y) {
+        return new Vec3(cx + (x - offsetX) / sx, 0, cz + (y - offsetY) / sy);
+    }
+
     Point stockAt(double x, double y) {
         for (var e : stockLabels.entrySet()) {
             var l = e.getKey();
@@ -196,14 +201,22 @@ final class SurveyCanvas {
         for (var gate : map.gates)
             if (gate.entry() && visible(gate.point()) && Math.hypot(x(gate.point().xyz()) - mx, y(gate.point().xyz()) - my) <= 6)
                 hits.put(gate.point().key(), gate.point());
-        for (var rail : map.rails) {
-            var path = List.of(new Leg(rail.edge(), rail.lo(), rail.hi()));
-            for (var c : doc.centresOn(path)) {
-                var p = c.point;
-                if (visible(p) && Math.hypot(x(p.xyz()) - mx, y(p.xyz()) - my) <= 6) hits.put(p.key(), p);
-            }
-        }
+        var centre = centreAt(doc, mx, my);
+        if (centre != null) hits.put(centre.key(), centre);
         return hits.size() == 1 ? hits.values().iterator().next() : null;
+    }
+
+    Point centreAt(SurveyDocument doc, double mx, double my) {
+        Point candidate = null;
+        for (var c : doc.centres) {
+            if (c.pending || !near(c.point, mx, my, 5) || !visible(c.point)) continue;
+            // At low zoom the pick radius can cover the neighbouring track.
+            var rails = hitsAt(mx, my);
+            if (rails.size() != 1 || !rails.getFirst().edge().equals(c.point.edge())) continue;
+            if (candidate != null) return null;
+            candidate = c.point;
+        }
+        return candidate;
     }
 
     List<Point> hitsAt(double x, double y) {
@@ -270,7 +283,7 @@ final class SurveyCanvas {
         pose.popPose();
     }
 
-    boolean near(Point p, double mx, double my, int radius) {
+    boolean near(Point p, double mx, double my, double radius) {
         return p != null && Math.hypot(x(p.xyz()) - mx, y(p.xyz()) - my) <= radius;
     }
 
@@ -646,32 +659,28 @@ final class SurveyCanvas {
                             + (stock.pending
                                     ? " · 待核对"
                                     : dirs.isEmpty() ? "" : " · " + String.join("/", dirs));
+            int anchor = x(pt), row = y(pt);
+            boolean shift = comparing && selected != null && Math.abs(x(selected.xyz()) - anchor) < 25
+                    && Math.abs(y(selected.xyz()) - row) < 9;
+            if (mileage && d.centres.stream().anyMatch(c -> !c.pending && c.point != null && visible(c.point)
+                    && Math.abs(x(c.point.xyz()) - anchor) < 25 && Math.abs(y(c.point.xyz()) - row) < 9))
+                shift = true;
             var tag = label(
-                    x(pt) + (comparing && selected != null && Math.abs(x(selected.xyz()) - x(pt)) < 25
-                            && Math.abs(y(selected.xyz()) - y(pt)) < 9 ? 32 : 0),
-                    y(pt),
+                    shift ? anchor + 32 : anchor,
+                    row,
                     text,
                     stock.pending ? 0xffff936f : chosen ? GOLD : dirs.isEmpty() ? TEXT : MAIN,
                     chosen ? 0xff49391e : dirs.isEmpty() ? 0xff233741 : 0xff153836);
             if (tag != null && !stock.pending) stockLabels.put(tag, stock.point);
         }
         if (mileage) {
-            var used = new HashSet<String>();
             for (var c : d.centres) {
                 if (c.pending || c.point == null || !visible(c.point)) continue;
                 int xx = x(c.point.xyz()), yy = y(c.point.xyz());
-                var tangent = map.tangent(c.point);
-                boolean horizontal = Math.abs(tangent.x) > Math.abs(tangent.z);
-                if (!used.add((horizontal ? "x" + xx : "z" + yy) + "/" + c.name)) continue;
-                if (horizontal) {
-                    for (int y = t + 30; y < b - 16; y += 7)
-                        line(xx, y, xx, y + 3, 1, 0xff75959f);
-                    label(xx, t + 17, c.name, TEXT, 0xff203841);
-                } else {
-                    for (int x = 10; x < w - 10; x += 7)
-                        line(x, yy, x + 3, yy, 1, 0xff75959f);
-                    label(inset + font.width(c.name) / 2 + 8, yy, c.name, TEXT, 0xff203841);
-                }
+                var name = c.name.isBlank() ? "站中心" : c.name;
+                dot(c.point, GOLD, 3);
+                if (label(xx, yy - 13, name, GOLD, 0xff203841) == null)
+                    label(xx, yy + 13, name, GOLD, 0xff203841);
             }
             for (var route : d.routes)
                 if (!route.pending()) {
@@ -703,6 +712,13 @@ final class SurveyCanvas {
         }
         if (comparing && d.base != null && d.base.point != null && !d.base.pending)
             cursor(d.base.point, MAIN);
+        if (centreLine != null) {
+            var first = centreLine.first().xyz();
+            var end = centreLine.end();
+            dash(x(first), y(first), x(end), y(end), 1, GOLD, 0);
+            for (var p : centreLine.points()) dot(p, GOLD, 3);
+            return;
+        }
         if (markPoint && selected != null && view.current() == null) cursor(selected, GOLD);
         if (!hits.isEmpty() && mx < w && my >= t && my < b) {
             var points = hits();

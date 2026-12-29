@@ -315,34 +315,6 @@ public final class SurveyRails {
         return l.edge + (l.to > l.from ? "+" : "-");
     }
 
-    /** A station section is normal to its anchor's horizontal tangent, even on a grade. */
-    List<Point> crossings(Point anchor, List<Leg> path) {
-        if (rail(anchor) == null) return List.of();
-        var normal = tangent(anchor).multiply(1, 0, 1).normalize();
-        var hits = new LinkedHashMap<String, Point>();
-        for (var leg : path) {
-            for (var r : rails) {
-                if (!r.edge.equals(leg.edge)) continue;
-                double lo = Math.max(r.lo, Math.min(leg.from, leg.to));
-                double hi = Math.min(r.hi, Math.max(leg.from, leg.to));
-                if (hi - lo <= EPS) continue;
-                double from = lo;
-                for (int i = 1; i < r.shape.size() && from < hi; i++) {
-                    double to = Math.min(hi, r.lo + (r.hi - r.lo) * i / (r.shape.size() - 1));
-                    if (to <= from) continue;
-                    double a = r.xyz(from).subtract(anchor.xyz).dot(normal);
-                    double b = r.xyz(to).subtract(anchor.xyz).dot(normal);
-                    if (Math.abs(a - b) > EPS && Math.min(a, b) <= EPS && Math.max(a, b) >= -EPS) {
-                        var hit = r.point(from + (to - from) * Math.clamp(a / (a - b), 0, 1));
-                        hits.putIfAbsent(hit.key(), hit);
-                    }
-                    from = to;
-                }
-            }
-        }
-        return List.copyOf(hits.values());
-    }
-
     public Rail rail(Point p) {
         return matchingRails(p).findFirst().orElse(null);
     }

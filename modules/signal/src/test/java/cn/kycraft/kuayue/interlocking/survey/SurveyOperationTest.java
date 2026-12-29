@@ -11,6 +11,30 @@ import java.util.*;
 
 class SurveyOperationTest {
     @Test
+    void mileageToolUsesTheExistingAutomaticIntervalAndRestoresTheSelectedPass() {
+        var doc = papers(false).getLast();
+        var view = new SurveyEditorView(1, 1, doc, List.of(), null, null, "", "", List.of());
+        var line = doc.lines.getFirst().id();
+        var sheet = new StationSheet(doc);
+        var point = sheet.map().pointAt("main", 120);
+        var service = view.intervalService(line);
+        assertEquals(new RouteService(line, true, 0), service);
+        sheet.restoreChoice(service);
+        sheet.selectVisitAt(point);
+        sheet.annotate(StationSheet.Mark.MILEAGE, point, "K10+120", net.minecraft.world.phys.Vec3.ZERO, false);
+        assertEquals(1, sheet.document.routes.size());
+        var route = sheet.document.routes.getFirst();
+        assertTrue(route.automatic());
+        assertEquals(point, route.mileage.getLast().point);
+        assertEquals(10_120_000, route.mileage.getLast().millimetres);
+
+        doc.selection.line = line;
+        doc.selection.singleTrack = true;
+        doc.selection.pass = 2;
+        assertEquals(new RouteService(line, true, 2), view.intervalService(line));
+    }
+
+    @Test
     void repairTargetsBelongToTheSelectedObjectEvenWhenLabelsRepeat() {
         var doc = parallelApproaches();
         var route = new SurveyDocument.Route(new RouteService(doc.selection.line, false, 0));

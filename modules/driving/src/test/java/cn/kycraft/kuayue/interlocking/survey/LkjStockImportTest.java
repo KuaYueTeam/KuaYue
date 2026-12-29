@@ -58,6 +58,7 @@ class LkjStockImportTest {
             r.adopted.start = new Waypoint(approach.point(20));
             r.adopted.end = new Waypoint(tail.point(20));
             d.centres.add(new Located(main.point(50)));
+            d.centres.add(new Located(side.point(sideLength / 2)));
             r.mileage.add(SurveyFixtures.mark(r.startPoint(), 10_000_000L + n * 140_000L));
             r.mileage.add(SurveyFixtures.mark(r.endPoint(), 10_140_000L + n * 140_000L));
             d.routes.add(r);
@@ -270,11 +271,11 @@ class LkjStockImportTest {
         assertEquals(80,r.tracks().stream().filter(t -> !t.mainLine()).findFirst().orElseThrow().correctionDistance());
     }
 
-    @Test void stockCentresUseSameEntryCorrectionInBothDirectionsWithEitherSign() {
+    @Test void stockCentresUseMeasuredPositionsInBothDirectionsRegardlessOfExitDifference() {
         for (double length : List.of(80d, 100d, 180d)) {
             var documents = papers(length);
             var before = documents.stream().map(SurveyDocument::copy).toList();
-            var project = LkjSurveyImportTest.append(LkjData.Project.empty("站中心修正"), documents);
+            var project = LkjSurveyImportTest.append(LkjData.Project.empty("逐股站中心"), documents);
             var journey = project.journeys().getFirst();
             for (var id : List.of(journey.upRouteId(), journey.downRouteId())) {
                 var main = project.route(id).orElseThrow();
@@ -286,13 +287,58 @@ class LkjStockImportTest {
                     var mainEntry = main.signals().stream().filter(s -> s.id().equals(track.entrySignalId())).findFirst().orElseThrow();
                     var sideEntry = side.signals().stream().filter(s -> s.id().equals(track.entrySignalId())).findFirst().orElseThrow();
                     var sideExit = side.signals().stream().filter(s -> s.id().equals(track.exitSignalId())).findFirst().orElseThrow();
-                    assertEquals(sideEntry.at() + mainCentre.at() - mainEntry.at() + length - 100, sideCentre.at(), 1e-9);
+                    assertEquals(10 + 50, mainCentre.at() - mainEntry.at(), 1e-9);
+                    assertEquals(10 + length / 2, sideCentre.at() - sideEntry.at(), 1e-9);
+                    assertEquals(length - 100, track.correctionDistance(), 1e-9);
                     assertEquals(main.stations().size(), side.stations().size());
                     assertEquals(sideExit.at(), sideCentre.alignmentAt());
                     assertEquals(sideExit.id(), sideCentre.alignmentSignalId());
                 }
             }
             assertEquals(before, documents, "do not move surveyed main-line centre points");
+        }
+    }
+
+    @Test void anUnmarkedStockNeverGetsTheAdjacentMainCentre() {
+        var docs = papers(80);
+        var station = docs.getLast();
+        station.centres.removeIf(c -> c.point.edge().equals("s1"));
+        var project = LkjSurveyImportTest.append(LkjData.Project.empty("未标侧线"), docs);
+        var journey = project.journeys().getFirst();
+        for (var id : List.of(journey.upRouteId(), journey.downRouteId())) {
+            var main = project.route(id).orElseThrow();
+            var track = main.tracks().stream().filter(t -> !t.mainLine() && t.stationId().equals(station.station))
+                    .findFirst().orElseThrow();
+            assertEquals(-20, track.correctionDistance());
+            assertEquals(2, main.stations().size());
+            var side = project.route(track.pathRouteId()).orElseThrow();
+            assertEquals(1, side.stations().size());
+            assertEquals(docs.getFirst().station, side.stations().getFirst().stationId());
+        }
+    }
+
+    @Test void resurveyMovesOnlyTheMarkedSideCentreInItsOwnDirection() throws Exception {
+        var docs = papers(80);
+        var initial = LkjSurveyImportTest.append(LkjData.Project.empty("错位"), docs);
+        var station = docs.getLast();
+        var mark = station.centres.stream().filter(c -> c.point.edge().equals("s1")).findFirst().orElseThrow();
+        mark.point = station.map.pointAt("s1", 31);
+        var next = LkjSurveyImportTest.reviewed(initial, docs);
+        var journey = next.journeys().getFirst();
+        var pair = cn.kycraft.kuayue.driving.survey.LkjJourneyPlan.network(next).plan().adopted().get(journey.id());
+        var updated = LkjSurveyImport.review(next, pair.up(), pair.down(), journey.id()).apply(List.of());
+        var saved = LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(updated));
+        for (var id : List.of(journey.upRouteId(), journey.downRouteId())) {
+            var main = saved.route(id).orElseThrow();
+            assertEquals(initial.route(id).orElseThrow().stations(), main.stations());
+            var track = main.tracks().stream().filter(t -> !t.mainLine() && t.stationId().equals(station.station))
+                    .findFirst().orElseThrow();
+            var side = saved.route(track.pathRouteId()).orElseThrow();
+            var centre = side.stations().stream().filter(s -> s.stationId().equals(station.station))
+                    .findFirst().orElseThrow();
+            assertEquals(id.equals(journey.downRouteId()) ? 140 + 20 + 31 : 20 + 80 - 31, centre.at(), EPS);
+            assertEquals(track.exitSignalId(), centre.alignmentSignalId());
+            assertEquals(-20, track.correctionDistance());
         }
     }
 
@@ -313,9 +359,9 @@ class LkjStockImportTest {
         assertEquals(210, centre(runtime, docs.getLast().stationId()).from());
         assertTrue(runtime.choose(LkjData.ChoiceKind.SIDING, 3).accepted());
         assertEquals(148, runtime.snapshot().position(), "selecting a stock must not move the train");
-        assertEquals(190, centre(runtime, docs.getLast().stationId()).from());
-        for (int tick = 39; tick <= 85; tick++) runtime.speed(tick, 20);
-        assertEquals(195, runtime.snapshot().position());
+        assertEquals(200, centre(runtime, docs.getLast().stationId()).from());
+        for (int tick = 39; tick <= 95; tick++) runtime.speed(tick, 20);
+        assertEquals(205, runtime.snapshot().position());
         assertEquals(-5, centre(runtime, docs.getLast().stationId()).from() - runtime.snapshot().position());
         assertEquals("站1", centre(runtime, docs.getLast().stationId()).name());
     }
