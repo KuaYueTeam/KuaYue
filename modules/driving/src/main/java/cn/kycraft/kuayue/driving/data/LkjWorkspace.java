@@ -400,7 +400,7 @@ public final class LkjWorkspace {
     private LkjJourneyPlan plan = LkjJourneyPlan.EMPTY;
     List<LkjSurveyImport.ImportOption> importOptions = List.of();
     private final Deque<WorkFiles.Entry> queue = new ArrayDeque<>();
-    private boolean completeSet;
+    private List<String> verifyFiles = List.of();
     final Deque<LkjData.Project> undo = new ArrayDeque<>();
     private List<FileInfo> cachedDisk = List.of();
     private List<FileInfo> cachedCardFiles = List.of();
@@ -684,8 +684,9 @@ public final class LkjWorkspace {
                     if (writing) onCard.put(file);
                 }
                 if (writing && onCard.size() > LkjCardFile.MAX_CARD_BYTES) throw new IOException("IC 卡容量不足");
-                completeSet = selected.containsAll(LkjDataCodec.FILES);
-                if (completeSet) verifySet(snapshot);
+                verifyFiles = selected.containsAll(LkjDataCodec.OUTPUT_FILES) ? LkjDataCodec.OUTPUT_FILES
+                        : selected.containsAll(LkjDataCodec.FILES) ? LkjDataCodec.FILES : List.of();
+                if (!verifyFiles.isEmpty()) verifySet(snapshot);
                 queue.addAll(snapshot.list());
                 completed = 0;
                 total = queue.size();
@@ -877,9 +878,16 @@ public final class LkjWorkspace {
         cachedCardSize = 0;
     }
 
-    private static void verifySet(WorkFiles files) throws IOException {
+    private void verifySet(WorkFiles files) throws IOException {
         var loaded = LkjDataCodec.load(files);
         if (!loaded.valid()) throw new IOException("线路文件不能装载：" + loaded.issues().getFirst().message());
+        if (verifyFiles.contains(LkjDataCodec.GPS_FILE)) {
+            try {
+                if (LkjDataCodec.loadGps(files, loaded.data()).isEmpty()) throw new IOException("定位文件丢失");
+            } catch (IOException | RuntimeException invalid) {
+                throw new IOException(LkjDataCodec.GPS_FILE + " 校验失败：" + invalid.getMessage(), invalid);
+            }
+        }
     }
 
     public void step() {
@@ -893,10 +901,10 @@ public final class LkjWorkspace {
             completed++;
             queue.removeFirst();
             if (queue.isEmpty()) {
-                if (completeSet) {
+                if (!verifyFiles.isEmpty()) {
                     var stored = new WorkFiles();
                     if (writing) for (var e : host.cardFiles()) stored.put(e);
-                    else for (String name : LkjDataCodec.FILES)
+                    else for (String name : verifyFiles)
                         stored.put(name, volume.read(directory + "/" + name));
                     verifySet(stored);
                 }
@@ -906,7 +914,7 @@ public final class LkjWorkspace {
             status =
                     queue.isEmpty()
                             ? Component.translatable("workspace.kuayue.complete", completed, total)
-                                    .append(completeSet ? "，线路文件校验通过" : "")
+                                    .append(verifyFiles.isEmpty() ? "" : "，线路文件校验通过")
                             : Component.translatable(
                                     "workspace.kuayue.progress", current, completed, total);
         } catch (Exception failure) {

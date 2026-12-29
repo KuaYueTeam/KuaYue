@@ -60,7 +60,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
                             long previous = seenStartup.getOrDefault(target.id(), -1L);
                             if (status.startupSequence() > previous) {
                                 seenStartup.put(target.id(), status.startupSequence());
-                                if (physical.session.panels.startup(status.filesValid()))
+                                if (physical.session.panels.startup(status.filesValid(), target.gpsLoadError()))
                                     physical.session.epoch++;
                             }
                         }));

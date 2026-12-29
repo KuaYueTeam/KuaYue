@@ -30,7 +30,10 @@ public record LkjSurveyData(List<Drawing> library, List<Snapshot> snapshots) {
         @Override
         public SurveyDocument document() { return document.copy(); }
 
-        SurveyRails geometry() { return document.map(); }
+        /** Immutable surveyed rail geometry, shared by the editor and the vehicle data compiler. */
+        public SurveyRails geometry() { return document.map(); }
+
+        String dimension() { return document.dimension(); }
 
         /** The drawing title, with the surveyed line names as a fallback for untitled intervals. */
         public String name() {
@@ -62,6 +65,27 @@ public record LkjSurveyData(List<Drawing> library, List<Snapshot> snapshots) {
         public Path {
             sections = List.copyOf(sections);
             if (sections.isEmpty()) throw new IllegalArgumentException("测绘径路缺少图纸");
+        }
+
+        /** Append only the target stock between the station centre and the shared exit. */
+        Path append(Path target, double begin, double end) {
+            var result = new ArrayList<>(sections);
+            double cursor = 0;
+            for (var section : target.sections()) {
+                var legs = new ArrayList<Leg>();
+                for (var leg : section.legs()) {
+                    double from = Math.max(0, begin - cursor), to = Math.min(leg.length(), end - cursor);
+                    if (to - from > EPS) {
+                        double sign = Math.signum(leg.to() - leg.from());
+                        legs.add(new Leg(leg.edge(), leg.from() + sign * from, leg.from() + sign * to));
+                    }
+                    cursor += leg.length();
+                    if (cursor >= end) break;
+                }
+                if (!legs.isEmpty()) result.add(new Section(section.drawing(), section.visitId(), legs));
+                if (cursor >= end) break;
+            }
+            return new Path(routeId, optionId, result);
         }
 
         /** Locate a table distance on the adopted drawings. A shared endpoint belongs to the incoming leg. */

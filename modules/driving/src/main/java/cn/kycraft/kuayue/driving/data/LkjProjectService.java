@@ -32,7 +32,7 @@ public final class LkjProjectService {
     static void checkPaths(String project, String output) throws IOException {
         var source = cn.kycraft.lattice.core.vfs.VfsPath.of(project).requirePortable();
         var directory = cn.kycraft.lattice.core.vfs.VfsPath.of(output).requirePortable();
-        for (var name : LkjDataCodec.FILES)
+        for (var name : LkjDataCodec.OUTPUT_FILES)
             if (source.equals(directory.resolve(name)))
                 throw new IOException("工程文件与编译输出重名，请另存工程或更换输出目录：" + name);
     }

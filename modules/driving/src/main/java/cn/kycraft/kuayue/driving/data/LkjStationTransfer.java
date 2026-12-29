@@ -49,13 +49,18 @@ final class LkjStationTransfer {
     static Project compile(Project project) {
         if (project.routes().stream().noneMatch(r -> r.connections().stream().anyMatch(LkjStationTransfer::ahead)))
             return project;
+        var extensions = new HashMap<UUID, LkjSurveyData.Path>();
+        var routes = new ArrayList<Route>();
+        for (var route : project.routes()) routes.add(extend(project, route, extensions));
+        var survey = project.survey();
+        var snapshots = survey.snapshots().stream().map(s -> new LkjSurveyData.Snapshot(s.journeyId(),
+                s.paths().stream().map(p -> extensions.getOrDefault(p.routeId(), p)).toList())).toList();
         return new Project(project.id(), project.name(), project.outputDirectory(), project.stations(),
-                project.routes().stream().map(r -> extend(project, r)).toList(), project.journeys(),
-                project.surveyEdits(), project.survey());
+                routes, project.journeys(), project.surveyEdits(), new LkjSurveyData(survey.library(), snapshots));
     }
 
     /** Materialise only the travelled approach on the train copy. The two drawings remain independent. */
-    static Route extend(Project project, Route a) {
+    private static Route extend(Project project, Route a, Map<UUID, LkjSurveyData.Path> extensions) {
         var pending = a.connections().stream().filter(LkjStationTransfer::ahead).toList();
         if (pending.isEmpty()) return a;
         var link = pending.stream().filter(c -> c.kind() == ChoiceKind.TRANSFER).findFirst()
@@ -67,6 +72,8 @@ final class LkjStationTransfer {
         if (exit == null || !exit.id().equals(choice.targetSignalId()) || Math.abs(exit.at() - choice.entryAt()) > EPS)
             throw new IllegalArgumentException("交路 " + a.number() + " 站中心与目标出站信号机之间的接续已失效");
         double begin = centre(b, a.endStationId()), cut = exit.at();
+        var approach = project.survey().path(a.id()).orElseThrow();
+        extensions.put(a.id(), approach.append(project.survey().path(b.id()).orElseThrow(), begin, cut));
         double offset = a.length() - begin, length = offset + cut;
         var mileage = new ArrayList<>(a.mileage());
         // Do not apply a calibration beyond the terminating line. Continue the incoming reading

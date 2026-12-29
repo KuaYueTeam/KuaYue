@@ -46,6 +46,8 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         LkjSettings.Confirmation confirmation = LkjSettings.Confirmation.NONE;
         WorkFiles files = new WorkFiles();
         LkjRuntime runtime;
+        Optional<LkjGpsData> gps = Optional.empty();
+        String gpsError = "";
         LkjNotices notices = new LkjNotices(null);
         boolean everArmed, shunting, filesValid;
         boolean persistenceDirty = true, startupPending = true;
@@ -270,6 +272,15 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
 
     public boolean filesValid() {
         return memory.filesValid;
+    }
+
+    /** Positioning geometry for the currently loaded batch, independent of pending file transfers. */
+    public Optional<LkjGpsData> gpsData() {
+        return memory.gps;
+    }
+
+    String gpsLoadError() {
+        return memory.gpsError;
     }
 
     public WorkFiles files() {
@@ -662,9 +673,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         memory.startupSequence++;
         memory.persistenceDirty = true;
         memory.confirmation = LkjSettings.Confirmation.NONE;
-        var result = LkjDataCodec.load(memory.files);
-        memory.filesValid = result.valid();
-        memory.runtime = result.valid() ? new LkjRuntime(result.data()) : null;
+        var result = LkjHostStorage.loadFiles(memory);
         memory.history.reset();
         if (result.valid()) {
             memory.speedFault = false;
@@ -677,7 +686,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             bus.emit(
                     LkjHostEvents.STARTUP, new LkjHostEvents.Startup(id, result.valid()), lastTick);
         publishInitialization();
-        return result.valid() ? LkjRuntime.Result.yes()
+        return result.valid() ? new LkjRuntime.Result(true, memory.gpsError)
                 : LkjRuntime.Result.no("重启完成，线路装载失败：" + (result.issues().isEmpty()
                         ? "数据不完整" : result.issues().getFirst().message()));
     }

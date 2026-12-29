@@ -75,17 +75,18 @@ class LkjFilePipelineTest {
     }
 
     @Test
-    void threeCompressedFilesRoundTripLayersAndBatch() throws Exception {
+    void compressedFilesRoundTripLayersAndBatch() throws Exception {
         var p = project();
         var files = LkjDataCodec.compile(p);
         assertEquals(
-                LkjDataCodec.FILES, files.list().stream().map(WorkFiles.Entry::name).toList());
+                LkjDataCodec.OUTPUT_FILES, files.list().stream().map(WorkFiles.Entry::name).toList());
         for (var file : files.list()) {
             assertEquals(0x1f, Byte.toUnsignedInt(file.bytes()[0]));
             assertEquals(0x8b, Byte.toUnsignedInt(file.bytes()[1]));
         }
         var loaded = LkjDataCodec.load(files);
         assertTrue(loaded.valid(), loaded.issues().toString());
+        assertTrue(LkjDataCodec.loadGps(files, loaded.data()).orElseThrow().paths().isEmpty());
         assertEquals(p.routes(), loaded.data().routes());
         assertEquals(p.stations(), loaded.data().stations());
         var decoded = LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(p));
@@ -283,7 +284,7 @@ class LkjFilePipelineTest {
         var volume = new PathWorkVolume(UUID.randomUUID(), root);
         var service = new LkjProjectService(volume);
         service.compile("lkj/test/project.nbt", project());
-        assertEquals(3, volume.list("lkj/test/output").size());
+        assertEquals(4, volume.list("lkj/test/output").size());
         assertThrows(IOException.class, () -> volume.write("../escape", new byte[] {1}));
         assertThrows(IOException.class, () -> volume.read(root.resolve("absolute").toString()));
     }

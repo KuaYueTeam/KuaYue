@@ -17,6 +17,7 @@ public final class LkjCompileScope {
         if (inactive.isEmpty()) return project;
         return new Project(project.id(), project.name(), project.outputDirectory(), project.stations(),
                 project.routes().stream().filter(r -> !inactive.contains(r.journeyId())).toList(),
-                project.journeys().stream().filter(j -> !j.inactive()).toList());
+                project.journeys().stream().filter(j -> !j.inactive()).toList(),
+                project.surveyEdits(), project.survey());
     }
 }

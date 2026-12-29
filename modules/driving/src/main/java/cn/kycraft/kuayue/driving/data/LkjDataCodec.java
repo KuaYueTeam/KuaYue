@@ -2,11 +2,13 @@ package cn.kycraft.kuayue.driving.data;
 
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
+import cn.kycraft.kuayue.driving.survey.LkjLineMap.Vertex;
 import cn.kycraft.kuayue.interlocking.survey.SurveyDocumentCodec;
 import cn.kycraft.kuayue.storage.RailwayNbt;
 import cn.kycraft.kuayue.storage.WorkFiles;
 
 import net.minecraft.nbt.*;
+import net.minecraft.world.phys.Vec3;
 
 import java.io.*;
 import java.util.*;
@@ -18,10 +20,16 @@ import java.util.function.Function;
 public final class LkjDataCodec {
     private LkjDataCodec() {}
 
+    /** Minimum set needed by the host and duty desk, independent of the optional receiver. */
     public static final List<String> FILES = List.of("2KDATA.ZMB", "2KDATA.XLB", "2KDATA.DAT");
+    /** Independently transferable positioning file on the host. */
+    public static final String GPS_FILE = "GPS2000.DAT";
+    static final List<String> OUTPUT_FILES =
+            java.util.stream.Stream.concat(FILES.stream(), java.util.stream.Stream.of(GPS_FILE)).toList();
 
     // The first disk release predated format tags. An explicit, unrecognised format is never guessed.
     private static final int LINE_VERSION = 1;
+    private static final int GPS_VERSION = 1;
     private static final int PROJECT_VERSION = 3;
     // Match the survey reader for projects with embedded drawings, independently of vehicle files.
     private static final long PROJECT_BUDGET = 256L << 20;
@@ -620,6 +628,68 @@ public final class LkjDataCodec {
         return area;
     }
 
+    /** Publish a fresh positioning file even when the project has no surveyed routes. */
+    private static byte[] writeGps(Project project, UUID batch) throws IOException {
+        var tag = new CompoundTag();
+        RailwayNbt.stamp(tag, GPS_VERSION);
+        tag.putUUID("batch", batch);
+        tag.putString("file", GPS_FILE);
+        var paths = new ListTag();
+        for (var route : project.routes()) {
+            var adopted = project.survey().path(route.id()).orElse(null);
+            if (adopted == null) continue;
+            var path = LkjGpsData.compile(adopted);
+            path.checkLength(route);
+            var row = new CompoundTag();
+            row.putUUID("route", route.id());
+            row.putString("dimension", path.dimension());
+            // Four packed doubles per sample keep long curves within the card's NBT budget.
+            var values = new long[path.points().size() * 4];
+            int i = 0;
+            for (var v : path.points()) {
+                values[i++] = Double.doubleToLongBits(v.at());
+                values[i++] = Double.doubleToLongBits(v.point().x);
+                values[i++] = Double.doubleToLongBits(v.point().y);
+                values[i++] = Double.doubleToLongBits(v.point().z);
+            }
+            row.putLongArray("points", values);
+            paths.add(row);
+        }
+        tag.put("paths", paths);
+        return compress(tag);
+    }
+
+    /** Read only the optional GPS file. Absence is normal. Invalid data never replaces line data. */
+    public static Optional<LkjGpsData> loadGps(WorkFiles files, LoadedData lines) throws IOException {
+        var file = files.read(GPS_FILE);
+        if (file.isEmpty()) return Optional.empty();
+        var tag = decompress(file.get().bytes());
+        if (!RailwayNbt.isVersion(tag, GPS_VERSION) || !GPS_FILE.equals(string(tag, "file")))
+            throw new IllegalArgumentException("定位文件格式或版本不符");
+        if (!lines.batchId().equals(uuid(tag, "batch")))
+            throw new IllegalArgumentException("定位文件与线路数据混批");
+        var paths = new HashMap<UUID, LkjGpsData.Path>();
+        for (var entry : elements(tag, "paths", Tag.TAG_COMPOUND)) {
+            var row = (CompoundTag) entry;
+            var id = uuid(row, "route");
+            var route = lines.route(id).orElseThrow(() -> new IllegalArgumentException("定位径路不存在"));
+            required(row, "points", Tag.TAG_LONG_ARRAY);
+            var values = row.getLongArray("points");
+            if (values.length % 4 != 0) throw new IllegalArgumentException("定位点数据不完整");
+            var vertices = new ArrayList<Vertex>(values.length / 4);
+            for (int i = 0; i < values.length; i += 4) {
+                var point = new Vec3(Double.longBitsToDouble(values[i + 1]),
+                        Double.longBitsToDouble(values[i + 2]), Double.longBitsToDouble(values[i + 3]));
+                vertices.add(new Vertex(point, Double.longBitsToDouble(values[i])));
+            }
+            var path = new LkjGpsData.Path(string(row, "dimension"), vertices);
+            path.checkLength(route);
+            if (paths.put(id, path) != null) throw new IllegalArgumentException("定位径路重复");
+        }
+        return Optional.of(new LkjGpsData(lines.batchId(), paths));
+    }
+
+    /** Compile the mandatory line files and an independent GPS file from one adopted snapshot. */
     public static WorkFiles compile(Project project) throws IOException {
         project = LkjCompileScope.prepare(project);
         var issues = LkjValidator.check(project);
@@ -646,15 +716,17 @@ public final class LkjDataCodec {
             RailwayNbt.stamp(t, LINE_VERSION);
             t.putUUID("batch", batch);
             t.putString("file", name);
-            if (name.endsWith("ZMB")) t.put("stations", list(stations, LkjDataCodec::writeStation));
-            if (name.endsWith("XLB") || name.endsWith("DAT"))
+            if (name.equals("2KDATA.ZMB")) t.put("stations", list(stations, LkjDataCodec::writeStation));
+            if (name.equals("2KDATA.XLB") || name.equals("2KDATA.DAT"))
                 t.put("journeys", list(project.journeys(), LkjDataCodec::writeJourney));
-            if (name.endsWith("DAT")) t.put("routes", list(routes, LkjDataCodec::writeRoute));
+            if (name.equals("2KDATA.DAT")) t.put("routes", list(routes, LkjDataCodec::writeRoute));
             area.put(name, compress(t));
         }
+        area.put(GPS_FILE, writeGps(project, batch));
         return area;
     }
 
+    /** Read the three mandatory line files, regardless of the presence or condition of GPS data. */
     public static LoadResult load(WorkFiles files) {
         try {
             var tags = new ArrayList<CompoundTag>();

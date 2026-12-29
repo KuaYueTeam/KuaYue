@@ -964,13 +964,43 @@ class LkjWorkspaceTest {
     }
 
     @Test
+    void gpsTransfersSeparatelyAndOnlyCheckedWithTheSelectedBatch() throws Exception {
+        var host = new Host();
+        var p = LkjFilePipelineTest.project();
+        var directory = p.outputDirectory();
+        var files = LkjDataCodec.compile(p);
+        host.volume.publish(directory, files);
+        var ws = new LkjWorkspace(host, true);
+        act(ws, 1, DISK, directory);
+        act(ws, 2, WRITE_CARD, LkjDataCodec.GPS_FILE);
+        ws.step();
+        assertFalse(ws.snapshot().failed());
+        assertEquals(1, host.card.list().size());
+        var original = files.read(LkjDataCodec.GPS_FILE).orElseThrow().bytes();
+        assertArrayEquals(original, host.card.read(LkjDataCodec.GPS_FILE).orElseThrow().bytes());
+
+        host.volume.publish(directory, LkjDataCodec.compile(p));
+        act(ws, 3, WRITE_CARD, LkjDataCodec.FILES.toArray(String[]::new));
+        while (ws.busy()) ws.step();
+        assertFalse(ws.snapshot().failed());
+        assertTrue(LkjDataCodec.load(host.card).valid());
+        act(ws, 4, READ_CARD, LkjDataCodec.OUTPUT_FILES.toArray(String[]::new));
+        assertTrue(ws.snapshot().failed());
+        assertFalse(ws.busy());
+        act(ws, 5, WRITE_CARD, LkjDataCodec.OUTPUT_FILES.toArray(String[]::new));
+        while (ws.busy()) ws.step();
+        assertFalse(ws.snapshot().failed());
+        assertTrue(LkjDataCodec.loadGps(host.card, LkjDataCodec.load(host.card).data()).isPresent());
+    }
+
+    @Test
     void conflictingFileNamesDoNotTouchTheExistingOutput() throws Exception {
         var host = new Host();
         var service = new LkjProjectService(host.volume);
         var project = LkjFilePipelineTest.project();
         var directory = project.outputDirectory();
         assertTrue(service.compile(directory + "/工程.nbt", project).published());
-        for (var name : LkjDataCodec.FILES) {
+        for (var name : LkjDataCodec.OUTPUT_FILES) {
             var path = directory + "/" + name;
             var original = host.volume.read(path);
             assertThrows(java.io.IOException.class, () -> service.compile(path, project));

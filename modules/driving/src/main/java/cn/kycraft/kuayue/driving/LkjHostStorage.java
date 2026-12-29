@@ -106,6 +106,25 @@ final class LkjHostStorage {
         return RailwayNbt.isVersion(tag, VERSION);
     }
 
+    /** A new line batch invalidates the previous positioning map even if the new file is absent. */
+    static LkjData.LoadResult loadFiles(Memory memory) {
+        var loaded = LkjDataCodec.load(memory.files);
+        memory.filesValid = loaded.valid();
+        memory.runtime = loaded.valid() ? new LkjRuntime(loaded.data()) : null;
+        memory.gps = Optional.empty();
+        memory.gpsError = "";
+        if (loaded.valid()) {
+            try {
+                memory.gps = LkjDataCodec.loadGps(memory.files, loaded.data());
+            } catch (java.io.IOException | RuntimeException e) {
+                String reason = e instanceof IllegalArgumentException ? e.getMessage() : "定位文件损坏";
+                memory.gpsError = "线路已装载，" + LkjDataCodec.GPS_FILE + " 未启用：" + reason;
+                com.mojang.logging.LogUtils.getLogger().warn("{}", memory.gpsError);
+            }
+        }
+        return loaded;
+    }
+
     static Memory read(CompoundTag tag) {
         try {
             if (!tag.isEmpty() && !current(tag))
@@ -174,10 +193,8 @@ final class LkjHostStorage {
                                 released.getString(k),
                                 false));
         }
-        var loaded = LkjDataCodec.load(m.files);
-        m.filesValid = loaded.valid();
+        var loaded = loadFiles(m);
         if (loaded.valid()) {
-            m.runtime = new LkjRuntime(loaded.data());
             CompoundTag r = tag.getCompound("Runtime");
             if (r.hasUUID("Batch") && r.getUUID("Batch").equals(loaded.data().batchId())) {
                 try {

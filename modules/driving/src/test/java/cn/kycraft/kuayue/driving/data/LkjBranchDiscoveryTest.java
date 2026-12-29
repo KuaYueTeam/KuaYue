@@ -148,6 +148,14 @@ class LkjBranchDiscoveryTest {
         assertEquals(0, target(p).kilometre(0));
         var compiled = LkjCompileScope.prepare(p);
         assertEquals(175, main(compiled).length());
+        var approach = compiled.survey().path(main(p).id()).orElseThrow();
+        var targetPath = p.survey().path(target(p).id()).orElseThrow();
+        var points = LkjGpsData.compile(approach).points();
+        for (double offset : new double[] {0, 25, 50}) {
+            var expected = targetPath.pointAt(offset).orElseThrow().point().xyz();
+            assertEquals(0, expected.distanceTo(LkjLineMap.point(points, 125 + offset)), 1e-6);
+        }
+        assertTrue(p.survey().path(main(p).id()).orElseThrow().pointAt(126).isEmpty());
         var rt = new LkjRuntime(compile(p));
         int station = p.stations().stream().filter(s -> main(p).startStationId().equals(s.id())).findFirst().orElseThrow().number();
         assertTrue(rt.configure(1, station, 10, LineDirection.DOWN).accepted());

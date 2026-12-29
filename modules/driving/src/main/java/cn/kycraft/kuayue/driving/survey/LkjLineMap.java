@@ -32,30 +32,37 @@ public final class LkjLineMap {
         for (var pathId : paths) {
             var path = project.survey().path(pathId).orElse(null);
             if (path == null) continue;
-            var vertices = new ArrayList<Vertex>();
-            double cursor = 0;
-            for (var section : path.sections()) {
-                var map = diagrams.computeIfAbsent(section.drawing().id(), k -> section.drawing().document().map());
-                for (var leg : section.legs()) {
-                    var rail = rail(map, leg);
-                    if (vertices.isEmpty()) vertices.add(new Vertex(rail.xyz(leg.from()), cursor));
-                    var shape = rail.shape();
-                    for (int i = 1; i + 1 < shape.size(); i++) {
-                        int index = leg.to() > leg.from() ? i : shape.size() - i - 1;
-                        double at = rail.lo() + (rail.hi() - rail.lo()) * index / (shape.size() - 1);
-                        if (at > Math.min(leg.from(), leg.to()) + EPS && at < Math.max(leg.from(), leg.to()) - EPS)
-                            vertices.add(new Vertex(rail.xyz(at), cursor + Math.abs(at - leg.from())));
-                    }
-                    cursor += leg.length();
-                    vertices.add(new Vertex(rail.xyz(leg.to()), cursor));
-                }
-            }
-            lines.put(pathId, List.copyOf(vertices));
+            for (var section : path.sections())
+                diagrams.putIfAbsent(section.drawing().id(), section.drawing().geometry());
+            lines.put(pathId, vertices(path));
         }
         var background = diagrams.values().stream().flatMap(m -> m.rails.stream())
                 .map(r -> new SurveyOverview.Stroke(null, null, r.shape())).toList();
         return new LkjJourneyPlan(new SurveyOverview(List.of(), background), Map.of(), Map.of(), List.of(),
                 List.of(), id, List.of(), lines);
+    }
+
+    /** Directed rail samples in metres along the adopted route, including clipped endpoints. */
+    public static List<Vertex> vertices(LkjSurveyData.Path path) {
+        var vertices = new ArrayList<Vertex>();
+        double cursor = 0;
+        for (var section : path.sections()) {
+            var map = section.drawing().geometry();
+            for (var leg : section.legs()) {
+                var rail = rail(map, leg);
+                if (vertices.isEmpty()) vertices.add(new Vertex(rail.xyz(leg.from()), cursor));
+                var shape = rail.shape();
+                for (int i = 1; i + 1 < shape.size(); i++) {
+                    int index = leg.to() > leg.from() ? i : shape.size() - i - 1;
+                    double at = rail.lo() + (rail.hi() - rail.lo()) * index / (shape.size() - 1);
+                    if (at > Math.min(leg.from(), leg.to()) + EPS && at < Math.max(leg.from(), leg.to()) - EPS)
+                        vertices.add(new Vertex(rail.xyz(at), cursor + Math.abs(at - leg.from())));
+                }
+                cursor += leg.length();
+                vertices.add(new Vertex(rail.xyz(leg.to()), cursor));
+            }
+        }
+        return List.copyOf(vertices);
     }
 
     private static SurveyRails.Rail rail(SurveyRails map, SurveyRails.Leg leg) {
