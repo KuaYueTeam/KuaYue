@@ -2053,7 +2053,7 @@ public final class CbiRuntimeEngine implements InterlockingHostEndpoint {
                             fb.valid(),
                             Value.of(isPointSingleLocked(p.forkId())),
                             Value.of(isPointSectionLocked(p.forkId())),
-                            effectiveOnline, p.inverted()));
+                            effectiveOnline));
         }
 
         var blks = new ArrayList<BlockSnapshot>(table.blockGates().size());

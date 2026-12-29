@@ -67,11 +67,9 @@ public final class CbiInterlockingTable {
             String forkId,
             String name,
             Set<String> groupForks,
-            boolean inverted,
             Set<String> protectedSections) {
-        public PointEntry(String area, String forkId, String name, Set<String> groupForks,
-                          boolean inverted) {
-            this(area, forkId, name, groupForks, inverted, Set.of());
+        public PointEntry(String area, String forkId, String name, Set<String> groupForks) {
+            this(area, forkId, name, groupForks, Set.of());
         }
 
         public PointEntry {
@@ -464,7 +462,6 @@ public final class CbiInterlockingTable {
                             forkId,
                             project.name(forkId),
                             group,
-                            false,
                             adjacentTracks(project, plan.sites.get(forkId))));
         }
 

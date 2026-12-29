@@ -189,7 +189,6 @@ public final class RelayPlan {
             List<InterlockingPlan.JointEnd> ends,
             SurveyRails.Point joint,
             int machineSlot,
-            boolean inverted,
             StationDesign.Profile profile) implements FieldIndex.Site {
         Site {
             ends = List.copyOf(ends);
@@ -308,7 +307,6 @@ public final class RelayPlan {
                                     p.plan.jointEnds(id),
                                     p.plan.jointLocations.get(id),
                                     p.plan.machineSlots.getOrDefault(id, 0),
-                                    false,
                                     p.station.ends.containsKey(id) ? p.station.profile(id) : null));
                     schemas.put(id, p.schema(id));
                     recipients.put(id, List.copyOf(p.codeRecipients(id)));

@@ -341,15 +341,15 @@ class RelayExchangeTest {
         source.putInt("SchemaVersion", 2);
         assertThrows(IllegalArgumentException.class, () -> DesignFiles.decode(source));
 
-        // RelayPlanCodec v9 round-trip (compact binary NBT).
+        // The installed machine now owns the normal position. Reject older site bindings.
         var plan = new RelayPlan(rig.project());
         var tag = RelayPlanCodec.encode(plan);
-        assertEquals(9, tag.getInt("SchemaVersion"));
+        assertEquals(10, tag.getInt("SchemaVersion"));
         var restored = RelayPlanCodec.decode(tag);
         assertEquals(plan.externalReads, restored.externalReads);
         assertEquals(plan.externalWrites, restored.externalWrites);
 
-        for (int version : List.of(2, 4, 5, 6, 7, 8)) {
+        for (int version : List.of(2, 4, 5, 6, 7, 8, 9)) {
             var oldVersion = tag.copy();
             oldVersion.putInt("SchemaVersion", version);
             assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(oldVersion));

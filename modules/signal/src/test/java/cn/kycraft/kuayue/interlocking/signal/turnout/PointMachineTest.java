@@ -254,11 +254,12 @@ class PointMachineTest {
     }
 
     @Test
-    void surveyedPolarityReversesPositionAndRequestButNotTheLock() {
+    void feedbackReportsTheInstalledPositionAndCommandUnderLock() {
         var machine = new PointMachine();
-        machine.command(5);
+        machine.reseat(true);
+        machine.command(6);
         machine.tick();
-        var reversed = machine.contacts(true);
+        var reversed = machine.contacts();
         assertEquals(REVERSE, reversed.position());
         assertEquals(6, reversed.request());
         assertTrue(reversed.locked());

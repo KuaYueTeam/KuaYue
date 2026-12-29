@@ -46,7 +46,7 @@ public final class CbiPlanCodec {
      * and requires a Clearance list on every route, including an empty list when applicable.
      * Each check records Track, Isolator and the required Normal position.
      */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
     public static final String PLANS_DIR = "cbi_plans";
     public static final String FILE_EXTENSION = ".cbi_plan";
     private static final int MAX_BYTES = 32 << 20;
@@ -204,7 +204,6 @@ public final class CbiPlanCodec {
             t.putString("Id", p.forkId());
             t.putString("Name", p.name());
             t.put("Group", encodeStringList(p.groupForks()));
-            t.putBoolean("Inverted", p.inverted());
             t.put("ProtectedSections", encodeStringList(p.protectedSections()));
             pts.add(t);
         }
@@ -316,7 +315,6 @@ public final class CbiPlanCodec {
                             t.getString("Id"),
                             t.getString("Name"),
                             new LinkedHashSet<>(decodeStringList(t.getList("Group", Tag.TAG_STRING))),
-                            t.getBoolean("Inverted"),
                             new LinkedHashSet<>(decodeStringList(t.getList("ProtectedSections", Tag.TAG_STRING))));
             if (points.putIfAbsent(p.forkId(), p) != null) {
                 throw new IllegalArgumentException("重复道岔 ID: " + p.forkId());
@@ -586,7 +584,6 @@ public final class CbiPlanCodec {
                     }
                     if (site.joint() != null) t.put("Joint", encodePoint(site.joint()));
                     t.putInt("Slot", site.machineSlot());
-                    t.putBoolean("Inverted", site.inverted());
                     t.put("Profile", encodeProfile(site.profile()));
                     list.add(t);
                 });
@@ -626,7 +623,6 @@ public final class CbiPlanCodec {
                             ends,
                             joint,
                             t.getInt("Slot"),
-                            t.getBoolean("Inverted"),
                             decodeProfile(t.getCompound("Profile")));
             out.put(key, site);
         }

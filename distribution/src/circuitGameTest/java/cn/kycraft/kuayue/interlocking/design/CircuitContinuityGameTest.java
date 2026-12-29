@@ -54,13 +54,13 @@ public final class CircuitContinuityGameTest {
         var edge = graph.getConnection(joint.edgeLocation.map(graph::locateNode));
         var point = CreateSurveyRails.point(edge, joint.getLocationOn(edge));
         return new CbiPlan.Site(new Device(id, Kind.JOINT, "A", id, point.xyz()),
-                null, List.of(), point, 0, false, null);
+                null, List.of(), point, 0, null);
     }
 
     private static TrackCircuitSegment resolve(ServerLevel level, Map<String, CbiPlan.Site> sites,
                                                 JointEnd... ends) {
         var track = new CbiPlan.Site(new Device("3G", Kind.TRACK, "A", "3G", null),
-                null, List.of(ends), null, 0, false, null);
+                null, List.of(ends), null, 0, null);
         return (TrackCircuitSegment) FieldIndex.resolve("3G", track, sites::get,
                 new FieldIndex(level.dimension().location().toString()));
     }

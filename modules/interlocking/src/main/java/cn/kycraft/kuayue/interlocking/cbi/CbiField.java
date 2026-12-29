@@ -178,9 +178,7 @@ public final class CbiField {
         for (String forkId : table.points().keySet()) {
             Object obj = bound.get(forkId);
             if (obj instanceof LogicalTurnout.Drive drive && drive.active()) {
-                var site = sites.get(forkId);
-                boolean inverted = site != null && site.inverted();
-                var contacts = InterlockingField.readPointFeedback(drive, inverted);
+                var contacts = InterlockingField.readPointFeedback(drive);
                 var position = switch (contacts.position()) {
                     case NORMAL -> PointPosition.NORMAL;
                     case REVERSE -> PointPosition.REVERSE;
@@ -256,8 +254,6 @@ public final class CbiField {
                 drive.motor.command(0);
                 continue;
             }
-            var site = sites.get(forkId);
-            boolean inverted = site != null && site.inverted();
             int mask =
                     switch (engine.pointCommand(forkId)) {
                         case NORMAL -> 1;
@@ -266,9 +262,9 @@ public final class CbiField {
                     };
             // 1DQJ hold path. The track relay gates pickup only. A moving motor keeps
             // its physical direction until its own cut-out opens, even on a new shunt.
-            if (drive.motor.motor()) mask = drive.motor.reversing() != inverted ? 2 : 1;
+            if (drive.motor.motor()) mask = drive.motor.reversing() ? 2 : 1;
             mask |= mask == 0 && engine.isPointRouteLockRequested(forkId) ? 4 : 8;
-            InterlockingField.writePointCommand(drive, inverted, mask);
+            InterlockingField.writePointCommand(drive, mask);
         }
         if (frameConnected) driveSignals(engine);
 

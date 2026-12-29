@@ -131,7 +131,7 @@ final class TrialField {
             String id = entry.getKey();
             var motor = motors.computeIfAbsent(id, k -> new PointMachine());
             if (manual(id)) continue;
-            motor.command(RelayField.command(p, id, entry.getValue()));
+            motor.command(entry.getValue());
             var site = p.plan.sites.get(id);
             var fork = p.plan.measured.get(site);
             if (fork != null && fork.exits().size() > 2) multiple.add(site);
@@ -150,7 +150,7 @@ final class TrialField {
         commands.forEach(
                 (id, command) -> {
                     if (manual(id)) return;
-                                        motors.get(id).contacts(false)
+                                        motors.get(id).contacts()
                             .feedback((pin, v) -> trial.observe(id, pin, Value.of(v)));
                 });
         lamps.forEach(

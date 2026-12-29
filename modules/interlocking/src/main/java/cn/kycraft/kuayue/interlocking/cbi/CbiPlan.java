@@ -36,7 +36,6 @@ public record CbiPlan(
             List<JointEnd> ends,
             SurveyRails.Point joint,
             int machineSlot,
-            boolean inverted,
             StationDesign.Profile profile) implements FieldIndex.Site {
         public Site {
             Objects.requireNonNull(device, "device");
@@ -161,7 +160,7 @@ public record CbiPlan(
                     !observer && gate != null && gate.entry()
                             ? project.station.profile(dev.id())
                             : StationDesign.Profile.EMPTY;
-            sites.put(dev.id(), new Site(dev, gate, ends, joint, slot, false, profile));
+            sites.put(dev.id(), new Site(dev, gate, ends, joint, slot, profile));
         }
 
         var externalPorts = new ArrayList<ChannelKey>();
