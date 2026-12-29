@@ -92,6 +92,9 @@ public final class LkjData {
 
     public record Curve(UUID id, double from, double to, double radius, boolean right) {}
 
+    /** Applies to this occurrence on a journey, independently of joint correction. */
+    public enum HuAdvance { DEFAULT, ALLOW, DENY }
+
     public record Signal(
             UUID id,
             String number,
@@ -99,7 +102,22 @@ public final class LkjData {
             Direction direction,
             double at,
             UUID stationId,
-            UUID sourceSignalId) {
+            UUID sourceSignalId,
+            HuAdvance huAdvance) {
+        public Signal(UUID id, String number, SignalKind kind, Direction direction, double at,
+                      UUID stationId, UUID sourceSignalId) {
+            this(id, number, kind, direction, at, stationId, sourceSignalId, HuAdvance.DEFAULT);
+        }
+
+        /** Resolve the local override or apply the default for this journey's travel direction. */
+        public boolean allowsHuAdvance(Direction travel) {
+            return switch (huAdvance) {
+                case ALLOW -> true;
+                case DENY -> false;
+                case DEFAULT -> kind == SignalKind.BLOCK || kind == SignalKind.ENTRY && direction == travel;
+            };
+        }
+
         /** A manually entered signal has no field device until matched by a survey. */
         public Signal(UUID id, String number, SignalKind kind, Direction direction, double at, UUID stationId) {
             this(id, number, kind, direction, at, stationId, null);

@@ -297,7 +297,7 @@ class LkjFilePipelineTest {
                 LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.ROUTE, -1, java.util.Map.ofEntries(java.util.Map.entry("number", "2"), java.util.Map.entry("name", "分支"), java.util.Map.entry("length", "500"), java.util.Map.entry("direction", "FORWARD")));
         var branch = p.routes().getLast().id();
         p =
-                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.SIGNAL, -1, java.util.Map.ofEntries(java.util.Map.entry("number", "A"), java.util.Map.entry("kind", "BLOCK"), java.util.Map.entry("direction", "FORWARD"), java.util.Map.entry("at", "200"), java.util.Map.entry("station", ""), java.util.Map.entry("automatic", "false")));
+                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.SIGNAL, -1, java.util.Map.ofEntries(java.util.Map.entry("number", "A"), java.util.Map.entry("kind", "BLOCK"), java.util.Map.entry("direction", "FORWARD"), java.util.Map.entry("at", "200"), java.util.Map.entry("station", ""), java.util.Map.entry("automatic", "false"), java.util.Map.entry("huAdvance", "DEFAULT")));
         p =
                 LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.CONNECTION, -1, java.util.Map.ofEntries(java.util.Map.entry("previousSignal", p.routes().getFirst().signals().stream().filter(sg -> sg.number().equals("A")).findFirst().orElseThrow().id().toString()), java.util.Map.entry("switchSignal", p.routes().getFirst().signals().stream().filter(sg -> sg.number().equals("S1")).findFirst().orElseThrow().id().toString()), java.util.Map.entry("kind", "BRANCH"), java.util.Map.entry("defaultNumber", "0")));
         p =

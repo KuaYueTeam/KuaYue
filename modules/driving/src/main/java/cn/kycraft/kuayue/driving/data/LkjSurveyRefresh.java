@@ -145,7 +145,7 @@ public final class LkjSurveyRefresh {
             var values = edits.contains(changed) ? previous : device;
             double at = edits.contains(moved) ? move.at(previous.at()) : device.at();
             result.add(new Signal(previous.id(), values.number(), values.kind(), values.direction(), at,
-                    values.stationId(), device.sourceSignalId()));
+                    values.stationId(), device.sourceSignalId(), previous.huAdvance()));
         }
         for (var previous : a.signals()) {
             if (used.contains(previous.id())) continue;
@@ -158,7 +158,7 @@ public final class LkjSurveyRefresh {
                 edits.add(new SurveyEdit(a.id(), SIGNAL, previous.id()));
             }
             result.add(new Signal(previous.id(), previous.number(), previous.kind(), previous.direction(),
-                    move.at(previous.at()), previous.stationId()));
+                    move.at(previous.at()), previous.stationId(), null, previous.huAdvance()));
         }
         return result;
     }

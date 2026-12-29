@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class LkjGpsPositionTest {
-    private static final class Run {
+    static final class Run {
         final LkjHostEventTest.Rig rig;
         final TrainSecuritySystem.DeviceConnection receiver;
         final LkjMonitorHost host;

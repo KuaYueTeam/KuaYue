@@ -84,7 +84,7 @@ final class LkjStationTransfer {
         for (var s : b.signals()) {
             if (s.at() >= begin && s.at() <= cut && signals.stream().noneMatch(other -> other.equipment().equals(s.equipment())))
                 signals.add(new Signal(s.id(), s.number(), s.kind(), s.direction(), offset + s.at(),
-                        s.stationId(), s.sourceSignalId()));
+                        s.stationId(), s.sourceSignalId(), s.huAdvance()));
         }
         var grades = new ArrayList<>(a.grades());
         for (var g : b.grades()) if (g.to() > begin && g.from() < cut)

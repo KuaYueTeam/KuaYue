@@ -696,6 +696,8 @@
   "screen.kuayue.compiler.field.signal.3": "Position (m)",
   "screen.kuayue.compiler.field.signal.4": "Station (optional)",
   "screen.kuayue.compiler.field.signal.5": "Automatic joint correction",
+  "screen.kuayue.compiler.field.signal.6": "Advance on U/UU to HU",
+  "screen.kuayue.compiler.hu_default": "By type and direction",
   "screen.kuayue.compiler.kind.boundary": "Station boundary",
   "screen.kuayue.compiler.field.boundary.0": "Station",
   "screen.kuayue.compiler.field.boundary.1": "Direction",

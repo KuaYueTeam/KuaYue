@@ -300,6 +300,10 @@ public final class LkjRuntime {
         positioned = false;
     }
 
+    boolean handledJoint(UUID event) {
+        return handledJoints.contains(event);
+    }
+
     public Result joint(UUID event, long occurredTick, int direction) {
         if (!handledJoints.add(event)) return Result.no("重复过节事件");
         while (handledJoints.size() > 4096) handledJoints.remove(handledJoints.iterator().next());
@@ -326,7 +330,7 @@ public final class LkjRuntime {
         Set<UUID> contextSignals = new HashSet<>();
         if (previousSignal != null) contextSignals.add(previousSignal);
         if (nextSignal != null) contextSignals.add(nextSignal);
-        var spliceOwners = correctionSpliceOwners();
+        var spliceOwners = switchSignalOwners();
         for (int pieceIndex = 0; pieceIndex < pieces.size(); pieceIndex++) {
             Piece piece = pieces.get(pieceIndex);
             for (var point : route(piece).corrections()) {
@@ -364,8 +368,8 @@ public final class LkjRuntime {
         history.replaceAll((t, p) -> t >= tick ? p + offset : p);
     }
 
-    /** The switch signal's corrections come from the route entered at that splice. */
-    private Map<UUID, Integer> correctionSpliceOwners() {
+    /** At a junction the signal's settings belong to the path the driver selected. */
+    private Map<UUID, Integer> switchSignalOwners() {
         Map<UUID, Integer> owners = new HashMap<>();
         for (int i = 0; i + 1 < pieces.size(); i++) {
             Piece piece = pieces.get(i);
@@ -600,6 +604,25 @@ public final class LkjRuntime {
         return cachedSignals;
     }
 
+    SignalView nextSignal() {
+        for (var signal : signals()) if (signal.at() > position) return signal;
+        return null;
+    }
+
+    boolean allowsHuAdvance(SignalView target) {
+        // The route end alone cannot take over the current signal's stop order.
+        if (signals().getLast().at() <= target.at()) return false;
+        Integer owner = switchSignalOwners().get(target.id());
+        for (int i = 0; i < pieces.size(); i++) {
+            var piece = pieces.get(i);
+            if (owner == null ? !piece.contains(target.at()) : i != owner) continue;
+            for (var signal : route(piece).signals())
+                if (signal.id().equals(target.id()) && signal.direction().sign() == piece.direction())
+                    return signal.allowsHuAdvance(route(piece).direction());
+        }
+        return false;
+    }
+
     public double occupiedLimit() {
         if (!positioned || !Double.isFinite(length)) return LkjCurve.MAX_SPEED_KPH;
         return limitBetween(position - length, position);
@@ -696,7 +719,7 @@ public final class LkjRuntime {
 
     public Snapshot snapshot() {
         var signals = signals();
-        var next = signals.stream().filter(s -> s.at() > position).findFirst().orElse(null);
+        var next = nextSignal();
         double km = kilometreAt(position);
         var mileage = new ArrayList<MileageTick>();
         if (positioned)

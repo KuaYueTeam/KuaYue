@@ -104,7 +104,8 @@ public final class LkjProjectEdits {
                             v.direction(),
                             v.at(),
                             v.stationId(),
-                            r.corrections().stream().anyMatch(c -> c.signalId().equals(v.id()) && c.automatic())));
+                            r.corrections().stream().anyMatch(c -> c.signalId().equals(v.id()) && c.automatic()),
+                            v.huAdvance()));
         }
         for (int i = 0; i < r.boundaries().size(); i++) {
             var v = r.boundaries().get(i);
@@ -403,7 +404,7 @@ public final class LkjProjectEdits {
                 var next = new Signal(old == null ? UUID.randomUUID() : old.id(), v.text("number"), type,
                         v.enumeration("direction", Direction.class), v.number("at"),
                         type == SignalKind.BLOCK ? null : station(p, v.text("station")),
-                        old == null ? null : old.sourceSignalId());
+                        old == null ? null : old.sourceSignalId(), v.enumeration("huAdvance", HuAdvance.class));
                 set(b.signals, index, next);
                 signalCorrection(b, old, next, v.bool("automatic"));
             }

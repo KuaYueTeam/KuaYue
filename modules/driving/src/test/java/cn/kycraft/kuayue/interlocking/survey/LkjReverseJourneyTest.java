@@ -162,7 +162,7 @@ public class LkjReverseJourneyTest {
         var block = reverse.signals().stream().filter(s -> s.number().equals("反通甲")).findFirst().orElseThrow();
         p = LkjProjectEdits.edit(p, reverse.id(), LkjProjectEdits.Kind.SIGNAL, reverse.signals().indexOf(block),
                 Map.of("number", "手编", "at", Double.toString(block.at()),
-                        "kind", "BLOCK", "direction", block.direction().name(), "station", "", "automatic", "false"));
+                        "kind", "BLOCK", "direction", block.direction().name(), "station", "", "automatic", "false", "huAdvance", "DEFAULT"));
         p = LkjProjectEdits.renumber(p, normal.id(), "11", "");
         p = append(p, docs);
         var other = p.journeys().get(2);

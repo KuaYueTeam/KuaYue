@@ -319,7 +319,7 @@ class LkjWorkspaceTest {
         var exit = target.signals().stream().filter(signal -> signal.id().equals(turn.exit())).findFirst().orElseThrow();
         var moved = LkjProjectEdits.edit(result, target.id(), LkjProjectEdits.Kind.SIGNAL, target.signals().indexOf(exit),
                 Map.of("number", exit.number(), "kind", "EXIT", "direction", exit.direction().name(),
-                        "at", "43", "station", exit.stationId().toString(), "automatic", "false"));
+                        "at", "43", "station", exit.stationId().toString(), "automatic", "false", "huAdvance", "DEFAULT"));
         assertEquals(exit.id(), connection.choices().getLast().targetSignalId());
         assertTrue(LkjValidator.check(moved).stream().anyMatch(i -> i.message().contains("接入位置已改变")));
         refresh(w, source.id(), 7);

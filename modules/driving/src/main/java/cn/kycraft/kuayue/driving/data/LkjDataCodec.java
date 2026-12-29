@@ -28,9 +28,9 @@ public final class LkjDataCodec {
             java.util.stream.Stream.concat(FILES.stream(), java.util.stream.Stream.of(GPS_FILE)).toList();
 
     // The first disk release predated format tags. An explicit, unrecognised format is never guessed.
-    private static final int LINE_VERSION = 1;
+    private static final int LINE_VERSION = 2;
     private static final int GPS_VERSION = 1;
-    private static final int PROJECT_VERSION = 3;
+    private static final int PROJECT_VERSION = 4;
     // Match the survey reader for projects with embedded drawings, independently of vehicle files.
     private static final long PROJECT_BUDGET = 256L << 20;
 
@@ -187,6 +187,7 @@ public final class LkjDataCodec {
     public static CompoundTag writeSignal(Signal v) {
         var t = new CompoundTag();
         if (v.sourceSignalId() != null) t.putUUID("sourceSignal", v.sourceSignalId());
+        t.putString("huAdvance", v.huAdvance().name());
         t.putUUID("id", v.id());
         t.putString("number", v.number());
         t.putString("kind", v.kind().name());
@@ -203,7 +204,8 @@ public final class LkjDataCodec {
                 SignalKind.valueOf(string(t, "kind")),
                 Direction.valueOf(string(t, "direction")),
                 number(t, "at"),
-                optionalUuid(t, "stationId"), optionalUuid(t, "sourceSignal"));
+                optionalUuid(t, "stationId"), optionalUuid(t, "sourceSignal"),
+                HuAdvance.valueOf(string(t, "huAdvance")));
     }
 
     public static CompoundTag writeStationPoint(StationPoint v) {

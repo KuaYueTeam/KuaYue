@@ -626,7 +626,8 @@ public final class LkjSurveyImport {
                     // Keep the explicit station assignment when its station sheet is encountered.
                     if (previous.stationId() == null && v.stationId() != null)
                         signals.set(signals.indexOf(previous), new Signal(previous.id(), previous.number(),
-                                previous.kind(), previous.direction(), previous.at(), v.stationId(), previous.sourceSignalId()));
+                                previous.kind(), previous.direction(), previous.at(), v.stationId(),
+                                previous.sourceSignalId(), previous.huAdvance()));
                 } else
                     signals.add(
                             new Signal(
@@ -635,7 +636,7 @@ public final class LkjSurveyImport {
                                     v.kind(),
                                     v.direction(),
                                     v.at() + offset,
-                                    v.stationId(), v.sourceSignalId()));
+                                    v.stationId(), v.sourceSignalId(), v.huAdvance()));
             }
             route.stations()
                     .forEach(

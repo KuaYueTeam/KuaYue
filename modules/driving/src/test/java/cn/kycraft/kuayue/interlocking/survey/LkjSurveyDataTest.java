@@ -167,7 +167,7 @@ class LkjSurveyDataTest {
         var project = append(Project.empty("表格"), docs);
         var up = project.journeys().getFirst().upRouteId();
         var edited = LkjProjectEdits.edit(project, up, LkjProjectEdits.Kind.SIGNAL, -1,
-                Map.of("number", "T9", "kind", "BLOCK", "direction", "FORWARD", "at", "170", "station", "", "automatic", "false"));
+                Map.of("number", "T9", "kind", "BLOCK", "direction", "FORWARD", "at", "170", "station", "", "automatic", "false", "huAdvance", "DEFAULT"));
         var reopened = LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(edited));
         var signal = reopened.route(up).orElseThrow().signals().stream()
                 .filter(s -> s.number().equals("T9")).findFirst().orElseThrow();
@@ -215,16 +215,18 @@ class LkjSurveyDataTest {
     }
 
     @Test
-    void missingAdoptedDrawingCannotFallBackToLatestAndV1IsRejected() {
+    void missingAdoptedDrawingCannotFallBackToLatestAndPreviousVersionsAreRejected() {
         var p = append(Project.empty("损坏测试"), LkjSurveyImportTest.papers());
         var file = LkjDataCodec.writeProject(p);
-        assertEquals(3, file.getInt("SchemaVersion"));
+        assertEquals(4, file.getInt("SchemaVersion"));
         var snapshot = file.getList("surveySnapshots", Tag.TAG_COMPOUND).getCompound(0);
         snapshot.getList("drawings", Tag.TAG_COMPOUND).clear();
         assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readProject(file));
         var old = LkjDataCodec.writeProject(p);
-        old.putInt("SchemaVersion", 1);
-        assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readProject(old));
+        for (int previous : List.of(1, 2, 3)) {
+            old.putInt("SchemaVersion", previous);
+            assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readProject(old));
+        }
     }
 
     @Test
@@ -235,7 +237,7 @@ class LkjSurveyDataTest {
         assertTrue(LkjDataCodec.load(files).valid());
         for (var file : files.list()) {
             var tag = LkjDataCodec.decompress(file.bytes());
-            assertEquals(1, tag.getInt("SchemaVersion"));
+            assertEquals(tag.getString("file").equals(LkjDataCodec.GPS_FILE) ? 1 : 2, tag.getInt("SchemaVersion"));
             assertFalse(tag.contains("surveyLibrary"));
             assertFalse(tag.contains("surveySnapshots"));
         }

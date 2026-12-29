@@ -2522,8 +2522,9 @@ final class CompilerLayout {
             case "BRANCH" -> I18n.get("screen.kuayue.compiler.branch");
             case "SIDING" -> I18n.get("screen.kuayue.compiler.siding");
             case "TRANSFER" -> I18n.get("screen.kuayue.compiler.transfer");
-            case "true" -> I18n.get("screen.kuayue.compiler.yes");
-            case "false" -> I18n.get("screen.kuayue.compiler.no");
+            case "DEFAULT" -> I18n.get("screen.kuayue.compiler.hu_default");
+            case "true", "ALLOW" -> I18n.get("screen.kuayue.compiler.yes");
+            case "false", "DENY" -> I18n.get("screen.kuayue.compiler.no");
             case "1" -> I18n.get("screen.kuayue.compiler.increasing");
             case "-1" -> I18n.get("screen.kuayue.compiler.decreasing");
             default -> value;

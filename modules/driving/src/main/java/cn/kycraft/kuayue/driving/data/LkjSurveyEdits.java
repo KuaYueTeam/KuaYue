@@ -25,11 +25,18 @@ final class LkjSurveyEdits {
             if (next.isEmpty() && signal.sourceSignalId() != null)
                 edits.add(new SurveyEdit(id, SIGNAL, signal.sourceSignalId()));
         }
-        recordChanges(edits, id, SIGNAL, a.signals(), b.signals(), Signal::id);
+        // A change in HU handling must not freeze the name, type or facing from the survey.
+        if (!a.signals().equals(b.signals()))
+            recordChanges(edits, id, SIGNAL, surveyedSignals(a), surveyedSignals(b), Signal::id);
         recordChanges(edits, id, STATION, a.stations(), b.stations(), StationPoint::stationId);
         recordChanges(edits, id, TRACK, a.tracks(), b.tracks(), Track::id);
         recordChanges(edits, id, CONNECTION, a.connections(), b.connections(), Connection::id);
         return List.copyOf(edits);
+    }
+
+    private static List<Signal> surveyedSignals(Route route) {
+        return route.signals().stream().map(s -> new Signal(s.id(), s.number(), s.kind(), s.direction(),
+                s.at(), s.stationId(), s.sourceSignalId())).toList();
     }
 
     private static <T> void ranges(Set<SurveyEdit> edits, UUID id, SurveyField field, List<T> old, List<T> fresh,

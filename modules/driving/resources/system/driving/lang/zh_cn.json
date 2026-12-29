@@ -696,6 +696,8 @@
   "screen.kuayue.compiler.field.signal.3": "位置(m)",
   "screen.kuayue.compiler.field.signal.4": "所属车站(可空)",
   "screen.kuayue.compiler.field.signal.5": "过节自动校正",
+  "screen.kuayue.compiler.field.signal.6": "U、UU 转 HU 自动延续",
+  "screen.kuayue.compiler.hu_default": "按信号机类型和方向",
   "screen.kuayue.compiler.kind.boundary": "站界",
   "screen.kuayue.compiler.field.boundary.0": "车站",
   "screen.kuayue.compiler.field.boundary.1": "方向",
